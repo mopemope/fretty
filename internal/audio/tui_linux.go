@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/tui"
 	"github.com/mopemope/fretty.go/internal/tuner"
 )
@@ -35,7 +36,7 @@ func (in terminalInput) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report string, preset config.Preset) error {
+func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report string, preset config.Preset, session *library.Session) error {
 	defer r.mono.SetMuted(true)
 	if err := writeStartup(ctx, out, report+"ミュート中。u で解除、m で消音、q で終了。\n"); err != nil || ctx.Err() != nil {
 		return err
@@ -63,7 +64,7 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 		latest = r.analysis.latest
 	}
 	go func() {
-		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.mono.Controls, name, preset, latest)
+		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.mono.Controls, name, preset, latest, session)
 	}()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()

@@ -1,0 +1,239 @@
+package library
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+const model = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"metadata":{"name":"Green","gear_make":"Test","modeled_by":"A","gear_type":"amp","tags":["Clean"],"license":"local","source":"https://example.org/test"},"weights":[1]}`
+
+func fixture(t *testing.T) (string, config.Preset) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.nam")
+	if err := os.WriteFile(path, []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Scan(dir)
+	if err != nil || len(c.Entries) != 1 {
+		t.Fatal(c, err)
+	}
+	return dir, config.Preset{Name: "test", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{c.Entries[0].Block("amp")}}}
+}
+func TestCatalog(t *testing.T) {
+	dir, _ := fixture(t)
+	if err := os.Symlink(dir, filepath.Join(dir, "cycle")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "test.wav"), []byte("bad"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Scan(dir)
+	if err != nil || c.Skipped != 1 || len(c.Entries) != 2 {
+		t.Fatal(c, err)
+	}
+	if ids := c.Filter("green amp CLEAN test", false, false); len(ids) != 1 || c.Entries[ids[0]].Author != "A" {
+		t.Fatal(ids)
+	}
+	c.Entries[1].Favorite = true
+	c.Entries[1].Recent = 2
+	if len(c.Filter("", true, false)) != 1 || c.Filter("", false, true)[0] != 1 {
+		t.Fatal(c)
+	}
+}
+func TestSaveAs(t *testing.T) {
+	dir, p := fixture(t)
+	p.Rig.FullScale = new(10.)
+	p.Rig.Blocks[0].Calibrate = true
+	if err := SaveAs(dir, "saved.json", p); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Rig.Blocks[0].Calibrate {
+		t.Fatal("modified original")
+	}
+	path := filepath.Join(dir, "saved.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"weights", dir, "full_scale", `"calibrate":true`} {
+		if bytes.Contains(data, []byte(v)) {
+			t.Fatal(v)
+		}
+	}
+	p.Name = "replacement"
+	if err := SaveAs(dir, "saved.json", p); !errors.Is(err, os.ErrExist) {
+		t.Fatal(err)
+	}
+	q, err := config.LoadRig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := q.Rig.Blocks[0]
+	if q.Name != "test" || b.Author != "A" || b.License != "local" || b.Source != "https://example.org/test" || len(b.SHA256) != 64 {
+		t.Fatal(q)
+	}
+	if _, err := q.Rig.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b.File, []byte(model+" "), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Rig.Prepare(); err == nil || !strings.Contains(err.Error(), "SHA256") {
+		t.Fatal(err)
+	}
+	if err := os.Remove(b.File); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Pin(q); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+}
+
+func TestDraftHistory(t *testing.T) {
+	dir, p := fixture(t)
+	c, err := Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Draft{Preset: p}
+	apply := func(k string) {
+		t.Helper()
+		if err := d.Apply(k, c.Entries[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("d")
+	apply("h")
+	apply("z")
+	b := d.Preset.Rig.Blocks
+	if b[0].ID == b[1].ID || b[1].ID != "amp" || b[0].Size != "smallest" || len(p.Rig.Blocks) != 1 || p.Rig.Blocks[0].Size != "" {
+		t.Fatal(b)
+	}
+	apply("x")
+	d.Undo(false)
+	if len(d.Preset.Rig.Blocks) != 2 {
+		t.Fatal("undo")
+	}
+	d.Undo(true)
+	if len(d.Preset.Rig.Blocks) != 1 {
+		t.Fatal("redo")
+	}
+	d.Rename("other")
+	d.Undo(false)
+	if d.Preset.Name != p.Name {
+		t.Fatal("rename")
+	}
+	apply("enter")
+	for range 7 {
+		apply("+")
+	}
+	if err := d.Apply("d", Entry{}); err == nil {
+		t.Fatal("ninth block")
+	}
+}
+
+func TestSaveNoClobber(t *testing.T) {
+	dir, p := fixture(t)
+	if err := SaveAs(dir, "../bad.json", p); err == nil {
+		t.Fatal("outside root")
+	}
+	bad := Clone(p)
+	bad.Rig.Blocks[0].Source = "https://example.org/?token=secret"
+	if err := SaveAs(dir, "bad.json", bad); err == nil {
+		t.Fatal("query")
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- SaveAs(dir, "same.json", p) }()
+	}
+	a, b := <-results, <-results
+	if !(a == nil && errors.Is(b, os.ErrExist) || b == nil && errors.Is(a, os.ErrExist)) {
+		t.Fatal(a, b)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 2 {
+		t.Fatal(entries, err)
+	}
+}
+
+func TestChangedRig(t *testing.T) {
+	dir, p := fixture(t)
+	if err := SaveAs(dir, "mine.json", p); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.Entries[0]
+	if e.Kind != "rig" {
+		t.Fatal(e)
+	}
+	d := Draft{Preset: p}
+	if err := d.Apply("enter", e); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(e.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.Path, bytes.Replace(data, []byte(`"test"`), []byte(`"changed"`), 1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Apply("enter", e); err == nil || d.Preset.Name != "test" {
+		t.Fatal("changed Rig accepted")
+	}
+}
+
+func TestBoundedScan(t *testing.T) {
+	dir := t.TempDir()
+	deep := dir
+	for range MaxDepth + 1 {
+		deep = filepath.Join(deep, "d")
+	}
+	if err := os.MkdirAll(deep, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(deep, "deep.nam"), []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(dir, "large.wav"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(1<<20 + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Scan(dir)
+	if err != nil || len(c.Entries) != 0 || c.Skipped != 2 {
+		t.Fatal(c, err)
+	}
+}
+
+func TestSaveRejectsNonFiniteOutput(t *testing.T) {
+	dir, p := fixture(t)
+	b := &p.Rig.Blocks[0]
+	b.SHA256 = ""
+	b.InDB, b.OutDB = 12, 12
+	p.OutputDB = 0
+	if err := os.WriteFile(b.File, []byte(strings.Replace(model, "[1]", "[3e38]", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAs(dir, "bad.json", p); err == nil {
+		t.Fatal("saved unusable rig")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "bad.json")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}

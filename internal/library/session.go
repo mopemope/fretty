@@ -1,0 +1,196 @@
+package library
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+// Ready owns a fresh, muted processor. The offline probe is never played.
+type Ready struct {
+	Preset config.Preset
+	Mono   *dsp.Mono
+}
+
+func Prepare(p config.Preset) (*Ready, error) {
+	p, err := Pin(p)
+	if err != nil {
+		return nil, err
+	}
+	if err := probeRig(p); err != nil {
+		return nil, err
+	}
+	m, err := p.Rig.Prepare()
+	if err != nil {
+		return nil, err
+	}
+	m.SetGains(p.InputDB, p.OutputDB)
+	return &Ready{p, m}, nil
+}
+
+func probeRig(p config.Preset) error {
+	probe, err := p.Rig.Prepare()
+	if err != nil {
+		return err
+	}
+	probe.SetGains(p.InputDB, p.OutputDB)
+	probe.SetMuted(false)
+	if !probe.ProbeRig() {
+		return errors.New("Rig 非有限出力")
+	}
+	return nil
+}
+
+// Performance is transient UI state. Mute and metronome playback never resume.
+type Performance struct {
+	OtherInput, OtherOutput, BPM int
+	MemoryB, OutputSelected      bool
+}
+
+// The UI owns Session until its event loop exits. Only then may audio.Run
+// consume Next, after the previous stream and analysis worker have joined.
+type Session struct {
+	*Catalog
+	Offline       bool
+	Next, Return  *Ready
+	BeforePreview *Performance
+	Clock         int
+}
+
+type Draft struct {
+	Preset     config.Preset
+	Index      int
+	undo, redo []config.Preset
+}
+
+func push(stack []config.Preset, p config.Preset) []config.Preset {
+	if len(stack) >= 32 {
+		stack = stack[1:]
+	}
+	return append(stack, p)
+}
+
+func (d *Draft) Change(p config.Preset) {
+	d.undo = push(d.undo, d.Preset)
+	d.Preset = p
+	d.Index = min(d.Index, max(0, len(p.Rig.Blocks)-1))
+	d.redo = nil
+}
+
+func (d *Draft) Undo(redo bool) {
+	from, to := &d.undo, &d.redo
+	if redo {
+		from, to = to, from
+	}
+	n := len(*from)
+	if n == 0 {
+		return
+	}
+	*to = push(*to, d.Preset)
+	d.Preset = (*from)[n-1]
+	*from = (*from)[:n-1]
+	d.Index = min(d.Index, max(0, len(d.Preset.Rig.Blocks)-1))
+}
+
+func newID(blocks []dsp.Block) string {
+	for i := 1; ; i++ {
+		id := fmt.Sprintf("block-%d", i)
+		if !slices.ContainsFunc(blocks, func(b dsp.Block) bool { return b.ID == id }) {
+			return id
+		}
+	}
+}
+
+// Apply edits a copy. The running rig and undo snapshots stay immutable.
+func (d *Draft) Apply(key string, e Entry) error {
+	p := Clone(d.Preset)
+	blocks, i := p.Rig.Blocks, d.Index
+	if len(blocks) == 0 && key != "+" && key != "enter" {
+		return errors.New("先に段を追加してください")
+	}
+	switch key {
+	case "enter", "+":
+		if e.Path == "" {
+			return errors.New("選択がありません")
+		}
+		if e.Kind == "rig" {
+			q, err := config.LoadRig(e.Path)
+			if err != nil {
+				return err
+			}
+			if q.RigHash != e.Hash {
+				return fmt.Errorf("一覧の取得後に %q が変更されています", e.Path)
+			}
+			q.Rig.FullScale = p.Rig.FullScale
+			q, err = Pin(q)
+			if err != nil {
+				return err
+			}
+			d.Change(q)
+			d.Index = 0
+			return nil
+		}
+		if key == "enter" && len(blocks) > 0 {
+			b := e.Block(blocks[i].ID)
+			b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = blocks[i].InDB, blocks[i].OutDB, blocks[i].Mix, blocks[i].Bypass, blocks[i].EQ
+			blocks[i] = b
+		} else {
+			if len(blocks) >= 8 {
+				return errors.New("最大8段です")
+			}
+			blocks = append(blocks, e.Block(newID(blocks)))
+			i = len(blocks) - 1
+		}
+	case "d":
+		if len(blocks) >= 8 {
+			return errors.New("最大8段です")
+		}
+		b := blocks[i]
+		b.ID = newID(blocks)
+		blocks = slices.Insert(blocks, i+1, b)
+		i++
+	case "x":
+		blocks = slices.Delete(blocks, i, i+1)
+		i = max(0, min(i, len(blocks)-1))
+	case "h", "l":
+		j := i + 1
+		if key == "h" {
+			j = i - 1
+		}
+		if j < 0 || j >= len(blocks) {
+			return nil
+		}
+		blocks[i], blocks[j] = blocks[j], blocks[i]
+		i = j
+	case "z":
+		if blocks[i].Kind != "nam" {
+			return errors.New("size は NAM 専用です")
+		}
+		switch blocks[i].Size {
+		case "smallest":
+			blocks[i].Size = "full"
+		case "full":
+			blocks[i].Size = "default"
+		default:
+			blocks[i].Size = "smallest"
+		}
+	default:
+		return fmt.Errorf("不明な操作 %q", key)
+	}
+	p.Rig.Blocks = blocks
+	d.Change(p)
+	d.Index = i
+	return nil
+}
+
+func (d *Draft) Rename(name string) {
+	if strings.TrimSpace(name) != "" {
+		p := d.Preset
+		p.Name = name
+		d.Change(p)
+	}
+}

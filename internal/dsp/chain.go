@@ -1,16 +1,24 @@
 package dsp
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"strings"
 
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 )
 
 type Block struct {
+	SHA256  string   `json:"sha256,omitempty"`
+	Author  string   `json:"author,omitempty"`
+	Source  string   `json:"source,omitempty"`
+	License string   `json:"license,omitempty"`
+	Tags    []string `json:"tags,omitempty"`
+
 	EQ             EQ      `json:"eq,omitzero"`
 	Normalize      bool    `json:"normalize"`
-	Calibrate      bool    `json:"calibrate"`
-	SendCalibrated bool    `json:"send_calibrated"`
+	Calibrate      bool    `json:"calibrate,omitzero"`
+	SendCalibrated bool    `json:"send_calibrated,omitzero"`
 	ID             string  `json:"id"`
 	Kind           string  `json:"kind"`
 	Role           string  `json:"role"`
@@ -46,6 +54,28 @@ type chain struct {
 	dry    [512]float32
 }
 
+// ReadAsset checks the same bytes that will be decoded, including bypassed stages.
+func (b Block) ReadAsset() ([]byte, string, error) {
+	var data []byte
+	var err error
+	switch b.Kind {
+	case "nam":
+		data, err = readNAM(b.File)
+	case "ir":
+		data, err = readAsset(b.File, 1<<20, fmt.Errorf("IR が1 MiBを超えています"))
+	default:
+		return nil, "", fmt.Errorf("kind は nam または ir です")
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	if b.SHA256 != "" && !strings.EqualFold(b.SHA256, digest) {
+		return nil, "", fmt.Errorf("SHA256 不一致: %q が変更されています", b.File)
+	}
+	return data, digest, nil
+}
+
 func (r Rig) Prepare() (*Mono, error) {
 	if len(r.Blocks) < 1 || len(r.Blocks) > 8 {
 		return nil, fmt.Errorf("blocks は1〜8個が必要です")
@@ -68,13 +98,17 @@ func (r Rig) Prepare() (*Mono, error) {
 		e.Blocks[index] = BlockEdit{b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
 		var s stage
 		var info NAMInfo
+		data, _, err := b.ReadAsset()
+		if err != nil {
+			return nil, fmt.Errorf("%q: %w", b.ID, err)
+		}
 		switch b.Kind {
 		case "nam":
 			size := b.Size
 			if size == "" {
 				size = "default"
 			}
-			m, err := LoadSizedNAM(b.File, size)
+			m, err := NewSizedNAM(data, size)
 			if err != nil {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
@@ -83,10 +117,6 @@ func (r Rig) Prepare() (*Mono, error) {
 		case "ir":
 			if b.Size != "" {
 				return nil, fmt.Errorf("%q: IR に size は指定できません", b.ID)
-			}
-			data, err := readAsset(b.File, 1<<20, fmt.Errorf("IR が1 MiBを超えています"))
-			if err != nil {
-				return nil, err
 			}
 			taps, err := decodeIR(data)
 			if err != nil {

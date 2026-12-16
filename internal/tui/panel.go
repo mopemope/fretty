@@ -15,10 +15,12 @@ import (
 
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/tuner"
 )
 
 type panel struct {
+	browser *browser
 	editor
 
 	bpm                      int
@@ -59,10 +61,13 @@ func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 	}
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session) error {
 	defer controls.SetMuted(true)
 	model := newPanel(controls, name, preset)
 	model.latest = latest
+	if session != nil {
+		model.attachLibrary(session, preset)
+	}
 	p := tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
 		tea.WithWindowSize(80, 24)) // Fallback for non-TTY tests. A terminal supplies its own size.
 	_, err := p.Run()
@@ -92,6 +97,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case libraryResult:
+		return p.finishLibrary(msg)
 	case meterTick:
 		if p.demoTick != nil {
 			p.demoTick()
@@ -106,17 +113,24 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		if p.small() {
+			p.browser.interruptSwitch()
 			p.mute(true)
 		}
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		p.browser.interruptSwitch()
 		p.blurred = true
 		p.mute(true)
 	case tea.KeyPressMsg:
 		key := msg.Keystroke()
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
 			return p, nil
+		}
+		if p.browser != nil && !p.tuning() && key != "ctrl+c" {
+			if p.browser.visible || key == "i" || p.browser.session.Return != nil && (key == "y" || key == "n") {
+				return p.libraryKey(msg)
+			}
 		}
 		if p.rig != nil && !p.tuning() && p.editKey(key, msg.IsRepeat, p.controls) {
 			return p, nil
@@ -297,6 +311,15 @@ func (p panel) View() tea.View {
 		lines[2] = "[t] チューナー  [e] Rig 編集"
 		if p.page != 0 {
 			p.renderEdit(lines, w, p.controls)
+		}
+	}
+	if p.browser != nil && !p.tuning() {
+		if p.browser.visible {
+			lines = p.browser.lines(w, p.height)
+		} else if p.browser.session.Return != nil {
+			lines[2] = "PREVIEW   y 確定 / n 元に戻す"
+		} else if p.page == 0 {
+			lines[2] = "[t] Tune  [e] Rig  [i] Library"
 		}
 	}
 	pad := strings.Repeat(" ", (p.width-w)/2)
