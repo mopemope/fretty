@@ -58,7 +58,6 @@ type diagnostics struct {
 	muted          bool
 	fault          event
 	published      atomic.Uint64
-	closing        atomic.Bool
 	stopAt         atomic.Int64 // elapsed ns + 1, zero means no unexpected stop
 }
 

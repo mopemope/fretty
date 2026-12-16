@@ -172,24 +172,24 @@ type stream struct {
 }
 
 func (r *route) callbacks(d *diagnostics) malgo.DeviceCallbacks {
-	cb := malgo.DeviceCallbacks{Data: r.data, Stop: func() { r.stopped.Store(true) }}
+	cb := malgo.DeviceCallbacks{Data: r.data, Stop: func() {
+		// A requested stop must silence output without reporting a device fault.
+		firstFault := !r.closing.Load() && r.fault.CompareAndSwap(0, faultStopped)
+		if firstFault && d != nil {
+			d.stopAt.Store(int64(d.now()) + 1)
+		}
+		r.stopped.Store(true)
+	}}
 	if d != nil {
 		cb.Data = d.wrap(r)
-		cb.Stop = func() {
-			unexpected := !d.closing.Load()
-			r.stopped.Store(true)
-			if unexpected {
-				d.stopAt.CompareAndSwap(0, int64(d.now())+1)
-			}
-		}
 	}
 	return cb
 }
 
 func (s *stream) close() error {
 	var err error
-	if s.diagnostics != nil {
-		s.diagnostics.closing.Store(true)
+	if s.route != nil {
+		s.route.closing.Store(true)
 	}
 	if s.started {
 		s.route.mono.SetMuted(true)

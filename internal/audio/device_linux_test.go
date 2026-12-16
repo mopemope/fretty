@@ -110,7 +110,8 @@ func testNullDuplex(t *testing.T, path string, want float32, d *diagnostics) {
 	}
 	s := &stream{ctx: ctx, diagnostics: d}
 	defer func() {
-		if err := s.close(); err != nil {
+		closeErr := s.close()
+		if err := r.finalError(nil, closeErr); err != nil {
 			t.Error(err)
 		}
 		if d != nil && (d.Count == 0 || d.fault.Kind != "" || len(d.Mute) < 3 || d.Mute[0].Kind != "mute" || d.Mute[1].Kind != "unmute" || d.Mute[2].Kind != "mute") {

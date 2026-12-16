@@ -13,6 +13,7 @@ import (
 const (
 	faultBuffer uint32 = iota + 1
 	faultInference
+	faultStopped
 )
 
 type route struct {
@@ -21,6 +22,7 @@ type route struct {
 	scratch           []float32
 	fault             atomic.Uint32
 	stopped           atomic.Bool
+	closing           atomic.Bool // set before the application requests device shutdown
 }
 
 func newRoute(channels, channel, frames int, mono *dsp.Mono) (*route, error) {

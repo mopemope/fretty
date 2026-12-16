@@ -5,12 +5,15 @@ package audio
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"math"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/mopemope/fretty.go/internal/config"
 )
 
 // A pipe consumer may stop reading after the startup prompt. Simulate audio
@@ -142,5 +145,50 @@ func TestControlFaultReason(t *testing.T) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestUnexpectedStopDuringExit(t *testing.T) {
+	for _, mode := range []string{"off", "on"} {
+		for _, exit := range []string{"quit", "EOF", "cancel"} {
+			t.Run(mode+"/"+exit, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					r, _ := newBypassRoute(1, 0, 64)
+					var d *diagnostics
+					if mode == "on" {
+						d = newDiagnostics(config.Config{}, false)
+					}
+					cb := r.callbacks(d)
+					in, commands := io.Pipe()
+					defer in.Close()
+					defer commands.Close()
+					ctx, cancel := context.WithCancel(context.Background())
+					defer cancel()
+					done := make(chan error, 1)
+					go func() { done <- control(ctx, r, in, io.Discard, "") }()
+					// Stop after streamError has passed but before the next polling tick.
+					synctest.Wait()
+					cb.Stop()
+					switch exit {
+					case "quit":
+						io.WriteString(commands, "quit\n")
+					case "EOF":
+						commands.Close()
+					case "cancel":
+						cancel()
+					}
+					controlErr := <-done
+					if d != nil {
+						d.afterStop()
+						if d.fault.Kind != "stopped" {
+							t.Fatal(d.fault)
+						}
+					}
+					if err := r.finalError(controlErr, nil); !errors.Is(err, errStopped) {
+						t.Fatalf("unexpected stop lost on exit: %v", err)
+					}
+				})
+			})
+		}
 	}
 }
