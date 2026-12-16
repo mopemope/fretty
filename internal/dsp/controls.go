@@ -13,11 +13,13 @@ const (
 // Controls is the part of Mono shared with the UI. Its zero value is
 // muted at unity gain. Do not copy after first use.
 type Controls struct {
-	peaks      atomic.Uint64
-	generation atomic.Uint64
-	playback   atomic.Uint32
-	bypass     atomic.Bool
-	gains      atomic.Uint32
+	effects     atomic.Pointer[plan]
+	corrections [8]Correction
+	peaks       atomic.Uint64
+	generation  atomic.Uint64
+	playback    atomic.Uint32
+	bypass      atomic.Bool
+	gains       atomic.Uint32
 }
 
 // Each signed dB value occupies one byte. Zero represents immediate unity.

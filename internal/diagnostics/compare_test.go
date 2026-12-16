@@ -27,7 +27,12 @@ func TestCompare(t *testing.T) {
  "interval_max_ns":0,"interval_max_at_ns":0,"interval_over_budget":0,
  "mute_changes":[],"mute_changes_dropped":0,"last_block_end_ns":0,"events":[],"events_dropped":0,"first_audio_error":{"at_ns":0,"kind":"stopped"}}`)
 	lost := write("lost", strings.NewReplacer(`changes_dropped":0`, `changes_dropped":1`, `events_dropped":0`, `events_dropped":2`).Replace(string(data)))
+	rig := write("rig", strings.NewReplacer(`"version":1`, `"version":2`, `"mode":"nam"`, `"mode":"rig"`).Replace(string(data)))
 	var out strings.Builder
+	if err := Compare(&out, []string{path, rig}); err != nil || !strings.Contains(out.String(), "tui/rig") {
+		t.Fatal(err, out.String())
+	}
+	out.Reset()
 	if err := Compare(&out, []string{zero, path, lost}); err != nil {
 		t.Fatal(err)
 	}

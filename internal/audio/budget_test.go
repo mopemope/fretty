@@ -10,7 +10,7 @@ import (
 )
 
 // Keep wall-clock observations separate from benchmark means and driver stats.
-func measureRoute(t *testing.T, label string, m *dsp.Mono) {
+func measureRoute(t *testing.T, label string, m *dsp.Mono, switching bool) {
 	for _, n := range []int{64, 128, 256, 512} {
 		r, err := newRoute(2, 0, n, m)
 		if err != nil {
@@ -21,6 +21,9 @@ func measureRoute(t *testing.T, label string, m *dsp.Mono) {
 		m.SetMuted(false)
 		var times [500]time.Duration
 		for i := range times {
+			if switching {
+				m.SetBypass(i%2 == 0)
+			}
 			start := time.Now()
 			r.data(out, in, uint32(n))
 			times[i] = time.Since(start)
@@ -37,5 +40,5 @@ func TestNAMBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	measureRoute(t, "synthetic", m)
+	measureRoute(t, "synthetic", m, false)
 }

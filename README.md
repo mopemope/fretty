@@ -275,3 +275,35 @@ IR は mono 48 kHz WAV（PCM16/24、float32）、最大1 MiB・4096標本です�
 各段の in_db / out_db は -60〜12、mix は0〜1（省略時1）、bypass は段全体を迂回します。
 role は明示した用途であり、IR の自動追加はありません。複数段の負荷は構成ごとに異なります。
 Rig の診断だけ version 2、mode rig となり、従来の version 1 と比較できます。
+
+### Rig の編集
+
+実入力 TUI で `e` を押すたびに Rig → Gate → EQ → Master → 通常表示に切り替わります。
+`j` / `l` で段、上下で項目、左右で値を変更します。ON は右、OFF は左です。
+EQ の Band 項目でバンドを選びます。変更はセッション中のみ有効です。
+`m`、`u`、`q`、`t`、`a`、`b`、メトロノームの操作は通常表示と共通です。
+
+次の値は Rig JSON のトップレベルに追加できます。省略時はゲートと DC 除去が無効で、トーンはフラットです。
+
+```json
+{
+  "gate": {"enabled": true, "threshold_db": -55, "hold_ms": 20, "release_ms": 50, "range_db": 80},
+  "master": {"dc_block": true, "bass_db": 0, "middle_db": 0, "treble_db": 0}
+}
+```
+
+各ブロックには次のように `eq` を指定できます。位置は `pre` または `post`。
+bands を指定する場合は6個で、空のオブジェクトは各位置の既定値を使います。
+既定の並びは low_cut、low_shelf、bell、bell、high_shelf、high_cut です。
+周波数は20〜20000 Hz、Q は0.2〜10、シェルフとベルのゲインは±15 dB です。
+
+```json
+{"eq":{"position":"post","bands":[{"enabled":true,"hz":80},{},{"enabled":true,"kind":"bell","hz":425,"db":2,"q":1},{},{},{}]}}
+```
+
+NAM 段の `normalize` は -18 dB を目標に正規化し、`calibrate` は入力を校正します。
+後続 NAM 用の出力校正 `send_calibrated` と同じ段での正規化は排他です。
+すべて既定 OFF。校正を使うときだけ、`rig check --file PATH` または TUI の
+`--rig PATH` の直後に `--full-scale-dbu N` で既知の機材値を指定してください。
+補正量は rig check と編集画面で確認できます。補正だけで各段の正の増幅合計が
+12 dB を超える場合や必要な値が欠けている場合は起動を拒否します。

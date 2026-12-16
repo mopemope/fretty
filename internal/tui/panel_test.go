@@ -316,3 +316,36 @@ func TestGuitarOutputBoost(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestRigEditor(t *testing.T) {
+	r := &dsp.Rig{Blocks: []dsp.Block{{ID: "a", File: "../nam/testdata/synthetic.nam", Kind: "nam", Mix: 1}}}
+	m, err := r.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPanel(&m.Controls, "RIG", config.Preset{Rig: r})
+	p.width, p.height = 38, 10
+	key := func(code rune) { next, _ := p.Update(tea.KeyPressMsg{Code: code}); p = next.(panel) }
+	for _, page := range []string{"Rig", "Gate", "EQ", "Master"} {
+		key('e')
+		key(tea.KeyRight)
+		view := p.View().Content
+		if !strings.Contains(view, page) || !p.muted {
+			t.Fatal(view)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if ansi.StringWidth(line) > 38 {
+				t.Fatal(line)
+			}
+		}
+	}
+	v := m.Settings()
+	if !v.Blocks[0].Bypass || !v.Gate.Enabled || !v.Master.DC {
+		t.Fatal("edit")
+	}
+	key('u')
+	key('m')
+	if !p.muted {
+		t.Fatal("mute")
+	}
+}

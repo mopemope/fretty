@@ -7,29 +7,39 @@ import (
 )
 
 type Block struct {
-	ID     string  `json:"id"`
-	Kind   string  `json:"kind"`
-	Role   string  `json:"role"`
-	File   string  `json:"file"`
-	Size   string  `json:"size,omitempty"`
-	InDB   int     `json:"in_db"`
-	OutDB  int     `json:"out_db"`
-	Mix    float32 `json:"mix"`
-	Bypass bool    `json:"bypass"`
+	EQ             EQ      `json:"eq,omitzero"`
+	Normalize      bool    `json:"normalize"`
+	Calibrate      bool    `json:"calibrate"`
+	SendCalibrated bool    `json:"send_calibrated"`
+	ID             string  `json:"id"`
+	Kind           string  `json:"kind"`
+	Role           string  `json:"role"`
+	File           string  `json:"file"`
+	Size           string  `json:"size,omitempty"`
+	InDB           int     `json:"in_db"`
+	OutDB          int     `json:"out_db"`
+	Mix            float32 `json:"mix"`
+	Bypass         bool    `json:"bypass"`
 }
 
 type Rig struct {
-	Blocks []Block `json:"blocks"`
+	Gate      Gate     `json:"gate"`
+	Master    Master   `json:"master"`
+	FullScale *float64 `json:"-"`
+	Blocks    []Block  `json:"blocks"`
 }
 
 type stage struct {
-	model        *nam.Model
-	ir           *fir
-	in, out, mix float32
-	bypass       bool
+	model      *nam.Model
+	ir         *fir
+	pre, post  equalizer
+	correction float32
+	input      float32
 }
 
 type chain struct {
+	gate   gateState
+	master equalizer
 	stages []stage
 	dry    [512]float32
 }
@@ -40,12 +50,22 @@ func (r Rig) Prepare() (*Mono, error) {
 	}
 	c := &chain{}
 	seen := map[string]bool{}
-	for _, b := range r.Blocks {
-		if b.ID == "" || seen[b.ID] || b.InDB < MinGainDB || b.InDB > MaxGainDB || b.OutDB < MinGainDB || b.OutDB > MaxGainDB || !finite(b.Mix) || b.Mix < 0 || b.Mix > 1 {
-			return nil, fmt.Errorf("block %q: ID、gain または mix が不正です", b.ID)
+	e := Edit{Gate: r.Gate, Master: r.Master}
+	if e.Gate == (Gate{}) {
+		e.Gate = DefaultGate()
+	}
+	mono := &Mono{chain: c, dryGain: 1}
+	for index, b := range r.Blocks {
+		if b.ID == "" || seen[b.ID] {
+			return nil, fmt.Errorf("block ID %q が空または重複しています", b.ID)
 		}
 		seen[b.ID] = true
-		s := stage{in: coefficients[b.InDB-MinGainDB], out: coefficients[b.OutDB-MinGainDB], mix: b.Mix, bypass: b.Bypass}
+		if b.EQ == (EQ{}) {
+			b.EQ = DefaultEQ()
+		}
+		e.Blocks[index] = BlockEdit{b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
+		var s stage
+		var info NAMInfo
 		switch b.Kind {
 		case "nam":
 			size := b.Size
@@ -57,6 +77,7 @@ func (r Rig) Prepare() (*Mono, error) {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
 			s.model = m.model
+			info = m.info
 		case "ir":
 			if b.Size != "" {
 				return nil, fmt.Errorf("%q: IR に size は指定できません", b.ID)
@@ -73,9 +94,32 @@ func (r Rig) Prepare() (*Mono, error) {
 		default:
 			return nil, fmt.Errorf("%q: kind は nam または ir です", b.ID)
 		}
+		if b.SendCalibrated {
+			found := false
+			for _, later := range r.Blocks[index+1:] {
+				if later.Kind == "nam" {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, fmt.Errorf("%q: 後続 NAM が必要です", b.ID)
+			}
+		}
+		adj, err := b.correction(info, r.FullScale)
+		if err != nil {
+			return nil, fmt.Errorf("%q: %w", b.ID, err)
+		}
+		mono.corrections[index] = adj
+		s.input, s.correction = float32(linear(adj.Input)), float32(linear(adj.Output))
 		c.stages = append(c.stages, s)
 	}
-	return &Mono{chain: c, dryGain: 1}, nil
+	p, err := e.compile(len(r.Blocks))
+	if err != nil {
+		return nil, err
+	}
+	mono.effects.Store(p)
+	return mono, nil
 }
 
 func (m *Mono) wet(x []float32) bool {
@@ -83,9 +127,10 @@ func (m *Mono) wet(x []float32) bool {
 		m.model.Process(x, x)
 		return true
 	}
+	p := m.effects.Load()
 	for len(x) > 0 {
 		n := min(len(x), 512)
-		if !m.chain.process(x[:n]) {
+		if !m.chain.process(x[:n], p) {
 			return false
 		}
 		x = x[n:]
@@ -93,40 +138,54 @@ func (m *Mono) wet(x []float32) bool {
 	return true
 }
 
-func (c *chain) process(x []float32) bool {
+func (c *chain) process(x []float32, p *plan) bool {
+	if p.Gate.Enabled {
+		c.gate.process(x, p.gate)
+	}
 	for i := range c.stages {
-		s := &c.stages[i]
-		if s.bypass {
+		s, b, a := &c.stages[i], &p.Blocks[i], &p.params[i]
+		if b.Bypass {
 			continue
 		}
-		if s.mix != 1 {
+		if b.Mix != 1 {
 			copy(c.dry[:], x)
 		}
-		if s.in != 1 {
-			for j := range x {
-				x[j] *= s.in
-				if !finite(x[j]) {
-					return false
-				}
-			}
+		if !scale(x, a.in*s.input) || !s.pre.process(x, &a.pre) {
+			return false
 		}
 		if s.ir != nil {
 			s.ir.process(x)
 		} else {
 			s.model.Process(x, x)
 		}
+		if !scale(x, s.correction) || !s.post.process(x, &a.post) {
+			return false
+		}
 		for j, v := range x {
 			if !finite(v) {
 				return false
 			}
-			if s.mix != 1 {
-				v = v*s.mix + c.dry[j]*(1-s.mix)
+			if b.Mix != 1 {
+				v = v*b.Mix + c.dry[j]*(1-b.Mix)
 			}
-			x[j] = v * s.out
+			x[j] = v * a.out
 			if !finite(x[j]) {
+				return false
+			}
+		}
+	}
+	return c.master.process(x, &p.master)
+}
+
+func scale(x []float32, gain float32) bool {
+	if gain != 1 {
+		for i := range x {
+			x[i] *= gain
+			if !finite(x[i]) {
 				return false
 			}
 		}
 	}
 	return true
 }
+func (c *Controls) Correction(i int) Correction { return c.corrections[i] }

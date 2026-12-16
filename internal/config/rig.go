@@ -16,6 +16,8 @@ import (
 
 func LoadRig(path string) (Preset, error) {
 	var raw struct {
+		Gate    dsp.Gate         `json:"gate"`
+		Master  dsp.Master       `json:"master"`
 		Version int              `json:"schema_version"`
 		Name    string           `json:"name"`
 		Input   *int             `json:"input_db"`
@@ -29,29 +31,44 @@ func LoadRig(path string) (Preset, error) {
 	if !st.Mode().IsRegular() {
 		return Preset{}, errors.New("rig は通常ファイルが必要です")
 	}
-	if err := readJSON(path, &raw); err != nil {
+	raw.Gate = dsp.DefaultGate()
+	var value jsontext.Value
+	if err := readJSON(path, &value); err != nil {
+		return Preset{}, err
+	}
+	dec := jsontext.NewDecoder(bytes.NewReader(value))
+	for {
+		tok, err := dec.ReadToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil || tok.Kind() == 'n' {
+			return Preset{}, errors.New("null または JSON が不正です")
+		}
+	}
+	if err := json.Unmarshal(value, &raw, json.RejectUnknownMembers(true)); err != nil {
 		return Preset{}, err
 	}
 	valid := func(v *int) bool { return v != nil && *v >= dsp.MinGainDB && *v <= dsp.MaxGainDB }
+	if raw.Gate.Release == 0 {
+		return Preset{}, errors.New("release_ms は1以上が必要です")
+	}
 	if raw.Version != 1 || strings.TrimSpace(raw.Name) == "" || !valid(raw.Input) || !valid(raw.Output) || len(raw.Blocks) < 1 || len(raw.Blocks) > 8 {
 		return Preset{}, errors.New("rig の version、名前、ゲイン、ブロック数が不正です")
 	}
 	dir, _ := filepath.Split(path)
-	r := &dsp.Rig{}
+	r := &dsp.Rig{Gate: raw.Gate, Master: raw.Master}
 	for i, data := range raw.Blocks {
-		dec := jsontext.NewDecoder(bytes.NewReader(data))
-		for {
-			tok, err := dec.ReadToken()
-			if err == io.EOF {
-				break
-			}
-			if err != nil || tok.Kind() == 'n' {
-				return Preset{}, fmt.Errorf("block %d: null または JSON が不正です", i)
-			}
-		}
-		b := dsp.Block{Mix: 1}
-		if err := json.Unmarshal(data, &b, json.RejectUnknownMembers(true)); err != nil {
+		b := dsp.Block{Mix: 1, EQ: dsp.DefaultEQ()}
+		if err := json.Unmarshal(data, &b, json.RejectUnknownMembers(true), json.WithUnmarshalers(json.UnmarshalFunc(decodeBands))); err != nil {
 			return Preset{}, fmt.Errorf("block %d: %w", i, err)
+		}
+		var fields map[string]jsontext.Value
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return Preset{}, err
+		}
+		if _, ok := fields["size"]; ok && b.Size == "" {
+			return Preset{}, errors.New("size が不正です")
 		}
 		if strings.TrimSpace(b.File) == "" || strings.TrimSpace(b.ID) == "" {
 			return Preset{}, errors.New("block に file と id が必要です")
@@ -79,4 +96,19 @@ func (p Preset) DoubleCab() bool {
 		}
 	}
 	return false
+}
+
+// JSON array decoding clears elements. Apply partial objects to each band's defaults.
+func decodeBands(data []byte, bands *[6]dsp.Band) error {
+	var raw [6]jsontext.Value
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*bands = dsp.DefaultEQ().Bands
+	for i, v := range raw {
+		if err := json.Unmarshal(v, &bands[i], json.RejectUnknownMembers(true)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

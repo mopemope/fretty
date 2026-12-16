@@ -19,6 +19,8 @@ import (
 )
 
 type panel struct {
+	editor
+
 	bpm                      int
 	clicking                 bool
 	otherInput, otherOutput  int
@@ -28,7 +30,7 @@ type panel struct {
 	reading                  tuner.Reading
 	controls                 *dsp.Controls
 	demoTick                 func()
-	hasNAM                   bool
+	hasEffects               bool
 	name                     string
 	current, held            dsp.Peaks
 	width, height            int
@@ -51,7 +53,7 @@ func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 		return r
 	}, name)
 	return panel{
-		bpm: 120, controls: controls, hasNAM: preset.HasEffects(), name: name, muted: true,
+		editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: true,
 		input: preset.InputDB, output: preset.OutputDB,
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
@@ -116,6 +118,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
 			return p, nil
 		}
+		if p.rig != nil && !p.tuning() && p.editKey(key, msg.IsRepeat, p.controls) {
+			return p, nil
+		}
 		switch key {
 		case "q", "ctrl+c", "esc":
 			p.mute(true)
@@ -150,11 +155,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		case "a":
-			if p.hasNAM && !p.tuning() && !msg.IsRepeat {
+			if p.hasEffects && !p.tuning() && !msg.IsRepeat {
 				p.swapMemory()
 			}
 		case "b":
-			if !p.tuning() && p.hasNAM && !msg.IsRepeat {
+			if !p.tuning() && p.hasEffects && !msg.IsRepeat {
 				p.controls.SetBypass(!p.controls.Bypassed())
 			}
 		case "m":
@@ -216,7 +221,7 @@ func (p panel) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.ReportFocus = true
-	if p.latest != nil || p.hasNAM {
+	if p.latest != nil || p.hasEffects {
 		v.KeyboardEnhancements.ReportEventTypes = true
 		v.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	}
@@ -246,15 +251,18 @@ func (p panel) View() tea.View {
 			pitch = p.reading.Pitch
 		}
 		upper, lower = tunerRows(pitch)
-	} else if p.hasNAM {
+	} else if p.hasEffects {
 		mode := "\x1b[1;36mNAM\x1b[0m"
+		if p.rig != nil {
+			mode = "RIG"
+		}
 		if p.controls.Bypassed() {
 			mode = "\x1b[1;33mBYPASS\x1b[0m"
 		}
 		header += "  " + mode + "  [b] 切替"
 	}
 	label := "MODEL   "
-	if p.hasNAM {
+	if p.hasEffects {
 		label = "GAIN A  MODEL "
 		if p.memoryB {
 			label = "GAIN B  MODEL "
@@ -269,7 +277,7 @@ func (p panel) View() tea.View {
 			status = "ON"
 		}
 		lower = fmt.Sprintf("[k] %s %3d BPM [ ]", status, p.bpm)
-		if p.hasNAM {
+		if p.hasEffects {
 			lower += "  [a] ゲイン A/B"
 		}
 	}
@@ -284,6 +292,12 @@ func (p panel) View() tea.View {
 		lower,
 		"↑↓ / Tab 選択    ←→ 1 dB    0 戻す",
 		"m 消音  u 解除  r ピーク消去  q 終了",
+	}
+	if p.rig != nil && !p.tuning() {
+		lines[2] = "[t] チューナー  [e] Rig 編集"
+		if p.page != 0 {
+			p.renderEdit(lines, w, p.controls)
+		}
 	}
 	pad := strings.Repeat(" ", (p.width-w)/2)
 	v.SetContent(strings.Repeat("\n", min(3, (p.height-len(lines))/2)) + pad + strings.Join(lines, "\n"+pad))

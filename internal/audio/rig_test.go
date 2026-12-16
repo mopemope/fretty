@@ -114,12 +114,12 @@ func TestRigRoute(t *testing.T) {
 }
 func TestRigBudget(t *testing.T) {
 	s := testRig(t, 256, 1)
-	measureRoute(t, "NAM+256", prepared(t, s))
+	measureRoute(t, "NAM+256", prepared(t, s), false)
 	s.Blocks[1] = s.Blocks[0]
 	s.Blocks[1].ID = "second"
-	measureRoute(t, "2 NAM", prepared(t, s))
+	measureRoute(t, "2 NAM", prepared(t, s), false)
 	if os.Getenv("FRETTY_LONG_BUDGET") == "1" {
-		measureRoute(t, "NAM+4096", prepared(t, testRig(t, 4096, 1)))
+		measureRoute(t, "NAM+4096", prepared(t, testRig(t, 4096, 1)), false)
 	}
 }
 func BenchmarkRig(b *testing.B) {
@@ -134,6 +134,49 @@ func BenchmarkRig(b *testing.B) {
 			r.mono.SetMuted(false)
 			b.ReportAllocs()
 			for b.Loop() {
+				r.data(out, in, uint32(n))
+			}
+			if r.halted() {
+				b.Fatal("fault")
+			}
+		})
+	}
+}
+
+func effectsRig(t testing.TB) *dsp.Mono {
+	s := testRig(t, 256, 1)
+	s.Gate = dsp.DefaultGate()
+	s.Gate.Enabled = true
+	s.Master = dsp.Master{DC: true, Bass: 2, Middle: -2, Treble: 1}
+	for i := range s.Blocks {
+		eq := dsp.DefaultEQ()
+		for j := range eq.Bands {
+			eq.Bands[j].Enabled = true
+			eq.Bands[j].DB = 1
+		}
+		s.Blocks[i].EQ = eq
+	}
+	return prepared(t, s)
+}
+
+func TestRigEffectsBudget(t *testing.T) {
+	measureRoute(t, "FX", effectsRig(t), false)
+	measureRoute(t, "FX bypass", effectsRig(t), true)
+}
+func BenchmarkSwitch(b *testing.B) {
+	for _, n := range []int{64, 128, 256, 512} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			m := effectsRig(b)
+			r, err := newRoute(2, 0, n, m)
+			if err != nil {
+				b.Fatal(err)
+			}
+			in := bytes.Repeat(pcm(.1, 0), n)
+			out := make([]byte, len(in))
+			m.SetMuted(false)
+			b.ReportAllocs()
+			for b.Loop() {
+				m.SetBypass(!m.Bypassed())
 				r.data(out, in, uint32(n))
 			}
 			if r.halted() {

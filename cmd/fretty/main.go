@@ -22,11 +22,11 @@ const usage = `使い方:
   fretty version
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config validate --file PATH
-  fretty rig check --file PATH
+  fretty rig check --file PATH [--full-scale-dbu N]
   fretty model check --file PATH.nam [--size default|smallest|full]
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
   fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
-  fretty tui --file PATH [--preset PATH | --rig PATH] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
+  fretty tui --file PATH [--preset PATH | --rig PATH [--full-scale-dbu N]] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
   fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
   fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
 `
@@ -63,8 +63,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case len(args) >= 3 && (args[0] == "bypass" || args[0] == "nam" || args[0] == "tui") && args[1] == "--file" && args[2] != "":
 		opts := args[3:]
 		var preset, rig, diagnostics string
+		var scale *float64
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--rig" && opts[1] != "" {
 			rig, opts = opts[1], opts[2:]
+			if len(opts) >= 2 && opts[0] == "--full-scale-dbu" {
+				var err error
+				scale, err = fullScale(opts[1])
+				if err != nil {
+					fmt.Fprintln(stderr, err)
+					return 2
+				}
+				opts = opts[2:]
+			}
 		}
 		if rig == "" && args[0] == "tui" && len(opts) >= 2 && opts[0] == "--preset" && opts[1] != "" {
 			preset, opts = opts[1], opts[2:]
@@ -107,6 +117,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stderr, err)
 				return 1
 			}
+			cfg.Rig.FullScale = scale
 			warnRig(stderr, cfg.Preset)
 		} else if preset != "" {
 			if cfg.ModelFile != "" {
@@ -138,11 +149,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-	case len(args) == 4 && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+	case (len(args) == 4 || len(args) == 6 && args[4] == "--full-scale-dbu") && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
 		p, err := config.LoadRig(args[3])
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
+		}
+		if len(args) == 6 {
+			p.Rig.FullScale, err = fullScale(args[5])
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 2
+			}
 		}
 		m, err := p.Rig.Prepare()
 		if err != nil {
@@ -154,6 +172,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if !m.ProbeRig() {
 			fmt.Fprintln(stderr, "Rig 非有限出力")
 			return 1
+		}
+		for i, b := range p.Rig.Blocks {
+			c := m.Correction(i)
+			fmt.Fprintf(stdout, "%q 補正 IN %+.2f / OUT %+.2f dB\n", b.ID, c.Input, c.Output)
 		}
 		warnRig(stderr, p)
 		fmt.Fprintf(stdout, "Rig %q: %d blocks OK\n", p.Name, len(p.Rig.Blocks))
@@ -193,4 +215,12 @@ func warnRig(w io.Writer, p config.Preset) {
 	if p.DoubleCab() {
 		fmt.Fprintln(w, "警告: amp_cab の直後に cab IR があります。キャビネットの二重適用を確認してください")
 	}
+}
+
+func fullScale(arg string) (*float64, error) {
+	v, err := strconv.ParseFloat(arg, 64)
+	if err != nil || !(v >= -40 && v <= 40) {
+		return nil, fmt.Errorf("--full-scale-dbu は -40〜40 が必要です")
+	}
+	return &v, nil
 }

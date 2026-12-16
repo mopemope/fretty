@@ -167,3 +167,23 @@ func TestRigCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestCalibratedRig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rig.json")
+	if err := os.WriteFile(filepath.Join(dir, "a.nam"), []byte(`{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"metadata":{"input_level_dbu":0,"loudness":-20},"weights":[1]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"schema_version":1,"name":"test","input_db":0,"output_db":0,"gate":{"enabled":true},"master":{"bass_db":2},"blocks":[{"id":"x","kind":"nam","file":"a.nam","calibrate":true,"normalize":true,"eq":{"position":"pre","bands":[{"enabled":true},{},{},{},{},{}]}}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"rig", "check", "--file", path}
+	var out bytes.Buffer
+	if run(args, &out, &out) == 0 {
+		t.Fatal("guessed scale")
+	}
+	out.Reset()
+	if run(append(args, "--full-scale-dbu", "3"), &out, &out) != 0 || !strings.Contains(out.String(), "IN +3.00 / OUT +2.00") {
+		t.Fatal(out.String())
+	}
+}
