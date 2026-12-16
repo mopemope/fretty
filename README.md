@@ -1,6 +1,6 @@
 # fretty
 
-Linux 向けの個人用ギターアンプです。ZOOM AMS-22 のギター入力を PC 内蔵スピーカーの左右に送り、[バイパス](docs/pr1-5-device-test.md)と [Princeton Deluxe による NAM 再生](docs/nam-device-test.md)の両方で、ギター音と再ミュートによる消音を確認しました。TUI は未実装です。
+Linux 向けの個人用ギターアンプです。ZOOM AMS-22 のギター入力を PC 内蔵スピーカーの左右に送り、[バイパス](docs/pr1-5-device-test.md)と [Princeton Deluxe による NAM 再生](docs/nam-device-test.md)の両方で、ギター音と再ミュートによる消音を確認しました。実機で確認したのは行入力版です。TUI は合成音と Null バックエンドで検証しています。
 
 ## 初回のローカル確認
 
@@ -120,7 +120,25 @@ cp -n config.local.json config.nam.local.json
 
 `model_file` には信頼できる 48 kHz・mono のローカルモデルを指定します。例えば `"model_file": "../models/princeton.nam"` は設定ファイルのディレクトリを基準に解決します。絶対パスも使えます。`~` や環境変数は展開しません。`config validate` はモデルを開きません。
 
-### 実機試験の手順（再生の許可後のみ）
+### TUI の操作（実機再生の許可後のみ）
+
+音声対応版の `./bin/fretty tui --file config.nam.local.json` は、下記の実機試験と同じ機材を開きます。事前に出力端子、小音量、DIRECT MONITOR と LOOPBACK の OFF を確認します。標準入出力は端末が必要です。`model_file` が空または省略なら BYPASS、指定時は NAM のモデル名（未設定ならファイル名）が表示されます。モデル読込失敗時は終了します。
+
+起動時は **MUTED** で、入力・出力とも 0 dB です。操作に Enter は不要です。
+
+| キー | 操作 |
+| --- | --- |
+| ↑ / ↓ または Tab | INPUT（NAM の前）と OUTPUT（NAM の後）を選択 |
+| ← / → | 選択中のゲインを 1 dB ずつ変更（−60 〜 +12 dB） |
+| 0 | 選択中のゲインを 0 dB に戻す |
+| u / m | ミュート解除 / 消音 |
+| q / Esc / Ctrl+C | 消音して終了 |
+
+38 列 × 10 行未満に縮小した場合と、端末からフォーカス喪失の通知が届いた場合は消音します。復帰後は改めて `u` で解除します。ゲインは保存されません。モデル変更は終了後に設定ファイルを変更して再起動します。
+
+入力段ですでにクリップした信号は INPUT を下げても復元できません。リミッターはないため、増幅時には出力のクリッピングにも注意してください。
+
+### 行入力版の実機試験の手順（再生の許可後のみ）
 
 1. AMS-22 の DIRECT MONITOR と LOOPBACK が OFF であること、PC の出力端子と小音量を確認します。音声対応版（`make build-audio`）で以下のどちらかを実行します。
    - NAM 推論は `./bin/fretty nam --file config.nam.local.json`。モデルの読込・初期化に失敗すると、音声機材を開く前に終了します。バイパスには切り替わりません。

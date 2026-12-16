@@ -1,0 +1,152 @@
+// Package tui provides the keyboard controls for a single amp session.
+package tui
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+type panel struct {
+	controls                 *dsp.Controls
+	name                     string
+	width, height            int
+	input, output            int
+	outputSelected           bool
+	muted, quitting, blurred bool
+}
+
+func newPanel(controls *dsp.Controls, name string) panel {
+	controls.SetMuted(true)
+	controls.SetGains(0, 0)
+	// Both the file name and the metadata are external terminal text.
+	name = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return '�'
+		}
+		return r
+	}, name)
+	return panel{controls: controls, name: name, muted: true}
+}
+
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string) error {
+	defer controls.SetMuted(true)
+	p := tea.NewProgram(newPanel(controls, name), tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
+		tea.WithWindowSize(80, 24)) // Fallback for non-TTY tests. A terminal supplies its own size.
+	_, err := p.Run()
+	return err
+}
+
+func (p panel) Init() tea.Cmd { return nil }
+
+func (p panel) small() bool { return p.width < 38 || p.height < 10 }
+
+func (p *panel) mute(on bool) {
+	p.muted = on
+	p.controls.SetMuted(on)
+}
+
+func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if p.quitting {
+		return p, nil
+	}
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		p.width, p.height = msg.Width, msg.Height
+		if p.small() {
+			p.mute(true)
+		}
+	case tea.FocusMsg:
+		p.blurred = false
+	case tea.BlurMsg:
+		p.blurred = true
+		p.mute(true)
+	case tea.KeyPressMsg:
+		key := msg.Keystroke()
+		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
+			return p, nil
+		}
+		switch key {
+		case "q", "ctrl+c", "esc":
+			p.mute(true)
+			p.quitting = true
+			return p, tea.Quit
+		case "m":
+			p.mute(true)
+		case "u":
+			if !msg.IsRepeat {
+				p.mute(false)
+			}
+		case "tab", "shift+tab":
+			p.outputSelected = !p.outputSelected
+		case "up":
+			p.outputSelected = false
+		case "down":
+			p.outputSelected = true
+		case "left", "right", "0":
+			gain := &p.input
+			if p.outputSelected {
+				gain = &p.output
+			}
+			switch key {
+			case "left":
+				*gain = max(dsp.MinGainDB, *gain-1)
+			case "right":
+				*gain = min(dsp.MaxGainDB, *gain+1)
+			case "0":
+				*gain = 0
+			}
+			p.controls.SetGains(p.input, p.output)
+		}
+	}
+	return p, nil
+}
+
+func gainRow(label string, db int, selected bool, width int) string {
+	// Place unity at the same position on both scales.
+	n := width - 22
+	pos := (db - dsp.MinGainDB) * (n - 1) / (dsp.MaxGainDB - dsp.MinGainDB)
+	bar := strings.Repeat("━", pos) + "●" + strings.Repeat("─", n-1-pos)
+	row := fmt.Sprintf("  %-6s  %s  %+3d dB", label, bar, db)
+	if selected {
+		return "\x1b[1;36m›" + row[1:] + "\x1b[0m"
+	}
+	return row
+}
+
+func (p panel) View() tea.View {
+	v := tea.NewView("")
+	v.AltScreen = true
+	v.ReportFocus = true
+	if p.small() {
+		v.SetContent(ansi.Truncate("MUTED  •  38×10 以上に拡大  q 終了", max(0, p.width), ""))
+		return v
+	}
+	w := min(68, p.width-2)
+	state := "\x1b[1;32m●  ON AIR\x1b[0m"
+	if p.muted {
+		state = "\x1b[1;33m■  MUTED\x1b[0m"
+	}
+	header := "\x1b[1mFRETTY\x1b[0m"
+	rule := "\x1b[2m" + strings.Repeat("─", w) + "\x1b[0m"
+	lines := []string{
+		header + strings.Repeat(" ", w-6-ansi.StringWidth(state)) + state,
+		"MODEL   " + ansi.Truncate(p.name, w-8, "…"),
+		rule,
+		gainRow("INPUT", p.input, !p.outputSelected, w),
+		gainRow("OUTPUT", p.output, p.outputSelected, w),
+		rule,
+		"↑↓ / Tab 選択    ←→ 1 dB    0 戻す",
+		"m 消音    u 解除    q 終了",
+	}
+	pad := strings.Repeat(" ", (p.width-w)/2)
+	v.SetContent(strings.Repeat("\n", min(3, (p.height-len(lines))/2)) + pad + strings.Join(lines, "\n"+pad))
+	return v
+}

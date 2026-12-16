@@ -31,5 +31,5 @@ func NewNAM(data []byte) (*Mono, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Mono{model: model}, nil
+	return &Mono{model: model, name: f.Metadata.Name}, nil
 }
