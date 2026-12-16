@@ -83,6 +83,8 @@ func (b *browser) entry() library.Entry {
 }
 
 type libraryResult struct {
+	edited       *config.Preset
+	loadedRig    bool
 	next, backup *library.Ready
 	fade         *library.Fade
 	saved        string
@@ -114,6 +116,14 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 			b.visible = false
 		}
 		b.status = msg.err.Error()
+		return p, nil
+	}
+	if msg.edited != nil {
+		b.draft.Change(*msg.edited)
+		if msg.loadedRig {
+			b.draft.Index = 0
+			b.markRecent()
+		}
 		return p, nil
 	}
 	if msg.saved != "" {
@@ -316,14 +326,24 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+y":
 		b.draft.Undo(true)
 	case "+", "enter", "x", "d", "h", "l", "z", "w":
-		if err := b.draft.Apply(key, b.entry()); err != nil {
-			b.status = err.Error()
-		} else if key == "+" || key == "enter" {
-			s.Clock++
-			s.Entries[b.ids[b.cursor]].Recent = s.Clock
-			if b.recent {
-				b.filter()
+		e := b.entry()
+		selectAsset := key == "+" || key == "enter"
+		if key == "z" || selectAsset && e.Kind == "rig" {
+			// File I/O and NAM construction stay off the event loop. Only the
+			// UI owns the real undo/redo stacks, and busy keeps selection stable.
+			candidate := library.Draft{Preset: b.draft.Preset, Index: b.draft.Index}
+			b.busy = true
+			return p, func() tea.Msg {
+				if err := candidate.Apply(key, e); err != nil {
+					return libraryResult{err: err}
+				}
+				return libraryResult{edited: &candidate.Preset, loadedRig: selectAsset}
 			}
+		}
+		if err := b.draft.Apply(key, e); err != nil {
+			b.status = err.Error()
+		} else if selectAsset {
+			b.markRecent()
 		}
 	case "v", "p":
 		if s.Offline {
@@ -333,6 +353,15 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p.prepareSwitch(key)
 	}
 	return p, nil
+}
+
+func (b *browser) markRecent() {
+	s := b.session
+	s.Clock++
+	s.Entries[b.ids[b.cursor]].Recent = s.Clock
+	if b.recent {
+		b.filter()
+	}
 }
 
 func (p *panel) openLibrary(live bool) {

@@ -492,3 +492,31 @@ Esc、ミュート操作、フォーカス喪失、画面縮小は保留中の�
 export GOWORK=off GOTOOLCHAIN=local
 CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkMIDIRig$' -benchmem -count=3 -benchtime=200x ./internal/tui
 ```
+
+### 拡張 PR 7g — NAM サイズ変更時の履歴保護
+
+[ライブラリの編集](../internal/library/session.go)で `z` を押すと、選択段の参照先を
+`ReadAsset` で読み、SHA256 を照合した同じバイト列から [NewSizedNAM](../internal/dsp/nam.go)
+で変更先のモデルを構築する。途中の分岐が未完成でも対象段だけを確認できる。
+[保存済み Rig の取り込み](../internal/library/save.go)では、参照を固定するときに
+バイパス中の段を含めて `smallest` の可否を確認する。走査時のモデル構築は行わない。
+
+[TUI](../internal/tui/library.go) は検証を別のコマンドで実行し、成功した場合だけ
+編集中の Rig を履歴に1回追加する。失敗時は選択中の段、Undo・Redo、最近の選択を維持する。
+検証用のモデルは演奏には使わない。保存時と再生時にも従来の検証を行う。
+
+[BenchmarkDraftSize](../internal/library/size_test.go) で、1段の合成 NAM を default から
+smallest に変更する編集処理を測定した。Ryzen 9 4900HS、Go 1.27.5、Linux amd64、
+cgo 無効、各 1,000 回 × 3 試行。各試行の平均時間の中央値を示す。
+
+| モデル | 変更前（69a366d、検証なし） | 変更後（ファイル読込・検証込み） |
+|---|---:|---:|
+| Linear（固定） | 0.395 µs、誤って受理 | 36.3 µs、拒否 |
+| SlimmableContainer（可変） | 0.200 µs、受理 | 164 µs、受理 |
+
+編集時の処理時間はファイルやモデルによって変わる。音声 callback の負荷と実機での操作時間は含まない。
+
+```sh
+export GOWORK=off GOTOOLCHAIN=local
+CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkDraftSize$' -benchtime=1000x -count=3 -benchmem ./internal/library
+```

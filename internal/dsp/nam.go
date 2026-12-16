@@ -55,7 +55,7 @@ func NewSizedNAM(data []byte, size string) (*Mono, error) {
 			}
 		}
 		if !supported {
-			return nil, fmt.Errorf("固定サイズのため smallest (Lite) は選択できません")
+			return nil, fmt.Errorf("固定サイズのため smallest は選択できません")
 		}
 		value = 0
 	default:

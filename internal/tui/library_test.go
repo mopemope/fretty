@@ -97,15 +97,19 @@ func TestLibraryPreview(t *testing.T) {
 func TestLibraryBadCandidate(t *testing.T) {
 	p, s := testLibrary(t)
 	sendLibrary(&p, 'i')
-	sendLibrary(&p, 'z')
 	old := p.controls
-	cmd := sendLibrary(&p, 'p')
+	cmd := sendLibrary(&p, 'z')
+	if cmd == nil || !p.browser.busy {
+		t.Fatal("missing validation")
+	}
 	m, quit := p.Update(cmd())
 	p = m.(panel)
 	if quit != nil || s.Next != nil || p.controls != old || !p.muted || !strings.Contains(p.browser.status, "固定サイズ") {
 		t.Fatal(p.browser.status)
 	}
-	sendLibrary(&p, 'u')
+	if p.browser.draft.Preset.Rig.Blocks[0].Size != "" || p.browser.busy {
+		t.Fatal("invalid size committed")
+	}
 	cmd = sendLibrary(&p, 'p')
 	m, _ = p.Update(tea.BlurMsg{})
 	m, quit = m.Update(cmd())
@@ -333,5 +337,90 @@ func TestLibraryMerge(t *testing.T) {
 	loaded, err := config.LoadRig(filepath.Join(s.Dir, "merge.json"))
 	if err != nil || loaded.Rig.Blocks[3].Branch != "post" {
 		t.Fatal("round trip", err)
+	}
+}
+
+func TestLibrarySizeEdit(t *testing.T) {
+	p, s := testLibrary(t)
+	// The catalog cursor stays on a fixed model while the second stage
+	// references a variable model outside the catalog.
+	const linear = `{"version":"0.5.4","sample_rate":48000,"architecture":"Linear","config":{"receptive_field":1,"bias":false},"weights":[1]}`
+	const variable = `{"version":"0.5.4","sample_rate":48000,"architecture":"SlimmableContainer","config":{"submodels":[{"max_value":0.5,"model":` + linear + `},{"max_value":1,"model":` + linear + `}]}}`
+	path := filepath.Join(t.TempDir(), "variable.nam")
+	if err := os.WriteFile(path, []byte(variable), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.Evaluate = func(context.Context, config.Preset, *library.Ready) (*library.Fade, error) {
+		t.Fatal("editing started a switch")
+		return nil, nil
+	}
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'g')
+	b := p.browser
+	if err := b.draft.Apply("+", library.Entry{Kind: "nam", Path: path}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := sendLibrary(&p, 'z')
+	if cmd == nil || !b.busy || p.muted || b.draft.Index != 1 {
+		t.Fatal("validation")
+	}
+	sendLibrary(&p, 'm')
+	if !p.controls.Muted() {
+		t.Fatal("mute blocked")
+	}
+	result := cmd()
+	if b.draft.Preset.Rig.Blocks[1].Size != "" {
+		t.Fatal("worker edited live draft")
+	}
+	m, quit := p.Update(result)
+	p = m.(panel)
+	if quit != nil || b.busy || !p.muted || b.draft.Preset.Rig.Blocks[1].Size != "smallest" || s.Clock != 0 {
+		t.Fatal("edit", b.status)
+	}
+	sendLibrary(&p, 'u')
+	if b.draft.Preset.Rig.Blocks[1].Size != "" {
+		t.Fatal("undo")
+	}
+	sendLibrary(&p, tea.KeyLeft)
+	cmd = sendLibrary(&p, 'z')
+	m, _ = p.Update(cmd())
+	p = m.(panel)
+	if !strings.Contains(p.View().Content, "固定サイズ") {
+		t.Fatal("missing status", b.status)
+	}
+	b.draft.Undo(true)
+	if b.draft.Preset.Rig.Blocks[1].Size != "smallest" {
+		t.Fatal("redo lost")
+	}
+}
+
+func TestLibraryLoadRigHistory(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Offline = true
+	b := p.browser
+	b.visible = true
+	q := p.currentPreset()
+	q.Name = "loaded"
+	if err := library.SaveAs(s.Dir, "saved.json", q); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.IncludeSaved("saved.json"); err != nil {
+		t.Fatal(err)
+	}
+	b.filter()
+	sendLibrary(&p, tea.KeyDown)
+	sendLibrary(&p, 'd')
+	cmd := sendLibrary(&p, tea.KeyEnter)
+	if cmd == nil || !b.busy {
+		t.Fatal("missing rig validation")
+	}
+	m, _ := p.Update(cmd())
+	p = m.(panel)
+	if b.draft.Index != 0 || b.draft.Preset.Name != "loaded" || s.Entries[1].Recent != 1 {
+		t.Fatal(b.status)
+	}
+	sendLibrary(&p, 'u')
+	if len(b.draft.Preset.Rig.Blocks) != 2 || b.draft.Preset.Name != "original" {
+		t.Fatal("undo import")
 	}
 }
