@@ -1,14 +1,17 @@
 export GOWORK := off
 export GOTOOLCHAIN := local
 
-.PHONY: check build check-audio build-audio demo demo-guitar demo-silent
+.PHONY: check check-skills build check-audio build-audio demo demo-guitar demo-silent
 
-check:
+check: check-skills
 	@files=$$(gofmt -l .) || exit 1; if test -n "$$files"; then echo "$$files"; exit 1; fi
 	go mod tidy -diff
 	CGO_ENABLED=0 go vet ./...
 	CGO_ENABLED=0 go test -count=1 ./...
 	CGO_ENABLED=0 go build -mod=readonly ./...
+
+check-skills:
+	CGO_ENABLED=0 go run ./internal/checkskills
 
 demo:
 	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset presets/demo-riff.json --riff
