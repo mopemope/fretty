@@ -41,7 +41,9 @@ func LoadPreset(path string) (Preset, error) {
 	}
 	model := *raw.ModelFile
 	if !filepath.IsAbs(model) {
-		model = filepath.Join(filepath.Dir(path), model)
+		// Leave symlinks, .. and trailing separators for the OS to resolve.
+		dir, _ := filepath.Split(path)
+		model = dir + model
 	}
 	return Preset{Name: *raw.Name, ModelFile: model, InputDB: *raw.InputDB, OutputDB: *raw.OutputDB}, nil
 }

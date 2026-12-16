@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -67,4 +69,45 @@ func TestPresetValidation(t *testing.T) {
 	}
 	check(clean+" {}", false)
 	check(clean+strings.Repeat(" ", maxBytes+1-len(clean)), false)
+}
+
+func TestPresetRelativeModelPath(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "library", "set"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("library/set", filepath.Join(dir, "amps")); err != nil {
+		t.Fatal(err)
+	}
+	// Lexically cleaning any of the three paths would select this other file.
+	if err := os.WriteFile(filepath.Join(dir, "clean.nam"), []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "library", "clean.nam"), []byte("expected"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "clean.json")
+	for _, tc := range []struct {
+		name, model string
+		wantErr     error
+	}{
+		{"symlink parent", "amps/../clean.nam", nil},
+		{"missing parent", "missing/../clean.nam", os.ErrNotExist},
+		{"trailing slash", "clean.nam/", syscall.ENOTDIR},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.Replace(clean, "amps/clean.nam", tc.model, 1)
+			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			p, err := LoadPreset(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(p.ModelFile)
+			if !errors.Is(err, tc.wantErr) || err == nil && string(data) != "expected" {
+				t.Fatalf("read %q: got %q, %v; want error %v", p.ModelFile, data, err, tc.wantErr)
+			}
+		})
+	}
 }
