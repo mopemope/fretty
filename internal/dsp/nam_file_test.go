@@ -54,9 +54,11 @@ func TestNAMFileLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Keep the JSON valid on both sides of the documented size limit.
+	// Put the closing brace at the last allowed byte so a short read
+	// invalidates the JSON. The extra byte is legal trailing whitespace.
+	model = bytes.TrimSpace(model)
 	data := bytes.Repeat([]byte(" "), limit+1)
-	copy(data, model)
+	copy(data[limit-len(model):limit], model)
 	path := filepath.Join(t.TempDir(), "large.nam")
 	if err := os.WriteFile(path, data[:limit], 0600); err != nil {
 		t.Fatal(err)
