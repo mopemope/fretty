@@ -424,3 +424,44 @@ func TestLibraryLoadRigHistory(t *testing.T) {
 		t.Fatal("undo import")
 	}
 }
+
+func TestLibraryCancelValidation(t *testing.T) {
+	p, s := testLibrary(t)
+	q := p.currentPreset()
+	q.Name = "discarded"
+	if err := library.SaveAs(s.Dir, "saved.json", q); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.IncludeSaved("saved.json"); err != nil {
+		t.Fatal(err)
+	}
+	b := p.browser
+	b.filter()
+	sendLibrary(&p, 'i')
+	sendLibrary(&p, tea.KeyDown)
+	load := sendLibrary(&p, tea.KeyEnter)
+	if load == nil {
+		t.Fatal("missing load")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if b.visible || b.busy {
+		t.Fatal("Esc did not close the editor during validation")
+	}
+	sendLibrary(&p, 'i')
+	check := sendLibrary(&p, 'z')
+	if check == nil {
+		t.Fatal("new edit blocked")
+	}
+	m, _ := p.Update(load())
+	p = m.(panel)
+	if !b.busy || s.Clock != 0 || b.draft.Preset.Name != "original" {
+		t.Fatal("stale Rig applied")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, 'i')
+	sendLibrary(&p, 'd')
+	p.Update(check())
+	if b.status != "" || b.busy || len(b.draft.Preset.Rig.Blocks) != 2 {
+		t.Fatal("stale size error", b.status)
+	}
+}
