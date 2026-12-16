@@ -99,30 +99,59 @@ func budgetWaveNet(t testing.TB, c int) string {
 	return path
 }
 
+type overlapCase struct {
+	name        string
+	width, taps int
+	twoNAM      bool
+}
+
+var overlapCases = []overlapCase{
+	{"FX", 0, 256, false},
+	{"Wave8", 8, 256, false},
+	{"TwoWave8", 8, 256, true},
+	{"Wave16", 16, 256, false},
+	{"LongIR", 0, 4096, false},
+	{"Wave8LongIR", 8, 4096, false},
+}
+
+func (tc overlapCase) rig(t testing.TB) dsp.Rig {
+	spec := testRig(t, tc.taps, 1)
+	if tc.width > 0 {
+		spec.Blocks[0].File = budgetWaveNet(t, tc.width)
+	}
+	if tc.twoNAM {
+		second := spec.Blocks[0]
+		second.ID = "second"
+		spec.Blocks = slices.Insert(spec.Blocks, 1, second)
+	}
+	enableEffects(&spec)
+	return spec
+}
+
+// Regular CI does not execute benchmarks. Exercise each generated model
+// and verify that different gain settings produce distinct, nonzero data.
+func TestOverlapFixtures(t *testing.T) {
+	for _, tc := range overlapCases {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := tc.rig(t)
+			a, b := prepared(t, spec), prepared(t, spec)
+			b.SetGains(-3, -6)
+			o := overlapFixture(t, a, b, 128)
+			if !o.process(128) {
+				t.Fatal("route fault")
+			}
+			silence := make([]byte, len(o.out))
+			if bytes.Equal(o.out, silence) || bytes.Equal(o.temp, silence) || bytes.Equal(o.out, o.temp) {
+				t.Fatal("silent or identical mixed and candidate buffers")
+			}
+		})
+	}
+}
+
 func BenchmarkSwitchGapless(b *testing.B) {
-	for _, tc := range []struct {
-		name        string
-		width, taps int
-		twoNAM      bool
-	}{
-		{"FX", 0, 256, false},
-		{"Wave8", 8, 256, false},
-		{"TwoWave8", 8, 256, true},
-		{"Wave16", 16, 256, false},
-		{"LongIR", 0, 4096, false},
-		{"Wave8LongIR", 8, 4096, false},
-	} {
+	for _, tc := range overlapCases {
 		b.Run(tc.name, func(b *testing.B) {
-			spec := testRig(b, tc.taps, 1)
-			if tc.width > 0 {
-				spec.Blocks[0].File = budgetWaveNet(b, tc.width)
-			}
-			if tc.twoNAM {
-				second := spec.Blocks[0]
-				second.ID = "second"
-				spec.Blocks = slices.Insert(spec.Blocks, 1, second)
-			}
-			enableEffects(&spec)
+			spec := tc.rig(b)
 			for _, n := range []int{64, 128, 256, 512} {
 				for _, dual := range []bool{false, true} {
 					label := "single"
@@ -138,8 +167,6 @@ func BenchmarkSwitchGapless(b *testing.B) {
 	}
 }
 
-// Use -benchtime=1000x for the budget comparison. For longer runs the
-// percentile covers the final 1000 blocks, the max and overruns cover all.
 func benchmarkOverlap(b *testing.B, spec dsp.Rig, n int, dual bool) {
 	a, next := prepared(b, spec), prepared(b, spec)
 	next.SetGains(-3, -6)
@@ -156,32 +183,49 @@ func benchmarkOverlap(b *testing.B, spec dsp.Rig, n int, dual bool) {
 			b.Fatal("warmup")
 		}
 	}
-	const capacity = 1000
-	var samples [capacity]time.Duration
-	var count, over int
-	var peak time.Duration
+	// Use b.N so all statistics cover exactly the same blocks even
+	// when the benchmark runner chooses more than 1000 iterations.
+	samples := make([]time.Duration, b.N)
 	period := time.Second * time.Duration(n) / 48000
 	b.ReportAllocs()
-	for b.Loop() {
+	b.ResetTimer()
+	for i := range samples {
 		start := time.Now()
 		if !run() {
 			b.Fatal("fault or mute")
 		}
-		elapsed := time.Since(start)
-		samples[count%capacity] = elapsed
-		peak = max(peak, elapsed)
-		if elapsed > period {
-			over++
-		}
-		count++
+		samples[i] = time.Since(start)
 	}
-	window := samples[:min(count, capacity)]
-	slices.Sort(window)
-	p99 := window[len(window)-1-len(window)/100]
+	b.StopTimer()
+	p99, peak, over := overlapStats(samples, period)
 	b.ReportMetric(float64(p99), "ns/p99")
 	b.ReportMetric(float64(peak), "ns/max")
 	b.ReportMetric(100*float64(p99)/float64(period), "pct-period/p99")
 	b.ReportMetric(float64(over), "overruns")
+}
+
+// Nearest rank p99, with the deadline counted as met at equality.
+func overlapStats(samples []time.Duration, period time.Duration) (time.Duration, time.Duration, int) {
+	slices.Sort(samples)
+	n := len(samples)
+	over := 0
+	for _, elapsed := range samples {
+		if elapsed > period {
+			over++
+		}
+	}
+	return samples[n-1-n/100], samples[n-1], over
+}
+
+func TestOverlapStats(t *testing.T) {
+	samples := make([]time.Duration, 2000)
+	for i := range samples {
+		samples[i] = time.Duration(len(samples) - i)
+	}
+	p99, peak, over := overlapStats(samples, 1980)
+	if p99 != 1980 || peak != 2000 || over != 20 {
+		t.Fatal(p99, peak, over)
+	}
 }
 
 func TestOverlapMix(t *testing.T) {
