@@ -151,8 +151,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		m.SetGains(p.InputDB, p.OutputDB)
 		m.SetMuted(false)
-		x := [512]float32{.25}
-		if !m.Process(x[:], x[:]) {
+		if !m.ProbeRig() {
 			fmt.Fprintln(stderr, "Rig 非有限出力")
 			return 1
 		}

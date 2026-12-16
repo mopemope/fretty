@@ -36,6 +36,26 @@ func prepared(t testing.TB, s dsp.Rig) *dsp.Mono {
 	}
 	return m
 }
+func TestRigProbeLateOverflow(t *testing.T) {
+	s := testRig(t, 513, 0)
+	s.Blocks = s.Blocks[1:]
+	b := &s.Blocks[0]
+	b.InDB, b.OutDB = 12, 12
+	data, err := os.ReadFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(data[len(data)-4:], math.Float32bits(math.MaxFloat32))
+	if err := os.WriteFile(b.File, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := prepared(t, s)
+	m.SetMuted(false)
+	if m.ProbeRig() {
+		t.Fatal("missed overflow at tap 513")
+	}
+}
+
 func TestRigRoute(t *testing.T) {
 	s := testRig(t, 3, 1)
 	m := prepared(t, s)
