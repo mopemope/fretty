@@ -30,6 +30,7 @@ func RunLibrary(in io.Reader, out io.Writer, dir string) error {
 }
 
 type browser struct {
+	midiTarget                       bool
 	session                          *library.Session
 	cancel                           context.CancelFunc
 	queued                           string
@@ -214,16 +215,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		}
-		if key != "g" || s.Evaluate == nil || p.muted {
-			p.mute(true)
-		} else {
-			p.clicking = false
-			p.controls.SetMetronome(0)
-		}
-		b.original = p.currentPreset()
-		b.draft = library.Draft{Preset: library.Clone(b.original)}
-		b.visible = true
-		b.status = ""
+		p.openLibrary(key == "g")
 		return p, nil
 	}
 	if b.prompt != "" {
@@ -277,7 +269,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		b.interruptSwitch()
 	}
-	if b.busy && b.switching && !b.interrupted && b.poll == nil && s.Return == nil && !msg.IsRepeat && (key == "p" || key == "v") {
+	if b.busy && b.switching && !b.midiTarget && !b.interrupted && b.poll == nil && s.Return == nil && !msg.IsRepeat && (key == "p" || key == "v") {
 		b.queued = key
 		b.cancel()
 	}
@@ -342,18 +334,46 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return p, nil
 }
 
+func (p *panel) openLibrary(live bool) {
+	b := p.browser
+	s := b.session
+	if !live || s.Evaluate == nil || p.muted {
+		p.mute(true)
+	} else {
+		p.clicking = false
+		p.controls.SetMetronome(0)
+	}
+	b.original = p.currentPreset()
+	b.draft = library.Draft{Preset: library.Clone(b.original)}
+	b.visible = true
+	b.status = ""
+}
+
 func (p panel) prepareSwitch(key string) (tea.Model, tea.Cmd) {
+	return p.prepareTarget(key, nil)
+}
+
+func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.Cmd) {
 	b := p.browser
 	q, original := b.draft.Preset, b.original
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
 	b.switching, b.busy = true, true
+	b.midiTarget = target != nil
 	evaluate, restore := b.session.Evaluate, b.session.Return
 	return p, func() tea.Msg {
 		var result libraryResult
 		if key == "n" {
 			result.next = restore
 		} else {
+			if target != nil {
+				// Load, check the catalog hash and pin assets off the event loop.
+				d := library.Draft{Preset: q}
+				if err := d.Apply("enter", *target); err != nil {
+					return libraryResult{err: err}
+				}
+				q = d.Preset
+			}
 			result.next, result.err = library.Prepare(q)
 			if result.err == nil && key == "v" && ctx.Err() == nil {
 				result.backup, result.err = library.Prepare(original)
