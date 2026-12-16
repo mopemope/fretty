@@ -1,13 +1,15 @@
 package tui
 
 import (
+	"math"
+	"strings"
+	"testing"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/tuner"
-	"strings"
-	"testing"
 )
 
 func TestGainMemory(t *testing.T) {
@@ -21,7 +23,7 @@ func TestGainMemory(t *testing.T) {
 	check := func(label string, in, out int) {
 		t.Helper()
 		v := p.View().Content
-		if !strings.Contains(v, "MODEL "+label+" ") || p.input != in || p.output != out || strings.Count(v, "\n") != 9 {
+		if !strings.Contains(v, "GAIN "+label+"  MODEL Clean / Amp") || p.input != in || p.output != out || strings.Count(v, "\n") != 9 {
 			t.Fatal(v)
 		}
 		for _, l := range strings.Split(v, "\n") {
@@ -53,6 +55,15 @@ func TestGainMemory(t *testing.T) {
 	if p.muted || !m.Bypassed() || p.held.Input != 1 {
 		t.Fatal(p)
 	}
+	// Check the published pair as well as panel state.
+	var samples [240]float32
+	for i := range samples {
+		samples[i] = 1
+	}
+	want := float32(math.Pow(10, -19.0/20)) * float32(math.Pow(10, -6.0/20))
+	if !m.Process(samples[:], samples[:]) || samples[0] >= .1 || samples[0] <= want || samples[239] != want {
+		t.Fatal(samples[0], samples[239], want)
+	}
 	key('t')
 	key('a')
 	check("A", -19, -6)
@@ -60,6 +71,7 @@ func TestGainMemory(t *testing.T) {
 	send(tea.BlurMsg{})
 	key('a')
 	send(tea.FocusMsg{})
+	check("A", -19, -6)
 	send(tea.WindowSizeMsg{Width: 37, Height: 10})
 	key('a')
 	send(size)
@@ -70,6 +82,24 @@ func TestGainMemory(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestMemoryRepeatWithoutTuner(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Riff", config.Preset{ModelFile: "amp"})
+	p.width, p.height = 38, 10
+	kb := p.View().KeyboardEnhancements
+	if !kb.ReportEventTypes || !kb.ReportAllKeysAsEscapeCodes {
+		t.Fatal("repeat reporting disabled")
+	}
+	for _, repeat := range []bool{false, true, true} {
+		next, _ := p.Update(tea.KeyPressMsg{Code: 'a', IsRepeat: repeat})
+		p = next.(panel)
+		if !p.memoryB {
+			t.Fatal("repeated swap")
+		}
+	}
+}
+
 func memoryLoop() func() {
 	var m dsp.Mono
 	p := newPanel(&m.Controls, "Amp", config.Preset{ModelFile: "a", InputDB: -60})

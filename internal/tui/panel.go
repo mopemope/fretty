@@ -191,7 +191,7 @@ func (p panel) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.ReportFocus = true
-	if p.latest != nil {
+	if p.latest != nil || p.hasNAM {
 		v.KeyboardEnhancements.ReportEventTypes = true
 		v.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	}
@@ -230,9 +230,9 @@ func (p panel) View() tea.View {
 	}
 	label := "MODEL   "
 	if p.hasNAM {
-		label = "MODEL A "
+		label = "GAIN A  MODEL "
 		if p.memoryB {
-			label = "MODEL B "
+			label = "GAIN B  MODEL "
 		}
 		if !p.tuning() {
 			lower = "[a] ゲイン A/B"
@@ -240,7 +240,7 @@ func (p panel) View() tea.View {
 	}
 	lines := []string{
 		header + strings.Repeat(" ", max(0, w-ansi.StringWidth(header)-ansi.StringWidth(state))) + state,
-		label + ansi.Truncate(p.name, w-8, "…"),
+		label + ansi.Truncate(p.name, w-len(label), "…"),
 		upper,
 		gainRow("INPUT", p.input, !p.outputSelected, w),
 		meterRow("PRE", p.current.Input, p.held.Input, w),

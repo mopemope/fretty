@@ -18,5 +18,6 @@
 
 ## PR 2b · codex/gain-memory
 
-- internal/tui/{panel,memory_test}.go、README、本文書。NAM 読込時に a でゲイン A/B を切り替え、矢印・0 で編集。MODEL 行の A/B は選択中のゲイン組。
+- internal/tui/{panel,memory_test}.go、README、本文書。NAM 読込時に a でゲイン A/B を切り替え、矢印・0 で編集。GAIN A/B は選択中のゲイン組。
+- 再レビューでリフでもリピート通知を要求し、A/B 切替時の公開値を音声出力で検証。再検証成功。BenchmarkMemory は 956.8 ns/op、0 allocs/op。
 - PR 2a 記載の音声検証成功。BenchmarkMemory（組の交換・公開と 256 標本のバイパス処理、端末描画を除く）920.2 ns/op、0 B/op、0 allocs/op。端末ごとのキーリピート通知は未確認。
