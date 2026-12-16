@@ -3,6 +3,7 @@ package tui
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -20,7 +21,7 @@ func TestPanelTuner(t *testing.T) {
 	size := tea.WindowSizeMsg{Width: 38, Height: 10}
 	send(size)
 	key('t')
-	if strings.Contains(p.View().Content, "TUNER") || m.Generation() != 0 {
+	if strings.Contains(p.View().Content, "[t]") || m.Generation() != 0 {
 		t.Fatal("unavailable")
 	}
 	var result tuner.Reading
@@ -95,7 +96,32 @@ func TestTunerRows(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 38, 10
 	next, _ := p.Update(tea.KeyPressMsg{Code: 't'})
-	if strings.Contains(next.View().Content, "TUNER") || p.controls.Generation() != 0 {
+	if strings.Contains(next.View().Content, "[t]") || p.controls.Generation() != 0 {
 		t.Fatal("demo")
 	}
+}
+
+func TestTunerExpiryBetweenTicks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var m dsp.Mono
+		p := newPanel(&m.Controls, "BYPASS", config.Preset{})
+		p.width, p.height = 38, 10
+		send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+		var result tuner.Reading
+		p.latest = func() tuner.Reading { return result }
+		send(tea.KeyPressMsg{Code: 't'})
+		result = tuner.Reading{Generation: m.Generation(), At: time.Now(), Pitch: tuner.Pitch{Note: "A4", Hz: 440}}
+		time.Sleep(240 * time.Millisecond)
+		send(meterTick{})
+		if !strings.Contains(p.View().Content, "A4") {
+			t.Fatal("missing pitch")
+		}
+		time.Sleep(10 * time.Millisecond)
+		// A key can trigger a redraw before another meter tick arrives.
+		send(tea.KeyPressMsg{Code: 'u'})
+		view := p.View().Content
+		if strings.Contains(view, "A4") || !strings.Contains(view, "1弦ずつ") || !strings.Contains(view, "ON AIR") {
+			t.Fatal(view)
+		}
+	})
 }

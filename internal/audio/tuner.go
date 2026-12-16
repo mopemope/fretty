@@ -15,12 +15,13 @@ type pitchBlock struct {
 	invalid  bool
 }
 
-// Single callback producer and single worker consumer. Only the indices
-// and the immutable latest result are shared outside their owner's turn.
+// Single callback producer and single worker consumer. Atomic indices
+// transfer ownership of slots. droppedEnd signals gaps even without a slot.
 type analysis struct {
 	slots       [128]pitchBlock
 	write, read atomic.Uint64
-	pos         uint64 // producer advances even when full
+	pos         uint64        // producer advances even when full
+	droppedEnd  atomic.Uint64 // first usable position after the most recent drop
 	result      atomic.Pointer[tuner.Reading]
 
 	// Worker-owned contiguous history.
@@ -36,6 +37,7 @@ func (a *analysis) stage(x []float32, gen uint64) bool {
 	a.pos += uint64(len(x))
 	w := a.write.Load()
 	if w-a.read.Load() >= uint64(len(a.slots)) {
+		a.droppedEnd.Store(a.pos)
 		return false
 	}
 	s := &a.slots[w%uint64(len(a.slots))]
@@ -91,8 +93,21 @@ func (a *analysis) update(now time.Time) {
 		}
 		a.read.Store(i + 1)
 	}
+	// A full queue can be followed by silence or a stalled producer.
+	// Don't wait for the next successful enqueue to discover that gap.
+	if a.used == 0 {
+		return
+	}
+	if a.end < a.droppedEnd.Load() {
+		a.reset()
+		return
+	}
 	if a.used == len(a.window) && a.end >= a.next {
 		p := tuner.Detect(&a.window)
+		if a.end < a.droppedEnd.Load() {
+			a.reset()
+			return
+		}
 		a.result.Store(&tuner.Reading{Pitch: p, Generation: a.gen, At: now})
 		// Keep sample cadence despite variable callback and polling sizes.
 		if a.next == 0 {

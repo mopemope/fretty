@@ -86,7 +86,7 @@ func TestTunerQueue(t *testing.T) {
 		send(1)
 	}
 	a.update(now)
-	if a.used != pos+len(a.slots) {
+	if a.used != 0 {
 		t.Fatal(a.used)
 	}
 	send(64)
@@ -211,5 +211,95 @@ func TestTunerLatestWindow(t *testing.T) {
 	}
 	if a.used != 0 || !a.latest().At.IsZero() {
 		t.Fatal("input stalled")
+	}
+}
+
+func TestTunerClosing(t *testing.T) {
+	r, err := newBypassRoute(1, 0, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.analysis = &analysis{}
+	r.mono.ToggleTuner()
+	r.mono.SetMuted(false)
+	// close has begun, but the mute store hasn't reached the callback yet.
+	r.closing.Store(true)
+	out := pcm(1, 1)
+	ok, muted := r.process(out, pcm(.25), 1)
+	if ok || !muted || !bytes.Equal(out, pcm(0, 0)) || r.analysis.write.Load() != 0 || r.fault.Load() != 0 {
+		t.Fatalf("closing: ok=%t muted=%t out=%x", ok, muted, out)
+	}
+}
+
+func TestTunerOverflowWithoutNextBlock(t *testing.T) {
+	r, err := newBypassRoute(1, 0, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &analysis{}
+	r.analysis = a
+	r.mono.ToggleTuner()
+	r.mono.SetMuted(false)
+	pos := 0
+	send := func() {
+		var x [64]float32
+		for i := range x {
+			x[i] = float32(math.Sin(2 * math.Pi * 110 * float64(pos) / 48000))
+			pos++
+		}
+		out := make([]byte, 512)
+		r.data(out, pcm(x[:]...), 64)
+		if !bytes.Equal(out[:8], pcm(x[0], x[0])) {
+			t.Fatal("dropped audio")
+		}
+	}
+	now := time.Now()
+	for range len(a.slots) + 1 {
+		send()
+	}
+	a.update(now)
+	if a.used != 0 || a.latest().Hz != 0 {
+		t.Fatalf("pre-gap data presented as fresh: %+v", a.latest())
+	}
+	for range 48 {
+		send()
+	}
+	a.update(now.Add(70 * time.Millisecond))
+	if a.latest().Note != "A2" {
+		t.Fatal("did not recover", a.latest())
+	}
+}
+
+func TestTunerNAMHistory(t *testing.T) {
+	// One-sample delay makes the last input during full dry audible in the
+	// first sample of the return fade. Muting must feed the delay a zero.
+	const delay = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":2,"bias":false},"weights":[0,1]}`
+	for _, muted := range []bool{false, true} {
+		r, err := newNAMRoute(1, 0, 256, []byte(delay))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.analysis = &analysis{}
+		r.mono.ToggleTuner()
+		r.mono.SetMuted(false)
+		r.data(make([]byte, 256*8), make([]byte, 256*4), 256)
+		out := pcm(0, 0)
+		r.data(out, pcm(.25), 1)
+		r.mono.SetMuted(muted)
+		r.data(out, pcm(.5), 1)
+		want := float32(.5)
+		if muted {
+			want = 0
+		}
+		if !bytes.Equal(out, pcm(want, want)) {
+			t.Fatal("dry", out)
+		}
+		r.mono.ToggleTuner()
+		r.mono.SetMuted(false)
+		r.data(out, pcm(0), 1)
+		want *= 1 - float32(239)/240
+		if !bytes.Equal(out, pcm(want, want)) || r.fault.Load() != 0 {
+			t.Fatal("history", muted, out)
+		}
 	}
 }

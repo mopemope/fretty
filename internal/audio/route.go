@@ -46,13 +46,17 @@ func (r *route) data(out, in []byte, frames uint32) {
 	r.process(out, in, frames)
 }
 
+func (r *route) halted() bool {
+	return r.closing.Load() || r.stopped.Load() || r.fault.Load() != 0
+}
+
 func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 	if uint64(frames) > uint64(len(r.scratch)) || len(out) != int(frames)*8 || len(in) != int(frames)*r.channels*4 {
 		clear(out)
 		r.fault.CompareAndSwap(0, faultBuffer)
 		return false, true
 	}
-	if r.fault.Load() != 0 || r.stopped.Load() {
+	if r.halted() {
 		clear(out)
 		return false, true
 	}
@@ -85,7 +89,13 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 		binary.NativeEndian.PutUint32(out[i*8:], bits)
 		binary.NativeEndian.PutUint32(out[i*8+4:], bits)
 	}
-	if staged && !r.stopped.Load() && !r.closing.Load() && r.fault.Load() == 0 {
+	// Shutdown may have started during inference. Commit output, peaks
+	// and the staged PRE block only if the stream is still running.
+	if r.halted() {
+		clear(out)
+		return false, true
+	}
+	if staged {
 		r.analysis.write.Add(1)
 	}
 	r.mono.PublishPeaks(dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)})

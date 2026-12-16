@@ -233,3 +233,27 @@ func TestPresetBeforeOpen(t *testing.T) {
 		t.Fatal("wrong startup gains", out)
 	}
 }
+
+func TestTunerWorkerLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := &analysis{}
+		join := a.start()
+		synctest.Wait()
+		join()
+		// A leaked ticker loop would keep changing lastPoll or race with this read.
+		last := a.lastPoll
+		time.Sleep(30 * time.Millisecond)
+		synctest.Wait()
+		if a.lastPoll != last {
+			t.Fatal("worker survived join")
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		// pulseID rejects the placeholder before any backend is initialized.
+		cfg := config.Config{Audio: config.Audio{InputDevice: "YOUR_INPUT"}}
+		if err := Run(context.Background(), cfg, nil, io.Discard, true, ""); err == nil || !strings.Contains(err.Error(), "input_device") {
+			t.Fatal(err)
+		}
+		// synctest requires all worker goroutines to exit.
+	})
+}

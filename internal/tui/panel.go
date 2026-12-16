@@ -21,7 +21,7 @@ import (
 type panel struct {
 	latest                   func() tuner.Reading
 	generation               uint64
-	pitch                    tuner.Pitch
+	reading                  tuner.Reading
 	controls                 *dsp.Controls
 	demoTick                 func()
 	hasNAM                   bool
@@ -84,11 +84,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.demoTick()
 		}
 		if p.tuning() {
-			r := p.latest()
-			p.pitch = tuner.Pitch{}
-			if r.Generation == p.generation && time.Since(r.At) < tuner.MaxAge {
-				p.pitch = r.Pitch
-			}
+			p.reading = p.latest()
 		}
 		p.current = p.controls.TakePeaks()
 		p.held.Input = max(p.held.Input, p.current.Input)
@@ -120,7 +116,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
 				p.generation = p.controls.ToggleTuner()
-				p.pitch = tuner.Pitch{}
+				p.reading = tuner.Reading{}
 			}
 		case "b":
 			if !p.tuning() && p.hasNAM && !msg.IsRepeat {
@@ -197,7 +193,12 @@ func (p panel) View() tea.View {
 	}
 	if p.tuning() {
 		header = "TUNER / DRY  [b] 無効"
-		upper, lower = tunerRows(p.pitch)
+		// A key or resize can redraw an expired reading between ticks.
+		var pitch tuner.Pitch
+		if p.reading.Generation == p.generation && time.Since(p.reading.At) < tuner.MaxAge {
+			pitch = p.reading.Pitch
+		}
+		upper, lower = tunerRows(pitch)
 	} else if p.hasNAM {
 		mode := "\x1b[1;36mNAM\x1b[0m"
 		if p.controls.Bypassed() {
