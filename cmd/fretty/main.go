@@ -232,6 +232,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "%q 補正 IN %+.2f / OUT %+.2f dB\n", b.ID, c.Input, c.Output)
 		}
 		warnRig(stderr, p)
+		if p.Rig.Mixer != nil && p.Rig.Mixer.AutoAlign {
+			l, r := m.Alignment()
+			fmt.Fprintf(stdout, "Auto Align 追加遅延 L=%d R=%d samples\n", l, r)
+		}
 		if m.HasStereoIR() {
 			if p.Rig.Blocks[len(p.Rig.Blocks)-1].Branch == "post" {
 				fmt.Fprintln(stdout, "共有後段: stereo IR (L/R)")

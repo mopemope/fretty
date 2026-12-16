@@ -2,11 +2,15 @@ package dsp
 
 import "fmt"
 
+const maxDelay = 4800
+
 // Mixer is fixed when the Rig is prepared. Pan and Balance are percentages.
 type Mixer struct {
-	Left    Lane `json:"left"`
-	Right   Lane `json:"right"`
-	Balance int  `json:"balance"`
+	Spread    int  `json:"spread,omitzero"`
+	AutoAlign bool `json:"auto_align,omitzero"`
+	Left      Lane `json:"left"`
+	Right     Lane `json:"right"`
+	Balance   int  `json:"balance"`
 }
 
 type Lane struct {
@@ -17,11 +21,14 @@ type Lane struct {
 }
 
 func (m Mixer) validate() error {
+	if m.Spread < -100 || m.Spread > 100 {
+		return fmt.Errorf("spread は -100〜100 です")
+	}
 	if m.Balance < -100 || m.Balance > 100 {
 		return fmt.Errorf("balance は -100〜100 です")
 	}
 	for _, b := range []Lane{m.Left, m.Right} {
-		if b.Pan < -100 || b.Pan > 100 || b.DelaySamples < 0 || b.DelaySamples > 4800 {
+		if b.Pan < -100 || b.Pan > 100 || b.DelaySamples < 0 || b.DelaySamples > maxDelay {
 			return fmt.Errorf("pan は -100〜100、delay_samples は 0〜4800 です")
 		}
 	}
@@ -37,9 +44,12 @@ type laneState struct {
 type branchMixer struct {
 	left, right laneState
 	muted       bool
+	lag         int
 }
 
-func (m Mixer) prepare() *branchMixer {
+func (m Mixer) prepare(lag int) *branchMixer {
+	m.Left.DelaySamples += max(0, lag)
+	m.Right.DelaySamples += max(0, -lag)
 	compile := func(b Lane, otherSolo bool) laneState {
 		if otherSolo && !b.Solo {
 			return laneState{}
@@ -50,13 +60,14 @@ func (m Mixer) prepare() *branchMixer {
 		if b.Invert {
 			gain = -1
 		}
+		pan := float32(b.Pan*(100+m.Spread)) / 100
 		return laneState{
 			delay: make([]float32, b.DelaySamples),
-			l:     gain * float32(100-b.Pan) / 200 * float32(100-max(0, m.Balance)) / 100,
-			r:     gain * float32(100+b.Pan) / 200 * float32(100+min(0, m.Balance)) / 100,
+			l:     gain * (100 - pan) / 200 * float32(100-max(0, m.Balance)) / 100,
+			r:     gain * (100 + pan) / 200 * float32(100+min(0, m.Balance)) / 100,
 		}
 	}
-	return &branchMixer{left: compile(m.Left, m.Right.Solo), right: compile(m.Right, m.Left.Solo)}
+	return &branchMixer{lag: lag, left: compile(m.Left, m.Right.Solo), right: compile(m.Right, m.Left.Solo)}
 }
 
 func (s *laneState) push(x float32) float32 {

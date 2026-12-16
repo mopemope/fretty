@@ -12,7 +12,7 @@ import (
 
 func TestMixerSave(t *testing.T) {
 	dir, _ := fixture(t)
-	const spec = `{"schema_version":1,"name":"mix","input_db":0,"output_db":0,"mixer":{"balance":50,"left":{"delay_samples":513,"invert":true},"right":{"solo":true,"pan":0}},"blocks":[{"id":"l","branch":"left","kind":"nam","file":"test.nam"},{"id":"r","branch":"right","kind":"nam","file":"test.nam"}]}`
+	const spec = `{"schema_version":1,"name":"mix","input_db":0,"output_db":0,"mixer":{"spread":-30,"auto_align":true,"balance":50,"left":{"delay_samples":513,"invert":true},"right":{"solo":true,"pan":0}},"blocks":[{"id":"l","branch":"left","kind":"nam","file":"test.nam"},{"id":"r","branch":"right","kind":"nam","file":"test.nam"}]}`
 	load := func(data string) (config.Preset, error) {
 		path := filepath.Join(dir, "test.json")
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
@@ -31,7 +31,7 @@ func TestMixerSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := dsp.Mixer{Balance: 50, Left: dsp.Lane{Pan: -100, DelaySamples: 513, Invert: true}, Right: dsp.Lane{Solo: true}}
+	want := dsp.Mixer{Spread: -30, AutoAlign: true, Balance: 50, Left: dsp.Lane{Pan: -100, DelaySamples: 513, Invert: true}, Right: dsp.Lane{Solo: true}}
 	if saved.Rig.Mixer == nil || *saved.Rig.Mixer != want {
 		t.Fatal(saved.Rig.Mixer)
 	}

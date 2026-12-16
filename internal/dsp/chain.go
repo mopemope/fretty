@@ -162,8 +162,9 @@ func (r Rig) Prepare() (*Mono, error) {
 		return nil, err
 	}
 	c := &chain{splitAt: split}
-	if r.Mixer != nil {
-		c.mixer = r.Mixer.prepare()
+	var probe *chain
+	if r.Mixer != nil && r.Mixer.shouldAlign() {
+		probe = &chain{right: &rightChannel{}}
 	}
 	if split < len(r.Blocks) {
 		c.right = &rightChannel{}
@@ -189,9 +190,9 @@ func (r Rig) Prepare() (*Mono, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%q: %w", b.ID, err)
 		}
+		size := b.Size
 		switch b.Kind {
 		case "nam":
-			size := b.Size
 			if size == "" {
 				size = "default"
 			}
@@ -238,11 +239,25 @@ func (r Rig) Prepare() (*Mono, error) {
 		}
 		mono.corrections[index] = adj
 		s.input, s.correction = float32(linear(adj.Input)), float32(linear(adj.Output))
+		if probe != nil && index >= split && !s.merged {
+			if !b.Bypass && b.Kind == "ir" && (b.Role == "room" || b.Role == "reverb") {
+				probe = nil // The bounded probe cannot measure a long reverb tail.
+			} else if err := probe.addProbeStage(s, data, size, b.Bypass); err != nil {
+				return nil, fmt.Errorf("%q: Align: %w", b.ID, err)
+			}
+		}
 		c.stages = append(c.stages, s)
 	}
 	p, err := e.compile(len(r.Blocks))
 	if err != nil {
 		return nil, err
+	}
+	if r.Mixer != nil {
+		lag := 0
+		if probe != nil {
+			lag = probe.measureLag(p, split)
+		}
+		c.mixer = r.Mixer.prepare(lag)
 	}
 	mono.effects.Store(p)
 	return mono, nil
