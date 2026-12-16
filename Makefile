@@ -14,7 +14,7 @@ demo:
 	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset presets/demo-riff.json --riff
 
 demo-guitar:
-	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset presets/demo.json
+	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset presets/demo.json --block-frames 128
 
 demo-silent:
 	CGO_ENABLED=0 go run -mod=readonly ./cmd/fretty tui --demo

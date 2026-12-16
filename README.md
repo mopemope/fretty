@@ -27,7 +27,9 @@ Linux + cgo の音声対応デモです。**どちらも実機の出力を開き
 | `make demo` | 合成した 4 秒のリフを繰り返し再生。録音デバイスは開きません。 |
 | `make demo-guitar` | AMS-22 のギター入力（左 ch 0）。自動演奏はありません。 |
 
-[自動演奏](presets/demo-riff.json)の OUTPUT は +7 dB、[ギター入力](presets/demo.json)は −18 dB です。どちらも INPUT 0 dB、MUTED で起動します。消音を確認してから `u` で再生、`m` で消音、`q` で終了します。再生中に `b` を押すと同じフレーズのまま NAM と BYPASS（原音）を聴き比べられます。自動演奏（`--riff`）では BYPASS 側だけを +7.4 dB 補正し、初期設定の JCM800 で 4 秒間の平均的な聴感音量をそろえています。固定補正のため、INPUT やモデルを変更すると音量差が出ることがあります。`make demo-guitar` には補正をかけません。入力を切り替えるときは終了してもう一方を起動します。
+[自動演奏](presets/demo-riff.json)の OUTPUT は +7 dB、[ギター入力](presets/demo.json)は 0 dB です。ギターは ↓ で OUTPUT を選び、→ で +12 dB まで上げられます。どちらも INPUT 0 dB、MUTED で起動します。消音を確認してから `u` で再生、`m` で消音、`q` で終了します。再生中に `b` を押すと同じフレーズのまま NAM と BYPASS（原音）を聴き比べられます。自動演奏（`--riff`）では BYPASS 側だけを +7.4 dB 補正し、初期設定の JCM800 で 4 秒間の平均的な聴感音量をそろえています。固定補正のため、INPUT やモデルを変更すると音量差が出ることがあります。`make demo-guitar` には補正をかけません。入力を切り替えるときは終了してもう一方を起動します。
+
+`make demo-guitar` は `--block-frames 128` で機材設定の希望値を今回の起動だけ上書きします。48 kHz で 1 ブロックは約 2.67 ms です。実際の入出力 period と往復遅延は環境によって変わります。直接 `tui` を実行する場合は `--preset` の後、`--diagnostics` の前に指定できます。省略時は機材設定の値を使います。
 
 両方とも `model_file` が空の `config.local.json` と、下記のモデルが必要です。起動時の自動取得はありません。
 
@@ -126,7 +128,7 @@ GOPROXY=off CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkFullRig$' -benchme
 
 ## 設定と実機試験
 
-普段の構成は ZOOM AMS-22 の左入力（`input_channel: 0`）から PC 側の Realtek ALC289 へのステレオ出力です。左右の入力は同じ信号だったため加算しません。希望値は 48 kHz / 256 フレームです。PC のヘッドホン端子は未確認です。
+普段の構成は ZOOM AMS-22 の左入力（`input_channel: 0`）から PC 側の Realtek ALC289 へのステレオ出力です。左右の入力は同じ信号だったため加算しません。希望値は 48 kHz / 128 フレームです。PC のヘッドホン端子は未確認です。
 
 **音切れは未解決です。** [メーターの実機試験](docs/tui-meter-device-test.md)では、AMS-22 本体の入力ゲインを下げた後、ミュート中の PRE は最大 −12.1 dBFS で CLIP は点灯しませんでした。再生中には音の途切れとプツプツ音があり、試験時間帯に PipeWire が fretty のアンダーランを記録しました。原因は調査中です。
 
@@ -143,7 +145,7 @@ pactl list sinks
 
 - ギター入力と再生先のステレオ出力を個別に選び、両方の `Name`、`Sample Specification`、`Channel Map`、`Active Port` を確認します。番号・説明文・モニター入力（`.monitor`）は使いません。PC 内蔵のアナログ出力は、スピーカーとヘッドホンで同じ sink 名を共有する場合があります。再生前に端子を確認してください。
 - 各端子がどのチャンネルに対応するかは機材側でも確認します。`input_channel` は source のチャンネルマップ内の 0 始まりの位置です。例えば `front-left,front-right` の場合、左が 0、右が 1 です。
-- Git 管理外の `config.local.json` に source 名を `input_device`、sink 名を `output_device` として設定します。`model_file` は空、初回の希望値は 48000 Hz / 256 frames とします。
+- Git 管理外の `config.local.json` に source 名を `input_device`、sink 名を `output_device` として設定します。`model_file` は空、初回の希望値は 48000 Hz / 128 frames とします。
 
 ```sh
 cp -n examples/config.json config.local.json
@@ -238,7 +240,7 @@ cp -n config.local.json config.nam.local.json
 `bypass`・`nam`・`tui` の末尾に `--diagnostics PATH` を付けます。例は `./bin/fretty nam --file config.nam.local.json --diagnostics /tmp/nam-256-01.json` です。毎回新しいパスを選びます。機材を開く前に 0600 で排他的に作成し、既存ファイルなら終了します。終了時に端末復元と音声の停止・解放を済ませてから JSON 1 件を書きます。書き出しとクローズは合計 2 秒で待機を打ち切ります。失敗時には空または不完全なファイルが残ることがあります。音声・機材識別子・モデルパスは記録しません。
 
 1. 毎回、AMS-22 の入力 ch 0、DIRECT MONITOR / LOOPBACK 両方 OFF、PC の Realtek ALC289 の同じ出力端子・小音量、ミュート起動と消音を確認します。上の手順でクリップを避けた入力ゲインを固定し、同じフレーズを同じ時間だけ演奏します。NAM は同じモデル、アプリの入出力ゲインは 0 dB に揃えます。
-2. 行入力 BYPASS/256 → 行入力 NAM/256 → TUI NAM/256 → TUI NAM/512 の順で比較します。512 用には希望の `block_frames` だけを変えた別のローカル設定を使います。可能なら最後に最初の条件を再試行します。診断を外して同じ比較を行い、計測の影響も確認します。
+2. 行入力 BYPASS/256 → 行入力 NAM/256 → TUI NAM/256 → TUI NAM/512 の順で比較します。256 と 512 用には希望の `block_frames` だけを変えた別のローカル設定を使います。可能なら最後に最初の条件を再試行します。診断を外して同じ比較を行い、計測の影響も確認します。
 3. 別端末の `pw-top` で該当ノードごとにミュート解除直前と再ミュート直後の ERR を控えます。各回の解除区間、入出力 period、Go 処理時間の最大・p99・超過回数、開始間隔の最大・超過回数、ERR の差分、聴感上の途切れの時刻を並べます。診断なしの回は解除時刻を手元で控え、取得できない値は未測定とします。
 4. BYPASS でも起きれば経路とスケジューリング、NAM だけならモデル負荷、TUI だけなら描画などの影響から調べます。512 だけで改善しても既定値は変更しません。
 

@@ -25,7 +25,7 @@ const usage = `使い方:
   fretty model check --file PATH.nam
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
   fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
-  fretty tui --file PATH [--preset PATH] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
+  fretty tui --file PATH [--preset PATH] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
   fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
   fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
 `
@@ -69,6 +69,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if riff {
 			opts = nil
 		}
+		var frames int
+		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--block-frames" {
+			n, err := strconv.Atoi(opts[1])
+			if err != nil || !config.ValidBlockFrames(n) {
+				fmt.Fprintln(stderr, "--block-frames は 64、128、256、512 のいずれかを指定してください")
+				return 2
+			}
+			frames, opts = n, opts[2:]
+		}
 		if len(opts) == 2 && opts[0] == "--diagnostics" && opts[1] != "" {
 			diagnostics = opts[1]
 		} else if len(opts) != 0 {
@@ -102,6 +111,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if !filepath.IsAbs(cfg.ModelFile) {
 				cfg.ModelFile = filepath.Join(filepath.Dir(args[2]), cfg.ModelFile)
 			}
+		}
+		if frames != 0 {
+			cfg.Audio.BlockFrames = frames
 		}
 		cfg.Riff = riff
 		if riff {

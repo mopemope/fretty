@@ -104,6 +104,11 @@ func TestPresetCommand(t *testing.T) {
 		msg  string
 	}{
 		{[]string{"tui", "--file", cfg, "--riff"}, 2, "使い方"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--block-frames", "128", "--diagnostics", report}, 1, "端末"},
+		{[]string{"tui", "--file", cfg, "--block-frames", "0"}, 2, "--block-frames"},
+		{[]string{"tui", "--file", cfg, "--block-frames", "127"}, 2, "--block-frames"},
+		{[]string{"tui", "--file", cfg, "--block-frames", "abc"}, 2, "--block-frames"},
+		{[]string{"tui", "--file", cfg, "--block-frames"}, 2, "使い方"},
 		{[]string{"tui", "--file", cfg, "--preset", preset, "--riff"}, 1, "端末"},
 		{[]string{"tui", "--file", cfg, "--preset"}, 2, "使い方"},
 		{[]string{"tui", "--file", cfg, "--preset", ""}, 2, "使い方"},
