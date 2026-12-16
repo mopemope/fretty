@@ -60,18 +60,18 @@ func TestControl(t *testing.T) {
 	for _, commands := range []string{"unmute\nmute\nunmute\nquit\n", "unmute\n", "unmute\nother\n"} {
 		r, _ := newRoute(1, 0, 64)
 		var w bytes.Buffer
-		if err := control(context.Background(), r, strings.NewReader(commands), &w); err != nil {
+		if err := control(context.Background(), r, strings.NewReader(commands), &w, ""); err != nil {
 			t.Fatal(err)
 		}
 		out := pcm(1, 1)
 		r.data(out, pcm(1), 1)
-		if !bytes.Equal(out, pcm(0, 0)) || !strings.Contains(w.String(), "バイパス中") {
+		if !bytes.Equal(out, pcm(0, 0)) || strings.Count(w.String(), "\n") != 1 {
 			t.Fatal(w.String())
 		}
 	}
 	r, _ := newRoute(1, 0, 64)
 	r.callbacks().Stop()
-	if control(context.Background(), r, strings.NewReader(""), io.Discard) == nil {
+	if control(context.Background(), r, strings.NewReader(""), io.Discard, "") == nil {
 		t.Fatal("ignored device stop")
 	}
 }
