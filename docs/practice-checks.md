@@ -8,3 +8,10 @@
 - 再レビューで model / open / close の受理漏れを修正。internal/audio/diagnostics_linux_test.go で実装の書き出しから全 6 エラーの比較までを合成データで検証。追加の `CGO_ENABLED=1 go test -race -count=1 ./internal/audio -run "^TestDiagnostics"` も成功。
 - [保存した診断の比較](../README.md#保存した診断の比較) の通り、diagnostics compare に 2 件以上を渡す。
 - `CGO_ENABLED=0 go test -count=1 ./internal/diagnostics ./cmd/fretty`、`make check`、`git diff --check` 成功。実機で採取した JSON は使用していない。
+
+## PR 2a · codex/gain-ramp
+
+- internal/dsp/{controls,mono,ramp_test}.go、internal/tui/panel.go とテスト、internal/audio/nam_test.go、README、architecture.md、本文書。TUI の矢印と 0 で変更。
+- 再レビューで補間途中に片側の目標だけを変えた場合の進捗ずれを修正。再検証成功。BenchmarkRamp は 1024 ns/op、0 allocs/op。並行公開と合成 NAM の b / t 併用時も検査した。
+- 以降の音声検証は `CGO_ENABLED=1 go test -count=1 -race ./internal/audio ./internal/dsp ./internal/tui ./cmd/fretty`、`CGO_ENABLED=1 go test -run '^$' -bench 'Benchmark(Ramp|Click|Memory)' -benchmem ./internal/dsp ./internal/tui`、`make check-audio`、`git diff --check`。
+- 音声検証成功。BenchmarkRamp（256 標本、毎回変更）967.2 ns/op、0 B/op、0 allocs/op。合成 NAM の DRY でも左右一致と相反するゲイン変更時の振幅を検証。

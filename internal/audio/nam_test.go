@@ -222,3 +222,56 @@ func TestNAMRouteBypass(t *testing.T) {
 	r.mono.SetMuted(false)
 	block(17, .1)
 }
+
+func TestNAMDryRamp(t *testing.T) {
+	r, err := newNAMRoute(1, 0, 256, syntheticNAM(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := make([]float32, 256)
+	for i := range in {
+		in[i] = 1
+	}
+	out := make([]byte, 256*8)
+	r.mono.SetBypass(true)
+	r.mono.SetGains(-60, 0)
+	r.data(out, pcm(in...), 256)
+	r.mono.SetMuted(false)
+	for i := range 2 {
+		if i == 1 {
+			r.mono.ToggleTuner()
+			r.mono.SetBypass(false)
+		}
+		r.mono.SetGainTarget(-60*i, -60*(1-i))
+		for _, n := range []int{17, 223, 1} {
+			r.data(out[:8*n], pcm(in[:n]...), uint32(n))
+			for j := range n {
+				x := binary.NativeEndian.Uint32(out[8*j:])
+				if x != binary.NativeEndian.Uint32(out[8*j+4:]) || math.Abs(float64(math.Float32frombits(x))-.001) > 1e-9 {
+					t.Fatal(i, j, x)
+				}
+			}
+		}
+	}
+}
+
+func TestNAMRampSwitchAllocation(t *testing.T) {
+	r, err := newNAMRoute(1, 0, 256, syntheticNAM(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := bytes.Repeat(pcm(.25), 256)
+	out := make([]byte, 256*8)
+	r.mono.SetMuted(false)
+	i := 0
+	allocs := testing.AllocsPerRun(100, func() {
+		i++
+		r.mono.SetGainTarget(-i%30, i%10)
+		r.mono.SetBypass(i%4 == 0)
+		r.mono.ToggleTuner()
+		r.data(out, in, 256)
+	})
+	if allocs != 0 || r.fault.Load() != 0 {
+		t.Fatal(allocs, r.fault.Load())
+	}
+}
