@@ -19,6 +19,8 @@ import (
 )
 
 type panel struct {
+	bpm                      int
+	clicking                 bool
 	otherInput, otherOutput  int
 	memoryB                  bool
 	latest                   func() tuner.Reading
@@ -49,7 +51,7 @@ func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 		return r
 	}, name)
 	return panel{
-		controls: controls, hasNAM: preset.ModelFile != "", name: name, muted: true,
+		bpm: 120, controls: controls, hasNAM: preset.ModelFile != "", name: name, muted: true,
 		input: preset.InputDB, output: preset.OutputDB,
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
@@ -76,6 +78,9 @@ func nextMeterTick() tea.Cmd {
 func (p panel) small() bool { return p.width < 38 || p.height < 10 }
 
 func (p *panel) mute(on bool) {
+	if on {
+		p.clicking = false
+	}
 	p.muted = on
 	p.controls.SetMuted(on)
 }
@@ -121,8 +126,28 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
+				p.clicking = false
 				p.generation = p.controls.ToggleTuner()
 				p.reading = tuner.Reading{}
+			}
+		case "k", "[", "]":
+			if p.latest != nil && !p.tuning() {
+				switch key {
+				case "k":
+					if msg.IsRepeat || p.muted {
+						return p, nil
+					}
+					p.clicking = !p.clicking
+				case "[":
+					p.bpm = max(dsp.MinBPM, p.bpm-1)
+				case "]":
+					p.bpm = min(dsp.MaxBPM, p.bpm+1)
+				}
+				if p.clicking {
+					p.controls.SetMetronome(p.bpm)
+				} else {
+					p.controls.SetMetronome(0)
+				}
 			}
 		case "a":
 			if p.hasNAM && !p.tuning() && !msg.IsRepeat {
@@ -236,6 +261,16 @@ func (p panel) View() tea.View {
 		}
 		if !p.tuning() {
 			lower = "[a] ゲイン A/B"
+		}
+	}
+	if p.latest != nil && !p.tuning() {
+		status := "OFF"
+		if p.clicking {
+			status = "ON"
+		}
+		lower = fmt.Sprintf("[k] %s %3d BPM [ ]", status, p.bpm)
+		if p.hasNAM {
+			lower += "  [a] ゲイン A/B"
 		}
 	}
 	lines := []string{
