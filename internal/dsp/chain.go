@@ -40,20 +40,27 @@ type Rig struct {
 // original block order and edit indices are preserved.
 func (r Rig) SplitIndex() (int, error) {
 	split := len(r.Blocks)
-	var left, right bool
+	var left, right, merged bool
 	for i, b := range r.Blocks {
 		switch b.Branch {
 		case "":
 			if left || right {
-				return 0, fmt.Errorf("%q: 分岐後に共有段は置けません", b.ID)
+				return 0, fmt.Errorf("%q: 分岐後の共有段には branch に post を指定してください", b.ID)
 			}
 			continue
-		case "left":
-			left = true
-		case "right":
-			right = true
+		case "left", "right":
+			if merged {
+				return 0, fmt.Errorf("%q: 合流後は再分岐できません", b.ID)
+			}
+			left = left || b.Branch == "left"
+			right = right || b.Branch == "right"
+		case "post":
+			if !left || !right {
+				return 0, fmt.Errorf("%q: post の前に left と right の両方が必要です", b.ID)
+			}
+			merged = true
 		default:
-			return 0, fmt.Errorf("%q: branch は left または right です", b.ID)
+			return 0, fmt.Errorf("%q: branch は left、right、post のいずれかです", b.ID)
 		}
 		split = min(split, i)
 	}
@@ -71,7 +78,7 @@ func (r Rig) hasReceiver(index int) bool {
 		if later.Kind != "nam" {
 			continue
 		}
-		if later.Branch == branch {
+		if later.Branch == branch || later.Branch == "post" {
 			return true
 		}
 		left = left || later.Branch == "left"
@@ -81,6 +88,8 @@ func (r Rig) hasReceiver(index int) bool {
 }
 
 type stage struct {
+	merged bool
+	second *irChannel
 	right  bool
 	active bool
 
@@ -91,21 +100,25 @@ type stage struct {
 	input      float32
 }
 
-// Split rigs own their FIRs in the individual stages. Only a terminal
-// two-channel IR needs a second FIR and post-EQ here.
+// Each IR after the merge needs independent right-channel history.
+type irChannel struct {
+	ir        *fir
+	pre, post equalizer
+}
+
 type rightChannel struct {
-	ir           *fir
-	post, master equalizer
-	scratch      [512]float32 // right output for mono-only callers
+	master  equalizer
+	scratch [512]float32 // right output for mono-only callers
 }
 
 type chain struct {
-	right   *rightChannel
-	splitAt int
-	gate    gateState
-	master  equalizer
-	stages  []stage
-	dry     [512]float32
+	right    *rightChannel
+	stereoIR bool
+	splitAt  int
+	gate     gateState
+	master   equalizer
+	stages   []stage
+	dry      [512]float32
 }
 
 // ReadAsset checks the same bytes that will be decoded, including bypassed stages.
@@ -157,7 +170,7 @@ func (r Rig) Prepare() (*Mono, error) {
 			b.EQ = DefaultEQ()
 		}
 		e.Blocks[index] = BlockEdit{b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
-		s := stage{right: b.Branch == "right"}
+		s := stage{right: b.Branch == "right", merged: b.Branch == "post"}
 		var info NAMInfo
 		data, _, err := b.ReadAsset()
 		if err != nil {
@@ -184,14 +197,21 @@ func (r Rig) Prepare() (*Mono, error) {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
 			s.ir = newFIR(taps[0])
-			if len(taps) == 2 {
+			if s.merged {
+				// One set of mono taps may be shared, never the FIR history.
+				s.second = &irChannel{ir: newFIR(taps[len(taps)-1])}
+			} else if len(taps) == 2 {
 				if split < len(r.Blocks) {
-					return nil, fmt.Errorf("%q: 分岐 Rig の IR は mono を指定してください", b.ID)
+					return nil, fmt.Errorf("%q: 合流前の IR は mono を指定してください", b.ID)
 				}
 				if index != len(r.Blocks)-1 {
 					return nil, fmt.Errorf("%q: ステレオ IR は最終段にのみ配置できます", b.ID)
 				}
-				c.right = &rightChannel{ir: newFIR(taps[1])}
+				c.right = &rightChannel{}
+				s.second = &irChannel{ir: newFIR(taps[1])}
+			}
+			if len(taps) == 2 {
+				c.stereoIR = true
 			}
 		default:
 			return nil, fmt.Errorf("%q: kind は nam または ir です", b.ID)
@@ -250,13 +270,8 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if s.right {
 			x = right
 		}
-		stereo := c.right != nil && c.right.ir != nil && i == len(c.stages)-1
 		if b.Bypass {
-			if stereo {
-				if s.active {
-					clear(c.right.ir.history)
-					c.right.post = equalizer{}
-				}
+			if s.second != nil && !s.merged {
 				copy(right, x)
 			}
 			if !s.bypass(c.dry[:len(x)]) {
@@ -265,16 +280,39 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 			continue
 		}
 		s.active = true
+		dry := c.dry[:len(x)]
+		if s.merged && s.second != nil {
+			// Finish R before reusing the dry scratch for L.
+			if b.Mix != 1 {
+				copy(dry, right)
+			}
+			if !scale(right, a.in*s.input) || !s.second.pre.process(right, &a.pre) {
+				return false
+			}
+			s.second.ir.process(right)
+			if !finishStage(right, dry, nil, &s.second.post, a, b.Mix, s.correction) {
+				return false
+			}
+		}
 		if b.Mix != 1 {
-			copy(c.dry[:], x)
+			copy(dry, x)
+		}
+		var monoRight []float32
+		if s.merged && s.model != nil {
+			// Average once before mono processing. Keep R intact for dry Mix.
+			monoRight = right
+			for j, l := range x {
+				x[j] = float32((float64(l) + float64(right[j])) * .5)
+			}
 		}
 		if !scale(x, a.in*s.input) || !s.pre.process(x, &a.pre) {
 			return false
 		}
-		if stereo {
+		if s.second != nil && !s.merged {
+			// Serial stereo cab: pre-EQ and dry signal are shared.
 			copy(right, x)
-			c.right.ir.process(right)
-			if !finishStage(right, c.dry[:len(x)], &c.right.post, a, b.Mix, s.correction) {
+			s.second.ir.process(right)
+			if !finishStage(right, dry, nil, &s.second.post, a, b.Mix, s.correction) {
 				return false
 			}
 		}
@@ -283,20 +321,30 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		} else {
 			s.model.Process(x, x)
 		}
-		if !finishStage(x, c.dry[:len(x)], &s.post, a, b.Mix, s.correction) {
+		if !finishStage(x, dry, monoRight, &s.post, a, b.Mix, s.correction) {
 			return false
 		}
 	}
 	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
 }
 
-func finishStage(x, dry []float32, post *equalizer, a *blockParams, mix, correction float32) bool {
+func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, mix, correction float32) bool {
 	if !scale(x, correction) || !post.process(x, &a.post) {
 		return false
 	}
 	for j, v := range x {
 		if !finite(v) {
 			return false
+		}
+		if monoRight != nil {
+			r := v
+			if mix != 1 {
+				r = v*mix + monoRight[j]*(1-mix)
+			}
+			monoRight[j] = r * a.out
+			if !finite(monoRight[j]) {
+				return false
+			}
 		}
 		if mix != 1 {
 			v = v*mix + dry[j]*(1-mix)
@@ -331,6 +379,10 @@ func (s *stage) bypass(scratch []float32) bool {
 		s.pre, s.post = equalizer{}, equalizer{}
 		if s.ir != nil {
 			clear(s.ir.history)
+			if s.second != nil {
+				clear(s.second.ir.history)
+				s.second.pre, s.second.post = equalizer{}, equalizer{}
+			}
 		}
 	}
 	if s.model != nil {

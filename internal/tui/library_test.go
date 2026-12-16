@@ -309,3 +309,29 @@ func TestLibrarySplit(t *testing.T) {
 		t.Fatal("round trip", err)
 	}
 }
+
+func TestLibraryMerge(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Offline = true
+	p.browser.visible = true
+	// Make left, duplicate to right, then duplicate right into POST.
+	for _, key := range "wdwdw" {
+		sendLibrary(&p, key)
+	}
+	if !strings.Contains(p.browser.lines(60, 10)[4], "3/3 POST") {
+		t.Fatal("missing POST")
+	}
+	sendLibrary(&p, tea.KeyLeft)
+	sendLibrary(&p, '+')
+	q := p.browser.draft.Preset
+	if len(q.Rig.Blocks) != 4 || q.Rig.Blocks[2].Branch != "right" || q.Rig.Blocks[3].Branch != "post" {
+		t.Fatal("branch insertion")
+	}
+	if err := library.SaveAs(s.Dir, "merge.json", q); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := config.LoadRig(filepath.Join(s.Dir, "merge.json"))
+	if err != nil || loaded.Rig.Blocks[3].Branch != "post" {
+		t.Fatal("round trip", err)
+	}
+}

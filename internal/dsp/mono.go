@@ -28,7 +28,7 @@ func (m *Mono) SetBypassGainDB(db float64) {
 func (m *Mono) ModelName() string { return m.info.Name }
 
 // HasStereoIR reports the prepared topology, including a bypassed stereo IR.
-func (m *Mono) HasStereoIR() bool { return m.stereo() && m.chain.right.ir != nil }
+func (m *Mono) HasStereoIR() bool { return m.stereo() && m.chain.stereoIR }
 
 func (m *Mono) stereo() bool { return m.chain != nil && m.chain.right != nil }
 

@@ -233,7 +233,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		warnRig(stderr, p)
 		if m.HasStereoIR() {
-			fmt.Fprintln(stdout, "最終段: stereo IR (L/R)")
+			if p.Rig.Blocks[len(p.Rig.Blocks)-1].Branch == "post" {
+				fmt.Fprintln(stdout, "共有後段: stereo IR (L/R)")
+			} else {
+				fmt.Fprintln(stdout, "最終段: stereo IR (L/R)")
+			}
 		}
 		fmt.Fprintf(stdout, "Rig %q: %d blocks OK\n", p.Name, len(p.Rig.Blocks))
 	case (len(args) == 4 || len(args) == 6 && args[4] == "--size") && args[0] == "model" && args[1] == "check" && args[2] == "--file" && args[3] != "":

@@ -14,7 +14,7 @@ func (m *Mono) ProbeRig() bool {
 			if i < m.chain.splitAt || !m.chain.stages[i].right {
 				left += len(f.taps) - 1
 			}
-			if i < m.chain.splitAt || m.chain.stages[i].right {
+			if i < m.chain.splitAt || m.chain.stages[i].merged || m.chain.stages[i].right {
 				right += len(f.taps) - 1
 			}
 		}

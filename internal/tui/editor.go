@@ -147,6 +147,8 @@ func branchLabel(branch string) string {
 		return "L"
 	case "right":
 		return "R"
+	case "post":
+		return "POST"
 	default:
 		return "共通"
 	}
