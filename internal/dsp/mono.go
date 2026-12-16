@@ -127,6 +127,14 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		if !enabled {
 			m.dryMix = target
 		}
+		if m.chain != nil && m.chain.mixer != nil {
+			b := m.chain.mixer
+			// Invalidate queued samples once on mute, independently of block size.
+			if !enabled && !b.muted {
+				b.left.filled, b.right.filled = 0, 0
+			}
+			b.muted = !enabled
+		}
 		if !enabled || (target == 0 && m.dryMix == 0) {
 			// Muted blocks advance history with silence.
 			if !m.wet(dst, right) {

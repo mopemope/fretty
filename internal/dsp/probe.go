@@ -9,6 +9,9 @@ func (m *Mono) ProbeRig() bool {
 	}
 	var x [512]float32
 	var left, right int
+	if b := m.chain.mixer; b != nil {
+		left, right = len(b.left.delay), len(b.right.delay)
+	}
 	for i := range m.chain.stages {
 		if f := m.chain.stages[i].ir; f != nil {
 			if i < m.chain.splitAt || !m.chain.stages[i].right {
