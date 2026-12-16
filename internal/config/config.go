@@ -11,6 +11,7 @@ import (
 const maxBytes = 64 << 10
 
 type Config struct {
+	Riff          bool // CLI-only playback source, never set by a device file.
 	SchemaVersion int
 	Audio         Audio
 	Preset

@@ -180,3 +180,40 @@ func BenchmarkNAMRoute(b *testing.B) {
 		b.Fatal("route fault")
 	}
 }
+
+func TestNAMRouteBypass(t *testing.T) {
+	r, err := newNAMRoute(1, 0, 256, []byte(doubleGainModel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mono.SetGains(-20, 0)
+	in := bytes.Repeat(pcm(1), 256)
+	out := make([]byte, 256*8)
+	block := func(n int, want float32) {
+		t.Helper()
+		r.data(out[:n*8], in[:n*4], uint32(n))
+		if !bytes.Equal(out[(n-1)*8:n*8], pcm(want, want)) || r.fault.Load() != 0 {
+			t.Fatalf("want %g, got %v", want, out[(n-1)*8:n*8])
+		}
+	}
+	r.mono.SetMuted(false)
+	block(256, .2)
+	r.mono.SetBypass(true)
+	block(120, .15)
+	block(120, .1)
+	r.mono.TakePeaks()
+	block(256, .1)
+	if p := r.mono.TakePeaks(); p.Input != 1 || p.Output != .1 {
+		t.Fatal(p)
+	}
+	if n := testing.AllocsPerRun(100, func() { r.data(out, in, 256) }); n != 0 {
+		t.Fatalf("%g allocs/op", n)
+	}
+	r.mono.SetBypass(false)
+	block(256, .2)
+	r.mono.SetMuted(true)
+	r.mono.SetBypass(true)
+	block(17, 0)
+	r.mono.SetMuted(false)
+	block(17, .1)
+}

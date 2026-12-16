@@ -18,6 +18,37 @@ go run ./cmd/fretty config validate --file examples/config.json
 
 成功すると「設定の形式を確認。機材・モデルは未検証」と表示します。終了コードは成功が 0、読込・形式・値のエラーが 1、コマンド・引数の誤りが 2 です。エラーは標準エラーに出ます。引数なしと `--help` でもヘルプを表示します。
 
+## Marshall JCM800 で TUI を試す
+
+Linux + cgo の音声対応デモです。**どちらも実機の出力を開きます。** [設定と実機試験](#設定と実機試験)の手順で、Realtek ALC289 の出力端子と小音量を確認してください。ギターを接続する場合は AMS-22 の DIRECT MONITOR と LOOPBACK を OFF にし、入力ゲインを下げて始めます。
+
+| コマンド | 入力 |
+|---|---|
+| `make demo` | 合成した 4 秒のリフを繰り返し再生。録音デバイスは開きません。 |
+| `make demo-guitar` | AMS-22 のギター入力（左 ch 0）。自動演奏はありません。 |
+
+[自動演奏](presets/demo-riff.json)の OUTPUT は +7 dB、[ギター入力](presets/demo.json)は −18 dB です。どちらも INPUT 0 dB、MUTED で起動します。消音を確認してから `u` で再生、`m` で消音、`q` で終了します。再生中に `b` を押すと同じフレーズのまま NAM と BYPASS（原音）を聴き比べられます。自動演奏（`--riff`）では BYPASS 側だけを +7.4 dB 補正し、初期設定の JCM800 で 4 秒間の平均的な聴感音量をそろえています。固定補正のため、INPUT やモデルを変更すると音量差が出ることがあります。`make demo-guitar` には補正をかけません。入力を切り替えるときは終了してもう一方を起動します。
+
+両方とも `model_file` が空の `config.local.json` と、下記のモデルが必要です。起動時の自動取得はありません。
+
+- [Marshall JCM800 SC 20 Full Rig](https://www.tone3000.com/tones/29891)（axlthunder、Amp + Cab、A1 Legacy の A1-Standard）を `models.local/jcm800-sc20.nam` に置きます。
+- SHA256 は `775258cfbc5d790073ce1a42fbd675537700494d063644e0b5ee28c86722c36f` です。
+- 配布ページの T3K ライセンスではソフトウェアでの利用と生成音の公開が可能です。作者の許可なくモデル本体をアップロード・再公開・再配布できません。モデルは Git 管理外です。
+
+## 無音で TUI を試す
+
+38 列 × 10 行以上の端末で、リポジトリ直下から実行します。
+
+```sh
+make demo-silent
+```
+
+通常版のビルド後は `./bin/fretty tui --demo` でも起動できます。機材設定や NAM は不要です。音声デバイスを開かず、合成入力をバイパス処理して表示します。
+
+1. 起動時は MUTED で PRE だけが動きます。`u` で DEMO に切り替えると POST も動きます。音は出ません。
+2. `Tab` または ↑↓ で INPUT / OUTPUT を選び、←→ で 1 dB ずつ調整します。片方を +12 dB にすると POST に CLIP が点灯します。
+3. `0` で選択中のゲインを戻し、`r` で最大値と CLIP を消去します。`m` で再ミュートし、`q` で終了します。
+
 ## NAM の事前チェック
 
 通常版（`CGO_ENABLED=0`）でも、手元の NAM を再生前に確認できます。音声デバイス、ネットワーク、外部の公式 Core は使いません。
@@ -161,6 +192,7 @@ cp -n config.local.json config.nam.local.json
 | ↑ / ↓ または Tab | INPUT（NAM の前）と OUTPUT（NAM の後）を選択 |
 | ← / → | 選択中のゲインを 1 dB ずつ変更（−60 〜 +12 dB） |
 | 0 | 選択中のゲインを 0 dB に戻す |
+| b | NAM と BYPASS を切り替え（モデル読込時のみ、ミュート状態は維持） |
 | u / m | ミュート解除 / 消音 |
 | r | 入出力の最大ピークと CLIP を消去（ゲインとミュートは維持） |
 | q / Esc / Ctrl+C | 消音して終了 |

@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "name": "Demo / Marshall JCM800 SC20",
+  "model_file": "../models.local/jcm800-sc20.nam",
+  "input_db": 0,
+  "output_db": -18
+}

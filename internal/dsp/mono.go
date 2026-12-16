@@ -11,9 +11,18 @@ import (
 // A Mono must not be copied after first use.
 type Mono struct {
 	Controls
-	info   NAMInfo
-	model  *nam.Model
-	failed bool // owned by the processing thread
+	info    NAMInfo
+	model   *nam.Model
+	dry     [512]float32
+	dryMix  int
+	dryGain float32
+	failed  bool // owned by the processing thread
+}
+
+// SetBypassGainDB trims only the dry side of the NAM crossfade.
+// Configure it before starting the processing thread.
+func (m *Mono) SetBypassGainDB(db float64) {
+	m.dryGain = float32(math.Pow(10, db/20))
 }
 
 // ModelName returns the capture name, if supplied in the model metadata.
@@ -56,8 +65,21 @@ func (m *Mono) ProcessBlock(dst, src []float32) (ok, muted bool) {
 		clear(dst)
 	}
 	if m.model != nil {
-		// Advance history with silence during mute, never with the muted guitar.
-		m.model.Process(dst, dst)
+		target := 0
+		if m.Bypassed() {
+			target = fadeSamples
+		}
+		if !enabled {
+			m.dryMix = target
+		}
+		if !enabled || (target == 0 && m.dryMix == 0) {
+			// Muted blocks advance history with silence.
+			m.model.Process(dst, dst)
+		} else if !m.mixBypass(dst, target) {
+			clear(dst)
+			m.failed = true
+			return false, false
+		}
 		for i, x := range dst {
 			x *= outGain
 			if !finite(x) {
@@ -75,3 +97,29 @@ func (m *Mono) ProcessBlock(dst, src []float32) (ok, muted bool) {
 }
 
 func finite(x float32) bool { return !math.IsNaN(float64(x)) && !math.IsInf(float64(x), 0) }
+
+const fadeSamples = 240 // 5 ms at 48 kHz
+
+// Keep the model history current even when only the dry signal is audible.
+// Both paths share the input gain and the final output gain.
+func (m *Mono) mixBypass(samples []float32, target int) bool {
+	for len(samples) > 0 {
+		n := copy(m.dry[:], samples)
+		block := samples[:n]
+		m.model.Process(block, block)
+		for i, wet := range block {
+			if !finite(wet) {
+				return false
+			}
+			if m.dryMix < target {
+				m.dryMix++
+			} else if m.dryMix > target {
+				m.dryMix--
+			}
+			mix := float32(m.dryMix) / fadeSamples
+			block[i] = wet*(1-mix) + m.dry[i]*m.dryGain*mix
+		}
+		samples = samples[n:]
+	}
+	return true
+}

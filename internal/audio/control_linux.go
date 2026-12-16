@@ -77,7 +77,7 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 	if cfg.ModelFile != "" {
 		fmt.Fprintf(&report, "NAM %q\n", filepath.Base(cfg.ModelFile))
 	}
-	s, err := open(cfg.Audio, mono, &report, d)
+	s, err := open(cfg.Audio, mono, &report, d, cfg.Riff)
 	if err != nil {
 		if d != nil {
 			d.fail("open", d.now())
