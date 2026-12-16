@@ -23,8 +23,6 @@ type overlap struct {
 	pos           int
 }
 
-const overlapSamples = 48000 / 50 // 20 ms
-
 func (o *overlap) process(n int) bool {
 	size := 8 * n
 	out, temp := o.out[:size], o.temp[:size]
@@ -276,11 +274,11 @@ func TestOverlapSafety(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, r := range []*route{o.a, o.b} {
-		r.mono.SetMuted(true)
+		r.active.Load().SetMuted(true)
 		if o.process(128) || !bytes.Equal(o.out, make([]byte, len(o.out))) {
 			t.Fatal("mute did not silence both channels")
 		}
-		r.mono.SetMuted(false)
+		r.active.Load().SetMuted(false)
 	}
 	o.b.stopped.Store(true)
 	if o.process(128) || !bytes.Equal(o.out, make([]byte, len(o.out))) {

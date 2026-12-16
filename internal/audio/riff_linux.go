@@ -51,7 +51,7 @@ func dryRiff() []byte {
 // block crossing the loop boundary is still a contiguous mono input slice.
 func riffCallback(r *route) malgo.DataProc {
 	// The SC20 preset measures -23.8 LUFS dry and -16.4 LUFS wet over one loop.
-	r.mono.SetBypassGainDB(7.4)
+	r.active.Load().SetBypassGainDB(7.4)
 	loop := dryRiff()
 	size := len(loop)
 	loop = append(loop, loop[:len(r.scratch)*4]...)

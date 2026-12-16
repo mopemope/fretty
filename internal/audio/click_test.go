@@ -13,12 +13,12 @@ func TestClickRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.analysis = &analysis{}
-	r.mono.SetMuted(false)
-	r.mono.SetMetronome(120)
+	r.active.Load().SetMuted(false)
+	r.active.Load().SetMetronome(120)
 	in := bytes.Repeat(pcm(.8, .125), 256)
 	out := make([]byte, 256*8)
 	r.data(out, in, 256)
-	peaks := r.mono.TakePeaks()
+	peaks := r.active.Load().TakePeaks()
 	first := math.Float32frombits(binary.NativeEndian.Uint32(out))
 	if first != .25+float32(.032) || peaks.Input != .125 || peaks.Output != first || r.analysis.write.Load() != 0 {
 		t.Fatal(first, peaks)
@@ -28,14 +28,14 @@ func TestClickRoute(t *testing.T) {
 			t.Fatal(i)
 		}
 	}
-	r.mono.ToggleTuner()
-	r.mono.SetMetronome(120)
+	r.active.Load().ToggleTuner()
+	r.active.Load().SetMetronome(120)
 	r.data(out, in, 256)
 	if r.analysis.slots[0].samples[0] != .125 || !bytes.Equal(out[255*8:], pcm(.125, .125)) {
 		t.Fatal("tuner")
 	}
-	r.mono.ToggleTuner()
-	r.mono.SetMetronome(120)
+	r.active.Load().ToggleTuner()
+	r.active.Load().SetMetronome(120)
 	copy(in[255*8:], pcm(0, math.MaxFloat32))
 	for range 2 {
 		r.data(out, in, 256)
@@ -54,14 +54,14 @@ func clickRouteLoop(t testing.TB) func() {
 		t.Fatal(err)
 	}
 	r.analysis = &analysis{}
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	in := bytes.Repeat(pcm(.25, .5), 256)
 	out := make([]byte, 256*8)
 	db := -20
 	return func() {
-		r.mono.SetMetronome(0)
-		r.mono.SetMetronome(137)
-		r.mono.SetGainTarget(db, -20-db)
+		r.active.Load().SetMetronome(0)
+		r.active.Load().SetMetronome(137)
+		r.active.Load().SetGainTarget(db, -20-db)
 		db = -20 - db
 		if ok, muted := r.process(out, in, 256); !ok || muted {
 			t.Fatal("route failed")

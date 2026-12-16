@@ -1,0 +1,159 @@
+package audio
+
+import (
+	"context"
+	"encoding/binary"
+	"math"
+	"time"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+)
+
+const overlapSamples = 48000 / 50 // 20 ms
+
+// Only the callback touches work and pos after publication.
+type transition struct {
+	id       uint64
+	next     *dsp.Mono
+	work     []float32
+	pos      int
+	deadline time.Duration
+}
+
+func (c *transition) mix(samples []float32) (bool, bool) {
+	x := c.work[:len(samples)]
+	if ok, muted := c.next.ProcessBlock(x, x); !ok || muted {
+		return ok, muted
+	}
+	for i, a := range samples {
+		c.pos = min(overlapSamples, c.pos+1)
+		t := float64(c.pos) / overlapSamples
+		samples[i] = float32(float64(a)*(1-t) + float64(x[i])*t)
+	}
+	return true, false
+}
+
+func (r *route) candidate(next *dsp.Mono) *transition {
+	n := len(r.scratch)
+	return &transition{next: next, work: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
+}
+
+// evaluate never processes a live Mono or the candidate that will be played.
+// Both presets must be pinned, including the running Rig's current edits.
+func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.Ready) *library.Fade {
+	old := r.active.Load()
+	if old.Muted() || old.Bypassed() || next.Mono.Bypassed() || ctx.Err() != nil || r.halted() {
+		return nil
+	}
+	if !r.withinBudget(ctx, from, next.Preset) {
+		return nil
+	}
+	// Never restart with input history from a partially completed fade.
+	live, err := next.Preset.Rig.Prepare()
+	if err != nil || ctx.Err() != nil {
+		return nil
+	}
+	live.SetGains(next.Preset.InputDB, next.Preset.OutputDB)
+	return &library.Fade{Mono: live, Start: func() library.PollFade {
+		return r.startFade(ctx, old, live)
+	}}
+}
+
+func (r *route) startFade(ctx context.Context, old, next *dsp.Mono) library.PollFade {
+	change := r.candidate(next)
+	if ctx.Err() != nil || r.halted() || r.active.Load() != old || old.Muted() || r.pending.Load() != nil {
+		return nil
+	}
+	change.id = r.serial.Add(1)
+	change.next.ContinueTuner(old.Generation())
+	change.next.SetMuted(false)
+	r.pending.Store(change)
+	return func() (bool, bool) {
+		if r.completed.Load() != change.id {
+			return false, false
+		}
+		return true, r.active.Load() == change.next
+	}
+}
+
+const (
+	budgetBlocks = 1000
+	budgetTrials = 3
+)
+
+// At most 1% may exceed the p99 target. A single missed deadline
+// disqualifies the pair even if it falls outside that percentile.
+type fadeBudget struct {
+	period time.Duration
+	slow   int
+}
+
+func (b *fadeBudget) accept(elapsed time.Duration) bool {
+	if elapsed > b.period/2 {
+		b.slow++
+	}
+	return elapsed <= b.period && b.slow <= budgetBlocks/100
+}
+
+func (r *route) withinBudget(ctx context.Context, from, to config.Preset) bool {
+	n := len(r.scratch)
+	if n != 64 && n != 128 && n != 256 && n != 512 {
+		return false
+	}
+	load := func(p config.Preset) *dsp.Mono {
+		if p.Rig == nil || ctx.Err() != nil {
+			return nil
+		}
+		for _, b := range p.Rig.Blocks {
+			if b.SHA256 == "" {
+				return nil
+			}
+		}
+		m, err := p.Rig.Prepare()
+		if err != nil {
+			return nil
+		}
+		m.SetGains(p.InputDB, p.OutputDB)
+		return m
+	}
+	a := load(from)
+	if a == nil {
+		return false
+	}
+	b := load(to)
+	if b == nil {
+		return false
+	}
+	probe, err := newRoute(r.channels, r.channel, n, a)
+	if err != nil {
+		return false
+	}
+	a.SetMuted(false)
+	b.SetMuted(false)
+	c := probe.candidate(b)
+	probe.pending.Store(c)
+	in, out := make([]byte, n*r.channels*4), make([]byte, n*8)
+	for i := range n {
+		x := float32(.25 * math.Sin(2*math.Pi*float64(i)/64))
+		binary.NativeEndian.PutUint32(in[(i*r.channels+r.channel)*4:], math.Float32bits(x))
+	}
+	// Nearest-rank p99 <= half a period and no missed deadline.
+	for range budgetTrials {
+		limit := fadeBudget{period: c.deadline}
+		for i := -32; i < budgetBlocks; i++ {
+			if ctx.Err() != nil || r.halted() {
+				return false
+			}
+			c.pos = 0 // measure the full overlap, never its single-route successor
+			start := time.Now()
+			ok, muted := probe.process(out, in, uint32(n))
+			elapsed := time.Since(start)
+			if !ok || muted || i >= 0 && !limit.accept(elapsed) {
+				return false
+			}
+		}
+	}
+	return true
+}

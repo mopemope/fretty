@@ -105,7 +105,7 @@ func TestRigRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	out := bytes.Repeat([]byte{1}, 16)
 	r.data(out, pcm(.25, 2), 2)
 	if !r.halted() || !bytes.Equal(out, make([]byte, 16)) {
@@ -131,7 +131,7 @@ func BenchmarkRig(b *testing.B) {
 			}
 			in := bytes.Repeat(pcm(.1, 0), n)
 			out := make([]byte, len(in))
-			r.mono.SetMuted(false)
+			r.active.Load().SetMuted(false)
 			b.ReportAllocs()
 			for b.Loop() {
 				r.data(out, in, uint32(n))

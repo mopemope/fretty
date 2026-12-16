@@ -211,7 +211,7 @@ func (s *stream) close() error {
 		s.route.closing.Store(true)
 	}
 	if s.started {
-		s.route.mono.SetMuted(true)
+		s.route.active.Load().SetMuted(true)
 		err = s.dev.Stop()
 	}
 	if s.dev != nil {

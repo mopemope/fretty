@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,6 +168,95 @@ func TestPendingSwitchInterrupted(t *testing.T) {
 		m, quit := m.Update(cmd())
 		if quit != nil || s.Next != nil || !m.(panel).muted {
 			t.Errorf("switch after %T", interrupt)
+		}
+	}
+}
+
+// Deterministic handoff without using a wall-clock performance threshold.
+func livePanel(t *testing.T, applied bool) (panel, *library.Session) {
+	p, s := testLibrary(t)
+	s.Evaluate = func(ctx context.Context, from config.Preset, next *library.Ready) *library.Fade {
+		if ctx.Err() != nil || from.Rig == nil || !next.Mono.Muted() {
+			t.Fatal("preparation")
+		}
+		live, err := next.Preset.Rig.Prepare()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &library.Fade{Mono: live, Start: func() library.PollFade {
+			if ctx.Err() != nil {
+				t.Fatal("stale start")
+			}
+			live.SetMuted(false)
+			return func() (bool, bool) { return true, applied }
+		}}
+	}
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'g')
+	if p.muted || !strings.Contains(p.View().Content, "LIVE") {
+		t.Fatal("live editor")
+	}
+	return p, s
+}
+
+func TestLibraryLive(t *testing.T) {
+	p, s := livePanel(t, true)
+	old := p.controls
+	sendLibrary(&p, 'd')
+	cmd := sendLibrary(&p, 'p')
+	sendLibrary(&p, 'v')
+	m, cmd := p.Update(cmd())
+	if cmd == nil || s.Next != nil || m.(panel).browser.poll != nil {
+		t.Fatal("superseded request applied")
+	}
+	m, _ = m.Update(cmd())
+	if m.(panel).controls != old || m.(panel).browser.poll == nil {
+		t.Fatal("ownership changed before ack")
+	}
+	m, _ = m.Update(meterTick{})
+	p = m.(panel)
+	if p.controls == old || p.controls.Muted() || p.muted || s.Next != nil || s.Return == nil || len(p.rig.Blocks) != 2 {
+		t.Fatal("preview handoff")
+	}
+	cmd = sendLibrary(&p, 'n')
+	m, _ = p.Update(cmd())
+	m, _ = m.Update(meterTick{})
+	p = m.(panel)
+	if p.muted || p.controls.Muted() || s.Return != nil || s.Next != nil || len(p.rig.Blocks) != 1 {
+		t.Fatal("live return")
+	}
+}
+
+func TestLibraryLiveFallback(t *testing.T) {
+	for _, evaluated := range []bool{false, true} {
+		p, s := livePanel(t, false)
+		if !evaluated {
+			s.Evaluate = func(context.Context, config.Preset, *library.Ready) *library.Fade { return nil }
+		}
+		cmd := sendLibrary(&p, 'p')
+		m, quit := p.Update(cmd())
+		if evaluated {
+			m, quit = m.Update(meterTick{})
+		}
+		if quit == nil || !m.(panel).quitting || !p.controls.Muted() || s.Next == nil || !s.Next.Mono.Muted() {
+			t.Fatal("missing muted restart")
+		}
+	}
+}
+
+func TestLibraryLiveInterrupt(t *testing.T) {
+	for _, msg := range []tea.Msg{tea.BlurMsg{}, tea.WindowSizeMsg{Width: 10, Height: 5}, tea.KeyPressMsg{Code: 'm'}, tea.KeyPressMsg{Code: tea.KeyEsc}} {
+		p, s := livePanel(t, false)
+		cmd := sendLibrary(&p, 'p')
+		m, _ := p.Update(cmd())
+		next := m.(panel).browser.pending.fade
+		m, _ = m.Update(msg)
+		if !p.controls.Muted() || !next.Mono.Muted() {
+			t.Fatal("not silenced")
+		}
+		m, _ = m.Update(meterTick{})
+		if !m.(panel).muted || s.Next != nil || m.(panel).browser.busy {
+			t.Fatal("restart after interrupt")
 		}
 	}
 }

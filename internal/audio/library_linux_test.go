@@ -20,7 +20,7 @@ import (
 type libraryScreen chan string
 
 func (s libraryScreen) Write(data []byte) (int, error) {
-	if bytes.Contains(data, []byte("MUTED")) && bytes.Contains(data, []byte("FRETTY")) {
+	if bytes.Contains(data, []byte("MUTED")) && bytes.Contains(data, []byte("FRETTY")) || bytes.Contains(data, []byte("PREVIEW")) {
 		select {
 		case s <- string(data):
 		default:
@@ -31,7 +31,10 @@ func (s libraryScreen) Write(data []byte) (int, error) {
 
 // Drive the actual terminal supervisor through preview, cancellation and quit.
 // The only device factory used by this test is malgo's Null backend.
-func TestNullLibraryRestart(t *testing.T) {
+func TestNullLibraryRestart(t *testing.T) { nullLibrary(t, false) }
+func TestNullLibraryLive(t *testing.T)    { nullLibrary(t, true) }
+
+func nullLibrary(t *testing.T, live bool) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "amp.nam")
 	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
@@ -83,9 +86,16 @@ func TestNullLibraryRestart(t *testing.T) {
 	screen := make(libraryScreen, 1)
 	done := make(chan error, 1)
 	go func() { done <- runWith(ctx, cfg, in, screen, true, "", start) }()
-	for _, key := range []string{"idv", "n", "q"} {
+	sequence := []string{"idv", "n", "q"}
+	if live {
+		sequence = []string{"ugdv", "q"}
+	}
+	for _, key := range sequence {
 		select {
-		case <-screen:
+		case frame := <-screen:
+			if live && key == "q" && !bytes.Contains([]byte(frame), []byte("PREVIEW")) {
+				t.Fatalf("not preview %q", frame)
+			}
 			if _, err := keys.WriteString(key); err != nil {
 				t.Fatal(err)
 			}
@@ -95,7 +105,17 @@ func TestNullLibraryRestart(t *testing.T) {
 			t.Fatalf("timeout before %s", key)
 		}
 	}
-	if err := <-done; err != nil || ctx.Err() != nil || starts != 3 || !last.stopped.Load() {
+	err = <-done
+	valid := starts == 3
+	if live {
+		// A loaded host may legitimately miss the budget.
+		valid = starts == 1 || starts == 2
+		if starts == 1 && last.completed.Load() != 1 {
+			t.Fatal("no completion")
+		}
+		t.Logf("streams=%d acknowledged=%d", starts, last.completed.Load())
+	}
+	if err != nil || ctx.Err() != nil || !valid || !last.stopped.Load() {
 		t.Fatalf("starts=%d err=%v context=%v", starts, err, ctx.Err())
 	}
 }

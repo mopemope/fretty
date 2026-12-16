@@ -37,7 +37,16 @@ func (in terminalInput) Read(buf []byte) (int, error) {
 }
 
 func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report string, preset config.Preset, session *library.Session) error {
-	defer r.mono.SetMuted(true)
+	defer func() {
+		if c := r.pending.Load(); c != nil {
+			c.next.SetMuted(true)
+		}
+		r.active.Load().SetMuted(true)
+	}()
+	if session != nil {
+		session.Evaluate = r.evaluate
+		defer func() { session.Evaluate = nil }()
+	}
 	if err := writeStartup(ctx, out, report+"ミュート中。u で解除、m で消音、q で終了。\n"); err != nil || ctx.Err() != nil {
 		return err
 	}
@@ -45,7 +54,7 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 		return err
 	}
 
-	name := strings.TrimSpace(r.mono.ModelName())
+	name := strings.TrimSpace(r.active.Load().ModelName())
 	if preset.Rig != nil {
 		name = "RIG"
 	} else if preset.ModelFile == "" {
@@ -64,7 +73,7 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 		latest = r.analysis.latest
 	}
 	go func() {
-		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.mono.Controls, name, preset, latest, session)
+		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, latest, session)
 	}()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -89,7 +98,7 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 		}
 		// Ignore late unmute events while Bubble Tea restores the terminal.
 		r.stopped.Store(true)
-		r.mono.SetMuted(true)
+		r.active.Load().SetMuted(true)
 		cancel()
 		<-done
 		return err

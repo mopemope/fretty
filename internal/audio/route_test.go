@@ -40,7 +40,7 @@ func TestRoute(t *testing.T) {
 		out := make([]byte, 25)
 		for i, muted := range []bool{true, false, true, false} {
 			if i > 0 {
-				r.mono.SetMuted(muted)
+				r.active.Load().SetMuted(muted)
 			}
 			for j := range out {
 				out[j] = 0xff
@@ -68,7 +68,7 @@ func TestInvalidRoute(t *testing.T) {
 		frames  uint32
 	}{{0, 8, 1}, {7, 8, 1}, {8, 7, 1}, {8, 9, 1}, {16, 16, 2}, {0, 8, ^uint32(0)}} {
 		r, _ := newBypassRoute(2, 1, 1)
-		r.mono.SetMuted(false)
+		r.active.Load().SetMuted(false)
 		out := bytes.Repeat([]byte{255}, tc.out)
 		r.data(out, make([]byte, tc.in), tc.frames)
 		if r.fault.Load() != faultBuffer || !bytes.Equal(out, make([]byte, tc.out)) {
@@ -100,9 +100,9 @@ func TestRouteConcurrentStop(t *testing.T) {
 		}
 	}()
 	for i := range 1000 {
-		r.mono.SetMuted(i%2 == 0)
+		r.active.Load().SetMuted(i%2 == 0)
 	}
-	r.mono.SetMuted(true)
+	r.active.Load().SetMuted(true)
 	<-done
 	r.data(out, in, 256)
 	if !bytes.Equal(out, silence) {
@@ -114,7 +114,7 @@ func BenchmarkRoute(b *testing.B) {
 	r, _ := newBypassRoute(2, 1, 256)
 	in := bytes.Repeat(pcm(-.5, .25), 256)
 	out := make([]byte, len(in))
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	b.ReportAllocs()
 	for b.Loop() {
 		r.data(out, in, 256)
@@ -126,26 +126,26 @@ func TestRouteMeters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.mono.SetGains(-20, -20)
+	r.active.Load().SetGains(-20, -20)
 	out := make([]byte, 24)
 	// The unselected channel and invalid values must not affect the peak.
 	r.data(out, pcm(2, -1, 2, float32(math.NaN()), 2, float32(math.Inf(-1))), 3)
 	r.data(out[:8], pcm(2, .25), 1)
-	if got := r.mono.TakePeaks(); got != (dsp.Peaks{Input: 1}) || !bytes.Equal(out, make([]byte, 24)) {
+	if got := r.active.Load().TakePeaks(); got != (dsp.Peaks{Input: 1}) || !bytes.Equal(out, make([]byte, 24)) {
 		t.Fatalf("muted %+v, %x", got, out)
 	}
-	if got := r.mono.TakePeaks(); got != (dsp.Peaks{}) {
+	if got := r.active.Load().TakePeaks(); got != (dsp.Peaks{}) {
 		t.Fatal(got)
 	}
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	r.data(out[:8], pcm(2, -.75), 1)
-	got := r.mono.TakePeaks()
+	got := r.active.Load().TakePeaks()
 	if got.Input != .75 || math.Abs(float64(got.Output)-.0075) > 1e-8 {
 		t.Fatal(got)
 	}
 	r.stopped.Store(true)
 	r.data(out[:8], pcm(2, 1), 1)
-	if got := r.mono.TakePeaks(); got != (dsp.Peaks{}) {
+	if got := r.active.Load().TakePeaks(); got != (dsp.Peaks{}) {
 		t.Fatal(got)
 	}
 }
@@ -157,17 +157,17 @@ func TestNAMMeterTaps(t *testing.T) {
 	}
 	out := make([]byte, 8)
 	r.data(out, pcm(-1.25), 1)
-	if got := r.mono.TakePeaks(); got != (dsp.Peaks{Input: 1.25}) {
+	if got := r.active.Load().TakePeaks(); got != (dsp.Peaks{Input: 1.25}) {
 		t.Fatal(got)
 	}
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	r.data(out, pcm(-.5), 1)
-	if got := r.mono.TakePeaks(); got != (dsp.Peaks{Input: .5, Output: 1}) {
+	if got := r.active.Load().TakePeaks(); got != (dsp.Peaks{Input: .5, Output: 1}) {
 		t.Fatal(got)
 	}
-	r.mono.SetGains(0, -20)
+	r.active.Load().SetGains(0, -20)
 	r.data(out, pcm(-.5), 1)
-	if got := r.mono.TakePeaks(); got != (dsp.Peaks{Input: .5, Output: .1}) {
+	if got := r.active.Load().TakePeaks(); got != (dsp.Peaks{Input: .5, Output: .1}) {
 		t.Fatal(got)
 	}
 }

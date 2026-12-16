@@ -26,12 +26,12 @@ func TestRiff(t *testing.T) {
 	out := make([]byte, 256*8)
 	silent := make([]byte, len(out))
 	cb(out, nil, 256)
-	if p := r.mono.TakePeaks(); p.Input == 0 || p.Output != 0 || !bytes.Equal(out, silent) {
+	if p := r.active.Load().TakePeaks(); p.Input == 0 || p.Output != 0 || !bytes.Equal(out, silent) {
 		t.Fatal(p)
 	}
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	cb(out, nil, 256)
-	if p := r.mono.TakePeaks(); p.Output == 0 || bytes.Equal(out, silent) {
+	if p := r.active.Load().TakePeaks(); p.Output == 0 || bytes.Equal(out, silent) {
 		t.Fatal(p)
 	}
 	for i := 0; i < len(out); i += 8 {
@@ -42,12 +42,12 @@ func TestRiff(t *testing.T) {
 	if n := testing.AllocsPerRun(100, func() { cb(out, nil, 256) }); n != 0 {
 		t.Fatalf("%g allocs/op", n)
 	}
-	r.mono.SetMuted(true)
+	r.active.Load().SetMuted(true)
 	cb(out, nil, 256)
 	if !bytes.Equal(out, silent) || r.fault.Load() != 0 {
 		t.Fatal("mute failed")
 	}
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	cb(out, nil, 257)
 	if r.fault.Load() != faultBuffer || !bytes.Equal(out, silent) {
 		t.Fatal("oversized callback")
@@ -81,12 +81,12 @@ func TestNullRiff(t *testing.T) {
 	}
 	s.started = true
 	for _, muted := range []bool{true, false, true} {
-		r.mono.SetMuted(muted)
-		r.mono.TakePeaks()
+		r.active.Load().SetMuted(muted)
+		r.active.Load().TakePeaks()
 		deadline := time.Now().Add(2 * time.Second)
 		for {
 			time.Sleep(10 * time.Millisecond)
-			p := r.mono.TakePeaks()
+			p := r.active.Load().TakePeaks()
 			if p.Input > 0 && (p.Output == 0) == muted {
 				break
 			}
@@ -104,26 +104,26 @@ func TestRiffBypassLevel(t *testing.T) {
 	}
 	cb := riffCallback(r)
 	out := make([]byte, 256*8)
-	r.mono.SetBypass(true)
+	r.active.Load().SetBypass(true)
 	cb(out, nil, 256)
-	if p := r.mono.TakePeaks(); p.Output != 0 {
+	if p := r.active.Load().TakePeaks(); p.Output != 0 {
 		t.Fatal(p)
 	}
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	check := func(db float64) {
 		t.Helper()
 		cb(out, nil, 256)
-		p := r.mono.TakePeaks()
+		p := r.active.Load().TakePeaks()
 		got := 20 * math.Log10(float64(p.Output)/float64(p.Input))
 		if !(math.Abs(got-db) < 0.001) {
 			t.Fatalf("got %g dB, want %g dB", got, db)
 		}
 	}
 	check(7.4)
-	r.mono.SetGains(0, 7)
+	r.active.Load().SetGains(0, 7)
 	check(14.4)
-	r.mono.SetBypass(false)
+	r.active.Load().SetBypass(false)
 	cb(out, nil, 256) // finish the crossfade
-	r.mono.TakePeaks()
+	r.active.Load().TakePeaks()
 	check(7 + 20*math.Log10(2))
 }

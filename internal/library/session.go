@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -51,10 +52,20 @@ type Performance struct {
 	MemoryB, OutputSelected      bool
 }
 
+// Evaluate runs on a preparation worker. Only a measured pair returns a
+// Fade. The UI starts it once, then polls until ownership is settled.
+type Evaluate func(context.Context, config.Preset, *Ready) *Fade
+type Fade struct {
+	Mono  *dsp.Mono // separate from the unplayed, muted restart candidate
+	Start func() PollFade
+}
+type PollFade func() (done, applied bool)
+
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
 	*Catalog
+	Evaluate      Evaluate
 	Offline       bool
 	Next, Return  *Ready
 	BeforePreview *Performance

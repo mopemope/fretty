@@ -194,7 +194,7 @@ func writeStartup(ctx context.Context, w io.Writer, message string) error {
 }
 
 func control(ctx context.Context, r *route, in io.Reader, w io.Writer, report string) error {
-	defer r.mono.SetMuted(true)
+	defer r.active.Load().SetMuted(true)
 	// Accept unmute only after the entire startup message has been written.
 	if err := writeStartup(ctx, w, report+prompt); err != nil || ctx.Err() != nil {
 		return err
@@ -237,10 +237,10 @@ func control(ctx context.Context, r *route, in io.Reader, w io.Writer, report st
 				if ctx.Err() != nil {
 					return nil
 				}
-				r.mono.SetMuted(false)
+				r.active.Load().SetMuted(false)
 			default:
 				// Both "mute" and unrecognized input fail closed.
-				r.mono.SetMuted(true)
+				r.active.Load().SetMuted(true)
 			}
 		}
 	}
