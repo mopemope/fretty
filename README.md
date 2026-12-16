@@ -1,6 +1,6 @@
 # fretty
 
-Linux 向けの個人用ギターアンプです。音声対応版は指定した入力の1チャンネルを左右に送り、ミュートを切り替えられます。ZOOM AMS-22 から PC 内蔵スピーカーへのバイパス再生を[実機で確認しました](docs/pr1-5-device-test.md)。NAM 推論はオフラインテスト限定です。CLI での NAM 再生と TUI は未実装です。
+Linux 向けの個人用ギターアンプです。音声対応版は指定した入力の1チャンネルを左右に送り、ミュートを切り替えられます。ZOOM AMS-22 から PC 内蔵スピーカーへのバイパス再生を[実機で確認しました](docs/pr1-5-device-test.md)。NAM 推論とステレオ出力は合成音で検証しています。CLI での NAM 再生と TUI は未実装です。
 
 ## 初回のローカル確認
 
@@ -67,13 +67,19 @@ make build-audio
 
 ## 合成音での確認
 
-`make check` には mono のバイパスとミュートのテストが含まれます。音声を再生せず、メモリ上で 48 kHz の合成音を処理します。次のコマンドで 256 フレームあたりの処理時間とメモリ確保回数を測定できます。
+`make check` には バイパスに加え、自作 WaveNet での入力 1 ch の抽出、NAM 推論、左右出力、ミュートと再開、異常時の消音、停止のテストが含まれます。音声を再生せず、メモリ上で 48 kHz の合成音を処理します。次のコマンドで 256 フレームあたりの処理時間とメモリ確保回数を測定できます。
 
 ```sh
 CGO_ENABLED=0 go test -run '^$' -bench . -benchmem ./internal/dsp ./internal/audio
 ```
 
-DSP 単体と、入力チャンネルの抽出からステレオ出力までの Go 処理を別々に測定します。実機での処理時間や音切れは未測定です。
+自作 WaveNet の DSP 単体（`BenchmarkNAM`）と、入力チャンネルの抽出からステレオ出力までの Go 処理（`BenchmarkNAMRoute`）を別々に測定します。キャビネット込みの実モデルの性能はこの値から推定できません。実機での処理時間や音切れは未測定です。
+
+上で取得した Princeton Deluxe のフルサイズでも、合成 DI を使って DSP 単体の平均処理時間を測れます。48 kHz / 256 フレームの周期は約 5.33 ms です。平均値から実機での最悪処理時間や音切れの有無は判断できません。
+
+```sh
+GOPROXY=off CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkFullRig$' -benchmem -count=3 ./internal/nam -args -rig "$work/princeton.nam"
+```
 
 ## 設定と実機試験
 
