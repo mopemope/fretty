@@ -83,7 +83,13 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		return err
 	}
 	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
-	ready, err := library.Prepare(cfg.Preset)
+	session.PreparePlayback = func(ctx context.Context, p config.Preset) (*library.Ready, error) {
+		if cfg.Oversample {
+			return prepareOversample(ctx, p, cfg.Audio, checkSingle)
+		}
+		return library.Prepare(p)
+	}
+	ready, err := session.PreparePlayback(ctx, cfg.Preset)
 	if err != nil {
 		return err
 	}
@@ -130,7 +136,13 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	} else if cfg.Riff {
 		source = riffCallback
 	}
-	if mono == nil {
+	if mono == nil && cfg.Oversample {
+		var ready *library.Ready
+		ready, err = prepareOversample(ctx, cfg.Preset, cfg.Audio, checkSingle)
+		if err == nil {
+			mono = ready.Mono
+		}
+	} else if mono == nil {
 		mono, err = prepare(cfg.Preset)
 	}
 	if err != nil {
@@ -144,6 +156,13 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	}
 	// Collect the device report without blocking device initialization on stdout.
 	var report strings.Builder
+	if cfg.Oversample {
+		if n := mono.OversampleDelay(); n > 0 {
+			fmt.Fprintf(&report, "NAM 2x (+%d samples)\n", n)
+		} else {
+			report.WriteString("NAM 1x (2x 未適用)\n")
+		}
+	}
 	if cfg.Rig != nil {
 		fmt.Fprintf(&report, "Rig %q\n", cfg.Name)
 		for i, b := range cfg.Rig.Blocks {

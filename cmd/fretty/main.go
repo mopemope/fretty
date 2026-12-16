@@ -30,8 +30,8 @@ const usage = `使い方:
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
   fretty tui --file PATH --riff --compare A.nam B.nam  (Linux + cgo, モデル比較, 起動時ミュート)
   fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
-  fretty tui --file PATH [--preset PATH | --rig PATH [--full-scale-dbu N] [--library DIR [--midi DEVICE]]] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
-  fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
+  fretty tui --file PATH [--preset PATH | --rig PATH [--full-scale-dbu N] [--library DIR [--midi DEVICE]]] [--oversample 2] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
+  fretty nam --file PATH [--oversample 2] [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
   fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
 `
 
@@ -131,6 +131,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 			midi, opts = opts[1], opts[2:]
 		}
+		oversample := args[0] != "bypass" && len(opts) >= 2 && opts[0] == "--oversample" && opts[1] == "2"
+		if oversample {
+			opts = opts[2:]
+		}
 		var frames int
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--block-frames" {
 			n, err := strconv.Atoi(opts[1])
@@ -199,6 +203,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "--library と --diagnostics は併用できません")
 			return 2
 		}
+		if oversample && !cfg.HasEffects() {
+			fmt.Fprintln(stderr, "--oversample 2 には NAM または Rig が必要です")
+			return 2
+		}
+		cfg.Oversample = oversample
 		cfg.LibraryDir = dir
 		cfg.MIDIDevice = midi
 		cfg.Riff = riff

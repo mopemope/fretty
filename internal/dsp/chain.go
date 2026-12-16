@@ -122,15 +122,17 @@ type rightChannel struct {
 }
 
 type chain struct {
-	pitch    *shifter
-	mixer    *branchMixer
-	right    *rightChannel
-	stereoIR bool
-	splitAt  int
-	gate     gateState
-	master   equalizer
-	stages   []stage
-	dry      [512]float32
+	bypassDelay laneState
+	muted       bool
+	pitch       *shifter
+	mixer       *branchMixer
+	right       *rightChannel
+	stereoIR    bool
+	splitAt     int
+	gate        gateState
+	master      equalizer
+	stages      []stage
+	dry         [512]float32
 }
 
 // ReadAsset checks the same bytes that will be decoded, including bypassed stages.
@@ -155,7 +157,13 @@ func (b Block) ReadAsset() ([]byte, string, error) {
 	return data, digest, nil
 }
 
-func (r Rig) Prepare() (*Mono, error) {
+func (r Rig) Prepare() (*Mono, error) { return r.prepare(false) }
+
+// Prepare2x builds a private candidate. Playback requires a separate budget check.
+func (r Rig) Prepare2x() (*Mono, error) { return r.prepare(true) }
+
+func (r Rig) prepare(doubled bool) (*Mono, error) {
+	var left, right int
 	if len(r.Blocks) < 1 || len(r.Blocks) > 8 {
 		return nil, fmt.Errorf("blocks は1〜8個が必要です")
 	}
@@ -209,6 +217,9 @@ func (r Rig) Prepare() (*Mono, error) {
 			}
 			s.model = m.model
 			info = m.info
+			if len(r.Blocks) == 1 {
+				mono.info = info
+			}
 		case "ir":
 			if b.Size != "" {
 				return nil, fmt.Errorf("%q: IR に size は指定できません", b.ID)
@@ -267,18 +278,42 @@ func (r Rig) Prepare() (*Mono, error) {
 				return nil, fmt.Errorf("%q: Align: %w", b.ID, err)
 			}
 		}
+		// Align measures asset lag at 1x. Account for the fixed delay separately.
+		if doubled && s.model != nil {
+			odd, err := NewSizedNAM(data, size)
+			if err != nil {
+				return nil, fmt.Errorf("%q: %w", b.ID, err)
+			}
+			s.model = newDoubleNAM(s.model, odd.model, s.merged)
+			if b.Branch != "right" {
+				left += namDelay
+			}
+			if b.Branch != "left" {
+				right += namDelay
+			}
+		}
 		c.stages = append(c.stages, s)
 	}
 	p, err := e.compile(len(r.Blocks))
 	if err != nil {
 		return nil, err
 	}
-	if r.Mixer != nil {
+	if max(left, right) > 0 {
+		mono.oversampleDelay = max(left, right)
+		c.bypassDelay.delay = make([]float32, mono.oversampleDelay)
+	}
+	if r.Mixer != nil || left != right {
+		mix := Mixer{Left: Lane{Pan: -100}, Right: Lane{Pan: 100}}
+		if r.Mixer != nil {
+			mix = *r.Mixer
+		}
+		mix.Left.DelaySamples += max(0, right-left)
+		mix.Right.DelaySamples += max(0, left-right)
 		lag := 0
 		if probe != nil {
 			lag = probe.measureLag(p, split)
 		}
-		c.mixer = r.Mixer.prepare(lag)
+		c.mixer = mix.prepare(lag)
 	}
 	mono.effects.Store(p)
 	return mono, nil
@@ -329,6 +364,10 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if s.right {
 			x = right
 		}
+		d, doubled := s.model.(*doubleNAM)
+		if doubled {
+			d.alignDry(x, right, c.dry[:len(x)], b.Bypass)
+		}
 		if b.Bypass {
 			if s.second != nil && !s.merged {
 				copy(right, x)
@@ -353,15 +392,17 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 				return false
 			}
 		}
-		if b.Mix != 1 {
+		if !doubled && b.Mix != 1 {
 			copy(dry, x)
 		}
 		var monoRight []float32
 		if s.merged && s.model != nil {
 			// Average once before mono processing. Keep R intact for dry Mix.
 			monoRight = right
-			for j, l := range x {
-				x[j] = float32((float64(l) + float64(right[j])) * .5)
+			if !doubled {
+				for j, l := range x {
+					x[j] = float32((float64(l) + float64(right[j])) * .5)
+				}
 			}
 		}
 		if !scale(x, a.in*s.input) || !s.pre.process(x, &a.pre) {
@@ -439,6 +480,10 @@ func (s *stage) bypass(scratch []float32) bool {
 	if s.active {
 		s.active = false
 		s.pre, s.post = equalizer{}, equalizer{}
+		if d, ok := s.model.(*doubleNAM); ok {
+			// Bypass still needs the continuously delayed dry signal.
+			d.resetFilters()
+		}
 		if s.ir != nil {
 			s.ir.reset()
 			if s.second != nil {

@@ -1,0 +1,121 @@
+package audio
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+)
+
+func TestOversampleAdmission(t *testing.T) {
+	a := config.Audio{SampleRateHz: 48000, BlockFrames: 128}
+	spec := testRig(t, 1, 1)
+	p := config.Preset{Rig: &spec}
+	normal, err := library.Prepare(p)
+	if err != nil || normal.Mono.OversampleDelay() != 0 {
+		t.Fatal("default", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		frames int
+		pass   bool
+		want   int
+	}{
+		{"allowed", 128, true, 48}, {"over", 128, false, 0}, {"unknown", 96, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			audio := a
+			audio.BlockFrames = tc.frames
+			var measured *dsp.Mono
+			ready, err := prepareOversample(t.Context(), p, audio, func(_ context.Context, m *dsp.Mono, got config.Audio) (bool, error) {
+				if got != audio || m.OversampleDelay() != 48 {
+					t.Fatal("wrong candidate")
+				}
+				measured = m
+				return tc.pass, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (measured == nil) != (tc.frames == 96) || ready.Mono == measured || !ready.Mono.Muted() || ready.Mono.OversampleDelay() != tc.want || ready.Preset.Rig.Blocks[0].SHA256 == "" {
+				t.Fatal("admission")
+			}
+		})
+	}
+	if spec.Blocks[0].SHA256 != "" {
+		t.Fatal("modified source")
+	}
+	errDSP := errors.New("fault")
+	if _, err := prepareOversample(t.Context(), p, a, func(context.Context, *dsp.Mono, config.Audio) (bool, error) { return false, errDSP }); !errors.Is(err, errDSP) {
+		t.Fatal("fault masked", err)
+	}
+	single := config.Preset{ModelFile: postNAM(t).File}
+	if _, err := prepareOversample(t.Context(), single, a, func(context.Context, *dsp.Mono, config.Audio) (bool, error) {
+		if err := os.WriteFile(single.ModelFile, []byte(doubleGainModel+" "), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return true, nil
+	}); err == nil {
+		t.Fatal("changed model accepted")
+	}
+}
+
+func TestOversampleTransition(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	p, err := library.Pin(config.Preset{Rig: &spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := spec.Prepare2x()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := newRoute(2, 0, 128, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.SetMuted(false)
+	next, err := library.Prepare(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fade, err := r.evaluate(t.Context(), p, next); err != nil || fade != nil || !next.Mono.Muted() {
+		t.Fatal("2x to 1x must restart", err)
+	}
+	extra := spec.Blocks[0]
+	extra.ID = "extra"
+	spec.Blocks = append(spec.Blocks, extra)
+	next.Mono, err = spec.Prepare2x()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fade, err := r.evaluate(t.Context(), p, next); err != nil || fade != nil {
+		t.Fatal("different 2x latencies", err)
+	}
+	next.Mono, err = p.Rig.Prepare2x()
+	if err != nil {
+		t.Fatal(err)
+	}
+	poll := r.startFade(t.Context(), old, next.Mono)
+	tr := r.pending.Load()
+	if poll == nil || tr.pos != -96 {
+		t.Fatal("missing FIR history")
+	}
+	tr.deadline = time.Hour
+	in, out := make([]byte, 128*8), make([]byte, 128*8)
+	if n := testing.AllocsPerRun(32, func() { tr.pos = 0; r.data(out, in, 128) }); n != 0 || r.halted() {
+		t.Fatal("callback", n)
+	}
+	tr.pos = -96
+	for range 9 {
+		r.data(out, in, 128)
+	}
+	if done, ok := poll(); !done || !ok || r.active.Load() != next.Mono {
+		t.Fatal("fade failed")
+	}
+}

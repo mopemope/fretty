@@ -11,6 +11,7 @@ import (
 const maxBytes = 64 << 10
 
 type Config struct {
+	Oversample    bool      // CLI-only request, subject to the playback budget.
 	Compare       [2]string // CLI-only NAM files for playback-only riff comparison.
 	LibraryDir    string    // CLI-only, never persisted.
 	MIDIDevice    string    // CLI-only Linux raw MIDI input.

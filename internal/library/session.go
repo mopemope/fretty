@@ -67,11 +67,12 @@ type PollFade func() (done, applied bool)
 type Session struct {
 	MIDIDevice string
 	*Catalog
-	Evaluate      Evaluate
-	Offline       bool
-	Next, Return  *Ready
-	BeforePreview *Performance
-	Clock         int
+	PreparePlayback func(context.Context, config.Preset) (*Ready, error)
+	Evaluate        Evaluate
+	Offline         bool
+	Next, Return    *Ready
+	BeforePreview   *Performance
+	Clock           int
 }
 
 type Draft struct {
