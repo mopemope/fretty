@@ -143,7 +143,13 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 			}
 			b.muted = !enabled
 		}
-		if !enabled || (target == 0 && m.dryMix == 0) {
+		if m.OversampleDelay() > 0 {
+			if !enabled && !m.chain.muted {
+				m.chain.resetOversampling()
+			}
+			m.chain.muted = !enabled
+		}
+		if !enabled || (target == 0 && m.dryMix == 0 && m.OversampleDelay() == 0) {
 			// Muted blocks advance history with silence.
 			if !m.wet(dst, right) {
 				clear(dst)
@@ -189,6 +195,11 @@ func (m *Mono) mixBypass(samples, right []float32, target int) bool {
 	for len(samples) > 0 {
 		n := copy(m.dry[:], samples)
 		block := samples[:n]
+		if m.OversampleDelay() > 0 {
+			for i, v := range block {
+				m.dry[i] = m.chain.bypassDelay.push(v)
+			}
+		}
 		var r []float32
 		if right != nil {
 			r, right = right[:n], right[n:]

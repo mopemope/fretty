@@ -22,7 +22,7 @@ func (m *Mono) ProbeRig() bool {
 			}
 		}
 	}
-	remaining := len(x) + max(left, right)
+	remaining := len(x) + 2*m.OversampleDelay() + max(left, right)
 	if m.chain.pitch != nil {
 		remaining += pitchHistory
 	}

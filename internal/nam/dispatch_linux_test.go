@@ -73,6 +73,19 @@ func TestA2Dispatch(t *testing.T) {
 		}); allocs != 0 {
 			t.Fatalf("rig allocs/op=%g", allocs)
 		}
+		doubled, err := rig.Prepare2x()
+		if err != nil {
+			t.Fatal(err)
+		}
+		runtime.GC()
+		doubled.SetMuted(false)
+		if allocs := testing.AllocsPerRun(20, func() {
+			if !doubled.Process(out[:128], input[:128]) {
+				t.Fatal("2x rig failed")
+			}
+		}); allocs != 0 || doubled.OversampleDelay() != 48 {
+			t.Fatalf("2x rig allocs/op=%g delay=%d", allocs, doubled.OversampleDelay())
+		}
 	}
 
 	lite, _ := shapes[0].data(t)

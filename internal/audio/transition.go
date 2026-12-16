@@ -51,6 +51,10 @@ func (r *route) candidate(next *dsp.Mono) *transition {
 // Both presets must be pinned, including the running Rig's current edits.
 func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.Ready) (*library.Fade, error) {
 	old := r.active.Load()
+	// The active path cannot acquire additional delay mid-stream.
+	if old.OversampleDelay() != next.Mono.OversampleDelay() {
+		return nil, nil
+	}
 	if old.Muted() || old.Bypassed() || next.Mono.Bypassed() || ctx.Err() != nil || r.halted() {
 		return nil, nil
 	}
@@ -58,7 +62,7 @@ func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.
 		return nil, err
 	}
 	// Never restart with input history from a partially completed fade.
-	live, err := next.Preset.Rig.Prepare()
+	live, err := prepareAtDelay(next.Preset.Rig, old.OversampleDelay())
 	if err != nil || ctx.Err() != nil {
 		return nil, nil
 	}
@@ -106,7 +110,8 @@ func (b *fadeBudget) accept(elapsed time.Duration) bool {
 
 func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (bool, error) {
 	n := len(r.scratch)
-	if n != 64 && n != 128 && n != 256 && n != 512 {
+	delay := r.active.Load().OversampleDelay()
+	if !config.ValidBlockFrames(n) {
 		return false, nil
 	}
 	load := func(p config.Preset) *dsp.Mono {
@@ -118,7 +123,7 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (bool,
 				return nil
 			}
 		}
-		m, err := p.Rig.Prepare()
+		m, err := prepareAtDelay(p.Rig, delay)
 		if err != nil {
 			return nil
 		}
@@ -137,30 +142,47 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (bool,
 	if err != nil {
 		return false, nil
 	}
+	return probe.measureBudget(ctx, b, r.halted)
+}
+
+// Measure an isolated route. A nil second processor measures steady playback.
+func (probe *route) measureBudget(ctx context.Context, b *dsp.Mono, halted func() bool) (bool, error) {
+	n := len(probe.scratch)
+	a := probe.active.Load()
 	a.SetMuted(false)
-	b.SetMuted(false)
-	c := probe.candidate(b)
-	probe.pending.Store(c)
-	in, out := make([]byte, n*r.channels*4), make([]byte, n*8)
+	warmup := a.WarmupSamples()
+	var c *transition
+	if b != nil {
+		b.SetMuted(false)
+		warmup = max(warmup, b.WarmupSamples())
+		c = probe.candidate(b)
+		probe.pending.Store(c)
+	}
+	in, out := make([]byte, n*probe.channels*4), make([]byte, n*8)
 	for i := range n {
 		x := float32(.25 * math.Sin(2*math.Pi*float64(i)/64))
-		binary.NativeEndian.PutUint32(in[(i*r.channels+r.channel)*4:], math.Float32bits(x))
+		binary.NativeEndian.PutUint32(in[(i*probe.channels+probe.channel)*4:], math.Float32bits(x))
 	}
 	// Nearest-rank p99 <= half a period and no missed deadline.
-	warmup := b.WarmupSamples()
+	period := time.Second * time.Duration(n) / 48000
 	for range budgetTrials {
-		c.pos = -warmup
-		limit := fadeBudget{period: c.deadline}
+		if c != nil {
+			c.pos = -warmup
+		}
+		limit := fadeBudget{period: period}
 		for i := -32 - (warmup+n-1)/n; i < budgetBlocks; i++ {
-			if ctx.Err() != nil || r.halted() {
+			if ctx.Err() != nil || halted() {
 				return false, nil
 			}
-			c.pos = min(c.pos, 0) // after priming, measure full overlap on every block
+			// After priming, measure full overlap on every block.
+			if c != nil {
+				c.pos = min(c.pos, 0)
+			}
 			start := time.Now()
 			ok, muted := probe.process(out, in, uint32(n))
 			elapsed := time.Since(start)
 			if !ok {
-				return false, errors.New("切替の事前計測で DSP 異常を検出しました")
+				return false, errors.New("再生の事前計測で DSP 異常を検出しました")
 			}
 			if muted || i >= 0 && !limit.accept(elapsed) {
 				return false, nil

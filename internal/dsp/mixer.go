@@ -111,5 +111,5 @@ func (m *Mono) WarmupSamples() int {
 	if b := m.chain.mixer; b != nil {
 		n += max(len(b.left.delay), len(b.right.delay))
 	}
-	return n
+	return n + 2*m.OversampleDelay()
 }

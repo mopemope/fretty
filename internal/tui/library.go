@@ -361,6 +361,10 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 	b.switching, b.busy = true, true
 	b.midiTarget = target != nil
 	evaluate, restore := b.session.Evaluate, b.session.Return
+	prepare := b.session.PreparePlayback
+	if prepare == nil {
+		prepare = func(_ context.Context, p config.Preset) (*library.Ready, error) { return library.Prepare(p) }
+	}
 	return p, func() tea.Msg {
 		var result libraryResult
 		if key == "n" {
@@ -374,9 +378,9 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 				}
 				q = d.Preset
 			}
-			result.next, result.err = library.Prepare(q)
+			result.next, result.err = prepare(ctx, q)
 			if result.err == nil && key == "v" && ctx.Err() == nil {
-				result.backup, result.err = library.Prepare(original)
+				result.backup, result.err = prepare(ctx, original)
 			}
 		}
 		if result.err == nil && !p.muted && evaluate != nil && ctx.Err() == nil {

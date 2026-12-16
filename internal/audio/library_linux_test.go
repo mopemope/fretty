@@ -31,16 +31,18 @@ func (s libraryScreen) Write(data []byte) (int, error) {
 
 // Drive the actual terminal supervisor through preview, cancellation and quit.
 // The only device factory used by this test is malgo's Null backend.
-func TestNullLibraryRestart(t *testing.T) { nullLibrary(t, false) }
-func TestNullLibraryLive(t *testing.T)    { nullLibrary(t, true) }
+func TestNullLibraryRestart(t *testing.T) { nullLibrary(t, false, false) }
+func TestNullLibraryLive(t *testing.T)    { nullLibrary(t, true, false) }
 
-func nullLibrary(t *testing.T, live bool) {
+func TestNullLibraryOversample(t *testing.T) { nullLibrary(t, true, true) }
+
+func nullLibrary(t *testing.T, live, oversample bool) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "amp.nam")
 	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{LibraryDir: dir, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128},
+	cfg := config.Config{Oversample: oversample, LibraryDir: dir, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128},
 		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
 	var last *route
 	starts := 0
@@ -89,6 +91,9 @@ func nullLibrary(t *testing.T, live bool) {
 	sequence := []string{"idv", "n", "q"}
 	if live {
 		sequence = []string{"ugdv", "q"}
+		if oversample {
+			sequence = []string{"ugv", "q"}
+		} // Keep the same resampling latency.
 	}
 	for _, key := range sequence {
 		select {
@@ -113,7 +118,7 @@ func nullLibrary(t *testing.T, live bool) {
 		if starts == 1 && last.completed.Load() != 1 {
 			t.Fatal("no completion")
 		}
-		t.Logf("streams=%d acknowledged=%d", starts, last.completed.Load())
+		t.Logf("streams=%d acknowledged=%d delay=%d", starts, last.completed.Load(), last.active.Load().OversampleDelay())
 	}
 	if err != nil || ctx.Err() != nil || !valid || !last.stopped.Load() {
 		t.Fatalf("starts=%d err=%v context=%v", starts, err, ctx.Err())

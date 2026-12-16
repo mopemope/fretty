@@ -1,33 +1,10 @@
 package dsp
 
-import (
-	"math"
-	"testing"
-)
+import "testing"
 
-// Offline only. The two models each advance exactly once per 48 kHz frame.
-// Only the resampling FIRs and interleaved scratch run at 96 kHz.
 type namProbe struct {
-	even, odd     namProcessor
-	up, down, cab *fir
-	hi            [1024]float32
-	phase         [512]float32
-}
-
-func halfBand() []float32 {
-	// 97-tap Blackman-windowed half-band filter. Two 48-sample delays
-	// at 96 kHz give a combined latency of 48 base-rate samples.
-	h := make([]float32, 97)
-	for i := range h {
-		n := i - 48
-		if n == 0 {
-			h[i] = .5
-		} else if n%2 != 0 {
-			a := math.Pi * float64(n)
-			h[i] = float32(math.Sin(a/2) / a * (.42 + .5*math.Cos(a/48) + .08*math.Cos(a/24)))
-		}
-	}
-	return h
+	model namProcessor
+	cab   *fir
 }
 
 func newNAMProbe(t testing.TB, data []byte, doubled bool, ir []float32) *namProbe {
@@ -39,46 +16,25 @@ func newNAMProbe(t testing.TB, data []byte, doubled bool, ir []float32) *namProb
 		}
 		return m.model
 	}
-	p := &namProbe{even: load()}
+	p := &namProbe{model: load()}
 	if len(ir) > 0 {
 		p.cab = newFIR(ir)
 	}
 	if doubled {
-		h := halfBand()
-		p.odd, p.up, p.down = load(), newFIR(h), newFIR(h)
+		p.model = newDoubleNAM(p.model, load(), false)
 	}
 	return p
 }
 
 func (p *namProbe) process(x []float32) {
-	if p.odd == nil {
-		p.even.Process(x, x)
-	} else {
-		h, y := p.hi[:2*len(x)], p.phase[:len(x)]
-		for i, v := range x {
-			h[2*i], h[2*i+1] = 2*v, 0
-		}
-		p.up.process(h)
-		for i := range x {
-			x[i], y[i] = h[2*i], h[2*i+1]
-		}
-		p.even.Process(x, x)
-		p.odd.Process(y, y)
-		for i, v := range x {
-			h[2*i], h[2*i+1] = v, y[i]
-		}
-		p.down.process(h)
-		for i := range x {
-			x[i] = h[2*i]
-		}
-	}
+	p.model.Process(x, x)
 	if p.cab != nil {
 		p.cab.process(x)
 	}
 }
 
 // The pair of symmetric FIRs contributes 96 high-rate samples per NAM.
-const probeDelay = 48
+const probeDelay = namDelay
 
 func (p *namProbe) Process(in, out []float32) {
 	copy(out, in)
@@ -122,7 +78,14 @@ func PrepareNAMProbe(t testing.TB, rig Rig, doubled, padded bool) *Mono {
 			diff--
 		}
 	}
-	if diff != 0 && (doubled || padded) {
+	if doubled {
+		m, err := rig.Prepare2x()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if diff != 0 && padded {
 		rig.Mixer = &Mixer{Left: Lane{Pan: -100, DelaySamples: max(0, -diff) * probeDelay}, Right: Lane{Pan: 100, DelaySamples: max(0, diff) * probeDelay}}
 	}
 	m, err := rig.Prepare()
@@ -131,16 +94,7 @@ func PrepareNAMProbe(t testing.TB, rig Rig, doubled, padded bool) *Mono {
 	}
 	for i := range m.chain.stages {
 		s := &m.chain.stages[i]
-		if s.model == nil {
-			continue
-		}
-		if doubled {
-			data, _, err := rig.Blocks[i].ReadAsset()
-			if err != nil {
-				t.Fatal(err)
-			}
-			s.model = newNAMProbe(t, data, true, nil)
-		} else if padded {
+		if padded && s.model != nil {
 			s.model = &paddedNAM{s.model, laneState{delay: make([]float32, probeDelay)}}
 		}
 	}
