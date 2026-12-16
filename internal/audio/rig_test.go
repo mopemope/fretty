@@ -11,19 +11,26 @@ import (
 )
 
 func testRig(t testing.TB, n int, gain float32) dsp.Rig {
+	return testIRRig(t, n, []float32{gain})
+}
+
+func testIRRig(t testing.TB, n int, gains []float32) dsp.Rig {
+	stride := 4 * len(gains)
 	path := t.TempDir() + "/cab.wav"
-	w := make([]byte, 44+n*4)
+	w := make([]byte, 44+n*stride)
 	copy(w, "RIFF")
 	copy(w[8:], "WAVEfmt ")
 	copy(w[36:], "data")
-	for i, v := range map[int]int{4: len(w) - 8, 16: 16, 20: 3, 22: 1, 24: 48000, 28: 192000, 32: 4, 34: 32, 40: n * 4} {
+	for i, v := range map[int]int{4: len(w) - 8, 16: 16, 20: 3, 22: len(gains), 24: 48000, 28: 48000 * stride, 32: stride, 34: 32, 40: n * stride} {
 		if i == 20 || i == 22 || i == 32 || i == 34 {
 			binary.LittleEndian.PutUint16(w[i:], uint16(v))
 		} else {
 			binary.LittleEndian.PutUint32(w[i:], uint32(v))
 		}
 	}
-	binary.LittleEndian.PutUint32(w[44:], math.Float32bits(gain))
+	for i, gain := range gains {
+		binary.LittleEndian.PutUint32(w[44+4*i:], math.Float32bits(gain))
+	}
 	if err := os.WriteFile(path, w, 0600); err != nil {
 		t.Fatal(err)
 	}

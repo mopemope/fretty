@@ -42,7 +42,7 @@ func TestWave(t *testing.T) {
 			le.PutUint32(w[44:], math.Float32bits(-1))
 		}
 		x, err := decodeIR(w)
-		if err != nil || len(x) != 1 || x[0] != -1 {
+		if err != nil || len(x) != 1 || len(x[0]) != 1 || x[0][0] != -1 {
 			t.Fatal(width, x, err)
 		}
 		for _, i := range []int{4, 16, 20, 22, 24, 28, 32, 34, 40} {
@@ -76,5 +76,47 @@ func BenchmarkIR(b *testing.B) {
 				f.process(x)
 			}
 		})
+	}
+}
+
+func TestStereoWave(t *testing.T) {
+	le := binary.LittleEndian
+	for _, width := range []int{2, 3, 4} {
+		stride := 2 * width
+		w := make([]byte, 44+stride*maxTaps)
+		copy(w, "RIFF")
+		copy(w[8:], "WAVEfmt ")
+		copy(w[36:], "data")
+		w[16], w[20], w[22], w[32], w[34] = 16, 1, 2, byte(stride), byte(width*8)
+		le.PutUint32(w[24:], 48000)
+		le.PutUint32(w[28:], 48000*uint32(stride))
+		lengths := func(w []byte) {
+			le.PutUint32(w[4:], uint32(len(w)-8))
+			le.PutUint32(w[40:], uint32(len(w)-44))
+		}
+		lengths(w)
+		w[44+width-1], w[len(w)-1] = 64, 128
+		if width == 4 {
+			w[20] = 3
+			le.PutUint32(w[44:], math.Float32bits(.5))
+			le.PutUint32(w[len(w)-4:], math.Float32bits(-1))
+		}
+		x, err := decodeIR(w)
+		if err != nil || len(x) != 2 || len(x[0]) != maxTaps || len(x[1]) != maxTaps || x[0][0] != .5 || x[1][0] != 0 || x[0][maxTaps-1] != 0 || x[1][maxTaps-1] != -1 {
+			t.Fatal(width, err)
+		}
+		for _, invalid := range [][]byte{w[:len(w)-2], append(w, make([]byte, stride)...)} {
+			lengths(invalid)
+			if _, err := decodeIR(invalid); err == nil {
+				t.Fatal(width, len(invalid))
+			}
+		}
+		if width == 4 {
+			lengths(w)
+			le.PutUint32(w[len(w)-4:], math.Float32bits(float32(math.Inf(1))))
+			if _, err := decodeIR(w); err == nil {
+				t.Fatal("non-finite right")
+			}
+		}
 	}
 }

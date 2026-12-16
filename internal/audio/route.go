@@ -24,7 +24,7 @@ type route struct {
 	serial            atomic.Uint64
 	completed         atomic.Uint64
 	channels, channel int
-	scratch           []float32
+	scratch, right    []float32
 	fault             atomic.Uint32
 	stopped           atomic.Bool
 	closing           atomic.Bool // set before the application requests device shutdown
@@ -41,7 +41,7 @@ func newRoute(channels, channel, frames int, mono *dsp.Mono) (*route, error) {
 		return nil, fmt.Errorf("入力 %d ch に input_channel=%d は指定できません", channels, channel)
 	}
 	mono.SetMuted(true)
-	r := &route{channels: channels, channel: channel, scratch: make([]float32, frames)}
+	r := &route{channels: channels, channel: channel, scratch: make([]float32, frames), right: make([]float32, frames)}
 	r.active.Store(mono)
 	return r, nil
 }
@@ -96,11 +96,13 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 	if change != nil {
 		copy(change.work, samples)
 	}
-	ok, muted = mono.ProcessGeneration(samples, samples, gen)
+	right := r.right[:frames]
+	ok, muted = mono.ProcessStereoGeneration(samples, right, samples, gen)
 	if change != nil && ok && !muted {
-		ok, muted = change.mix(samples)
+		ok, muted = change.mix(samples, right)
 		if muted || mono.Muted() || change.next.Muted() {
 			clear(samples)
+			clear(right)
 			muted = true
 		}
 	}
@@ -111,9 +113,10 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 	}
 	for i, x := range samples {
 		bits := math.Float32bits(x)
-		outputPeak = max(outputPeak, bits&^sign)
+		rbits := math.Float32bits(right[i])
+		outputPeak = max(outputPeak, bits&^sign, rbits&^sign)
 		binary.NativeEndian.PutUint32(out[i*8:], bits)
-		binary.NativeEndian.PutUint32(out[i*8+4:], bits)
+		binary.NativeEndian.PutUint32(out[i*8+4:], rbits)
 	}
 	// Shutdown may have started during inference. Commit output, peaks
 	// and the staged PRE block only if the stream is still running.

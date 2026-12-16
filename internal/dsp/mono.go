@@ -1,11 +1,9 @@
 // Package dsp processes audio blocks without device I/O.
 package dsp
 
-import (
-	"math"
-)
+import "math"
 
-// Mono processes one channel. Its zero value is muted bypass.
+// Mono processes one input channel. Its zero value is muted bypass.
 // A Mono must not be copied after first use.
 type Mono struct {
 	Controls
@@ -29,6 +27,9 @@ func (m *Mono) SetBypassGainDB(db float64) {
 // ModelName returns the capture name, if supplied in the model metadata.
 func (m *Mono) ModelName() string { return m.info.Name }
 
+// HasStereoIR reports the prepared topology, including a bypassed stereo IR.
+func (m *Mono) HasStereoIR() bool { return m.chain != nil && m.chain.right != nil }
+
 // Process borrows caller-owned buffers for one block on the audio thread.
 // Buffers may be identical for in-place use, but must not partially overlap.
 // Missing and non-finite inputs are replaced with zeros. False indicates
@@ -45,11 +46,55 @@ func (m *Mono) ProcessBlock(dst, src []float32) (ok, muted bool) {
 
 // ProcessGeneration shares the block’s tuner snapshot with the PRE tap.
 func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, muted bool) {
+	if !m.HasStereoIR() {
+		return m.process(dst, nil, src, generation, m.playback.Load())
+	}
+	// Mono-only consumers (including the offline probe) still exercise both
+	// channels. Average in float64 to avoid overflowing on two finite peaks.
+	play := m.playback.Load()
+	for start := 0; ; start += 512 {
+		end := min(start+512, len(dst))
+		l, r := dst[start:end], m.chain.right.scratch[:end-start]
+		ok, muted = m.process(l, r, src[min(start, len(src)):], generation, play)
+		if !ok {
+			clear(dst)
+			return false, muted
+		}
+		for i := range l {
+			l[i] = float32((float64(l[i]) + float64(r[i])) * .5)
+		}
+		if end == len(dst) {
+			return true, muted
+		}
+	}
+}
+
+// ProcessStereoGeneration renders one mono source to disjoint L/R buffers.
+// The source may alias left. A fault on either side silences the whole block.
+func (m *Mono) ProcessStereoGeneration(left, right, src []float32, generation uint64) (ok, muted bool) {
+	if len(left) != len(right) {
+		clear(left)
+		clear(right)
+		m.failed = true
+		return false, true
+	}
+	if !m.HasStereoIR() {
+		ok, muted = m.process(left, nil, src, generation, m.playback.Load())
+		copy(right, left)
+		return ok, muted
+	}
+	ok, muted = m.process(left, right, src, generation, m.playback.Load())
+	if !ok {
+		clear(right)
+	}
+	return ok, muted
+}
+
+func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32) (ok, muted bool) {
 	if m.failed {
 		clear(dst)
 		return false, true
 	}
-	play := m.playback.Load()
 	enabled := play&audible != 0
 	dry := generation%2 != 0 || m.Bypassed()
 	m.applyGains(m.gains.Load(), enabled)
@@ -82,19 +127,23 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 		}
 		if !enabled || (target == 0 && m.dryMix == 0) {
 			// Muted blocks advance history with silence.
-			if !m.wet(dst) {
+			if !m.wet(dst, right) {
 				clear(dst)
 				m.failed = true
 				return false, !enabled
 			}
-		} else if !m.mixBypass(dst, target) {
+		} else if !m.mixBypass(dst, right, target) {
 			clear(dst)
 			m.failed = true
 			return false, false
 		}
 		for i, x := range dst {
-			x *= m.outputGain.next()
-			if !finite(x) {
+			gain := m.outputGain.next()
+			x *= gain
+			if right != nil {
+				right[i] *= gain
+			}
+			if !finite(x) || (right != nil && !finite(right[i])) {
 				clear(dst)
 				m.failed = true
 				return false, !enabled
@@ -103,10 +152,11 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 		}
 		if !enabled {
 			clear(dst)
+			clear(right)
 		}
 	}
 	if enabled && generation%2 == 0 && play&tempoMask != 0 {
-		m.click.mix(dst, play, clickGain)
+		m.click.mix(dst, right, play, clickGain)
 	}
 	return true, !enabled
 }
@@ -117,11 +167,15 @@ const fadeSamples = 240 // 5 ms at 48 kHz
 
 // Keep the model history current even when only the dry signal is audible.
 // Both paths share the input gain and the final output gain.
-func (m *Mono) mixBypass(samples []float32, target int) bool {
+func (m *Mono) mixBypass(samples, right []float32, target int) bool {
 	for len(samples) > 0 {
 		n := copy(m.dry[:], samples)
 		block := samples[:n]
-		if !m.wet(block) {
+		var r []float32
+		if right != nil {
+			r, right = right[:n], right[n:]
+		}
+		if !m.wet(block, r) {
 			return false
 		}
 		for i, wet := range block {
@@ -134,7 +188,11 @@ func (m *Mono) mixBypass(samples []float32, target int) bool {
 				m.dryMix--
 			}
 			mix := float32(m.dryMix) / fadeSamples
-			block[i] = wet*(1-mix) + m.dry[i]*m.dryGain*mix
+			dry := m.dry[i] * m.dryGain * mix
+			block[i] = wet*(1-mix) + dry
+			if r != nil {
+				r[i] = r[i]*(1-mix) + dry
+			}
 		}
 		samples = samples[n:]
 	}
