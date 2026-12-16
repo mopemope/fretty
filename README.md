@@ -261,3 +261,17 @@ cp -n config.local.json config.nam.local.json
 v1 の通常ファイル（各 1 MiB 以下）を引数順に表示します。req / IN / OUT は希望 frames と入出力の実効 period、frames は観測範囲です。欠測や標本なしの統計は — です。Go の p99・最大・予算超過率はミュート込みの正常 callback が対象です。開始間隔（gap）は有効な区間数が不明なので割合を出しません。超過件数は聴感上の音切れ回数と一致するとは限りません。v1 に b / t の区間情報はなく、起動後の経路別には分けられません。
 
 unmute は解除時間の概算で、ミュート履歴の欠落時は — です。events_lost と mute_lost は各履歴の欠落数、first_error は最初の音声エラーと開始からの経過 ms です。音声エラーが記録された報告も比較できます。読み取り失敗や不完全な JSON は終了コード 1、引数不足は 2 です。
+
+## ローカル Rig（実験用）
+
+[設定例](examples/rig.json) の参照先は手元のファイルに変更してください。
+`fretty rig check --file examples/rig.json` は機材を開かずに検証します。
+実機使用の許可・確認後に限り、実入力 TUI の `--preset PATH` を
+`--rig PATH` に置き換えられます。機材設定の model_file は空にします。
+
+Rig は最大64 KiB。相対パスは Rig 基準で、固有の id を持つ1〜8段を順に処理します。
+NAM の size は default（従来通り）、smallest、full。固定モデルでは smallest を拒否します。
+IR は mono 48 kHz WAV（PCM16/24、float32）、最大1 MiB・4096標本です。
+各段の in_db / out_db は -60〜12、mix は0〜1（省略時1）、bypass は段全体を迂回します。
+role は明示した用途であり、IR の自動追加はありません。複数段の負荷は構成ごとに異なります。
+Rig の診断だけ version 2、mode rig となり、従来の version 1 と比較できます。

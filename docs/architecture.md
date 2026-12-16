@@ -124,3 +124,8 @@ Linux + cgo の `tui` は端末を確認してから、行入力版と共通の�
 `model check --file PATH --size default|smallest|full` は順に New、NewSized(0)、NewSized(1) で毎回独立に構築する。Sizes は切替境界であり、可変サイズだけでは A2 と判定しない。合成 SlimmableContainer の倍率差と既存 Core 保存波形で検証。実 A2 と外部 Core のサイズ別比較は未実施。
 
 合成 WaveNet の BenchmarkNAMRoute（Ryzen 9 4900HS、3回の平均時間の中央値）は64/128/256/512順に 2.53/4.95/8.04/17.48 µs、0 allocs/op。BenchmarkNAM は DSP 単体。TestNAMBudget は各500回の経路処理の p99 と最大を別に記録し、周期の半分を暫定目標とする。ドライバや実モデルの性能は含まない。
+
+### 拡張 PR 2 — 直列 Rig
+
+Mono の wet と DRY 補間は同じ直列処理を使い、各段が履歴を所有する。Rig と WAV の拒否、合成 NAM + delta の従来波形一致、遅延、短い FIR、チューナー、故障時の両側消音を検証。
+`FRETTY_LONG_BUDGET=1` で TestRigBudget に最長 IR を含める。128 フレームの経路 p99 は合成 NAM + 256 taps で47 µs、合成 NAM 2段で20 µs、合成 NAM + 4096 taps で476 µs。最長単体でも暫定目標内だったため直接 FIR を採用。複数の長い IR や実モデルは未評価で、Rig は明示指定時のみ使用する。

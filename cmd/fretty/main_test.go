@@ -144,3 +144,26 @@ func TestDiagnosticsCompare(t *testing.T) {
 		}
 	}
 }
+
+func TestRigCheck(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.json")
+	model, err := os.ReadFile("../../internal/nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "test.nam"), model, 0600); err != nil {
+		t.Fatal(err)
+	}
+	const block = `{"kind":"nam","id":"amp","file":"test.nam","mix":1}`
+	for i, blocks := range []string{block, block + "," + block, strings.Replace(block, "1", "null", 1), strings.Replace(block, "1", "2", 1), strings.Replace(block, "1", `1,"mix":0`, 1), strings.Replace(block, "mix", "Mix", 1), strings.Repeat(block+",", 8) + block, "", strings.Repeat(" ", 65536) + block} {
+		if err = os.WriteFile(path, []byte(`{"schema_version":1,"name":"n","input_db":0,"output_db":0,"blocks":[`+blocks+`]}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		code := run([]string{"rig", "check", "--file", path}, &out, &out)
+		if (code == 0) != (i == 0) {
+			t.Fatal(i, out.String())
+		}
+	}
+}

@@ -70,7 +70,10 @@ func newDiagnostics(cfg config.Config, interactive bool) *diagnostics {
 	if interactive {
 		d.UI = "tui"
 	}
-	if cfg.ModelFile != "" {
+	if cfg.Rig != nil {
+		d.Version = 2
+		d.Mode = "rig"
+	} else if cfg.ModelFile != "" {
 		d.Mode = "nam"
 	}
 	return d

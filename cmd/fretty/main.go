@@ -22,10 +22,11 @@ const usage = `使い方:
   fretty version
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config validate --file PATH
+  fretty rig check --file PATH
   fretty model check --file PATH.nam [--size default|smallest|full]
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
   fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
-  fretty tui --file PATH [--preset PATH] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
+  fretty tui --file PATH [--preset PATH | --rig PATH] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
   fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
   fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
 `
@@ -61,8 +62,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	case len(args) >= 3 && (args[0] == "bypass" || args[0] == "nam" || args[0] == "tui") && args[1] == "--file" && args[2] != "":
 		opts := args[3:]
-		var preset, diagnostics string
-		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--preset" && opts[1] != "" {
+		var preset, rig, diagnostics string
+		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--rig" && opts[1] != "" {
+			rig, opts = opts[1], opts[2:]
+		}
+		if rig == "" && args[0] == "tui" && len(opts) >= 2 && opts[0] == "--preset" && opts[1] != "" {
 			preset, opts = opts[1], opts[2:]
 		}
 		riff := preset != "" && len(opts) == 1 && opts[0] == "--riff"
@@ -93,7 +97,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "bypass では model_file を空にしてください")
 			return 1
 		}
-		if preset != "" {
+		if rig != "" {
+			if cfg.ModelFile != "" {
+				fmt.Fprintln(stderr, "model_file と --rig は併用できません")
+				return 1
+			}
+			cfg.Preset, err = config.LoadRig(rig)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			warnRig(stderr, cfg.Preset)
+		} else if preset != "" {
 			if cfg.ModelFile != "" {
 				fmt.Fprintln(stderr, "機材設定の model_file と --preset は併用できません")
 				return 1
@@ -123,6 +138,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
+	case len(args) == 4 && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+		p, err := config.LoadRig(args[3])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		m, err := p.Rig.Prepare()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		m.SetGains(p.InputDB, p.OutputDB)
+		m.SetMuted(false)
+		if !m.ProbeRig() {
+			fmt.Fprintln(stderr, "Rig 非有限出力")
+			return 1
+		}
+		warnRig(stderr, p)
+		fmt.Fprintf(stdout, "Rig %q: %d blocks OK\n", p.Name, len(p.Rig.Blocks))
 	case (len(args) == 4 || len(args) == 6 && args[4] == "--size") && args[0] == "model" && args[1] == "check" && args[2] == "--file" && args[3] != "":
 		size := "default"
 		if len(args) == 6 {
@@ -153,4 +187,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return 0
+}
+
+func warnRig(w io.Writer, p config.Preset) {
+	if p.DoubleCab() {
+		fmt.Fprintln(w, "警告: amp_cab の直後に cab IR があります。キャビネットの二重適用を確認してください")
+	}
 }

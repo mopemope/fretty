@@ -41,3 +41,4 @@ go.work.sum
 
 # Local TONE3000 demo model
 /models.local/
+/irs.local/

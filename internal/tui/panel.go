@@ -51,7 +51,7 @@ func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 		return r
 	}, name)
 	return panel{
-		bpm: 120, controls: controls, hasNAM: preset.ModelFile != "", name: name, muted: true,
+		bpm: 120, controls: controls, hasNAM: preset.HasEffects(), name: name, muted: true,
 		input: preset.InputDB, output: preset.OutputDB,
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}

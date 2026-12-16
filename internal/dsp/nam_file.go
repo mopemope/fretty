@@ -27,6 +27,9 @@ func LoadSizedNAM(path, size string) (*Mono, error) {
 }
 
 func readNAM(path string) ([]byte, error) {
+	return readAsset(path, maxNAMBytes, errNAMSize)
+}
+func readAsset(path string, limit int64, tooLarge error) ([]byte, error) {
 	// Reject devices and FIFOs before opening, then check the opened file too.
 	info, err := os.Stat(path)
 	if err != nil {
@@ -47,15 +50,15 @@ func readNAM(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("通常ファイルを指定してください")
 	}
-	if info.Size() > maxNAMBytes {
-		return nil, errNAMSize
+	if info.Size() > limit {
+		return nil, tooLarge
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxNAMBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxNAMBytes {
-		return nil, errNAMSize
+	if int64(len(data)) > limit {
+		return nil, tooLarge
 	}
 	return data, nil
 }
