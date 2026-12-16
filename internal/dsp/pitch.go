@@ -28,6 +28,7 @@ const (
 // Two overlapping grains advance at the requested rate. Each grain lasts
 // 2*hop samples. Only their starting positions depend on the waveform.
 type shifter struct {
+	muted                    bool
 	history                  [pitchHistory]float32
 	kernel                   [256][pitchTaps]float32
 	pos, age, hop            int

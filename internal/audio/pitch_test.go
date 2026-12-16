@@ -18,3 +18,28 @@ func BenchmarkPitch(b *testing.B) {
 		}
 	}
 }
+
+func TestPitchMute(t *testing.T) {
+	spec := mergeRig(t)
+	spec.Pitch = dsp.Pitch{Semitones: 12, Mix: 1}
+	m := prepared(t, spec)
+	m.SetMuted(false)
+	l, r := make([]float32, 8192), make([]float32, 8192)
+	l[0] = 1
+	if ok, _ := m.ProcessStereoGeneration(l[:1], r[:1], l[:1], m.Generation()); !ok {
+		t.Fatal("input")
+	}
+	m.SetMuted(true)
+	if ok, _ := m.ProcessStereoGeneration(l[:1], r[:1], l[:1], m.Generation()); !ok {
+		t.Fatal("mute")
+	}
+	m.SetMuted(false)
+	if ok, _ := m.ProcessStereoGeneration(l, r, l, m.Generation()); !ok {
+		t.Fatal("resume")
+	}
+	for i := range l {
+		if l[i] != 0 || r[i] != 0 {
+			t.Fatal("stale grain", i)
+		}
+	}
+}

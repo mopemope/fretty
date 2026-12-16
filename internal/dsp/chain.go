@@ -166,7 +166,7 @@ func (r Rig) Prepare() (*Mono, error) {
 	if err := r.Pitch.Validate(); err != nil {
 		return nil, err
 	}
-	c := &chain{splitAt: split, pitch: r.Pitch.prepare()}
+	c := &chain{splitAt: split}
 	if r.Mixer != nil {
 		c.mixer = r.Mixer.prepare()
 	}
@@ -178,6 +178,7 @@ func (r Rig) Prepare() (*Mono, error) {
 	if e.Gate == (Gate{}) {
 		e.Gate = DefaultGate()
 	}
+	c.pitch = r.Pitch.prepare()
 	mono := &Mono{chain: c, dryGain: 1}
 	for index, b := range r.Blocks {
 		if b.ID == "" || seen[b.ID] {
