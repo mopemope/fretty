@@ -37,7 +37,7 @@ func testLibrary(t *testing.T) (panel, *library.Session) {
 }
 func sessionPanel(r *library.Ready, s *library.Session) panel {
 	p := newPanel(&r.Mono.Controls, "RIG", r.Preset)
-	p.browser = newBrowser(s, r.Preset)
+	p.attachLibrary(s, r.Preset)
 	p.width, p.height = 38, 10
 	return p
 }
@@ -130,5 +130,43 @@ func TestLibrarySaveOffline(t *testing.T) {
 	q, err := config.LoadRig(filepath.Join(s.Dir, "jazz.json"))
 	if err != nil || q.Name != "Jazz" || s.Next != nil {
 		t.Fatal(err, m.(panel).browser.status)
+	}
+}
+
+func TestPreviewCancelRestoresBypass(t *testing.T) {
+	p, s := testLibrary(t)
+	sendLibrary(&p, 'b')
+	sendLibrary(&p, tea.KeyLeft)
+	sendLibrary(&p, 'a')
+	p.bpm = 96
+	sendLibrary(&p, 'i')
+	cmd := sendLibrary(&p, 'v')
+	if _, quit := p.Update(cmd()); quit == nil {
+		t.Fatal("preview failed")
+	}
+	p = sessionPanel(s.Next, s)
+	sendLibrary(&p, 'n')
+	if !s.Next.Mono.Bypassed() {
+		t.Fatal("cancel lost manual bypass")
+	}
+	p = sessionPanel(s.Next, s)
+	if !p.memoryB || p.otherInput != -1 || p.bpm != 96 || !p.muted || p.clicking {
+		t.Fatal("lost performance state")
+	}
+}
+
+func TestPendingSwitchInterrupted(t *testing.T) {
+	for _, interrupt := range []tea.Msg{tea.BlurMsg{}, tea.WindowSizeMsg{Width: 20, Height: 10}, tea.KeyPressMsg{Code: tea.KeyEsc}} {
+		p, s := testLibrary(t)
+		sendLibrary(&p, 'i')
+		cmd := sendLibrary(&p, 'p')
+		var m tea.Model = p
+		for _, msg := range []tea.Msg{interrupt, tea.FocusMsg{}, tea.WindowSizeMsg{Width: 80, Height: 24}} {
+			m, _ = m.Update(msg)
+		}
+		m, quit := m.Update(cmd())
+		if quit != nil || s.Next != nil || !m.(panel).muted {
+			t.Errorf("switch after %T", interrupt)
+		}
 	}
 }

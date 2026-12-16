@@ -66,7 +66,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	model := newPanel(controls, name, preset)
 	model.latest = latest
 	if session != nil {
-		model.browser = newBrowser(session, preset)
+		model.attachLibrary(session, preset)
 	}
 	p := tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
 		tea.WithWindowSize(80, 24)) // Fallback for non-TTY tests. A terminal supplies its own size.
@@ -113,11 +113,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		if p.small() {
+			p.browser.interruptSwitch()
 			p.mute(true)
 		}
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		p.browser.interruptSwitch()
 		p.blurred = true
 		p.mute(true)
 	case tea.KeyPressMsg:

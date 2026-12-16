@@ -33,9 +33,25 @@ type browser struct {
 	original                         config.Preset
 	draft                            library.Draft
 	visible, busy, favorites, recent bool
+	switching, interrupted           bool
 	ids                              []int
 	cursor                           int
 	query, prompt, text, status      string
+}
+
+func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
+	p.browser = newBrowser(s, q)
+	if state := s.BeforePreview; state != nil && s.Return == nil {
+		p.otherInput, p.otherOutput, p.bpm = state.OtherInput, state.OtherOutput, state.BPM
+		p.memoryB, p.outputSelected = state.MemoryB, state.OutputSelected
+		s.BeforePreview = nil
+	}
+}
+
+func (b *browser) interruptSwitch() {
+	if b != nil && b.switching {
+		b.interrupted = true
+	}
 }
 
 func newBrowser(s *library.Session, p config.Preset) *browser {
@@ -64,6 +80,12 @@ type libraryResult struct {
 func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	b := p.browser
 	b.busy = false
+	b.switching = false
+	if b.interrupted {
+		b.interrupted = false
+		b.status = "切替を取り消しました"
+		return p, nil
+	}
 	if msg.err != nil {
 		b.status = msg.err.Error()
 		return p, nil
@@ -80,6 +102,13 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	if p.blurred || p.small() {
 		b.status = "切替を取り消しました"
 		return p, nil
+	}
+	if msg.backup != nil {
+		msg.backup.Mono.SetBypass(p.controls.Bypassed())
+		b.session.BeforePreview = &library.Performance{
+			OtherInput: p.otherInput, OtherOutput: p.otherOutput, BPM: p.bpm,
+			MemoryB: p.memoryB, OutputSelected: p.outputSelected,
+		}
 	}
 	b.session.Next, b.session.Return = msg.next, msg.backup
 	p.mute(true)
@@ -111,6 +140,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			switch key {
 			case "y":
 				s.Return = nil
+				s.BeforePreview = nil
 			case "n":
 				return p.finishLibrary(libraryResult{next: s.Return})
 			}
@@ -167,6 +197,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.mute(true)
 		p.quitting = true
 		return p, tea.Quit
+	}
+	if key == "esc" {
+		b.interruptSwitch()
 	}
 	if b.busy || msg.IsRepeat && key != "up" && key != "down" {
 		return p, nil
@@ -225,6 +258,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		q, original := b.draft.Preset, b.original
+		b.switching = true
 		b.busy = true
 		return p, func() tea.Msg {
 			next, err := library.Prepare(q)

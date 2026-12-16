@@ -21,14 +21,8 @@ func Prepare(p config.Preset) (*Ready, error) {
 	if err != nil {
 		return nil, err
 	}
-	probe, err := p.Rig.Prepare()
-	if err != nil {
+	if err := probeRig(p); err != nil {
 		return nil, err
-	}
-	probe.SetGains(p.InputDB, p.OutputDB)
-	probe.SetMuted(false)
-	if !probe.ProbeRig() {
-		return nil, errors.New("Rig 非有限出力")
 	}
 	m, err := p.Rig.Prepare()
 	if err != nil {
@@ -38,13 +32,33 @@ func Prepare(p config.Preset) (*Ready, error) {
 	return &Ready{p, m}, nil
 }
 
+func probeRig(p config.Preset) error {
+	probe, err := p.Rig.Prepare()
+	if err != nil {
+		return err
+	}
+	probe.SetGains(p.InputDB, p.OutputDB)
+	probe.SetMuted(false)
+	if !probe.ProbeRig() {
+		return errors.New("Rig 非有限出力")
+	}
+	return nil
+}
+
+// Performance is transient UI state. Mute and metronome playback never resume.
+type Performance struct {
+	OtherInput, OtherOutput, BPM int
+	MemoryB, OutputSelected      bool
+}
+
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
 	*Catalog
-	Offline      bool
-	Next, Return *Ready
-	Clock        int
+	Offline       bool
+	Next, Return  *Ready
+	BeforePreview *Performance
+	Clock         int
 }
 
 type Draft struct {

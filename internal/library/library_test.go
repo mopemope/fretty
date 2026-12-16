@@ -220,3 +220,20 @@ func TestBoundedScan(t *testing.T) {
 		t.Fatal(c, err)
 	}
 }
+
+func TestSaveRejectsNonFiniteOutput(t *testing.T) {
+	dir, p := fixture(t)
+	b := &p.Rig.Blocks[0]
+	b.SHA256 = ""
+	b.InDB, b.OutDB = 12, 12
+	p.OutputDB = 0
+	if err := os.WriteFile(b.File, []byte(strings.Replace(model, "[1]", "[3e38]", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAs(dir, "bad.json", p); err == nil {
+		t.Fatal("saved unusable rig")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "bad.json")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}

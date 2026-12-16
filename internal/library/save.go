@@ -118,7 +118,7 @@ func SaveAs(dir, filename string, p config.Preset) error {
 	if err != nil {
 		return err
 	}
-	if _, err := check.Rig.Prepare(); err != nil {
+	if err := probeRig(check); err != nil {
 		return err
 	}
 	return os.Link(f.Name(), filepath.Join(dir, filename))
