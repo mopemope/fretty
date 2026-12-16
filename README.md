@@ -73,7 +73,7 @@ make build-audio
 CGO_ENABLED=0 go test -run '^$' -bench . -benchmem ./internal/dsp ./internal/audio
 ```
 
-自作 WaveNet の DSP 単体（`BenchmarkNAM`）と、入力チャンネルの抽出からステレオ出力までの Go 処理（`BenchmarkNAMRoute`）を別々に測定します。キャビネット込みの実モデルの性能はこの値から推定できません。実機での処理時間や音切れは未測定です。
+自作 WaveNet の DSP 単体（`BenchmarkNAM`）と、入力チャンネルの抽出からステレオ出力までの Go 処理（`BenchmarkNAMRoute`）を別々に測定します。キャビネット込みの実モデルの性能はこの値から推定できません。実機での処理時間と音切れの回数は未測定です。
 
 上で取得した Princeton Deluxe のフルサイズでも、合成 DI を使って DSP 単体の平均処理時間を測れます。48 kHz / 256 フレームの周期は約 5.33 ms です。平均値から実機での最悪処理時間や音切れの有無は判断できません。
 
@@ -85,7 +85,7 @@ GOPROXY=off CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkFullRig$' -benchme
 
 普段の構成は ZOOM AMS-22 の左入力（`input_channel: 0`）から PC 側の Realtek ALC289 へのステレオ出力です。左右の入力は同じ信号だったため加算しません。希望値は 48 kHz / 256 フレームです。PC のヘッドホン端子は未確認です。
 
-**入力ゲインに注意してください。** [TUI の再試験](docs/tui-device-test.md)では、ミュート解除中に AMS-22 の左入力の約 0.45% がフルスケールに達しました。入力クリッピングの可能性があるため、次回は AMS-22 の入力ゲインを少し下げ、強く弾いたときの入力レベルを再確認してください。
+**音切れは未解決です。** [メーターの実機試験](docs/tui-meter-device-test.md)では、AMS-22 本体の入力ゲインを下げた後、ミュート中の PRE は最大 −12.1 dBFS で CLIP は点灯しませんでした。再生中には音の途切れとプツプツ音があり、試験時間帯に PipeWire が fretty のアンダーランを記録しました。原因は調査中です。
 
 [設定例](examples/config.json) の YOUR_INPUT と YOUR_OUTPUT は仮の識別子です。検証は指定したファイルだけを読み、デバイスの列挙、モデルの確認、設定の自動保存、ネットワーク通信は行いません。モデルがなくても試せます。[設定仕様と音声契約](docs/architecture.md) に希望値と実測値の扱いを示します。
 
