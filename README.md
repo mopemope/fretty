@@ -1,6 +1,6 @@
 # fretty
 
-Linux 向けの個人用ギターアンプです。ZOOM AMS-22 のギター入力を PC 内蔵スピーカーの左右に送り、[バイパス](docs/pr1-5-device-test.md)と [Princeton Deluxe による NAM 再生](docs/nam-device-test.md)の両方で、ギター音と再ミュートによる消音を確認しました。実機で確認したのは行入力版です。TUI は合成音と Null バックエンドで検証しています。
+Linux 向けの個人用ギターアンプです。ZOOM AMS-22 のギター入力を PC 内蔵スピーカーの左右に送り、[バイパス](docs/pr1-5-device-test.md)と [Princeton Deluxe による NAM 再生](docs/nam-device-test.md)の両方で、ギター音と再ミュートによる消音を確認しました。[TUI の実機試験](docs/tui-device-test.md)では入出力ゲインを操作し、左右の信号の一致と、スピーカーでの音量変化・消音を確認しました。
 
 ## 初回のローカル確認
 
@@ -85,7 +85,7 @@ GOPROXY=off CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkFullRig$' -benchme
 
 普段の構成は ZOOM AMS-22 の左入力（`input_channel: 0`）から PC 側の Realtek ALC289 へのステレオ出力です。左右の入力は同じ信号だったため加算しません。希望値は 48 kHz / 256 フレームです。PC のヘッドホン端子は未確認です。
 
-**入力ゲインに注意してください。** [NAM 実機試験](docs/nam-device-test.md)では AMS-22 の入力ピークが 0 dBFS に達しました。入力クリッピングの可能性があるため、次回は AMS-22 の入力ゲインを少し下げ、強く弾いたときの入力レベルを再確認してください。
+**入力ゲインに注意してください。** [TUI の再試験](docs/tui-device-test.md)では、ミュート解除中に AMS-22 の左入力の約 0.45% がフルスケールに達しました。入力クリッピングの可能性があるため、次回は AMS-22 の入力ゲインを少し下げ、強く弾いたときの入力レベルを再確認してください。
 
 [設定例](examples/config.json) の YOUR_INPUT と YOUR_OUTPUT は仮の識別子です。検証は指定したファイルだけを読み、デバイスの列挙、モデルの確認、設定の自動保存、ネットワーク通信は行いません。モデルがなくても試せます。[設定仕様と音声契約](docs/architecture.md) に希望値と実測値の扱いを示します。
 
