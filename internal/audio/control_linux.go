@@ -56,7 +56,7 @@ func (r *route) faultError() error {
 }
 
 // Run owns a single duplex stream until cancellation, quit, EOF or device failure.
-func Run(ctx context.Context, cfg config.Config, in io.Reader, w io.Writer, interactive bool) (err error) {
+func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}

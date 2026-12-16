@@ -5,6 +5,7 @@ package audio
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -250,5 +251,54 @@ func TestTUIStreamFault(t *testing.T) {
 	}
 	if err := <-done; err != errBuffer || ctx.Err() != nil {
 		t.Fatalf("fault = %v, context %v", err, ctx.Err())
+	}
+}
+
+// Losing the controlling terminal must not leave an audible stream running.
+func TestTUIInputEOF(t *testing.T) {
+	r, _ := newBypassRoute(1, 0, 64)
+	in, keys, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	defer keys.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	screen := &screenProbe{name: "BYPASS", ready: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { done <- controlTUI(ctx, r, in, screen, "", ""); close(done) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-screen.ready:
+	case <-ctx.Done():
+		t.Fatal("no frame")
+	}
+	if _, err := keys.WriteString("u"); err != nil {
+		t.Fatal(err)
+	}
+	out := pcm(0, 0)
+	for {
+		r.data(out, pcm(.25), 1)
+		if bytes.Equal(out, pcm(.25, .25)) {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("not unmuted")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := keys.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err = <-done
+	if ctx.Err() != nil {
+		t.Fatal("TUI kept running after input EOF")
+	}
+	if !errors.Is(err, io.EOF) {
+		t.Fatalf("expected terminal disconnect error, got %v", err)
+	}
+	r.data(out, pcm(.25), 1)
+	if !bytes.Equal(out, pcm(0, 0)) {
+		t.Fatal("still audible after EOF")
 	}
 }

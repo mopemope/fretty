@@ -4,7 +4,9 @@ package audio
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -12,7 +14,26 @@ import (
 	"github.com/mopemope/fretty.go/internal/tui"
 )
 
-func controlTUI(ctx context.Context, r *route, in io.Reader, out io.Writer, report, path string) error {
+// Bubble Tea treats EOF as the end of its reader, leaving its event loop
+// running. Notify the stream supervisor too. Embed File to preserve raw
+// terminal setup and interruptible reads during shutdown.
+type terminalInput struct {
+	*os.File
+	disconnected chan<- error
+}
+
+func (in terminalInput) Read(buf []byte) (int, error) {
+	n, err := in.File.Read(buf)
+	if err != nil {
+		select {
+		case in.disconnected <- fmt.Errorf("端末入力が切断されました: %w", err):
+		default:
+		}
+	}
+	return n, err
+}
+
+func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report, path string) error {
 	defer r.mono.SetMuted(true)
 	if err := writeStartup(ctx, out, report+"ミュート中。u で解除、m で消音、q で終了。\n"); err != nil || ctx.Err() != nil {
 		return err
@@ -32,10 +53,12 @@ func controlTUI(ctx context.Context, r *route, in io.Reader, out io.Writer, repo
 	ui, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- tui.Run(ui, in, out, &r.mono.Controls, name) }()
+	disconnected := make(chan error, 1)
+	go func() { done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.mono.Controls, name) }()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
+		var err error
 		select {
 		case err := <-done:
 			if fault := r.streamError(); fault != nil {
@@ -46,12 +69,13 @@ func controlTUI(ctx context.Context, r *route, in io.Reader, out io.Writer, repo
 			}
 			return err
 		case <-ctx.Done():
+			err = r.streamError()
+		case err = <-disconnected:
 		case <-tick.C:
-			if r.streamError() == nil {
+			if err = r.streamError(); err == nil {
 				continue
 			}
 		}
-		err := r.streamError()
 		// Ignore late unmute events while Bubble Tea restores the terminal.
 		r.stopped.Store(true)
 		r.mono.SetMuted(true)
