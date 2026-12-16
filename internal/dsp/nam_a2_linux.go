@@ -13,16 +13,15 @@ import (
 // The ordinary loader has already validated the complete file, including
 // unselected submodels. Only optimize the exact WaveNet selected by NewSized.
 func tryA2(data []byte, value float64) (namProcessor, string) {
+	if !a2.Available() {
+		return nil, ""
+	}
 	channels, weights := a2Weights(data, value)
 	if channels == 0 {
 		return nil, ""
 	}
 	m := a2.New(channels, weights)
 	if m == nil {
-		return nil, ""
-	}
-	if m.ISA() == "scalar" {
-		m.Close()
 		return nil, ""
 	}
 	variant := "Lite"

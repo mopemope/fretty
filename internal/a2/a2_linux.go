@@ -81,6 +81,10 @@ import (
 var liteISA = C.GoString(C.nam_a2lite_instruction_set())
 var fullISA = C.GoString(C.nam_a2full_instruction_set())
 
+// Available reports whether both official kernels have SIMD support.
+func Available() bool { return liteISA != "scalar" && fullISA != "scalar" }
+
+// Model owns one C allocation. Never copy it or process it concurrently.
 type Model struct {
 	instance unsafe.Pointer
 	channels C.int

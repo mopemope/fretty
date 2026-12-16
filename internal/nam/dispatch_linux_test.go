@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mopemope/fretty.go/internal/a2"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
@@ -25,6 +26,16 @@ func TestA2Dispatch(t *testing.T) {
 		if err != nil || !strings.HasPrefix(info.Backend, prefix) {
 			t.Fatalf("%s: got %q, want %q: %v", size, info.Backend, prefix, err)
 		}
+	}
+	if os.Getenv("A2_EXPECT_SCALAR") == "1" && a2.Available() {
+		t.Fatal("expected forced scalar build")
+	}
+	if !a2.Available() {
+		for _, s := range shapes {
+			data, _ := s.data(t)
+			check(data, "default", "Go")
+		}
+		return
 	}
 	input := oracleInput(t)
 	for _, s := range shapes {

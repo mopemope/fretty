@@ -56,6 +56,7 @@ bench-a2:
 check-a2:
 	go vet -tags a2simd ./...
 	go test -race -tags a2simd -count=1 ./...
+	A2_EXPECT_SCALAR=1 CGO_CFLAGS="-DNAM_A2_SIMD_SCALAR" go test -tags a2simd -count=1 -run '^TestA2Dispatch$$' ./internal/nam
 
 build-a2:
 	go build -mod=readonly -tags a2simd -o ./bin/fretty-a2 ./cmd/fretty

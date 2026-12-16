@@ -72,9 +72,6 @@ func (s a2Shape) engine(t testing.TB, simd bool) processA2 {
 		t.Fatal("A2 initialization failed")
 	}
 	t.Cleanup(m.Close)
-	if m.ISA() == "scalar" {
-		t.Fatal("SIMD unavailable")
-	}
 	return m.Process
 }
 
@@ -92,6 +89,9 @@ func TestA2(t *testing.T) {
 			}
 			defer m.Close()
 			t.Log("ISA", m.ISA())
+			if a2.Available() != (m.ISA() != "scalar") {
+				t.Fatal("SIMD availability disagrees with engine")
+			}
 			m.Process(nil, nil)
 			ref := make([]float32, len(input))
 			for i := 0; i < len(input); i += 64 {
@@ -149,6 +149,9 @@ func TestA2(t *testing.T) {
 }
 
 func BenchmarkA2(b *testing.B) {
+	if !a2.Available() {
+		b.Fatal("SIMD unavailable")
+	}
 	for _, s := range shapes {
 		for _, n := range []int{64, 128, 256, 512} {
 			for _, impl := range []string{"Go", "SIMD"} {
