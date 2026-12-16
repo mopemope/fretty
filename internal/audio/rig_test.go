@@ -114,12 +114,12 @@ func TestRigRoute(t *testing.T) {
 }
 func TestRigBudget(t *testing.T) {
 	s := testRig(t, 256, 1)
-	measureRoute(t, "NAM+256", prepared(t, s))
+	measureRoute(t, "NAM+256", prepared(t, s), false)
 	s.Blocks[1] = s.Blocks[0]
 	s.Blocks[1].ID = "second"
-	measureRoute(t, "2 NAM", prepared(t, s))
+	measureRoute(t, "2 NAM", prepared(t, s), false)
 	if os.Getenv("FRETTY_LONG_BUDGET") == "1" {
-		measureRoute(t, "NAM+4096", prepared(t, testRig(t, 4096, 1)))
+		measureRoute(t, "NAM+4096", prepared(t, testRig(t, 4096, 1)), false)
 	}
 }
 func BenchmarkRig(b *testing.B) {
@@ -140,5 +140,113 @@ func BenchmarkRig(b *testing.B) {
 				b.Fatal("fault")
 			}
 		})
+	}
+}
+
+func effectsRig(t testing.TB) *dsp.Mono {
+	s := testRig(t, 256, 1)
+	s.Gate = dsp.DefaultGate()
+	s.Gate.Enabled = true
+	s.Master = dsp.Master{DC: true, Bass: 2, Middle: -2, Treble: 1}
+	for i := range s.Blocks {
+		eq := dsp.DefaultEQ()
+		for j := range eq.Bands {
+			eq.Bands[j].Enabled = true
+			eq.Bands[j].DB = 1
+		}
+		s.Blocks[i].EQ = eq
+	}
+	return prepared(t, s)
+}
+
+func TestRigEffectsBudget(t *testing.T) {
+	measureRoute(t, "FX", effectsRig(t), false)
+	measureRoute(t, "FX bypass", effectsRig(t), true)
+}
+func BenchmarkSwitch(b *testing.B) {
+	for _, n := range []int{64, 128, 256, 512} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			m := effectsRig(b)
+			r, err := newRoute(2, 0, n, m)
+			if err != nil {
+				b.Fatal(err)
+			}
+			in := bytes.Repeat(pcm(.1, 0), n)
+			out := make([]byte, len(in))
+			m.SetMuted(false)
+			b.ReportAllocs()
+			for b.Loop() {
+				m.SetBypass(!m.Bypassed())
+				r.data(out, in, uint32(n))
+			}
+			if r.halted() {
+				b.Fatal("fault")
+			}
+		})
+	}
+}
+
+func TestRigBypassDoesNotReplayDelayedAudio(t *testing.T) {
+	s := testRig(t, 2, 0)
+	s.Blocks = s.Blocks[1:]
+	path := s.Blocks[0].File
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(data[len(data)-4:], math.Float32bits(1))
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := prepared(t, s)
+	m.SetMuted(false)
+	sample := func(input, want float32) {
+		t.Helper()
+		x := [1]float32{input}
+		if !m.Process(x[:], x[:]) || x[0] != want {
+			t.Fatalf("got %v, want %v", x[0], want)
+		}
+	}
+	sample(.5, 0)
+	edit := m.Settings()
+	edit.Blocks[0].Bypass = true
+	if err := m.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	sample(.25, .25)
+	m.SetMuted(true)
+	sample(0, 0)
+	edit.Blocks[0].Bypass = false
+	if err := m.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	m.SetMuted(false)
+	sample(0, 0)
+}
+
+func TestRigBlockBypassAllocs(t *testing.T) {
+	m := effectsRig(t)
+	m.SetMuted(false)
+	var x [128]float32
+	x[0] = .5
+	if !m.Process(x[:], x[:]) {
+		t.Fatal("initial fault")
+	}
+	edit := m.Settings()
+	for i := range 2 {
+		edit.Blocks[i].Bypass = true
+	}
+	edit.Gate.Enabled = false
+	edit.Master = dsp.Master{}
+	if err := m.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	if got := testing.AllocsPerRun(100, func() {
+		x[0] = .25
+		if !m.Process(x[:], x[:]) {
+			t.Fatal("bypass fault")
+		}
+	}); got != 0 || x[0] != .25 {
+		t.Fatal(got, x[0])
 	}
 }

@@ -41,7 +41,7 @@ func prepare(preset config.Preset) (*dsp.Mono, error) {
 var (
 	errStopped   = errors.New("音声ストリームが停止しました")
 	errBuffer    = errors.New("音声バッファのサイズが不正です")
-	errInference = errors.New("NAM 推論で非有限値を検出し、出力を停止しました")
+	errInference = errors.New("DSP で非有限値を検出し、出力を停止しました")
 )
 
 func (r *route) faultError() error {
@@ -84,6 +84,12 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 	var report strings.Builder
 	if cfg.Rig != nil {
 		fmt.Fprintf(&report, "Rig %q\n", cfg.Name)
+		for i, b := range cfg.Rig.Blocks {
+			adj := mono.Correction(i)
+			if b.Calibrate || b.Normalize || b.SendCalibrated {
+				fmt.Fprintf(&report, "%q 補正 IN %+.2f / OUT %+.2f dB\n", b.ID, adj.Input, adj.Output)
+			}
+		}
 	}
 	if cfg.ModelFile != "" {
 		fmt.Fprintf(&report, "NAM %q\n", filepath.Base(cfg.ModelFile))
