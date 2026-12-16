@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/mopemope/fretty.go/internal/config"
@@ -18,19 +19,45 @@ func Run(ctx context.Context, a config.Audio, in io.Reader, w io.Writer) (err er
 	if ctx.Err() != nil {
 		return nil
 	}
-	s, err := open(a, w)
+	// Collect the device report without blocking device initialization on stdout.
+	var report strings.Builder
+	s, err := open(a, &report)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s%w", report.String(), err)
 	}
 	defer func() { err = errors.Join(err, s.close()) }()
-	return control(ctx, s.route, in, w)
+	return control(ctx, s.route, in, w, report.String())
 }
 
-func control(ctx context.Context, r *route, in io.Reader, w io.Writer) error {
+const prompt = "ミュート中。unmute で解除、mute で消音、quit で終了。操作ごとの表示はありません。\n"
+
+// The CLI owns stdout for the lifetime of the process. A blocked Write may
+// outlive shutdown, so the writer must hold no stream or callback resources.
+func writeStartup(ctx context.Context, w io.Writer, message string) error {
+	result := make(chan error, 1)
+	go func() {
+		n, err := io.WriteString(w, message)
+		if err == nil && n != len(message) {
+			err = io.ErrShortWrite
+		}
+		result <- err
+	}()
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-timer.C:
+		return errors.New("起動案内の出力がタイムアウトしました")
+	case err := <-result:
+		return err
+	}
+}
+
+func control(ctx context.Context, r *route, in io.Reader, w io.Writer, report string) error {
 	defer r.mono.SetMuted(true)
-	// A blocked output pipe must never prevent mute or cancellation. Only
-	// write the prompt while the route is still in its initial muted state.
-	if _, err := fmt.Fprintln(w, "ミュート中。unmute で解除、mute で消音、quit で終了。操作ごとの表示はありません。"); err != nil {
+	// Accept unmute only after the entire startup message has been written.
+	if err := writeStartup(ctx, w, report+prompt); err != nil || ctx.Err() != nil {
 		return err
 	}
 	lines := make(chan string)
