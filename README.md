@@ -29,6 +29,10 @@ make build-audio
 
 両ビルドとも出力先は `./bin/fretty` です。`make build` を再実行すると通常版に戻ります。
 
+## CI
+
+[GitHub Actions](.github/workflows/ci.yml) は `develop`・`main` 向けの PR と両ブランチへの push で動きます。Ubuntu 24.04 上で `go.mod` 指定の Go を使い、上記の `make check-audio` で通常版と音声対応版を検証します。実機での再生や音切れの確認は行いません。
+
 ## 合成音での確認
 
 `make check` には mono のバイパスとミュートのテストが含まれます。音声を再生せず、メモリ上で 48 kHz の合成音を処理します。次のコマンドで 256 フレームあたりの処理時間とメモリ確保回数を測定できます。
