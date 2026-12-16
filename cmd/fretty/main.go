@@ -14,6 +14,7 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/diagnostics"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/tui"
 )
 
@@ -22,6 +23,7 @@ const usage = `使い方:
   fretty version
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config validate --file PATH
+  fretty library list --dir DIR [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N]
   fretty model check --file PATH.nam [--size default|smallest|full]
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
@@ -43,6 +45,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err := diagnostics.Compare(stdout, args[2:]); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
+		}
+	case (len(args) == 4 || len(args) == 6 && args[4] == "--filter") && args[0] == "library" && args[1] == "list" && args[2] == "--dir":
+		catalog, err := library.Scan(args[3])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		var query string
+		if len(args) == 6 {
+			query = args[5]
+		}
+		for _, id := range catalog.Filter(query, false, false) {
+			e := catalog.Entries[id]
+			fmt.Fprintf(stdout, "%s  %d B  %q  %q  %q  %q  %q  %q\n", e.Kind, e.Bytes, e.Name, e.Author, e.Make, e.Gear, e.Tags, e.Path)
+		}
+		if catalog.Skipped != 0 {
+			fmt.Fprintf(stderr, "除外 %d 件\n", catalog.Skipped)
 		}
 	case len(args) == 1 && args[0] == "version":
 		version := "devel"

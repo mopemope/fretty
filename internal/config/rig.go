@@ -67,6 +67,9 @@ func LoadRig(path string) (Preset, error) {
 		if err := json.Unmarshal(data, &fields); err != nil {
 			return Preset{}, err
 		}
+		if _, ok := fields["sha256"]; ok && len(b.SHA256) != 64 {
+			return Preset{}, errors.New("sha256 が不正です")
+		}
 		if _, ok := fields["size"]; ok && b.Size == "" {
 			return Preset{}, errors.New("size が不正です")
 		}

@@ -1,0 +1,208 @@
+// Package library indexes local file references without constructing DSP models.
+package library
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+const (
+	MaxEntries = 4096
+	MaxDepth   = 8
+	MaxBytes   = 512 << 20
+)
+
+type Entry struct {
+	Path, Kind, Name, Author, Make, Gear, Source, License, Hash string
+	Tags                                                        []string
+	Bytes                                                       int64
+	Favorite                                                    bool
+	Recent                                                      int
+}
+
+type Catalog struct {
+	Dir     string
+	Entries []Entry
+	Skipped int
+}
+
+func Scan(dir string) (*Catalog, error) {
+	if dir == "" {
+		return nil, errors.New("フォルダーを指定してください")
+	}
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	st, err := os.Lstat(root)
+	if err != nil {
+		return nil, err
+	}
+	if !st.IsDir() {
+		return nil, errors.New("通常のディレクトリが必要です")
+	}
+	c := &Catalog{Dir: root}
+	left := MaxEntries
+	var total int64
+	var walk func(string, int) error
+	walk = func(path string, depth int) error {
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		for {
+			entries, err := f.ReadDir(64)
+			if err == io.EOF {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			for _, d := range entries {
+				left--
+				if left < 0 {
+					return errors.New("走査上限 4096 件を超えました")
+				}
+				if d.Type()&os.ModeSymlink != 0 {
+					c.Skipped++
+					continue
+				}
+				name := filepath.Join(path, d.Name())
+				if d.IsDir() {
+					if depth >= MaxDepth {
+						c.Skipped++
+						continue
+					}
+					if err := walk(name, depth+1); err != nil {
+						return err
+					}
+					continue
+				}
+				kind, limit := "", int64(0)
+				switch strings.ToLower(filepath.Ext(name)) {
+				case ".nam":
+					kind, limit = "nam", 16<<20
+				case ".wav":
+					kind, limit = "ir", 1<<20
+				case ".json", ".rig":
+					kind, limit = "rig", 64<<10
+				default:
+					continue
+				}
+				info, err := d.Info()
+				if err != nil {
+					return err
+				}
+				if !info.Mode().IsRegular() || info.Size() > limit {
+					c.Skipped++
+					continue
+				}
+				total += info.Size()
+				if total > MaxBytes {
+					return errors.New("走査上限 512 MiB を超えました")
+				}
+				e := Entry{Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
+				if err := e.inspect(); err != nil {
+					c.Skipped++
+					continue
+				}
+				c.Entries = append(c.Entries, e)
+			}
+		}
+	}
+	if err := walk(root, 0); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(c.Entries, func(a, b Entry) int { return strings.Compare(a.Path, b.Path) })
+	return c, nil
+}
+
+func (e *Entry) inspect() error {
+	if e.Kind == "rig" {
+		p, err := config.LoadRig(e.Path)
+		if err != nil {
+			return err
+		}
+		e.Name = p.Name
+		for _, b := range p.Rig.Blocks {
+			if b.Author != "" {
+				e.Author += b.Author + " "
+			}
+			e.Tags = append(e.Tags, b.Tags...)
+		}
+		return nil
+	}
+	data, hash, err := (dsp.Block{Kind: e.Kind, File: e.Path}).ReadAsset()
+	if err != nil {
+		return err
+	}
+	e.Hash = hash
+	if e.Kind == "ir" {
+		return nil
+	}
+	var doc struct {
+		Metadata struct {
+			Name    string   `json:"name"`
+			Author  string   `json:"modeled_by"`
+			Make    string   `json:"gear_make"`
+			Gear    string   `json:"gear_type"`
+			Tags    []string `json:"tags"`
+			Source  string   `json:"source"`
+			License string   `json:"license"`
+			Tone    string   `json:"tone_type"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return err
+	}
+	m := doc.Metadata
+	if m.Name != "" {
+		e.Name = m.Name
+	}
+	e.Author, e.Make, e.Gear = m.Author, m.Make, m.Gear
+	e.Source, e.License, e.Tags = m.Source, m.License, m.Tags
+	if m.Tone != "" {
+		e.Tags = append(e.Tags, m.Tone)
+	}
+	return nil
+}
+
+// Filter returns catalog indices so that sorting never changes the selected asset.
+func (c *Catalog) Filter(query string, favorites, recent bool) []int {
+	var ids []int
+	words := strings.Fields(strings.ToLower(query))
+	for i, e := range c.Entries {
+		if favorites && !e.Favorite {
+			continue
+		}
+		hay := strings.ToLower(strings.Join([]string{e.Name, e.Path, e.Author, e.Make, e.Kind, e.Gear, strconv.FormatInt(e.Bytes, 10), strings.Join(e.Tags, " ")}, " "))
+		match := true
+		for _, w := range words {
+			if !strings.Contains(hay, w) {
+				match = false
+				break
+			}
+		}
+		if match {
+			ids = append(ids, i)
+		}
+	}
+	if recent {
+		slices.SortStableFunc(ids, func(i, j int) int { return c.Entries[j].Recent - c.Entries[i].Recent })
+	}
+	return ids
+}
+
+func (e Entry) Block(id string) dsp.Block {
+	return dsp.Block{ID: id, File: e.Path, Kind: e.Kind, Mix: 1, EQ: dsp.DefaultEQ(), SHA256: e.Hash, Author: e.Author, Source: e.Source, License: e.License, Tags: e.Tags}
+}
