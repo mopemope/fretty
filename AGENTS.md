@@ -27,7 +27,7 @@
 
 Go 版は [go.mod](go.mod) を参照。直接 go を使う前に `export GOWORK=off GOTOOLCHAIN=local`。調査計画だけなら実行不要。変更時は影響パッケージだけで反復し、最終確認は一つ選ぶ。
 
-- 文書のみなら `git diff --check`、変更パス、リンク先、スキルの frontmatter（name・description）と表の整合を確認。既存 CI が走った場合は実結果を確認する。
+- 文書のみなら `git diff --check`、変更パス、リンク先を確認。AGENTS.md・スキルの変更時は `make check-skills` で frontmatter・一覧表・相対リンクと見出しを検証する（`make check` に含む）。既存 CI が走った場合は実結果を確認する。
 - 設定・CLI は `CGO_ENABLED=0 go test -count=1 ./internal/config ./cmd/fretty`、静的 TUI・保存・診断の表示だけなら対象を `./internal/tui`・`./internal/library`・`./internal/diagnostics` から選ぶ。最終は `make check`。
 - 診断書式・記録・書出し試験、Linux+cgo 接続・音声制御・TUI 連携・RT 音声/DSP は例として `CGO_ENABLED=1 go test -count=1 -race ./internal/audio ./cmd/fretty`。診断は `./internal/diagnostics`、DSP 変更は `./internal/dsp`、TUI 操作は `./internal/tui` も含める。最終は `make check-audio` だけ（check を内包）。デバイス試験は Null のみ。cgo 無効や環境不足は Linux+cgo 未検証。
 - NAM は `CGO_ENABLED=0 go test -count=1 ./internal/nam ./internal/dsp`。最終はオフラインのみなら `make check`、RT にも影響するなら上の音声検証を適用。
