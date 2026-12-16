@@ -7,6 +7,12 @@ import (
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 )
 
+// NAMInfo describes a validated mono model. Name is optional metadata.
+type NAMInfo struct {
+	Name, Architecture, Version string
+	SampleRate                  float64
+}
+
 // NewNAM builds and prewarms a private mono model off the audio thread.
 // The processor starts muted. A failed load never falls back to bypass.
 func NewNAM(data []byte) (*Mono, error) {
@@ -31,5 +37,9 @@ func NewNAM(data []byte) (*Mono, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Mono{model: model, name: f.Metadata.Name}, nil
+	info := NAMInfo{
+		Name: f.Metadata.Name, Architecture: f.Architecture,
+		Version: f.Version, SampleRate: f.SampleRate,
+	}
+	return &Mono{model: model, info: info}, nil
 }

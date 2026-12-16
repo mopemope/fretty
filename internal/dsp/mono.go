@@ -11,13 +11,13 @@ import (
 // A Mono must not be copied after first use.
 type Mono struct {
 	Controls
-	name   string
+	info   NAMInfo
 	model  *nam.Model
 	failed bool // owned by the processing thread
 }
 
 // ModelName returns the capture name, if supplied in the model metadata.
-func (m *Mono) ModelName() string { return m.name }
+func (m *Mono) ModelName() string { return m.info.Name }
 
 // Process borrows caller-owned buffers for one block on the audio thread.
 // Buffers may be identical for in-place use, but must not partially overlap.

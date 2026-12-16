@@ -6,15 +6,18 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 const usage = `使い方:
   fretty help | --help
   fretty version
   fretty config validate --file PATH
+  fretty model check --file PATH.nam
   fretty tui --file PATH [--preset PATH] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
   fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
   fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
@@ -78,6 +81,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
+	case len(args) == 4 && args[0] == "model" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+		info, err := dsp.CheckNAM(args[3])
+		if err != nil {
+			fmt.Fprintln(stderr, "NAM 事前チェック失敗:", err)
+			return 1
+		}
+		name := "不明"
+		if strings.TrimSpace(info.Name) != "" {
+			name = strconv.Quote(info.Name)
+		}
+		fmt.Fprintf(stdout, "名前: %s\n形式: %s (NAM %s)\n周波数: %g Hz / mono\n読込・簡易推論: 成功（出力は有限）\n", name, info.Architecture, info.Version, info.SampleRate)
 	case len(args) == 4 && args[0] == "config" && args[1] == "validate" && args[2] == "--file" && args[3] != "":
 		if _, err := config.Load(args[3]); err != nil {
 			fmt.Fprintln(stderr, err)
