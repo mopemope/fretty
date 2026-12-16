@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"math"
 	"os"
+	"strconv"
 	"testing"
 
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
@@ -169,20 +170,24 @@ func TestNAMRouteAllocs(t *testing.T) {
 }
 
 func BenchmarkNAMRoute(b *testing.B) {
-	r, err := newNAMRoute(2, 0, 256, syntheticNAM(b))
-	if err != nil {
-		b.Fatal(err)
-	}
-	in := bytes.Repeat(pcm(.25, -.5), 256)
-	out := make([]byte, len(in))
-	r.mono.SetGains(-3, 2)
-	r.mono.SetMuted(false)
-	b.ReportAllocs()
-	for b.Loop() {
-		r.data(out, in, 256)
-	}
-	if r.fault.Load() != 0 {
-		b.Fatal("route fault")
+	for _, n := range []int{64, 128, 256, 512} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			r, err := newNAMRoute(2, 0, n, syntheticNAM(b))
+			if err != nil {
+				b.Fatal(err)
+			}
+			in := bytes.Repeat(pcm(.25, -.5), n)
+			out := make([]byte, len(in))
+			r.mono.SetGains(-3, 2)
+			r.mono.SetMuted(false)
+			b.ReportAllocs()
+			for b.Loop() {
+				r.data(out, in, uint32(n))
+			}
+			if r.fault.Load() != 0 {
+				b.Fatal("route fault")
+			}
+		})
 	}
 }
 

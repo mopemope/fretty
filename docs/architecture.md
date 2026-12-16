@@ -118,3 +118,9 @@ Linux + cgo の `tui` は端末を確認してから、行入力版と共通の�
 [Bubble Tea v2.3.0](https://github.com/charmbracelet/bubbletea/tree/v2.3.0)（`charm.land/bubbletea/v2`、Go 1.26.0）を固定した。上流も使用する `github.com/charmbracelet/x/ansi v0.12.0`（Go 1.24.2）で表示幅を計算し、`github.com/charmbracelet/x/term v0.2.2`（Go 1.24.0）で端末を判定する。3 モジュールとも MIT、導入時の `go list -m -retracted` で対象版の撤回なし。プロジェクトの最低版は Go 1.27.5 のまま。
 
 推移依存は ultraviolet、cancelreader、termios、windows、x/sys、x/sync などの端末入出力・同期処理と、colorprofile、go-colorful、terminfo、displaywidth、uax29、go-runewidth、uniseg、bitset など。固定版は [go.mod](../go.mod) に記録する。TUI 単体は cgo 不要。Bubbles と Lip Gloss は導入しない。
+
+### 拡張 PR 1 — サイズと処理予算
+
+`model check --file PATH --size default|smallest|full` は順に New、NewSized(0)、NewSized(1) で毎回独立に構築する。Sizes は切替境界であり、可変サイズだけでは A2 と判定しない。合成 SlimmableContainer の倍率差と既存 Core 保存波形で検証。実 A2 と外部 Core のサイズ別比較は未実施。
+
+合成 WaveNet の BenchmarkNAMRoute（Ryzen 9 4900HS、3回の平均時間の中央値）は64/128/256/512順に 2.53/4.95/8.04/17.48 µs、0 allocs/op。BenchmarkNAM は DSP 単体。TestNAMBudget は各500回の経路処理の p99 と最大を別に記録し、周期の半分を暫定目標とする。ドライバや実モデルの性能は含まない。

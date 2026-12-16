@@ -12,11 +12,14 @@ const maxNAMBytes = 16 << 20
 
 // LoadNAM prepares a fresh muted processor for either playback or offline use.
 func LoadNAM(path string) (*Mono, error) {
+	return LoadSizedNAM(path, "default")
+}
+func LoadSizedNAM(path, size string) (*Mono, error) {
 	data, err := readNAM(path)
 	if err != nil {
 		return nil, fmt.Errorf("model_file: %w", err)
 	}
-	mono, err := NewNAM(data)
+	mono, err := NewSizedNAM(data, size)
 	if err != nil {
 		return nil, fmt.Errorf("NAM モデルを初期化できません: %w", err)
 	}
@@ -62,7 +65,10 @@ var errNAMSize = fmt.Errorf("NAM ファイルが %d MiB を超えています", 
 // CheckNAM runs only on its own offline instance. Never reuse the probe's
 // unmuted state or signal history for playback.
 func CheckNAM(path string) (NAMInfo, error) {
-	mono, err := LoadNAM(path)
+	return CheckSizedNAM(path, "default")
+}
+func CheckSizedNAM(path, size string) (NAMInfo, error) {
+	mono, err := LoadSizedNAM(path, size)
 	if err != nil {
 		return NAMInfo{}, err
 	}
