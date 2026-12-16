@@ -438,4 +438,7 @@ Linux + cgo で BenchmarkSwitchGapless の Split に 256 タップの 2ch IR と
 #### 6c 時点の分割計画
 
 - 6d で Pan / Balance / Solo / Polarity と手動の遅延補正を追加する。Spread と自動 Align は手動補正の検証後に別途扱う。
-- 6e で長い Room / Reverb IR の分割畳み込み、長さ・メモリ上限、末尾とブロック境界を検証する。
+
+### 拡張 PR 6e — 長い IR
+
+[Room / Reverb IR](room-ir.md) は最長 2 秒を分割畳み込みで処理する。

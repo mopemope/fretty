@@ -65,6 +65,7 @@ type PollFade func() (done, applied bool)
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
+	MIDIDevice string
 	*Catalog
 	Evaluate      Evaluate
 	Offline       bool
@@ -148,6 +149,10 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 		if key == "enter" && len(blocks) > 0 {
 			b := e.Block(blocks[i].ID)
+			// The explicit room role selects the partitioned convolver.
+			if old := blocks[i]; b.Kind == "ir" && old.Kind == "ir" && (old.Role == "room" || old.Role == "reverb") {
+				b.Role = old.Role
+			}
 			b.Branch = blocks[i].Branch
 			b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = blocks[i].InDB, blocks[i].OutDB, blocks[i].Mix, blocks[i].Bypass, blocks[i].EQ
 			blocks[i] = b

@@ -1,0 +1,117 @@
+package audio
+
+import (
+	"encoding/binary"
+	"fmt"
+	"math"
+	"os"
+	"slices"
+	"testing"
+
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+func roomRig(t testing.TB, n int, last float32) dsp.Rig {
+	t.Helper()
+	rig := mergeRig(t)
+	b := testIRRig(t, n, []float32{.5, -1}).Blocks[1]
+	b.Branch, b.Role = "post", "room"
+	w, err := os.ReadFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(w[len(w)-8:], math.Float32bits(.25))
+	binary.LittleEndian.PutUint32(w[len(w)-4:], math.Float32bits(last))
+	if err := os.WriteFile(b.File, w, 0600); err != nil {
+		t.Fatal(err)
+	}
+	rig.Blocks = append(rig.Blocks, b)
+	return rig
+}
+
+func TestRoomTail(t *testing.T) {
+	const n = 96000
+	rig := roomRig(t, n, 1)
+	m := prepared(t, rig)
+	m.SetMuted(false)
+	l, r := make([]float32, n+512), make([]float32, n+512)
+	l[0] = .5
+	if ok, _ := m.ProcessStereoGeneration(l, r, l, m.Generation()); !ok {
+		t.Fatal("process")
+	}
+	for i := range l {
+		var a, b float32
+		switch i {
+		case 0:
+			a, b = .25, .25
+		case n - 1:
+			a, b = .125, -.25
+		}
+		if !(math.Abs(float64(l[i]-a)) < 1e-6 && math.Abs(float64(r[i]-b)) < 1e-6) {
+			t.Fatal(i, l[i], r[i])
+		}
+	}
+	if a := testing.AllocsPerRun(100, func() { m.ProcessStereoGeneration(l[:128], r[:128], l[:128], m.Generation()) }); a != 0 {
+		t.Fatal(a)
+	}
+}
+
+func TestRoomFault(t *testing.T) {
+	m := prepared(t, roomRig(t, 4097, math.MaxFloat32))
+	m.SetMuted(false)
+	l, r := make([]float32, 4352), make([]float32, 4352)
+	l[0] = 8
+	for range 2 {
+		if ok, _ := m.ProcessStereoGeneration(l, r, l, m.Generation()); ok || slices.ContainsFunc(l, nonzero) || slices.ContainsFunc(r, nonzero) {
+			t.Fatal("fault")
+		}
+	}
+}
+
+func TestRoomLimits(t *testing.T) {
+	rig := roomRig(t, 96001, 1)
+	if _, err := rig.Prepare(); err == nil {
+		t.Fatal("duration")
+	}
+	rig = roomRig(t, 96000, 1)
+	rig.Blocks[2].Role = "reverb"
+	if _, err := rig.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	other := rig.Blocks[2]
+	other.ID = "extra"
+	rig.Blocks = append(rig.Blocks, other)
+	if _, err := rig.Prepare(); err == nil {
+		t.Fatal("memory")
+	}
+	rig.Blocks = rig.Blocks[:3]
+	rig.Blocks[2].Role = "cab"
+	if _, err := rig.Prepare(); err == nil {
+		t.Fatal("cab")
+	}
+}
+
+func BenchmarkRoom(b *testing.B) {
+	for _, tc := range []struct {
+		role string
+		n    int
+	}{{"cab", 4096}, {"room", 4096}, {"room", 96000}} {
+		rig := roomRig(b, tc.n, 1)
+		rig.Blocks[2].Role = tc.role
+		for _, n := range []int{64, 128, 256, 512} {
+			for _, dual := range []bool{false, true} {
+				b.Run(fmt.Sprintf("%s%d/%d/dual=%t", tc.role, tc.n, n, dual), func(b *testing.B) { benchmarkOverlap(b, rig, n, dual) })
+			}
+		}
+	}
+}
+
+func TestRoomProbe(t *testing.T) {
+	rig := roomRig(t, 4097, math.MaxFloat32)
+	rig.Blocks[2].InDB, rig.Blocks[2].OutDB = 12, 12
+	m := prepared(t, rig)
+	m.SetMuted(false)
+	if m.ProbeRig() {
+		t.Fatal("missed delayed overflow on right channel")
+	}
+}

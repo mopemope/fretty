@@ -82,7 +82,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	if err != nil {
 		return err
 	}
-	session := &library.Session{Catalog: catalog}
+	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
 	ready, err := library.Prepare(cfg.Preset)
 	if err != nil {
 		return err
