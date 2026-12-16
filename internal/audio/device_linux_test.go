@@ -5,6 +5,7 @@ package audio
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"math"
@@ -279,6 +280,9 @@ func (s *screenProbe) Write(b []byte) (int, error) {
 
 func TestTUIStreamFault(t *testing.T) {
 	r, _ := newBypassRoute(1, 0, 64)
+	r.analysis = &analysis{}
+	join := r.analysis.start()
+	defer join()
 	in, keys, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +296,16 @@ func TestTUIStreamFault(t *testing.T) {
 	go func() { done <- controlTUI(ctx, r, in, screen, "", config.Preset{}) }()
 	select {
 	case <-screen.ready:
-		r.fault.Store(faultBuffer)
+		if _, err := keys.WriteString("tu"); err != nil {
+			t.Fatal(err)
+		}
+		for r.mono.Generation() == 0 && ctx.Err() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		r.data(nil, nil, 1)
+		if r.analysis.write.Load() != 0 {
+			t.Fatal("invalid buffer published")
+		}
 	case <-ctx.Done():
 		t.Fatal("no frame")
 	}
@@ -322,6 +335,9 @@ func testTUIInputEOF(t *testing.T, preset config.Preset, name string, want float
 	if err != nil {
 		t.Fatal(err)
 	}
+	r.analysis = &analysis{}
+	join := r.analysis.start()
+	defer join()
 	in, keys, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -352,6 +368,21 @@ func testTUIInputEOF(t *testing.T, preset config.Preset, name string, want float
 		}
 		time.Sleep(time.Millisecond)
 	}
+	if _, err := keys.WriteString("t"); err != nil {
+		t.Fatal(err)
+	}
+	for r.mono.Generation() == 0 && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	for range 4 {
+		buf := make([]byte, 64*8)
+		r.data(buf, bytes.Repeat(pcm(.25), 64), 64)
+		copy(out, buf[len(buf)-8:])
+	}
+	dry := float32(.25) * float32(math.Pow(10, float64(preset.OutputDB)/20))
+	if !bytes.Equal(out, pcm(dry, dry)) {
+		t.Fatal("dry before EOF", out)
+	}
 	if err := keys.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -365,5 +396,74 @@ func testTUIInputEOF(t *testing.T, preset config.Preset, name string, want float
 	r.data(out, pcm(.25), 1)
 	if !bytes.Equal(out, pcm(0, 0)) {
 		t.Fatal("still audible after EOF")
+	}
+}
+
+func TestNullTuner(t *testing.T) {
+	for name, diagnostic := range map[string]bool{"diagnostics": true, "normal": false} {
+		t.Run(name, func(t *testing.T) {
+			r, err := newNAMRoute(2, 1, 256, []byte(doubleGainModel))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendNull}, malgo.ContextConfig{}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := &analysis{}
+			r.analysis = a
+			stop := a.start()
+			defer stop()
+			s := &stream{ctx: ctx, route: r}
+			defer func() {
+				if err := s.close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			audio := config.Audio{SampleRateHz: 48000, BlockFrames: 256}
+			if diagnostic {
+				s.diagnostics = newDiagnostics(config.Config{Audio: audio}, true)
+			}
+			cfg := duplex(audio, new(malgo.DeviceID), new(malgo.DeviceID), 2)
+			cb := r.callbacks(s.diagnostics)
+			data := cb.Data
+			pos := 0
+			var mismatch atomic.Bool
+			cb.Data = func(out, in []byte, n uint32) {
+				for i := 0; i < len(in); i += 8 {
+					for j, hz := range [...]float64{440, 110} {
+						x := float32(.25 * math.Sin(2*math.Pi*hz*float64(pos)/48000))
+						binary.NativeEndian.PutUint32(in[i+j*4:], math.Float32bits(x))
+					}
+					pos++
+				}
+				data(out, in, n)
+				for _, v := range out {
+					if v != 0 {
+						mismatch.Store(true)
+					}
+				}
+			}
+			s.dev, err = malgo.InitDevice(ctx.Context, cfg, cb)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.dev.Start(); err != nil {
+				t.Fatal(err)
+			}
+			s.started = true
+			for range 2 {
+				gen := r.mono.ToggleTuner()
+				deadline := time.Now().Add(3 * time.Second)
+				for a.latest().Generation != gen && time.Now().Before(deadline) {
+					time.Sleep(time.Millisecond)
+				}
+				p := a.latest()
+				if p.Generation != gen || p.Note != "A2" || mismatch.Load() {
+					t.Fatal(p)
+				}
+				r.mono.ToggleTuner()
+			}
+		})
 	}
 }

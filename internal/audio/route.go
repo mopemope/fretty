@@ -17,6 +17,7 @@ const (
 )
 
 type route struct {
+	analysis          *analysis
 	mono              *dsp.Mono
 	channels, channel int
 	scratch           []float32
@@ -70,7 +71,9 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 			inputPeak = max(inputPeak, magnitude)
 		}
 	}
-	ok, muted = r.mono.ProcessBlock(samples, samples)
+	gen := r.mono.Generation()
+	staged := r.analysis != nil && gen%2 != 0 && frames > 0 && r.analysis.stage(samples, gen)
+	ok, muted = r.mono.ProcessGeneration(samples, samples, gen)
 	if !ok {
 		clear(out)
 		r.fault.CompareAndSwap(0, faultInference)
@@ -81,6 +84,9 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 		outputPeak = max(outputPeak, bits&^sign)
 		binary.NativeEndian.PutUint32(out[i*8:], bits)
 		binary.NativeEndian.PutUint32(out[i*8+4:], bits)
+	}
+	if staged && !r.stopped.Load() && !r.closing.Load() && r.fault.Load() == 0 {
+		r.analysis.write.Add(1)
 	}
 	r.mono.PublishPeaks(dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)})
 	return true, muted

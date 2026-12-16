@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -14,9 +15,13 @@ import (
 
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/tuner"
 )
 
 type panel struct {
+	latest                   func() tuner.Reading
+	generation               uint64
+	pitch                    tuner.Pitch
 	controls                 *dsp.Controls
 	demoTick                 func()
 	hasNAM                   bool
@@ -44,9 +49,11 @@ func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 	return panel{controls: controls, hasNAM: preset.ModelFile != "", name: name, muted: true, input: preset.InputDB, output: preset.OutputDB}
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading) error {
 	defer controls.SetMuted(true)
-	p := tea.NewProgram(newPanel(controls, name, preset), tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
+	model := newPanel(controls, name, preset)
+	model.latest = latest
+	p := tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
 		tea.WithWindowSize(80, 24)) // Fallback for non-TTY tests. A terminal supplies its own size.
 	_, err := p.Run()
 	return err
@@ -76,6 +83,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.demoTick != nil {
 			p.demoTick()
 		}
+		if p.tuning() {
+			r := p.latest()
+			p.pitch = tuner.Pitch{}
+			if r.Generation == p.generation && time.Since(r.At) < tuner.MaxAge {
+				p.pitch = r.Pitch
+			}
+		}
 		p.current = p.controls.TakePeaks()
 		p.held.Input = max(p.held.Input, p.current.Input)
 		p.held.Output = max(p.held.Output, p.current.Output)
@@ -103,8 +117,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			p.controls.TakePeaks()
 			p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
+		case "t":
+			if p.latest != nil && !msg.IsRepeat {
+				p.generation = p.controls.ToggleTuner()
+				p.pitch = tuner.Pitch{}
+			}
 		case "b":
-			if p.hasNAM && !msg.IsRepeat {
+			if !p.tuning() && p.hasNAM && !msg.IsRepeat {
 				p.controls.SetBypass(!p.controls.Bypassed())
 			}
 		case "m":
@@ -154,6 +173,10 @@ func (p panel) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.ReportFocus = true
+	if p.latest != nil {
+		v.KeyboardEnhancements.ReportEventTypes = true
+		v.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
+	}
 	if p.small() {
 		v.SetContent(ansi.Truncate("MUTED  •  38×10 以上に拡大  q 終了", max(0, p.width), ""))
 		return v
@@ -167,27 +190,53 @@ func (p panel) View() tea.View {
 		state = "\x1b[1;33m■  MUTED\x1b[0m"
 	}
 	header := "\x1b[1mFRETTY\x1b[0m"
-	if p.hasNAM {
+	rule := "\x1b[2m" + strings.Repeat("─", w) + "\x1b[0m"
+	upper, lower := rule, rule
+	if p.latest != nil {
+		upper = "[t] チューナー開始"
+	}
+	if p.tuning() {
+		header = "TUNER / DRY  [b] 無効"
+		upper, lower = tunerRows(p.pitch)
+	} else if p.hasNAM {
 		mode := "\x1b[1;36mNAM\x1b[0m"
 		if p.controls.Bypassed() {
 			mode = "\x1b[1;33mBYPASS\x1b[0m"
 		}
 		header += "  " + mode + "  [b] 切替"
 	}
-	rule := "\x1b[2m" + strings.Repeat("─", w) + "\x1b[0m"
 	lines := []string{
-		header + strings.Repeat(" ", w-ansi.StringWidth(header)-ansi.StringWidth(state)) + state,
+		header + strings.Repeat(" ", max(0, w-ansi.StringWidth(header)-ansi.StringWidth(state))) + state,
 		"MODEL   " + ansi.Truncate(p.name, w-8, "…"),
-		rule,
+		upper,
 		gainRow("INPUT", p.input, !p.outputSelected, w),
 		meterRow("PRE", p.current.Input, p.held.Input, w),
 		gainRow("OUTPUT", p.output, p.outputSelected, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
-		rule,
+		lower,
 		"↑↓ / Tab 選択    ←→ 1 dB    0 戻す",
 		"m 消音  u 解除  r ピーク消去  q 終了",
 	}
 	pad := strings.Repeat(" ", (p.width-w)/2)
 	v.SetContent(strings.Repeat("\n", min(3, (p.height-len(lines))/2)) + pad + strings.Join(lines, "\n"+pad))
 	return v
+}
+
+func (p panel) tuning() bool { return p.generation%2 != 0 }
+
+func tunerRows(p tuner.Pitch) (string, string) {
+	if p.Hz == 0 {
+		return "1弦ずつ弾いてください", "[t] 戻る"
+	}
+	status := "低い"
+	if math.Abs(p.Cents) <= 3 {
+		status = "OK"
+	} else if p.Cents > 0 {
+		status = "高い"
+	}
+	value := fmt.Sprintf("%s %.2f Hz %+.1f cents %s", p.Note, p.Hz, p.Cents, status)
+	bar := []rune("──────────│──────────")
+	pos := 10 + int(math.Round(p.Cents/5))
+	bar[max(0, min(len(bar)-1, pos))] = '●'
+	return value, "−" + string(bar) + "+  [t] 戻る"
 }

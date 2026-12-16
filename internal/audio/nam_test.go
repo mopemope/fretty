@@ -123,6 +123,10 @@ func TestNAMConcurrentStop(t *testing.T) {
 	in := bytes.Repeat(pcm(-.5, .25), 256)
 	out := make([]byte, len(in))
 	started, done := make(chan struct{}), make(chan struct{})
+	r.analysis = &analysis{}
+	join := r.analysis.start()
+	defer join()
+	r.mono.ToggleTuner()
 	r.mono.SetMuted(false)
 	go func() {
 		defer close(done)
@@ -135,6 +139,7 @@ func TestNAMConcurrentStop(t *testing.T) {
 	}()
 	<-started
 	for i := range 1000 {
+		r.mono.ToggleTuner()
 		r.mono.SetGains(i%13, -i%61)
 		r.mono.TakePeaks()
 		r.mono.SetMuted(i%2 == 0)

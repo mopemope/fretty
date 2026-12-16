@@ -1,0 +1,120 @@
+package tuner
+
+import (
+	"math"
+	"math/rand/v2"
+	"testing"
+)
+
+func signal(hz, phase, decay float64) [Window]float32 {
+	var x [Window]float32
+	rng := rand.New(rand.NewPCG(42, 17))
+	for i := range x {
+		s := float64(i) / 48000
+		a := phase + 2*math.Pi*hz*s
+		y := math.Sin(a)
+		if decay != 0 {
+			y += .45*math.Sin(2*a) + .23*math.Sin(3*a) + .15*math.Sin(5*a)
+		}
+		x[i] = float32(.075 * y * math.Exp(-decay*s))
+		if hz < 0 {
+			x[i] = float32(rng.Float64() - .5)
+		}
+	}
+	return x
+}
+
+func TestPitch(t *testing.T) {
+	for _, decay := range []float64{0, 7, 20} {
+		total, valid := 0, 0
+		worst := 0.
+		for i, m := range []int{38, 40, 45, 50, 55, 59, 64} {
+			for _, c := range []float64{-20, -10, 0, 10, 20} {
+				for _, phase := range []float64{0, .7, 1.6, 3.9} {
+					total++
+					hz := 440 * math.Exp2((float64(m-69)+c/100)/12)
+					x := signal(hz, phase, decay)
+					p := Detect(&x)
+					if p.Hz == 0 {
+						continue
+					}
+					valid++
+					if p.Note != []string{"D2", "E2", "A2", "D3", "G3", "B3", "E4"}[i] {
+						t.Fatalf("%v for %g", p, hz)
+					}
+					worst = max(worst, math.Abs(p.Cents-c))
+				}
+			}
+		}
+		t.Logf("decay=%g detected=%d/%d max=%.4f cents", decay, valid, total, worst)
+		if valid != total || worst > 5 || decay == 0 && worst > 1 {
+			t.Fail()
+		}
+	}
+}
+
+func TestPitchInvalid(t *testing.T) {
+	for _, hz := range []float64{0, -1, 40, 50, 60, 1500, 3000} {
+		x := signal(hz, 0, 0)
+		if p := Detect(&x); p.Hz != 0 {
+			t.Errorf("%g: %v", hz, p)
+		}
+	}
+	for _, scale := range []float32{0, .0001} {
+		x := signal(440, 0, 0)
+		for i := range x {
+			x[i] = 1 + scale*x[i]
+		}
+		if Detect(&x).Hz != 0 {
+			t.Error(scale)
+		}
+	}
+	for _, v := range []float32{float32(math.NaN()), float32(math.Inf(-1))} {
+		x := signal(440, 0, 0)
+		x[Window-1] = v
+		if Detect(&x).Hz != 0 {
+			t.Error(v)
+		}
+	}
+}
+
+func TestNoteBoundary(t *testing.T) {
+	for _, c := range []float64{-50.01, -49.99, 49.99, 50.01} {
+		p := note(440 * math.Exp2(c/1200))
+		want, offset := "A4", c
+		if c > 50 {
+			want, offset = "A#4", c-100
+		}
+		if c < -50 {
+			want, offset = "G#4", c+100
+		}
+		if p.Note != want || math.Abs(p.Cents-offset) > 1e-6 {
+			t.Error(p)
+		}
+	}
+}
+
+func BenchmarkPitch(b *testing.B) {
+	for name, hz := range map[string]float64{"low": 73.42, "high": 1390, "noise": -1, "silent": 0} {
+		b.Run(name, func(b *testing.B) {
+			x := signal(hz, 0, 0)
+			for b.Loop() {
+				Detect(&x)
+			}
+		})
+	}
+}
+
+// Characterize ambiguous signals without requiring a particular note.
+func TestPitchLimits(t *testing.T) {
+	for name, hz := range map[string]float64{"octave": 220, "chord": 164.81} {
+		x, y := signal(110, 0, 0), signal(hz, 0, 0)
+		for i := range x {
+			if name == "octave" {
+				x[i] *= .1
+			}
+			x[i] += y[i]
+		}
+		t.Log(name, Detect(&x))
+	}
+}
