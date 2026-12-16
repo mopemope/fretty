@@ -145,6 +145,11 @@ func BenchmarkRig(b *testing.B) {
 
 func effectsRig(t testing.TB) *dsp.Mono {
 	s := testRig(t, 256, 1)
+	enableEffects(&s)
+	return prepared(t, s)
+}
+
+func enableEffects(s *dsp.Rig) {
 	s.Gate = dsp.DefaultGate()
 	s.Gate.Enabled = true
 	s.Master = dsp.Master{DC: true, Bass: 2, Middle: -2, Treble: 1}
@@ -156,7 +161,6 @@ func effectsRig(t testing.TB) *dsp.Mono {
 		}
 		s.Blocks[i].EQ = eq
 	}
-	return prepared(t, s)
 }
 
 func TestRigEffectsBudget(t *testing.T) {
