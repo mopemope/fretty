@@ -41,12 +41,15 @@ func prepare(path string) (*dsp.Mono, error) {
 }
 
 var (
+	errStopped   = errors.New("音声ストリームが停止しました")
 	errBuffer    = errors.New("音声バッファのサイズが不正です")
 	errInference = errors.New("NAM 推論で非有限値を検出し、出力を停止しました")
 )
 
 func (r *route) faultError() error {
 	switch r.fault.Load() {
+	case faultStopped:
+		return errStopped
 	case faultBuffer:
 		return errBuffer
 	case faultInference:
@@ -56,12 +59,24 @@ func (r *route) faultError() error {
 }
 
 // Run owns a single duplex stream until cancellation, quit, EOF or device failure.
-func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool) (err error) {
+func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
+	var d *diagnostics
+	if path != "" {
+		f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return fmt.Errorf("diagnostics: %w", e)
+		}
+		d = newDiagnostics(cfg, interactive)
+		defer func() { err = errors.Join(err, d.finish(f, 2*time.Second)) }()
+	}
 	mono, err := prepare(cfg.ModelFile)
 	if err != nil {
+		if d != nil {
+			d.fail("model", d.now())
+		}
 		return err
 	}
 	if ctx.Err() != nil {
@@ -72,22 +87,33 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 	if cfg.ModelFile != "" {
 		fmt.Fprintf(&report, "NAM %q\n", filepath.Base(cfg.ModelFile))
 	}
-	s, err := open(cfg.Audio, mono, &report)
+	s, err := open(cfg.Audio, mono, &report, d)
 	if err != nil {
+		if d != nil {
+			d.fail("open", d.now())
+		}
 		return fmt.Errorf("%s%w", report.String(), err)
 	}
 	defer func() {
 		closeErr := s.close()
-		// A final callback can fail while quit, EOF or cancellation is being handled.
-		if fault := s.route.faultError(); fault != nil && !errors.Is(err, fault) {
-			err = errors.Join(err, fault)
+		if d != nil && closeErr != nil {
+			d.fail("close", d.now())
 		}
-		err = errors.Join(err, closeErr)
+		err = s.route.finalError(err, closeErr)
 	}()
 	if interactive {
 		return controlTUI(ctx, s.route, in, w, report.String(), cfg.ModelFile)
 	}
 	return control(ctx, s.route, in, w, report.String())
+}
+
+// A final callback can fail while quit, EOF or cancellation is being handled.
+// Check the latched fault after Uninit has joined the audio thread.
+func (r *route) finalError(err, closeErr error) error {
+	if fault := r.faultError(); fault != nil && !errors.Is(err, fault) {
+		err = errors.Join(err, fault)
+	}
+	return errors.Join(err, closeErr)
 }
 
 const prompt = "ミュート中。unmute で解除、mute で消音、quit で終了。操作ごとの表示はありません。\n"
@@ -173,7 +199,7 @@ func (r *route) streamError() error {
 		return err
 	}
 	if r.stopped.Load() {
-		return errors.New("音声ストリームが停止しました")
+		return errStopped
 	}
 	return nil
 }

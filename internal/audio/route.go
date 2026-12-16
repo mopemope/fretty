@@ -13,6 +13,7 @@ import (
 const (
 	faultBuffer uint32 = iota + 1
 	faultInference
+	faultStopped
 )
 
 type route struct {
@@ -21,6 +22,7 @@ type route struct {
 	scratch           []float32
 	fault             atomic.Uint32
 	stopped           atomic.Bool
+	closing           atomic.Bool // set before the application requests device shutdown
 }
 
 func newRoute(channels, channel, frames int, mono *dsp.Mono) (*route, error) {
@@ -40,14 +42,18 @@ func newRoute(channels, channel, frames int, mono *dsp.Mono) (*route, error) {
 // data borrows malgo's native-endian F32 buffers for this call only.
 // Fixed-size callbacks can be shorter but must never exceed the scratch space.
 func (r *route) data(out, in []byte, frames uint32) {
+	r.process(out, in, frames)
+}
+
+func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 	if uint64(frames) > uint64(len(r.scratch)) || len(out) != int(frames)*8 || len(in) != int(frames)*r.channels*4 {
 		clear(out)
 		r.fault.CompareAndSwap(0, faultBuffer)
-		return
+		return false, true
 	}
 	if r.fault.Load() != 0 || r.stopped.Load() {
 		clear(out)
-		return
+		return false, true
 	}
 	// Absolute IEEE 754 values sort in unsigned bit order. Ignore non-finite
 	// inputs and convert the two maxima just once per block.
@@ -64,10 +70,11 @@ func (r *route) data(out, in []byte, frames uint32) {
 			inputPeak = max(inputPeak, magnitude)
 		}
 	}
-	if !r.mono.Process(samples, samples) {
+	ok, muted = r.mono.ProcessBlock(samples, samples)
+	if !ok {
 		clear(out)
 		r.fault.CompareAndSwap(0, faultInference)
-		return
+		return false, true
 	}
 	for i, x := range samples {
 		bits := math.Float32bits(x)
@@ -76,4 +83,5 @@ func (r *route) data(out, in []byte, frames uint32) {
 		binary.NativeEndian.PutUint32(out[i*8+4:], bits)
 	}
 	r.mono.PublishPeaks(dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)})
+	return true, muted
 }

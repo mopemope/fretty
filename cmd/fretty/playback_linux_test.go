@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -54,5 +55,61 @@ func TestTUIRequiresTerminal(t *testing.T) {
 	var out, stderr bytes.Buffer
 	if code := run([]string{"tui", "--file", "../../examples/config.json"}, &out, &stderr); code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "端末") {
 		t.Fatal(code, out.String(), stderr.String())
+	}
+}
+
+func TestDiagnosticsCLI(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.json")
+	var out, stderr bytes.Buffer
+	check := func(code int, reason string, args ...string) {
+		t.Helper()
+		out.Reset()
+		stderr.Reset()
+		if got := run(args, &out, &stderr); got != code || out.Len() != 0 || !strings.Contains(stderr.String(), reason) {
+			t.Fatalf("code=%d out=%q stderr=%q", got, out.String(), stderr.String())
+		}
+	}
+	const example = "../../examples/config.json"
+	check(2, "使い方", "nam", "--file", example, "--diagnostics")
+	check(2, "使い方", "bypass", "--file", example, "--diagnostics", "")
+	check(2, "使い方", "tui", "--file", example, "--other", path)
+	check(1, "端末", "tui", "--file", example, "--diagnostics", path)
+	// Invalid placeholders fail before malgo initialization.
+	check(1, "input_device", "bypass", "--file", example, "--diagnostics", path)
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal(info, err)
+	}
+	read := func() []byte {
+		b, err := os.ReadFile(path)
+		if err != nil || !json.Valid(b) || bytes.Contains(b, []byte("YOUR_")) || bytes.Contains(b, []byte(dir)) {
+			t.Fatal(string(b), err)
+		}
+		return b
+	}
+	before := read()
+	for _, key := range []string{`"version":1`, `"ui":"line"`, `"mode":"bypass"`, `"requested_frames":256`, `"input_period_frames":null`, `"output_period_frames":null`, `"kind":"open"`, `"callbacks":0`} {
+		if !bytes.Contains(before, []byte(key)) {
+			t.Fatal(key, string(before))
+		}
+	}
+	check(1, "diagnostics:", "bypass", "--file", example, "--diagnostics", path)
+	if !bytes.Equal(before, read()) {
+		t.Fatal("overwritten")
+	}
+	cfg, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "config.json")
+	cfg = bytes.Replace(cfg, []byte(`""`), []byte(fmt.Sprintf("%q", filepath.Join(dir, "private.nam"))), 1)
+	if err := os.WriteFile(file, cfg, 0600); err != nil {
+		t.Fatal(err)
+	}
+	path = filepath.Join(dir, "nam.json")
+	check(1, "model_file:", "nam", "--file", file, "--diagnostics", path)
+	if b := read(); !bytes.Contains(b, []byte(`"kind":"model"`)) || !bytes.Contains(b, []byte(`"mode":"nam"`)) {
+		t.Fatal(string(b))
 	}
 }

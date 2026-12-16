@@ -93,7 +93,7 @@ func reportPeriod(w io.Writer, name string, actual, want uint32) {
 	}
 }
 
-func open(a config.Audio, mono *dsp.Mono, w io.Writer) (*stream, error) {
+func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics) (*stream, error) {
 	in, err := pulseID(a.InputDevice)
 	if err != nil {
 		return nil, fmt.Errorf("input_device: %w", err)
@@ -106,7 +106,7 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer) (*stream, error) {
 	if err != nil {
 		return nil, fmt.Errorf("PulseAudio: %w", err)
 	}
-	s := &stream{ctx: ctx}
+	s := &stream{ctx: ctx, diagnostics: d}
 	ready := false
 	defer func() {
 		if !ready {
@@ -132,8 +132,12 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer) (*stream, error) {
 	cfg := duplex(a, &in, &out, src.Channels)
 	var p periods
 	ctx.SetLogProc(p.observe)
-	dev, err := malgo.InitDevice(ctx.Context, cfg, r.callbacks())
+	dev, err := malgo.InitDevice(ctx.Context, cfg, r.callbacks(d))
 	ctx.SetLogProc(nil)
+	if d != nil {
+		d.InputPeriod = periodValue(p.capture.Load())
+		d.OutputPeriod = periodValue(p.playback.Load())
+	}
 	if err != nil {
 		return nil, fmt.Errorf("duplex: %w", err)
 	}
@@ -160,18 +164,33 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer) (*stream, error) {
 }
 
 type stream struct {
-	ctx     *malgo.AllocatedContext
-	dev     *malgo.Device
-	route   *route
-	started bool
+	ctx         *malgo.AllocatedContext
+	dev         *malgo.Device
+	route       *route
+	started     bool
+	diagnostics *diagnostics
 }
 
-func (r *route) callbacks() malgo.DeviceCallbacks {
-	return malgo.DeviceCallbacks{Data: r.data, Stop: func() { r.stopped.Store(true) }}
+func (r *route) callbacks(d *diagnostics) malgo.DeviceCallbacks {
+	cb := malgo.DeviceCallbacks{Data: r.data, Stop: func() {
+		// A requested stop must silence output without reporting a device fault.
+		firstFault := !r.closing.Load() && r.fault.CompareAndSwap(0, faultStopped)
+		if firstFault && d != nil {
+			d.stopAt.Store(int64(d.now()) + 1)
+		}
+		r.stopped.Store(true)
+	}}
+	if d != nil {
+		cb.Data = d.wrap(r)
+	}
+	return cb
 }
 
 func (s *stream) close() error {
 	var err error
+	if s.route != nil {
+		s.route.closing.Store(true)
+	}
 	if s.started {
 		s.route.mono.SetMuted(true)
 		err = s.dev.Stop()
@@ -181,5 +200,8 @@ func (s *stream) close() error {
 	}
 	err = errors.Join(err, s.ctx.Uninit())
 	s.ctx.Free()
+	if s.diagnostics != nil {
+		s.diagnostics.afterStop()
+	}
 	return err
 }
