@@ -26,3 +26,5 @@
 
 - internal/dsp/{controls,mono,metronome,metronome_test}.go、internal/tui/panel.go、internal/{audio,tui}/click_test.go、README、architecture.md、本文書。実入力 TUI の解除中に k で開始・停止、[ と ] でテンポ変更。
 - PR 2a 記載の音声検証成功。BenchmarkClick（137 BPM、バイパス 256 標本）953.1 ns/op、0 B/op、0 allocs/op。137 BPM の 1,024 拍、120 → 240 BPM の途中変更、可変ブロック、合成 NAM の PRE / POST と異常時の全消音を確認。クリックの聴感と実機の周期内処理は未確認。
+- 再レビューでクリックのないブロックは位相だけを進めるよう変更。停止直後の残音、ブロック間での停止と再開、拍をまたぐ OUTPUT 補間を追加検証。PR 2a の音声検証にベンチ対象 ./internal/audio を追加し、すべて成功。
+- 最終計測は BenchmarkRamp 976.4 ns/op、BenchmarkMemory 973.4 ns/op、BenchmarkClick 524.5 ns/op、BenchmarkClickRoute 9791 ns/op。すべて 0 B/op、0 allocs/op。ClickRoute は合成 NAM で 256 標本ごとにゲイン変更とクリック開始を行い、PRE / POST、左右複製までを含む。実機 I/O は含まない。

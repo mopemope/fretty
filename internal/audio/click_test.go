@@ -45,3 +45,38 @@ func TestClickRoute(t *testing.T) {
 		clear(in)
 	}
 }
+
+// Exercise the full route with an active burst and a new gain ramp on
+// every block, including PRE/POST publication and stereo duplication.
+func clickRouteLoop(t testing.TB) func() {
+	r, err := newNAMRoute(2, 0, 256, syntheticNAM(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.analysis = &analysis{}
+	r.mono.SetMuted(false)
+	in := bytes.Repeat(pcm(.25, .5), 256)
+	out := make([]byte, 256*8)
+	db := -20
+	return func() {
+		r.mono.SetMetronome(0)
+		r.mono.SetMetronome(137)
+		r.mono.SetGainTarget(db, -20-db)
+		db = -20 - db
+		if ok, muted := r.process(out, in, 256); !ok || muted {
+			t.Fatal("route failed")
+		}
+	}
+}
+func TestClickRouteAllocation(t *testing.T) {
+	if n := testing.AllocsPerRun(100, clickRouteLoop(t)); n != 0 {
+		t.Fatal(n)
+	}
+}
+func BenchmarkClickRoute(b *testing.B) {
+	run := clickRouteLoop(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		run()
+	}
+}

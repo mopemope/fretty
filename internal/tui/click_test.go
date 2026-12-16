@@ -1,13 +1,14 @@
 package tui
 
 import (
+	"strings"
+	"testing"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/tuner"
-	"strings"
-	"testing"
 )
 
 func TestClickPanel(t *testing.T) {
@@ -60,6 +61,10 @@ func TestClickPanel(t *testing.T) {
 			}
 		}
 		send(stop)
+		m.Process(out[:], nil)
+		if p.clicking || out[0] != 0 {
+			t.Fatal("click tail", stop, out)
+		}
 		if p.tuning() {
 			key('k')
 			key('t')

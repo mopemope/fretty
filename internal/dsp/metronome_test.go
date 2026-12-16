@@ -30,7 +30,7 @@ func TestClickClock(t *testing.T) {
 						t.Fatalf("%d BPM beat %d at %d: %g", bpm, beat, pos, x)
 					}
 					beat++
-					next = (beat*beatUnits + bpm - 1) / bpm
+					next = int((int64(beat)*beatUnits + int64(bpm) - 1) / int64(bpm))
 				} else if x == clicks[0][0] || x == clicks[1][0] {
 					t.Fatal("extra beat", pos)
 				}
@@ -133,5 +133,56 @@ func BenchmarkClick(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		run()
+	}
+}
+
+func TestClickRampAcrossBeat(t *testing.T) {
+	var m Mono
+	m.SetMuted(false)
+	m.SetMetronome(120)
+	var out [256]float32
+	for range 93 {
+		m.Process(out[:], nil)
+	}
+	// Next beat is 192 samples away. One silent block, then a partial block.
+	m.SetGainTarget(0, -20)
+	m.Process(out[:128], nil)
+	m.Process(out[:], nil)
+	for i, x := range out {
+		var want float64
+		if i >= 64 {
+			want = float64(clicks[1][i-64]) * math.Pow(10, -float64(min(240, 129+i))/240)
+		}
+		if math.Abs(float64(x)-want) > 1e-8 {
+			t.Fatal(i, x, want)
+		}
+	}
+}
+
+func TestClickRestart(t *testing.T) {
+	var m Mono
+	var out [17]float32
+	m.SetMuted(false)
+	for _, stop := range []func(){
+		func() { m.SetMuted(true); m.SetMuted(false) },
+		func() { m.ToggleTuner(); m.ToggleTuner() },
+		func() { m.SetMetronome(0) },
+	} {
+		m.SetMetronome(137)
+		m.Process(out[:], nil)
+		stop()
+		m.Process(out[:], nil)
+		if out != [17]float32{} {
+			t.Fatal("restarted without request", out)
+		}
+		m.SetMetronome(137)
+		m.Process(out[:], nil)
+		stop()
+		m.SetMetronome(137)
+		m.Process(out[:], nil)
+		if !slices.Equal(out[:], clicks[0][:17]) {
+			t.Fatal("not a downbeat", out)
+		}
+		m.SetMetronome(0)
 	}
 }

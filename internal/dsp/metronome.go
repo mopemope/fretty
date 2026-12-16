@@ -29,6 +29,12 @@ func (m *metronome) mix(dst []float32, play uint32, gain gainRamp) {
 		*m = metronome{session: session}
 	}
 	bpm := int(play & tempoMask)
+	// Most blocks are entirely between clicks. Advance only the clock;
+	// the output ramp here is a disposable copy of the guitar ramp.
+	if m.pos == len(clicks[0]) && len(dst) <= (beatUnits-m.phase)/bpm {
+		m.phase += len(dst) * bpm
+		return
+	}
 	for i, x := range dst {
 		if m.phase >= beatUnits {
 			m.phase -= beatUnits
