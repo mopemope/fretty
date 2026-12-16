@@ -12,10 +12,11 @@ import (
 // Comparison shares only playback commands and progress with the callback.
 // Names and the common peak trim are immutable after preparation.
 type Comparison struct {
-	Names           [2]string
-	TrimDB          float64
-	Second, Restart atomic.Bool
-	Frame           atomic.Uint32
+	Names      [2]string
+	TrimDB     float64
+	Second     atomic.Bool
+	Generation atomic.Uint64 // increment before each unmute
+	Frame      atomic.Uint32
 }
 
 func (p panel) comparisonLines(w int, state string) []string {
@@ -33,16 +34,39 @@ func (p panel) comparisonLines(w int, state string) []string {
 		"r ピーク消去   q 終了",
 	}
 	second := c.Second.Load()
-	sameName := filepath.Base(c.Names[0]) == filepath.Base(c.Names[1])
-	for i, name := range c.Names {
+	names := comparisonNames(c.Names, w-5)
+	for i, name := range names {
 		mark := " "
 		if second == (i == 1) {
 			mark = "›"
 		}
-		if !sameName {
-			name = filepath.Base(name)
-		}
-		lines[i+1] = ansi.Truncate(fmt.Sprintf("%s %d  %q", mark, i+1, name), w, "…")
+		lines[i+1] = fmt.Sprintf("%s %d  %s", mark, i+1, name)
 	}
 	return lines
+}
+
+// If truncation hides the only difference, elide the common prefix first.
+// Quote before truncating so a filename cannot inject terminal commands.
+func comparisonNames(paths [2]string, width int) [2]string {
+	if filepath.Base(paths[0]) != filepath.Base(paths[1]) {
+		for i, path := range paths {
+			paths[i] = filepath.Base(path)
+		}
+	}
+	var names [2]string
+	for i, path := range paths {
+		paths[i] = fmt.Sprintf("%q", path)
+		names[i] = ansi.Truncate(paths[i], width, "…")
+	}
+	if names[0] == names[1] && paths[0] != paths[1] {
+		a, b := []rune(paths[0]), []rune(paths[1])
+		n := 0
+		for n < len(a) && n < len(b) && a[n] == b[n] {
+			n++
+		}
+		for i, path := range [][]rune{a, b} {
+			names[i] = ansi.Truncate("…"+string(path[n:]), width, "…")
+		}
+	}
+	return names
 }

@@ -166,7 +166,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			case "u":
 				if p.muted && !msg.IsRepeat {
-					p.comparison.Restart.Store(true)
+					// A gain ramp interrupted by mute must not leak into the new take.
+					p.controls.SetGains(0, p.output)
+					p.comparison.Generation.Add(1)
 				}
 			case "q", "ctrl+c", "esc", "m", "r", "left", "right", "0":
 			default:

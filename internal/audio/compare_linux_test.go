@@ -71,7 +71,7 @@ func TestComparisonAligned(t *testing.T) {
 			t.Fatal("cursor")
 		}
 	}
-	c.Restart.Store(true)
+	c.Generation.Add(1)
 	r.active.Load().SetMuted(false)
 	check(511, func(int) float64 { return 1 })
 	c.Second.Store(true)
@@ -89,7 +89,7 @@ func TestComparisonAligned(t *testing.T) {
 		t.Fatal("mute")
 	}
 	pos = 0
-	c.Restart.Store(true)
+	c.Generation.Add(1)
 	r.active.Load().SetMuted(false)
 	check(512, func(int) float64 { return 2 })
 	if allocs := testing.AllocsPerRun(100, func() { c.Second.Store(!c.Second.Load()); cb(out, nil, 512) }); allocs != 0 || r.halted() {
@@ -112,7 +112,7 @@ func TestComparisonTrim(t *testing.T) {
 	out := make([]byte, 512*8)
 	for i, want := range []float32{.5, 1} {
 		c.Second.Store(i == 1)
-		c.Restart.Store(true)
+		c.Generation.Add(1)
 		for range 375 {
 			cb(out, nil, 512)
 		}
@@ -269,5 +269,29 @@ func TestNullComparison(t *testing.T) {
 	}
 	if err := <-done; err != nil || ctx.Err() != nil || !playback.stopped.Load() || !playback.active.Load().Muted() {
 		t.Fatalf("shutdown: %v %v", err, ctx.Err())
+	}
+}
+
+func TestComparisonRapidRestart(t *testing.T) {
+	r, _ := newBypassRoute(1, 0, 64)
+	c := &tui.Comparison{}
+	cb := comparisonCallback(r, c, [2][]float32{{.25, .5, .75}, {-.25, -.5, -.75}})
+	mono := r.active.Load()
+	out := make([]byte, 8)
+	for i := range 100 {
+		// No callback between mute and unmute. Always start at sample zero.
+		mono.SetMuted(true)
+		c.Second.Store(i%2 == 1)
+		c.Generation.Add(1)
+		mono.SetMuted(false)
+		cb(nil, nil, 0)
+		cb(out, nil, 1)
+		want := float32(.25)
+		if i%2 == 1 {
+			want = -want
+		}
+		if c.Frame.Load() != 1 || !bytes.Equal(out, pcm(want, want)) {
+			t.Fatalf("restart %d: %x", i, out)
+		}
 	}
 }

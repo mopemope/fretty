@@ -62,13 +62,17 @@ func prepareComparison(ctx context.Context, paths [2]string) (riffSource, *tui.C
 func comparisonCallback(r *route, c *tui.Comparison, tracks [2][]float32) malgo.DataProc {
 	in := make([]byte, len(r.scratch)*4)
 	pos, mix := 0, 0
+	var played uint64
 	mono := r.active.Load()
 	return func(out, _ []byte, frames uint32) {
 		if frames > uint32(len(r.scratch)) || len(out) != int(frames)*8 {
 			r.data(out, nil, frames)
 			return
 		}
-		if mono.Muted() || r.halted() {
+		// Snapshot before testing mute. A rapid mute/select/unmute can
+		// otherwise consume the restart while this block is being mixed.
+		generation := c.Generation.Load()
+		if mono.Muted() || r.halted() || frames == 0 {
 			clear(out)
 			return
 		}
@@ -76,7 +80,7 @@ func comparisonCallback(r *route, c *tui.Comparison, tracks [2][]float32) malgo.
 		if c.Second.Load() {
 			target = overlapSamples
 		}
-		if c.Restart.Swap(false) {
+		if generation != played {
 			pos, mix = 0, target
 		}
 		for i := range int(frames) {
@@ -93,10 +97,12 @@ func comparisonCallback(r *route, c *tui.Comparison, tracks [2][]float32) malgo.
 				pos = 0
 			}
 		}
-		r.data(out, in[:int(frames)*4], frames)
-		if mono.Muted() {
+		ok, muted := r.process(out, in[:int(frames)*4], frames)
+		if !ok || muted || mono.Muted() || c.Generation.Load() != generation {
 			clear(out)
+			return
 		}
+		played = generation
 		c.Frame.Store(uint32(pos))
 	}
 }
