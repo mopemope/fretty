@@ -23,7 +23,7 @@ type metronome struct {
 
 // Carry fractional beat overshoot across blocks and tempo changes.
 // Replay a copy of the block's output ramp so the click tracks attenuation.
-func (m *metronome) mix(dst []float32, play uint32, gain gainRamp) {
+func (m *metronome) mix(dst, right []float32, play uint32, gain gainRamp) {
 	session := play / newBeat
 	if session != m.session {
 		*m = metronome{session: session}
@@ -52,10 +52,18 @@ func (m *metronome) mix(dst []float32, play uint32, gain gainRamp) {
 		}
 		click := clicks[wave][m.pos] * level
 		m.pos++
-		// Preserve guitar clipping and never create a new full-scale peak.
-		const ceiling float32 = 1 - 1.0/(1<<24)
-		if x >= -ceiling && x <= ceiling {
-			dst[i] = max(-ceiling, min(ceiling, x+click))
+		dst[i] = addClick(x, click)
+		if right != nil {
+			right[i] = addClick(right[i], click)
 		}
 	}
+}
+
+// Preserve guitar clipping and never create a new full-scale peak.
+func addClick(x, click float32) float32 {
+	const ceiling float32 = 1 - 1.0/(1<<24)
+	if x < -ceiling || x > ceiling {
+		return x
+	}
+	return max(-ceiling, min(ceiling, x+click))
 }

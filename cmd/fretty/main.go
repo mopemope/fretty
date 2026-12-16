@@ -229,6 +229,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "%q 補正 IN %+.2f / OUT %+.2f dB\n", b.ID, c.Input, c.Output)
 		}
 		warnRig(stderr, p)
+		if m.HasStereoIR() {
+			fmt.Fprintln(stdout, "最終段: stereo IR (L/R)")
+		}
 		fmt.Fprintf(stdout, "Rig %q: %d blocks OK\n", p.Name, len(p.Rig.Blocks))
 	case (len(args) == 4 || len(args) == 6 && args[4] == "--size") && args[0] == "model" && args[1] == "check" && args[2] == "--file" && args[3] != "":
 		size := "default"

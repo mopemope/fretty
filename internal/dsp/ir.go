@@ -8,9 +8,9 @@ import (
 
 const maxTaps = 4096
 
-var errWave = errors.New("IR は 48 kHz mono WAV (PCM16/24 または float32) が必要です")
+var errWave = errors.New("IR は 48 kHz mono / stereo WAV (PCM16/24 または float32) が必要です")
 
-func decodeIR(w []byte) ([]float32, error) {
+func decodeIR(w []byte) ([][]float32, error) {
 	le := binary.LittleEndian
 	if len(w) < 12 || string(w[:4]) != "RIFF" || string(w[8:12]) != "WAVE" || uint64(le.Uint32(w[4:])) != uint64(len(w)-8) {
 		return nil, errWave
@@ -47,28 +47,36 @@ func decodeIR(w []byte) ([]float32, error) {
 		return nil, errWave
 	}
 	width := int(bits / 8)
-	if le.Uint16(format[2:]) != 1 || le.Uint32(format[4:]) != 48000 || le.Uint32(format[8:]) != 48000*uint32(width) || int(le.Uint16(format[12:])) != width || len(data) == 0 || len(data)%width != 0 {
+	channels := int(le.Uint16(format[2:]))
+	stride := channels * width
+	if (channels != 1 && channels != 2) || le.Uint32(format[4:]) != 48000 || le.Uint32(format[8:]) != 48000*uint32(stride) || int(le.Uint16(format[12:])) != stride || len(data) == 0 || len(data)%stride != 0 {
 		return nil, errWave
 	}
-	if len(data)/width > maxTaps {
-		return nil, errors.New("IR が4096サンプルを超えています")
+	if len(data)/stride > maxTaps {
+		return nil, errors.New("IR が1chあたり4096サンプルを超えています")
 	}
-	taps := make([]float32, len(data)/width)
-	for i := range taps {
-		switch width {
-		case 2:
-			taps[i] = float32(int16(le.Uint16(data))) / 32768
-		case 3:
-			taps[i] = float32(int32(data[0])|int32(data[1])<<8|int32(int8(data[2]))<<16) / 8388608
-		case 4:
-			taps[i] = math.Float32frombits(le.Uint32(data))
-			if !finite(taps[i]) {
-				return nil, errWave
+	frames := len(data) / stride
+	planes := make([][]float32, channels)
+	for c := range planes {
+		planes[c] = make([]float32, frames)
+	}
+	for i := range frames {
+		for _, taps := range planes {
+			switch width {
+			case 2:
+				taps[i] = float32(int16(le.Uint16(data))) / 32768
+			case 3:
+				taps[i] = float32(int32(data[0])|int32(data[1])<<8|int32(int8(data[2]))<<16) / 8388608
+			case 4:
+				taps[i] = math.Float32frombits(le.Uint32(data))
+				if !finite(taps[i]) {
+					return nil, errWave
+				}
 			}
+			data = data[width:]
 		}
-		data = data[width:]
 	}
-	return taps, nil
+	return planes, nil
 }
 
 type fir struct {

@@ -45,7 +45,16 @@ type stage struct {
 	input      float32
 }
 
+// Only the last IR may expand mono into stereo. Its input and pre-EQ
+// are shared, while each output owns its FIR, post-EQ and master history.
+type stereoTail struct {
+	ir           *fir
+	post, master equalizer
+	scratch      [512]float32 // right output for mono-only callers
+}
+
 type chain struct {
+	right  *stereoTail
 	gate   gateState
 	master equalizer
 	stages []stage
@@ -120,7 +129,13 @@ func (r Rig) Prepare() (*Mono, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
-			s.ir = newFIR(taps)
+			s.ir = newFIR(taps[0])
+			if len(taps) == 2 {
+				if index != len(r.Blocks)-1 {
+					return nil, fmt.Errorf("%q: ステレオ IR は最終段にのみ配置できます", b.ID)
+				}
+				c.right = &stereoTail{ir: newFIR(taps[1])}
+			}
 		default:
 			return nil, fmt.Errorf("%q: kind は nam または ir です", b.ID)
 		}
@@ -152,7 +167,7 @@ func (r Rig) Prepare() (*Mono, error) {
 	return mono, nil
 }
 
-func (m *Mono) wet(x []float32) bool {
+func (m *Mono) wet(x, right []float32) bool {
 	if m.chain == nil {
 		m.model.Process(x, x)
 		return true
@@ -160,7 +175,11 @@ func (m *Mono) wet(x []float32) bool {
 	p := m.effects.Load()
 	for len(x) > 0 {
 		n := min(len(x), 512)
-		if !m.chain.process(x[:n], p) {
+		var r []float32
+		if right != nil {
+			r, right = right[:n], right[n:]
+		}
+		if !m.chain.process(x[:n], r, p) {
 			return false
 		}
 		x = x[n:]
@@ -168,7 +187,7 @@ func (m *Mono) wet(x []float32) bool {
 	return true
 }
 
-func (c *chain) process(x []float32, p *plan) bool {
+func (c *chain) process(x, right []float32, p *plan) bool {
 	if p.Gate.Enabled {
 		c.gate.process(x, p.gate)
 	} else {
@@ -176,7 +195,15 @@ func (c *chain) process(x []float32, p *plan) bool {
 	}
 	for i := range c.stages {
 		s, b, a := &c.stages[i], &p.Blocks[i], &p.params[i]
+		stereo := c.right != nil && i == len(c.stages)-1
 		if b.Bypass {
+			if stereo {
+				if s.active {
+					clear(c.right.ir.history)
+					c.right.post = equalizer{}
+				}
+				copy(right, x)
+			}
 			if !s.bypass(c.dry[:len(x)]) {
 				return false
 			}
@@ -189,28 +216,42 @@ func (c *chain) process(x []float32, p *plan) bool {
 		if !scale(x, a.in*s.input) || !s.pre.process(x, &a.pre) {
 			return false
 		}
+		if stereo {
+			copy(right, x)
+			c.right.ir.process(right)
+			if !finishStage(right, c.dry[:len(x)], &c.right.post, a, b.Mix, s.correction) {
+				return false
+			}
+		}
 		if s.ir != nil {
 			s.ir.process(x)
 		} else {
 			s.model.Process(x, x)
 		}
-		if !scale(x, s.correction) || !s.post.process(x, &a.post) {
+		if !finishStage(x, c.dry[:len(x)], &s.post, a, b.Mix, s.correction) {
 			return false
 		}
-		for j, v := range x {
-			if !finite(v) {
-				return false
-			}
-			if b.Mix != 1 {
-				v = v*b.Mix + c.dry[j]*(1-b.Mix)
-			}
-			x[j] = v * a.out
-			if !finite(x[j]) {
-				return false
-			}
+	}
+	return c.master.process(x, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
+}
+
+func finishStage(x, dry []float32, post *equalizer, a *blockParams, mix, correction float32) bool {
+	if !scale(x, correction) || !post.process(x, &a.post) {
+		return false
+	}
+	for j, v := range x {
+		if !finite(v) {
+			return false
+		}
+		if mix != 1 {
+			v = v*mix + dry[j]*(1-mix)
+		}
+		x[j] = v * a.out
+		if !finite(x[j]) {
+			return false
 		}
 	}
-	return c.master.process(x, &p.master)
+	return true
 }
 
 func scale(x []float32, gain float32) bool {

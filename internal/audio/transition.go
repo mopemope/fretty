@@ -14,31 +14,33 @@ import (
 
 const overlapSamples = 48000 / 50 // 20 ms
 
-// Only the callback touches work and pos after publication.
+// Only the callback touches work, right and pos after publication.
 type transition struct {
-	id       uint64
-	next     *dsp.Mono
-	work     []float32
-	pos      int
-	deadline time.Duration
+	id          uint64
+	next        *dsp.Mono
+	work, right []float32
+	pos         int
+	deadline    time.Duration
 }
 
-func (c *transition) mix(samples []float32) (bool, bool) {
+func (c *transition) mix(samples, right []float32) (bool, bool) {
 	x := c.work[:len(samples)]
-	if ok, muted := c.next.ProcessBlock(x, x); !ok || muted {
+	y := c.right[:len(samples)]
+	if ok, muted := c.next.ProcessStereoGeneration(x, y, x, c.next.Generation()); !ok || muted {
 		return ok, muted
 	}
 	for i, a := range samples {
 		c.pos = min(overlapSamples, c.pos+1)
 		t := float64(c.pos) / overlapSamples
 		samples[i] = float32(float64(a)*(1-t) + float64(x[i])*t)
+		right[i] = float32(float64(right[i])*(1-t) + float64(y[i])*t)
 	}
 	return true, false
 }
 
 func (r *route) candidate(next *dsp.Mono) *transition {
 	n := len(r.scratch)
-	return &transition{next: next, work: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
+	return &transition{next: next, work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
 }
 
 // evaluate never processes a live Mono or the candidate that will be played.

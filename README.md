@@ -322,7 +322,14 @@ unmute は解除時間の概算で、ミュート履歴の欠落時は — で�
 
 Rig は最大64 KiB。相対パスは Rig 基準で、固有の id を持つ1〜8段を順に処理します。
 NAM の size は default（従来通り）、smallest、full。固定モデルでは smallest を拒否します。
-IR は mono 48 kHz WAV（PCM16/24、float32）、最大1 MiB・4096標本です。
+IR は 48 kHz WAV（PCM16/24、float32）、最大 1 MiB、各チャンネル 4,096 標本までです。
+**最終段だけ 2ch のステレオ IR** も使えます。[設定例](examples/rig.json) の最後の
+`cab` の `file` に手元の 2ch WAV を指定してください。追加の設定は不要です。
+`fretty rig check --file examples/rig.json` で `最終段: stereo IR (L/R)` と表示されます。
+
+入力は従来どおり選択した 1ch です。最終段の WAV の左右をそれぞれの出力に使います。
+モノ IR と従来の NAM のみの Rig では左右同じ音が出ます。POST は左右の大きい方を表示し、
+片側でも非有限の出力を検出すると両側を消音します。
 各段の in_db / out_db は -60〜12、mix は0〜1（省略時1）、bypass は段全体を迂回します。
 段をバイパスすると IR と EQ の残響を消去します。NAM は履歴を進めるため無音入力で処理を続けます。
 role は明示した用途であり、IR の自動追加はありません。複数段の負荷は構成ごとに異なります。
