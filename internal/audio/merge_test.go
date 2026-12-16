@@ -68,19 +68,44 @@ func TestMerge(t *testing.T) {
 	check(.5, .125)
 }
 
-func TestMergeTail(t *testing.T) {
-	// The last mono tap must delay the two branches independently.
-	rig := mergeRig(t)
+func delayedIR(t *testing.T, branch string, gain float32) dsp.Block {
+	t.Helper()
 	b := testRig(t, 514, 0).Blocks[1]
-	b.Branch = "post"
+	b.Branch = branch
 	data, err := os.ReadFile(b.File)
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary.LittleEndian.PutUint32(data[len(data)-4:], math.Float32bits(1))
+	binary.LittleEndian.PutUint32(data[len(data)-4:], math.Float32bits(gain))
 	if err := os.WriteFile(b.File, data, 0600); err != nil {
 		t.Fatal(err)
 	}
+	return b
+}
+
+func TestMergeProbeRightTail(t *testing.T) {
+	// Only R can overflow. Its last tap arrives at 513 + 513, beyond
+	// the probe window if either the right or shared delay is omitted.
+	rig := mergeRig(t)
+	right := delayedIR(t, "right", 1)
+	right.ID = "r"
+	rig.Blocks[1] = right
+	post := delayedIR(t, "post", math.MaxFloat32)
+	rig.Blocks = append(rig.Blocks, post)
+	for _, boost := range []int{0, 12} {
+		rig.Blocks[1].InDB, rig.Blocks[1].OutDB = boost, boost
+		m := prepared(t, rig)
+		m.SetMuted(false)
+		if m.ProbeRig() != (boost == 0) {
+			t.Fatalf("unexpected probe result with %d dB on right input and output", boost)
+		}
+	}
+}
+
+func TestMergeTail(t *testing.T) {
+	// The last mono tap must delay the two branches independently.
+	rig := mergeRig(t)
+	b := delayedIR(t, "post", 1)
 	rig.Blocks = append(rig.Blocks, b, postIR(t, "pair", .5, -1))
 	for _, n := range []int{1, 17, 64, 128, 256, 512, 1025} {
 		m := prepared(t, rig)
