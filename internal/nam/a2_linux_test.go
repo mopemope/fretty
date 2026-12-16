@@ -124,14 +124,19 @@ func TestA2(t *testing.T) {
 				}
 				for _, n := range []int{1, 17, 63, 64, 65, 128, 256, 512} {
 					run := s.engine(t, simd)
-					split := make([]float32, len(input)+1)
-					split[len(input)] = 42
+					// Check each call before the next block can overwrite a stray write.
+					buf := make([]float32, n+2)
 					for i := 0; i < len(input); i += n {
 						end := min(i+n, len(input))
-						run(input[i:end], split[i:end])
-					}
-					if split[len(input)] != 42 || !slices.Equal(got, split[:len(input)]) {
-						t.Fatalf("partition mismatch simd=%t n=%d", simd, n)
+						block := buf[1 : 1+end-i]
+						buf[0], buf[1+len(block)] = 42, -42
+						run(input[i:end], block)
+						if buf[0] != 42 || buf[1+len(block)] != -42 {
+							t.Fatalf("output overrun simd=%t block=[%d:%d]", simd, i, end)
+						}
+						if !slices.Equal(got[i:end], block) {
+							t.Fatalf("partition mismatch simd=%t block=[%d:%d]", simd, i, end)
+						}
 					}
 				}
 			}
