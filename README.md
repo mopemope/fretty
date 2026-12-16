@@ -20,6 +20,8 @@ go run ./cmd/fretty config validate --file examples/config.json
 
 ## オフラインでの NAM 波形比較
 
+新しいモデルは原則 [TONE3000](https://www.tone3000.com/) から探し、作者と利用条件を確認します。現在の検証対象は 48 kHz・mono で、ギター用にはキャビネット込み（`amp_cab`）を優先します。以下の公式サンプルと作者配布の Princeton Deluxe は比較結果を再現するため、検証時の配布元とファイルを固定しています。
+
 `make check` で自作 WaveNet の出力を公式 Core の保存済み波形と比較します。Core のインストールや録音は不要です。
 
 公式サンプルも比較する場合は、リポジトリ直下から次を実行します。Git、CMake、Ninja、C++ コンパイラが必要です。Core とサブモジュールの取得後は、Go 依存がキャッシュ済みならオフラインで実行できます。
@@ -35,6 +37,18 @@ GOPROXY=off make check-nam-core NAM_CORE="$work/core" NAM_RENDER="$work/out/tool
 ```
 
 `check-nam-core` は一時ディレクトリに毎回両モデルの波形を生成します。保存済み波形は更新しません。[比較条件と実測値](docs/architecture.md#pr-2--オフラインの-nam-比較)を参照してください。
+
+### キャビネット込みの実モデル
+
+上でビルドした Core と、optilude の [Princeton Deluxe - V10 T9 B2](https://github.com/optilude/AmpSim/blob/f73d701c5e0f2fdde344a8e12ed223433725b978/Models/Princeton%20Deluxe/V10%20T9%20B2.nam) を使います。次の取得操作だけネットワークが必要です。同じシェルで、リポジトリ外の作業ディレクトリに保存します。
+
+```sh
+curl -fsSL 'https://raw.githubusercontent.com/optilude/AmpSim/f73d701c5e0f2fdde344a8e12ed223433725b978/Models/Princeton%20Deluxe/V10%20T9%20B2.nam' \
+  -o "$work/princeton.nam"
+GOPROXY=off make check-nam-rig NAM_RENDER="$work/out/tools/render" NAM_RIG="$work/princeton.nam"
+```
+
+`NAM_RIG` はこのモデル専用です。SHA256 が異なると Core の実行前に停止します。参照波形は一時ファイルに生成し、テスト終了時に削除します。通常の `make check` と CI は外部モデルを取得せず、この比較をスキップします。
 
 ## 音声対応版の検証とビルド
 
@@ -62,6 +76,8 @@ CGO_ENABLED=0 go test -run '^$' -bench . -benchmem ./internal/dsp ./internal/aud
 DSP 単体と、入力チャンネルの抽出からステレオ出力までの Go 処理を別々に測定します。実機での処理時間や音切れは未測定です。
 
 ## 設定と実機試験
+
+普段の構成は ZOOM AMS-22 の左入力（`input_channel: 0`）から PC 側の Realtek ALC289 へのステレオ出力です。左右の入力は同じ信号だったため加算しません。希望値は 48 kHz / 256 フレームです。[前回の実機試験](docs/pr1-5-device-test.md)で聴感確認したのは内蔵スピーカーでのバイパス再生と再ミュートです。PC のヘッドホン端子と NAM 再生は未確認です。次回は出力ピークが 0.0 dBFS に達した点にも注意してください。
 
 [設定例](examples/config.json) の YOUR_INPUT と YOUR_OUTPUT は仮の識別子です。検証は指定したファイルだけを読み、デバイスの列挙、モデルの確認、設定の自動保存、ネットワーク通信は行いません。モデルがなくても試せます。[設定仕様と音声契約](docs/architecture.md) に希望値と実測値の扱いを示します。
 

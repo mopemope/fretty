@@ -20,6 +20,7 @@ import (
 
 var (
 	render  = flag.String("render", "", "Core v0.6.2 render executable")
+	rig     = flag.String("rig", "", "Princeton Deluxe V10 T9 B2 amp and cabinet capture")
 	example = flag.String("example", "", "Core v0.6.2 example_models/wavenet.nam")
 )
 
@@ -152,10 +153,11 @@ func checkModel(t *testing.T, data []byte, input, ref []float32, limit limits) {
 	}
 }
 
-func coreOutput(t *testing.T, model string) []float32 {
+func coreOutput(t *testing.T, model string, options ...string) []float32 {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "output.wav")
-	if log, err := exec.Command(*render, model, inputPath, path).CombinedOutput(); err != nil {
+	args := append(options, model, inputPath, path)
+	if log, err := exec.Command(*render, args...).CombinedOutput(); err != nil {
 		t.Fatalf("render: %v\n%s", err, log)
 	}
 	data, err := os.ReadFile(path)
@@ -165,10 +167,15 @@ func coreOutput(t *testing.T, model string) []float32 {
 	return samples(t, data)
 }
 
+func oracleInput(t *testing.T) []float32 {
+	t.Helper()
+	return samples(t, pinned(t, inputPath, "e12d2a37ce4cc51f4bf1121fb8f01956c3fc13d30ae043fb990eb51c28a9736c"))
+}
+
 func TestOracle(t *testing.T) {
-	input := samples(t, pinned(t, inputPath, "e12d2a37ce4cc51f4bf1121fb8f01956c3fc13d30ae043fb990eb51c28a9736c"))
-	if (*render == "") != (*example == "") {
-		t.Fatal("supply both -render and -example")
+	input := oracleInput(t)
+	if (*render != "") != (*example != "" || *rig != "") {
+		t.Fatal("supply -render together with -example or -rig")
 	}
 	t.Run("Fasttanh", func(t *testing.T) {
 		data := pinned(t, modelPath, "0ce6d9fa40ee63a53aff48a14161397cc3eb8346405ba2bbd7b468ac622af1ff")
@@ -181,12 +188,26 @@ func TestOracle(t *testing.T) {
 		}
 		checkModel(t, data, input, ref, limit)
 	})
-	if *render != "" {
+	if *example != "" {
 		t.Run("CoreExampleTanh", func(t *testing.T) {
 			data := pinned(t, *example, "66bda2b379289eff079c0755588bc9a92760654d9cc9af1b97cf30d0e92b167d")
 			checkModel(t, data, input, coreOutput(t, *example), limits{1e-3, 3e-4})
 		})
 	}
+}
+
+func TestFullRig(t *testing.T) {
+	if *rig == "" {
+		t.Skip("use make check-nam-rig with the external capture")
+	}
+	if *render == "" {
+		t.Fatal("supply -render with -rig")
+	}
+	input := oracleInput(t)
+	data := pinned(t, *rig, "742a534b42607c24f389c92b41c86013e6123079f22f665124ff4141fc481964")
+	// File.New selects size 1. Match it explicitly in Core.
+	ref := coreOutput(t, *rig, "--slim", "1")
+	checkModel(t, data, input, ref, limits{1e-4, 1e-5})
 }
 
 func TestRejectUnsupportedModel(t *testing.T) {
