@@ -126,3 +126,16 @@ func TestPresetCommand(t *testing.T) {
 		t.Fatal("unexpected diagnostics file", err)
 	}
 }
+
+func TestDiagnosticsCompare(t *testing.T) {
+	const file = "../../internal/diagnostics/testdata/v1.json"
+	for _, tc := range []struct {
+		files []string
+		code  int
+	}{{[]string{file}, 2}, {[]string{file, file}, 0}, {[]string{file, "no\nfile"}, 1}} {
+		var out, stderr bytes.Buffer
+		if code := run(append([]string{"diagnostics", "compare"}, tc.files...), &out, &stderr); code != tc.code || (code == 0) != (strings.Count(out.String(), "tui/nam") == 2) || (code == 0) != (stderr.Len() == 0) || strings.Contains(stderr.String(), "no\nfile") {
+			t.Fatal(code, out.String(), stderr.String())
+		}
+	}
+}
