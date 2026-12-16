@@ -2,6 +2,7 @@ package dsp
 
 import (
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 )
@@ -136,6 +137,95 @@ func TestOversampleStageBypassDropsWetTail(t *testing.T) {
 		out := make([]float32, 128)
 		if !m.Process(out, nil) || slices.ContainsFunc(out, func(x float32) bool { return x != 0 }) {
 			t.Errorf("after %d input samples: stale wet peak %g", frames, slices.Max(out))
+		}
+	}
+}
+
+// Keep the original 96 kHz direct convolution as an independent check of
+// phase order, rounding and history across arbitrary callback boundaries.
+func TestOversampleDirectFIR(t *testing.T) {
+	data := probeData(t)
+	model := func() namProcessor {
+		m, err := NewNAM(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.model
+	}
+	// Use the pre-optimization coefficients independently of halfBand so
+	// changing the production window cannot also change the reference.
+	taps := make([]float32, 97)
+	taps[48] = .5
+	for i := 1; i < len(taps); i += 2 {
+		a := math.Pi * float64(i-48)
+		taps[i] = float32(math.Sin(a/2) / a * (.42 + .5*math.Cos(a/48) + .08*math.Cos(a/24)))
+	}
+	up, down := newFIR(taps), newFIR(taps)
+	even, odd := model(), model()
+	dut := newDoubleNAM(model(), model(), false)
+	input := make([]float32, 9233)
+	rng := rand.New(rand.NewPCG(31, 97))
+	for i := range input[:len(input)-256] {
+		input[i] = rng.Float32()*2 - 1
+	}
+	sizes := []int{1, 17, 64, 128, 256, 512, 3}
+	for start, j := 0, 0; start < len(input); j++ {
+		n := min(sizes[j%len(sizes)], len(input)-start)
+		src := input[start : start+n]
+		hi := make([]float32, 2*n)
+		a, b := make([]float32, n), make([]float32, n)
+		for i, v := range src {
+			hi[2*i] = 2 * v
+		}
+		up.process(hi)
+		for i := range a {
+			a[i], b[i] = hi[2*i], hi[2*i+1]
+		}
+		even.Process(a, a)
+		odd.Process(b, b)
+		for i := range a {
+			hi[2*i], hi[2*i+1] = a[i], b[i]
+		}
+		down.process(hi)
+		got := make([]float32, n)
+		if j%2 == 0 {
+			copy(got, src)
+			dut.Process(got, got)
+		} else {
+			dut.Process(src, got)
+		}
+		for i, v := range got {
+			if !finite(v) || math.Float32bits(v) != math.Float32bits(hi[2*i]) {
+				t.Fatalf("frame %d: got %g, direct %g", start+i, v, hi[2*i])
+			}
+		}
+		start += n
+	}
+}
+
+func TestOversampleOverflow(t *testing.T) {
+	// The last sample stays finite through both gains. Only the right
+	// interpolator overflows, after the left has rendered the impulse.
+	rig := identityRig(t, "left", "right")
+	rig.Blocks[1].InDB = 6
+	m, err := rig.Prepare2x()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetMuted(false)
+	l, r := make([]float32, 128), make([]float32, 128)
+	for i := range 2 {
+		l[0] = 1
+		if i == 0 {
+			l[127] = math.MaxFloat32 / 3
+		}
+		if ok, _ := m.ProcessStereoGeneration(l, r, l, m.Generation()); ok {
+			t.Fatal("overflow not latched")
+		}
+		for i := range l {
+			if l[i] != 0 || r[i] != 0 {
+				t.Fatal("audible fault")
+			}
 		}
 	}
 }

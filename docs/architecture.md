@@ -520,3 +520,9 @@ cgo 無効、各 1,000 回 × 3 試行。各試行の平均時間の中央値を
 export GOWORK=off GOTOOLCHAIN=local
 CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkDraftSize$' -benchtime=1000x -count=3 -benchmem ./internal/library
 ```
+
+### 拡張 PR 7h — 2倍処理の FIR 計算量削減
+
+[位相別の FIR](../internal/dsp/oversample.go) で補間と間引きに必要な積和だけを計算する。
+1倍の処理、48 kHz のモデルと IR、各 NAM の追加遅延、切替の予算判定は維持する。
+[直接畳み込みとの比較と CPU 測定](nam-2x-fir.md) に結果と再現手順を記録した。
