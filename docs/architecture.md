@@ -65,7 +65,7 @@ malgo v0.11.28 の `goDataCallback` は Go コールバックを検索する際�
 
 #### キャビネット込みの実モデル
 
-[optilude/AmpSim](https://github.com/optilude/AmpSim/tree/f73d701c5e0f2fdde344a8e12ed223433725b978) の `Models/Princeton Deluxe/V10 T9 B2.nam` を使用。作者 optilude のメタデータで DIY Blackpanel Fender circuit、`gear_type=amp_cab` を確認した。配布リポジトリの [LICENSE](https://github.com/optilude/AmpSim/blob/f73d701c5e0f2fdde344a8e12ed223433725b978/LICENSE) は MIT。ここではローカル比較に限り、モデルも出力も同梱しない。
+[optilude/AmpSim](https://github.com/optilude/AmpSim/tree/f73d701c5e0f2fdde344a8e12ed223433725b978) の `Models/Princeton Deluxe/V10 T9 B2.nam` を使用。作者 optilude のメタデータで DIY Blackpanel Fender circuit、`gear_type=amp_cab` を確認した。配布リポジトリの [LICENSE](https://github.com/optilude/AmpSim/blob/f73d701c5e0f2fdde344a8e12ed223433725b978/LICENSE) は MIT。ローカルの波形比較と実機試験に使用し、モデルも出力も同梱しない。
 
 - モデル SHA256 は `742a534b42607c24f389c92b41c86013e6123079f22f665124ff4141fc481964`。入力は上記と同じ合成 DI で、両方のハッシュを実行前に照合する。
 - NAM 0.7.0 SlimmableContainer のフルサイズを Core の `--slim 1` と Go の `File.New` で選択する。内部は WaveNet（隠れチャネル数 8、LeakyReLU の負の傾き 0.01）。入出力は mono 48 kHz。追加の IR は使わない。初期化、ゲイン、分割条件は上記と同じ。
@@ -78,7 +78,8 @@ malgo v0.11.28 の `goDataCallback` は Go コールバックを検索する際�
 - コールバックはバッファサイズ異常と推論の非有限出力を別のコードで記録する。最初の異常をアトミックに保持し、以後のブロックも消音する。制御側でエラー表示用の文字列に変換し、停止処理と競合した最後の異常もコールバック終了後に確認する。
 - 処理側だけがモデル状態と作業領域を所有する。借用した入力から指定チャンネルを取り出し、非有限値を 0 に置換して実フレーム数だけインプレース推論する。ゲインは 1。ブロックをまたいで履歴を維持し、同じ結果を左右に書く。非有限出力が 1 つでもあればブロック全体を消音し、経路を作り直すまで異常状態を保持する。
 - ミュート中もゼロ入力で推論し、履歴を進めた後に出力を消去する。解除時にミュート中の演奏は残らない。モデルのリセットや再初期化は行わないため、短いミュートでは直前の残響が残り得る。停止時はミュート要求、処理停止、進行中のコールバック終了の確認後にモデルと作業領域を解放する。
-- 上記の公式 Core 比較は `dsp.Mono.Process` を通し、同じ入力・許容値で検証する。256 フレームの定常推論でヒープ確保を検査する。合成音の左右出力は独立に連続処理した mono 波形とも照合する。実機の締め切り遵守、音切れ、往復遅延は未測定。
+- 上記の公式 Core 比較は `dsp.Mono.Process` を通し、同じ入力・許容値で検証する。256 フレームの定常推論でヒープ確保を検査する。合成音の左右出力は独立に連続処理した mono 波形とも照合する。
+- [NAM 実機試験](nam-device-test.md)で内蔵スピーカーからの再生と再ミュートを確認した。入力がフルスケールに達しており、入力クリッピングの有無は未確定。実機での処理時間、音切れ、往復遅延は未測定。
 
 #### 今後の境界
 
