@@ -8,6 +8,8 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -190,5 +192,44 @@ func TestUnexpectedStopDuringExit(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+func TestPresetModelFailure(t *testing.T) {
+	// The example IDs reject device initialization even if preparation regresses.
+	cfg, err := config.Load("../../examples/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Preset = config.Preset{Name: "Clean", ModelFile: filepath.Join(t.TempDir(), "missing.nam"), OutputDB: -6}
+	var out bytes.Buffer
+	if err := Run(context.Background(), cfg, nil, &out, true, ""); !errors.Is(err, os.ErrNotExist) || out.Len() != 0 {
+		t.Fatalf("missing preset model: %v, stdout=%q", err, out.String())
+	}
+	if err := os.WriteFile(cfg.ModelFile, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), cfg, nil, &out, true, ""); err == nil || !strings.Contains(err.Error(), "NAM モデル") || out.Len() != 0 {
+		t.Fatalf("invalid preset model: %v, stdout=%q", err, out.String())
+	}
+}
+
+func TestPresetBeforeOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.nam")
+	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mono, err := prepare(config.Preset{Name: "Clean", ModelFile: path, InputDB: -20, OutputDB: -6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Check before newRoute or the panel can request mute or change gains.
+	in, out := []float32{.5}, []float32{1}
+	if !mono.Process(out, in) || out[0] != 0 {
+		t.Fatal("not muted after preparation", out)
+	}
+	mono.SetMuted(false)
+	if !mono.Process(out, in) || out[0] != .1*float32(math.Pow(10, -6.0/20)) {
+		t.Fatal("wrong startup gains", out)
 	}
 }

@@ -120,11 +120,29 @@ cp -n config.local.json config.nam.local.json
 
 `model_file` には信頼できる 48 kHz・mono のローカルモデルを指定します。例えば `"model_file": "../models/princeton.nam"` は設定ファイルのディレクトリを基準に解決します。絶対パスも使えます。`~` や環境変数は展開しません。`config validate` はモデルを開きません。
 
+### TUI の起動時プリセット
+
+機材設定と別に、モデルと初期ゲインをまとめた JSON を指定できます。例えば `presets/clean.json` に次の内容を用意します。
+
+```json
+{
+  "schema_version": 1,
+  "name": "Clean",
+  "model_file": "amps/clean.nam",
+  "input_db": 0,
+  "output_db": -6
+}
+```
+
+5 項目すべてが必須です。上限は 64 KiB、ゲインは −60 〜 +12 dB の整数です。空白だけの名前やモデルパス、重複キー、null、機材やミュートなどの追加項目は使えません。相対パスはプリセットのディレクトリ基準で、この例では `presets/amps/clean.nam` を読みます。絶対パスはそのまま使い、`~` や環境変数は展開しません。機材設定の `model_file` は省略または空文字にします。値があると競合エラーになります。
+
+**実機再生の許可と下記の機材確認後のみ**、`./bin/fretty tui --file config.local.json --preset presets/clean.json` で起動します。診断を併用する場合は末尾に `--diagnostics PATH` を付けます。MODEL 行にはプリセット名とモデル名が表示されます。起動後の変更は保存されません。
+
 ### TUI の操作（実機再生の許可後のみ）
 
 音声対応版の `./bin/fretty tui --file config.nam.local.json` は、下記の実機試験と同じ機材を開きます。事前に出力端子、小音量、DIRECT MONITOR と LOOPBACK の OFF を確認します。標準入出力は端末が必要です。`model_file` が空または省略なら BYPASS、指定時は NAM のモデル名（未設定ならファイル名）が表示されます。モデル読込失敗時は終了します。
 
-起動時は **MUTED** で、入力・出力とも 0 dB です。操作に Enter は不要です。
+起動時は必ず **MUTED** です。プリセット指定時はその初期ゲインで、指定しない場合は入力・出力とも 0 dB で始まります。操作に Enter は不要です。
 
 | キー | 操作 |
 | --- | --- |
