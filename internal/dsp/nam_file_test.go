@@ -12,7 +12,7 @@ import (
 func TestCheckNAM(t *testing.T) {
 	const path = "../nam/testdata/synthetic.nam"
 	info, err := CheckNAM(path)
-	if err != nil || info != (NAMInfo{Architecture: "WaveNet", Version: "0.5.4", SampleRate: 48000}) {
+	if err != nil || info.Architecture != "WaveNet" || info.Version != "0.5.4" || info.SampleRate != 48000 || info.Size != "default" || len(info.Sizes) != 0 || info.Loudness != nil {
 		t.Fatalf("info=%+v err=%v", info, err)
 	}
 	m, err := LoadNAM(path)

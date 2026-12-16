@@ -9,13 +9,22 @@ import (
 
 // NAMInfo describes a validated mono model. Name is optional metadata.
 type NAMInfo struct {
-	Name, Architecture, Version string
-	SampleRate                  float64
+	Name, Architecture, Version             string
+	SampleRate                              float64
+	Size, GearType                          string
+	Sizes                                   []float64
+	Loudness, InputLevelDBu, OutputLevelDBu *float64
 }
 
 // NewNAM builds and prewarms a private mono model off the audio thread.
 // The processor starts muted. A failed load never falls back to bypass.
 func NewNAM(data []byte) (*Mono, error) {
+	return NewSizedNAM(data, "default")
+}
+func NewSizedNAM(data []byte, size string) (*Mono, error) {
+	if len(data) > maxNAMBytes {
+		return nil, errNAMSize
+	}
 	// Parse defaults a missing sample rate to 48 kHz. Require it explicitly.
 	var hdr struct {
 		Rate float64 `json:"sample_rate"`
@@ -33,11 +42,32 @@ func NewNAM(data []byte) (*Mono, error) {
 	if f.SampleRate != 48000 {
 		return nil, fmt.Errorf("effective rate %g Hz", f.SampleRate)
 	}
-	model, err := f.New()
+	var model *nam.Model
+	switch size {
+	case "default":
+		model, err = f.New()
+	case "full":
+		model, err = f.NewSized(1)
+	case "smallest":
+		supported := false
+		for _, v := range f.Sizes {
+			if v > 0 && v <= 1 {
+				supported = true
+			}
+		}
+		if !supported {
+			return nil, fmt.Errorf("固定サイズのため smallest (Lite) は選択できません")
+		}
+		model, err = f.NewSized(0)
+	default:
+		return nil, fmt.Errorf("size は default, smallest, full のいずれかです")
+	}
 	if err != nil {
 		return nil, err
 	}
 	info := NAMInfo{
+		Sizes: f.Sizes, Size: size, GearType: f.Metadata.GearType,
+		Loudness: f.Metadata.Loudness, InputLevelDBu: f.Metadata.InputLevelDBu, OutputLevelDBu: f.Metadata.OutputLevelDBu,
 		Name: f.Metadata.Name, Architecture: f.Architecture,
 		Version: f.Version, SampleRate: f.SampleRate,
 	}

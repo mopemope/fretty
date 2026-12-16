@@ -22,7 +22,7 @@ const usage = `使い方:
   fretty version
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config validate --file PATH
-  fretty model check --file PATH.nam
+  fretty model check --file PATH.nam [--size default|smallest|full]
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
   fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
   fretty tui --file PATH [--preset PATH] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
@@ -123,12 +123,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-	case len(args) == 4 && args[0] == "model" && args[1] == "check" && args[2] == "--file" && args[3] != "":
-		info, err := dsp.CheckNAM(args[3])
+	case (len(args) == 4 || len(args) == 6 && args[4] == "--size") && args[0] == "model" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+		size := "default"
+		if len(args) == 6 {
+			size = strings.ToLower(args[5])
+			if size == "lite" {
+				size = "smallest"
+			}
+		}
+		info, err := dsp.CheckSizedNAM(args[3], size)
 		if err != nil {
 			fmt.Fprintln(stderr, "NAM 事前チェック失敗:", err)
 			return 1
 		}
+		fmt.Fprintf(stdout, "size: %s / 切替境界: %v / gear: %q\n", info.Size, info.Sizes, info.GearType)
 		name := "不明"
 		if strings.TrimSpace(info.Name) != "" {
 			name = strconv.Quote(info.Name)
