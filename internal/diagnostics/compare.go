@@ -110,7 +110,8 @@ func (r *report) parse(data []byte) error {
 	}
 	if (r.ui != "line" && r.ui != "tui") || (r.mode != "nam" && r.mode != "bypass") ||
 		min(r.p99, r.peak, r.gap, r.end, peakAt, gapAt) < 0 || r.p99 > r.peak || peakAt > r.end || gapAt > r.end ||
-		r.over > r.count || r.gaps > 0 && r.gaps >= r.count || r.min > r.max ||
+		r.over > r.count || r.gaps > 0 && r.gaps >= r.count || r.min > r.max || r.max > r.request ||
+		r.peak > peakAt || r.gap > gapAt || (r.count < 2 && r.gap != 0) ||
 		len(events) > 1024 || len(r.changes) > 256 || uint64(len(r.changes)) > r.count {
 		return invalid
 	}
@@ -135,7 +136,7 @@ func (r *report) parse(data []byte) error {
 	}
 	if r.fault != nil {
 		switch r.fault.kind {
-		case "buffer", "inference", "stopped":
+		case "model", "open", "buffer", "inference", "stopped", "close":
 		default:
 			return invalid
 		}

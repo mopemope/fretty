@@ -7,11 +7,14 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mopemope/fretty.go/internal/config"
+	compare "github.com/mopemope/fretty.go/internal/diagnostics"
 )
 
 func TestDiagnosticsClock(t *testing.T) {
@@ -234,5 +237,40 @@ func TestTunerDiagnostics(t *testing.T) {
 		if enabled && (d.Count != 102 || d.fault.Kind != "inference") {
 			t.Fatal(d.summary())
 		}
+	}
+}
+
+// Exercise the production v1 writer, including failures outside Data.
+func TestDiagnosticsCompareV1(t *testing.T) {
+	dir := t.TempDir()
+	var paths []string
+	kinds := []string{"model", "open", "buffer", "inference", "stopped", "close"}
+	for _, kind := range kinds {
+		d := newDiagnostics(config.Config{Audio: config.Audio{BlockFrames: 256}}, true)
+		if kind != "model" && kind != "open" {
+			d.record(0, 0, 17, true)
+			d.record(time.Millisecond, 2*time.Millisecond, 17, false)
+		}
+		d.fail(kind, 3*time.Millisecond)
+		f, err := os.CreateTemp(dir, "report")
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, f.Name())
+		if err := d.finish(f, 2*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var buf strings.Builder
+	if err := compare.Compare(&buf, paths); err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range strings.Split(strings.TrimSpace(buf.String()), "\n")[1:] {
+		if !strings.Contains(line, kinds[i]+"@3.000") {
+			t.Fatal(line)
+		}
+	}
+	if strings.Count(buf.String(), "@3.000") != len(kinds) {
+		t.Fatal(buf.String())
 	}
 }

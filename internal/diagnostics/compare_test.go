@@ -43,6 +43,9 @@ func TestCompare(t *testing.T) {
 		strings.Replace(string(data), `"at_ns":0`, `"at_ns":0,"at_ns":0`, 1),
 		strings.Replace(string(data), `"at_ns":0`, `"at_ns":-1`, 1),
 		strings.Replace(string(data), `"callbacks":2`, `"callbacks":null`, 1),
+		strings.Replace(string(data), `"max_frames":256`, `"max_frames":257`, 1),
+		strings.Replace(string(data), `"go_max_at_ns":14000000`, `"go_max_at_ns":1`, 1),
+		strings.Replace(string(data), `"first_audio_error":null`, `"first_audio_error":{"kind":"unknown","at_ns":0}`, 1),
 		strings.Replace(string(data), "6000000", "-1", 1)} {
 		out.Reset()
 		if err := Compare(&out, []string{path, write("bad\n\x1b", body)}); err == nil || strings.ContainsAny(err.Error(), "\n\x1b") || out.Len() != 0 {
