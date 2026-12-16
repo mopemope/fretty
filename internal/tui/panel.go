@@ -74,8 +74,14 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	if session != nil {
 		model.attachLibrary(session, preset)
 	}
+	ctx, cancel := context.WithCancel(ctx)
 	p := tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
 		tea.WithWindowSize(80, 24)) // Fallback for non-TTY tests. A terminal supplies its own size.
+	if session != nil && session.MIDIDevice != "" {
+		stop := startMIDI(ctx, session.MIDIDevice, p.Send)
+		defer stop()
+	}
+	defer cancel()
 	final, err := p.Run()
 	if last, ok := final.(panel); ok {
 		last.browser.interruptSwitch()
@@ -112,6 +118,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case midiEvent:
+		return p.midi(msg)
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case meterTick:

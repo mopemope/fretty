@@ -30,7 +30,7 @@ const usage = `使い方:
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
   fretty tui --file PATH --riff --compare A.nam B.nam  (Linux + cgo, モデル比較, 起動時ミュート)
   fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
-  fretty tui --file PATH [--preset PATH | --rig PATH [--full-scale-dbu N] [--library DIR]] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
+  fretty tui --file PATH [--preset PATH | --rig PATH [--full-scale-dbu N] [--library DIR [--midi DEVICE]]] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
   fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
   fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
 `
@@ -123,6 +123,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if rig != "" && len(opts) >= 2 && opts[0] == "--library" && opts[1] != "" {
 			dir, opts = opts[1], opts[2:]
 		}
+		var midi string
+		if dir != "" && len(opts) >= 2 && opts[0] == "--midi" {
+			if !tui.ValidMIDIPath(opts[1]) {
+				fmt.Fprintln(stderr, "--midi は /dev/snd/midiC番号D番号 を指定してください")
+				return 2
+			}
+			midi, opts = opts[1], opts[2:]
+		}
 		var frames int
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--block-frames" {
 			n, err := strconv.Atoi(opts[1])
@@ -192,6 +200,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		cfg.LibraryDir = dir
+		cfg.MIDIDevice = midi
 		cfg.Riff = riff
 		if riff {
 			cfg.Name = "RIFF / " + cfg.Name
