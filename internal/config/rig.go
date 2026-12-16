@@ -104,7 +104,7 @@ func (p Preset) DoubleCab() bool {
 	for _, side := range []string{"left", "right"} {
 		prev := ""
 		for _, b := range p.Rig.Blocks {
-			if b.Branch != "" && b.Branch != side {
+			if b.Branch != "" && b.Branch != "post" && b.Branch != side {
 				continue
 			}
 			if b.Kind == "ir" && b.Role == "cab" && prev == "amp_cab" {

@@ -137,3 +137,27 @@ func TestSplitConfig(t *testing.T) {
 		t.Fatal("cross-path warning", err)
 	}
 }
+
+func TestMergeConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "merge.json")
+	const left = `{"id":"l","kind":"nam","role":"amp_cab","branch":"left","file":"l.nam"}`
+	const right = `{"id":"r","kind":"nam","branch":"right","file":"r.nam"}`
+	const post = `{"id":"cab","kind":"ir","role":"cab","branch":"post","file":"cab.wav"}`
+	const again = `{"id":"again","kind":"nam","branch":"left","file":"more.nam"}`
+	for _, tc := range []struct {
+		blocks []string
+		valid  bool
+	}{
+		{[]string{post}, false}, {[]string{left, post, right}, false}, {[]string{left, right, post, again}, false},
+		{[]string{left, right, post}, true},
+	} {
+		data := `{"schema_version":1,"name":"Merge","input_db":0,"output_db":-12,"blocks":[` + strings.Join(tc.blocks, ",") + `]}`
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := LoadRig(path)
+		if (err == nil) != tc.valid || tc.valid && !p.DoubleCab() {
+			t.Fatal(tc, err)
+		}
+	}
+}

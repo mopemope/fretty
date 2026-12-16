@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "name": "Stereo Amps / Shared IR",
+  "input_db": 0,
+  "output_db": -18,
+  "blocks": [
+    {"id":"drive","kind":"nam","role":"pedal","file":"../models.local/drive.nam"},
+    {"id":"amp-l","branch":"left","kind":"nam","role":"amp_head","file":"../models.local/amp-l.nam"},
+    {"id":"cab-l","branch":"left","kind":"ir","role":"cab","file":"../irs.local/cab-l.wav"},
+    {"id":"amp-r","branch":"right","kind":"nam","role":"amp_head","file":"../models.local/amp-r.nam"},
+    {"id":"cab-r","branch":"right","kind":"ir","role":"cab","file":"../irs.local/cab-r.wav"},
+    {"id":"shared-ir","branch":"post","kind":"ir","file":"../irs.local/short-stereo.wav"},
+    {"id":"shared-eq","branch":"post","kind":"nam","role":"eq","file":"../models.local/eq.nam","mix":0.5}
+  ]
+}
