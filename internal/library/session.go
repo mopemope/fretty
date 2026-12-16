@@ -218,6 +218,11 @@ func (d *Draft) Apply(key string, e Entry) error {
 	default:
 		return fmt.Errorf("不明な操作 %q", key)
 	}
+	// Keep the mixer through incomplete edits, but a fully serial draft
+	// cannot be prepared or saved with a branch mixer. Undo keeps the original.
+	if p.Rig.Mixer != nil && !slices.ContainsFunc(blocks, func(b dsp.Block) bool { return b.Branch != "" }) {
+		p.Rig.Mixer = nil
+	}
 	p.Rig.Blocks = blocks
 	d.Change(p)
 	d.Index = i

@@ -17,6 +17,7 @@ import (
 
 func LoadRig(path string) (Preset, error) {
 	var raw struct {
+		Mixer   jsontext.Value   `json:"mixer"`
 		Gate    dsp.Gate         `json:"gate"`
 		Master  dsp.Master       `json:"master"`
 		Version int              `json:"schema_version"`
@@ -59,6 +60,12 @@ func LoadRig(path string) (Preset, error) {
 	}
 	dir, _ := filepath.Split(path)
 	r := &dsp.Rig{Gate: raw.Gate, Master: raw.Master}
+	if raw.Mixer != nil {
+		r.Mixer = &dsp.Mixer{Left: dsp.Lane{Pan: -100}, Right: dsp.Lane{Pan: 100}}
+		if err := json.Unmarshal(raw.Mixer, r.Mixer, json.RejectUnknownMembers(true)); err != nil {
+			return Preset{}, fmt.Errorf("mixer: %w", err)
+		}
+	}
 	for i, data := range raw.Blocks {
 		b := dsp.Block{Mix: 1, EQ: dsp.DefaultEQ()}
 		if err := json.Unmarshal(data, &b, json.RejectUnknownMembers(true), json.WithUnmarshalers(json.UnmarshalFunc(decodeBands))); err != nil {

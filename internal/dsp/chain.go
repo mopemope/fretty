@@ -30,6 +30,7 @@ type Block struct {
 }
 
 type Rig struct {
+	Mixer     *Mixer   `json:"mixer,omitempty"`
 	Gate      Gate     `json:"gate"`
 	Master    Master   `json:"master"`
 	FullScale *float64 `json:"-"`
@@ -66,6 +67,14 @@ func (r Rig) SplitIndex() (int, error) {
 	}
 	if left != right {
 		return 0, fmt.Errorf("分岐には left と right の両方が必要です")
+	}
+	if r.Mixer != nil {
+		if !left {
+			return 0, fmt.Errorf("mixer は分岐 Rig 専用です")
+		}
+		if err := r.Mixer.validate(); err != nil {
+			return 0, err
+		}
 	}
 	return split, nil
 }
@@ -112,6 +121,7 @@ type rightChannel struct {
 }
 
 type chain struct {
+	mixer    *branchMixer
 	right    *rightChannel
 	stereoIR bool
 	splitAt  int
@@ -152,6 +162,9 @@ func (r Rig) Prepare() (*Mono, error) {
 		return nil, err
 	}
 	c := &chain{splitAt: split}
+	if r.Mixer != nil {
+		c.mixer = r.Mixer.prepare()
+	}
 	if split < len(r.Blocks) {
 		c.right = &rightChannel{}
 	}
@@ -261,8 +274,15 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	} else {
 		c.gate = gateState{}
 	}
+	mixer := c.mixer
 	for i := range c.stages {
 		s, b, a := &c.stages[i], &p.Blocks[i], &p.params[i]
+		if mixer != nil && s.merged {
+			if !mixer.process(left, right) {
+				return false
+			}
+			mixer = nil
+		}
 		if i == c.splitAt {
 			copy(right, left)
 		}
@@ -324,6 +344,9 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if !finishStage(x, dry, monoRight, &s.post, a, b.Mix, s.correction) {
 			return false
 		}
+	}
+	if mixer != nil && !mixer.process(left, right) {
+		return false
 	}
 	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
 }

@@ -17,6 +17,9 @@ import (
 func Clone(p config.Preset) config.Preset {
 	if p.Rig != nil {
 		r := *p.Rig
+		if r.Mixer != nil {
+			r.Mixer = new(*r.Mixer)
+		}
 		r.Blocks = slices.Clone(r.Blocks)
 		p.Rig = &r
 	}
@@ -97,8 +100,9 @@ func SaveAs(dir, filename string, p config.Preset) error {
 		Output  int         `json:"output_db"`
 		Gate    dsp.Gate    `json:"gate"`
 		Master  dsp.Master  `json:"master"`
+		Mixer   *dsp.Mixer  `json:"mixer,omitempty"`
 		Blocks  []dsp.Block `json:"blocks"`
-	}{1, p.Name, p.InputDB, p.OutputDB, p.Rig.Gate, p.Rig.Master, p.Rig.Blocks})
+	}{1, p.Name, p.InputDB, p.OutputDB, p.Rig.Gate, p.Rig.Master, p.Rig.Mixer, p.Rig.Blocks})
 	if err != nil {
 		return err
 	}
