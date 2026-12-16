@@ -66,7 +66,8 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 		current := -1
 		for _, entry := range b.session.Entries {
 			if entry.Kind == "rig" {
-				if entry.Hash == b.original.RigHash && current < 0 {
+				// Identical files can occupy different program slots.
+				if entry.Path == b.original.RigPath {
 					current = len(rigs)
 				}
 				rigs = append(rigs, entry)

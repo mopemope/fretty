@@ -122,3 +122,35 @@ func TestMIDIPreset(t *testing.T) {
 		p = sessionPanel(s.Next, s)
 	}
 }
+
+func TestMIDIDuplicateRig(t *testing.T) {
+	p, s := testLibrary(t)
+	q := p.currentPreset()
+	for _, file := range []string{"a.json", "b.json", "c.json"} {
+		if file == "c.json" {
+			q.Name = "third"
+		}
+		if err := library.SaveAs(s.Dir, file, q); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.IncludeSaved(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A and B contain identical JSON. PC 1 selects B, so next must select C.
+	for _, event := range []midiEvent{{program: true, number: 1}, {number: 80, value: 127}} {
+		s.Next = nil
+		m, cmd := p.Update(event)
+		if cmd == nil {
+			t.Fatal("missing switch")
+		}
+		m.Update(cmd())
+		if s.Next == nil {
+			t.Fatal("no preset")
+		}
+		p = sessionPanel(s.Next, s)
+	}
+	if s.Next.Preset.Name != "third" {
+		t.Fatal("stuck on duplicate Rig")
+	}
+}
