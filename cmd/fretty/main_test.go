@@ -1,0 +1,65 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestRun(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	validate := func(path string) []string { return []string{"config", "validate", "--file", path} }
+	const body = `{"schema_version":1,"audio":{"input_device":"private","output_device":"out","input_channel":1,"sample_rate_hz":48000,"block_frames":256},"model_file":"missing.nam"}`
+	const success = "設定の形式を確認。機材・モデルは未検証\n"
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		out  string
+	}{
+		{"empty", nil, 0, usage},
+		{"help", []string{"help"}, 0, usage},
+		{"flag", []string{"--help"}, 0, usage},
+
+		{"missing model", validate(file("valid", body)), 0, success},
+		{"example", validate("../../examples/config.json"), 0, success},
+		{"missing file", validate(filepath.Join(dir, "missing")), 1, ""},
+		{"syntax", validate(file("broken", body+"!")), 1, ""},
+		{"value", validate(file("bad", strings.Replace(body, "256", "13", 1))), 1, ""},
+		{"play", []string{"play"}, 2, ""},
+		{"extra", []string{"version", "x"}, 2, ""},
+		{"no path", []string{"config", "validate", "--file"}, 2, ""},
+		{"empty path", validate(""), 2, ""},
+		{"wrong flag", []string{"config", "validate", "-f", "x"}, 2, ""},
+		{"extra path", append(validate("x"), "y"), 2, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errs bytes.Buffer
+			code := run(tc.args, &out, &errs)
+			if code != tc.code || (errs.Len() > 0) != (tc.code != 0) || strings.Contains(errs.String(), "private") {
+				t.Fatalf("code=%d stdout=%q stderr=%q", code, out.String(), errs.String())
+			}
+			if out.String() != tc.out {
+				t.Fatalf("stdout=%q want %q", out.String(), tc.out)
+			}
+		})
+	}
+}
+
+func TestVersion(t *testing.T) {
+	var out, errs bytes.Buffer
+	code := run([]string{"version"}, &out, &errs)
+	version := strings.TrimSpace(out.String())
+	if code != 0 || errs.Len() != 0 || version == "" || version == "(devel)" {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, out.String(), errs.String())
+	}
+}

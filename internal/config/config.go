@@ -1,0 +1,100 @@
+package config
+
+import (
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"os"
+	"strings"
+)
+
+const maxBytes = 64 << 10
+
+type Config struct {
+	SchemaVersion int
+	Audio         Audio
+	ModelFile     string
+}
+
+type Audio struct {
+	InputDevice  string
+	OutputDevice string
+	InputChannel int
+	SampleRateHz int
+	BlockFrames  int
+}
+
+// A nil pointer represents a missing or null required field.
+type fileConfig struct {
+	SchemaVersion *int `json:"schema_version"`
+	Audio         *struct {
+		InputDevice  *string `json:"input_device"`
+		OutputDevice *string `json:"output_device"`
+		InputChannel *int    `json:"input_channel"`
+		SampleRateHz *int    `json:"sample_rate_hz"`
+		BlockFrames  *int    `json:"block_frames"`
+	} `json:"audio"`
+	ModelFile *string `json:"model_file"`
+}
+
+func Load(path string) (Config, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Config{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return Config{}, err
+	}
+	if len(data) > maxBytes {
+		return Config{}, errors.New("設定ファイルが64 KiBを超えています")
+	}
+
+	// Missing model_file means bypass. Explicit null clears the pointer.
+	raw := fileConfig{ModelFile: new(string)}
+	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
+		return Config{}, errors.New("設定のJSON、キー名または型が不正です")
+	}
+	if raw.SchemaVersion == nil || *raw.SchemaVersion != 1 {
+		return Config{}, errors.New("schema_version は 1 が必要です")
+	}
+	a := raw.Audio
+	if a == nil {
+		return Config{}, errors.New("audio が必要です")
+	}
+	if a.InputDevice == nil || strings.TrimSpace(*a.InputDevice) == "" {
+		return Config{}, errors.New("audio.input_device が必要です")
+	}
+	if a.OutputDevice == nil || strings.TrimSpace(*a.OutputDevice) == "" {
+		return Config{}, errors.New("audio.output_device が必要です")
+	}
+	if a.InputChannel == nil || *a.InputChannel < 0 {
+		return Config{}, errors.New("audio.input_channel は0以上の整数が必要です")
+	}
+	if a.SampleRateHz == nil || *a.SampleRateHz != 48000 {
+		return Config{}, errors.New("audio.sample_rate_hz は48000が必要です")
+	}
+	if a.BlockFrames == nil {
+		return Config{}, errors.New("audio.block_frames が必要です")
+	}
+	switch *a.BlockFrames {
+	case 64, 128, 256, 512:
+	default:
+		return Config{}, errors.New("audio.block_frames は64、128、256、512のいずれかを指定してください")
+	}
+	if raw.ModelFile == nil {
+		return Config{}, errors.New("model_file は文字列で指定してください")
+	}
+	return Config{
+		SchemaVersion: *raw.SchemaVersion,
+		Audio: Audio{
+			InputDevice:  *a.InputDevice,
+			OutputDevice: *a.OutputDevice,
+			InputChannel: *a.InputChannel,
+			SampleRateHz: *a.SampleRateHz,
+			BlockFrames:  *a.BlockFrames,
+		},
+		ModelFile: *raw.ModelFile,
+	}, nil
+}
