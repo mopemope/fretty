@@ -108,3 +108,34 @@ func TestOversampleMute(t *testing.T) {
 		t.Fatal("stale delay")
 	}
 }
+
+// Enter bypass with an impulse still in the interpolator (1 frame)
+// or already in the decimator (32 frames). Neither tail may resume.
+func TestOversampleStageBypassDropsWetTail(t *testing.T) {
+	for _, frames := range []int{1, 32} {
+		m, err := identityRig(t, "").Prepare2x()
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.SetMuted(false)
+		if !m.Process(make([]float32, frames), []float32{1}) {
+			t.Fatal("prime")
+		}
+		e := m.Settings()
+		e.Blocks[0].Bypass = true
+		if err := m.UpdateEffects(e); err != nil {
+			t.Fatal(err)
+		}
+		if !m.Process(make([]float32, 1), nil) {
+			t.Fatal("bypass")
+		}
+		e.Blocks[0].Bypass = false
+		if err := m.UpdateEffects(e); err != nil {
+			t.Fatal(err)
+		}
+		out := make([]float32, 128)
+		if !m.Process(out, nil) || slices.ContainsFunc(out, func(x float32) bool { return x != 0 }) {
+			t.Errorf("after %d input samples: stale wet peak %g", frames, slices.Max(out))
+		}
+	}
+}

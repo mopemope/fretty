@@ -85,13 +85,17 @@ func (p *doubleNAM) alignDry(x, right, dry []float32, bypass bool) {
 // OversampleDelay reports only the fixed resampling latency in 48 kHz frames.
 func (c *Controls) OversampleDelay() int { return c.oversampleDelay }
 
+func (p *doubleNAM) resetFilters() {
+	p.up.reset()
+	p.down.reset()
+}
+
 func (c *chain) resetOversampling() {
 	c.bypassDelay.filled = 0
 	for i := range c.stages {
 		if d, ok := c.stages[i].model.(*doubleNAM); ok {
 			d.dry.filled, d.right.filled = 0, 0
-			d.up.reset()
-			d.down.reset()
+			d.resetFilters()
 		}
 	}
 }

@@ -480,6 +480,10 @@ func (s *stage) bypass(scratch []float32) bool {
 	if s.active {
 		s.active = false
 		s.pre, s.post = equalizer{}, equalizer{}
+		if d, ok := s.model.(*doubleNAM); ok {
+			// Bypass still needs the continuously delayed dry signal.
+			d.resetFilters()
+		}
 		if s.ir != nil {
 			s.ir.reset()
 			if s.second != nil {
