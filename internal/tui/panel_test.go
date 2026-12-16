@@ -87,3 +87,54 @@ func TestPanel(t *testing.T) {
 	key('u')
 	check(0)
 }
+
+func TestMeterDisplay(t *testing.T) {
+	var controls dsp.Controls
+	p := newPanel(&controls, "BYPASS")
+	update := func(msg tea.Msg) string {
+		t.Helper()
+		next, cmd := p.Update(msg)
+		if _, tick := msg.(meterTick); tick && cmd == nil {
+			t.Fatal("meter refresh stopped")
+		}
+		p = next.(panel)
+		return ansi.Strip(p.View().Content)
+	}
+	if p.Init() == nil {
+		t.Fatal("no initial tick")
+	}
+	update(tea.WindowSizeMsg{Width: 38, Height: 10})
+	controls.PublishPeaks(dsp.Peaks{Input: 1})
+	controls.PublishPeaks(dsp.Peaks{Input: .25})
+	view := update(meterTick{})
+	if !strings.Contains(view, "MUTED") || !strings.Contains(view, "0.0 dBFS CLIP") || strings.Count(view, "CLIP") != 1 || !strings.Contains(view, "−∞ dBFS") {
+		t.Fatal(view)
+	}
+	view = update(meterTick{})
+	if strings.Contains(view, "█") || !strings.Contains(view, "CLIP") {
+		t.Fatal(view)
+	}
+	controls.PublishPeaks(dsp.Peaks{Input: 2})
+	update(tea.KeyPressMsg{Code: 'r'})
+	view = update(meterTick{})
+	if strings.Contains(view, "CLIP") || strings.Count(view, "−∞ dBFS") != 2 || !p.muted {
+		t.Fatal(view)
+	}
+	update(tea.KeyPressMsg{Code: 'u'})
+	controls.PublishPeaks(dsp.Peaks{Input: .9999, Output: 1.25})
+	view = update(meterTick{})
+	if strings.Count(view, "CLIP") != 1 || !strings.Contains(view, "1.9 dBFS CLIP") {
+		t.Fatal(view)
+	}
+	controls.PublishPeaks(dsp.Peaks{Input: 1})
+	view = update(meterTick{})
+	if strings.Count(view, "CLIP") != 2 || strings.Count(view, "\n") != 9 {
+		t.Fatal(view)
+	}
+	for _, line := range strings.Split(view, "\n") {
+		if ansi.StringWidth(line) > 38 {
+			t.Fatal(line)
+		}
+	}
+	t.Log("\n" + view)
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,6 +18,7 @@ import (
 type panel struct {
 	controls                 *dsp.Controls
 	name                     string
+	current, held            dsp.Peaks
 	width, height            int
 	input, output            int
 	outputSelected           bool
@@ -44,7 +46,13 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	return err
 }
 
-func (p panel) Init() tea.Cmd { return nil }
+type meterTick struct{}
+
+func (p panel) Init() tea.Cmd { return nextMeterTick() }
+
+func nextMeterTick() tea.Cmd {
+	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return meterTick{} })
+}
 
 func (p panel) small() bool { return p.width < 38 || p.height < 10 }
 
@@ -58,6 +66,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case meterTick:
+		p.current = p.controls.TakePeaks()
+		p.held.Input = max(p.held.Input, p.current.Input)
+		p.held.Output = max(p.held.Output, p.current.Output)
+		return p, nextMeterTick()
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		if p.small() {
@@ -78,6 +91,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.mute(true)
 			p.quitting = true
 			return p, tea.Quit
+		case "r":
+			p.controls.TakePeaks()
+			p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
 		case "m":
 			p.mute(true)
 		case "u":
@@ -141,10 +157,12 @@ func (p panel) View() tea.View {
 		"MODEL   " + ansi.Truncate(p.name, w-8, "…"),
 		rule,
 		gainRow("INPUT", p.input, !p.outputSelected, w),
+		meterRow("PRE", p.current.Input, p.held.Input, w),
 		gainRow("OUTPUT", p.output, p.outputSelected, w),
+		meterRow("POST", p.current.Output, p.held.Output, w),
 		rule,
 		"↑↓ / Tab 選択    ←→ 1 dB    0 戻す",
-		"m 消音    u 解除    q 終了",
+		"m 消音  u 解除  r ピーク消去  q 終了",
 	}
 	pad := strings.Repeat(" ", (p.width-w)/2)
 	v.SetContent(strings.Repeat("\n", min(3, (p.height-len(lines))/2)) + pad + strings.Join(lines, "\n"+pad))
