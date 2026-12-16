@@ -12,10 +12,10 @@ func (m *Mono) ProbeRig() bool {
 	for i := range m.chain.stages {
 		if f := m.chain.stages[i].ir; f != nil {
 			if i < m.chain.splitAt || !m.chain.stages[i].right {
-				left += len(f.taps) - 1
+				left += f.length - 1
 			}
 			if i < m.chain.splitAt || m.chain.stages[i].merged || m.chain.stages[i].right {
-				right += len(f.taps) - 1
+				right += f.length - 1
 			}
 		}
 	}

@@ -81,6 +81,10 @@ func LoadRig(path string) (Preset, error) {
 			return Preset{}, errors.New("block に file と id が必要です")
 		}
 		switch b.Role {
+		case "room", "reverb":
+			if b.Kind != "ir" {
+				return Preset{}, errors.New("room / reverb は IR 専用です")
+			}
 		case "", "unknown", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq":
 		default:
 			return Preset{}, fmt.Errorf("不明な role %q", b.Role)
