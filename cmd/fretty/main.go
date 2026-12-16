@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/term"
 
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/diagnostics"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/tui"
 )
@@ -19,6 +20,7 @@ import (
 const usage = `使い方:
   fretty help | --help
   fretty version
+  fretty diagnostics compare FILE FILE [FILE...]
   fretty config validate --file PATH
   fretty model check --file PATH.nam
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
@@ -36,6 +38,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help"):
 		fmt.Fprint(stdout, usage)
+	case len(args) >= 4 && args[0] == "diagnostics" && args[1] == "compare":
+		if err := diagnostics.Compare(stdout, args[2:]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	case len(args) == 1 && args[0] == "version":
 		version := "devel"
 		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {

@@ -1,0 +1,227 @@
+// Package diagnostics reads completed v1 reports without an audio backend.
+package diagnostics
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"syscall"
+	"text/tabwriter"
+	"time"
+	"unicode/utf8"
+)
+
+const limit = 1 << 20
+
+var invalid = errors.New("診断 JSON の形式または値が不正です")
+
+// Consume each required field exactly once, including escaped spellings.
+// Unlike decoding into a struct this also rejects case aliases and scalar nulls.
+func object(data []byte, fields map[string]any) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if t, e := d.Token(); e != nil || t != json.Delim('{') {
+		return invalid
+	}
+	for d.More() {
+		k, e := d.Token()
+		if e != nil {
+			return invalid
+		}
+		key, ok := k.(string)
+		dst := fields[key]
+		if !ok || dst == nil {
+			return invalid
+		}
+		delete(fields, key)
+		var raw json.RawMessage
+		if d.Decode(&raw) != nil {
+			return invalid
+		}
+		if string(raw) == "null" {
+			switch dst.(type) {
+			case **uint32, **event:
+			default:
+				return invalid
+			}
+		}
+		if json.Unmarshal(raw, dst) != nil {
+			return invalid
+		}
+	}
+	if _, e := d.Token(); e != nil || len(fields) != 0 {
+		return invalid
+	}
+	return nil
+}
+
+type event struct {
+	at   uint64
+	kind string
+}
+
+func (e *event) UnmarshalJSON(data []byte) error {
+	if object(data, map[string]any{"at_ns": &e.at, "kind": &e.kind}) != nil || e.at > 1<<63-1 {
+		return invalid
+	}
+	return nil
+}
+
+type report struct {
+	ui, mode                         string
+	request, min, max                uint32
+	in, out                          *uint32
+	count, over, gaps, dropped, lost uint64
+	p99, peak, gap, end              time.Duration
+	changes                          []event
+	fault                            *event
+}
+
+func (r *report) parse(data []byte) error {
+	var version int
+	var start time.Time
+	var peakAt, gapAt time.Duration
+	var events []event
+	if !utf8.Valid(data) || !json.Valid(data) {
+		return invalid
+	}
+	err := object(data, map[string]any{
+		"version": &version, "started_at": &start, "ui": &r.ui, "mode": &r.mode,
+		"requested_frames": &r.request, "input_period_frames": &r.in, "output_period_frames": &r.out,
+		"callbacks": &r.count, "min_frames": &r.min, "max_frames": &r.max,
+		"go_max_ns": &r.peak, "go_max_at_ns": &peakAt, "go_p99_ns": &r.p99, "go_over_budget": &r.over,
+		"interval_max_ns": &r.gap, "interval_max_at_ns": &gapAt, "interval_over_budget": &r.gaps,
+		"mute_changes": &r.changes, "mute_changes_dropped": &r.lost, "last_block_end_ns": &r.end,
+		"events": &events, "events_dropped": &r.dropped, "first_audio_error": &r.fault,
+	})
+	if err != nil {
+		return err
+	}
+	if version != 1 {
+		return errors.New("未対応の診断バージョンです")
+	}
+	switch r.request {
+	case 64, 128, 256, 512:
+	default:
+		return invalid
+	}
+	if (r.ui != "line" && r.ui != "tui") || (r.mode != "nam" && r.mode != "bypass") ||
+		min(r.p99, r.peak, r.gap, r.end, peakAt, gapAt) < 0 || r.p99 > r.peak || peakAt > r.end || gapAt > r.end ||
+		r.over > r.count || r.gaps > 0 && r.gaps >= r.count || r.min > r.max || r.max > r.request ||
+		r.peak > peakAt || r.gap > gapAt || (r.count < 2 && r.gap != 0) ||
+		len(events) > 1024 || len(r.changes) > 256 || uint64(len(r.changes)) > r.count {
+		return invalid
+	}
+	if r.count == 0 {
+		if r.max != 0 || r.end != 0 || r.peak != 0 || r.gap != 0 || r.lost != 0 {
+			return invalid
+		}
+	} else if r.min == 0 || len(r.changes) == 0 {
+		return invalid
+	}
+	for i, e := range r.changes {
+		if e.at > uint64(r.end) || (e.kind != "mute" && e.kind != "unmute") || i > 0 && (e.at < r.changes[i-1].at || e.kind == r.changes[i-1].kind) {
+			return invalid
+		}
+	}
+	for _, e := range events {
+		switch e.kind {
+		case "zero_frames", "interval_over_budget", "go_over_budget":
+		default:
+			return invalid
+		}
+	}
+	if r.fault != nil {
+		switch r.fault.kind {
+		case "model", "open", "buffer", "inference", "stopped", "close":
+		default:
+			return invalid
+		}
+	}
+	return nil
+}
+
+func read(path string) (report, error) {
+	var r report
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return r, errors.New("通常ファイルを指定してください")
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return r, errors.New("開けません")
+	}
+	defer f.Close()
+	info, err = f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return r, invalid
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return r, errors.New("読み取れません")
+	}
+	if len(data) > limit {
+		return r, errors.New("1 MiB を超えています")
+	}
+	err = r.parse(data)
+	return r, err
+}
+
+func ms(t time.Duration) string { return fmt.Sprintf("%.3f", float64(t)/1e6) }
+func period(n *uint32) string {
+	if n == nil || *n == 0 {
+		return "—"
+	}
+	return fmt.Sprint(*n)
+}
+func (r report) unmuted() string {
+	if r.count == 0 || r.lost != 0 {
+		return "—"
+	}
+	var total time.Duration
+	for i, e := range r.changes {
+		if e.kind == "unmute" {
+			end := r.end
+			if i+1 < len(r.changes) {
+				end = time.Duration(r.changes[i+1].at)
+			}
+			total += end - time.Duration(e.at)
+		}
+	}
+	return ms(total)
+}
+
+// Compare preserves argument order and emits no partial table on input errors.
+func Compare(w io.Writer, paths []string) error {
+	var buf bytes.Buffer
+	t := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(t, "UI/mode\treq\tIN\tOUT\tcallbacks\tframes\tGo_p99_ms\tGo_max_ms\tGo_over\tGo_%\tgap_max_ms\tgap_over\tunmute_~ms\tevents_lost\tmute_lost\tfirst_error@ms\tfile")
+	for _, path := range paths {
+		name := strconv.QuoteToASCII(path)
+		r, err := read(path)
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		stats := "—\t—\t—\t—\t—"
+		gap := "—\t—"
+		if r.count != 0 {
+			stats = fmt.Sprintf("%d-%d\t%s\t%s\t%d\t%.3f", r.min, r.max, ms(r.p99), ms(r.peak), r.over, 100*float64(r.over)/float64(r.count))
+			if r.gap != 0 || r.gaps != 0 {
+				gap = fmt.Sprintf("%s\t%d", ms(r.gap), r.gaps)
+			}
+		}
+		fault := "—"
+		if r.fault != nil {
+			fault = r.fault.kind + "@" + ms(time.Duration(r.fault.at))
+		}
+		fmt.Fprintf(t, "%s/%s\t%d\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n", r.ui, r.mode, r.request, period(r.in), period(r.out), r.count, stats, gap, r.unmuted(), r.dropped, r.lost, fault, name)
+	}
+	if err := t.Flush(); err != nil {
+		return err
+	}
+	_, err := buf.WriteTo(w)
+	return err
+}
