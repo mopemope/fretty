@@ -9,8 +9,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/term"
+
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/tui"
 )
 
 const usage = `使い方:
@@ -18,6 +21,8 @@ const usage = `使い方:
   fretty version
   fretty config validate --file PATH
   fretty model check --file PATH.nam
+  fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
+  fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
   fretty tui --file PATH [--preset PATH] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
   fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
   fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
@@ -37,11 +42,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 			version = info.Main.Version
 		}
 		fmt.Fprintln(stdout, version)
+	case len(args) == 2 && args[0] == "tui" && args[1] == "--demo":
+		out, ok := stdout.(*os.File)
+		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
+			fmt.Fprintln(stderr, "tui --demo には標準入力と標準出力の両方に端末が必要です")
+			return 1
+		}
+		if err := tui.RunDemo(os.Stdin, out); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	case len(args) >= 3 && (args[0] == "bypass" || args[0] == "nam" || args[0] == "tui") && args[1] == "--file" && args[2] != "":
 		opts := args[3:]
 		var preset, diagnostics string
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--preset" && opts[1] != "" {
 			preset, opts = opts[1], opts[2:]
+		}
+		riff := preset != "" && len(opts) == 1 && opts[0] == "--riff"
+		if riff {
+			opts = nil
 		}
 		if len(opts) == 2 && opts[0] == "--diagnostics" && opts[1] != "" {
 			diagnostics = opts[1]
@@ -76,6 +95,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if !filepath.IsAbs(cfg.ModelFile) {
 				cfg.ModelFile = filepath.Join(filepath.Dir(args[2]), cfg.ModelFile)
 			}
+		}
+		cfg.Riff = riff
+		if riff {
+			cfg.Name = "RIFF / " + cfg.Name
 		}
 		if err := playback(cfg, stdout, args[0] == "tui", diagnostics); err != nil {
 			fmt.Fprintln(stderr, err)

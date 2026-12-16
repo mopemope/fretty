@@ -93,7 +93,7 @@ func reportPeriod(w io.Writer, name string, actual, want uint32) {
 	}
 }
 
-func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics) (*stream, error) {
+func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, riff bool) (*stream, error) {
 	in, err := pulseID(a.InputDevice)
 	if err != nil {
 		return nil, fmt.Errorf("input_device: %w", err)
@@ -113,9 +113,12 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics) (*stream,
 			s.close()
 		}
 	}()
-	src, err := endpoint(ctx.Context, malgo.Capture, in)
-	if err != nil {
-		return nil, fmt.Errorf("input_device: %w", err)
+	var src malgo.DataFormat
+	if !riff {
+		src, err = endpoint(ctx.Context, malgo.Capture, in)
+		if err != nil {
+			return nil, fmt.Errorf("input_device: %w", err)
+		}
 	}
 	sink, err := endpoint(ctx.Context, malgo.Playback, out)
 	if err != nil {
@@ -124,35 +127,50 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics) (*stream,
 	if sink.Channels != 2 {
 		return nil, fmt.Errorf("ステレオ出力が必要です（%d ch）", sink.Channels)
 	}
-	r, err := newRoute(int(src.Channels), a.InputChannel, a.BlockFrames, mono)
+	channels, channel := int(src.Channels), a.InputChannel
+	if riff {
+		channels, channel = 1, 0
+	}
+	r, err := newRoute(channels, channel, a.BlockFrames, mono)
 	if err != nil {
 		return nil, err
 	}
 	s.route = r
-	cfg := duplex(a, &in, &out, src.Channels)
+	var cfg malgo.DeviceConfig
+	callbacks := r.callbacks(d)
+	if riff {
+		cfg = riffDevice(a, &out)
+		callbacks.Data = riffCallback(r)
+	} else {
+		cfg = duplex(a, &in, &out, src.Channels)
+	}
 	var p periods
 	ctx.SetLogProc(p.observe)
-	dev, err := malgo.InitDevice(ctx.Context, cfg, r.callbacks(d))
+	dev, err := malgo.InitDevice(ctx.Context, cfg, callbacks)
 	ctx.SetLogProc(nil)
 	if d != nil {
 		d.InputPeriod = periodValue(p.capture.Load())
 		d.OutputPeriod = periodValue(p.playback.Load())
 	}
 	if err != nil {
-		return nil, fmt.Errorf("duplex: %w", err)
+		return nil, fmt.Errorf("audio device: %w", err)
 	}
 	s.dev = dev
-	fmt.Fprintf(w, "希望 %d Hz / %d frames、入力 %d ch の index %d → L/R\n", a.SampleRateHz, a.BlockFrames, src.Channels, a.InputChannel)
-	fmt.Fprintf(w, "PulseAudio source/sink %d/%d Hz、入出力ストリーム %d/%d Hz\n", src.SampleRate, sink.SampleRate, dev.CaptureInternalSampleRate(), dev.PlaybackInternalSampleRate())
-	if src.SampleRate != cfg.SampleRate || sink.SampleRate != cfg.SampleRate {
+	if riff {
+		fmt.Fprintf(w, "自動演奏 → NAM → L/R、出力 %d Hz / %d frames（希望）\n", a.SampleRateHz, a.BlockFrames)
+	} else {
+		fmt.Fprintf(w, "希望 %d Hz / %d frames、入力 %d ch の index %d → L/R\n", a.SampleRateHz, a.BlockFrames, src.Channels, a.InputChannel)
+		fmt.Fprintf(w, "PulseAudio source/sink %d/%d Hz、入出力ストリーム %d/%d Hz\n", src.SampleRate, sink.SampleRate, dev.CaptureInternalSampleRate(), dev.PlaybackInternalSampleRate())
+		reportPeriod(w, "入力", p.capture.Load(), cfg.PeriodSizeInFrames)
+	}
+	if (!riff && src.SampleRate != cfg.SampleRate) || sink.SampleRate != cfg.SampleRate {
 		fmt.Fprintln(w, "source / sink のレートが希望値と異なります。サーバー側で変換される可能性があります")
 	}
-	reportPeriod(w, "入力", p.capture.Load(), cfg.PeriodSizeInFrames)
 	reportPeriod(w, "出力", p.playback.Load(), cfg.PeriodSizeInFrames)
-	if dev.SampleRate() != cfg.SampleRate || dev.CaptureInternalSampleRate() != cfg.SampleRate || dev.PlaybackInternalSampleRate() != cfg.SampleRate ||
-		dev.CaptureFormat() != malgo.FormatF32 || dev.PlaybackFormat() != malgo.FormatF32 ||
-		dev.CaptureChannels() != src.Channels || dev.PlaybackChannels() != 2 ||
-		dev.CaptureInternalChannels() != src.Channels || dev.PlaybackInternalChannels() != 2 {
+	badCapture := !riff && (dev.CaptureInternalSampleRate() != cfg.SampleRate || dev.CaptureFormat() != malgo.FormatF32 ||
+		dev.CaptureChannels() != src.Channels || dev.CaptureInternalChannels() != src.Channels)
+	if badCapture || dev.SampleRate() != cfg.SampleRate || dev.PlaybackInternalSampleRate() != cfg.SampleRate ||
+		dev.PlaybackFormat() != malgo.FormatF32 || dev.PlaybackChannels() != 2 || dev.PlaybackInternalChannels() != 2 {
 		return nil, errors.New("交渉後の形式が 48 kHz / F32 / 指定チャンネル数と一致しません")
 	}
 	if err := dev.Start(); err != nil {

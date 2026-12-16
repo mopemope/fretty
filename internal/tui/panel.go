@@ -18,6 +18,8 @@ import (
 
 type panel struct {
 	controls                 *dsp.Controls
+	demoTick                 func()
+	hasNAM                   bool
 	name                     string
 	current, held            dsp.Peaks
 	width, height            int
@@ -39,7 +41,7 @@ func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 		}
 		return r
 	}, name)
-	return panel{controls: controls, name: name, muted: true, input: preset.InputDB, output: preset.OutputDB}
+	return panel{controls: controls, hasNAM: preset.ModelFile != "", name: name, muted: true, input: preset.InputDB, output: preset.OutputDB}
 }
 
 func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset) error {
@@ -71,6 +73,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg := msg.(type) {
 	case meterTick:
+		if p.demoTick != nil {
+			p.demoTick()
+		}
 		p.current = p.controls.TakePeaks()
 		p.held.Input = max(p.held.Input, p.current.Input)
 		p.held.Output = max(p.held.Output, p.current.Output)
@@ -98,6 +103,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			p.controls.TakePeaks()
 			p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
+		case "b":
+			if p.hasNAM && !msg.IsRepeat {
+				p.controls.SetBypass(!p.controls.Bypassed())
+			}
 		case "m":
 			p.mute(true)
 		case "u":
@@ -151,13 +160,23 @@ func (p panel) View() tea.View {
 	}
 	w := min(68, p.width-2)
 	state := "\x1b[1;32m●  ON AIR\x1b[0m"
+	if p.demoTick != nil {
+		state = "\x1b[1;32m●  DEMO\x1b[0m"
+	}
 	if p.muted {
 		state = "\x1b[1;33m■  MUTED\x1b[0m"
 	}
 	header := "\x1b[1mFRETTY\x1b[0m"
+	if p.hasNAM {
+		mode := "\x1b[1;36mNAM\x1b[0m"
+		if p.controls.Bypassed() {
+			mode = "\x1b[1;33mBYPASS\x1b[0m"
+		}
+		header += "  " + mode + "  [b] 切替"
+	}
 	rule := "\x1b[2m" + strings.Repeat("─", w) + "\x1b[0m"
 	lines := []string{
-		header + strings.Repeat(" ", w-6-ansi.StringWidth(state)) + state,
+		header + strings.Repeat(" ", w-ansi.StringWidth(header)-ansi.StringWidth(state)) + state,
 		"MODEL   " + ansi.Truncate(p.name, w-8, "…"),
 		rule,
 		gainRow("INPUT", p.input, !p.outputSelected, w),

@@ -194,3 +194,73 @@ func TestPresetPanel(t *testing.T) {
 	key('m')
 	check(0)
 }
+
+func TestDemo(t *testing.T) {
+	p := newDemo()
+	send := func(msg tea.Msg) {
+		next, _ := p.Update(msg)
+		p = next.(panel)
+	}
+	send(tea.WindowSizeMsg{Width: 38, Height: 10})
+	send(meterTick{})
+	if p.current.Input == 0 || p.current.Output != 0 || !strings.Contains(p.View().Content, "DEMO (無音)") {
+		t.Fatal(p.View())
+	}
+	send(tea.KeyPressMsg{Code: 'u'})
+	send(meterTick{})
+	if p.current.Output != p.current.Input || p.current.Output == 0 || strings.Contains(p.View().Content, "ON AIR") {
+		t.Fatal(p.View())
+	}
+	for range 12 {
+		send(tea.KeyPressMsg{Code: tea.KeyRight})
+	}
+	for range 10 {
+		send(meterTick{})
+	}
+	if !strings.Contains(p.View().Content, "CLIP") {
+		t.Fatal(p.View())
+	}
+	send(tea.KeyPressMsg{Code: 'm'})
+	send(tea.KeyPressMsg{Code: 'r'})
+	send(meterTick{})
+	if p.held.Output != 0 || p.current.Input == 0 {
+		t.Fatal(p.View())
+	}
+}
+
+func TestPanelBypass(t *testing.T) {
+	var c dsp.Controls
+	p := newPanel(&c, "Amp", config.Preset{ModelFile: "amp.nam"})
+	send := func(msg tea.Msg) {
+		next, _ := p.Update(msg)
+		p = next.(panel)
+		for _, line := range strings.Split(p.View().Content, "\n") {
+			if ansi.StringWidth(line) > 38 {
+				t.Fatal(line)
+			}
+		}
+	}
+	send(tea.WindowSizeMsg{Width: 38, Height: 10})
+	b := tea.KeyPressMsg{Code: 'b'}
+	send(b)
+	if !p.muted || !c.Bypassed() || !strings.Contains(p.View().Content, "BYPASS") {
+		t.Fatal(p.View())
+	}
+	send(tea.KeyPressMsg{Code: 'b', IsRepeat: true})
+	send(tea.KeyPressMsg{Code: 'u'})
+	send(b)
+	if p.muted || c.Bypassed() || !strings.Contains(p.View().Content, "NAM") {
+		t.Fatal(p.View())
+	}
+	send(tea.BlurMsg{})
+	send(b)
+	if !p.muted || c.Bypassed() {
+		t.Fatal("blurred toggle")
+	}
+	p = newPanel(&c, "BYPASS", config.Preset{})
+	send(tea.WindowSizeMsg{Width: 38, Height: 10})
+	send(b)
+	if c.Bypassed() || strings.Contains(p.View().Content, "[b]") {
+		t.Fatal(p.View())
+	}
+}

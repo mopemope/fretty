@@ -30,6 +30,8 @@ func TestRun(t *testing.T) {
 		{"help", []string{"help"}, 0, usage},
 		{"flag", []string{"--help"}, 0, usage},
 
+		{"demo requires terminal", []string{"tui", "--demo"}, 1, ""},
+		{"demo rejects device config", []string{"tui", "--demo", "--file", "example"}, 2, ""},
 		{"missing model", validate(file("valid", body)), 0, success},
 		{"example", validate("../../examples/config.json"), 0, success},
 		{"missing file", validate(filepath.Join(dir, "missing")), 1, ""},
@@ -101,6 +103,8 @@ func TestPresetCommand(t *testing.T) {
 		code int
 		msg  string
 	}{
+		{[]string{"tui", "--file", cfg, "--riff"}, 2, "使い方"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--riff"}, 1, "端末"},
 		{[]string{"tui", "--file", cfg, "--preset"}, 2, "使い方"},
 		{[]string{"tui", "--file", cfg, "--preset", ""}, 2, "使い方"},
 		{[]string{"tui", "--file", cfg, "--preset", preset, "--preset", preset}, 2, "使い方"},

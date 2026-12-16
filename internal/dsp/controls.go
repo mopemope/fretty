@@ -15,6 +15,7 @@ const (
 type Controls struct {
 	peaks   atomic.Uint64
 	enabled atomic.Bool
+	bypass  atomic.Bool
 	gains   atomic.Pointer[gains]
 }
 
@@ -30,3 +31,9 @@ func (c *Controls) SetGains(inputDB, outputDB int) {
 	}
 	c.gains.Store(&gains{linear(inputDB), linear(outputDB)})
 }
+
+// SetBypass selects the dry signal without changing either gain or mute.
+func (c *Controls) SetBypass(on bool) { c.bypass.Store(on) }
+
+// Bypassed reports the requested switch position.
+func (c *Controls) Bypassed() bool { return c.bypass.Load() }

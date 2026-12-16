@@ -38,3 +38,6 @@ go.work.sum
 # Local audio interface and channel selection
 /config.local.json
 /config.nam.local.json
+
+# Local TONE3000 demo model
+/models.local/
