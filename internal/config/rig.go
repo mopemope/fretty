@@ -17,6 +17,7 @@ import (
 
 func LoadRig(path string) (Preset, error) {
 	var raw struct {
+		Pitch   dsp.Pitch        `json:"pitch"`
 		Mixer   jsontext.Value   `json:"mixer"`
 		Gate    dsp.Gate         `json:"gate"`
 		Master  dsp.Master       `json:"master"`
@@ -59,7 +60,10 @@ func LoadRig(path string) (Preset, error) {
 		return Preset{}, errors.New("rig の version、名前、ゲイン、ブロック数が不正です")
 	}
 	dir, _ := filepath.Split(path)
-	r := &dsp.Rig{Gate: raw.Gate, Master: raw.Master}
+	if err := raw.Pitch.Validate(); err != nil {
+		return Preset{}, err
+	}
+	r := &dsp.Rig{Pitch: raw.Pitch, Gate: raw.Gate, Master: raw.Master}
 	if raw.Mixer != nil {
 		r.Mixer = &dsp.Mixer{Left: dsp.Lane{Pan: -100}, Right: dsp.Lane{Pan: 100}}
 		if err := json.Unmarshal(raw.Mixer, r.Mixer, json.RejectUnknownMembers(true)); err != nil {

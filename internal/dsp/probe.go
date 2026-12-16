@@ -23,6 +23,9 @@ func (m *Mono) ProbeRig() bool {
 		}
 	}
 	remaining := len(x) + max(left, right)
+	if m.chain.pitch != nil {
+		remaining += pitchHistory
+	}
 	x[0] = .25
 	for remaining > 0 {
 		n := min(len(x), remaining)

@@ -98,11 +98,12 @@ func SaveAs(dir, filename string, p config.Preset) error {
 		Name    string      `json:"name"`
 		Input   int         `json:"input_db"`
 		Output  int         `json:"output_db"`
+		Pitch   dsp.Pitch   `json:"pitch,omitzero"`
 		Gate    dsp.Gate    `json:"gate"`
 		Master  dsp.Master  `json:"master"`
 		Mixer   *dsp.Mixer  `json:"mixer,omitempty"`
 		Blocks  []dsp.Block `json:"blocks"`
-	}{1, p.Name, p.InputDB, p.OutputDB, p.Rig.Gate, p.Rig.Master, p.Rig.Mixer, p.Rig.Blocks})
+	}{1, p.Name, p.InputDB, p.OutputDB, p.Rig.Pitch, p.Rig.Gate, p.Rig.Master, p.Rig.Mixer, p.Rig.Blocks})
 	if err != nil {
 		return err
 	}

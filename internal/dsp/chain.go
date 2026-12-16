@@ -30,6 +30,7 @@ type Block struct {
 }
 
 type Rig struct {
+	Pitch     Pitch    `json:"pitch,omitzero"`
 	Mixer     *Mixer   `json:"mixer,omitempty"`
 	Gate      Gate     `json:"gate"`
 	Master    Master   `json:"master"`
@@ -121,6 +122,7 @@ type rightChannel struct {
 }
 
 type chain struct {
+	pitch    *shifter
 	mixer    *branchMixer
 	right    *rightChannel
 	stereoIR bool
@@ -161,7 +163,10 @@ func (r Rig) Prepare() (*Mono, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &chain{splitAt: split}
+	if err := r.Pitch.Validate(); err != nil {
+		return nil, err
+	}
+	c := &chain{splitAt: split, pitch: r.Pitch.prepare()}
 	if r.Mixer != nil {
 		c.mixer = r.Mixer.prepare()
 	}
@@ -273,6 +278,9 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		c.gate.process(left, p.gate)
 	} else {
 		c.gate = gateState{}
+	}
+	if c.pitch != nil && !c.pitch.process(left) {
+		return false
 	}
 	mixer := c.mixer
 	for i := range c.stages {
