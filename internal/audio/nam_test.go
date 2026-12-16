@@ -136,6 +136,7 @@ func TestNAMConcurrentStop(t *testing.T) {
 	<-started
 	for i := range 1000 {
 		r.mono.SetGains(i%13, -i%61)
+		r.mono.TakePeaks()
 		r.mono.SetMuted(i%2 == 0)
 	}
 	r.mono.SetMuted(true)

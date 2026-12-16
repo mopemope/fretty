@@ -120,3 +120,54 @@ func BenchmarkRoute(b *testing.B) {
 		r.data(out, in, 256)
 	}
 }
+
+func TestRouteMeters(t *testing.T) {
+	r, err := newBypassRoute(2, 1, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mono.SetGains(-20, -20)
+	out := make([]byte, 24)
+	// The unselected channel and invalid values must not affect the peak.
+	r.data(out, pcm(2, -1, 2, float32(math.NaN()), 2, float32(math.Inf(-1))), 3)
+	r.data(out[:8], pcm(2, .25), 1)
+	if got := r.mono.TakePeaks(); got != (dsp.Peaks{Input: 1}) || !bytes.Equal(out, make([]byte, 24)) {
+		t.Fatalf("muted %+v, %x", got, out)
+	}
+	if got := r.mono.TakePeaks(); got != (dsp.Peaks{}) {
+		t.Fatal(got)
+	}
+	r.mono.SetMuted(false)
+	r.data(out[:8], pcm(2, -.75), 1)
+	got := r.mono.TakePeaks()
+	if got.Input != .75 || math.Abs(float64(got.Output)-.0075) > 1e-8 {
+		t.Fatal(got)
+	}
+	r.stopped.Store(true)
+	r.data(out[:8], pcm(2, 1), 1)
+	if got := r.mono.TakePeaks(); got != (dsp.Peaks{}) {
+		t.Fatal(got)
+	}
+}
+
+func TestNAMMeterTaps(t *testing.T) {
+	r, err := newNAMRoute(1, 0, 64, []byte(doubleGainModel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make([]byte, 8)
+	r.data(out, pcm(-1.25), 1)
+	if got := r.mono.TakePeaks(); got != (dsp.Peaks{Input: 1.25}) {
+		t.Fatal(got)
+	}
+	r.mono.SetMuted(false)
+	r.data(out, pcm(-.5), 1)
+	if got := r.mono.TakePeaks(); got != (dsp.Peaks{Input: .5, Output: 1}) {
+		t.Fatal(got)
+	}
+	r.mono.SetGains(0, -20)
+	r.data(out, pcm(-.5), 1)
+	if got := r.mono.TakePeaks(); got != (dsp.Peaks{Input: .5, Output: .1}) {
+		t.Fatal(got)
+	}
+}

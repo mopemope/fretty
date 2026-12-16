@@ -170,7 +170,9 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 		t.Fatalf("stage=%d mismatch=%v fault=%d", stage.Load(), mismatch.Load(), r.fault.Load())
 	}
 
-	// Drive the same running Null stream through Bubble Tea.
+	// Drain the earlier unmuted block. The first UI reading must come
+	// from callbacks running while the stream is muted.
+	r.mono.TakePeaks()
 	in, keys, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +183,7 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 	if path != "" {
 		name = filepath.Base(path)
 	}
-	screen := &screenProbe{name: name, ready: make(chan struct{})}
+	screen := &screenProbe{name: name, ready: make(chan struct{}), meter: make(chan struct{}, 1)}
 	life, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	done := make(chan error, 1)
 	go func() { done <- controlTUI(life, r, in, screen, "", path); close(done) }()
@@ -192,6 +194,14 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 		t.Fatalf("panel exited before first frame: %v", err)
 	case <-life.Done():
 		t.Fatal("missing model in first frame")
+	}
+	select {
+	case <-screen.meter:
+		if level.Load() != 0 {
+			t.Fatal("audible while checking input meter")
+		}
+	case <-life.Done():
+		t.Fatal("missing muted .25 input peak (-12.0 dBFS)")
 	}
 	for _, step := range []struct {
 		keys  string
@@ -217,9 +227,16 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 type screenProbe struct {
 	name  string
 	ready chan struct{}
+	meter chan struct{}
 }
 
 func (s *screenProbe) Write(b []byte) (int, error) {
+	if bytes.Contains(b, []byte("-12.0")) {
+		select {
+		case s.meter <- struct{}{}:
+		default:
+		}
+	}
 	if bytes.Contains(b, []byte(s.name)) {
 		select {
 		case <-s.ready:

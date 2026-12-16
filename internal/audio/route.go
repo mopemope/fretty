@@ -49,10 +49,20 @@ func (r *route) data(out, in []byte, frames uint32) {
 		clear(out)
 		return
 	}
+	// Absolute IEEE 754 values sort in unsigned bit order. Ignore non-finite
+	// inputs and convert the two maxima just once per block.
+	const sign = 1 << 31
+	var inputPeak, outputPeak uint32
 	samples := r.scratch[:frames]
 	for i := range samples {
 		offset := (i*r.channels + r.channel) * 4
-		samples[i] = math.Float32frombits(binary.NativeEndian.Uint32(in[offset:]))
+		bits := binary.NativeEndian.Uint32(in[offset:])
+		samples[i] = math.Float32frombits(bits)
+		// Tap the selected channel before in-place processing, even when muted.
+		magnitude := bits &^ sign
+		if magnitude <= math.Float32bits(math.MaxFloat32) {
+			inputPeak = max(inputPeak, magnitude)
+		}
 	}
 	if !r.mono.Process(samples, samples) {
 		clear(out)
@@ -61,7 +71,9 @@ func (r *route) data(out, in []byte, frames uint32) {
 	}
 	for i, x := range samples {
 		bits := math.Float32bits(x)
+		outputPeak = max(outputPeak, bits&^sign)
 		binary.NativeEndian.PutUint32(out[i*8:], bits)
 		binary.NativeEndian.PutUint32(out[i*8+4:], bits)
 	}
+	r.mono.PublishPeaks(dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)})
 }
