@@ -20,7 +20,8 @@ import (
 )
 
 type panel struct {
-	browser *browser
+	browser    *browser
+	comparison *Comparison
 	editor
 
 	bpm                      int
@@ -65,9 +66,11 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	}
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison) error {
 	model := newPanel(controls, name, preset)
 	model.latest = latest
+	model.comparison = comparison
+	model.outputSelected = comparison != nil
 	if session != nil {
 		model.attachLibrary(session, preset)
 	}
@@ -153,6 +156,24 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		key := msg.Keystroke()
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
 			return p, nil
+		}
+		if p.comparison != nil {
+			switch key {
+			case "c":
+				if !msg.IsRepeat {
+					p.comparison.Second.Store(!p.comparison.Second.Load())
+				}
+				return p, nil
+			case "u":
+				if p.muted && !msg.IsRepeat {
+					// A gain ramp interrupted by mute must not leak into the new take.
+					p.controls.SetGains(0, p.output)
+					p.comparison.Generation.Add(1)
+				}
+			case "q", "ctrl+c", "esc", "m", "r", "left", "right", "0":
+			default:
+				return p, nil
+			}
 		}
 		if p.browser != nil && !p.tuning() && key != "ctrl+c" {
 			if key == "m" && p.browser.visible && !p.muted {
@@ -267,7 +288,7 @@ func (p panel) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.ReportFocus = true
-	if p.latest != nil || p.hasEffects {
+	if p.latest != nil || p.hasEffects || p.comparison != nil {
 		v.KeyboardEnhancements.ReportEventTypes = true
 		v.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	}
@@ -362,6 +383,9 @@ func (p panel) View() tea.View {
 				lines[2] = "[t]Tune [e]Rig [i]Library [g]Live"
 			}
 		}
+	}
+	if p.comparison != nil {
+		lines = p.comparisonLines(w, state)
 	}
 	pad := strings.Repeat(" ", (p.width-w)/2)
 	v.SetContent(strings.Repeat("\n", min(3, (p.height-len(lines))/2)) + pad + strings.Join(lines, "\n"+pad))

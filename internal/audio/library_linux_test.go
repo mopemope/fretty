@@ -44,7 +44,7 @@ func nullLibrary(t *testing.T, live bool) {
 		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
 	var last *route
 	starts := 0
-	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, _ *diagnostics, _ bool, an *analysis) (*stream, error) {
+	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, _ *diagnostics, _ riffSource, an *analysis) (*stream, error) {
 		if last != nil && (!last.closing.Load() || !last.stopped.Load()) {
 			return nil, fmt.Errorf("previous callbacks still active")
 		}
