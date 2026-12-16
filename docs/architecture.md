@@ -46,7 +46,24 @@ malgo v0.11.28 の `goDataCallback` は Go コールバックを検索する際�
 
 ### PR 2 — オフラインの NAM 比較
 
-`github.com/meteuix/vst3go/v2 v2.2.3` の `pkg/dsp/nam` だけを候補とする。まずキャビネット込みの NAM を1本使い、mono 入出力・48 kHz で公式 Core v0.6.2 とオフラインで波形を比較する。無音初期化は音声処理の外で済ませる。
+[vst3go/v2 v2.2.3](https://github.com/meteuix/vst3go/tree/v2.2.3/pkg/dsp/nam)（MIT、Go 1.24.3 以上、導入時の `go list -m -retracted` で撤回なし）をテスト専用に固定した。プロジェクトの最低版は Go 1.27.5 のまま。直接 import するのは `pkg/dsp/nam` のみ。上流 go.mod は音声コーデック関係の直接依存 3 件と間接依存 4 件を持つが、今回のテストで標準ライブラリと自プロジェクトを除く依存は同モジュールの nam と resample だけ。cgo、VST3 ホストは不要。SRC を行う Runner は使わない。上流は NAM 0.5〜0.7 の複数形式を扱うが、今回の検証範囲は 0.5.4 WaveNet 2 本に限る。
+
+#### 参照波形と比較条件
+
+[NeuralAmpModelerCore v0.6.2](https://github.com/sdatkinson/NeuralAmpModelerCore/tree/c52bc01c510fefeb466b674a6f4441719f690177)（MIT）の変更していない `tools/render.cpp` を使用。Eigen と AudioDSPTools は同タグのサブモジュール指定に従う。SHA256 は [比較テスト](../internal/nam/oracle_test.go) に固定し、実行前に照合する。
+
+- `testdata/synthetic.nam` は本テスト用に手書きした重みの WaveNet。`input.wav` は自作の合成 DI。両方ともリポジトリの試験用に作成し、第三者の重みや録音は含まない。`core.wav` はこの組を公式 render に渡した出力。変更時は理由を記録し、Go 出力から期待値を作らない。
+- 公式の `example_models/wavenet.nam` は Core のソースツリー内でローカル比較にのみ使用。モデルと出力は同梱しない。メタデータは amp で、キャビネット込みの実モデルは今後別途検証する。
+- mono、明示 48000 Hz、IEEE float32 WAV、入出力ゲイン 1。先頭無音 2048、振幅 0.75 のインパルス 1、無音 511、減衰する 110・330・1430 Hz の合成音 6144、末尾無音 529 の計 9233 サンプル。レートの補完、正規化、時間合わせ、先頭の除外はしない。
+- Core は Reset、Go はブロック長ごとに File.New で無音初期化してから処理する。Core の 64 フレームを基準に Go の 64 フレーム出力と比較する。Go で 1、17、128、256、512 に分割し直しても端数を含む全サンプルで同値を要求する。長さ違い、非有限値、最大絶対誤差または RMSE の上限超過は失敗。
+- 自作モデルは両者で Fasttanh。公式サンプルの Tanh は Core 既定の tanh に対して Go が近似関数を使うため、比較前に別の上限を定めた。単位はフルスケールを 1 とした振幅。
+
+| モデル | 最大絶対誤差の上限 | RMSE の上限 | 実測最大絶対誤差 | 実測 RMSE |
+| --- | ---: | ---: | ---: | ---: |
+| 自作 Fasttanh | 1e-5 | 1e-6 | 1.19209e-7 | 1.17470e-8 |
+| 公式 Tanh | 1e-3 | 3e-4 | 3.30258e-4 | 9.40197e-5 |
+
+#### 今後の境界
 
 初版のモデル切替はミュート、処理停止とコールバック終了の確認、準備済みモデルへの交換、再開の順とする。実時間での切替、SRC、IR は別 PR とする。
 
@@ -54,4 +71,4 @@ malgo v0.11.28 の `goDataCallback` は Go コールバックを検索する際�
 
 `charm.land/bubbletea/v2 v2.3.0` を候補に、入力・出力ゲイン、ミュート、モデル名から実装する。描画側はデバイスや DSP の生バッファに触れず、メーターとエラーカウンターの値だけを低頻度のスナップショットで取得する。Bubbles や Lip Gloss は必要になってから検討する。
 
-PR 2 以降の候補タグは調査・比較用。導入する PR で上流の go.mod、最低 Go 版、retract、推移依存、ライセンス、対応範囲を確認して記録し、使用時にだけ go.mod と go.sum に反映する。
+PR 3 の候補タグは調査・比較用。導入する PR で上流の go.mod、最低 Go 版、retract、推移依存、ライセンス、対応範囲を確認して記録し、使用時にだけ go.mod と go.sum に反映する。

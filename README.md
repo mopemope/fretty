@@ -1,6 +1,6 @@
 # fretty
 
-Linux 向けの個人用ギターアンプです。音声対応版は指定した入力の1チャンネルを左右に送り、ミュートを切り替えられます。ZOOM AMS-22 から PC 内蔵スピーカーへのバイパス再生を[実機で確認しました](docs/pr1-5-device-test.md)。NAM 読込・推論と TUI は未実装です。
+Linux 向けの個人用ギターアンプです。音声対応版は指定した入力の1チャンネルを左右に送り、ミュートを切り替えられます。ZOOM AMS-22 から PC 内蔵スピーカーへのバイパス再生を[実機で確認しました](docs/pr1-5-device-test.md)。NAM 推論はオフラインテスト限定です。CLI での NAM 再生と TUI は未実装です。
 
 ## 初回のローカル確認
 
@@ -17,6 +17,24 @@ go run ./cmd/fretty config validate --file examples/config.json
 ```
 
 成功すると「設定の形式を確認。機材・モデルは未検証」と表示します。終了コードは成功が 0、読込・形式・値のエラーが 1、コマンド・引数の誤りが 2 です。エラーは標準エラーに出ます。引数なしと `--help` でもヘルプを表示します。
+
+## オフラインでの NAM 波形比較
+
+`make check` で自作 WaveNet の出力を公式 Core の保存済み波形と比較します。Core のインストールや録音は不要です。
+
+公式サンプルも比較する場合は、リポジトリ直下から次を実行します。Git、CMake、Ninja、C++ コンパイラが必要です。Core とサブモジュールの取得後は、Go 依存がキャッシュ済みならオフラインで実行できます。
+
+```sh
+work=$(mktemp -d)
+git clone --depth 1 --branch v0.6.2 https://github.com/sdatkinson/NeuralAmpModelerCore.git "$work/core"
+git -C "$work/core" submodule update --init --depth 1
+cmake -S "$work/core" -B "$work/out" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_CXX_FLAGS_RELWITHDEBINFO='-O2 -DNDEBUG -ffp-contract=off' -DNAM_ENABLE_A2_FAST=OFF
+cmake --build "$work/out" --target render -j 4
+GOPROXY=off make check-nam-core NAM_CORE="$work/core" NAM_RENDER="$work/out/tools/render"
+```
+
+`check-nam-core` は一時ディレクトリに毎回両モデルの波形を生成します。保存済み波形は更新しません。[比較条件と実測値](docs/architecture.md#pr-2--オフラインの-nam-比較)を参照してください。
 
 ## 音声対応版の検証とビルド
 
