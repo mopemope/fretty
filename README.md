@@ -48,6 +48,6 @@ DSP 単体と、入力チャンネルの抽出からステレオ出力までの 
 1. 既存の PulseAudio または PipeWire の PulseAudio 互換サーバーと `libpulse.so.0` を使います。`pactl list short sources` と `pactl list short sinks` の第2列から、同じ機材のギター入力とヘッドホンにつながるステレオ出力を選びます。番号・説明文・モニター入力は使いません。
 2. 設定例をローカルにコピーし、`input_device` と `output_device` に上記の名前を指定します。`input_channel` は source 内の 0 始まりの番号です。`model_file` は空、初回は 48000 Hz / 256 frames とします。
 3. ヘッドホン音量を下げ、音声対応版で `./bin/fretty bypass --file /path/to/config.json` を実行します。起動時はミュートです。表示されるレート、入出力の period、チャンネルを確認します。実際の端子とサーバー上の対応は自動判別できません。
-4. 標準入力に `unmute` と入力して Enter で解除し、`mute` で再び無音にします。未知の操作でもミュートします。`quit`、EOF、Ctrl+C で終了します。
+4. 標準入力に `unmute` と入力して Enter で解除し、`mute` で再び無音にします。未知の操作でもミュートします。標準出力が詰まっても停止できるよう、操作ごとの状態表示は行いません。`quit`、EOF、Ctrl+C で終了します。
 
 音声サーバーの既定デバイスやルーティング設定は変更しません。指定した入出力が使えない場合は停止します。

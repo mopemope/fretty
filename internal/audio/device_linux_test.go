@@ -65,7 +65,7 @@ func TestControl(t *testing.T) {
 		}
 		out := pcm(1, 1)
 		r.data(out, pcm(1), 1)
-		if !bytes.Equal(out, pcm(0, 0)) || !strings.Contains(w.String(), "バイパス中") {
+		if !bytes.Equal(out, pcm(0, 0)) || strings.Count(w.String(), "\n") != 1 {
 			t.Fatal(w.String())
 		}
 	}

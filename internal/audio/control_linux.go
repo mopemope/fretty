@@ -28,7 +28,11 @@ func Run(ctx context.Context, a config.Audio, in io.Reader, w io.Writer) (err er
 
 func control(ctx context.Context, r *route, in io.Reader, w io.Writer) error {
 	defer r.mono.SetMuted(true)
-	fmt.Fprintln(w, "ミュート中。unmute / mute / quit を入力してください")
+	// A blocked output pipe must never prevent mute or cancellation. Only
+	// write the prompt while the route is still in its initial muted state.
+	if _, err := fmt.Fprintln(w, "ミュート中。unmute で解除、mute で消音、quit で終了。操作ごとの表示はありません。"); err != nil {
+		return err
+	}
 	lines := make(chan string)
 	done := make(chan struct{})
 	defer close(done)
@@ -66,18 +70,14 @@ func control(ctx context.Context, r *route, in io.Reader, w io.Writer) error {
 			switch line {
 			case "quit":
 				return nil
-			case "mute":
-				r.mono.SetMuted(true)
-				fmt.Fprintln(w, "ミュート中")
 			case "unmute":
 				if ctx.Err() != nil {
 					return nil
 				}
 				r.mono.SetMuted(false)
-				fmt.Fprintln(w, "バイパス中")
 			default:
+				// Both "mute" and unrecognized input fail closed.
 				r.mono.SetMuted(true)
-				fmt.Fprintln(w, "不明な操作のためミュートしました")
 			}
 		}
 	}
