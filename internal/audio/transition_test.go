@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
+	"os"
 	"testing"
 	"time"
 
@@ -43,16 +44,16 @@ func TestTransitionUnevaluated(t *testing.T) {
 	}
 	r, _ := newRoute(2, 0, 128, prepared(t, spec))
 	r.active.Load().SetMuted(false)
-	if r.evaluate(t.Context(), p, ready) != nil {
+	if fade, err := r.evaluate(t.Context(), p, ready); err != nil || fade != nil {
 		t.Fatal("unhashed input")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if r.evaluate(ctx, ready.Preset, ready) != nil {
+	if fade, err := r.evaluate(ctx, ready.Preset, ready); err != nil || fade != nil {
 		t.Fatal("cancelled")
 	}
 	ready.Preset.Rig.Blocks[0].SHA256 = "bad"
-	if r.evaluate(t.Context(), ready.Preset, ready) != nil || r.pending.Load() != nil || !ready.Mono.Muted() {
+	if fade, err := r.evaluate(t.Context(), ready.Preset, ready); err != nil || fade != nil || r.pending.Load() != nil || !ready.Mono.Muted() {
 		t.Fatal("stale files")
 	}
 }
@@ -86,6 +87,9 @@ func TestTransitionMix(t *testing.T) {
 			if done, applied := poll(); done != (block == 1) || applied != done {
 				t.Fatal("ack", done, applied)
 			}
+		}
+		if peaks := next.TakePeaks(); peaks != (dsp.Peaks{Input: .25, Output: .25}) {
+			t.Fatal("missing transition peaks", peaks)
 		}
 		if r.active.Load() != next || next.Generation() <= old.Generation() || r.pending.Load() != nil {
 			t.Fatal("generation")
@@ -170,11 +174,42 @@ func BenchmarkTransitionAdmission(b *testing.B) {
 			}
 			count := 0
 			for b.Loop() {
-				if r.withinBudget(b.Context(), preset, preset) {
+				pass, err := r.withinBudget(b.Context(), preset, preset)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if pass {
 					count++
 				}
 			}
 			b.ReportMetric(float64(count), "admitted")
 		})
+	}
+}
+
+func TestTransitionRejectsNonFiniteProbe(t *testing.T) {
+	// Each isolated impulse is finite. Adjacent sine samples overflow
+	// when summed by this synthetic linear model.
+	spec := testRig(t, 1, 1)
+	from, err := library.Prepare(config.Preset{Rig: &spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := newRoute(1, 0, 128, from.Mono)
+	from.Mono.SetMuted(false)
+	path := t.TempDir() + "/overflow.nam"
+	model := `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":8,"bias":false},"weights":[3e38,3e38,3e38,3e38,3e38,3e38,3e38,3e38]}`
+	if err := os.WriteFile(path, []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	spec.Blocks = spec.Blocks[:1]
+	spec.Blocks[0].File = path
+	next, err := library.Prepare(config.Preset{Rig: &spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fade, err := r.evaluate(t.Context(), from.Preset, next)
+	if err == nil || fade != nil || r.halted() || from.Mono.Muted() || !next.Mono.Muted() {
+		t.Fatal("fault allowed restart or disturbed live route")
 	}
 }

@@ -108,6 +108,9 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.err != nil {
+		if b.session.Return != nil {
+			b.visible = false
+		}
 		b.status = msg.err.Error()
 		return p, nil
 	}
@@ -357,7 +360,7 @@ func (p panel) prepareSwitch(key string) (tea.Model, tea.Cmd) {
 			}
 		}
 		if result.err == nil && !p.muted && evaluate != nil && ctx.Err() == nil {
-			result.fade = evaluate(ctx, original, result.next)
+			result.fade, result.err = evaluate(ctx, original, result.next)
 		}
 		return result
 	}

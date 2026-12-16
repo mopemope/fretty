@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -175,7 +176,7 @@ func TestPendingSwitchInterrupted(t *testing.T) {
 // Deterministic handoff without using a wall-clock performance threshold.
 func livePanel(t *testing.T, applied bool) (panel, *library.Session) {
 	p, s := testLibrary(t)
-	s.Evaluate = func(ctx context.Context, from config.Preset, next *library.Ready) *library.Fade {
+	s.Evaluate = func(ctx context.Context, from config.Preset, next *library.Ready) (*library.Fade, error) {
 		if ctx.Err() != nil || from.Rig == nil || !next.Mono.Muted() {
 			t.Fatal("preparation")
 		}
@@ -189,7 +190,7 @@ func livePanel(t *testing.T, applied bool) (panel, *library.Session) {
 			}
 			live.SetMuted(false)
 			return func() (bool, bool) { return true, applied }
-		}}
+		}}, nil
 	}
 	sendLibrary(&p, 'u')
 	sendLibrary(&p, 'g')
@@ -231,7 +232,7 @@ func TestLibraryLiveFallback(t *testing.T) {
 	for _, evaluated := range []bool{false, true} {
 		p, s := livePanel(t, false)
 		if !evaluated {
-			s.Evaluate = func(context.Context, config.Preset, *library.Ready) *library.Fade { return nil }
+			s.Evaluate = func(context.Context, config.Preset, *library.Ready) (*library.Fade, error) { return nil, nil }
 		}
 		cmd := sendLibrary(&p, 'p')
 		m, quit := p.Update(cmd())
@@ -258,5 +259,19 @@ func TestLibraryLiveInterrupt(t *testing.T) {
 		if !m.(panel).muted || s.Next != nil || m.(panel).browser.busy {
 			t.Fatal("restart after interrupt")
 		}
+	}
+}
+
+func TestLibraryLiveProbeError(t *testing.T) {
+	p, s := livePanel(t, true)
+	old := p.controls
+	s.Evaluate = func(context.Context, config.Preset, *library.Ready) (*library.Fade, error) {
+		return nil, errors.New("probe failed")
+	}
+	cmd := sendLibrary(&p, 'p')
+	m, quit := p.Update(cmd())
+	p = m.(panel)
+	if quit != nil || s.Next != nil || p.controls != old || old.Muted() || p.browser.busy || !strings.Contains(p.View().Content, "probe failed") {
+		t.Fatal("probe failure must preserve the current Rig")
 	}
 }

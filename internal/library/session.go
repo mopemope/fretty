@@ -54,7 +54,8 @@ type Performance struct {
 
 // Evaluate runs on a preparation worker. Only a measured pair returns a
 // Fade. The UI starts it once, then polls until ownership is settled.
-type Evaluate func(context.Context, config.Preset, *Ready) *Fade
+// (nil, nil) permits a muted restart. An error rejects the exchange.
+type Evaluate func(context.Context, config.Preset, *Ready) (*Fade, error)
 type Fade struct {
 	Mono  *dsp.Mono // separate from the unplayed, muted restart candidate
 	Start func() PollFade

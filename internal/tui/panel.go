@@ -353,10 +353,13 @@ func (p panel) View() tea.View {
 			}
 		} else if p.browser.session.Return != nil {
 			lines[2] = "PREVIEW   y 確定 / n 元に戻す"
+			if p.browser.status != "" {
+				lines[7] = ansi.Truncate(fmt.Sprintf("%q", p.browser.status), w, "…")
+			}
 		} else if p.page == 0 {
 			lines[2] = "[t] Tune  [e] Rig  [i] Library"
 			if !p.muted && p.browser.session.Evaluate != nil {
-				lines[2] = "[t] Tune [e] Rig [i] Library [g] Live"
+				lines[2] = "[t]Tune [e]Rig [i]Library [g]Live"
 			}
 		}
 	}

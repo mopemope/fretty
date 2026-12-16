@@ -3,6 +3,7 @@ package audio
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"math"
 	"time"
 
@@ -42,23 +43,23 @@ func (r *route) candidate(next *dsp.Mono) *transition {
 
 // evaluate never processes a live Mono or the candidate that will be played.
 // Both presets must be pinned, including the running Rig's current edits.
-func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.Ready) *library.Fade {
+func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.Ready) (*library.Fade, error) {
 	old := r.active.Load()
 	if old.Muted() || old.Bypassed() || next.Mono.Bypassed() || ctx.Err() != nil || r.halted() {
-		return nil
+		return nil, nil
 	}
-	if !r.withinBudget(ctx, from, next.Preset) {
-		return nil
+	if pass, err := r.withinBudget(ctx, from, next.Preset); err != nil || !pass {
+		return nil, err
 	}
 	// Never restart with input history from a partially completed fade.
 	live, err := next.Preset.Rig.Prepare()
 	if err != nil || ctx.Err() != nil {
-		return nil
+		return nil, nil
 	}
 	live.SetGains(next.Preset.InputDB, next.Preset.OutputDB)
 	return &library.Fade{Mono: live, Start: func() library.PollFade {
 		return r.startFade(ctx, old, live)
-	}}
+	}}, nil
 }
 
 func (r *route) startFade(ctx context.Context, old, next *dsp.Mono) library.PollFade {
@@ -97,10 +98,10 @@ func (b *fadeBudget) accept(elapsed time.Duration) bool {
 	return elapsed <= b.period && b.slow <= budgetBlocks/100
 }
 
-func (r *route) withinBudget(ctx context.Context, from, to config.Preset) bool {
+func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (bool, error) {
 	n := len(r.scratch)
 	if n != 64 && n != 128 && n != 256 && n != 512 {
-		return false
+		return false, nil
 	}
 	load := func(p config.Preset) *dsp.Mono {
 		if p.Rig == nil || ctx.Err() != nil {
@@ -120,15 +121,15 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset) bool {
 	}
 	a := load(from)
 	if a == nil {
-		return false
+		return false, nil
 	}
 	b := load(to)
 	if b == nil {
-		return false
+		return false, nil
 	}
 	probe, err := newRoute(r.channels, r.channel, n, a)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	a.SetMuted(false)
 	b.SetMuted(false)
@@ -144,16 +145,19 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset) bool {
 		limit := fadeBudget{period: c.deadline}
 		for i := -32; i < budgetBlocks; i++ {
 			if ctx.Err() != nil || r.halted() {
-				return false
+				return false, nil
 			}
 			c.pos = 0 // measure the full overlap, never its single-route successor
 			start := time.Now()
 			ok, muted := probe.process(out, in, uint32(n))
 			elapsed := time.Since(start)
-			if !ok || muted || i >= 0 && !limit.accept(elapsed) {
-				return false
+			if !ok {
+				return false, errors.New("切替の事前計測で DSP 異常を検出しました")
+			}
+			if muted || i >= 0 && !limit.accept(elapsed) {
+				return false, nil
 			}
 		}
 	}
-	return true
+	return true, nil
 }

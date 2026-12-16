@@ -133,7 +133,13 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 	if staged {
 		r.analysis.write.Add(1)
 	}
-	mono.PublishPeaks(dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)})
+	peaks := dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)}
+	mono.PublishPeaks(peaks)
+	// A meter tick may adopt the new controls before reading the old ones.
+	// Preserve the actual mixed POST peak across that handoff.
+	if change != nil && !muted {
+		change.next.PublishPeaks(peaks)
+	}
 	if change != nil && (muted || change.pos == overlapSamples) {
 		if !muted {
 			r.active.Store(change.next)
