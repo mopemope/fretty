@@ -19,6 +19,14 @@ import (
 
 // prepare finishes all model I/O and prewarming before PulseAudio is initialized.
 func prepare(preset config.Preset) (*dsp.Mono, error) {
+	if preset.Rig != nil {
+		m, err := preset.Rig.Prepare()
+		if err != nil {
+			return nil, err
+		}
+		m.SetGains(preset.InputDB, preset.OutputDB)
+		return m, nil
+	}
 	if preset.ModelFile == "" {
 		return &dsp.Mono{}, nil
 	}
@@ -74,6 +82,9 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 	}
 	// Collect the device report without blocking device initialization on stdout.
 	var report strings.Builder
+	if cfg.Rig != nil {
+		fmt.Fprintf(&report, "Rig %q\n", cfg.Name)
+	}
 	if cfg.ModelFile != "" {
 		fmt.Fprintf(&report, "NAM %q\n", filepath.Base(cfg.ModelFile))
 	}

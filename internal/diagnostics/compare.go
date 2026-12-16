@@ -100,7 +100,7 @@ func (r *report) parse(data []byte) error {
 	if err != nil {
 		return err
 	}
-	if version != 1 {
+	if (version != 1 || r.mode == "rig") && (version != 2 || r.mode != "rig") {
 		return errors.New("未対応の診断バージョンです")
 	}
 	switch r.request {
@@ -108,7 +108,7 @@ func (r *report) parse(data []byte) error {
 	default:
 		return invalid
 	}
-	if (r.ui != "line" && r.ui != "tui") || (r.mode != "nam" && r.mode != "bypass") ||
+	if (r.ui != "line" && r.ui != "tui") || (r.mode != "rig" && r.mode != "nam" && r.mode != "bypass") ||
 		min(r.p99, r.peak, r.gap, r.end, peakAt, gapAt) < 0 || r.p99 > r.peak || peakAt > r.end || gapAt > r.end ||
 		r.over > r.count || r.gaps > 0 && r.gaps >= r.count || r.min > r.max || r.max > r.request ||
 		r.peak > peakAt || r.gap > gapAt || (r.count < 2 && r.gap != 0) ||

@@ -1,0 +1,97 @@
+package dsp
+
+import (
+	"encoding/binary"
+	"errors"
+	"math"
+)
+
+const maxTaps = 4096
+
+var errWave = errors.New("IR は 48 kHz mono WAV (PCM16/24 または float32) が必要です")
+
+func decodeIR(w []byte) ([]float32, error) {
+	le := binary.LittleEndian
+	if len(w) < 12 || string(w[:4]) != "RIFF" || string(w[8:12]) != "WAVE" || uint64(le.Uint32(w[4:])) != uint64(len(w)-8) {
+		return nil, errWave
+	}
+	var format, data []byte
+	for rest := w[12:]; len(rest) > 0; {
+		if len(rest) < 8 {
+			return nil, errWave
+		}
+		n := uint64(le.Uint32(rest[4:]))
+		end := 8 + n + n%2
+		if end > uint64(len(rest)) {
+			return nil, errWave
+		}
+		switch string(rest[:4]) {
+		case "fmt ":
+			if format != nil {
+				return nil, errWave
+			}
+			format = rest[8 : 8+n]
+		case "data":
+			if data != nil || format == nil {
+				return nil, errWave
+			}
+			data = rest[8 : 8+n]
+		}
+		rest = rest[end:]
+	}
+	if len(format) != 16 && !(len(format) == 18 && le.Uint16(format[16:]) == 0) {
+		return nil, errWave
+	}
+	kind, bits := le.Uint16(format), le.Uint16(format[14:])
+	if !(kind == 1 && (bits == 16 || bits == 24) || kind == 3 && bits == 32) {
+		return nil, errWave
+	}
+	width := int(bits / 8)
+	if le.Uint16(format[2:]) != 1 || le.Uint32(format[4:]) != 48000 || le.Uint32(format[8:]) != 48000*uint32(width) || int(le.Uint16(format[12:])) != width || len(data) == 0 || len(data)%width != 0 {
+		return nil, errWave
+	}
+	if len(data)/width > maxTaps {
+		return nil, errors.New("IR が4096サンプルを超えています")
+	}
+	taps := make([]float32, len(data)/width)
+	for i := range taps {
+		switch width {
+		case 2:
+			taps[i] = float32(int16(le.Uint16(data))) / 32768
+		case 3:
+			taps[i] = float32(int32(data[0])|int32(data[1])<<8|int32(int8(data[2]))<<16) / 8388608
+		case 4:
+			taps[i] = math.Float32frombits(le.Uint32(data))
+			if !finite(taps[i]) {
+				return nil, errWave
+			}
+		}
+		data = data[width:]
+	}
+	return taps, nil
+}
+
+type fir struct {
+	taps, history []float32
+	pos           int
+}
+
+func newFIR(taps []float32) *fir { return &fir{taps: taps, history: make([]float32, 2*len(taps))} }
+
+// Mirror the ring so that each dot product reads a contiguous window.
+func (f *fir) process(x []float32) {
+	n := len(f.taps)
+	for i, v := range x {
+		if f.pos == 0 {
+			f.pos = n
+		}
+		f.pos--
+		f.history[f.pos], f.history[f.pos+n] = v, v
+		h := f.history[f.pos : f.pos+n]
+		var sum float64
+		for j, k := range f.taps {
+			sum += float64(k) * float64(h[j])
+		}
+		x[i] = float32(sum)
+	}
+}

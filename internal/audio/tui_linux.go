@@ -45,7 +45,9 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 	}
 
 	name := strings.TrimSpace(r.mono.ModelName())
-	if preset.ModelFile == "" {
+	if preset.Rig != nil {
+		name = "RIG"
+	} else if preset.ModelFile == "" {
 		name = "BYPASS"
 	} else if name == "" {
 		name = filepath.Base(preset.ModelFile)

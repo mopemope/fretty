@@ -11,6 +11,7 @@ import (
 // A Mono must not be copied after first use.
 type Mono struct {
 	Controls
+	chain                 *chain
 	click                 metronome
 	inputGain, outputGain gainRamp
 	info                  NAMInfo
@@ -58,7 +59,7 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 	if enabled {
 		for i := range dst {
 			gain := m.inputGain.next()
-			if m.model == nil {
+			if m.model == nil && m.chain == nil {
 				gain *= m.outputGain.next()
 			}
 			var x float32
@@ -73,7 +74,7 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 	} else {
 		clear(dst)
 	}
-	if m.model != nil {
+	if m.model != nil || m.chain != nil {
 		target := 0
 		if dry {
 			target = fadeSamples
@@ -83,7 +84,11 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 		}
 		if !enabled || (target == 0 && m.dryMix == 0) {
 			// Muted blocks advance history with silence.
-			m.model.Process(dst, dst)
+			if !m.wet(dst) {
+				clear(dst)
+				m.failed = true
+				return false, !enabled
+			}
 		} else if !m.mixBypass(dst, target) {
 			clear(dst)
 			m.failed = true
@@ -118,7 +123,9 @@ func (m *Mono) mixBypass(samples []float32, target int) bool {
 	for len(samples) > 0 {
 		n := copy(m.dry[:], samples)
 		block := samples[:n]
-		m.model.Process(block, block)
+		if !m.wet(block) {
+			return false
+		}
 		for i, wet := range block {
 			if !finite(wet) {
 				return false

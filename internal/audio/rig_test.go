@@ -1,0 +1,124 @@
+package audio
+
+import (
+	"bytes"
+	"encoding/binary"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"math"
+	"os"
+	"strconv"
+	"testing"
+)
+
+func testRig(t testing.TB, n int, gain float32) dsp.Rig {
+	path := t.TempDir() + "/cab.wav"
+	w := make([]byte, 44+n*4)
+	copy(w, "RIFF")
+	copy(w[8:], "WAVEfmt ")
+	copy(w[36:], "data")
+	for i, v := range map[int]int{4: len(w) - 8, 16: 16, 20: 3, 22: 1, 24: 48000, 28: 192000, 32: 4, 34: 32, 40: n * 4} {
+		if i == 20 || i == 22 || i == 32 || i == 34 {
+			binary.LittleEndian.PutUint16(w[i:], uint16(v))
+		} else {
+			binary.LittleEndian.PutUint32(w[i:], uint32(v))
+		}
+	}
+	binary.LittleEndian.PutUint32(w[44:], math.Float32bits(gain))
+	if err := os.WriteFile(path, w, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: "../nam/testdata/synthetic.nam", Mix: 1}, {ID: "cab", Kind: "ir", File: path, Mix: 1}}}
+}
+func prepared(t testing.TB, s dsp.Rig) *dsp.Mono {
+	m, err := s.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+func TestRigRoute(t *testing.T) {
+	s := testRig(t, 3, 1)
+	m := prepared(t, s)
+	ref, err := dsp.NewNAM(syntheticNAM(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{1, 17, 64, 128, 256, 512, 3} {
+		x, y := make([]float32, n), make([]float32, n)
+		for i := range x {
+			x[i] = .25
+			y[i] = .25
+		}
+		if !m.Process(x, x) || !ref.Process(y, y) {
+			t.Fatal("fault")
+		}
+		for i := range x {
+			if x[i] != y[i] || n == 1 && x[i] != 0 {
+				t.Fatal(i)
+			}
+		}
+		m.SetMuted(false)
+		ref.SetMuted(false)
+	}
+	s = testRig(t, 2, 2)
+	m = prepared(t, s)
+	m.ToggleTuner()
+	x := make([]float32, 512)
+	if !m.Process(x, x) {
+		t.Fatal("fault")
+	}
+	m.SetMuted(false)
+	for i := range x {
+		x[i] = .25
+	}
+	if !m.Process(x, x) {
+		t.Fatal("fault")
+	}
+	for _, v := range x {
+		if v != .25 {
+			t.Fatal(v)
+		}
+	}
+	s = testRig(t, 1, math.MaxFloat32)
+	s.Blocks = s.Blocks[1:]
+	r, err := newRoute(1, 0, 2, prepared(t, s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mono.SetMuted(false)
+	out := bytes.Repeat([]byte{1}, 16)
+	r.data(out, pcm(.25, 2), 2)
+	if !r.halted() || !bytes.Equal(out, make([]byte, 16)) {
+		t.Fatal(out)
+	}
+}
+func TestRigBudget(t *testing.T) {
+	s := testRig(t, 256, 1)
+	measureRoute(t, "NAM+256", prepared(t, s))
+	s.Blocks[1] = s.Blocks[0]
+	s.Blocks[1].ID = "second"
+	measureRoute(t, "2 NAM", prepared(t, s))
+	if os.Getenv("FRETTY_LONG_BUDGET") == "1" {
+		measureRoute(t, "NAM+4096", prepared(t, testRig(t, 4096, 1)))
+	}
+}
+func BenchmarkRig(b *testing.B) {
+	for _, n := range []int{64, 128, 256, 512} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			r, err := newRoute(2, 0, n, prepared(b, testRig(b, 256, 1)))
+			if err != nil {
+				b.Fatal(err)
+			}
+			in := bytes.Repeat(pcm(.1, 0), n)
+			out := make([]byte, len(in))
+			r.mono.SetMuted(false)
+			b.ReportAllocs()
+			for b.Loop() {
+				r.data(out, in, uint32(n))
+			}
+			if r.halted() {
+				b.Fatal("fault")
+			}
+		})
+	}
+}
