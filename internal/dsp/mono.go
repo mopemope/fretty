@@ -39,6 +39,11 @@ func (m *Mono) Process(dst, src []float32) bool {
 
 // ProcessBlock also returns the mute state applied to this block.
 func (m *Mono) ProcessBlock(dst, src []float32) (ok, muted bool) {
+	return m.ProcessGeneration(dst, src, m.Generation())
+}
+
+// ProcessGeneration shares the block’s tuner snapshot with the PRE tap.
+func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, muted bool) {
 	if m.failed {
 		clear(dst)
 		return false, true
@@ -66,7 +71,7 @@ func (m *Mono) ProcessBlock(dst, src []float32) (ok, muted bool) {
 	}
 	if m.model != nil {
 		target := 0
-		if m.Bypassed() {
+		if generation%2 != 0 || m.Bypassed() {
 			target = fadeSamples
 		}
 		if !enabled {

@@ -195,3 +195,44 @@ func BenchmarkDiagnostics(b *testing.B) {
 		}
 	}
 }
+
+func TestTunerDiagnostics(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		r, err := newNAMRoute(2, 1, 256, []byte(doubleGainModel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &analysis{}
+		r.analysis = a
+		var d *diagnostics
+		if enabled {
+			d = newDiagnostics(config.Config{}, true)
+		}
+		cb := r.callbacks(d)
+		r.mono.SetGains(-20, 0)
+		r.mono.ToggleTuner()
+		in := bytes.Repeat(pcm(-1, .5), 256)
+		out := make([]byte, 256*8)
+		cb.Data(out, in, 256)
+		if !bytes.Equal(out, make([]byte, len(out))) {
+			t.Fatal("mute")
+		}
+		r.mono.SetMuted(false)
+		dry := bytes.Repeat(pcm(.05, .05), 256)
+		if n := testing.AllocsPerRun(100, func() { cb.Data(out, in, 256) }); n != 0 || a.write.Load() != 102 {
+			t.Fatal(n, a.write.Load())
+		}
+		if !bytes.Equal(out, dry) || a.slots[101].samples[255] != .5 {
+			t.Fatal("dry or PRE")
+		}
+		r.mono.SetGains(0, 0)
+		cb.Data(out[:8], pcm(0, math.MaxFloat32), 1)
+		cb.Stop()
+		if r.fault.Load() != faultInference || a.write.Load() != 102 || !bytes.Equal(out[:8], pcm(0, 0)) {
+			t.Fatal("fault")
+		}
+		if enabled && (d.Count != 102 || d.fault.Kind != "inference") {
+			t.Fatal(d.summary())
+		}
+	}
+}

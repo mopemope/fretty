@@ -93,7 +93,7 @@ func reportPeriod(w io.Writer, name string, actual, want uint32) {
 	}
 }
 
-func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, riff bool) (*stream, error) {
+func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, riff bool, analysis *analysis) (*stream, error) {
 	in, err := pulseID(a.InputDevice)
 	if err != nil {
 		return nil, fmt.Errorf("input_device: %w", err)
@@ -135,6 +135,7 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, riff bool
 	if err != nil {
 		return nil, err
 	}
+	r.analysis = analysis
 	s.route = r
 	var cfg malgo.DeviceConfig
 	callbacks := r.callbacks(d)

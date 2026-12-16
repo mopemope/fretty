@@ -13,10 +13,11 @@ const (
 // Controls is the part of Mono shared with the UI. Its zero value is
 // muted at unity gain. Do not copy after first use.
 type Controls struct {
-	peaks   atomic.Uint64
-	enabled atomic.Bool
-	bypass  atomic.Bool
-	gains   atomic.Pointer[gains]
+	peaks      atomic.Uint64
+	generation atomic.Uint64
+	enabled    atomic.Bool
+	bypass     atomic.Bool
+	gains      atomic.Pointer[gains]
 }
 
 type gains struct{ input, output float32 }
@@ -37,3 +38,9 @@ func (c *Controls) SetBypass(on bool) { c.bypass.Store(on) }
 
 // Bypassed reports the requested switch position.
 func (c *Controls) Bypassed() bool { return c.bypass.Load() }
+
+// ToggleTuner changes the dry override independently of manual bypass.
+// Odd generations are active. Every transition invalidates old readings.
+func (c *Controls) ToggleTuner() uint64 { return c.generation.Add(1) }
+
+func (c *Controls) Generation() uint64 { return c.generation.Load() }
