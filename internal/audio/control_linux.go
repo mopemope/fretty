@@ -19,24 +19,12 @@ import (
 
 // prepare finishes all model I/O and prewarming before PulseAudio is initialized.
 func prepare(preset config.Preset) (*dsp.Mono, error) {
-	path := preset.ModelFile
-	if path == "" {
+	if preset.ModelFile == "" {
 		return &dsp.Mono{}, nil
 	}
-	info, err := os.Stat(path)
+	mono, err := dsp.LoadNAM(preset.ModelFile)
 	if err != nil {
-		return nil, fmt.Errorf("model_file: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("model_file には通常ファイルを指定してください")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("model_file: %w", err)
-	}
-	mono, err := dsp.NewNAM(data)
-	if err != nil {
-		return nil, fmt.Errorf("NAM モデルを初期化できません: %w", err)
+		return nil, err
 	}
 	mono.SetGains(preset.InputDB, preset.OutputDB)
 	return mono, nil
