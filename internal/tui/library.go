@@ -30,7 +30,7 @@ func RunLibrary(in io.Reader, out io.Writer, dir string) error {
 }
 
 type browser struct {
-	midiTarget                       bool
+	midiTarget                       *library.Entry // latest requested Rig while a MIDI switch is pending
 	session                          *library.Session
 	cancel                           context.CancelFunc
 	queued                           string
@@ -98,8 +98,9 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	if b.queued != "" {
 		key := b.queued
 		b.queued = ""
-		return p.prepareSwitch(key)
+		return p.prepareTarget(key, b.midiTarget)
 	}
+	b.midiTarget = nil
 	b.busy = false
 	b.switching = false
 	if b.interrupted {
@@ -269,7 +270,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		b.interruptSwitch()
 	}
-	if b.busy && b.switching && !b.midiTarget && !b.interrupted && b.poll == nil && s.Return == nil && !msg.IsRepeat && (key == "p" || key == "v") {
+	if b.busy && b.switching && b.midiTarget == nil && !b.interrupted && b.poll == nil && s.Return == nil && !msg.IsRepeat && (key == "p" || key == "v") {
 		b.queued = key
 		b.cancel()
 	}
@@ -359,7 +360,7 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
 	b.switching, b.busy = true, true
-	b.midiTarget = target != nil
+	b.midiTarget = target
 	evaluate, restore := b.session.Evaluate, b.session.Return
 	prepare := b.session.PreparePlayback
 	if prepare == nil {
@@ -370,6 +371,9 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 		if key == "n" {
 			result.next = restore
 		} else {
+			if ctx.Err() != nil {
+				return libraryResult{err: ctx.Err()}
+			}
 			if target != nil {
 				// Load, check the catalog hash and pin assets off the event loop.
 				d := library.Draft{Preset: q}
@@ -377,6 +381,9 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 					return libraryResult{err: err}
 				}
 				q = d.Preset
+				if ctx.Err() != nil {
+					return libraryResult{err: ctx.Err()}
+				}
 			}
 			result.next, result.err = prepare(ctx, q)
 			if result.err == nil && key == "v" && ctx.Err() == nil {
