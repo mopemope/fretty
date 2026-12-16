@@ -11,6 +11,7 @@ import (
 // A Mono must not be copied after first use.
 type Mono struct {
 	Controls
+	click                 metronome
 	inputGain, outputGain gainRamp
 	info                  NAMInfo
 	model                 *nam.Model
@@ -49,8 +50,11 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 		clear(dst)
 		return false, true
 	}
-	enabled := m.enabled.Load()
+	play := m.playback.Load()
+	enabled := play&audible != 0
+	dry := generation%2 != 0 || m.Bypassed()
 	m.applyGains(m.gains.Load(), enabled)
+	clickGain := m.outputGain
 	if enabled {
 		for i := range dst {
 			gain := m.inputGain.next()
@@ -71,7 +75,7 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 	}
 	if m.model != nil {
 		target := 0
-		if generation%2 != 0 || m.Bypassed() {
+		if dry {
 			target = fadeSamples
 		}
 		if !enabled {
@@ -97,6 +101,9 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 		if !enabled {
 			clear(dst)
 		}
+	}
+	if enabled && generation%2 == 0 && play&tempoMask != 0 {
+		m.click.mix(dst, play, clickGain)
 	}
 	return true, !enabled
 }

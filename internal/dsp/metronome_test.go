@@ -1,0 +1,137 @@
+package dsp
+
+import (
+	"math"
+	"slices"
+	"testing"
+)
+
+func TestClickClock(t *testing.T) {
+	for _, bpm := range []int{40, 120, 137, 240} {
+		var m Mono
+		m.SetMuted(false)
+		m.SetMetronome(bpm)
+		var block [512]float32
+		beats := 9
+		if bpm == 137 {
+			beats = 1024
+		}
+		next, beat := 0, 0
+		for start := 0; beat < beats; start += len(block) {
+			m.Process(block[:], nil)
+			for i, x := range block {
+				pos := start + i
+				if pos == next {
+					want := clicks[1][0]
+					if beat%4 == 0 {
+						want = clicks[0][0]
+					}
+					if x != want {
+						t.Fatalf("%d BPM beat %d at %d: %g", bpm, beat, pos, x)
+					}
+					beat++
+					next = (beat*beatUnits + bpm - 1) / bpm
+				} else if x == clicks[0][0] || x == clicks[1][0] {
+					t.Fatal("extra beat", pos)
+				}
+			}
+		}
+	}
+}
+
+func TestClickSplitAndTempo(t *testing.T) {
+	render := func(size int) []float32 {
+		var m Mono
+		m.SetMuted(false)
+		dst := make([]float32, 50000)
+		for _, part := range []struct{ bpm, start, end int }{{120, 0, 12000}, {240, 12000, len(dst)}} {
+			m.SetMetronome(part.bpm)
+			for i := part.start; i < part.end; i += size {
+				m.Process(dst[i:min(i+size, part.end)], nil)
+			}
+		}
+		return dst
+	}
+	ref := render(512)
+	for _, n := range []int{1, 17, 256, 511} {
+		if !slices.Equal(ref, render(n)) {
+			t.Fatal(n)
+		}
+	}
+	for i, v := range ref {
+		var want float32
+		for beat, start := range []int{0, 18000, 30000, 42000} {
+			if j := i - start; j >= 0 && j < 240 {
+				want = clicks[min(1, beat)][j]
+			}
+		}
+		if v != want {
+			t.Fatal(i, v, want)
+		}
+	}
+}
+
+func TestClickMix(t *testing.T) {
+	var m Mono
+	m.SetMuted(false)
+	var out [256]float32
+	for _, db := range []int{-20, 0, 12} {
+		m.SetGains(12, db)
+		m.SetMetronome(0)
+		m.SetMetronome(120)
+		m.Process(out[:], nil)
+		scale := float32(1)
+		if db < 0 {
+			scale = .1
+		}
+		if out[0] != clicks[0][0]*scale {
+			t.Fatal(db, out[0])
+		}
+	}
+	m.SetGains(0, 0)
+	m.Process(out[:], nil) // Apply unity before publishing the next target.
+	m.SetMetronome(0)
+	m.SetMetronome(120)
+	m.SetGainTarget(0, -20)
+	m.Process(out[:], nil)
+	for i, v := range clicks[0] {
+		if math.Abs(float64(out[i])-float64(v)*math.Pow(10, -float64(i+1)/240)) > 1e-8 {
+			t.Fatal(i)
+		}
+	}
+	m.SetGains(0, 0)
+	m.Process(out[:], nil) // Apply unity before publishing the next target.
+	m.SetMetronome(0)
+	m.SetMetronome(120)
+	in := []float32{.99, 1, -1, 1.1, -1.1}
+	m.Process(out[:], in)
+	if out[0] >= 1 || out[0] <= .99 || !slices.Equal(out[1:5], in[1:]) {
+		t.Fatal(out[:5])
+	}
+	m.SetMetronome(0)
+	in = tone(256)
+	m.Process(out[:], in)
+	if !slices.Equal(out[:], in) {
+		t.Fatal("off changed guitar")
+	}
+}
+func clickLoop() func() {
+	var m Mono
+	m.SetMuted(false)
+	m.SetMetronome(137)
+	var out [256]float32
+	in := tone(256)
+	return func() { m.Process(out[:], in) }
+}
+func TestClickAllocation(t *testing.T) {
+	if n := testing.AllocsPerRun(1000, clickLoop()); n != 0 {
+		t.Fatal(n)
+	}
+}
+func BenchmarkClick(b *testing.B) {
+	run := clickLoop()
+	b.ReportAllocs()
+	for b.Loop() {
+		run()
+	}
+}

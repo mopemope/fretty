@@ -21,3 +21,8 @@
 - internal/tui/{panel,memory_test}.go、README、本文書。NAM 読込時に a でゲイン A/B を切り替え、矢印・0 で編集。GAIN A/B は選択中のゲイン組。
 - 再レビューでリフでもリピート通知を要求し、A/B 切替時の公開値を音声出力で検証。再検証成功。BenchmarkMemory は 956.8 ns/op、0 allocs/op。
 - PR 2a 記載の音声検証成功。BenchmarkMemory（組の交換・公開と 256 標本のバイパス処理、端末描画を除く）920.2 ns/op、0 B/op、0 allocs/op。端末ごとのキーリピート通知は未確認。
+
+## PR 3 · codex/practice-click
+
+- internal/dsp/{controls,mono,metronome,metronome_test}.go、internal/tui/panel.go、internal/{audio,tui}/click_test.go、README、architecture.md、本文書。実入力 TUI の解除中に k で開始・停止、[ と ] でテンポ変更。
+- PR 2a 記載の音声検証成功。BenchmarkClick（137 BPM、バイパス 256 標本）953.1 ns/op、0 B/op、0 allocs/op。137 BPM の 1,024 拍、120 → 240 BPM の途中変更、可変ブロック、合成 NAM の PRE / POST と異常時の全消音を確認。クリックの聴感と実機の周期内処理は未確認。
