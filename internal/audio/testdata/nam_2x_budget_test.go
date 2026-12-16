@@ -51,7 +51,7 @@ func probeRoute(t testing.TB, s dsp.Rig, n int, mode string) func() {
 		x[2*i] = float32(.25 * math.Sin(2*math.Pi*float64(i)/64))
 	}
 	in, out := pcm(x...), make([]byte, 8*n)
-	return func() {
+	run := func() {
 		if change != nil {
 			change.pos = 0
 		}
@@ -59,6 +59,21 @@ func probeRoute(t testing.TB, s dsp.Rig, n int, mode string) func() {
 			t.Fatal("probe failed")
 		}
 	}
+	// Validate the warmed fixture outside the measured interval. A silent
+	// route can return success, as can a fade that already retired one Rig.
+	for range 32 {
+		run()
+	}
+	live := func(x []float32) bool {
+		return slices.ContainsFunc(x, func(v float32) bool { return v != 0 })
+	}
+	if !live(r.scratch) || !live(r.right) {
+		t.Fatal("silent output channel")
+	}
+	if change != nil && (r.pending.Load() != change || change.pos != n || !live(change.work) || !live(change.right)) {
+		t.Fatal("expected active two-channel overlap")
+	}
+	return run
 }
 
 func TestNAMBudgetRoutes(t *testing.T) {
@@ -67,9 +82,6 @@ func TestNAMBudgetRoutes(t *testing.T) {
 		for _, mode := range []string{"1x", "2x", "1dual", "1to2", "2dual"} {
 			t.Run(name+"/"+mode, func(t *testing.T) {
 				run := probeRoute(t, s, 128, mode)
-				for range 32 {
-					run()
-				}
 				if got := testing.AllocsPerRun(10, run); got != 0 {
 					t.Fatal(got)
 				}
@@ -85,9 +97,6 @@ func BenchmarkNAMBudget(b *testing.B) {
 			for _, mode := range []string{"1x", "2x", "1dual", "1to2", "2dual"} {
 				b.Run(fmt.Sprintf("%s/%d/%s", name, n, mode), func(b *testing.B) {
 					run := probeRoute(b, s, n, mode)
-					for range 32 {
-						run()
-					}
 					times := make([]time.Duration, b.N)
 					b.ReportAllocs()
 					b.ResetTimer()

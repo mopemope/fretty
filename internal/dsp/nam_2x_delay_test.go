@@ -26,8 +26,8 @@ func identityRig(t *testing.T, sides ...string) Rig {
 func TestNAMProbeParallel(t *testing.T) {
 	for _, extra := range []string{"left", "right"} {
 		rig := identityRig(t, "", "left", "right", extra)
-		render := func(compensate bool, sizes ...int) ([]float32, []float32) {
-			m := PrepareNAMProbe(t, rig, true, false)
+		render := func(padded, compensate bool, sizes ...int) ([]float32, []float32) {
+			m := PrepareNAMProbe(t, rig, !padded, padded)
 			if !compensate {
 				m.chain.mixer = nil
 			}
@@ -47,14 +47,20 @@ func TestNAMProbeParallel(t *testing.T) {
 			return l, r
 		}
 		peak := func(v []float32) int { return slices.Index(v, slices.Max(v)) }
-		a, b := render(false, 512)
+		a, b := render(false, false, 512)
 		if peak(a) != 144 || peak(b) != 96 {
 			t.Fatal("uncompensated", peak(a), peak(b))
 		}
-		a, b = render(true, 512)
-		x, y := render(true, 1, 17, 64, 128, 256, 512, 3)
+		a, b = render(false, true, 512)
+		x, y := render(false, true, 1, 17, 64, 128, 256, 512, 3)
 		if peak(a) != 144 || peak(b) != 144 || !slices.Equal(x, a) || !slices.Equal(y, b) {
 			t.Fatal("alignment", peak(a), peak(b))
+		}
+		// The old 1x Rig needs the same absolute delay on both lanes
+		// before it can fade into the compensated 2x Rig.
+		oldL, oldR := render(true, true, 1, 17, 64, 128, 256, 512, 3)
+		if peak(oldL) != 144 || !slices.Equal(oldL, oldR) || oldL[144] != 1 {
+			t.Fatal("padded 1x", peak(oldL), peak(oldR))
 		}
 		t.Logf("extra=%s peaks 144/96 -> %d/%d", extra, peak(a), peak(b))
 	}
