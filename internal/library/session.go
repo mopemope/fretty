@@ -140,7 +140,7 @@ func (d *Draft) Apply(key string, e Entry) error {
 				return fmt.Errorf("一覧の取得後に %q が変更されています", e.Path)
 			}
 			q.Rig.FullScale = p.Rig.FullScale
-			q, err = Pin(q)
+			q, err = pin(q, true)
 			if err != nil {
 				return err
 			}
@@ -220,6 +220,16 @@ func (d *Draft) Apply(key string, e Entry) error {
 		default:
 			blocks[i].Size = "smallest"
 		}
+		// Validate the selected stage, independently of the catalog cursor.
+		// The rest of the Rig may still be incomplete during editing.
+		data, hash, err := blocks[i].ReadAsset()
+		if err != nil {
+			return err
+		}
+		if _, err := dsp.NewSizedNAM(data, blocks[i].Size); err != nil {
+			return err
+		}
+		blocks[i].SHA256 = hash
 	default:
 		return fmt.Errorf("不明な操作 %q", key)
 	}

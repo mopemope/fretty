@@ -30,6 +30,8 @@ func RunLibrary(in io.Reader, out io.Writer, dir string) error {
 }
 
 type browser struct {
+	// Only compare identity until the worker returns its private draft.
+	validating                       *library.Draft
 	midiTarget                       *library.Entry // latest requested Rig while a MIDI switch is pending
 	session                          *library.Session
 	cancel                           context.CancelFunc
@@ -83,6 +85,8 @@ func (b *browser) entry() library.Entry {
 }
 
 type libraryResult struct {
+	edited       *library.Draft
+	loadedRig    bool
 	next, backup *library.Ready
 	fade         *library.Fade
 	saved        string
@@ -91,6 +95,13 @@ type libraryResult struct {
 
 func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	b := p.browser
+	if msg.edited != nil {
+		// Esc may have discarded this edit and started another operation.
+		if b.validating != msg.edited {
+			return p, nil
+		}
+		b.validating = nil
+	}
 	if b.cancel != nil {
 		defer b.cancel()
 		b.cancel = nil
@@ -114,6 +125,14 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 			b.visible = false
 		}
 		b.status = msg.err.Error()
+		return p, nil
+	}
+	if msg.edited != nil {
+		b.draft.Change(msg.edited.Preset)
+		if msg.loadedRig {
+			b.draft.Index = 0
+			b.markRecent()
+		}
 		return p, nil
 	}
 	if msg.saved != "" {
@@ -265,6 +284,11 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, tea.Quit
 	}
 	if key == "esc" {
+		if b.validating != nil {
+			b.validating = nil
+			b.busy, b.visible = false, false
+			return p, nil
+		}
 		if b.poll != nil {
 			p.mute(true)
 		}
@@ -316,14 +340,23 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+y":
 		b.draft.Undo(true)
 	case "+", "enter", "x", "d", "h", "l", "z", "w":
-		if err := b.draft.Apply(key, b.entry()); err != nil {
-			b.status = err.Error()
-		} else if key == "+" || key == "enter" {
-			s.Clock++
-			s.Entries[b.ids[b.cursor]].Recent = s.Clock
-			if b.recent {
-				b.filter()
+		e := b.entry()
+		selectAsset := key == "+" || key == "enter"
+		if key == "z" || selectAsset && e.Kind == "rig" {
+			// File I/O and NAM construction stay off the event loop. Only the
+			// UI owns the real undo/redo stacks, and busy keeps selection stable.
+			candidate := library.Draft{Preset: b.draft.Preset, Index: b.draft.Index}
+			b.busy = true
+			b.validating = &candidate
+			return p, func() tea.Msg {
+				err := candidate.Apply(key, e)
+				return libraryResult{edited: &candidate, loadedRig: selectAsset, err: err}
 			}
+		}
+		if err := b.draft.Apply(key, e); err != nil {
+			b.status = err.Error()
+		} else if selectAsset {
+			b.markRecent()
 		}
 	case "v", "p":
 		if s.Offline {
@@ -333,6 +366,15 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p.prepareSwitch(key)
 	}
 	return p, nil
+}
+
+func (b *browser) markRecent() {
+	s := b.session
+	s.Clock++
+	s.Entries[b.ids[b.cursor]].Recent = s.Clock
+	if b.recent {
+		b.filter()
+	}
 }
 
 func (p *panel) openLibrary(live bool) {

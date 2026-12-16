@@ -116,9 +116,11 @@ func TestDraftHistory(t *testing.T) {
 	}
 	apply("d")
 	apply("h")
-	apply("z")
+	if err := d.Apply("z", c.Entries[0]); err == nil {
+		t.Fatal("fixed size")
+	}
 	b := d.Preset.Rig.Blocks
-	if b[0].ID == b[1].ID || b[1].ID != "amp" || b[0].Size != "smallest" || len(p.Rig.Blocks) != 1 || p.Rig.Blocks[0].Size != "" {
+	if b[0].ID == b[1].ID || b[1].ID != "amp" || b[0].Size != "" || len(p.Rig.Blocks) != 1 || p.Rig.Blocks[0].Size != "" {
 		t.Fatal(b)
 	}
 	apply("x")

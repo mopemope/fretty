@@ -28,6 +28,12 @@ func Clone(p config.Preset) config.Preset {
 
 // Pin binds previously unhashed references and rejects drift before reuse.
 func Pin(p config.Preset) (config.Preset, error) {
+	return pin(p, false)
+}
+
+// Draft imports do not run the full playback probe. Check explicit size
+// restrictions against the bytes being pinned before recording an edit.
+func pin(p config.Preset, checkSizes bool) (config.Preset, error) {
 	if p.Rig == nil {
 		return config.Preset{}, errors.New("Rig が必要です")
 	}
@@ -38,6 +44,16 @@ func Pin(p config.Preset) (config.Preset, error) {
 			return config.Preset{}, fmt.Errorf("%q: %w", b.ID, err)
 		}
 		b.SHA256 = hash
+		if checkSizes && b.Size != "" {
+			if b.Kind != "nam" {
+				return config.Preset{}, fmt.Errorf("%q: size は NAM 専用です", b.ID)
+			}
+			if b.Size != "default" && b.Size != "full" {
+				if _, err := dsp.NewSizedNAM(data, b.Size); err != nil {
+					return config.Preset{}, fmt.Errorf("%q: %w", b.ID, err)
+				}
+			}
+		}
 		if b.Kind == "nam" {
 			var e Entry
 			if e.metadata(data) == nil {
