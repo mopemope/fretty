@@ -92,6 +92,10 @@ func LoadRig(path string) (Preset, error) {
 			return Preset{}, errors.New("block に file と id が必要です")
 		}
 		switch b.Role {
+		case "room", "reverb":
+			if b.Kind != "ir" {
+				return Preset{}, errors.New("room / reverb は IR 専用です")
+			}
 		case "", "unknown", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq":
 		default:
 			return Preset{}, fmt.Errorf("不明な role %q", b.Role)
@@ -104,7 +108,11 @@ func LoadRig(path string) (Preset, error) {
 	if _, err := r.SplitIndex(); err != nil {
 		return Preset{}, err
 	}
-	return Preset{RigHash: fmt.Sprintf("%x", sha256.Sum256(value)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, Rig: r}, nil
+	source, err := filepath.Abs(path)
+	if err != nil {
+		return Preset{}, err
+	}
+	return Preset{RigPath: source, RigHash: fmt.Sprintf("%x", sha256.Sum256(value)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, Rig: r}, nil
 }
 
 func (p Preset) HasEffects() bool { return p.ModelFile != "" || p.Rig != nil }

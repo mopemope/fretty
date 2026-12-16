@@ -3,6 +3,7 @@ package dsp
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"math"
 )
 
@@ -11,6 +12,9 @@ const maxTaps = 4096
 var errWave = errors.New("IR は 48 kHz mono / stereo WAV (PCM16/24 または float32) が必要です")
 
 func decodeIR(w []byte) ([][]float32, error) {
+	return decodeWave(w, maxTaps)
+}
+func decodeWave(w []byte, limit int) ([][]float32, error) {
 	le := binary.LittleEndian
 	if len(w) < 12 || string(w[:4]) != "RIFF" || string(w[8:12]) != "WAVE" || uint64(le.Uint32(w[4:])) != uint64(len(w)-8) {
 		return nil, errWave
@@ -52,8 +56,8 @@ func decodeIR(w []byte) ([][]float32, error) {
 	if (channels != 1 && channels != 2) || le.Uint32(format[4:]) != 48000 || le.Uint32(format[8:]) != 48000*uint32(stride) || int(le.Uint16(format[12:])) != stride || len(data) == 0 || len(data)%stride != 0 {
 		return nil, errWave
 	}
-	if len(data)/stride > maxTaps {
-		return nil, errors.New("IR が1chあたり4096サンプルを超えています")
+	if len(data)/stride > limit {
+		return nil, fmt.Errorf("IR が1chあたり%dサンプルを超えています", limit)
 	}
 	frames := len(data) / stride
 	planes := make([][]float32, channels)
@@ -80,11 +84,15 @@ func decodeIR(w []byte) ([][]float32, error) {
 }
 
 type fir struct {
+	tail          *roomTail
+	length        int
 	taps, history []float32
 	pos           int
 }
 
-func newFIR(taps []float32) *fir { return &fir{taps: taps, history: make([]float32, 2*len(taps))} }
+func newFIR(taps []float32) *fir {
+	return &fir{length: len(taps), taps: taps, history: make([]float32, 2*len(taps))}
+}
 
 // Mirror the ring so that each dot product reads a contiguous window.
 func (f *fir) process(x []float32) {
@@ -99,6 +107,9 @@ func (f *fir) process(x []float32) {
 		var sum float64
 		for j, k := range f.taps {
 			sum += float64(k) * float64(h[j])
+		}
+		if f.tail != nil {
+			sum += f.tail.step(v)
 		}
 		x[i] = float32(sum)
 	}

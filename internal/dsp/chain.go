@@ -173,6 +173,7 @@ func (r Rig) Prepare() (*Mono, error) {
 	if split < len(r.Blocks) {
 		c.right = &rightChannel{}
 	}
+	remaining := roomBudget
 	seen := map[string]bool{}
 	e := Edit{Gate: r.Gate, Master: r.Master}
 	if e.Gate == (Gate{}) {
@@ -211,14 +212,28 @@ func (r Rig) Prepare() (*Mono, error) {
 			if b.Size != "" {
 				return nil, fmt.Errorf("%q: IR に size は指定できません", b.ID)
 			}
-			taps, err := decodeIR(data)
+			limit, build := maxTaps, newFIR
+			if b.Role == "room" || b.Role == "reverb" {
+				limit, build = maxRoomTaps, newRoom
+			}
+			taps, err := decodeWave(data, limit)
 			if err != nil {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
-			s.ir = newFIR(taps[0])
+			if limit == maxRoomTaps {
+				channels := len(taps)
+				if s.merged {
+					channels = 2
+				}
+				remaining -= channels * roomBytes(len(taps[0]))
+				if remaining < 0 {
+					return nil, fmt.Errorf("%q: Room / Reverb IR が Rig のメモリ上限 8 MiB を超えています", b.ID)
+				}
+			}
+			s.ir = build(taps[0])
 			if s.merged {
 				// One set of mono taps may be shared, never the FIR history.
-				s.second = &irChannel{ir: newFIR(taps[len(taps)-1])}
+				s.second = &irChannel{ir: build(taps[len(taps)-1])}
 			} else if len(taps) == 2 {
 				if split < len(r.Blocks) {
 					return nil, fmt.Errorf("%q: 合流前の IR は mono を指定してください", b.ID)
@@ -227,7 +242,7 @@ func (r Rig) Prepare() (*Mono, error) {
 					return nil, fmt.Errorf("%q: ステレオ IR は最終段にのみ配置できます", b.ID)
 				}
 				c.right = &rightChannel{}
-				s.second = &irChannel{ir: newFIR(taps[1])}
+				s.second = &irChannel{ir: build(taps[1])}
 			}
 			if len(taps) == 2 {
 				c.stereoIR = true
@@ -410,9 +425,9 @@ func (s *stage) bypass(scratch []float32) bool {
 		s.active = false
 		s.pre, s.post = equalizer{}, equalizer{}
 		if s.ir != nil {
-			clear(s.ir.history)
+			s.ir.reset()
 			if s.second != nil {
-				clear(s.second.ir.history)
+				s.second.ir.reset()
 				s.second.pre, s.second.post = equalizer{}, equalizer{}
 			}
 		}

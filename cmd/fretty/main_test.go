@@ -30,6 +30,9 @@ func TestRun(t *testing.T) {
 		{"help", []string{"help"}, 0, usage},
 		{"flag", []string{"--help"}, 0, usage},
 
+		{"MIDI path", []string{"tui", "--file", "x", "--rig", "r", "--library", "d", "--midi", "/dev/zero"}, 2, ""},
+		{"MIDI requires library", []string{"tui", "--file", "x", "--rig", "r", "--midi", "/dev/snd/midiC0D0"}, 2, ""},
+		{"MIDI syntax", []string{"tui", "--file", "missing", "--rig", "r", "--library", "d", "--midi", "/dev/snd/midiC0D0"}, 1, ""},
 		{"demo requires terminal", []string{"tui", "--demo"}, 1, ""},
 		{"demo rejects device config", []string{"tui", "--demo", "--file", "example"}, 2, ""},
 		{"missing model", validate(file("valid", body)), 0, success},

@@ -10,6 +10,7 @@ import (
 
 // Preset holds the model and initial gains. Legacy configurations start unnamed at 0 dB.
 type Preset struct {
+	RigPath           string `json:"-"` // Absolute source path for catalog navigation only.
 	RigHash           string // Digest of the source Rig JSON, never serialized.
 	Rig               *dsp.Rig
 	Name              string
