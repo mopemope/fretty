@@ -1,0 +1,92 @@
+package tui
+
+import (
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/tuner"
+	"strings"
+	"testing"
+)
+
+func TestGainMemory(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Amp", config.Preset{Name: "Clean", ModelFile: "a", InputDB: -20, OutputDB: -6})
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+	key := func(k rune) { send(tea.KeyPressMsg{Code: k}) }
+	size := tea.WindowSizeMsg{Width: 38, Height: 10}
+	send(size)
+	check := func(label string, in, out int) {
+		t.Helper()
+		v := p.View().Content
+		if !strings.Contains(v, "MODEL "+label+" ") || p.input != in || p.output != out || strings.Count(v, "\n") != 9 {
+			t.Fatal(v)
+		}
+		for _, l := range strings.Split(v, "\n") {
+			if ansi.StringWidth(l) > 38 {
+				t.Fatal(l)
+			}
+		}
+	}
+	check("A", -20, -6)
+	key(tea.KeyRight)
+	key('b')
+	key('a')
+	check("B", -20, -6)
+	if !p.muted || !m.Bypassed() {
+		t.Fatal(p)
+	}
+	key(tea.KeyDown)
+	key('0')
+	send(tea.KeyPressMsg{Code: 'a', IsRepeat: true})
+	check("B", -20, 0)
+	key('u')
+	var x [1]float32
+	if !m.Process(x[:], []float32{1}) || x[0] != .1 {
+		t.Fatal(x)
+	}
+	p.held.Input = 1
+	key('a')
+	check("A", -19, -6)
+	if p.muted || !m.Bypassed() || p.held.Input != 1 {
+		t.Fatal(p)
+	}
+	key('t')
+	key('a')
+	check("A", -19, -6)
+	key('t')
+	send(tea.BlurMsg{})
+	key('a')
+	send(tea.FocusMsg{})
+	send(tea.WindowSizeMsg{Width: 37, Height: 10})
+	key('a')
+	send(size)
+	check("A", -19, -6)
+	key('a')
+	check("B", -20, 0)
+	if !p.muted {
+		t.Fatal(p)
+	}
+}
+func memoryLoop() func() {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Amp", config.Preset{ModelFile: "a", InputDB: -60})
+	p.input, p.output = 0, -60
+	p.mute(false)
+	var in, out [256]float32
+	return func() { p.swapMemory(); m.Process(out[:], in[:]) }
+}
+func TestMemoryAllocation(t *testing.T) {
+	if n := testing.AllocsPerRun(100, memoryLoop()); n != 0 {
+		t.Fatal(n)
+	}
+}
+func BenchmarkMemory(b *testing.B) {
+	run := memoryLoop()
+	b.ReportAllocs()
+	for b.Loop() {
+		run()
+	}
+}

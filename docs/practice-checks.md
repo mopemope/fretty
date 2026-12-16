@@ -15,3 +15,8 @@
 - 再レビューで補間途中に片側の目標だけを変えた場合の進捗ずれを修正。再検証成功。BenchmarkRamp は 1024 ns/op、0 allocs/op。並行公開と合成 NAM の b / t 併用時も検査した。
 - 以降の音声検証は `CGO_ENABLED=1 go test -count=1 -race ./internal/audio ./internal/dsp ./internal/tui ./cmd/fretty`、`CGO_ENABLED=1 go test -run '^$' -bench 'Benchmark(Ramp|Click|Memory)' -benchmem ./internal/dsp ./internal/tui`、`make check-audio`、`git diff --check`。
 - 音声検証成功。BenchmarkRamp（256 標本、毎回変更）967.2 ns/op、0 B/op、0 allocs/op。合成 NAM の DRY でも左右一致と相反するゲイン変更時の振幅を検証。
+
+## PR 2b · codex/gain-memory
+
+- internal/tui/{panel,memory_test}.go、README、本文書。NAM 読込時に a でゲイン A/B を切り替え、矢印・0 で編集。MODEL 行の A/B は選択中のゲイン組。
+- PR 2a 記載の音声検証成功。BenchmarkMemory（組の交換・公開と 256 標本のバイパス処理、端末描画を除く）920.2 ns/op、0 B/op、0 allocs/op。端末ごとのキーリピート通知は未確認。

@@ -19,6 +19,8 @@ import (
 )
 
 type panel struct {
+	otherInput, otherOutput  int
+	memoryB                  bool
 	latest                   func() tuner.Reading
 	generation               uint64
 	reading                  tuner.Reading
@@ -46,7 +48,11 @@ func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 		}
 		return r
 	}, name)
-	return panel{controls: controls, hasNAM: preset.ModelFile != "", name: name, muted: true, input: preset.InputDB, output: preset.OutputDB}
+	return panel{
+		controls: controls, hasNAM: preset.ModelFile != "", name: name, muted: true,
+		input: preset.InputDB, output: preset.OutputDB,
+		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
+	}
 }
 
 func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading) error {
@@ -118,6 +124,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.generation = p.controls.ToggleTuner()
 				p.reading = tuner.Reading{}
 			}
+		case "a":
+			if p.hasNAM && !p.tuning() && !msg.IsRepeat {
+				p.swapMemory()
+			}
 		case "b":
 			if !p.tuning() && p.hasNAM && !msg.IsRepeat {
 				p.controls.SetBypass(!p.controls.Bypassed())
@@ -156,6 +166,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return p, nil
+}
+
+func (p *panel) swapMemory() {
+	p.input, p.otherInput = p.otherInput, p.input
+	p.output, p.otherOutput = p.otherOutput, p.output
+	p.memoryB = !p.memoryB
+	p.controls.SetGainTarget(p.input, p.output)
 }
 
 func gainRow(label string, db int, selected bool, width int) string {
@@ -211,9 +228,19 @@ func (p panel) View() tea.View {
 		}
 		header += "  " + mode + "  [b] 切替"
 	}
+	label := "MODEL   "
+	if p.hasNAM {
+		label = "MODEL A "
+		if p.memoryB {
+			label = "MODEL B "
+		}
+		if !p.tuning() {
+			lower = "[a] ゲイン A/B"
+		}
+	}
 	lines := []string{
 		header + strings.Repeat(" ", max(0, w-ansi.StringWidth(header)-ansi.StringWidth(state))) + state,
-		"MODEL   " + ansi.Truncate(p.name, w-8, "…"),
+		label + ansi.Truncate(p.name, w-8, "…"),
 		upper,
 		gainRow("INPUT", p.input, !p.outputSelected, w),
 		meterRow("PRE", p.current.Input, p.held.Input, w),
