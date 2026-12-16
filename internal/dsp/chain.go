@@ -18,6 +18,7 @@ type Block struct {
 	Calibrate      bool    `json:"calibrate,omitzero"`
 	SendCalibrated bool    `json:"send_calibrated,omitzero"`
 	ID             string  `json:"id"`
+	Branch         string  `json:"branch,omitempty"`
 	Kind           string  `json:"kind"`
 	Role           string  `json:"role"`
 	File           string  `json:"file"`
@@ -35,7 +36,52 @@ type Rig struct {
 	Blocks    []Block  `json:"blocks"`
 }
 
+// SplitIndex returns the shared prefix length. Within each branch the
+// original block order and edit indices are preserved.
+func (r Rig) SplitIndex() (int, error) {
+	split := len(r.Blocks)
+	var left, right bool
+	for i, b := range r.Blocks {
+		switch b.Branch {
+		case "":
+			if left || right {
+				return 0, fmt.Errorf("%q: 分岐後に共有段は置けません", b.ID)
+			}
+			continue
+		case "left":
+			left = true
+		case "right":
+			right = true
+		default:
+			return 0, fmt.Errorf("%q: branch は left または right です", b.ID)
+		}
+		split = min(split, i)
+	}
+	if left != right {
+		return 0, fmt.Errorf("分岐には left と right の両方が必要です")
+	}
+	return split, nil
+}
+
+// Every output receiving a calibrated send must have a downstream NAM.
+func (r Rig) hasReceiver(index int) bool {
+	branch := r.Blocks[index].Branch
+	var left, right bool
+	for _, later := range r.Blocks[index+1:] {
+		if later.Kind != "nam" {
+			continue
+		}
+		if later.Branch == branch {
+			return true
+		}
+		left = left || later.Branch == "left"
+		right = right || later.Branch == "right"
+	}
+	return branch == "" && left && right
+}
+
 type stage struct {
+	right  bool
 	active bool
 
 	model      namProcessor
@@ -45,20 +91,21 @@ type stage struct {
 	input      float32
 }
 
-// Only the last IR may expand mono into stereo. Its input and pre-EQ
-// are shared, while each output owns its FIR, post-EQ and master history.
-type stereoTail struct {
+// Split rigs own their FIRs in the individual stages. Only a terminal
+// two-channel IR needs a second FIR and post-EQ here.
+type rightChannel struct {
 	ir           *fir
 	post, master equalizer
 	scratch      [512]float32 // right output for mono-only callers
 }
 
 type chain struct {
-	right  *stereoTail
-	gate   gateState
-	master equalizer
-	stages []stage
-	dry    [512]float32
+	right   *rightChannel
+	splitAt int
+	gate    gateState
+	master  equalizer
+	stages  []stage
+	dry     [512]float32
 }
 
 // ReadAsset checks the same bytes that will be decoded, including bypassed stages.
@@ -87,7 +134,14 @@ func (r Rig) Prepare() (*Mono, error) {
 	if len(r.Blocks) < 1 || len(r.Blocks) > 8 {
 		return nil, fmt.Errorf("blocks は1〜8個が必要です")
 	}
-	c := &chain{}
+	split, err := r.SplitIndex()
+	if err != nil {
+		return nil, err
+	}
+	c := &chain{splitAt: split}
+	if split < len(r.Blocks) {
+		c.right = &rightChannel{}
+	}
 	seen := map[string]bool{}
 	e := Edit{Gate: r.Gate, Master: r.Master}
 	if e.Gate == (Gate{}) {
@@ -103,7 +157,7 @@ func (r Rig) Prepare() (*Mono, error) {
 			b.EQ = DefaultEQ()
 		}
 		e.Blocks[index] = BlockEdit{b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
-		var s stage
+		s := stage{right: b.Branch == "right"}
 		var info NAMInfo
 		data, _, err := b.ReadAsset()
 		if err != nil {
@@ -131,25 +185,19 @@ func (r Rig) Prepare() (*Mono, error) {
 			}
 			s.ir = newFIR(taps[0])
 			if len(taps) == 2 {
+				if split < len(r.Blocks) {
+					return nil, fmt.Errorf("%q: 分岐 Rig の IR は mono を指定してください", b.ID)
+				}
 				if index != len(r.Blocks)-1 {
 					return nil, fmt.Errorf("%q: ステレオ IR は最終段にのみ配置できます", b.ID)
 				}
-				c.right = &stereoTail{ir: newFIR(taps[1])}
+				c.right = &rightChannel{ir: newFIR(taps[1])}
 			}
 		default:
 			return nil, fmt.Errorf("%q: kind は nam または ir です", b.ID)
 		}
-		if b.SendCalibrated {
-			found := false
-			for _, later := range r.Blocks[index+1:] {
-				if later.Kind == "nam" {
-					found = true
-					break
-				}
-			}
-			if !found {
-				return nil, fmt.Errorf("%q: 後続 NAM が必要です", b.ID)
-			}
+		if b.SendCalibrated && !r.hasReceiver(index) {
+			return nil, fmt.Errorf("%q: 各出力経路に後続 NAM が必要です", b.ID)
 		}
 		adj, err := b.correction(info, r.FullScale)
 		if err != nil {
@@ -187,15 +235,22 @@ func (m *Mono) wet(x, right []float32) bool {
 	return true
 }
 
-func (c *chain) process(x, right []float32, p *plan) bool {
+func (c *chain) process(left, right []float32, p *plan) bool {
 	if p.Gate.Enabled {
-		c.gate.process(x, p.gate)
+		c.gate.process(left, p.gate)
 	} else {
 		c.gate = gateState{}
 	}
 	for i := range c.stages {
 		s, b, a := &c.stages[i], &p.Blocks[i], &p.params[i]
-		stereo := c.right != nil && i == len(c.stages)-1
+		if i == c.splitAt {
+			copy(right, left)
+		}
+		x := left
+		if s.right {
+			x = right
+		}
+		stereo := c.right != nil && c.right.ir != nil && i == len(c.stages)-1
 		if b.Bypass {
 			if stereo {
 				if s.active {
@@ -232,7 +287,7 @@ func (c *chain) process(x, right []float32, p *plan) bool {
 			return false
 		}
 	}
-	return c.master.process(x, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
+	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
 }
 
 func finishStage(x, dry []float32, post *equalizer, a *blockParams, mix, correction float32) bool {

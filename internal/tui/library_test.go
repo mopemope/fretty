@@ -275,3 +275,37 @@ func TestLibraryLiveProbeError(t *testing.T) {
 		t.Fatal("probe failure must preserve the current Rig")
 	}
 }
+
+func TestLibrarySplit(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Offline = true
+	p.browser.visible = true
+	for _, key := range "wdw" {
+		sendLibrary(&p, key)
+	}
+	branch := func() string { return p.browser.draft.Preset.Rig.Blocks[p.browser.draft.Index].Branch }
+	if branch() != "right" || !strings.Contains(p.browser.lines(60, 10)[4], "2/2 R") {
+		t.Fatal("branch selection")
+	}
+	sendLibrary(&p, 'u')
+	if branch() != "left" {
+		t.Fatal("undo")
+	}
+	sendLibrary(&p, 'w')
+	sendLibrary(&p, tea.KeyEnter)
+	if branch() != "right" {
+		t.Fatal("lost branch on replace")
+	}
+	sendLibrary(&p, '+')
+	if branch() != "right" {
+		t.Fatal("lost branch on append")
+	}
+	sendLibrary(&p, 'x')
+	if err := library.SaveAs(s.Dir, "split.json", p.browser.draft.Preset); err != nil {
+		t.Fatal(err)
+	}
+	q, err := config.LoadRig(filepath.Join(s.Dir, "split.json"))
+	if err != nil || q.Rig.Blocks[0].Branch != "left" || q.Rig.Blocks[1].Branch != "right" || q.Rig.Blocks[1].SHA256 == "" {
+		t.Fatal("round trip", err)
+	}
+}

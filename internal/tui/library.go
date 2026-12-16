@@ -322,7 +322,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.draft.Undo(false)
 	case "ctrl+y":
 		b.draft.Undo(true)
-	case "+", "enter", "x", "d", "h", "l", "z":
+	case "+", "enter", "x", "d", "h", "l", "z", "w":
 		if err := b.draft.Apply(key, b.entry()); err != nil {
 			b.status = err.Error()
 		} else if key == "+" || key == "enter" {
@@ -397,7 +397,7 @@ func (b *browser) lines(w, height int) []string {
 		if size == "" && x.Kind == "nam" {
 			size = "default"
 		}
-		stage = fmt.Sprintf("%d/%d %s %q %q", b.draft.Index+1, len(blocks), size, x.ID, filepath.Base(x.File))
+		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), size, x.ID, filepath.Base(x.File))
 	}
 	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, b.query)
 	if b.status != "" {
@@ -415,7 +415,7 @@ func (b *browser) lines(w, height int) []string {
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		"↑↓ 候補  ←→ 段  Enter 置換  + 追加",
-		"x 削除 d 複製 h/l 移動 z size",
+		"x 削除 d 複製 h/l 移動 z size w 分岐",
 		"f ★ g 絞込 o 最近 u Undo ^Y Redo", help}
 	if !s.Offline {
 		lines[3] += "  r 名前 s 保存"

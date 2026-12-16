@@ -225,6 +225,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		for i, b := range p.Rig.Blocks {
+			if b.Branch != "" {
+				fmt.Fprintf(stdout, "[%s] ", b.Branch)
+			}
 			c := m.Correction(i)
 			fmt.Fprintf(stdout, "%q 補正 IN %+.2f / OUT %+.2f dB\n", b.ID, c.Input, c.Output)
 		}

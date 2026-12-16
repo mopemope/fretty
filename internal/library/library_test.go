@@ -237,3 +237,36 @@ func TestSaveRejectsNonFiniteOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDraftAppendSharedBeforeSplit(t *testing.T) {
+	dir, p := fixture(t)
+	catalog, err := Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := catalog.Entries[0]
+	for _, side := range []string{"right", "left"} {
+		b := entry.Block(side)
+		b.Branch = side
+		p.Rig.Blocks = append(p.Rig.Blocks, b)
+	}
+	d := Draft{Preset: p}
+	if err := d.Apply("+", entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prepare(d.Preset); err != nil {
+		t.Fatal(err)
+	}
+	blocks := d.Preset.Rig.Blocks
+	if d.Index != 1 || len(blocks) != 4 || blocks[1].Branch != "" || blocks[2].ID != "right" || blocks[3].ID != "left" {
+		t.Fatal("misplaced shared block", d.Index)
+	}
+	d.Undo(false)
+	if len(d.Preset.Rig.Blocks) != 3 || d.Preset.Rig.Blocks[1].ID != "right" {
+		t.Fatal("undo")
+	}
+	d.Undo(true)
+	if err := SaveAs(dir, "split.json", d.Preset); err != nil {
+		t.Fatal(err)
+	}
+}

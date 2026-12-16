@@ -148,14 +148,26 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 		if key == "enter" && len(blocks) > 0 {
 			b := e.Block(blocks[i].ID)
+			b.Branch = blocks[i].Branch
 			b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = blocks[i].InDB, blocks[i].OutDB, blocks[i].Mix, blocks[i].Bypass, blocks[i].EQ
 			blocks[i] = b
 		} else {
 			if len(blocks) >= 8 {
 				return errors.New("最大8段です")
 			}
-			blocks = append(blocks, e.Block(newID(blocks)))
-			i = len(blocks) - 1
+			b := e.Block(newID(blocks))
+			if len(blocks) > 0 {
+				b.Branch = blocks[i].Branch
+			}
+			// A shared block belongs at the end of the common prefix,
+			// even when the draft has only one branch so far.
+			i = len(blocks)
+			if b.Branch == "" {
+				if split := slices.IndexFunc(blocks, func(x dsp.Block) bool { return x.Branch != "" }); split >= 0 {
+					i = split
+				}
+			}
+			blocks = slices.Insert(blocks, i, b)
 		}
 	case "d":
 		if len(blocks) >= 8 {
@@ -178,6 +190,15 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 		blocks[i], blocks[j] = blocks[j], blocks[i]
 		i = j
+	case "w":
+		switch blocks[i].Branch {
+		case "":
+			blocks[i].Branch = "left"
+		case "left":
+			blocks[i].Branch = "right"
+		case "right":
+			blocks[i].Branch = ""
+		}
 	case "z":
 		if blocks[i].Kind != "nam" {
 			return errors.New("size は NAM 専用です")
