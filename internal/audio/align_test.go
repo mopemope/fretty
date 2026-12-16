@@ -35,6 +35,9 @@ func TestAlignBranches(t *testing.T) {
 	if l, r := m.Alignment(); l != 17 || r != 0 || !m.Muted() {
 		t.Fatal(l, r)
 	}
+	if got := m.WarmupSamples(); got != 17 {
+		t.Fatalf("auto-aligned fade warmup = %d, want 17", got)
+	}
 	rig.Mixer.Left.Solo = true
 	if l, r := prepared(t, rig).Alignment(); l != 0 || r != 0 {
 		t.Fatal(l, r)

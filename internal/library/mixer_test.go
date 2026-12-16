@@ -49,3 +49,42 @@ func TestMixerSave(t *testing.T) {
 		t.Fatal("serial")
 	}
 }
+
+func TestMixerToSerial(t *testing.T) {
+	dir, p := fixture(t)
+	mix := dsp.Mixer{Left: dsp.Lane{Pan: -70}, Right: dsp.Lane{Pan: 80}}
+	p.Rig.Mixer = &mix
+	for _, side := range []string{"left", "right"} {
+		b := p.Rig.Blocks[0]
+		b.ID, b.Branch = side, side
+		p.Rig.Blocks = append(p.Rig.Blocks, b)
+	}
+	for _, key := range []string{"x", "w"} {
+		d := Draft{Preset: p}
+		for i := 2; i >= 1; i-- {
+			d.Index = i
+			for d.Preset.Rig.Blocks[i].Branch != "" {
+				if d.Preset.Rig.Mixer == nil {
+					t.Fatal("mixer lost during edit")
+				}
+				if err := d.Apply(key, Entry{}); err != nil {
+					t.Fatal(err)
+				}
+				if key == "x" {
+					break
+				}
+			}
+		}
+		if err := SaveAs(dir, key+".json", d.Preset); err != nil {
+			t.Fatal(err)
+		}
+		d.Undo(false)
+		if m := d.Preset.Rig.Mixer; m == nil || *m != mix {
+			t.Fatal("undo", m)
+		}
+		d.Undo(true)
+		if d.Preset.Rig.Mixer != nil {
+			t.Fatal("redo")
+		}
+	}
+}
