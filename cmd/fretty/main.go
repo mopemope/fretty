@@ -126,7 +126,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case (len(args) == 4 || len(args) == 6 && args[4] == "--size") && args[0] == "model" && args[1] == "check" && args[2] == "--file" && args[3] != "":
 		size := "default"
 		if len(args) == 6 {
-			size = args[5]
+			size = strings.ToLower(args[5])
 			if size == "lite" {
 				size = "smallest"
 			}
