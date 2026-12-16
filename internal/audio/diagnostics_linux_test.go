@@ -274,3 +274,31 @@ func TestDiagnosticsCompareV1(t *testing.T) {
 		t.Fatal(buf.String())
 	}
 }
+
+// Exercise the actual writers together; a hand-edited v1 fixture cannot
+// catch a Rig session accidentally being tagged as a NAM or bypass session.
+func TestDiagnosticsCompareRig(t *testing.T) {
+	rig := testRig(t, 1, 1)
+	dir := t.TempDir()
+	var paths []string
+	for _, p := range []config.Preset{{ModelFile: rig.Blocks[0].File}, {Rig: &rig}} {
+		d := newDiagnostics(config.Config{Audio: config.Audio{BlockFrames: 128}, Preset: p}, true)
+		d.record(0, time.Microsecond, 128, false)
+		f, err := os.CreateTemp(dir, "report")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.finish(f, 2*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, f.Name())
+	}
+	var out strings.Builder
+	if err := compare.Compare(&out, paths); err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(rows) != 3 || !strings.HasPrefix(rows[1], "tui/nam ") || !strings.HasPrefix(rows[2], "tui/rig ") {
+		t.Fatalf("expected NAM then Rig:\n%s", out.String())
+	}
+}

@@ -309,7 +309,7 @@ cp -n config.local.json config.nam.local.json
 ./bin/fretty diagnostics compare bypass256.json nam256.json tui256.json tui512.json
 ```
 
-v1 の通常ファイル（各 1 MiB 以下）を引数順に表示します。req / IN / OUT は希望 frames と入出力の実効 period、frames は観測範囲です。欠測や標本なしの統計は — です。Go の p99・最大・予算超過率はミュート込みの正常 callback が対象です。開始間隔（gap）は有効な区間数が不明なので割合を出しません。超過件数は聴感上の音切れ回数と一致するとは限りません。v1 に b / t の区間情報はなく、起動後の経路別には分けられません。
+v1（bypass・nam）と v2（rig）の通常ファイル（各 1 MiB 以下）を引数順に表示します。req / IN / OUT は希望 frames と入出力の実効 period、frames は観測範囲です。欠測や標本なしの統計は — です。Go の p99・最大・予算超過率はミュート込みの正常 callback が対象です。開始間隔（gap）は有効な区間数が不明なので割合を出しません。超過件数は聴感上の音切れ回数と一致するとは限りません。どちらにも b / t の区間情報はなく、起動後の経路別には分けられません。
 
 unmute は解除時間の概算で、ミュート履歴の欠落時は — です。events_lost と mute_lost は各履歴の欠落数、first_error は最初の音声エラーと開始からの経過 ms です。音声エラーが記録された報告も比較できます。読み取り失敗や不完全な JSON は終了コード 1、引数不足は 2 です。
 
