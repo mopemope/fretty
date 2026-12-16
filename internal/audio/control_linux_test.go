@@ -129,7 +129,7 @@ func TestControlFaultReason(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r.mono.SetMuted(false)
+			r.active.Load().SetMuted(false)
 			out := pcm(1, 1)
 			if tc.want == errBuffer {
 				r.data(out, nil, 1)

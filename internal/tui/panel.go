@@ -43,6 +43,10 @@ type panel struct {
 
 func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 	controls.SetMuted(true)
+	return panelFor(controls, name, preset, true)
+}
+
+func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted bool) panel {
 	// The audio thread already has these gains before the device starts.
 	if preset.Name != "" {
 		name = preset.Name + " / " + name
@@ -55,14 +59,13 @@ func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 		return r
 	}, name)
 	return panel{
-		editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: true,
+		editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
 		input: preset.InputDB, output: preset.OutputDB,
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
 }
 
 func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session) error {
-	defer controls.SetMuted(true)
 	model := newPanel(controls, name, preset)
 	model.latest = latest
 	if session != nil {
@@ -70,7 +73,13 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	}
 	p := tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
 		tea.WithWindowSize(80, 24)) // Fallback for non-TTY tests. A terminal supplies its own size.
-	_, err := p.Run()
+	final, err := p.Run()
+	if last, ok := final.(panel); ok {
+		last.browser.interruptSwitch()
+		last.mute(true)
+	} else {
+		controls.SetMuted(true)
+	}
 	return err
 }
 
@@ -87,6 +96,9 @@ func (p panel) small() bool { return p.width < 38 || p.height < 10 }
 func (p *panel) mute(on bool) {
 	if on {
 		p.clicking = false
+		if b := p.browser; b != nil && b.poll != nil {
+			b.pending.fade.Mono.SetMuted(true)
+		}
 	}
 	p.muted = on
 	p.controls.SetMuted(on)
@@ -100,6 +112,21 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case meterTick:
+		if b := p.browser; b != nil && b.poll != nil {
+			if done, applied := b.poll(); done {
+				result := b.pending
+				b.poll = nil
+				b.pending = libraryResult{}
+				if applied {
+					p = p.adopt(result)
+				} else if b.interrupted {
+					p.mute(true)
+					return p.finishCanceledFade()
+				} else {
+					return p.restart(result)
+				}
+			}
+		}
 		if p.demoTick != nil {
 			p.demoTick()
 		}
@@ -128,7 +155,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		if p.browser != nil && !p.tuning() && key != "ctrl+c" {
-			if p.browser.visible || key == "i" || p.browser.session.Return != nil && (key == "y" || key == "n") {
+			if key == "m" && p.browser.visible && !p.muted {
+				p.browser.interruptSwitch()
+				p.mute(true)
+				return p, nil
+			}
+			if p.browser.visible || key == "i" || key == "g" || p.browser.session.Return != nil && (key == "y" || key == "n") {
 				return p.libraryKey(msg)
 			}
 		}
@@ -316,10 +348,19 @@ func (p panel) View() tea.View {
 	if p.browser != nil && !p.tuning() {
 		if p.browser.visible {
 			lines = p.browser.lines(w, p.height)
+			if !p.muted {
+				lines[0] = "LIBRARY   LIVE   m 消音"
+			}
 		} else if p.browser.session.Return != nil {
 			lines[2] = "PREVIEW   y 確定 / n 元に戻す"
+			if p.browser.status != "" {
+				lines[7] = ansi.Truncate(fmt.Sprintf("%q", p.browser.status), w, "…")
+			}
 		} else if p.page == 0 {
 			lines[2] = "[t] Tune  [e] Rig  [i] Library"
+			if !p.muted && p.browser.session.Evaluate != nil {
+				lines[2] = "[t]Tune [e]Rig [i]Library [g]Live"
+			}
 		}
 	}
 	pad := strings.Repeat(" ", (p.width-w)/2)

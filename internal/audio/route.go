@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sync/atomic"
+	"time"
 
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
@@ -18,7 +19,10 @@ const (
 
 type route struct {
 	analysis          *analysis
-	mono              *dsp.Mono
+	active            atomic.Pointer[dsp.Mono]
+	pending           atomic.Pointer[transition]
+	serial            atomic.Uint64
+	completed         atomic.Uint64
 	channels, channel int
 	scratch           []float32
 	fault             atomic.Uint32
@@ -37,7 +41,9 @@ func newRoute(channels, channel, frames int, mono *dsp.Mono) (*route, error) {
 		return nil, fmt.Errorf("入力 %d ch に input_channel=%d は指定できません", channels, channel)
 	}
 	mono.SetMuted(true)
-	return &route{mono: mono, channels: channels, channel: channel, scratch: make([]float32, frames)}, nil
+	r := &route{channels: channels, channel: channel, scratch: make([]float32, frames)}
+	r.active.Store(mono)
+	return r, nil
 }
 
 // data borrows malgo's native-endian F32 buffers for this call only.
@@ -60,6 +66,12 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 		clear(out)
 		return false, true
 	}
+	var start time.Time
+	change := r.pending.Load()
+	if change != nil {
+		start = time.Now()
+	}
+	mono := r.active.Load()
 	// Absolute IEEE 754 values sort in unsigned bit order. Ignore non-finite
 	// inputs and convert the two maxima just once per block.
 	const sign = 1 << 31
@@ -75,9 +87,23 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 			inputPeak = max(inputPeak, magnitude)
 		}
 	}
-	gen := r.mono.Generation()
+	gen := mono.Generation()
 	staged := r.analysis != nil && gen%2 != 0 && frames > 0 && r.analysis.stage(samples, gen)
-	ok, muted = r.mono.ProcessGeneration(samples, samples, gen)
+	if change != nil && len(samples) != len(r.scratch) {
+		// A short callback has no measured budget. Never run two paths.
+		mono.SetMuted(true)
+	}
+	if change != nil {
+		copy(change.work, samples)
+	}
+	ok, muted = mono.ProcessGeneration(samples, samples, gen)
+	if change != nil && ok && !muted {
+		ok, muted = change.mix(samples)
+		if muted || mono.Muted() || change.next.Muted() {
+			clear(samples)
+			muted = true
+		}
+	}
 	if !ok {
 		clear(out)
 		r.fault.CompareAndSwap(0, faultInference)
@@ -95,9 +121,33 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 		clear(out)
 		return false, true
 	}
+	if change != nil {
+		if muted || mono.Muted() || change.next.Muted() || time.Since(start) > change.deadline {
+			clear(out)
+			outputPeak = 0
+			muted = true
+			mono.SetMuted(true)
+			change.next.SetMuted(true)
+		}
+	}
 	if staged {
 		r.analysis.write.Add(1)
 	}
-	r.mono.PublishPeaks(dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)})
+	peaks := dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)}
+	mono.PublishPeaks(peaks)
+	// A meter tick may adopt the new controls before reading the old ones.
+	// Preserve the actual mixed POST peak across that handoff.
+	if change != nil && !muted {
+		change.next.PublishPeaks(peaks)
+	}
+	if change != nil && (muted || change.pos == overlapSamples) {
+		if !muted {
+			r.active.Store(change.next)
+		}
+		r.pending.Store(nil)
+		// Final access to this generation. The control side retains both
+		// processors until it observes this acknowledgement.
+		r.completed.Store(change.id)
+	}
 	return true, muted
 }

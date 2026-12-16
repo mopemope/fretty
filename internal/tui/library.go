@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -30,6 +31,11 @@ func RunLibrary(in io.Reader, out io.Writer, dir string) error {
 
 type browser struct {
 	session                          *library.Session
+	cancel                           context.CancelFunc
+	queued                           string
+	livePreview                      bool
+	poll                             library.PollFade
+	pending                          libraryResult
 	original                         config.Preset
 	draft                            library.Draft
 	visible, busy, favorites, recent bool
@@ -51,6 +57,10 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 func (b *browser) interruptSwitch() {
 	if b != nil && b.switching {
 		b.interrupted = true
+		b.queued = ""
+		if b.cancel != nil {
+			b.cancel()
+		}
 	}
 }
 
@@ -73,20 +83,34 @@ func (b *browser) entry() library.Entry {
 
 type libraryResult struct {
 	next, backup *library.Ready
+	fade         *library.Fade
 	saved        string
 	err          error
 }
 
 func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	b := p.browser
+	if b.cancel != nil {
+		defer b.cancel()
+		b.cancel = nil
+	}
+	if b.queued != "" {
+		key := b.queued
+		b.queued = ""
+		return p.prepareSwitch(key)
+	}
 	b.busy = false
 	b.switching = false
 	if b.interrupted {
 		b.interrupted = false
+		b.visible = b.session.Return == nil
 		b.status = "切替を取り消しました"
 		return p, nil
 	}
 	if msg.err != nil {
+		if b.session.Return != nil {
+			b.visible = false
+		}
 		b.status = msg.err.Error()
 		return p, nil
 	}
@@ -100,9 +124,40 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if p.blurred || p.small() {
+		b.visible = b.session.Return == nil
 		b.status = "切替を取り消しました"
 		return p, nil
 	}
+	if msg.fade != nil && !p.muted {
+		if poll := msg.fade.Start(); poll != nil {
+			msg.fade.Start = nil
+			b.poll, b.pending = poll, msg
+			b.busy, b.switching = true, true
+			return p, nil
+		}
+	}
+	return p.restart(msg)
+}
+
+func (p panel) finishCanceledFade() (tea.Model, tea.Cmd) {
+	b := p.browser
+	b.busy, b.switching, b.interrupted = false, false, false
+	b.visible = b.session.Return == nil
+	b.status = "切替を取り消しました"
+	return p, nextMeterTick()
+}
+
+func (p panel) adopt(msg libraryResult) panel {
+	p.savePreview(msg)
+	next := panelFor(&msg.fade.Mono.Controls, "RIG", msg.next.Preset, p.muted)
+	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
+	next.attachLibrary(p.browser.session, msg.next.Preset)
+	next.browser.livePreview = msg.backup != nil
+	return next
+}
+
+func (p panel) savePreview(msg libraryResult) {
+	b := p.browser
 	if msg.backup != nil {
 		msg.backup.Mono.SetBypass(p.controls.Bypassed())
 		b.session.BeforePreview = &library.Performance{
@@ -110,7 +165,13 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 			MemoryB: p.memoryB, OutputSelected: p.outputSelected,
 		}
 	}
-	b.session.Next, b.session.Return = msg.next, msg.backup
+	b.session.Return = msg.backup
+}
+
+func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
+	p.savePreview(msg)
+	msg.next.Mono.SetMuted(true)
+	p.browser.session.Next = msg.next
 	p.mute(true)
 	p.quitting = true
 	return p, tea.Quit
@@ -142,11 +203,23 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				s.Return = nil
 				s.BeforePreview = nil
 			case "n":
+				if b.livePreview && !p.muted && s.Evaluate != nil {
+					p.clicking = false
+					p.controls.SetMetronome(0)
+					b.original = p.currentPreset()
+					b.visible = true
+					return p.prepareSwitch("n")
+				}
 				return p.finishLibrary(libraryResult{next: s.Return})
 			}
 			return p, nil
 		}
-		p.mute(true)
+		if key != "g" || s.Evaluate == nil || p.muted {
+			p.mute(true)
+		} else {
+			p.clicking = false
+			p.controls.SetMetronome(0)
+		}
 		b.original = p.currentPreset()
 		b.draft = library.Draft{Preset: library.Clone(b.original)}
 		b.visible = true
@@ -199,7 +272,14 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, tea.Quit
 	}
 	if key == "esc" {
+		if b.poll != nil {
+			p.mute(true)
+		}
 		b.interruptSwitch()
+	}
+	if b.busy && b.switching && !b.interrupted && b.poll == nil && s.Return == nil && !msg.IsRepeat && (key == "p" || key == "v") {
+		b.queued = key
+		b.cancel()
 	}
 	if b.busy || msg.IsRepeat && key != "up" && key != "down" {
 		return p, nil
@@ -257,19 +337,33 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			b.status = "オフライン編集 • s 保存"
 			return p, nil
 		}
-		q, original := b.draft.Preset, b.original
-		b.switching = true
-		b.busy = true
-		return p, func() tea.Msg {
-			next, err := library.Prepare(q)
-			var backup *library.Ready
-			if err == nil && key == "v" {
-				backup, err = library.Prepare(original)
-			}
-			return libraryResult{next: next, backup: backup, err: err}
-		}
+		return p.prepareSwitch(key)
 	}
 	return p, nil
+}
+
+func (p panel) prepareSwitch(key string) (tea.Model, tea.Cmd) {
+	b := p.browser
+	q, original := b.draft.Preset, b.original
+	ctx, cancel := context.WithCancel(context.Background())
+	b.cancel = cancel
+	b.switching, b.busy = true, true
+	evaluate, restore := b.session.Evaluate, b.session.Return
+	return p, func() tea.Msg {
+		var result libraryResult
+		if key == "n" {
+			result.next = restore
+		} else {
+			result.next, result.err = library.Prepare(q)
+			if result.err == nil && key == "v" && ctx.Err() == nil {
+				result.backup, result.err = library.Prepare(original)
+			}
+		}
+		if result.err == nil && !p.muted && evaluate != nil && ctx.Err() == nil {
+			result.fade, result.err = evaluate(ctx, original, result.next)
+		}
+		return result
+	}
 }
 
 func (b *browser) lines(w, height int) []string {

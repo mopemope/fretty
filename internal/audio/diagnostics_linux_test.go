@@ -32,9 +32,9 @@ func TestDiagnosticsClock(t *testing.T) {
 	if d.IntervalMax != 0 || d.GoOver != 0 {
 		t.Fatal("initial block or equality counted")
 	}
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	block(1000000, 20833, 1)
-	r.mono.SetMuted(true)
+	r.active.Load().SetMuted(true)
 	block(1020834, 354167, 17)
 	block(2000000, 3000000, 0)
 	block(8000000, 100, 1)
@@ -61,7 +61,7 @@ func TestDiagnosticsStopAndMuteSnapshot(t *testing.T) {
 		calls++
 		if calls == 2 {
 			// The control changes between processing and aggregation.
-			r.mono.SetMuted(false)
+			r.active.Load().SetMuted(false)
 		}
 		return time.Duration(calls)
 	}
@@ -116,8 +116,8 @@ func TestDiagnosticsNAM(t *testing.T) {
 	a, b := make([]byte, 16), make([]byte, 16)
 	for i, x := range []float32{.25, .25, .25, math.MaxFloat32, .25} {
 		muted := i%2 == 0 && i < 3
-		off.mono.SetMuted(muted)
-		on.mono.SetMuted(muted)
+		off.active.Load().SetMuted(muted)
+		on.active.Load().SetMuted(muted)
 		in := pcm(.125, x)
 		off.data(a, in, 2)
 		data(b, in, 2)
@@ -161,7 +161,7 @@ func TestDiagnosticsAllocs(t *testing.T) {
 	in, out := make([]byte, 2048), make([]byte, 2048)
 	muted := false
 	if n := testing.AllocsPerRun(100, func() {
-		r.mono.SetMuted(muted)
+		r.active.Load().SetMuted(muted)
 		muted = !muted
 		data(out, in, 256)
 	}); n != 0 || r.fault.Load() != 0 {
@@ -185,7 +185,7 @@ func BenchmarkDiagnostics(b *testing.B) {
 					d = newDiagnostics(config.Config{}, false)
 				}
 				data := r.callbacks(d).Data
-				r.mono.SetMuted(false)
+				r.active.Load().SetMuted(false)
 				in, out := bytes.Repeat(pcm(.25, -.5), 256), make([]byte, 2048)
 				b.ReportAllocs()
 				for b.Loop() {
@@ -212,15 +212,15 @@ func TestTunerDiagnostics(t *testing.T) {
 			d = newDiagnostics(config.Config{}, true)
 		}
 		cb := r.callbacks(d)
-		r.mono.SetGains(-20, 0)
-		r.mono.ToggleTuner()
+		r.active.Load().SetGains(-20, 0)
+		r.active.Load().ToggleTuner()
 		in := bytes.Repeat(pcm(-1, .5), 256)
 		out := make([]byte, 256*8)
 		cb.Data(out, in, 256)
 		if !bytes.Equal(out, make([]byte, len(out))) {
 			t.Fatal("mute")
 		}
-		r.mono.SetMuted(false)
+		r.active.Load().SetMuted(false)
 		dry := bytes.Repeat(pcm(.05, .05), 256)
 		if n := testing.AllocsPerRun(100, func() { cb.Data(out, in, 256) }); n != 0 || a.write.Load() != 102 {
 			t.Fatal(n, a.write.Load())
@@ -228,7 +228,7 @@ func TestTunerDiagnostics(t *testing.T) {
 		if !bytes.Equal(out, dry) || a.slots[101].samples[255] != .5 {
 			t.Fatal("dry or PRE")
 		}
-		r.mono.SetGains(0, 0)
+		r.active.Load().SetGains(0, 0)
 		cb.Data(out[:8], pcm(0, math.MaxFloat32), 1)
 		cb.Stop()
 		if r.fault.Load() != faultInference || a.write.Load() != 102 || !bytes.Equal(out[:8], pcm(0, 0)) {

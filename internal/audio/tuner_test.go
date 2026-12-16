@@ -13,8 +13,8 @@ func TestTunerFade(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.analysis = &analysis{}
-	r.mono.SetGains(-20, 0)
-	r.mono.SetMuted(false)
+	r.active.Load().SetGains(-20, 0)
+	r.active.Load().SetMuted(false)
 	block := func(n int, want float32) {
 		t.Helper()
 		out := make([]byte, n*8)
@@ -24,30 +24,30 @@ func TestTunerFade(t *testing.T) {
 		}
 	}
 	block(256, .2)
-	r.mono.ToggleTuner()
+	r.active.Load().ToggleTuner()
 	block(120, .15)
 	block(120, .1)
 	block(256, .1)
-	r.mono.ToggleTuner()
+	r.active.Load().ToggleTuner()
 	block(120, .15)
-	r.mono.ToggleTuner()
+	r.active.Load().ToggleTuner()
 	block(120, .1)
-	r.mono.ToggleTuner()
+	r.active.Load().ToggleTuner()
 	block(240, .2)
-	r.mono.SetBypass(true)
+	r.active.Load().SetBypass(true)
 	block(240, .1)
-	r.mono.ToggleTuner()
+	r.active.Load().ToggleTuner()
 	block(1, .1)
-	r.mono.ToggleTuner()
+	r.active.Load().ToggleTuner()
 	block(1, .1)
-	r.mono.SetBypass(false)
+	r.active.Load().SetBypass(false)
 	block(120, .15)
-	r.mono.SetMuted(true)
-	r.mono.ToggleTuner()
+	r.active.Load().SetMuted(true)
+	r.active.Load().ToggleTuner()
 	block(64, 0)
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	block(1, .1)
-	r.mono.SetGains(0, 0)
+	r.active.Load().SetGains(0, 0)
 	w := r.analysis.write.Load()
 	for _, v := range []float32{math.MaxFloat32, 1} {
 		out := pcm(1, 1)
@@ -65,7 +65,7 @@ func TestTunerQueue(t *testing.T) {
 	}
 	a := &analysis{}
 	r.analysis = a
-	gen := r.mono.ToggleTuner()
+	gen := r.active.Load().ToggleTuner()
 	now := time.Now()
 	send := func(n int) { r.data(make([]byte, n*8), bytes.Repeat(pcm(1, .25), n), uint32(n)) }
 	send(0)
@@ -94,8 +94,8 @@ func TestTunerQueue(t *testing.T) {
 	if a.used != 64 {
 		t.Fatal("gap", a.used)
 	}
-	r.mono.ToggleTuner()
-	r.mono.ToggleTuner()
+	r.active.Load().ToggleTuner()
+	r.active.Load().ToggleTuner()
 	send(17)
 	a.update(now)
 	if a.used != 17 {
@@ -137,7 +137,7 @@ func TestTunerAllocations(t *testing.T) {
 	if a.write.Load() != 0 {
 		t.Fatal("off")
 	}
-	r.mono.ToggleTuner()
+	r.active.Load().ToggleTuner()
 	run()
 	if a.write.Load() != 101 {
 		t.Fatal("enqueue")
@@ -160,10 +160,10 @@ func BenchmarkRouteTuner(b *testing.B) {
 			}
 			a := &analysis{}
 			r.analysis = a
-			r.mono.SetMuted(false)
+			r.active.Load().SetMuted(false)
 			in, out := bytes.Repeat(pcm(.25), 256), make([]byte, 256*8)
 			if mode != "off" {
-				r.mono.ToggleTuner()
+				r.active.Load().ToggleTuner()
 			}
 			if mode == "full" {
 				for range len(a.slots) {
@@ -187,7 +187,7 @@ func TestTunerLatestWindow(t *testing.T) {
 	}
 	a := &analysis{}
 	r.analysis = a
-	r.mono.ToggleTuner()
+	r.active.Load().ToggleTuner()
 	now := time.Now()
 	for _, hz := range []float64{440, 110, 0} {
 		for i := range 6 {
@@ -220,8 +220,8 @@ func TestTunerClosing(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.analysis = &analysis{}
-	r.mono.ToggleTuner()
-	r.mono.SetMuted(false)
+	r.active.Load().ToggleTuner()
+	r.active.Load().SetMuted(false)
 	// close has begun, but the mute store hasn't reached the callback yet.
 	r.closing.Store(true)
 	out := pcm(1, 1)
@@ -238,8 +238,8 @@ func TestTunerOverflowWithoutNextBlock(t *testing.T) {
 	}
 	a := &analysis{}
 	r.analysis = a
-	r.mono.ToggleTuner()
-	r.mono.SetMuted(false)
+	r.active.Load().ToggleTuner()
+	r.active.Load().SetMuted(false)
 	pos := 0
 	send := func() {
 		var x [64]float32
@@ -280,12 +280,12 @@ func TestTunerNAMHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.analysis = &analysis{}
-		r.mono.ToggleTuner()
-		r.mono.SetMuted(false)
+		r.active.Load().ToggleTuner()
+		r.active.Load().SetMuted(false)
 		r.data(make([]byte, 256*8), make([]byte, 256*4), 256)
 		out := pcm(0, 0)
 		r.data(out, pcm(.25), 1)
-		r.mono.SetMuted(muted)
+		r.active.Load().SetMuted(muted)
 		r.data(out, pcm(.5), 1)
 		want := float32(.5)
 		if muted {
@@ -294,8 +294,8 @@ func TestTunerNAMHistory(t *testing.T) {
 		if !bytes.Equal(out, pcm(want, want)) {
 			t.Fatal("dry", out)
 		}
-		r.mono.ToggleTuner()
-		r.mono.SetMuted(false)
+		r.active.Load().ToggleTuner()
+		r.active.Load().SetMuted(false)
 		r.data(out, pcm(0), 1)
 		want *= 1 - float32(239)/240
 		if !bytes.Equal(out, pcm(want, want)) || r.fault.Load() != 0 {

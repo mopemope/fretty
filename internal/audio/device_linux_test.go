@@ -183,7 +183,7 @@ func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnos
 		if !bytes.Equal(out, expected[:n*8]) {
 			mismatch.Store(true)
 		}
-		r.mono.SetMuted(step != 0)
+		r.active.Load().SetMuted(step != 0)
 		stage.Add(1)
 	}
 	s.dev, err = malgo.InitDevice(ctx.Context, cfg, cb)
@@ -204,7 +204,7 @@ func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnos
 
 	// Drain the earlier unmuted block. The first UI reading must come
 	// from callbacks running while the stream is muted.
-	r.mono.TakePeaks()
+	r.active.Load().TakePeaks()
 	in, keys, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -303,7 +303,7 @@ func TestTUIStreamFault(t *testing.T) {
 		if _, err := keys.WriteString("tu"); err != nil {
 			t.Fatal(err)
 		}
-		for r.mono.Generation() == 0 && ctx.Err() == nil {
+		for r.active.Load().Generation() == 0 && ctx.Err() == nil {
 			time.Sleep(time.Millisecond)
 		}
 		r.data(nil, nil, 1)
@@ -375,7 +375,7 @@ func testTUIInputEOF(t *testing.T, preset config.Preset, name string, want float
 	if _, err := keys.WriteString("t"); err != nil {
 		t.Fatal(err)
 	}
-	for r.mono.Generation() == 0 && ctx.Err() == nil {
+	for r.active.Load().Generation() == 0 && ctx.Err() == nil {
 		time.Sleep(time.Millisecond)
 	}
 	for range 4 {
@@ -457,7 +457,7 @@ func TestNullTuner(t *testing.T) {
 			}
 			s.started = true
 			for range 2 {
-				gen := r.mono.ToggleTuner()
+				gen := r.active.Load().ToggleTuner()
 				deadline := time.Now().Add(3 * time.Second)
 				for a.latest().Generation != gen && time.Now().Before(deadline) {
 					time.Sleep(time.Millisecond)
@@ -466,7 +466,7 @@ func TestNullTuner(t *testing.T) {
 				if p.Generation != gen || p.Note != "A2" || mismatch.Load() {
 					t.Fatal(p)
 				}
-				r.mono.ToggleTuner()
+				r.active.Load().ToggleTuner()
 			}
 		})
 	}

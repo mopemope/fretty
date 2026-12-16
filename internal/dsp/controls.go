@@ -104,3 +104,12 @@ func (c *Controls) Bypassed() bool { return c.bypass.Load() }
 func (c *Controls) ToggleTuner() uint64 { c.SetMetronome(0); return c.generation.Add(1) }
 
 func (c *Controls) Generation() uint64 { return c.generation.Load() }
+
+// Muted reports the current safety gate, including changes during inference.
+func (c *Controls) Muted() bool { return c.playback.Load()&audible == 0 }
+
+// ContinueTuner advances past readings from the previous Rig. Only call
+// before publishing a fresh processor with the tuner off.
+func (c *Controls) ContinueTuner(previous uint64) {
+	c.generation.Store((previous &^ 1) + 2)
+}

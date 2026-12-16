@@ -74,7 +74,7 @@ func TestNAMRoute(t *testing.T) {
 	offset := 0
 	for j, b := range blocks {
 		if j > 0 {
-			r.mono.SetMuted(b.muted)
+			r.active.Load().SetMuted(b.muted)
 		}
 		end := offset + b.frames
 		r.data(out[offset*8:end*8], in[offset*8:end*8], uint32(b.frames))
@@ -107,7 +107,7 @@ func TestNAMRouteFault(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, x := range []float32{math.MaxFloat32, .25} {
-		r.mono.SetMuted(false)
+		r.active.Load().SetMuted(false)
 		out := bytes.Repeat([]byte{255}, 16)
 		r.data(out, pcm(.5, x), 2)
 		if r.fault.Load() != faultInference || !bytes.Equal(out, make([]byte, 16)) {
@@ -127,8 +127,8 @@ func TestNAMConcurrentStop(t *testing.T) {
 	r.analysis = &analysis{}
 	join := r.analysis.start()
 	defer join()
-	r.mono.ToggleTuner()
-	r.mono.SetMuted(false)
+	r.active.Load().ToggleTuner()
+	r.active.Load().SetMuted(false)
 	go func() {
 		defer close(done)
 		r.data(out, in, 256)
@@ -140,12 +140,12 @@ func TestNAMConcurrentStop(t *testing.T) {
 	}()
 	<-started
 	for i := range 1000 {
-		r.mono.ToggleTuner()
-		r.mono.SetGains(i%13, -i%61)
-		r.mono.TakePeaks()
-		r.mono.SetMuted(i%2 == 0)
+		r.active.Load().ToggleTuner()
+		r.active.Load().SetGains(i%13, -i%61)
+		r.active.Load().TakePeaks()
+		r.active.Load().SetMuted(i%2 == 0)
 	}
-	r.mono.SetMuted(true)
+	r.active.Load().SetMuted(true)
 	r.stopped.Store(true)
 	<-done
 	if r.fault.Load() != 0 || !bytes.Equal(out, make([]byte, len(out))) {
@@ -160,9 +160,9 @@ func TestNAMRouteAllocs(t *testing.T) {
 	}
 	in := bytes.Repeat(pcm(.25, -.5), 256)
 	out := make([]byte, len(in))
-	r.mono.SetGains(-3, 2)
+	r.active.Load().SetGains(-3, 2)
 	for _, muted := range []bool{false, true} {
-		r.mono.SetMuted(muted)
+		r.active.Load().SetMuted(muted)
 		if n := testing.AllocsPerRun(100, func() { r.data(out, in, 256) }); n != 0 || r.fault.Load() != 0 {
 			t.Fatalf("muted=%v allocs=%g fault=%d", muted, n, r.fault.Load())
 		}
@@ -178,8 +178,8 @@ func BenchmarkNAMRoute(b *testing.B) {
 			}
 			in := bytes.Repeat(pcm(.25, -.5), n)
 			out := make([]byte, len(in))
-			r.mono.SetGains(-3, 2)
-			r.mono.SetMuted(false)
+			r.active.Load().SetGains(-3, 2)
+			r.active.Load().SetMuted(false)
 			b.ReportAllocs()
 			for b.Loop() {
 				r.data(out, in, uint32(n))
@@ -196,7 +196,7 @@ func TestNAMRouteBypass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.mono.SetGains(-20, 0)
+	r.active.Load().SetGains(-20, 0)
 	in := bytes.Repeat(pcm(1), 256)
 	out := make([]byte, 256*8)
 	block := func(n int, want float32) {
@@ -206,25 +206,25 @@ func TestNAMRouteBypass(t *testing.T) {
 			t.Fatalf("want %g, got %v", want, out[(n-1)*8:n*8])
 		}
 	}
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	block(256, .2)
-	r.mono.SetBypass(true)
+	r.active.Load().SetBypass(true)
 	block(120, .15)
 	block(120, .1)
-	r.mono.TakePeaks()
+	r.active.Load().TakePeaks()
 	block(256, .1)
-	if p := r.mono.TakePeaks(); p.Input != 1 || p.Output != .1 {
+	if p := r.active.Load().TakePeaks(); p.Input != 1 || p.Output != .1 {
 		t.Fatal(p)
 	}
 	if n := testing.AllocsPerRun(100, func() { r.data(out, in, 256) }); n != 0 {
 		t.Fatalf("%g allocs/op", n)
 	}
-	r.mono.SetBypass(false)
+	r.active.Load().SetBypass(false)
 	block(256, .2)
-	r.mono.SetMuted(true)
-	r.mono.SetBypass(true)
+	r.active.Load().SetMuted(true)
+	r.active.Load().SetBypass(true)
 	block(17, 0)
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	block(17, .1)
 }
 
@@ -238,16 +238,16 @@ func TestNAMDryRamp(t *testing.T) {
 		in[i] = 1
 	}
 	out := make([]byte, 256*8)
-	r.mono.SetBypass(true)
-	r.mono.SetGains(-60, 0)
+	r.active.Load().SetBypass(true)
+	r.active.Load().SetGains(-60, 0)
 	r.data(out, pcm(in...), 256)
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	for i := range 2 {
 		if i == 1 {
-			r.mono.ToggleTuner()
-			r.mono.SetBypass(false)
+			r.active.Load().ToggleTuner()
+			r.active.Load().SetBypass(false)
 		}
-		r.mono.SetGainTarget(-60*i, -60*(1-i))
+		r.active.Load().SetGainTarget(-60*i, -60*(1-i))
 		for _, n := range []int{17, 223, 1} {
 			r.data(out[:8*n], pcm(in[:n]...), uint32(n))
 			for j := range n {
@@ -267,13 +267,13 @@ func TestNAMRampSwitchAllocation(t *testing.T) {
 	}
 	in := bytes.Repeat(pcm(.25), 256)
 	out := make([]byte, 256*8)
-	r.mono.SetMuted(false)
+	r.active.Load().SetMuted(false)
 	i := 0
 	allocs := testing.AllocsPerRun(100, func() {
 		i++
-		r.mono.SetGainTarget(-i%30, i%10)
-		r.mono.SetBypass(i%4 == 0)
-		r.mono.ToggleTuner()
+		r.active.Load().SetGainTarget(-i%30, i%10)
+		r.active.Load().SetBypass(i%4 == 0)
+		r.active.Load().ToggleTuner()
 		r.data(out, in, 256)
 	})
 	if allocs != 0 || r.fault.Load() != 0 {
