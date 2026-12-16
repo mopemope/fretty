@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
@@ -25,22 +26,25 @@ type panel struct {
 	muted, quitting, blurred bool
 }
 
-func newPanel(controls *dsp.Controls, name string) panel {
+func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 	controls.SetMuted(true)
-	controls.SetGains(0, 0)
-	// Both the file name and the metadata are external terminal text.
+	// The audio thread already has these gains before the device starts.
+	if preset.Name != "" {
+		name = preset.Name + " / " + name
+	}
+	// Preset names, file names and model metadata are external terminal text.
 	name = strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {
 			return '�'
 		}
 		return r
 	}, name)
-	return panel{controls: controls, name: name, muted: true}
+	return panel{controls: controls, name: name, muted: true, input: preset.InputDB, output: preset.OutputDB}
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset) error {
 	defer controls.SetMuted(true)
-	p := tea.NewProgram(newPanel(controls, name), tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
+	p := tea.NewProgram(newPanel(controls, name, preset), tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
 		tea.WithWindowSize(80, 24)) // Fallback for non-TTY tests. A terminal supplies its own size.
 	_, err := p.Run()
 	return err

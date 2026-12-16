@@ -73,3 +73,48 @@ func TestVersion(t *testing.T) {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, out.String(), errs.String())
 	}
 }
+
+func TestPresetCommand(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	preset := write("clean.json", `{"schema_version":1,"name":"Clean","model_file":"amps/clean.nam","input_db":0,"output_db":-6}`)
+	cfg := "../../examples/config.json"
+	raw, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflict := write("conflict.json", strings.Replace(string(raw), `""`, `"amp.nam"`, 1))
+	report := filepath.Join(dir, "report.json")
+	// A buffer cannot pass the TUI's terminal check, even with a valid preset.
+	for _, tc := range []struct {
+		args []string
+		code int
+		msg  string
+	}{
+		{[]string{"tui", "--file", cfg, "--preset"}, 2, "使い方"},
+		{[]string{"tui", "--file", cfg, "--preset", ""}, 2, "使い方"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--preset", preset}, 2, "使い方"},
+		{[]string{"nam", "--file", cfg, "--preset", preset}, 2, "使い方"},
+		{[]string{"bypass", "--file", cfg, "--preset", preset}, 2, "使い方"},
+		{[]string{"tui", "--file", conflict, "--preset", preset}, 1, "併用"},
+		{[]string{"tui", "--file", cfg, "--preset", cfg}, 1, "preset:"},
+		{[]string{"tui", "--file", cfg, "--preset", filepath.Join(dir, "missing")}, 1, "preset:"},
+		{[]string{"tui", "--file", cfg, "--preset", preset}, 1, "端末"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--diagnostics", report}, 1, "端末"},
+	} {
+		var out, stderr bytes.Buffer
+		code := run(tc.args, &out, &stderr)
+		if code != tc.code || out.Len() != 0 || !(strings.Contains(stderr.String(), tc.msg) || tc.msg == "端末" && strings.Contains(stderr.String(), "CGO_ENABLED=1")) {
+			t.Fatalf("%v: %d %q %q", tc.args, code, out.String(), stderr.String())
+		}
+	}
+	if _, err := os.Stat(report); !os.IsNotExist(err) {
+		t.Fatal("unexpected diagnostics file", err)
+	}
+}

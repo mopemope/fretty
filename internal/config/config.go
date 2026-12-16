@@ -13,7 +13,7 @@ const maxBytes = 64 << 10
 type Config struct {
 	SchemaVersion int
 	Audio         Audio
-	ModelFile     string
+	Preset
 }
 
 type Audio struct {
@@ -37,24 +37,30 @@ type fileConfig struct {
 	ModelFile *string `json:"model_file"`
 }
 
-func Load(path string) (Config, error) {
+func readJSON(path string, dst any) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return Config{}, err
+		return err
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil {
-		return Config{}, err
+		return err
 	}
 	if len(data) > maxBytes {
-		return Config{}, errors.New("設定ファイルが64 KiBを超えています")
+		return errors.New("設定ファイルが64 KiBを超えています")
 	}
+	if err := json.Unmarshal(data, dst, json.RejectUnknownMembers(true)); err != nil {
+		return errors.New("設定のJSON、キー名または型が不正です")
+	}
+	return nil
+}
 
+func Load(path string) (Config, error) {
 	// Missing model_file means bypass. Explicit null clears the pointer.
 	raw := fileConfig{ModelFile: new(string)}
-	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
-		return Config{}, errors.New("設定のJSON、キー名または型が不正です")
+	if err := readJSON(path, &raw); err != nil {
+		return Config{}, err
 	}
 	if raw.SchemaVersion == nil || *raw.SchemaVersion != 1 {
 		return Config{}, errors.New("schema_version は 1 が必要です")
@@ -95,6 +101,6 @@ func Load(path string) (Config, error) {
 			SampleRateHz: *a.SampleRateHz,
 			BlockFrames:  *a.BlockFrames,
 		},
-		ModelFile: *raw.ModelFile,
+		Preset: Preset{ModelFile: *raw.ModelFile},
 	}, nil
 }

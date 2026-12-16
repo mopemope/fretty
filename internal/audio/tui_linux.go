@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/tui"
 )
 
@@ -33,7 +34,7 @@ func (in terminalInput) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report, path string) error {
+func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report string, preset config.Preset) error {
 	defer r.mono.SetMuted(true)
 	if err := writeStartup(ctx, out, report+"ミュート中。u で解除、m で消音、q で終了。\n"); err != nil || ctx.Err() != nil {
 		return err
@@ -43,10 +44,10 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 	}
 
 	name := strings.TrimSpace(r.mono.ModelName())
-	if path == "" {
+	if preset.ModelFile == "" {
 		name = "BYPASS"
 	} else if name == "" {
-		name = filepath.Base(path)
+		name = filepath.Base(preset.ModelFile)
 	}
 
 	// Keep stream supervision independent of keyboard input and rendering.
@@ -54,7 +55,7 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 	defer cancel()
 	done := make(chan error, 1)
 	disconnected := make(chan error, 1)
-	go func() { done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.mono.Controls, name) }()
+	go func() { done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.mono.Controls, name, preset) }()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {

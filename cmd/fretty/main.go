@@ -15,7 +15,7 @@ const usage = `使い方:
   fretty help | --help
   fretty version
   fretty config validate --file PATH
-  fretty tui --file PATH [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
+  fretty tui --file PATH [--preset PATH] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
   fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
   fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
 `
@@ -34,8 +34,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			version = info.Main.Version
 		}
 		fmt.Fprintln(stdout, version)
-	case (len(args) == 3 || len(args) == 5 && args[3] == "--diagnostics" && args[4] != "") &&
-		(args[0] == "bypass" || args[0] == "nam" || args[0] == "tui") && args[1] == "--file" && args[2] != "":
+	case len(args) >= 3 && (args[0] == "bypass" || args[0] == "nam" || args[0] == "tui") && args[1] == "--file" && args[2] != "":
+		opts := args[3:]
+		var preset, diagnostics string
+		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--preset" && opts[1] != "" {
+			preset, opts = opts[1], opts[2:]
+		}
+		if len(opts) == 2 && opts[0] == "--diagnostics" && opts[1] != "" {
+			diagnostics = opts[1]
+		} else if len(opts) != 0 {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
 		cfg, err := config.Load(args[2])
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -45,7 +55,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "bypass では model_file を空にしてください")
 			return 1
 		}
-		if args[0] == "nam" || cfg.ModelFile != "" {
+		if preset != "" {
+			if cfg.ModelFile != "" {
+				fmt.Fprintln(stderr, "機材設定の model_file と --preset は併用できません")
+				return 1
+			}
+			cfg.Preset, err = config.LoadPreset(preset)
+			if err != nil {
+				fmt.Fprintln(stderr, "preset:", err)
+				return 1
+			}
+		} else if args[0] == "nam" || cfg.ModelFile != "" {
 			if strings.TrimSpace(cfg.ModelFile) == "" {
 				fmt.Fprintln(stderr, "nam には model_file が必要です")
 				return 1
@@ -53,10 +73,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if !filepath.IsAbs(cfg.ModelFile) {
 				cfg.ModelFile = filepath.Join(filepath.Dir(args[2]), cfg.ModelFile)
 			}
-		}
-		var diagnostics string
-		if len(args) == 5 {
-			diagnostics = args[4]
 		}
 		if err := playback(cfg, stdout, args[0] == "tui", diagnostics); err != nil {
 			fmt.Fprintln(stderr, err)

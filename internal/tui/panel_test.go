@@ -1,17 +1,19 @@
 package tui
 
 import (
+	"math"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 func TestPanel(t *testing.T) {
 	var mono dsp.Mono
-	p := newPanel(&mono.Controls, "Princeton\x1b[2J\n"+strings.Repeat("音", 80))
+	p := newPanel(&mono.Controls, "Princeton\x1b[2J\n"+strings.Repeat("音", 80), config.Preset{})
 	send := func(msg tea.Msg) tea.Cmd {
 		next, cmd := p.Update(msg)
 		p = next.(panel)
@@ -90,7 +92,7 @@ func TestPanel(t *testing.T) {
 
 func TestMeterDisplay(t *testing.T) {
 	var controls dsp.Controls
-	p := newPanel(&controls, "BYPASS")
+	p := newPanel(&controls, "BYPASS", config.Preset{})
 	update := func(msg tea.Msg) string {
 		t.Helper()
 		next, cmd := p.Update(msg)
@@ -137,4 +139,58 @@ func TestMeterDisplay(t *testing.T) {
 		}
 	}
 	t.Log("\n" + view)
+}
+
+func TestPresetPanel(t *testing.T) {
+	var mono dsp.Mono
+	preset := config.Preset{Name: "Clean\x1b[2J\n", InputDB: -20, OutputDB: -6}
+	mono.SetGains(preset.InputDB, preset.OutputDB)
+	p := newPanel(&mono.Controls, strings.Repeat("音", 80), preset)
+	send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+	key := func(code rune) { send(tea.KeyPressMsg{Code: code}) }
+	check := func(want float32) {
+		t.Helper()
+		samples := []float32{1}
+		if !mono.Process(samples, samples) || samples[0] != want {
+			t.Fatalf("sample=%v want=%v", samples, want)
+		}
+	}
+	send(tea.WindowSizeMsg{Width: 38, Height: 10})
+	view := ansi.Strip(p.View().Content)
+	for _, text := range []string{"MUTED", "Clean�[2J� / 音", "…", "-20 dB", "-6 dB", "0 戻す", "r ピーク消去", "q 終了"} {
+		if !strings.Contains(view, text) {
+			t.Fatalf("missing %q in %s", text, view)
+		}
+	}
+	if strings.Count(view, "\n") != 9 {
+		t.Fatal(view)
+	}
+	for _, line := range strings.Split(view, "\n") {
+		if ansi.StringWidth(line) > 38 {
+			t.Fatal(line)
+		}
+	}
+	check(0)
+	key('u')
+	gain := float32(math.Pow(10, -6.0/20))
+	check(.1 * gain)
+	mono.PublishPeaks(dsp.Peaks{Input: 1, Output: 1})
+	send(meterTick{})
+	key('r')
+	if p.held != (dsp.Peaks{}) || p.current != (dsp.Peaks{}) {
+		t.Fatal(p.held)
+	}
+	check(.1 * gain)
+	send(tea.BlurMsg{})
+	key('u')
+	send(tea.FocusMsg{})
+	check(0)
+	key('u')
+	key('0')
+	check(gain)
+	key(tea.KeyTab)
+	key('0')
+	check(1)
+	key('m')
+	check(0)
 }

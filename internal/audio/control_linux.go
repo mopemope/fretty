@@ -18,7 +18,8 @@ import (
 )
 
 // prepare finishes all model I/O and prewarming before PulseAudio is initialized.
-func prepare(path string) (*dsp.Mono, error) {
+func prepare(preset config.Preset) (*dsp.Mono, error) {
+	path := preset.ModelFile
 	if path == "" {
 		return &dsp.Mono{}, nil
 	}
@@ -37,6 +38,7 @@ func prepare(path string) (*dsp.Mono, error) {
 	if err != nil {
 		return nil, fmt.Errorf("NAM モデルを初期化できません: %w", err)
 	}
+	mono.SetGains(preset.InputDB, preset.OutputDB)
 	return mono, nil
 }
 
@@ -72,7 +74,7 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 		d = newDiagnostics(cfg, interactive)
 		defer func() { err = errors.Join(err, d.finish(f, 2*time.Second)) }()
 	}
-	mono, err := prepare(cfg.ModelFile)
+	mono, err := prepare(cfg.Preset)
 	if err != nil {
 		if d != nil {
 			d.fail("model", d.now())
@@ -102,7 +104,7 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 		err = s.route.finalError(err, closeErr)
 	}()
 	if interactive {
-		return controlTUI(ctx, s.route, in, w, report.String(), cfg.ModelFile)
+		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset)
 	}
 	return control(ctx, s.route, in, w, report.String())
 }

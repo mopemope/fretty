@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,21 +83,38 @@ func TestControl(t *testing.T) {
 // BackendNull is the only backend allowed here. No host device is enumerated.
 func TestNullDuplex(t *testing.T) {
 	t.Run("bypass", func(t *testing.T) {
-		testNullDuplex(t, "", .25, nil)
-		testNullDuplex(t, "", .25, newDiagnostics(config.Config{}, true))
+		testNullDuplex(t, config.Preset{}, .25, nil)
+		testNullDuplex(t, config.Preset{}, .25, newDiagnostics(config.Config{}, true))
 	})
 	t.Run("nam", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "test.nam")
 		if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
 			t.Fatal(err)
 		}
-		testNullDuplex(t, path, .5, nil)
-		testNullDuplex(t, path, .5, newDiagnostics(config.Config{ModelFile: path}, true))
+		preset := config.Preset{ModelFile: path}
+		testNullDuplex(t, preset, .5, nil)
+		testNullDuplex(t, preset, .5, newDiagnostics(config.Config{Preset: preset}, true))
+		t.Run("preset", func(t *testing.T) {
+			// The device file and preset live in different directories.
+			cfg, err := config.Load("../../examples/config.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(filepath.Dir(path), "clean.json")
+			if err := os.WriteFile(file, []byte(`{"schema_version":1,"name":"Clean","model_file":"test.nam","input_db":0,"output_db":-6}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg.Preset, err = config.LoadPreset(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testNullDuplex(t, cfg.Preset, .5*float32(math.Pow(10, -6.0/20)), newDiagnostics(cfg, true))
+		})
 	})
 }
 
-func testNullDuplex(t *testing.T, path string, want float32, d *diagnostics) {
-	mono, err := prepare(path)
+func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnostics) {
+	mono, err := prepare(preset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,13 +207,16 @@ func testNullDuplex(t *testing.T, path string, want float32, d *diagnostics) {
 	defer in.Close()
 	defer keys.Close()
 	name := "BYPASS"
-	if path != "" {
-		name = filepath.Base(path)
+	if preset.ModelFile != "" {
+		name = filepath.Base(preset.ModelFile)
+		if preset.Name != "" {
+			name = preset.Name + " / " + name
+		}
 	}
 	screen := &screenProbe{name: name, ready: make(chan struct{}), meter: make(chan struct{}, 1)}
 	life, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	done := make(chan error, 1)
-	go func() { done <- controlTUI(life, r, in, screen, "", path); close(done) }()
+	go func() { done <- controlTUI(life, r, in, screen, "", preset); close(done) }()
 	defer func() { cancel(); <-done }()
 	select {
 	case <-screen.ready:
@@ -268,7 +289,7 @@ func TestTUIStreamFault(t *testing.T) {
 	defer cancel()
 	screen := &screenProbe{name: "BYPASS", ready: make(chan struct{})}
 	done := make(chan error, 1)
-	go func() { done <- controlTUI(ctx, r, in, screen, "", "") }()
+	go func() { done <- controlTUI(ctx, r, in, screen, "", config.Preset{}) }()
 	select {
 	case <-screen.ready:
 		r.fault.Store(faultBuffer)
@@ -282,7 +303,25 @@ func TestTUIStreamFault(t *testing.T) {
 
 // Losing the controlling terminal must not leave an audible stream running.
 func TestTUIInputEOF(t *testing.T) {
-	r, _ := newBypassRoute(1, 0, 64)
+	t.Run("bypass", func(t *testing.T) { testTUIInputEOF(t, config.Preset{}, "BYPASS", .25) })
+	t.Run("preset", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "test.nam")
+		if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
+			t.Fatal(err)
+		}
+		testTUIInputEOF(t, config.Preset{Name: "Clean", ModelFile: path, OutputDB: -6}, "Clean / test.nam", .5*float32(math.Pow(10, -6.0/20)))
+	})
+}
+
+func testTUIInputEOF(t *testing.T, preset config.Preset, name string, want float32) {
+	mono, err := prepare(preset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := newRoute(1, 0, 64, mono)
+	if err != nil {
+		t.Fatal(err)
+	}
 	in, keys, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -290,9 +329,9 @@ func TestTUIInputEOF(t *testing.T) {
 	defer in.Close()
 	defer keys.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	screen := &screenProbe{name: "BYPASS", ready: make(chan struct{})}
+	screen := &screenProbe{name: name, ready: make(chan struct{})}
 	done := make(chan error, 1)
-	go func() { done <- controlTUI(ctx, r, in, screen, "", ""); close(done) }()
+	go func() { done <- controlTUI(ctx, r, in, screen, "", preset); close(done) }()
 	defer func() { cancel(); <-done }()
 	select {
 	case <-screen.ready:
@@ -305,7 +344,7 @@ func TestTUIInputEOF(t *testing.T) {
 	out := pcm(0, 0)
 	for {
 		r.data(out, pcm(.25), 1)
-		if bytes.Equal(out, pcm(.25, .25)) {
+		if bytes.Equal(out, pcm(want, want)) {
 			break
 		}
 		if ctx.Err() != nil {
