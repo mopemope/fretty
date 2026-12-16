@@ -240,3 +240,25 @@ func TestStereoEffects(t *testing.T) {
 		}
 	}
 }
+
+// A new rig can fail on just its right output while the current mono
+// signal is valid. Do not publish the mixed block or adopt the failed rig.
+func TestStereoTransitionFault(t *testing.T) {
+	r, err := newBypassRoute(1, 0, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := r.active.Load()
+	old.SetMuted(false)
+	next := prepared(t, stereoRig(t, 1, math.MaxFloat32))
+	if r.startFade(t.Context(), old, next) == nil {
+		t.Fatal("fade not started")
+	}
+	in := bytes.Repeat(pcm(.25), 128)
+	binary.NativeEndian.PutUint32(in[len(in)-4:], math.Float32bits(2))
+	out := bytes.Repeat([]byte{255}, 128*8)
+	r.data(out, in, 128)
+	if r.fault.Load() != faultInference || r.active.Load() != old || !bytes.Equal(out, make([]byte, len(out))) {
+		t.Fatal("failed stereo transition produced audio or changed the active rig")
+	}
+}

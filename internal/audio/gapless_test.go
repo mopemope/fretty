@@ -38,13 +38,14 @@ func (o *overlap) process(n int) bool {
 	}
 	le := binary.NativeEndian
 	for i := 0; i < size; i += 8 {
-		a := math.Float32frombits(le.Uint32(out[i:]))
-		b := math.Float32frombits(le.Uint32(temp[i:]))
 		o.pos = min(overlapSamples, o.pos+1)
 		t := float64(o.pos) / overlapSamples
-		y := float32(float64(a)*(1-t) + float64(b)*t)
-		le.PutUint32(out[i:], math.Float32bits(y))
-		le.PutUint32(out[i+4:], math.Float32bits(y))
+		for _, offset := range [2]int{i, i + 4} {
+			a := math.Float32frombits(le.Uint32(out[offset:]))
+			b := math.Float32frombits(le.Uint32(temp[offset:]))
+			y := float32(float64(a)*(1-t) + float64(b)*t)
+			le.PutUint32(out[offset:], math.Float32bits(y))
+		}
 	}
 	// Finish at unity on B, then reverse at the next block boundary.
 	if o.pos == overlapSamples {
@@ -98,22 +99,27 @@ func budgetWaveNet(t testing.TB, c int) string {
 }
 
 type overlapCase struct {
-	name        string
-	width, taps int
-	twoNAM      bool
+	name           string
+	width, taps    int
+	twoNAM, stereo bool
 }
 
 var overlapCases = []overlapCase{
-	{"FX", 0, 256, false},
-	{"Wave8", 8, 256, false},
-	{"TwoWave8", 8, 256, true},
-	{"Wave16", 16, 256, false},
-	{"LongIR", 0, 4096, false},
-	{"Wave8LongIR", 8, 4096, false},
+	{name: "FX", taps: 256},
+	{name: "Wave8", width: 8, taps: 256},
+	{name: "TwoWave8", width: 8, taps: 256, twoNAM: true},
+	{name: "Wave16", width: 16, taps: 256},
+	{name: "LongIR", taps: 4096},
+	{name: "Wave8LongIR", width: 8, taps: 4096},
+	{name: "Stereo", taps: 256, stereo: true},
 }
 
 func (tc overlapCase) rig(t testing.TB) dsp.Rig {
-	spec := testRig(t, tc.taps, 1)
+	gains := []float32{1}
+	if tc.stereo {
+		gains = append(gains, -.5)
+	}
+	spec := testIRRig(t, tc.taps, gains)
 	if tc.width > 0 {
 		spec.Blocks[0].File = budgetWaveNet(t, tc.width)
 	}
@@ -261,6 +267,17 @@ func TestOverlapMix(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestOverlapStereoMix(t *testing.T) {
+	a := prepared(t, stereoRig(t, 1, -1))
+	b := prepared(t, stereoRig(t, -1, 2))
+	o := overlapFixture(t, a, b, 1)
+	o.in = pcm(.25, 0)
+	o.pos = overlapSamples/2 - 1
+	if !o.process(1) || !bytes.Equal(o.out, pcm(0, .125)) {
+		t.Fatalf("midpoint L/R = %x", o.out)
 	}
 }
 
