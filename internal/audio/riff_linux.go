@@ -11,6 +11,8 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 )
 
+type riffSource func(*route) malgo.DataProc
+
 func riffDevice(a config.Audio, out *malgo.DeviceID) malgo.DeviceConfig {
 	cfg := malgo.DefaultDeviceConfig(malgo.Playback)
 	cfg.SampleRate = uint32(a.SampleRateHz)
@@ -23,10 +25,10 @@ func riffDevice(a config.Audio, out *malgo.DeviceID) malgo.DeviceConfig {
 
 // Synthesize a two-bar dry guitar part once, before device initialization.
 // Each eighth note lasts 250 ms at 120 bpm. Negative frets are rests.
-func dryRiff() []byte {
+func dryRiff() []float32 {
 	frets := [...]int{0, 0, 3, 0, 5, -1, 3, 2, 0, 0, 7, 5, 3, 2, 0, -1}
 	const step = 48000 / 4
-	buf := make([]byte, len(frets)*step*4)
+	buf := make([]float32, len(frets)*step)
 	for beat, fret := range frets {
 		if fret < 0 {
 			continue
@@ -41,7 +43,7 @@ func dryRiff() []byte {
 			phase := 2 * math.Pi * hz * t
 			env := min(1, t*1000, float64(step-1-i)/480) * math.Exp(-decay*t)
 			x := math.Sin(phase) + .45*math.Sin(2*phase) + .23*math.Sin(3*phase) + .15*math.Sin(5*phase)
-			binary.NativeEndian.PutUint32(buf[(beat*step+i)*4:], math.Float32bits(float32(.075*env*x)))
+			buf[beat*step+i] = float32(.075 * env * x)
 		}
 	}
 	return buf
@@ -52,7 +54,11 @@ func dryRiff() []byte {
 func riffCallback(r *route) malgo.DataProc {
 	// The SC20 preset measures -23.8 LUFS dry and -16.4 LUFS wet over one loop.
 	r.active.Load().SetBypassGainDB(7.4)
-	loop := dryRiff()
+	dry := dryRiff()
+	loop := make([]byte, len(dry)*4, (len(dry)+len(r.scratch))*4)
+	for i, x := range dry {
+		binary.NativeEndian.PutUint32(loop[i*4:], math.Float32bits(x))
+	}
 	size := len(loop)
 	loop = append(loop, loop[:len(r.scratch)*4]...)
 	pos := 0

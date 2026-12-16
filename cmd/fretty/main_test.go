@@ -104,6 +104,13 @@ func TestPresetCommand(t *testing.T) {
 		msg  string
 	}{
 		{[]string{"tui", "--file", cfg, "--riff"}, 2, "使い方"},
+		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 1, "端末"},
+		{[]string{"tui", "--file", conflict, "--riff", "--compare", "a.nam", "b.nam"}, 1, "併用"},
+		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam"}, 2, "使い方"},
+		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", " "}, 2, "使い方"},
+		{[]string{"tui", "--file", cfg, "--compare", "a.nam", "b.nam"}, 2, "使い方"},
+		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam", "--diagnostics", report}, 2, "使い方"},
+		{[]string{"nam", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 2, "使い方"},
 		{[]string{"tui", "--file", cfg, "--preset", preset, "--block-frames", "128", "--diagnostics", report}, 1, "端末"},
 		{[]string{"tui", "--file", cfg, "--block-frames", "0"}, 2, "--block-frames"},
 		{[]string{"tui", "--file", cfg, "--block-frames", "127"}, 2, "--block-frames"},

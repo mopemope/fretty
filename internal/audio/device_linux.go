@@ -93,7 +93,8 @@ func reportPeriod(w io.Writer, name string, actual, want uint32) {
 	}
 }
 
-func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, riff bool, analysis *analysis) (*stream, error) {
+func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source riffSource, analysis *analysis) (*stream, error) {
+	riff := source != nil
 	in, err := pulseID(a.InputDevice)
 	if err != nil {
 		return nil, fmt.Errorf("input_device: %w", err)
@@ -141,7 +142,7 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, riff bool
 	callbacks := r.callbacks(d)
 	if riff {
 		cfg = riffDevice(a, &out)
-		callbacks.Data = riffCallback(r)
+		callbacks.Data = source(r)
 	} else {
 		cfg = duplex(a, &in, &out, src.Channels)
 	}

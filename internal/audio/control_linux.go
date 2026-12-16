@@ -16,6 +16,7 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/tui"
 )
 
 // prepare finishes all model I/O and prewarming before PulseAudio is initialized.
@@ -62,11 +63,14 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 	return runWith(ctx, cfg, in, w, interactive, path, open)
 }
 
-type openStream func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, bool, *analysis) (*stream, error)
+type openStream func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis) (*stream, error)
 
 func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, start openStream) error {
 	if ctx.Err() != nil {
 		return nil
+	}
+	if cfg.Compare != [2]string{} && (!interactive || !cfg.Riff || cfg.LibraryDir != "" || cfg.HasEffects() || path != "") {
+		return errors.New("モデル比較は専用のリフ再生のみです")
 	}
 	if cfg.LibraryDir == "" {
 		return runStream(ctx, cfg, in, w, interactive, path, nil, nil, start)
@@ -107,6 +111,25 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		d = newDiagnostics(cfg, interactive)
 		defer func() { err = errors.Join(err, d.finish(f, 2*time.Second)) }()
 	}
+	var source riffSource
+	var comparison *tui.Comparison
+	if cfg.Compare != [2]string{} {
+		if err := writeStartup(ctx, w, "同じリフを2つのモデルで処理しています。Ctrl+C で中止。\n"); err != nil || ctx.Err() != nil {
+			return err
+		}
+		source, comparison, err = prepareComparison(ctx, cfg.Compare)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		cfg.InputDB, cfg.OutputDB = 0, -18
+		mono = &dsp.Mono{}
+		mono.SetGains(cfg.InputDB, cfg.OutputDB)
+	} else if cfg.Riff {
+		source = riffCallback
+	}
 	if mono == nil {
 		mono, err = prepare(cfg.Preset)
 	}
@@ -139,7 +162,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		join := a.start()
 		defer join() // registered before s.close so callbacks finish first
 	}
-	s, err := start(cfg.Audio, mono, &report, d, cfg.Riff, a)
+	s, err := start(cfg.Audio, mono, &report, d, source, a)
 	if err != nil {
 		if d != nil {
 			d.fail("open", d.now())
@@ -154,7 +177,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		err = s.route.finalError(err, closeErr)
 	}()
 	if interactive {
-		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session)
+		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison)
 	}
 	return control(ctx, s.route, in, w, report.String())
 }

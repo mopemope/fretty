@@ -28,6 +28,7 @@ const usage = `使い方:
   fretty model check --file PATH.nam [--size default|smallest|full]
   fretty tui --library DIR  (オフライン編集)
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
+  fretty tui --file PATH --riff --compare A.nam B.nam  (Linux + cgo, モデル比較, 起動時ミュート)
   fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
   fretty tui --file PATH [--preset PATH | --rig PATH [--full-scale-dbu N] [--library DIR]] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
   fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
@@ -109,7 +110,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if rig == "" && args[0] == "tui" && len(opts) >= 2 && opts[0] == "--preset" && opts[1] != "" {
 			preset, opts = opts[1], opts[2:]
 		}
-		riff := preset != "" && len(opts) == 1 && opts[0] == "--riff"
+		var compare [2]string
+		if args[0] == "tui" && len(args) == 7 && args[3] == "--riff" && args[4] == "--compare" &&
+			strings.TrimSpace(args[5]) != "" && strings.TrimSpace(args[6]) != "" {
+			compare = [2]string{args[5], args[6]}
+		}
+		riff := compare[0] != "" || preset != "" && len(opts) == 1 && opts[0] == "--riff"
 		if riff {
 			opts = nil
 		}
@@ -141,7 +147,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "bypass では model_file を空にしてください")
 			return 1
 		}
-		if rig != "" {
+		if compare[0] != "" {
+			if cfg.ModelFile != "" {
+				fmt.Fprintln(stderr, "model_file と --compare は併用できません")
+				return 1
+			}
+			cfg.Compare = compare
+		} else if rig != "" {
 			if cfg.ModelFile != "" {
 				fmt.Fprintln(stderr, "model_file と --rig は併用できません")
 				return 1
