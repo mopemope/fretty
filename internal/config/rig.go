@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -86,7 +87,7 @@ func LoadRig(path string) (Preset, error) {
 		}
 		r.Blocks = append(r.Blocks, b)
 	}
-	return Preset{Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, Rig: r}, nil
+	return Preset{RigHash: fmt.Sprintf("%x", sha256.Sum256(value)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, Rig: r}, nil
 }
 
 func (p Preset) HasEffects() bool { return p.ModelFile != "" || p.Rig != nil }

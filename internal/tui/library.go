@@ -1,0 +1,319 @@
+package tui
+
+import (
+	"fmt"
+	"io"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+)
+
+func RunLibrary(in io.Reader, out io.Writer, dir string) error {
+	c, err := library.Scan(dir)
+	if err != nil {
+		return err
+	}
+	p := config.Preset{Name: "New Rig", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate()}}
+	model := newPanel(&dsp.Controls{}, "OFFLINE", p)
+	model.browser = newBrowser(&library.Session{Catalog: c, Offline: true}, p)
+	_, err = tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out)).Run()
+	return err
+}
+
+type browser struct {
+	session                          *library.Session
+	original                         config.Preset
+	draft                            library.Draft
+	visible, busy, favorites, recent bool
+	ids                              []int
+	cursor                           int
+	query, prompt, text, status      string
+}
+
+func newBrowser(s *library.Session, p config.Preset) *browser {
+	b := &browser{session: s, original: p, visible: s.Offline, draft: library.Draft{Preset: library.Clone(p)}}
+	b.filter()
+	return b
+}
+
+func (b *browser) filter() {
+	b.ids = b.session.Filter(b.query, b.favorites, b.recent)
+	b.cursor = 0
+}
+func (b *browser) entry() library.Entry {
+	if len(b.ids) == 0 {
+		return library.Entry{}
+	}
+	return b.session.Entries[b.ids[b.cursor]]
+}
+
+type libraryResult struct {
+	next, backup *library.Ready
+	saved        string
+	err          error
+}
+
+func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
+	b := p.browser
+	b.busy = false
+	if msg.err != nil {
+		b.status = msg.err.Error()
+		return p, nil
+	}
+	if msg.saved != "" {
+		b.status = "保存しました " + msg.saved
+		if err := b.session.IncludeSaved(msg.saved); err != nil {
+			b.status += " / " + err.Error()
+		} else {
+			b.filter()
+		}
+		return p, nil
+	}
+	if p.blurred || p.small() {
+		b.status = "切替を取り消しました"
+		return p, nil
+	}
+	b.session.Next, b.session.Return = msg.next, msg.backup
+	p.mute(true)
+	p.quitting = true
+	return p, tea.Quit
+}
+
+func (p panel) currentPreset() config.Preset {
+	q := library.Clone(p.browser.original)
+	q.InputDB, q.OutputDB = p.input, p.output
+	edit := p.controls.Settings()
+	q.Rig.Gate, q.Rig.Master = edit.Gate, edit.Master
+	for i := range q.Rig.Blocks {
+		b, x := &q.Rig.Blocks[i], edit.Blocks[i]
+		b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = x.InDB, x.OutDB, x.Mix, x.Bypass, x.EQ
+	}
+	return q
+}
+
+func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	b := p.browser
+	s := b.session
+	key := msg.Keystroke()
+	if !b.visible {
+		if msg.IsRepeat {
+			return p, nil
+		}
+		if s.Return != nil {
+			switch key {
+			case "y":
+				s.Return = nil
+			case "n":
+				return p.finishLibrary(libraryResult{next: s.Return})
+			}
+			return p, nil
+		}
+		p.mute(true)
+		b.original = p.currentPreset()
+		b.draft = library.Draft{Preset: library.Clone(b.original)}
+		b.visible = true
+		b.status = ""
+		return p, nil
+	}
+	if b.prompt != "" {
+		switch key {
+		case "esc":
+			b.prompt = ""
+		case "backspace":
+			r := []rune(b.text)
+			if len(r) > 0 {
+				b.text = string(r[:len(r)-1])
+			}
+		case "enter":
+			action, value := b.prompt, strings.TrimSpace(b.text)
+			b.prompt = ""
+			switch action {
+			case "Filter":
+				b.query = value
+				b.filter()
+			case "Name":
+				b.draft.Rename(value)
+			case "Save As":
+				if value == "" {
+					return p, nil
+				}
+				if !strings.HasSuffix(value, ".json") {
+					value += ".json"
+				}
+				dir, q := s.Dir, b.draft.Preset
+				b.busy = true
+				return p, func() tea.Msg { return libraryResult{saved: value, err: library.SaveAs(dir, value, q)} }
+			}
+		default:
+			if len(b.text) < 160 {
+				for _, r := range msg.Text {
+					if unicode.IsPrint(r) {
+						b.text += string(r)
+					}
+				}
+			}
+		}
+		return p, nil
+	}
+	if key == "q" || key == "esc" && s.Offline {
+		p.mute(true)
+		p.quitting = true
+		return p, tea.Quit
+	}
+	if b.busy || msg.IsRepeat && key != "up" && key != "down" {
+		return p, nil
+	}
+	b.status = ""
+	switch key {
+	case "esc", "i":
+		if !s.Offline {
+			b.visible = false
+		}
+	case "up":
+		b.cursor = max(0, b.cursor-1)
+	case "down":
+		b.cursor = max(0, min(len(b.ids)-1, b.cursor+1))
+	case "left":
+		b.draft.Index = max(0, b.draft.Index-1)
+	case "right":
+		b.draft.Index = max(0, min(len(b.draft.Preset.Rig.Blocks)-1, b.draft.Index+1))
+	case "/":
+		b.prompt, b.text = "Filter", ""
+	case "r":
+		b.prompt, b.text = "Name", ""
+	case "s":
+		b.prompt, b.text = "Save As", ""
+	case "f":
+		if len(b.ids) > 0 {
+			e := &s.Entries[b.ids[b.cursor]]
+			e.Favorite = !e.Favorite
+			if b.favorites {
+				b.filter()
+			}
+		}
+	case "g":
+		b.favorites = !b.favorites
+		b.filter()
+	case "o":
+		b.recent = !b.recent
+		b.filter()
+	case "u", "ctrl+z":
+		b.draft.Undo(false)
+	case "ctrl+y":
+		b.draft.Undo(true)
+	case "+", "enter", "x", "d", "h", "l", "z":
+		if err := b.draft.Apply(key, b.entry()); err != nil {
+			b.status = err.Error()
+		} else if key == "+" || key == "enter" {
+			s.Clock++
+			s.Entries[b.ids[b.cursor]].Recent = s.Clock
+			if b.recent {
+				b.filter()
+			}
+		}
+	case "v", "p":
+		if s.Offline {
+			b.status = "オフライン編集 • s 保存"
+			return p, nil
+		}
+		q, original := b.draft.Preset, b.original
+		b.busy = true
+		return p, func() tea.Msg {
+			next, err := library.Prepare(q)
+			var backup *library.Ready
+			if err == nil && key == "v" {
+				backup, err = library.Prepare(original)
+			}
+			return libraryResult{next: next, backup: backup, err: err}
+		}
+	}
+	return p, nil
+}
+
+func (b *browser) lines(w, height int) []string {
+	s := b.session
+	title := "LIBRARY   MUTED"
+	if s.Offline {
+		title = "LIBRARY   OFFLINE"
+	}
+	if b.favorites {
+		title += "  ★"
+	}
+	if b.recent {
+		title += "  RECENT"
+	}
+	e := b.entry()
+	selection := "候補なし"
+	if e.Path != "" {
+		star := ""
+		if e.Favorite {
+			star = "★"
+		}
+		rel, _ := filepath.Rel(s.Dir, e.Path)
+		selection = fmt.Sprintf("%d/%d %s%s %s", b.cursor+1, len(b.ids), star, e.Kind, strconv.Quote(rel))
+	}
+	q := b.draft.Preset
+	blocks := q.Rig.Blocks
+	stage := "空 • + 追加"
+	if len(blocks) > 0 {
+		x := blocks[b.draft.Index]
+		size := x.Size
+		if size == "" && x.Kind == "nam" {
+			size = "default"
+		}
+		stage = fmt.Sprintf("%d/%d %s %q %q", b.draft.Index+1, len(blocks), size, x.ID, filepath.Base(x.File))
+	}
+	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, b.query)
+	if b.status != "" {
+		status = strconv.Quote(b.status)
+	}
+	if b.prompt != "" {
+		status = b.prompt + " > " + b.text + "▏"
+	}
+	if b.busy {
+		status = "処理中…"
+	}
+	help := "v 試聴 p 確定 Esc 戻る q 終了"
+	if s.Offline {
+		help = "r 名前 s 別名保存 q 終了"
+	}
+	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
+		"↑↓ 候補  ←→ 段  Enter 置換  + 追加",
+		"x 削除 d 複製 h/l 移動 z size",
+		"f ★ g 絞込 o 最近 u Undo ^Y Redo", help}
+	if !s.Offline {
+		lines[3] += "  r 名前 s 保存"
+	}
+	if q.DoubleCab() && b.prompt == "" && b.status == "" && !b.busy {
+		lines[5] = "警告: amp_cab + cab IR"
+	}
+	if rows := min(height-10, 10, len(b.ids)); rows > 0 {
+		start := min(max(0, b.cursor-rows/2), len(b.ids)-rows)
+		list := make([]string, 0, rows)
+		for j, id := range b.ids[start : start+rows] {
+			x := s.Entries[id]
+			mark := "  "
+			if start+j == b.cursor {
+				mark = "› "
+			}
+			fav := " "
+			if x.Favorite {
+				fav = "★"
+			}
+			list = append(list, fmt.Sprintf("%s%s %-3s %q  %q", mark, fav, x.Kind, x.Name, x.Gear))
+		}
+		lines = append(append(lines[:1:1], list...), lines[1:]...)
+	}
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, w, "…")
+	}
+	return lines
+}

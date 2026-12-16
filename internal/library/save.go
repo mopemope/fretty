@@ -30,11 +30,29 @@ func Pin(p config.Preset) (config.Preset, error) {
 	}
 	p = Clone(p)
 	for i, b := range p.Rig.Blocks {
-		_, hash, err := b.ReadAsset()
+		data, hash, err := b.ReadAsset()
 		if err != nil {
 			return config.Preset{}, fmt.Errorf("%q: %w", b.ID, err)
 		}
-		p.Rig.Blocks[i].SHA256 = hash
+		b.SHA256 = hash
+		if b.Kind == "nam" {
+			var e Entry
+			if e.metadata(data) == nil {
+				if b.Author == "" {
+					b.Author = e.Author
+				}
+				if b.Source == "" {
+					b.Source = e.Source
+				}
+				if b.License == "" {
+					b.License = e.License
+				}
+				if len(b.Tags) == 0 {
+					b.Tags = e.Tags
+				}
+			}
+		}
+		p.Rig.Blocks[i] = b
 	}
 	return p, nil
 }

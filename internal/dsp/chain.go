@@ -17,8 +17,8 @@ type Block struct {
 
 	EQ             EQ      `json:"eq,omitzero"`
 	Normalize      bool    `json:"normalize"`
-	Calibrate      bool    `json:"calibrate"`
-	SendCalibrated bool    `json:"send_calibrated"`
+	Calibrate      bool    `json:"calibrate,omitzero"`
+	SendCalibrated bool    `json:"send_calibrated,omitzero"`
 	ID             string  `json:"id"`
 	Kind           string  `json:"kind"`
 	Role           string  `json:"role"`

@@ -133,7 +133,7 @@ func (e *Entry) inspect() error {
 		if err != nil {
 			return err
 		}
-		e.Name = p.Name
+		e.Name, e.Hash = p.Name, p.RigHash
 		for _, b := range p.Rig.Blocks {
 			if b.Author != "" {
 				e.Author += b.Author + " "
@@ -150,6 +150,10 @@ func (e *Entry) inspect() error {
 	if e.Kind == "ir" {
 		return nil
 	}
+	return e.metadata(data)
+}
+
+func (e *Entry) metadata(data []byte) error {
 	var doc struct {
 		Metadata struct {
 			Name    string   `json:"name"`
@@ -205,4 +209,28 @@ func (c *Catalog) Filter(query string, favorites, recent bool) []int {
 
 func (e Entry) Block(id string) dsp.Block {
 	return dsp.Block{ID: id, File: e.Path, Kind: e.Kind, Mix: 1, EQ: dsp.DefaultEQ(), SHA256: e.Hash, Author: e.Author, Source: e.Source, License: e.License, Tags: e.Tags}
+}
+
+// IncludeSaved refreshes just the published file without rescanning model files.
+func (c *Catalog) IncludeSaved(filename string) error {
+	path := filepath.Join(c.Dir, filename)
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	e := Entry{Path: path, Kind: "rig", Bytes: info.Size()}
+	if err := e.inspect(); err != nil {
+		return err
+	}
+	for i, old := range c.Entries {
+		if old.Path == path {
+			c.Entries[i] = e
+			return nil
+		}
+	}
+	if len(c.Entries) >= MaxEntries {
+		return errors.New("一覧の上限です")
+	}
+	c.Entries = append(c.Entries, e)
+	return nil
 }

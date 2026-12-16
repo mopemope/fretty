@@ -15,6 +15,7 @@ import (
 
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 )
 
 // prepare finishes all model I/O and prewarming before PulseAudio is initialized.
@@ -56,8 +57,44 @@ func (r *route) faultError() error {
 	return nil
 }
 
-// Run owns a single duplex stream until cancellation, quit, EOF or device failure.
-func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string) (err error) {
+// Run starts a replacement only after runStream has joined all old callbacks.
+func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string) error {
+	return runWith(ctx, cfg, in, w, interactive, path, open)
+}
+
+type openStream func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, bool, *analysis) (*stream, error)
+
+func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, start openStream) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	if cfg.LibraryDir == "" {
+		return runStream(ctx, cfg, in, w, interactive, path, nil, nil, start)
+	}
+	if !interactive || cfg.Riff || cfg.Rig == nil || path != "" {
+		return errors.New("ライブラリ切替は実入力 Rig のみです")
+	}
+	catalog, err := library.Scan(cfg.LibraryDir)
+	if err != nil {
+		return err
+	}
+	session := &library.Session{Catalog: catalog}
+	ready, err := library.Prepare(cfg.Preset)
+	if err != nil {
+		return err
+	}
+	for ready != nil && ctx.Err() == nil {
+		cfg.Preset = ready.Preset
+		session.Next = nil
+		if err := runStream(ctx, cfg, in, w, true, "", session, ready.Mono, start); err != nil {
+			return err
+		}
+		ready = session.Next
+	}
+	return nil
+}
+
+func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, session *library.Session, mono *dsp.Mono, start openStream) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -70,7 +107,9 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 		d = newDiagnostics(cfg, interactive)
 		defer func() { err = errors.Join(err, d.finish(f, 2*time.Second)) }()
 	}
-	mono, err := prepare(cfg.Preset)
+	if mono == nil {
+		mono, err = prepare(cfg.Preset)
+	}
 	if err != nil {
 		if d != nil {
 			d.fail("model", d.now())
@@ -100,7 +139,7 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 		join := a.start()
 		defer join() // registered before s.close so callbacks finish first
 	}
-	s, err := open(cfg.Audio, mono, &report, d, cfg.Riff, a)
+	s, err := start(cfg.Audio, mono, &report, d, cfg.Riff, a)
 	if err != nil {
 		if d != nil {
 			d.fail("open", d.now())
@@ -115,7 +154,7 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 		err = s.route.finalError(err, closeErr)
 	}()
 	if interactive {
-		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset)
+		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session)
 	}
 	return control(ctx, s.route, in, w, report.String())
 }

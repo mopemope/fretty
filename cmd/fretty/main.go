@@ -26,9 +26,10 @@ const usage = `使い方:
   fretty library list --dir DIR [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N]
   fretty model check --file PATH.nam [--size default|smallest|full]
+  fretty tui --library DIR  (オフライン編集)
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
   fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
-  fretty tui --file PATH [--preset PATH | --rig PATH [--full-scale-dbu N]] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
+  fretty tui --file PATH [--preset PATH | --rig PATH [--full-scale-dbu N] [--library DIR]] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
   fretty nam --file PATH [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
   fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
 `
@@ -69,6 +70,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 			version = info.Main.Version
 		}
 		fmt.Fprintln(stdout, version)
+	case len(args) == 3 && args[0] == "tui" && args[1] == "--library" && args[2] != "":
+		out, ok := stdout.(*os.File)
+		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
+			fmt.Fprintln(stderr, "ライブラリ編集には端末が必要です")
+			return 1
+		}
+		if err := tui.RunLibrary(os.Stdin, out, args[2]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	case len(args) == 2 && args[0] == "tui" && args[1] == "--demo":
 		out, ok := stdout.(*os.File)
 		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
@@ -101,6 +112,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		riff := preset != "" && len(opts) == 1 && opts[0] == "--riff"
 		if riff {
 			opts = nil
+		}
+		var dir string
+		if rig != "" && len(opts) >= 2 && opts[0] == "--library" && opts[1] != "" {
+			dir, opts = opts[1], opts[2:]
 		}
 		var frames int
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--block-frames" {
@@ -160,6 +175,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if frames != 0 {
 			cfg.Audio.BlockFrames = frames
 		}
+		if dir != "" && diagnostics != "" {
+			fmt.Fprintln(stderr, "--library と --diagnostics は併用できません")
+			return 2
+		}
+		cfg.LibraryDir = dir
 		cfg.Riff = riff
 		if riff {
 			cfg.Name = "RIFF / " + cfg.Name

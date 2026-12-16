@@ -96,3 +96,127 @@ func TestSaveAs(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDraftHistory(t *testing.T) {
+	dir, p := fixture(t)
+	c, err := Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := Draft{Preset: p}
+	apply := func(k string) {
+		t.Helper()
+		if err := d.Apply(k, c.Entries[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply("d")
+	apply("h")
+	apply("z")
+	b := d.Preset.Rig.Blocks
+	if b[0].ID == b[1].ID || b[1].ID != "amp" || b[0].Size != "smallest" || len(p.Rig.Blocks) != 1 || p.Rig.Blocks[0].Size != "" {
+		t.Fatal(b)
+	}
+	apply("x")
+	d.Undo(false)
+	if len(d.Preset.Rig.Blocks) != 2 {
+		t.Fatal("undo")
+	}
+	d.Undo(true)
+	if len(d.Preset.Rig.Blocks) != 1 {
+		t.Fatal("redo")
+	}
+	d.Rename("other")
+	d.Undo(false)
+	if d.Preset.Name != p.Name {
+		t.Fatal("rename")
+	}
+	apply("enter")
+	for range 7 {
+		apply("+")
+	}
+	if err := d.Apply("d", Entry{}); err == nil {
+		t.Fatal("ninth block")
+	}
+}
+
+func TestSaveNoClobber(t *testing.T) {
+	dir, p := fixture(t)
+	if err := SaveAs(dir, "../bad.json", p); err == nil {
+		t.Fatal("outside root")
+	}
+	bad := Clone(p)
+	bad.Rig.Blocks[0].Source = "https://example.org/?token=secret"
+	if err := SaveAs(dir, "bad.json", bad); err == nil {
+		t.Fatal("query")
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- SaveAs(dir, "same.json", p) }()
+	}
+	a, b := <-results, <-results
+	if !(a == nil && errors.Is(b, os.ErrExist) || b == nil && errors.Is(a, os.ErrExist)) {
+		t.Fatal(a, b)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 2 {
+		t.Fatal(entries, err)
+	}
+}
+
+func TestChangedRig(t *testing.T) {
+	dir, p := fixture(t)
+	if err := SaveAs(dir, "mine.json", p); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.Entries[0]
+	if e.Kind != "rig" {
+		t.Fatal(e)
+	}
+	d := Draft{Preset: p}
+	if err := d.Apply("enter", e); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(e.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.Path, bytes.Replace(data, []byte(`"test"`), []byte(`"changed"`), 1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Apply("enter", e); err == nil || d.Preset.Name != "test" {
+		t.Fatal("changed Rig accepted")
+	}
+}
+
+func TestBoundedScan(t *testing.T) {
+	dir := t.TempDir()
+	deep := dir
+	for range MaxDepth + 1 {
+		deep = filepath.Join(deep, "d")
+	}
+	if err := os.MkdirAll(deep, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(deep, "deep.nam"), []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(dir, "large.wav"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(1<<20 + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Scan(dir)
+	if err != nil || len(c.Entries) != 0 || c.Skipped != 2 {
+		t.Fatal(c, err)
+	}
+}
