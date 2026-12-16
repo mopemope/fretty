@@ -433,7 +433,10 @@ Linux + cgo で BenchmarkSwitchGapless の Split に 256 タップの 2ch IR と
 
 変更後の 64 / 128 / 256 / 512 フレーム全 48 件で 0 allocs/op、周期超過 0 回、p99 は周期の最大 30.5%。負荷変動があり、構成や変更による高速化は判断しない。実モデル・実機の遅延や音切れは未測定で、切替は従来どおり個別に事前計測する。
 
-#### 後続 PR の分割案（未実装）
+[分岐ミキサー](branch-mixer.md) に 6d の手動補正と 6f の Spread・自動 Align の設定、測定結果、制限をまとめた。
+
+#### 6c 時点の分割計画
+
 - 6d で Pan / Balance / Solo / Polarity と手動の遅延補正を追加する。Spread と自動 Align は手動補正の検証後に別途扱う。
 
 ### 拡張 PR 6e — 長い IR
