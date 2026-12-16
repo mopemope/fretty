@@ -115,6 +115,18 @@ GOPROXY=off make check-nam-rig NAM_RENDER="$work/out/tools/render" NAM_RIG="$wor
 
 `NAM_RIG` はこのモデル専用です。SHA256 が異なると Core の実行前に停止します。参照波形は一時ファイルに生成し、テスト終了時に削除します。通常の `make check` と CI は外部モデルを取得せず、この比較をスキップします。
 
+### A2 の Go 版と公式 SIMD 版を比較する
+
+Linux + cgo の任意テストです。音声デバイスを開かず、合成した Lite / Full の重みとリポジトリ内の合成 DI を使います。通常の実行ファイルや CI は公式 SIMD 版を必要としません。
+
+[nam-a2-engine v2.1.0 の固定版](https://github.com/tone-3000/nam-a2-engine/tree/69e58b70d9c1bbc76befe88be1ecf23bf3603db3) の `engines/simd` の C ソース・ヘッダーと、ルートの `VERSION`、`LICENSE`、`NOTICE` を元の配置で用意します。配布モデルや録音は不要です。
+
+```sh
+make bench-a2 NAM_A2=/absolute/path/to/nam-a2-engine
+```
+
+SHA256 の照合後、`a2bench` タグで出力誤差とブロック境界を検証し、64 / 128 / 256 / 512 フレームの処理時間を測定します。SIMD が利用できない場合は比較を中止します。[測定条件と結果](docs/architecture.md#拡張-pr-5d--a2-推論の比較)を参照してください。
+
 ## 音声対応版の検証とビルド
 
 Linux で cgo と C コンパイラが使える場合は次を実行します。どちらも実機を開きません。`check-audio` は通常の検証に加え、cgo 有効の vet、race テスト、ビルドを行います。malgo の起動・停止テストは Null バックエンド限定です。
