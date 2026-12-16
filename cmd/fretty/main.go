@@ -13,6 +13,7 @@ const usage = `使い方:
   fretty help | --help
   fretty version
   fretty config validate --file PATH
+  fretty bypass --file PATH  (Linux + cgo, 起動時ミュート)
 `
 
 func main() {
@@ -29,6 +30,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 			version = info.Main.Version
 		}
 		fmt.Fprintln(stdout, version)
+	case len(args) == 3 && args[0] == "bypass" && args[1] == "--file" && args[2] != "":
+		cfg, err := config.Load(args[2])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if cfg.ModelFile != "" {
+			fmt.Fprintln(stderr, "bypass では model_file を空にしてください")
+			return 1
+		}
+		if err := bypass(cfg.Audio, stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	case len(args) == 4 && args[0] == "config" && args[1] == "validate" && args[2] == "--file" && args[3] != "":
 		if _, err := config.Load(args[3]); err != nil {
 			fmt.Fprintln(stderr, err)
