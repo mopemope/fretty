@@ -48,3 +48,34 @@ func TestRoomReference(t *testing.T) {
 		}
 	}
 }
+
+// A bypass can discard a half-computed hop. Exercise both parities of
+// the partition count and the gradual refill of the invalidated ring.
+func TestRoomResetMidHop(t *testing.T) {
+	for _, partitions := range []int{4, 5} {
+		taps := make([]float32, partitions*hop+1)
+		for i := range taps {
+			taps[i] = float32(math.Cos(.23*float64(i)) * .01)
+		}
+		f := newRoom(taps)
+		before := make([]float32, 2*partitions*hop+hop/2)
+		for i := range before {
+			before[i] = .5
+		}
+		f.process(before)
+		f.reset()
+
+		got := make([]float32, 3*len(taps))
+		for i := range len(taps) {
+			got[i] = float32(math.Sin(.11 * float64(i)))
+		}
+		want := slices.Clone(got)
+		newFIR(taps).process(want)
+		f.process(got)
+		for i, v := range got {
+			if !(math.Abs(float64(v-want[i])) < 1e-6) {
+				t.Fatal(partitions, i, v, want[i])
+			}
+		}
+	}
+}

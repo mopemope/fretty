@@ -15,6 +15,7 @@ type spectrum [hop + 1]complex128
 type roomTail struct {
 	kernels, history     []spectrum
 	work                 [fftSize]complex128
+	partial              spectrum
 	output, overlap      [hop]float64
 	offset, write, valid int
 }
@@ -52,29 +53,49 @@ func (r *roomTail) step(input float32) float64 {
 	y := r.output[r.offset]
 	r.work[r.offset] = complex(float64(input), 0)
 	r.offset++
-	if r.offset == hop {
+	switch r.offset {
+	case hop / 2:
+		// Only partition zero needs the current input. Start the sum with
+		// completed hops while the second half of the input is still pending.
+		clear(r.partial[:])
+		r.accumulate(1, 1+r.nextValid()/2)
+	case hop:
 		r.offset = 0
 		r.advance()
 	}
 	return y
 }
 
-func (r *roomTail) advance() {
-	clear(r.work[hop:])
-	transform(&r.work, false)
-	copy(r.history[r.write][:], r.work[:])
-	clear(r.work[:])
-	r.valid = min(r.valid+1, len(r.history))
-	slot := r.write
-	for k := 0; k < r.valid; k++ {
+func (r *roomTail) nextValid() int {
+	return min(r.valid+1, len(r.history))
+}
+
+// Partition k uses the input k hops before the pending write.
+func (r *roomTail) accumulate(start, end int) {
+	slot := r.write - start
+	if slot < 0 {
+		slot += len(r.history)
+	}
+	for k := start; k < end; k++ {
 		a, b := &r.history[slot], &r.kernels[k]
 		for j := range a {
-			r.work[j] += a[j] * b[j]
+			r.partial[j] += a[j] * b[j]
 		}
 		if slot == 0 {
 			slot = len(r.history)
 		}
 		slot--
+	}
+}
+
+func (r *roomTail) advance() {
+	r.valid = r.nextValid()
+	r.accumulate(1+r.valid/2, r.valid)
+	clear(r.work[hop:])
+	transform(&r.work, false)
+	copy(r.history[r.write][:], r.work[:])
+	for j, v := range r.partial[:] {
+		r.work[j] = v + r.work[j]*r.kernels[0][j]
 	}
 	r.write = (r.write + 1) % len(r.history)
 	for j := 1; j < hop; j++ {
@@ -91,8 +112,8 @@ func (r *roomTail) advance() {
 func (f *fir) reset() {
 	clear(f.history)
 	if r := f.tail; r != nil {
-		// Invalidate the large ring in constant time. work is overwritten
-		// before the next transform, even after an incomplete hop.
+		// Invalidate the large ring in constant time. Both work and partial
+		// are overwritten before use, even after an incomplete hop.
 		r.offset, r.valid = 0, 0
 		clear(r.output[:])
 		clear(r.overlap[:])
