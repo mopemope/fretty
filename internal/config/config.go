@@ -13,6 +13,7 @@ const maxBytes = 64 << 10
 type Config struct {
 	Compare       [2]string // CLI-only NAM files for playback-only riff comparison.
 	LibraryDir    string    // CLI-only, never persisted.
+	MIDIDevice    string    // CLI-only Linux raw MIDI input.
 	Riff          bool      // CLI-only playback source, never set by a device file.
 	SchemaVersion int
 	Audio         Audio
