@@ -57,6 +57,15 @@ func readJSON(path string, dst any) error {
 	return nil
 }
 
+// ValidBlockFrames applies the same limits to device files and TUI overrides.
+func ValidBlockFrames(n int) bool {
+	switch n {
+	case 64, 128, 256, 512:
+		return true
+	}
+	return false
+}
+
 func Load(path string) (Config, error) {
 	// Missing model_file means bypass. Explicit null clears the pointer.
 	raw := fileConfig{ModelFile: new(string)}
@@ -85,9 +94,7 @@ func Load(path string) (Config, error) {
 	if a.BlockFrames == nil {
 		return Config{}, errors.New("audio.block_frames が必要です")
 	}
-	switch *a.BlockFrames {
-	case 64, 128, 256, 512:
-	default:
+	if !ValidBlockFrames(*a.BlockFrames) {
 		return Config{}, errors.New("audio.block_frames は64、128、256、512のいずれかを指定してください")
 	}
 	if raw.ModelFile == nil {

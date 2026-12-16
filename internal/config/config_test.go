@@ -108,3 +108,17 @@ func TestExample(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGuitarDefaults(t *testing.T) {
+	cfg, err := Load("../../examples/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	preset, err := LoadPreset("../../presets/demo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Audio.BlockFrames != 128 || preset.InputDB != 0 || preset.OutputDB != 0 {
+		t.Fatalf("frames=%d IN=%d OUT=%d", cfg.Audio.BlockFrames, preset.InputDB, preset.OutputDB)
+	}
+}

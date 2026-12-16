@@ -119,7 +119,11 @@ func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnos
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := newRoute(2, 0, 256, mono)
+	frames := 256
+	if d != nil && d.Requested != 0 {
+		frames = d.Requested
+	}
+	r, err := newRoute(2, 0, frames, mono)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,18 +142,18 @@ func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnos
 		}
 	}()
 	s.route = r
-	cfg := duplex(config.Audio{SampleRateHz: 48000, BlockFrames: 256}, new(malgo.DeviceID), new(malgo.DeviceID), 2)
-	input := bytes.Repeat(pcm(.25, -.75), 256)
-	silence := make([]byte, 256*8)
-	stereo := bytes.Repeat(pcm(want, want), 256)
+	cfg := duplex(config.Audio{SampleRateHz: 48000, BlockFrames: frames}, new(malgo.DeviceID), new(malgo.DeviceID), 2)
+	input := bytes.Repeat(pcm(.25, -.75), frames)
+	silence := make([]byte, frames*8)
+	stereo := bytes.Repeat(pcm(want, want), frames)
 	var stage atomic.Uint32
-	attenuated := bytes.Repeat(pcm(want*.1, want*.1), 256)
+	attenuated := bytes.Repeat(pcm(want*.1, want*.1), frames)
 	var level atomic.Int32
 	var mismatch atomic.Bool
 	cb := r.callbacks(d)
 	data := cb.Data
 	cb.Data = func(out, in []byte, n uint32) {
-		if n > 256 || len(in) != int(n)*8 {
+		if n > uint32(frames) || len(in) != int(n)*8 {
 			clear(out)
 			mismatch.Store(true)
 			return

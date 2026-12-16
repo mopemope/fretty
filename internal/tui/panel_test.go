@@ -285,3 +285,34 @@ func checkRisingRamp(t *testing.T, m *dsp.Mono, want float32) {
 		}
 	}
 }
+
+func TestGuitarOutputBoost(t *testing.T) {
+	preset, err := config.LoadPreset("../../presets/demo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m dsp.Mono
+	m.SetGains(preset.InputDB, preset.OutputDB)
+	p := newPanel(&m.Controls, "Amp", preset)
+	p.width, p.height = 38, 10
+	key := func(code rune) { next, _ := p.Update(tea.KeyPressMsg{Code: code}); p = next.(panel) }
+	if !p.muted || p.output != 0 {
+		t.Fatal(p)
+	}
+	key(tea.KeyDown)
+	for range 13 {
+		key(tea.KeyRight)
+	}
+	if p.output != 12 || p.input != 0 || !p.muted {
+		t.Fatal(p)
+	}
+	key('u')
+	var out [1]float32
+	if !m.Process(out[:], []float32{.125}) || out[0] != .125*float32(math.Pow(10, 12.0/20)) {
+		t.Fatal(out)
+	}
+	key('0')
+	if p.output != 0 {
+		t.Fatal(p)
+	}
+}
