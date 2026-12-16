@@ -34,3 +34,6 @@ go.work.sum
 # .vscode/
 
 /bin/
+
+# Local audio interface and channel selection
+/config.local.json
