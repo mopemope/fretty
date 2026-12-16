@@ -136,7 +136,7 @@ func TestControlFaultReason(t *testing.T) {
 			}
 			// Neither a subsequent malformed block nor the stop callback may mask the first fault.
 			r.data(out, nil, 1)
-			r.callbacks().Stop()
+			r.callbacks(nil).Stop()
 			err = control(context.Background(), r, strings.NewReader("quit\n"), io.Discard, "")
 			if err != tc.want {
 				t.Fatalf("got %v, want %v", err, tc.want)

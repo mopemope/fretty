@@ -24,9 +24,15 @@ func (m *Mono) ModelName() string { return m.name }
 // Missing and non-finite inputs are replaced with zeros. False indicates
 // a latched model fault. Discard the processor after stopping the stream.
 func (m *Mono) Process(dst, src []float32) bool {
+	ok, _ := m.ProcessBlock(dst, src)
+	return ok
+}
+
+// ProcessBlock also returns the mute state applied to this block.
+func (m *Mono) ProcessBlock(dst, src []float32) (ok, muted bool) {
 	if m.failed {
 		clear(dst)
-		return false
+		return false, true
 	}
 	enabled := m.enabled.Load()
 	inGain, outGain := float32(1), float32(1)
@@ -57,7 +63,7 @@ func (m *Mono) Process(dst, src []float32) bool {
 			if !finite(x) {
 				clear(dst)
 				m.failed = true
-				return false
+				return false, !enabled
 			}
 			dst[i] = x
 		}
@@ -65,7 +71,7 @@ func (m *Mono) Process(dst, src []float32) bool {
 			clear(dst)
 		}
 	}
-	return true
+	return true, !enabled
 }
 
 func finite(x float32) bool { return !math.IsNaN(float64(x)) && !math.IsInf(float64(x), 0) }

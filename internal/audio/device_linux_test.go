@@ -73,7 +73,7 @@ func TestControl(t *testing.T) {
 		}
 	}
 	r, _ := newBypassRoute(1, 0, 64)
-	r.callbacks().Stop()
+	r.callbacks(nil).Stop()
 	if control(context.Background(), r, strings.NewReader(""), io.Discard, "") == nil {
 		t.Fatal("ignored device stop")
 	}
@@ -81,17 +81,21 @@ func TestControl(t *testing.T) {
 
 // BackendNull is the only backend allowed here. No host device is enumerated.
 func TestNullDuplex(t *testing.T) {
-	t.Run("bypass", func(t *testing.T) { testNullDuplex(t, "", .25) })
+	t.Run("bypass", func(t *testing.T) {
+		testNullDuplex(t, "", .25, nil)
+		testNullDuplex(t, "", .25, newDiagnostics(config.Config{}, true))
+	})
 	t.Run("nam", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "test.nam")
 		if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
 			t.Fatal(err)
 		}
-		testNullDuplex(t, path, .5)
+		testNullDuplex(t, path, .5, nil)
+		testNullDuplex(t, path, .5, newDiagnostics(config.Config{ModelFile: path}, true))
 	})
 }
 
-func testNullDuplex(t *testing.T, path string, want float32) {
+func testNullDuplex(t *testing.T, path string, want float32, d *diagnostics) {
 	mono, err := prepare(path)
 	if err != nil {
 		t.Fatal(err)
@@ -104,10 +108,13 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &stream{ctx: ctx}
+	s := &stream{ctx: ctx, diagnostics: d}
 	defer func() {
 		if err := s.close(); err != nil {
 			t.Error(err)
+		}
+		if d != nil && (d.Count == 0 || d.fault.Kind != "" || len(d.Mute) < 3 || d.Mute[0].Kind != "mute" || d.Mute[1].Kind != "unmute" || d.Mute[2].Kind != "mute") {
+			t.Errorf("callbacks=%d fault=%v mute=%v", d.Count, d.fault, d.Mute)
 		}
 	}()
 	s.route = r
@@ -119,7 +126,8 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 	attenuated := bytes.Repeat(pcm(want*.1, want*.1), 256)
 	var level atomic.Int32
 	var mismatch atomic.Bool
-	cb := r.callbacks()
+	cb := r.callbacks(d)
+	data := cb.Data
 	cb.Data = func(out, in []byte, n uint32) {
 		if n > 256 || len(in) != int(n)*8 {
 			clear(out)
@@ -127,7 +135,7 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 			return
 		}
 		step := stage.Load()
-		r.data(out, input[:n*8], n)
+		data(out, input[:n*8], n)
 		if step >= 3 && n > 0 {
 			switch {
 			case bytes.Equal(out, silence[:n*8]):

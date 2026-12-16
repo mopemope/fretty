@@ -56,12 +56,24 @@ func (r *route) faultError() error {
 }
 
 // Run owns a single duplex stream until cancellation, quit, EOF or device failure.
-func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool) (err error) {
+func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
+	var d *diagnostics
+	if path != "" {
+		f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return fmt.Errorf("diagnostics: %w", e)
+		}
+		d = newDiagnostics(cfg, interactive)
+		defer func() { err = errors.Join(err, d.finish(f, 2*time.Second)) }()
+	}
 	mono, err := prepare(cfg.ModelFile)
 	if err != nil {
+		if d != nil {
+			d.fail("model", d.now())
+		}
 		return err
 	}
 	if ctx.Err() != nil {
@@ -72,12 +84,18 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 	if cfg.ModelFile != "" {
 		fmt.Fprintf(&report, "NAM %q\n", filepath.Base(cfg.ModelFile))
 	}
-	s, err := open(cfg.Audio, mono, &report)
+	s, err := open(cfg.Audio, mono, &report, d)
 	if err != nil {
+		if d != nil {
+			d.fail("open", d.now())
+		}
 		return fmt.Errorf("%s%w", report.String(), err)
 	}
 	defer func() {
 		closeErr := s.close()
+		if d != nil && closeErr != nil {
+			d.fail("close", d.now())
+		}
 		// A final callback can fail while quit, EOF or cancellation is being handled.
 		if fault := s.route.faultError(); fault != nil && !errors.Is(err, fault) {
 			err = errors.Join(err, fault)

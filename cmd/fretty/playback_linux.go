@@ -16,7 +16,7 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 )
 
-func playback(cfg config.Config, w io.Writer, interactive bool) error {
+func playback(cfg config.Config, w io.Writer, interactive bool, diagnostics string) error {
 	if interactive {
 		out, ok := w.(*os.File)
 		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
@@ -25,5 +25,5 @@ func playback(cfg config.Config, w io.Writer, interactive bool) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	return audio.Run(ctx, cfg, os.Stdin, w, interactive)
+	return audio.Run(ctx, cfg, os.Stdin, w, interactive, diagnostics)
 }
