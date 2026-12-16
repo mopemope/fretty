@@ -79,3 +79,63 @@ func BenchmarkRamp(b *testing.B) {
 		run()
 	}
 }
+
+// Halfway from (-60,0) to (0,0), the current pair is (-30,0).
+// Retarget only OUT. Both endpoints sum to -30 dB, so the dry level
+// must stay constant even though IN was already moving toward 0.
+func TestRetargetOneGainDuringRamp(t *testing.T) {
+	var m Mono
+	var in, out [240]float32
+	for i := range in {
+		in[i] = 1
+	}
+	m.SetGains(-60, 0)
+	m.SetMuted(false)
+	m.Process(out[:1], in[:1])
+	m.SetGainTarget(0, 0)
+	m.Process(out[:120], in[:120])
+	start := out[119]
+	m.SetGainTarget(0, -30)
+	for _, block := range [][]float32{out[:17], out[17:120], out[120:]} {
+		m.SetGainTarget(0, -30)
+		m.Process(block, in[:len(block)])
+	}
+	for i, x := range out {
+		if math.Abs(float64(x-start)) > 1e-7 {
+			t.Fatalf("sample %d: %g, expected %g", i, x, start)
+		}
+	}
+	if out[239] != float32(math.Pow(10, -1.5)) || m.inputGain.remaining != 0 || m.outputGain.remaining != 0 {
+		t.Fatal(m.inputGain, m.outputGain)
+	}
+}
+
+func TestConcurrentGainPairs(t *testing.T) {
+	var m Mono
+	m.SetGains(-60, 0)
+	m.SetMuted(false)
+	var in, out [17]float32
+	for i := range in {
+		in[i] = 1
+	}
+	m.Process(out[:], in[:])
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 10000 {
+			m.SetGainTarget(0, -60)
+			m.SetGainTarget(-60, 0)
+		}
+	}()
+	for range 1000 {
+		m.Process(out[:], in[:])
+		for _, x := range out {
+			if math.Abs(float64(x)-.001) > 1e-9 {
+				t.Errorf("torn pair: %g", x)
+				<-done
+				return
+			}
+		}
+	}
+	<-done
+}

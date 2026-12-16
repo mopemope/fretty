@@ -254,3 +254,24 @@ func TestNAMDryRamp(t *testing.T) {
 		}
 	}
 }
+
+func TestNAMRampSwitchAllocation(t *testing.T) {
+	r, err := newNAMRoute(1, 0, 256, syntheticNAM(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := bytes.Repeat(pcm(.25), 256)
+	out := make([]byte, 256*8)
+	r.mono.SetMuted(false)
+	i := 0
+	allocs := testing.AllocsPerRun(100, func() {
+		i++
+		r.mono.SetGainTarget(-i%30, i%10)
+		r.mono.SetBypass(i%4 == 0)
+		r.mono.ToggleTuner()
+		r.data(out, in, 256)
+	})
+	if allocs != 0 || r.fault.Load() != 0 {
+		t.Fatal(allocs, r.fault.Load())
+	}
+}

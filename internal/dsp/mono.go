@@ -50,10 +50,7 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 		return false, true
 	}
 	enabled := m.enabled.Load()
-	pair := m.gains.Load()
-	ramp := enabled && pair&smooth != 0
-	m.inputGain.set(coefficients[int(int8(pair))-MinGainDB], ramp)
-	m.outputGain.set(coefficients[int(int8(pair>>8))-MinGainDB], ramp)
+	m.applyGains(m.gains.Load(), enabled)
 	if enabled {
 		for i := range dst {
 			gain := m.inputGain.next()
@@ -132,6 +129,19 @@ func (m *Mono) mixBypass(samples []float32, target int) bool {
 	return true
 }
 
+// Retarget the pair together. An unchanged target on one side can still
+// have a ramp in flight, which must finish in sync with the other side.
+func (m *Mono) applyGains(pair uint32, enabled bool) {
+	in := coefficients[int(int8(pair))-MinGainDB]
+	out := coefficients[int(int8(pair>>8))-MinGainDB]
+	ramp := enabled && pair&smooth != 0
+	if in == m.inputGain.target && out == m.outputGain.target && (ramp || m.inputGain.remaining == 0 && m.outputGain.remaining == 0) {
+		return
+	}
+	m.inputGain.set(in, ramp)
+	m.outputGain.set(out, ramp)
+}
+
 // Both ramps advance once per output frame, on opposite sides of NAM.
 // Multiplication by a constant ratio gives equal dB steps. Keep the
 // accumulator in float64 and snap to the original coefficient at the end.
@@ -142,11 +152,8 @@ type gainRamp struct {
 }
 
 func (g *gainRamp) set(target float32, ramp bool) {
-	if !ramp {
+	if !ramp || g.current == float64(target) {
 		*g = gainRamp{current: float64(target), target: target}
-		return
-	}
-	if g.target == target {
 		return
 	}
 	if g.current == 0 {
