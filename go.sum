@@ -1,2 +1,4 @@
 github.com/gen2brain/malgo v0.11.28 h1:fuGzm6nOz/3cDNSeTYO5LmE9B4bRqVj4KZT5WMm39HE=
 github.com/gen2brain/malgo v0.11.28/go.mod h1:xLVG3ROA33Bzol1quF3e4ehqcFuqh8QK4B8T6LQUs/M=
+github.com/meteuix/vst3go/v2 v2.2.3 h1:DmOLIXHhs0mabiD9k243zkIKZ+YP1udIMNSJP5ex1uw=
+github.com/meteuix/vst3go/v2 v2.2.3/go.mod h1:qe4t9WopvnLxyFSZy8G4/z3r8NUxgj0ZuI+jL55UXEg=

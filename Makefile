@@ -20,3 +20,8 @@ check-audio: check
 
 build-audio:
 	CGO_ENABLED=1 go build -mod=readonly -o ./bin/fretty ./cmd/fretty
+
+.PHONY: check-nam-core
+check-nam-core:
+	@test -n "$(NAM_RENDER)" && test -n "$(NAM_CORE)" || { echo "Set NAM_RENDER and NAM_CORE to absolute paths" >&2; exit 1; }
+	CGO_ENABLED=0 go test -count=1 -v ./internal/nam -args -render "$(NAM_RENDER)" -example "$(NAM_CORE)/example_models/wavenet.nam"
