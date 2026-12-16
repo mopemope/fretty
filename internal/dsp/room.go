@@ -1,0 +1,135 @@
+package dsp
+
+import "math"
+
+const (
+	maxRoomTaps = 2 * 48000
+	roomBudget  = 8 << 20
+	hop         = 128
+	fftSize     = 2 * hop
+)
+
+// The direct first hop buys time to compute each next hop of the tail.
+// Real inputs and kernels only require storing the nonnegative bins.
+type spectrum [hop + 1]complex128
+type roomTail struct {
+	kernels, history     []spectrum
+	work                 [fftSize]complex128
+	output, overlap      [hop]float64
+	offset, write, valid int
+}
+
+func roomBytes(n int) int {
+	// Per channel, including the direct FIR and retained taps. 16 KiB
+	// covers scratch, direct history, slice headers and control fields.
+	return 16<<10 + 4*n + ((n-1)/hop)*2*(hop+1)*16
+}
+
+func newRoom(taps []float32) *fir {
+	if len(taps) <= hop {
+		return newFIR(taps)
+	}
+	f := newFIR(taps[:hop])
+	n := (len(taps) - 1) / hop
+	// New history is all zeros. Include every partition from the start so
+	// transition admission measures steady-state cost during its short trial.
+	tail := &roomTail{valid: n, kernels: make([]spectrum, n), history: make([]spectrum, n)}
+	for i := range tail.kernels {
+		clear(tail.work[:])
+		start := (i + 1) * hop
+		for j, v := range taps[start:min(start+hop, len(taps))] {
+			tail.work[j] = complex(float64(v), 0)
+		}
+		transform(&tail.work, false)
+		copy(tail.kernels[i][:], tail.work[:])
+	}
+	f.tail = tail
+	f.length = len(taps)
+	return f
+}
+
+func (r *roomTail) step(input float32) float64 {
+	y := r.output[r.offset]
+	r.work[r.offset] = complex(float64(input), 0)
+	r.offset++
+	if r.offset == hop {
+		r.offset = 0
+		r.advance()
+	}
+	return y
+}
+
+func (r *roomTail) advance() {
+	clear(r.work[hop:])
+	transform(&r.work, false)
+	copy(r.history[r.write][:], r.work[:])
+	clear(r.work[:])
+	r.valid = min(r.valid+1, len(r.history))
+	slot := r.write
+	for k := 0; k < r.valid; k++ {
+		a, b := &r.history[slot], &r.kernels[k]
+		for j := range a {
+			r.work[j] += a[j] * b[j]
+		}
+		if slot == 0 {
+			slot = len(r.history)
+		}
+		slot--
+	}
+	r.write = (r.write + 1) % len(r.history)
+	for j := 1; j < hop; j++ {
+		v := r.work[j]
+		r.work[fftSize-j] = complex(real(v), -imag(v))
+	}
+	transform(&r.work, true)
+	for j := range hop {
+		r.output[j] = r.overlap[j] + real(r.work[j])/fftSize
+		r.overlap[j] = real(r.work[j+hop]) / fftSize
+	}
+}
+
+func (f *fir) reset() {
+	clear(f.history)
+	if r := f.tail; r != nil {
+		// Invalidate the large ring in constant time. work is overwritten
+		// before the next transform, even after an incomplete hop.
+		r.offset, r.valid = 0, 0
+		clear(r.output[:])
+		clear(r.overlap[:])
+	}
+}
+
+var roots = func() (w [hop]complex128) {
+	for i := range w {
+		s, c := math.Sincos(-2 * math.Pi * float64(i) / fftSize)
+		w[i] = complex(c, s)
+	}
+	return
+}()
+
+// Fixed-size radix-2 FFT. The inverse is scaled when adding the overlap.
+func transform(x *[fftSize]complex128, inverse bool) {
+	for i, j := 1, 0; i < fftSize; i++ {
+		bit := fftSize / 2
+		for j&bit != 0 {
+			j ^= bit
+			bit >>= 1
+		}
+		j ^= bit
+		if i < j {
+			x[i], x[j] = x[j], x[i]
+		}
+	}
+	for half := 1; half < fftSize; half *= 2 {
+		for j := 0; j < half; j++ {
+			w := roots[j*(hop/half)]
+			if inverse {
+				w = complex(real(w), -imag(w))
+			}
+			for i := j; i < fftSize; i += 2 * half {
+				a, b := x[i], w*x[i+half]
+				x[i], x[i+half] = a+b, a-b
+			}
+		}
+	}
+}

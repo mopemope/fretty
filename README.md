@@ -322,7 +322,8 @@ unmute は解除時間の概算で、ミュート履歴の欠落時は — で�
 
 Rig は最大64 KiB。相対パスは Rig 基準で、固有の id を持つ合計 1〜8 段を指定します。通常は記載順に直列処理します。
 NAM の size は default（従来通り）、smallest、full。固定モデルでは smallest を拒否します。
-IR は 48 kHz WAV（PCM16/24、float32）、最大 1 MiB、各チャンネル 4,096 標本までです。
+IR は 48 kHz WAV（PCM16/24、float32）、最大 1 MiB、通常は各チャンネル 4,096 標本までです。
+[Room / Reverb IR](docs/room-ir.md) は role を指定すると最長 2 秒まで使用できます。
 **直列 Rig の最終段と分岐 Rig の共有後段**では 2ch のステレオ IR も使えます。[設定例](examples/rig.json) の最後の
 `cab` の `file` に手元の 2ch WAV を指定してください。追加の設定は不要です。
 `fretty rig check --file examples/rig.json` で `最終段: stereo IR (L/R)` と表示されます。
