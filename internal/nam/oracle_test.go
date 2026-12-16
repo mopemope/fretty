@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/json/v2"
 	"flag"
 	"fmt"
 	"math"
@@ -15,7 +14,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 var (
@@ -30,7 +29,7 @@ const (
 	frames    = 9233
 )
 
-func pinned(t *testing.T, path, hash string) []byte {
+func pinned(t testing.TB, path, hash string) []byte {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -43,7 +42,7 @@ func pinned(t *testing.T, path, hash string) []byte {
 }
 
 // Accept only the canonical mono float32 WAV emitted by render.
-func samples(t *testing.T, data []byte) []float32 {
+func samples(t testing.TB, data []byte) []float32 {
 	t.Helper()
 	const size = frames * 4
 	var format struct {
@@ -80,27 +79,6 @@ func samples(t *testing.T, data []byte) []float32 {
 
 func finite(x float64) bool { return !math.IsNaN(x) && !math.IsInf(x, 0) }
 
-func parse(data []byte) (*nam.File, error) {
-	// Parse defaults a missing sample rate to 48 kHz. Require it explicitly.
-	var hdr struct {
-		Rate float64 `json:"sample_rate"`
-	}
-	if err := json.Unmarshal(data, &hdr); err != nil {
-		return nil, err
-	}
-	if hdr.Rate != 48000 {
-		return nil, fmt.Errorf("expected explicit 48000 Hz, got %g", hdr.Rate)
-	}
-	f, err := nam.Parse(data)
-	if err != nil {
-		return nil, err
-	}
-	if f.SampleRate != 48000 {
-		return nil, fmt.Errorf("effective rate %g Hz", f.SampleRate)
-	}
-	return f, nil
-}
-
 type limits struct{ peak, rmse float64 }
 
 func compare(t *testing.T, got, want []float32, limit limits) {
@@ -126,29 +104,42 @@ func compare(t *testing.T, got, want []float32, limit limits) {
 
 func checkModel(t *testing.T, data []byte, input, ref []float32, limit limits) {
 	t.Helper()
-	f, err := parse(data)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var baseline []float32
 	for _, block := range []int{64, 1, 17, 128, 256, 512} {
-		m, err := f.New()
+		m, err := dsp.NewNAM(data)
 		if err != nil {
 			t.Fatal(err)
 		}
+		m.SetMuted(false)
 		out := make([]float32, len(input))
 		for i := range out {
 			out[i] = float32(math.NaN())
 		}
 		for i := 0; i < len(input); i += block {
 			end := min(i+block, len(input))
-			m.Process(input[i:end], out[i:end])
+			if !m.Process(out[i:end], input[i:end]) {
+				t.Fatalf("invalid output at frame %d", i)
+			}
 		}
 		if baseline == nil {
 			compare(t, out, ref, limit)
 			baseline = out
 		} else if !slices.Equal(out, baseline) {
 			t.Errorf("output changed for block %d", block)
+		}
+		if block == 256 {
+			// Measure steady-state inference after the waveform comparison.
+			dst := make([]float32, block)
+			ok := true
+			allocs := testing.AllocsPerRun(100, func() {
+				if !m.Process(dst, input[len(input)/2:len(input)/2+block]) {
+					ok = false
+				}
+			})
+			t.Logf("NAM DSP frames=%d allocs/op=%g", block, allocs)
+			if !ok || allocs != 0 {
+				t.Fatalf("inference ok=%t allocs/op=%g", ok, allocs)
+			}
 		}
 	}
 }
@@ -167,7 +158,7 @@ func coreOutput(t *testing.T, model string, options ...string) []float32 {
 	return samples(t, data)
 }
 
-func oracleInput(t *testing.T) []float32 {
+func oracleInput(t testing.TB) []float32 {
 	t.Helper()
 	return samples(t, pinned(t, inputPath, "e12d2a37ce4cc51f4bf1121fb8f01956c3fc13d30ae043fb990eb51c28a9736c"))
 }
@@ -196,15 +187,42 @@ func TestOracle(t *testing.T) {
 	}
 }
 
-func TestFullRig(t *testing.T) {
+func fullRig(t testing.TB) []byte {
+	t.Helper()
 	if *rig == "" {
 		t.Skip("use make check-nam-rig with the external capture")
 	}
+	return pinned(t, *rig, "742a534b42607c24f389c92b41c86013e6123079f22f665124ff4141fc481964")
+}
+
+func BenchmarkFullRig(b *testing.B) {
+	data := fullRig(b)
+	m, err := dsp.NewNAM(data)
+	if err != nil {
+		b.Fatal(err)
+	}
+	input := oracleInput(b)
+	out := make([]float32, 256)
+	m.SetMuted(false)
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		if !m.Process(out, input[i:i+len(out)]) {
+			b.Fatal("model fault")
+		}
+		i += len(out)
+		if i+len(out) > len(input) {
+			i = 0
+		}
+	}
+}
+
+func TestFullRig(t *testing.T) {
+	data := fullRig(t)
 	if *render == "" {
 		t.Fatal("supply -render with -rig")
 	}
 	input := oracleInput(t)
-	data := pinned(t, *rig, "742a534b42607c24f389c92b41c86013e6123079f22f665124ff4141fc481964")
 	// File.New selects size 1. Match it explicitly in Core.
 	ref := coreOutput(t, *rig, "--slim", "1")
 	checkModel(t, data, input, ref, limits{1e-4, 1e-5})
@@ -216,11 +234,11 @@ func TestRejectUnsupportedModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, field := range []string{"", `"sample_rate":null,`, `"sample_rate":44100,`} {
-		if _, err := parse(bytes.Replace(data, []byte(`"sample_rate": 48000,`), []byte(field), 1)); err == nil {
+		if _, err := dsp.NewNAM(bytes.Replace(data, []byte(`"sample_rate": 48000,`), []byte(field), 1)); err == nil {
 			t.Errorf("accepted rate field %q", field)
 		}
 	}
-	if _, err := parse(bytes.Replace(data, []byte("WaveNet"), []byte("Unsupported"), 1)); err == nil {
+	if _, err := dsp.NewNAM(bytes.Replace(data, []byte("WaveNet"), []byte("Unsupported"), 1)); err == nil {
 		t.Error("accepted unsupported architecture")
 	}
 }

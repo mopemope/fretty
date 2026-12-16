@@ -11,7 +11,7 @@ import (
 )
 
 type route struct {
-	mono              dsp.Mono
+	mono              *dsp.Mono
 	channels, channel int
 	scratch           []float32
 	invalid           atomic.Bool
@@ -25,7 +25,20 @@ func newRoute(channels, channel, frames int) (*route, error) {
 	if channels < 1 || channels > 32 || channel < 0 || channel >= channels {
 		return nil, fmt.Errorf("入力 %d ch に input_channel=%d は指定できません", channels, channel)
 	}
-	return &route{channels: channels, channel: channel, scratch: make([]float32, frames)}, nil
+	return &route{mono: &dsp.Mono{}, channels: channels, channel: channel, scratch: make([]float32, frames)}, nil
+}
+
+// newNAMRoute prepares the model and scratch storage before callbacks start.
+func newNAMRoute(channels, channel, frames int, data []byte) (*route, error) {
+	r, err := newRoute(channels, channel, frames)
+	if err != nil {
+		return nil, err
+	}
+	r.mono, err = dsp.NewNAM(data)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // data borrows malgo's native-endian F32 buffers for this call only.
@@ -45,7 +58,11 @@ func (r *route) data(out, in []byte, frames uint32) {
 		offset := (i*r.channels + r.channel) * 4
 		samples[i] = math.Float32frombits(binary.NativeEndian.Uint32(in[offset:]))
 	}
-	r.mono.Process(samples, samples)
+	if !r.mono.Process(samples, samples) {
+		clear(out)
+		r.invalid.Store(true)
+		return
+	}
 	for i, x := range samples {
 		bits := math.Float32bits(x)
 		binary.NativeEndian.PutUint32(out[i*8:], bits)
