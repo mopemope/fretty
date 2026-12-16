@@ -1,6 +1,7 @@
 package dsp
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -48,11 +49,22 @@ func TestLoadNAMRejectsInvalid(t *testing.T) {
 }
 
 func TestNAMFileLimit(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "large.nam")
-	if err := os.WriteFile(path, nil, 0600); err != nil {
+	const limit = 16 << 20
+	model, err := os.ReadFile("../nam/testdata/synthetic.nam")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Truncate(path, maxNAMBytes+1); err != nil {
+	// Keep the JSON valid on both sides of the documented size limit.
+	data := bytes.Repeat([]byte(" "), limit+1)
+	copy(data, model)
+	path := filepath.Join(t.TempDir(), "large.nam")
+	if err := os.WriteFile(path, data[:limit], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := CheckNAM(path); err != nil || info.Architecture != "WaveNet" {
+		t.Fatalf("16 MiB model: %+v, %v", info, err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := LoadNAM(path); m != nil || !errors.Is(err, errNAMSize) {
