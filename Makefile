@@ -39,3 +39,12 @@ check-nam-core:
 check-nam-rig:
 	@test -n "$(NAM_RENDER)" && test -n "$(NAM_RIG)" || { echo "Set NAM_RENDER and NAM_RIG to absolute paths" >&2; exit 1; }
 	CGO_ENABLED=0 go test -count=1 -v ./internal/nam -run '^TestFullRig$$' -args -render "$(NAM_RENDER)" -rig "$(NAM_RIG)"
+
+.PHONY: bench-a2
+bench-a2: export CGO_ENABLED = 1
+bench-a2: export CGO_CPPFLAGS = -I "$(NAM_A2)/engines/simd"
+bench-a2:
+	@case "$(NAM_A2)" in /*) ;; *) echo "Set NAM_A2 to the absolute path of the pinned nam-a2-engine directory"; exit 1;; esac
+	cd "$(NAM_A2)" && sha256sum -c "$(CURDIR)/internal/nam/testdata/a2-simd.sha256"
+	go test -tags a2bench -run '^TestA2$$' -count=1 -v ./internal/nam
+	go test -tags a2bench -run '^$$' -bench '^BenchmarkA2$$' -benchmem -benchtime=1000x -count=3 ./internal/nam
