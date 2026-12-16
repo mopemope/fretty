@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "audio": {
+    "input_device": "YOUR_INPUT",
+    "output_device": "YOUR_OUTPUT",
+    "input_channel": 0,
+    "sample_rate_hz": 48000,
+    "block_frames": 256
+  },
+  "model_file": ""
+}
