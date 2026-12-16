@@ -8,5 +8,5 @@
 
 - 目標は Soundshed Guitar（https://guitar.soundshed.com/）を参考に、Linux の TUI でギターの音作りと演奏ができるようにすること。再開時は作業ブランチ、未コミット差分、README.md と docs/architecture.md を確認し、実装済みの範囲と今後の計画を区別する。
 - 新しい NAM は原則 TONE3000（https://www.tone3000.com/）から探す。作者、配布ページ、利用条件、SHA256 を記録する。別の配布元を選ぶ場合は理由を明記する。既存の波形比較用モデルは再現性のため固定し、別モデルで置き換えない。モデルの自動取得や再配布は行わない。
-- 固定経路は ZOOM AMS-22 のギター入力（input_channel 0、左のみ）→ mono 処理 → PC 側の Realtek ALC289 左右。AMS-22 の出力に戻さない。機材識別子は Git 管理外の config.local.json に保ち、上書き・コミットしない。実機作業前に docs/pr1-5-device-test.md を読む。
+- 固定経路は ZOOM AMS-22 のギター入力（input_channel 0、左のみ）→ mono 処理 → PC 側の Realtek ALC289 左右。AMS-22 の出力に戻さない。機材識別子は Git 管理外の config.local.json に保ち、上書き・コミットしない。実機作業前に docs/pr1-5-device-test.md と docs/nam-device-test.md を読み、入力ゲインの確認事項を引き継ぐ。
 - 過去の再生許可や接続確認を次回に持ち越さない。実機再生の依頼時は出力端子、小音量、DIRECT MONITOR と LOOPBACK が OFF であることを再確認し、ミュート起動後に演奏の開始と終了を案内する。OS の既定出力やルーティングは変更しない。

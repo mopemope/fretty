@@ -1,6 +1,6 @@
 # fretty
 
-Linux 向けの個人用ギターアンプです。音声対応版は指定した入力の1チャンネルを左右に送り、ミュートを切り替えられます。ZOOM AMS-22 から PC 内蔵スピーカーへのバイパス再生を[実機で確認しました](docs/pr1-5-device-test.md)。音声対応版の `nam` は指定したモデルで入力を処理します。NAM の左右出力は合成音と Null バックエンドで確認済みです。実機での NAM 再生は未検証、TUI は未実装です。
+Linux 向けの個人用ギターアンプです。ZOOM AMS-22 のギター入力を PC 内蔵スピーカーの左右に送り、[バイパス](docs/pr1-5-device-test.md)と [Princeton Deluxe による NAM 再生](docs/nam-device-test.md)の両方で、ギター音と再ミュートによる消音を確認しました。TUI は未実装です。
 
 ## 初回のローカル確認
 
@@ -83,7 +83,9 @@ GOPROXY=off CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkFullRig$' -benchme
 
 ## 設定と実機試験
 
-普段の構成は ZOOM AMS-22 の左入力（`input_channel: 0`）から PC 側の Realtek ALC289 へのステレオ出力です。左右の入力は同じ信号だったため加算しません。希望値は 48 kHz / 256 フレームです。[前回の実機試験](docs/pr1-5-device-test.md)で聴感確認したのは内蔵スピーカーでのバイパス再生と再ミュートです。PC のヘッドホン端子と NAM 再生は未確認です。次回は出力ピークが 0.0 dBFS に達した点にも注意してください。
+普段の構成は ZOOM AMS-22 の左入力（`input_channel: 0`）から PC 側の Realtek ALC289 へのステレオ出力です。左右の入力は同じ信号だったため加算しません。希望値は 48 kHz / 256 フレームです。PC のヘッドホン端子は未確認です。
+
+**入力ゲインに注意してください。** [NAM 実機試験](docs/nam-device-test.md)では AMS-22 の入力ピークが 0 dBFS に達しました。入力クリッピングの可能性があるため、次回は AMS-22 の入力ゲインを少し下げ、強く弾いたときの入力レベルを再確認してください。
 
 [設定例](examples/config.json) の YOUR_INPUT と YOUR_OUTPUT は仮の識別子です。検証は指定したファイルだけを読み、デバイスの列挙、モデルの確認、設定の自動保存、ネットワーク通信は行いません。モデルがなくても試せます。[設定仕様と音声契約](docs/architecture.md) に希望値と実測値の扱いを示します。
 
