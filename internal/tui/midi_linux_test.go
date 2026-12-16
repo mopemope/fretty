@@ -2,12 +2,15 @@ package tui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/tuner"
@@ -82,7 +85,8 @@ func TestMIDIControls(t *testing.T) {
 		t.Fatal("blur")
 	}
 }
-func TestMIDIPreset(t *testing.T) {
+func midiPresets(t *testing.T) (panel, *library.Session) {
+	t.Helper()
 	p, s := testLibrary(t)
 	q := p.currentPreset()
 	for _, name := range []string{"a", "b", "c"} {
@@ -94,6 +98,11 @@ func TestMIDIPreset(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return p, s
+}
+
+func TestMIDIPreset(t *testing.T) {
+	p, s := midiPresets(t)
 	for _, step := range []struct {
 		event midiEvent
 		want  string
@@ -108,7 +117,7 @@ func TestMIDIPreset(t *testing.T) {
 		if cmd == nil {
 			t.Fatal("missing switch")
 		}
-		if _, again := m.Update(step.event); again != nil {
+		if _, again := m.Update(midiEvent{number: 7, value: 127}); again != nil {
 			t.Fatal("busy")
 		}
 		m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Text: "p"})
@@ -152,5 +161,173 @@ func TestMIDIDuplicateRig(t *testing.T) {
 	}
 	if s.Next.Preset.Name != "third" {
 		t.Fatal("stuck on duplicate Rig")
+	}
+}
+
+func TestMIDILatestPreset(t *testing.T) {
+	p, s := midiPresets(t)
+	pc := func(n byte) midiEvent { return midiEvent{program: true, number: n} }
+	next := midiEvent{number: 80, value: 127}
+	prev := midiEvent{number: 81, value: 64}
+	m, load := p.Update(pc(0))
+	// Even a result already on its way to the UI must not be applied.
+	stale := load()
+	for _, event := range []midiEvent{next, next, pc(0), prev, prev, pc(99), {number: 80, value: 0}, {number: 7, value: 127}} {
+		var cmd tea.Cmd
+		m, cmd = m.Update(event)
+		if cmd != nil || s.Next != nil {
+			t.Fatal("parallel preparation")
+		}
+	}
+	m, last := m.Update(stale)
+	if last == nil || s.Next != nil || m.(panel).output != p.output {
+		t.Fatal("stale result applied or gain changed")
+	}
+	m, _ = m.Update(last())
+	if s.Next == nil || s.Next.Preset.Name != "b" || !s.Next.Mono.Muted() || !m.(panel).muted {
+		t.Fatal("expected muted B")
+	}
+}
+
+func TestMIDICancelInFlight(t *testing.T) {
+	p, s := midiPresets(t)
+	started := make(chan struct{})
+	s.PreparePlayback = func(ctx context.Context, q config.Preset) (*library.Ready, error) {
+		if q.Name == "a" {
+			close(started)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(2 * time.Second):
+				return nil, context.DeadlineExceeded
+			}
+		}
+		return library.Prepare(q)
+	}
+	m, load := p.Update(midiEvent{program: true})
+	result := make(chan tea.Msg, 1)
+	go func() { result <- load() }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker did not start")
+	}
+	m, _ = m.Update(midiEvent{number: 80, value: 127})
+	m, _ = m.Update(midiEvent{number: 80, value: 127})
+	stale := (<-result).(libraryResult)
+	if stale.err != context.Canceled {
+		t.Fatal("worker not canceled", stale.err)
+	}
+	m, cmd := m.Update(stale)
+	if cmd == nil {
+		t.Fatal("missing replacement")
+	}
+	m.Update(cmd())
+	if s.Next == nil || s.Next.Preset.Name != "c" {
+		t.Fatal("next twice must select C")
+	}
+}
+
+func TestMIDICancelPending(t *testing.T) {
+	for _, stop := range []tea.Msg{tea.BlurMsg{}, tea.WindowSizeMsg{Width: 1, Height: 1}, tea.KeyPressMsg{Code: tea.KeyEsc}, tea.KeyPressMsg{Code: 'm', Text: "m"}} {
+		p, s := midiPresets(t)
+		p.mute(false)
+		s.Evaluate = func(context.Context, config.Preset, *library.Ready) (*library.Fade, error) {
+			t.Fatal("evaluated canceled target")
+			return nil, nil
+		}
+		m, load := p.Update(midiEvent{program: true})
+		m, _ = m.Update(midiEvent{program: true, number: 1})
+		m, _ = m.Update(stop)
+		m, _ = m.Update(midiEvent{program: true, number: 2})
+		m, cmd := m.Update(load())
+		if cmd != nil || s.Next != nil || m.(panel).browser.busy {
+			t.Fatalf("switch after %T", stop)
+		}
+		if key, ok := stop.(tea.KeyPressMsg); !ok || key.Code != tea.KeyEsc {
+			if !p.controls.Muted() {
+				t.Fatalf("unmuted after %T", stop)
+			}
+		}
+	}
+}
+
+func TestMIDISupersedeBeforeFade(t *testing.T) {
+	p, s := midiPresets(t)
+	p.mute(false)
+	var started string
+	s.Evaluate = func(ctx context.Context, _ config.Preset, next *library.Ready) (*library.Fade, error) {
+		return &library.Fade{Mono: next.Mono, Start: func() library.PollFade {
+			if ctx.Err() != nil || started != "" {
+				t.Fatal("stale or duplicate fade")
+			}
+			started = next.Preset.Name
+			return func() (bool, bool) { return true, true }
+		}}, nil
+	}
+	pc := func(n byte) midiEvent { return midiEvent{program: true, number: n} }
+	m, first := p.Update(pc(0))
+	stale := first()
+	m, _ = m.Update(pc(1))
+	m, second := m.Update(stale)
+	if second == nil || started != "" {
+		t.Fatal("did not discard prepared fade")
+	}
+	m, cmd := m.Update(second())
+	if cmd != nil || started != "b" {
+		t.Fatal("wrong fade", started)
+	}
+	m, cmd = m.Update(pc(2))
+	if cmd != nil || m.(panel).browser.queued != "" {
+		t.Fatal("replaced a published fade")
+	}
+	m, _ = m.Update(meterTick{})
+	if m.(panel).browser.original.Name != "b" || s.Next != nil {
+		t.Fatal("handoff")
+	}
+}
+
+func BenchmarkMIDIRig(b *testing.B) {
+	entries := make([]library.Entry, library.MaxEntries)
+	for i := range entries {
+		entries[i].Kind = "rig"
+		entries[i].Path = "other"
+	}
+	entries[len(entries)-1].Path = "last"
+	b.ReportAllocs()
+	for b.Loop() {
+		if e := midiRig(entries, "last", midiEvent{number: 80, value: 127}); e == nil || e.Path != "other" {
+			b.Fatal("wrap")
+		}
+	}
+}
+
+func TestMIDIMuteCancelsWhileMuted(t *testing.T) {
+	p, s := midiPresets(t)
+	m, first := p.Update(midiEvent{program: true})
+	m, _ = m.Update(midiEvent{program: true, number: 1})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	m, cmd := m.Update(first())
+	if cmd != nil || s.Next != nil || m.(panel).browser.busy || !p.controls.Muted() {
+		t.Fatal("mute left a MIDI switch pending")
+	}
+}
+
+func TestMIDILatestInvalidKeepsOriginal(t *testing.T) {
+	p, s := midiPresets(t)
+	m, first := p.Update(midiEvent{program: true})
+	stale := first()
+	m, _ = m.Update(midiEvent{program: true, number: 1})
+	if err := os.Remove(filepath.Join(s.Dir, "b.json")); err != nil {
+		t.Fatal(err)
+	}
+	m, last := m.Update(stale)
+	if last == nil {
+		t.Fatal("missing replacement")
+	}
+	m, cmd := m.Update(last())
+	got := m.(panel)
+	if cmd != nil || s.Next != nil || got.controls != p.controls || got.browser.busy || got.browser.status == "" || got.browser.original.Name != "original" {
+		t.Fatal("failed replacement did not preserve original")
 	}
 }

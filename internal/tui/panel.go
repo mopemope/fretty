@@ -187,7 +187,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if p.browser != nil && !p.tuning() && key != "ctrl+c" {
-			if key == "m" && p.browser.visible && !p.muted {
+			if key == "m" && p.browser.visible && (!p.muted || p.browser.midiTarget != nil) {
 				p.browser.interruptSwitch()
 				p.mute(true)
 				return p, nil
