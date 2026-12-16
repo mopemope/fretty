@@ -152,7 +152,15 @@ func TestOversampleDirectFIR(t *testing.T) {
 		}
 		return m.model
 	}
-	up, down := newFIR(halfBand()), newFIR(halfBand())
+	// Use the pre-optimization coefficients independently of halfBand so
+	// changing the production window cannot also change the reference.
+	taps := make([]float32, 97)
+	taps[48] = .5
+	for i := 1; i < len(taps); i += 2 {
+		a := math.Pi * float64(i-48)
+		taps[i] = float32(math.Sin(a/2) / a * (.42 + .5*math.Cos(a/48) + .08*math.Cos(a/24)))
+	}
+	up, down := newFIR(taps), newFIR(taps)
 	even, odd := model(), model()
 	dut := newDoubleNAM(model(), model(), false)
 	input := make([]float32, 9233)
@@ -196,14 +204,21 @@ func TestOversampleDirectFIR(t *testing.T) {
 }
 
 func TestOversampleOverflow(t *testing.T) {
-	m, err := identityRig(t, "left", "right").Prepare2x()
+	// The last sample stays finite through both gains. Only the right
+	// interpolator overflows, after the left has rendered the impulse.
+	rig := identityRig(t, "left", "right")
+	rig.Blocks[1].InDB = 6
+	m, err := rig.Prepare2x()
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.SetMuted(false)
 	l, r := make([]float32, 128), make([]float32, 128)
-	l[127] = math.MaxFloat32
-	for range 2 {
+	for i := range 2 {
+		l[0] = 1
+		if i == 0 {
+			l[127] = math.MaxFloat32 / 3
+		}
 		if ok, _ := m.ProcessStereoGeneration(l, r, l, m.Generation()); ok {
 			t.Fatal("overflow not latched")
 		}
