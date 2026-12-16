@@ -3,8 +3,6 @@ package dsp
 
 import (
 	"math"
-
-	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 )
 
 // Mono processes one channel. Its zero value is muted bypass.
@@ -15,7 +13,7 @@ type Mono struct {
 	click                 metronome
 	inputGain, outputGain gainRamp
 	info                  NAMInfo
-	model                 *nam.Model
+	model                 namProcessor
 	dry                   [512]float32
 	dryMix                int
 	dryGain               float32

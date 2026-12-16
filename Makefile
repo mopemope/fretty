@@ -40,12 +40,24 @@ check-nam-rig:
 	@test -n "$(NAM_RENDER)" && test -n "$(NAM_RIG)" || { echo "Set NAM_RENDER and NAM_RIG to absolute paths" >&2; exit 1; }
 	CGO_ENABLED=0 go test -count=1 -v ./internal/nam -run '^TestFullRig$$' -args -render "$(NAM_RENDER)" -rig "$(NAM_RIG)"
 
-.PHONY: bench-a2
-bench-a2: export CGO_ENABLED = 1
-bench-a2: override export CGO_CPPFLAGS = -I "$(NAM_A2)/engines/simd"
-bench-a2:
-	@test "$$(go env GOOS)" = linux && test "$$(go env CGO_ENABLED)" = 1 || { echo "bench-a2 requires Linux and CGO_ENABLED=1"; exit 1; }
+.PHONY: bench-a2 check-a2 build-a2 verify-a2
+bench-a2 check-a2 build-a2: verify-a2
+bench-a2 check-a2 build-a2: override export CGO_ENABLED = 1
+bench-a2 check-a2 build-a2: override export CGO_CPPFLAGS = -I "$(NAM_A2)/engines/simd"
+verify-a2:
+	@test "$$(go env GOOS)" = linux && test "$$(go env CGO_ENABLED)" = 1 || { echo "A2 requires Linux and CGO_ENABLED=1"; exit 1; }
 	@case "$(NAM_A2)" in /*) ;; *) echo "Set NAM_A2 to the absolute path of the pinned nam-a2-engine directory"; exit 1;; esac
 	cd "$(NAM_A2)" && sha256sum -c "$(CURDIR)/internal/nam/testdata/a2-simd.sha256"
+
+bench-a2:
 	go test -tags a2bench -run '^TestA2$$' -count=1 -v ./internal/nam
 	go test -tags a2bench -run '^$$' -bench '^BenchmarkA2$$' -benchmem -benchtime=1000x -count=3 ./internal/nam
+
+check-a2:
+	go vet -tags a2simd ./...
+	go test -race -tags a2simd -count=1 ./...
+
+build-a2:
+	go build -mod=readonly -tags a2simd -o ./bin/fretty-a2 ./cmd/fretty
+	cp "$(NAM_A2)/LICENSE" ./bin/fretty-a2.LICENSE
+	cp "$(NAM_A2)/NOTICE" ./bin/fretty-a2.NOTICE

@@ -1,6 +1,6 @@
-//go:build cgo && a2bench
+//go:build cgo && (a2bench || a2simd)
 
-package nam
+package a2
 
 /*
 #cgo CFLAGS: -O3
@@ -10,7 +10,7 @@ package nam
 #include <a2full/nam_a2full.h>
 
 _Static_assert(NAM_A2LITE_MAX_BUFFER_SIZE == 64 && NAM_A2FULL_MAX_BUFFER_SIZE == 64,
-               "benchmark requires the default 64-frame ABI");
+               "A2 requires the default 64-frame ABI");
 
 static long long cpu_ns(void) {
     struct timespec t;
@@ -72,14 +72,22 @@ static void run_a2(void *p, int channels, const float *in, float *out, size_t le
 */
 import "C"
 
-import "unsafe"
+import (
+	"runtime"
+	"unsafe"
+)
 
-type simdA2 struct {
+// Initialize both engines' lazy static CPU dispatch before concurrent loads.
+var liteISA = C.GoString(C.nam_a2lite_instruction_set())
+var fullISA = C.GoString(C.nam_a2full_instruction_set())
+
+type Model struct {
 	instance unsafe.Pointer
 	channels C.int
+	cleanup  runtime.Cleanup
 }
 
-func newSIMDA2(channels int, weights []float32) *simdA2 {
+func New(channels int, weights []float32) *Model {
 	if !((channels == 3 && len(weights) == 1871) || (channels == 8 && len(weights) == 12146)) {
 		return nil
 	}
@@ -87,17 +95,29 @@ func newSIMDA2(channels int, weights []float32) *simdA2 {
 	if p == nil {
 		return nil
 	}
-	return &simdA2{p, C.int(channels)}
+	m := &Model{instance: p, channels: C.int(channels)}
+	m.cleanup = runtime.AddCleanup(m, release, p)
+	return m
 }
 
-func (m *simdA2) close() { C.free(m.instance); m.instance = nil }
-func (m *simdA2) isa() string {
-	if m.channels == 3 {
-		return C.GoString(C.nam_a2lite_instruction_set())
+func release(p unsafe.Pointer) { C.free(p) }
+
+// Close is only for exclusive owners outside playback. Shared rigs rely on
+// cleanup once the last stage and any in-flight processing are unreachable.
+func (m *Model) Close() {
+	if m.instance != nil {
+		m.cleanup.Stop()
+		release(m.instance)
+		m.instance = nil
 	}
-	return C.GoString(C.nam_a2full_instruction_set())
 }
-func (m *simdA2) process(in, out []float32) {
+func (m *Model) ISA() string {
+	if m.channels == 3 {
+		return liteISA
+	}
+	return fullISA
+}
+func (m *Model) Process(in, out []float32) {
 	if len(in) != len(out) || m.instance == nil {
 		panic("invalid A2 block or instance")
 	}
@@ -105,6 +125,7 @@ func (m *simdA2) process(in, out []float32) {
 		return
 	}
 	C.run_a2(m.instance, m.channels, (*C.float)(unsafe.Pointer(&in[0])), (*C.float)(unsafe.Pointer(&out[0])), C.size_t(len(in)))
+	runtime.KeepAlive(m)
 }
 
-func threadCPU() int64 { return int64(C.cpu_ns()) }
+func ThreadCPU() int64 { return int64(C.cpu_ns()) }

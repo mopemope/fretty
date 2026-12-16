@@ -1,4 +1,4 @@
-//go:build cgo && a2bench
+//go:build cgo && (a2bench || a2simd)
 
 package nam
 
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	gonam "github.com/meteuix/vst3go/v2/pkg/dsp/nam"
+	"github.com/mopemope/fretty.go/internal/a2"
 )
 
 type a2Shape struct {
@@ -21,9 +22,8 @@ type a2Shape struct {
 
 var shapes = []a2Shape{{"Lite", 3, 1871}, {"Full", 8, 12146}}
 
-// Only these generated WaveNets enter SIMD. No dispatch on file names,
-// user model weights or a SlimmableContainer size threshold.
-func (s a2Shape) fixture(t testing.TB) (*gonam.File, []float32) {
+// Generate both the instrumented benchmark and dispatch tests from the same weights.
+func (s a2Shape) data(t testing.TB) ([]byte, []float32) {
 	t.Helper()
 	rng := rand.New(rand.NewPCG(42, uint64(s.channels)))
 	w := make([]float32, s.count)
@@ -44,6 +44,10 @@ func (s a2Shape) fixture(t testing.TB) (*gonam.File, []float32) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return data, w
+}
+func (s a2Shape) fixture(t testing.TB) (*gonam.File, []float32) {
+	data, w := s.data(t)
 	f, err := gonam.Parse(data)
 	if err != nil {
 		t.Fatal(err)
@@ -63,15 +67,15 @@ func (s a2Shape) engine(t testing.TB, simd bool) processA2 {
 		}
 		return m.Process
 	}
-	m := newSIMDA2(s.channels, w)
+	m := a2.New(s.channels, w)
 	if m == nil {
 		t.Fatal("A2 initialization failed")
 	}
-	t.Cleanup(m.close)
-	if m.isa() == "scalar" {
+	t.Cleanup(m.Close)
+	if m.ISA() == "scalar" {
 		t.Fatal("SIMD unavailable")
 	}
-	return m.process
+	return m.Process
 }
 
 func TestA2(t *testing.T) {
@@ -79,20 +83,20 @@ func TestA2(t *testing.T) {
 	for _, s := range shapes {
 		t.Run(s.name, func(t *testing.T) {
 			_, w := s.fixture(t)
-			if newSIMDA2(s.channels, w[:len(w)-1]) != nil || newSIMDA2(4, w) != nil {
+			if a2.New(s.channels, w[:len(w)-1]) != nil || a2.New(4, w) != nil {
 				t.Fatal("invalid shape accepted")
 			}
-			m := newSIMDA2(s.channels, w)
+			m := a2.New(s.channels, w)
 			if m == nil {
 				t.Fatal("initialization")
 			}
-			defer m.close()
-			t.Log("ISA", m.isa())
-			m.process(nil, nil)
+			defer m.Close()
+			t.Log("ISA", m.ISA())
+			m.Process(nil, nil)
 			ref := make([]float32, len(input))
 			for i := 0; i < len(input); i += 64 {
 				end := min(i+64, len(input))
-				m.process(input[i:end], ref[i:end])
+				m.Process(input[i:end], ref[i:end])
 			}
 			if slices.Max(ref)-slices.Min(ref) < 1e-6 {
 				t.Fatal("degenerate fixture")
@@ -103,7 +107,7 @@ func TestA2(t *testing.T) {
 			interleaved := slices.Clone(input)
 			noise := make([]float32, 65)
 			for i := 0; i < len(input); i += 65 {
-				m.process(input[2500:2565], noise)
+				m.Process(input[2500:2565], noise)
 				block := interleaved[i:min(i+65, len(input))]
 				isolated(block, block)
 			}
@@ -166,13 +170,13 @@ func BenchmarkA2(b *testing.B) {
 					}
 					b.ReportAllocs()
 					b.ResetTimer()
-					start := threadCPU()
+					start := a2.ThreadCPU()
 					for i := range elapsed {
 						before := time.Now()
 						run()
 						elapsed[i] = time.Since(before)
 					}
-					cpu := threadCPU() - start
+					cpu := a2.ThreadCPU() - start
 					b.StopTimer()
 					if start < 0 || cpu <= 0 {
 						b.Fatal("thread CPU clock unavailable")

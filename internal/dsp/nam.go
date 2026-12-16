@@ -7,9 +7,11 @@ import (
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 )
 
+type namProcessor interface{ Process(in, out []float32) }
+
 // NAMInfo describes a validated mono model. Name is optional metadata.
 type NAMInfo struct {
-	Name, Architecture, Version             string
+	Name, Architecture, Version, Backend    string
 	SampleRate                              float64
 	Size, GearType                          string
 	Sizes                                   []float64
@@ -42,12 +44,9 @@ func NewSizedNAM(data []byte, size string) (*Mono, error) {
 	if f.SampleRate != 48000 {
 		return nil, fmt.Errorf("effective rate %g Hz", f.SampleRate)
 	}
-	var model *nam.Model
+	value := 1.0
 	switch size {
-	case "default":
-		model, err = f.New()
-	case "full":
-		model, err = f.NewSized(1)
+	case "default", "full": // New delegates to NewSized(1).
 	case "smallest":
 		supported := false
 		for _, v := range f.Sizes {
@@ -58,18 +57,24 @@ func NewSizedNAM(data []byte, size string) (*Mono, error) {
 		if !supported {
 			return nil, fmt.Errorf("固定サイズのため smallest (Lite) は選択できません")
 		}
-		model, err = f.NewSized(0)
+		value = 0
 	default:
 		return nil, fmt.Errorf("size は default, smallest, full のいずれかです")
 	}
-	if err != nil {
-		return nil, err
+	processor, backend := tryA2(data, value)
+	if processor == nil {
+		processor, err = f.NewSized(value)
+		if err != nil {
+			return nil, err
+		}
+		backend = "Go"
 	}
 	info := NAMInfo{
-		Sizes: f.Sizes, Size: size, GearType: f.Metadata.GearType,
+		Backend: backend,
+		Sizes:   f.Sizes, Size: size, GearType: f.Metadata.GearType,
 		Loudness: f.Metadata.Loudness, InputLevelDBu: f.Metadata.InputLevelDBu, OutputLevelDBu: f.Metadata.OutputLevelDBu,
 		Name: f.Metadata.Name, Architecture: f.Architecture,
 		Version: f.Version, SampleRate: f.SampleRate,
 	}
-	return &Mono{model: model, info: info, dryGain: 1}, nil
+	return &Mono{model: processor, info: info, dryGain: 1}, nil
 }
