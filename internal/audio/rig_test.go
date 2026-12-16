@@ -197,10 +197,9 @@ func BenchmarkSwitch(b *testing.B) {
 	}
 }
 
-func TestRigBypassDoesNotReplayDelayedAudio(t *testing.T) {
-	s := testRig(t, 2, 0)
-	s.Blocks = s.Blocks[1:]
-	path := s.Blocks[0].File
+func delayedRig(t *testing.T, taps int) dsp.Rig {
+	s := testRig(t, taps, 0)
+	path := s.Blocks[1].File
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -209,6 +208,65 @@ func TestRigBypassDoesNotReplayDelayedAudio(t *testing.T) {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
+	return s
+}
+
+func TestRigIrregularBlocks(t *testing.T) {
+	// The first three blocks end exactly at the FIR wrap. Later blocks
+	// cross it with nonzero history, and the last block is short.
+	const taps = 1 + 17 + 128
+	s := delayedRig(t, taps)
+	enableEffects(&s)
+	input := make([]float32, 4096+13)
+	for i := range input {
+		if i < 3000 {
+			input[i] = float32(.25 * math.Sin(2*math.Pi*440*float64(i)/48000))
+		}
+	}
+	run := func(sizes ...int) []float32 {
+		m := prepared(t, s)
+		m.SetMuted(false)
+		var out []float32
+		for b, start := 0, 0; start < len(input); b++ {
+			end := min(start+sizes[b%len(sizes)], len(input))
+			block := make([]float32, end-start)
+			for i := range block {
+				block[i] = float32(math.NaN())
+			}
+			if !m.Process(block, input[start:end]) {
+				t.Fatalf("process at %d", start)
+			}
+			out = append(out, block...)
+			start = end
+		}
+		if len(out) != len(input) {
+			t.Fatalf("got %d samples, want %d", len(out), len(input))
+		}
+		return out
+	}
+	whole, split := run(len(input)), run(1, 17, 128, 512)
+	var peak, maxErr float64
+	var worst int
+	for i, v := range whole {
+		diff := math.Abs(float64(v) - float64(split[i]))
+		if math.IsNaN(diff) || math.IsInf(diff, 0) {
+			t.Fatalf("non-finite at %d: %g vs %g", i, v, split[i])
+		}
+		peak = max(peak, math.Abs(float64(v)))
+		if diff > maxErr {
+			maxErr, worst = diff, i
+		}
+	}
+	// Fixed settings preserve the order of all per-sample operations.
+	if peak == 0 || maxErr != 0 {
+		t.Fatalf("peak %g, max error %g at %d", peak, maxErr, worst)
+	}
+	t.Logf("%d samples, max error %g", len(split), maxErr)
+}
+
+func TestRigBypassDoesNotReplayDelayedAudio(t *testing.T) {
+	s := delayedRig(t, 2)
+	s.Blocks = s.Blocks[1:]
 	m := prepared(t, s)
 	m.SetMuted(false)
 	sample := func(input, want float32) {
