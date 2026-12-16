@@ -273,6 +273,7 @@ Rig は最大64 KiB。相対パスは Rig 基準で、固有の id を持つ1〜
 NAM の size は default（従来通り）、smallest、full。固定モデルでは smallest を拒否します。
 IR は mono 48 kHz WAV（PCM16/24、float32）、最大1 MiB・4096標本です。
 各段の in_db / out_db は -60〜12、mix は0〜1（省略時1）、bypass は段全体を迂回します。
+段をバイパスすると IR と EQ の残響を消去します。NAM は履歴を進めるため無音入力で処理を続けます。
 role は明示した用途であり、IR の自動追加はありません。複数段の負荷は構成ごとに異なります。
 Rig の診断だけ version 2、mode rig となり、従来の version 1 と比較できます。
 

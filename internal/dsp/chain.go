@@ -30,6 +30,8 @@ type Rig struct {
 }
 
 type stage struct {
+	active bool
+
 	model      *nam.Model
 	ir         *fir
 	pre, post  equalizer
@@ -141,12 +143,18 @@ func (m *Mono) wet(x []float32) bool {
 func (c *chain) process(x []float32, p *plan) bool {
 	if p.Gate.Enabled {
 		c.gate.process(x, p.gate)
+	} else {
+		c.gate = gateState{}
 	}
 	for i := range c.stages {
 		s, b, a := &c.stages[i], &p.Blocks[i], &p.params[i]
 		if b.Bypass {
+			if !s.bypass(c.dry[:len(x)]) {
+				return false
+			}
 			continue
 		}
+		s.active = true
 		if b.Mix != 1 {
 			copy(c.dry[:], x)
 		}
@@ -189,3 +197,26 @@ func scale(x []float32, gain float32) bool {
 	return true
 }
 func (c *Controls) Correction(i int) Correction { return c.corrections[i] }
+
+// Drop pending FIR and EQ tails when a block leaves the signal path.
+// A previously active NAM must keep advancing with silence, even when
+// muted. Rebuilding or resetting it in the callback would allocate.
+func (s *stage) bypass(scratch []float32) bool {
+	if s.active {
+		s.active = false
+		s.pre, s.post = equalizer{}, equalizer{}
+		if s.ir != nil {
+			clear(s.ir.history)
+		}
+	}
+	if s.model != nil {
+		clear(scratch)
+		s.model.Process(scratch, scratch)
+		for _, v := range scratch {
+			if !finite(v) {
+				return false
+			}
+		}
+	}
+	return true
+}

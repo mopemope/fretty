@@ -185,3 +185,68 @@ func BenchmarkSwitch(b *testing.B) {
 		})
 	}
 }
+
+func TestRigBypassDoesNotReplayDelayedAudio(t *testing.T) {
+	s := testRig(t, 2, 0)
+	s.Blocks = s.Blocks[1:]
+	path := s.Blocks[0].File
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(data[len(data)-4:], math.Float32bits(1))
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := prepared(t, s)
+	m.SetMuted(false)
+	sample := func(input, want float32) {
+		t.Helper()
+		x := [1]float32{input}
+		if !m.Process(x[:], x[:]) || x[0] != want {
+			t.Fatalf("got %v, want %v", x[0], want)
+		}
+	}
+	sample(.5, 0)
+	edit := m.Settings()
+	edit.Blocks[0].Bypass = true
+	if err := m.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	sample(.25, .25)
+	m.SetMuted(true)
+	sample(0, 0)
+	edit.Blocks[0].Bypass = false
+	if err := m.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	m.SetMuted(false)
+	sample(0, 0)
+}
+
+func TestRigBlockBypassAllocs(t *testing.T) {
+	m := effectsRig(t)
+	m.SetMuted(false)
+	var x [128]float32
+	x[0] = .5
+	if !m.Process(x[:], x[:]) {
+		t.Fatal("initial fault")
+	}
+	edit := m.Settings()
+	for i := range 2 {
+		edit.Blocks[i].Bypass = true
+	}
+	edit.Gate.Enabled = false
+	edit.Master = dsp.Master{}
+	if err := m.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	if got := testing.AllocsPerRun(100, func() {
+		x[0] = .25
+		if !m.Process(x[:], x[:]) {
+			t.Fatal("bypass fault")
+		}
+	}); got != 0 || x[0] != .25 {
+		t.Fatal(got, x[0])
+	}
+}
