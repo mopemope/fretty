@@ -51,6 +51,7 @@ func TestCatalog(t *testing.T) {
 func TestSaveAs(t *testing.T) {
 	dir, p := fixture(t)
 	p.Rig.FullScale = new(10.)
+	p.Rig.Pitch = dsp.Pitch{Semitones: -7, Mix: .75}
 	p.Rig.Blocks[0].Calibrate = true
 	if err := SaveAs(dir, "saved.json", p); err != nil {
 		t.Fatal(err)
@@ -75,6 +76,9 @@ func TestSaveAs(t *testing.T) {
 	q, err := config.LoadRig(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if q.Rig.Pitch != p.Rig.Pitch {
+		t.Fatal(q.Rig.Pitch)
 	}
 	b := q.Rig.Blocks[0]
 	if q.Name != "test" || b.Author != "A" || b.License != "local" || b.Source != "https://example.org/test" || len(b.SHA256) != 64 {
