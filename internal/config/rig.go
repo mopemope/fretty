@@ -71,6 +71,9 @@ func LoadRig(path string) (Preset, error) {
 		if _, ok := fields["sha256"]; ok && len(b.SHA256) != 64 {
 			return Preset{}, errors.New("sha256 が不正です")
 		}
+		if _, ok := fields["branch"]; ok && b.Branch == "" {
+			return Preset{}, errors.New("branch が空です")
+		}
 		if _, ok := fields["size"]; ok && b.Size == "" {
 			return Preset{}, errors.New("size が不正です")
 		}
@@ -87,16 +90,27 @@ func LoadRig(path string) (Preset, error) {
 		}
 		r.Blocks = append(r.Blocks, b)
 	}
+	if _, err := r.SplitIndex(); err != nil {
+		return Preset{}, err
+	}
 	return Preset{RigHash: fmt.Sprintf("%x", sha256.Sum256(value)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, Rig: r}, nil
 }
 
 func (p Preset) HasEffects() bool { return p.ModelFile != "" || p.Rig != nil }
 func (p Preset) DoubleCab() bool {
-	if p.Rig != nil {
-		for i, b := range p.Rig.Blocks {
-			if i > 0 && b.Kind == "ir" && b.Role == "cab" && p.Rig.Blocks[i-1].Role == "amp_cab" {
+	if p.Rig == nil {
+		return false
+	}
+	for _, side := range []string{"left", "right"} {
+		prev := ""
+		for _, b := range p.Rig.Blocks {
+			if b.Branch != "" && b.Branch != side {
+				continue
+			}
+			if b.Kind == "ir" && b.Role == "cab" && prev == "amp_cab" {
 				return true
 			}
+			prev = b.Role
 		}
 	}
 	return false

@@ -111,3 +111,29 @@ func TestPresetRelativeModelPath(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "split.json")
+	const shared = `{"id":"pre","kind":"nam","file":"pre.nam"}`
+	const l = `{"id":"l","kind":"nam","role":"amp_cab","branch":"left","file":"l.nam"}`
+	const r = `{"id":"r","kind":"nam","branch":"right","file":"r.nam"}`
+	const cab = `{"id":"cab","kind":"ir","role":"cab","branch":"left","file":"cab.wav"}`
+	load := func(blocks ...string) (Preset, error) {
+		data := `{"schema_version":1,"name":"Split","input_db":0,"output_db":-12,"blocks":[` + strings.Join(blocks, ",") + `]}`
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return LoadRig(path)
+	}
+	for _, blocks := range [][]string{{l}, {r}, {l, shared, r}, {l, r, shared}, {strings.Replace(l, "left", "both", 1), r}, {strings.Replace(l, "left", "", 1), r, l}} {
+		if _, err := load(blocks...); err == nil {
+			t.Fatal(blocks)
+		}
+	}
+	if p, err := load(shared, l, r, cab); err != nil || !p.DoubleCab() {
+		t.Fatal("missing same-path warning", err)
+	}
+	if p, err := load(r, l, strings.Replace(cab, "left", "right", 1)); err != nil || p.DoubleCab() {
+		t.Fatal("cross-path warning", err)
+	}
+}

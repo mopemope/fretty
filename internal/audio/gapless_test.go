@@ -99,9 +99,9 @@ func budgetWaveNet(t testing.TB, c int) string {
 }
 
 type overlapCase struct {
-	name           string
-	width, taps    int
-	twoNAM, stereo bool
+	name                  string
+	width, taps           int
+	twoNAM, stereo, split bool
 }
 
 var overlapCases = []overlapCase{
@@ -112,9 +112,15 @@ var overlapCases = []overlapCase{
 	{name: "LongIR", taps: 4096},
 	{name: "Wave8LongIR", width: 8, taps: 4096},
 	{name: "Stereo", taps: 256, stereo: true},
+	{name: "Split", split: true},
 }
 
 func (tc overlapCase) rig(t testing.TB) dsp.Rig {
+	if tc.split {
+		spec := splitRig(t)
+		enableEffects(&spec)
+		return spec
+	}
 	gains := []float32{1}
 	if tc.stereo {
 		gains = append(gains, -.5)

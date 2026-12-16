@@ -8,12 +8,18 @@ func (m *Mono) ProbeRig() bool {
 		return false
 	}
 	var x [512]float32
-	remaining := len(x)
+	var left, right int
 	for i := range m.chain.stages {
 		if f := m.chain.stages[i].ir; f != nil {
-			remaining += len(f.taps) - 1
+			if i < m.chain.splitAt || !m.chain.stages[i].right {
+				left += len(f.taps) - 1
+			}
+			if i < m.chain.splitAt || m.chain.stages[i].right {
+				right += len(f.taps) - 1
+			}
 		}
 	}
+	remaining := len(x) + max(left, right)
 	x[0] = .25
 	for remaining > 0 {
 		n := min(len(x), remaining)

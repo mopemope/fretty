@@ -141,12 +141,23 @@ func (e *editor) parameter(v *dsp.Edit, d int) string {
 	}
 }
 
+func branchLabel(branch string) string {
+	switch branch {
+	case "left":
+		return "L"
+	case "right":
+		return "R"
+	default:
+		return "共通"
+	}
+}
+
 func (e editor) renderEdit(lines []string, w int, c *dsp.Controls) {
 	v := c.Settings()
 	b := v.Blocks[e.block]
 	page := [5]string{"", "Rig", "Gate", "EQ", "Master"}[e.page]
 	adj := c.Correction(e.block)
-	lines[1] = ansi.Truncate(fmt.Sprintf("%s %d/%d %s %s", page, e.block+1, len(e.rig.Blocks), on(!b.Bypass), strconv.Quote(e.rig.Blocks[e.block].ID)), w, "…")
+	lines[1] = ansi.Truncate(fmt.Sprintf("%s %d/%d %s %s %s", page, e.block+1, len(e.rig.Blocks), branchLabel(e.rig.Blocks[e.block].Branch), on(!b.Bypass), strconv.Quote(e.rig.Blocks[e.block].ID)), w, "…")
 	lines[2] = fmt.Sprintf("IN %+d OUT %+d Mix %.0f%% %s", b.InDB, b.OutDB, 100*b.Mix, strings.ToUpper(b.EQ.Position))
 	lines[3] = fmt.Sprintf("補正 IN %+.1f OUT %+.1f dB", adj.Input, adj.Output)
 	lines[5] = "› " + e.parameter(&v, 0)
