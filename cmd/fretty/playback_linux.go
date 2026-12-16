@@ -13,8 +13,8 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 )
 
-func bypass(a config.Audio, w io.Writer) error {
+func playback(cfg config.Config, w io.Writer) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	return audio.Run(ctx, a, os.Stdin, w)
+	return audio.Run(ctx, cfg, os.Stdin, w)
 }

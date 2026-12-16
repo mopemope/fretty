@@ -8,24 +8,82 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
+// prepare finishes all model I/O and prewarming before PulseAudio is initialized.
+func prepare(path string) (*dsp.Mono, error) {
+	if path == "" {
+		return &dsp.Mono{}, nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("model_file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("model_file には通常ファイルを指定してください")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("model_file: %w", err)
+	}
+	mono, err := dsp.NewNAM(data)
+	if err != nil {
+		return nil, fmt.Errorf("NAM モデルを初期化できません: %w", err)
+	}
+	return mono, nil
+}
+
+var (
+	errBuffer    = errors.New("音声バッファのサイズが不正です")
+	errInference = errors.New("NAM 推論で非有限値を検出し、出力を停止しました")
+)
+
+func (r *route) faultError() error {
+	switch r.fault.Load() {
+	case faultBuffer:
+		return errBuffer
+	case faultInference:
+		return errInference
+	}
+	return nil
+}
+
 // Run owns a single duplex stream until cancellation, quit, EOF or device failure.
-func Run(ctx context.Context, a config.Audio, in io.Reader, w io.Writer) (err error) {
+func Run(ctx context.Context, cfg config.Config, in io.Reader, w io.Writer) (err error) {
+	if ctx.Err() != nil {
+		return nil
+	}
+	mono, err := prepare(cfg.ModelFile)
+	if err != nil {
+		return err
+	}
 	if ctx.Err() != nil {
 		return nil
 	}
 	// Collect the device report without blocking device initialization on stdout.
 	var report strings.Builder
-	s, err := open(a, &report)
+	if cfg.ModelFile != "" {
+		fmt.Fprintf(&report, "NAM %q\n", filepath.Base(cfg.ModelFile))
+	}
+	s, err := open(cfg.Audio, mono, &report)
 	if err != nil {
 		return fmt.Errorf("%s%w", report.String(), err)
 	}
-	defer func() { err = errors.Join(err, s.close()) }()
+	defer func() {
+		closeErr := s.close()
+		// A final callback can fail while quit, EOF or cancellation is being handled.
+		if fault := s.route.faultError(); fault != nil && !errors.Is(err, fault) {
+			err = errors.Join(err, fault)
+		}
+		err = errors.Join(err, closeErr)
+	}()
 	return control(ctx, s.route, in, w, report.String())
 }
 
@@ -80,11 +138,11 @@ func control(ctx context.Context, r *route, in io.Reader, w io.Writer, report st
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
+		if err := r.faultError(); err != nil {
+			return err
+		}
 		if r.stopped.Load() {
 			return errors.New("音声ストリームが停止しました")
-		}
-		if r.invalid.Load() {
-			return errors.New("音声バッファのサイズが不正です")
 		}
 		select {
 		case <-ctx.Done():

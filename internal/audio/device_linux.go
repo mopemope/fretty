@@ -13,6 +13,7 @@ import (
 
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 // miniaudio's PulseAudio ID is a NUL-terminated char[256], not the
@@ -92,7 +93,7 @@ func reportPeriod(w io.Writer, name string, actual, want uint32) {
 	}
 }
 
-func open(a config.Audio, w io.Writer) (*stream, error) {
+func open(a config.Audio, mono *dsp.Mono, w io.Writer) (*stream, error) {
 	in, err := pulseID(a.InputDevice)
 	if err != nil {
 		return nil, fmt.Errorf("input_device: %w", err)
@@ -123,7 +124,7 @@ func open(a config.Audio, w io.Writer) (*stream, error) {
 	if sink.Channels != 2 {
 		return nil, fmt.Errorf("ステレオ出力が必要です（%d ch）", sink.Channels)
 	}
-	r, err := newRoute(int(src.Channels), a.InputChannel, a.BlockFrames)
+	r, err := newRoute(int(src.Channels), a.InputChannel, a.BlockFrames, mono)
 	if err != nil {
 		return nil, err
 	}

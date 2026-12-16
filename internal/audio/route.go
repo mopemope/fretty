@@ -10,35 +10,31 @@ import (
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
+const (
+	faultBuffer uint32 = iota + 1
+	faultInference
+)
+
 type route struct {
 	mono              *dsp.Mono
 	channels, channel int
 	scratch           []float32
-	invalid           atomic.Bool
+	fault             atomic.Uint32
 	stopped           atomic.Bool
 }
 
-func newRoute(channels, channel, frames int) (*route, error) {
+func newRoute(channels, channel, frames int, mono *dsp.Mono) (*route, error) {
+	if mono == nil {
+		return nil, fmt.Errorf("音声処理が未設定です")
+	}
 	if frames < 1 || frames > 512 {
 		return nil, fmt.Errorf("不正なブロック長 %d", frames)
 	}
 	if channels < 1 || channels > 32 || channel < 0 || channel >= channels {
 		return nil, fmt.Errorf("入力 %d ch に input_channel=%d は指定できません", channels, channel)
 	}
-	return &route{mono: &dsp.Mono{}, channels: channels, channel: channel, scratch: make([]float32, frames)}, nil
-}
-
-// newNAMRoute prepares the model and scratch storage before callbacks start.
-func newNAMRoute(channels, channel, frames int, data []byte) (*route, error) {
-	r, err := newRoute(channels, channel, frames)
-	if err != nil {
-		return nil, err
-	}
-	r.mono, err = dsp.NewNAM(data)
-	if err != nil {
-		return nil, err
-	}
-	return r, nil
+	mono.SetMuted(true)
+	return &route{mono: mono, channels: channels, channel: channel, scratch: make([]float32, frames)}, nil
 }
 
 // data borrows malgo's native-endian F32 buffers for this call only.
@@ -46,10 +42,10 @@ func newNAMRoute(channels, channel, frames int, data []byte) (*route, error) {
 func (r *route) data(out, in []byte, frames uint32) {
 	if uint64(frames) > uint64(len(r.scratch)) || len(out) != int(frames)*8 || len(in) != int(frames)*r.channels*4 {
 		clear(out)
-		r.invalid.Store(true)
+		r.fault.CompareAndSwap(0, faultBuffer)
 		return
 	}
-	if r.invalid.Load() || r.stopped.Load() {
+	if r.fault.Load() != 0 || r.stopped.Load() {
 		clear(out)
 		return
 	}
@@ -60,7 +56,7 @@ func (r *route) data(out, in []byte, frames uint32) {
 	}
 	if !r.mono.Process(samples, samples) {
 		clear(out)
-		r.invalid.Store(true)
+		r.fault.CompareAndSwap(0, faultInference)
 		return
 	}
 	for i, x := range samples {

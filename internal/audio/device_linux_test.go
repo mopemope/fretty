@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -58,7 +60,7 @@ func TestPeriods(t *testing.T) {
 
 func TestControl(t *testing.T) {
 	for _, commands := range []string{"unmute\nmute\nunmute\nquit\n", "unmute\n", "unmute\nother\n"} {
-		r, _ := newRoute(1, 0, 64)
+		r, _ := newBypassRoute(1, 0, 64)
 		var w bytes.Buffer
 		if err := control(context.Background(), r, strings.NewReader(commands), &w, ""); err != nil {
 			t.Fatal(err)
@@ -69,7 +71,7 @@ func TestControl(t *testing.T) {
 			t.Fatal(w.String())
 		}
 	}
-	r, _ := newRoute(1, 0, 64)
+	r, _ := newBypassRoute(1, 0, 64)
 	r.callbacks().Stop()
 	if control(context.Background(), r, strings.NewReader(""), io.Discard, "") == nil {
 		t.Fatal("ignored device stop")
@@ -78,6 +80,25 @@ func TestControl(t *testing.T) {
 
 // BackendNull is the only backend allowed here. No host device is enumerated.
 func TestNullDuplex(t *testing.T) {
+	t.Run("bypass", func(t *testing.T) { testNullDuplex(t, "", .25) })
+	t.Run("nam", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "test.nam")
+		if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
+			t.Fatal(err)
+		}
+		testNullDuplex(t, path, .5)
+	})
+}
+
+func testNullDuplex(t *testing.T, path string, want float32) {
+	mono, err := prepare(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := newRoute(2, 0, 256, mono)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendNull}, malgo.ContextConfig{}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -88,12 +109,35 @@ func TestNullDuplex(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	r, _ := newRoute(2, 1, 256)
 	s.route = r
 	cfg := duplex(config.Audio{SampleRateHz: 48000, BlockFrames: 256}, new(malgo.DeviceID), new(malgo.DeviceID), 2)
-	var calls atomic.Uint32
+	input := bytes.Repeat(pcm(.25, -.75), 256)
+	silence := make([]byte, 256*8)
+	stereo := bytes.Repeat(pcm(want, want), 256)
+	var stage atomic.Uint32
+	var mismatch atomic.Bool
 	cb := r.callbacks()
-	cb.Data = func(out, in []byte, n uint32) { r.data(out, in, n); calls.Add(1) }
+	cb.Data = func(out, in []byte, n uint32) {
+		if n > 256 || len(in) != int(n)*8 {
+			clear(out)
+			mismatch.Store(true)
+			return
+		}
+		step := stage.Load()
+		r.data(out, input[:n*8], n)
+		if n == 0 || step >= 3 {
+			return
+		}
+		expected := silence
+		if step == 1 {
+			expected = stereo
+		}
+		if !bytes.Equal(out, expected[:n*8]) {
+			mismatch.Store(true)
+		}
+		r.mono.SetMuted(step != 0)
+		stage.Add(1)
+	}
 	s.dev, err = malgo.InitDevice(ctx.Context, cfg, cb)
 	if err != nil {
 		t.Fatal(err)
@@ -103,10 +147,10 @@ func TestNullDuplex(t *testing.T) {
 	}
 	s.started = true
 	deadline := time.Now().Add(2 * time.Second)
-	for calls.Load() < 2 && time.Now().Before(deadline) {
+	for stage.Load() < 3 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if calls.Load() < 2 || r.invalid.Load() {
-		t.Fatalf("callbacks=%d invalid=%v", calls.Load(), r.invalid.Load())
+	if stage.Load() < 3 || mismatch.Load() || r.fault.Load() != 0 {
+		t.Fatalf("stage=%d mismatch=%v fault=%d", stage.Load(), mismatch.Load(), r.fault.Load())
 	}
 }
