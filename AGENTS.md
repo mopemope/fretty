@@ -3,3 +3,10 @@
 音声コールバック・バッファ・ミュート・デバイス寿命を変更する場合は amp-audio-rt。NAMの読込・推論・互換・参照出力は amp-nam-oracle。リアルタイムNAMの変更は両方。通常の設定・文書・画面変更では不要。設計と数値条件は docs/architecture.md、実行方法は README.md、検証コマンドは Makefile を正とし、同じ規則を各Skillへ複製しない。
 
 外部依存は使う機能を入れるPRでだけ採用。モジュールの固定タグ、最低Go版、推移依存、ライセンス、対応範囲を記録。make checkを実行し、並行処理変更はraceも確認。重大な指摘は対応して再テスト。報告に変更点、実行したテスト、未確認を分けて書く。既定/developに直接pushしない。
+
+## セッションをまたぐ開発方針
+
+- 目標は Soundshed Guitar（https://guitar.soundshed.com/）を参考に、Linux の TUI でギターの音作りと演奏ができるようにすること。再開時は作業ブランチ、未コミット差分、README.md と docs/architecture.md を確認し、実装済みの範囲と今後の計画を区別する。
+- 新しい NAM は原則 TONE3000（https://www.tone3000.com/）から探す。作者、配布ページ、利用条件、SHA256 を記録する。別の配布元を選ぶ場合は理由を明記する。既存の波形比較用モデルは再現性のため固定し、別モデルで置き換えない。モデルの自動取得や再配布は行わない。
+- 固定経路は ZOOM AMS-22 のギター入力（input_channel 0、左のみ）→ mono 処理 → PC 側の Realtek ALC289 左右。AMS-22 の出力に戻さない。機材識別子は Git 管理外の config.local.json に保ち、上書き・コミットしない。実機作業前に docs/pr1-5-device-test.md を読む。
+- 過去の再生許可や接続確認を次回に持ち越さない。実機再生の依頼時は出力端子、小音量、DIRECT MONITOR と LOOPBACK が OFF であることを再確認し、ミュート起動後に演奏の開始と終了を案内する。OS の既定出力やルーティングは変更しない。

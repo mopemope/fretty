@@ -25,3 +25,8 @@ build-audio:
 check-nam-core:
 	@test -n "$(NAM_RENDER)" && test -n "$(NAM_CORE)" || { echo "Set NAM_RENDER and NAM_CORE to absolute paths" >&2; exit 1; }
 	CGO_ENABLED=0 go test -count=1 -v ./internal/nam -args -render "$(NAM_RENDER)" -example "$(NAM_CORE)/example_models/wavenet.nam"
+
+.PHONY: check-nam-rig
+check-nam-rig:
+	@test -n "$(NAM_RENDER)" && test -n "$(NAM_RIG)" || { echo "Set NAM_RENDER and NAM_RIG to absolute paths" >&2; exit 1; }
+	CGO_ENABLED=0 go test -count=1 -v ./internal/nam -run '^TestFullRig$$' -args -render "$(NAM_RENDER)" -rig "$(NAM_RIG)"
