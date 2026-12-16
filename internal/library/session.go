@@ -159,8 +159,15 @@ func (d *Draft) Apply(key string, e Entry) error {
 			if len(blocks) > 0 {
 				b.Branch = blocks[i].Branch
 			}
-			blocks = append(blocks, b)
-			i = len(blocks) - 1
+			// A shared block belongs at the end of the common prefix,
+			// even when the draft has only one branch so far.
+			i = len(blocks)
+			if b.Branch == "" {
+				if split := slices.IndexFunc(blocks, func(x dsp.Block) bool { return x.Branch != "" }); split >= 0 {
+					i = split
+				}
+			}
+			blocks = slices.Insert(blocks, i, b)
 		}
 	case "d":
 		if len(blocks) >= 8 {
