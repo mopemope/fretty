@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"syscall"
 	"testing"
@@ -297,5 +299,35 @@ func BenchmarkMIDIRig(b *testing.B) {
 		if e := midiRig(entries, "last", midiEvent{number: 80, value: 127}); e == nil || e.Path != "other" {
 			b.Fatal("wrap")
 		}
+	}
+}
+
+func TestMIDIMuteCancelsWhileMuted(t *testing.T) {
+	p, s := midiPresets(t)
+	m, first := p.Update(midiEvent{program: true})
+	m, _ = m.Update(midiEvent{program: true, number: 1})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	m, cmd := m.Update(first())
+	if cmd != nil || s.Next != nil || m.(panel).browser.busy || !p.controls.Muted() {
+		t.Fatal("mute left a MIDI switch pending")
+	}
+}
+
+func TestMIDILatestInvalidKeepsOriginal(t *testing.T) {
+	p, s := midiPresets(t)
+	m, first := p.Update(midiEvent{program: true})
+	stale := first()
+	m, _ = m.Update(midiEvent{program: true, number: 1})
+	if err := os.Remove(filepath.Join(s.Dir, "b.json")); err != nil {
+		t.Fatal(err)
+	}
+	m, last := m.Update(stale)
+	if last == nil {
+		t.Fatal("missing replacement")
+	}
+	m, cmd := m.Update(last())
+	got := m.(panel)
+	if cmd != nil || s.Next != nil || got.controls != p.controls || got.browser.busy || got.browser.status == "" || got.browser.original.Name != "original" {
+		t.Fatal("failed replacement did not preserve original")
 	}
 }
