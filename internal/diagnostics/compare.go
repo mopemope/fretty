@@ -1,4 +1,4 @@
-// Package diagnostics reads completed v1 reports without an audio backend.
+// Package diagnostics reads completed v1 and Rig v2 reports without an audio backend.
 package diagnostics
 
 import (

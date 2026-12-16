@@ -13,10 +13,12 @@
 
 | 変更・調査 | 入口と使用スキル |
 |---|---|
-| 文書・静的な表示文言 | 該当節、または [meter.go](internal/tui/meter.go) と [画面テスト](internal/tui/panel_test.go)。音声制御なしならスキル不要（NAM の言及を含む）。制御は RT 行へ。 |
-| 設定・CLI | [internal/config](internal/config)、[cmd/fretty](cmd/fretty)、[設定例](examples/config.json)、[PR 0 の設定契約](docs/architecture.md#pr-0-の設定契約)、[初回のローカル確認](README.md#初回のローカル確認)。通常はスキル不要。音声の起動・停止・制御変更は次行も適用。 |
-| RT 性能・callback・バッファ・デバイス寿命・ミュート・停止・切断・メーターの信号受け渡し・音切れ | [amp-audio-rt](.agents/skills/amp-audio-rt/SKILL.md) → [internal/audio](internal/audio)、[internal/dsp](internal/dsp)、必要なら [panel.go](internal/tui/panel.go)。 |
-| NAM 読込・互換性・推論・参照波形 | [amp-nam-oracle](.agents/skills/amp-nam-oracle/SKILL.md) → 実装は [nam.go](internal/dsp/nam.go)、比較は [oracle_test.go](internal/nam/oracle_test.go)。リアルタイム推論・周期内処理も変えるなら両スキル。 |
+| 文書・静的表示 | 該当節や [画面](internal/tui/meter.go) と [テスト](internal/tui/panel_test.go)。NAM に言及しても表示だけならスキル不要。 |
+| 設定・CLI・保存だけ | [設定](internal/config)、[CLI](cmd/fretty)、[設定例](examples/config.json)、[ローカルライブラリ](internal/library)。通常はスキル不要。音声制御は RT も適用。 |
+| callback・デバイス寿命・ミュート・メーター・チューナー・クリック・リフ比較再生・Rig 交換（Gapless / 停止式） | [amp-audio-rt](.agents/skills/amp-audio-rt/SKILL.md)。Gapless の処理予算も扱う場合は計測行も適用。 |
+| 直列 Rig・IR・Gate・EQ・Mix・補正の波形や履歴 | [amp-dsp-regression](.agents/skills/amp-dsp-regression/SKILL.md)。実時間処理も変えるなら RT を併用。 |
+| NAM 読込・サイズ・互換性・推論・参照波形 | [amp-nam-oracle](.agents/skills/amp-nam-oracle/SKILL.md)。リアルタイム推論も変えるなら RT を併用。 |
+| 音切れ・診断 JSON・処理予算・Gapless の計測 | [amp-audio-diagnostics](.agents/skills/amp-audio-diagnostics/SKILL.md)。保存済み結果の解釈だけならこれのみ。callback や切替制御の変更は RT も適用。 |
 | 許可済み実機試験 | [設定と実機試験](README.md#設定と実機試験) と用途別の最新記録（[バイパス](docs/pr1-5-device-test.md)・[NAM](docs/nam-device-test.md)・[TUI 操作](docs/tui-device-test.md)・[メーター](docs/tui-meter-device-test.md)）。入力ゲインの注意を引き継ぎ、起動前に出力端子・小音量・DIRECT MONITOR / LOOPBACK 両方 OFF・ミュート起動を再確認。消音を確認後、演奏開始と終了を案内する。 |
 
 契約・数値は [設計書](docs/architecture.md)、操作は [README](README.md)、コマンドは [Makefile](Makefile)、実機結果は該当記録を正とする。閾値・モデル情報・経緯は転記しない。
@@ -26,8 +28,8 @@
 Go 版は [go.mod](go.mod) を参照。直接 go を使う前に `export GOWORK=off GOTOOLCHAIN=local`。調査計画だけなら実行不要。変更時は影響パッケージだけで反復し、最終確認は一つ選ぶ。
 
 - 文書のみなら `git diff --check`、変更パス、リンク先、スキルの frontmatter（name・description）と表の整合を確認。既存 CI が走った場合は実結果を確認する。
-- 設定・CLI は `CGO_ENABLED=0 go test -count=1 ./internal/config ./cmd/fretty`、静的 TUI は対象を `./internal/tui` に替える。最終は `make check`。
-- Linux+cgo 接続・音声制御・TUI 連携・RT 音声/DSP は例として `CGO_ENABLED=1 go test -count=1 -race ./internal/audio ./cmd/fretty`。TUI 操作なら `./internal/tui` も含める。最終は `make check-audio` だけ（check を内包）。デバイス試験は Null のみ。cgo 無効や環境不足は Linux+cgo 未検証。
-- NAM は `CGO_ENABLED=0 go test -count=1 ./internal/nam ./internal/dsp`。絞り込みで 0 件なら合格にしない。最終はオフラインのみなら `make check`、RT にも影響するなら上の音声検証を適用。
+- 設定・CLI は `CGO_ENABLED=0 go test -count=1 ./internal/config ./cmd/fretty`、静的 TUI・保存・診断の表示だけなら対象を `./internal/tui`・`./internal/library`・`./internal/diagnostics` から選ぶ。最終は `make check`。
+- 診断書式・記録・書出し試験、Linux+cgo 接続・音声制御・TUI 連携・RT 音声/DSP は例として `CGO_ENABLED=1 go test -count=1 -race ./internal/audio ./cmd/fretty`。診断は `./internal/diagnostics`、DSP 変更は `./internal/dsp`、TUI 操作は `./internal/tui` も含める。最終は `make check-audio` だけ（check を内包）。デバイス試験は Null のみ。cgo 無効や環境不足は Linux+cgo 未検証。
+- NAM は `CGO_ENABLED=0 go test -count=1 ./internal/nam ./internal/dsp`。最終はオフラインのみなら `make check`、RT にも影響するなら上の音声検証を適用。
 
-並行処理変更は race を確認。`make build` と `make build-audio` は同じ `bin/fretty` を上書きするため検証で併用しない。差分を見直し、重大な指摘は修正後に再検証する。変更点・実行した検証・未確認を分け、外部 Core、実モデル、実機は個別に報告する。
+絞り込みは `-v` で対象名を確認し、0 件・スキップを合格に含めない。並行処理変更は race を確認。`make build` と `make build-audio` は同じ `bin/fretty` を上書きするため検証で併用しない。差分を見直し、重大な指摘は修正後に再検証する。変更点・実行した検証・未確認を分け、外部 Core、実モデル、実機は個別に報告する。

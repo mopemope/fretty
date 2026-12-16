@@ -20,25 +20,73 @@ func TestFIR(t *testing.T) {
 		}
 	}
 }
+
+func monoWave(width, frames int) []byte {
+	size := width * frames
+	w := make([]byte, 44+size+size%2)
+	copy(w, "RIFF")
+	copy(w[8:], "WAVEfmt ")
+	copy(w[36:], "data")
+	le := binary.LittleEndian
+	le.PutUint32(w[4:], uint32(len(w)-8))
+	w[16] = 16
+	w[20] = 1
+	w[22] = 1
+	le.PutUint32(w[24:], 48000)
+	le.PutUint32(w[28:], 48000*uint32(width))
+	w[32] = byte(width)
+	w[34] = byte(width * 8)
+	le.PutUint32(w[40:], uint32(size))
+	if width == 4 {
+		w[20] = 3
+	}
+	return w
+}
+
+func TestWaveMaxImpulse(t *testing.T) {
+	const n = 4096
+	w := monoWave(4, n)
+	want := make([]float32, n+17)
+	want[0], want[n/2], want[n-1] = .5, -.25, .125
+	for i, v := range want[:n] {
+		binary.LittleEndian.PutUint32(w[44+4*i:], math.Float32bits(v))
+	}
+	planes, err := decodeIR(w)
+	if err != nil || len(planes) != 1 || len(planes[0]) != n {
+		t.Fatalf("expected %d mono taps, decode error %v", n, err)
+	}
+	x := make([]float32, len(want))
+	x[0] = 1
+	newFIR(planes[0]).process(x)
+	// A unit impulse reproduces these binary fractions exactly, then silence.
+	for i, v := range x {
+		if v != want[i] {
+			t.Fatalf("sample %d: got %g, want %g", i, v, want[i])
+		}
+	}
+}
+
+func TestWaveChunks(t *testing.T) {
+	w := monoWave(3, 1)
+	for name, invalid := range map[string][]byte{
+		"missing pad":    slices.Clone(w[:len(w)-1]),
+		"duplicate fmt":  slices.Concat(w[:36], w[12:]),
+		"duplicate data": slices.Concat(w, w[36:]),
+	} {
+		// Keep the RIFF size valid so only the chunk layout is malformed.
+		binary.LittleEndian.PutUint32(invalid[4:], uint32(len(invalid)-8))
+		if _, err := decodeIR(invalid); err == nil {
+			t.Error(name)
+		}
+	}
+}
+
 func TestWave(t *testing.T) {
+	le := binary.LittleEndian
 	for _, width := range []int{2, 3, 4} {
-		w := make([]byte, 44+width+width%2)
-		copy(w, "RIFF")
-		copy(w[8:], "WAVEfmt ")
-		copy(w[36:], "data")
-		le := binary.LittleEndian
-		le.PutUint32(w[4:], uint32(len(w)-8))
-		w[16] = 16
-		w[20] = 1
-		w[22] = 1
-		le.PutUint32(w[24:], 48000)
-		le.PutUint32(w[28:], 48000*uint32(width))
-		w[32] = byte(width)
-		w[34] = byte(width * 8)
-		w[40] = byte(width)
+		w := monoWave(width, 1)
 		w[43+width] = 128
 		if width == 4 {
-			w[20] = 3
 			le.PutUint32(w[44:], math.Float32bits(-1))
 		}
 		x, err := decodeIR(w)
@@ -53,13 +101,13 @@ func TestWave(t *testing.T) {
 			w[i]--
 		}
 		if width == 4 {
-			le.PutUint32(w[44:], 0x7fc00000)
-			if _, err := decodeIR(w); err == nil {
-				t.Fatal("NaN")
+			for _, v := range []float64{math.NaN(), math.Inf(-1)} {
+				le.PutUint32(w[44:], math.Float32bits(float32(v)))
+				if _, err := decodeIR(w); err == nil {
+					t.Fatal(v)
+				}
 			}
-			w = append(w, make([]byte, 4096*4)...)
-			le.PutUint32(w[4:], uint32(len(w)-8))
-			le.PutUint32(w[40:], uint32(len(w)-44))
+			w = monoWave(4, 4097)
 			if _, err := decodeIR(w); err == nil {
 				t.Fatal("long")
 			}
