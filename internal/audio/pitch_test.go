@@ -1,8 +1,12 @@
 package audio
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
+	"math"
 	"testing"
+	"time"
 
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
@@ -42,4 +46,54 @@ func TestPitchMute(t *testing.T) {
 			t.Fatal("stale grain", i)
 		}
 	}
+}
+
+// At +12 the new wet signal starts later than the 20 ms crossfade.
+// A constant input must not fall silent as the new history fills.
+func TestPitchFade(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	spec.Blocks = spec.Blocks[1:]
+	spec.Pitch = dsp.Pitch{Semitones: 12, Mix: 1}
+	for _, delay := range []int{0, 4800} {
+		if delay != 0 {
+			spec.Blocks[0].Branch = "left"
+			right := spec.Blocks[0]
+			right.ID, right.Branch = "right", "right"
+			spec.Blocks = append(spec.Blocks, right)
+			spec.Mixer = &dsp.Mixer{Left: dsp.Lane{Pan: -100, DelaySamples: delay}, Right: dsp.Lane{Pan: 100, DelaySamples: delay}}
+		}
+		testPitchFade(t, spec)
+	}
+}
+
+func testPitchFade(t *testing.T, spec dsp.Rig) {
+	t.Helper()
+	next := prepared(t, spec)
+	r, err := newBypassRoute(1, 0, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.active.Load().SetMuted(false)
+	poll := r.startFade(t.Context(), r.active.Load(), next)
+	if poll == nil {
+		t.Fatal("start")
+	}
+	r.pending.Load().deadline = time.Second
+	in, out := bytes.Repeat(pcm(.25), 128), make([]byte, 128*8)
+	for block := range 128 {
+		r.data(out, in, 128)
+		for i := 0; i < len(out); i += 4 {
+			x := math.Float32frombits(binary.NativeEndian.Uint32(out[i:]))
+			if !(x > .249 && x < .251) {
+				t.Fatalf("frame=%d value=%g", 128*block+i/8, x)
+			}
+		}
+		if done, applied := poll(); done {
+			if !applied || block != (next.WarmupSamples()+overlapSamples-1)/128 {
+				t.Fatal("aborted")
+			}
+			return
+		}
+	}
+	t.Fatal("fade did not finish")
 }
