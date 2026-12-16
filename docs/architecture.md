@@ -121,7 +121,7 @@ Linux + cgo の `tui` は端末を確認してから、行入力版と共通の�
 
 ### 拡張 PR 1 — サイズと処理予算
 
-`model check --file PATH --size default|smallest|full` は順に New、NewSized(0)、NewSized(1) で毎回独立に構築する。Sizes は切替境界であり、可変サイズだけでは A2 と判定しない。合成 SlimmableContainer の倍率差と既存 Core 保存波形で検証。実 A2 と外部 Core のサイズ別比較は未実施。
+`model check --file PATH --size default|smallest|full` の Go 版は順に NewSized(1)、NewSized(0)、NewSized(1) で毎回独立に構築する。Sizes は切替境界であり、可変サイズだけでは A2 と判定しない。合成 SlimmableContainer の倍率差と既存 Core 保存波形で検証。実 A2 と外部 Core のサイズ別比較は未実施。
 
 合成 WaveNet の BenchmarkNAMRoute（Ryzen 9 4900HS、3回の平均時間の中央値）は64/128/256/512順に 2.53/4.95/8.04/17.48 µs、0 allocs/op。BenchmarkNAM は DSP 単体。TestNAMBudget は各500回の経路処理の p99 と最大を別に記録し、周期の半分を暫定目標とする。ドライバや実モデルの性能は含まない。
 
@@ -283,7 +283,7 @@ CGO_ENABLED=1 go test -run '^$' -bench '^BenchmarkTransitionAdmission$' \
 
 Go は既存の vst3go/v2 v2.2.3（MIT）の `nam.Model.Process`、C は TONE3000 の
 [nam-a2-engine 2.1.0](https://github.com/tone-3000/nam-a2-engine/tree/69e58b70d9c1bbc76befe88be1ecf23bf3603db3)
-の `engines/simd` を使う。Linux + cgo の任意テストだけで外部ソースをコンパイルする。
+の `engines/simd` を使う。PR 5d では Linux + cgo の任意テストだけで外部ソースをコンパイルする。
 [LICENSE](https://github.com/tone-3000/nam-a2-engine/blob/69e58b70d9c1bbc76befe88be1ecf23bf3603db3/LICENSE)
 は MIT（Copyright 2026 TONE3000）。[NOTICE](https://github.com/tone-3000/nam-a2-engine/blob/69e58b70d9c1bbc76befe88be1ecf23bf3603db3/NOTICE)
 にあるサンプル、参照出力、namb 読込ライブラリは使用しない。追加の外部ライブラリは不要。
@@ -325,10 +325,41 @@ p99 は実経過時間の各回の990番目が周期に占める割合の最大�
 1回（最大 4.553 ms）、SIMD では全24,000ブロックで0回。ホスト負荷で値は変動し、
 Lite の SIMD では256と512フレームの CPU 時間が逆転した。今回の全条件で高速化を
 確認したが、実キャプチャでの互換性、実機での音切れや聴感は未確認。
-本番経路は引き続き Go 版を使い、Gapless の予算判定にもこの表は流用しない。
+通常ビルドは引き続き Go 版を使い、Gapless の予算判定にもこの表は流用しない。
 
 同条件で全48件を再測定した。128フレームの CPU 時間は Lite が 160.99 → 11.45 µs
 （14.07倍）、Full が 1017.50 → 65.90 µs（15.44倍）。再測定の周期超過は
 Go Full の256フレームで18回、512フレームで5回、ほかは0回だった。
 2回の測定を通じて SIMD の周期超過は 48,000 ブロック中0回。
 負荷変動の原因は特定していない。単体推論の結果だけで実機の安定性は判断できない。
+
+### 拡張 PR 5e — A2 の実装選択
+
+Linux + cgo の `a2simd` タグで、PR 5d と同じ固定版と [C ラッパー](../internal/a2/a2_linux.go)
+を使う。`a2bench` だけでは本番経路は変わらない。取得処理はなく、[任意ビルド](../README.md#a2-の公式-simd-版を演奏に使う)
+で外部ソースとライセンスを照合する。通常ビルドと CI に外部依存を追加しない。
+
+単体と Rig の各 NAM は、従来の 48 kHz・mono・ファイル全体の検証とサイズ指定の確認後、
+[形状判定](../internal/dsp/nam_a2_linux.go)を行う。対象は NAM 0.7.0 の WaveNet と、
+SlimmableContainer 内で選択された同形式の WaveNet。サイズ値を上回る最初の max_value、
+該当がなければ末尾を選ぶ。PR 5d の幅・重み数・活性化・出力段に加え、単一の層配列、
+全 23 層のカーネル長と dilation、ゲートなし、グループ数、1x1、FiLM 無効などを照合する。
+未知の設定、形状不一致、C 初期化失敗、scalar の場合は従来の Go 版で構築する。
+選択と予熱はロード時のみ。推論中の異常は従来どおり消音して保持する。
+
+C の重みと履歴はインスタンスごとに確保し、Go の入出力は呼び出し中だけ借用する。
+ホストブロックごとに C へ渡し、内部で 64 フレーム以下に分割する。
+Rig の各段がインスタンスを保持し、処理終了まで runtime.KeepAlive で寿命を保証する。
+到達不能になった後に runtime.AddCleanup が C メモリを解放するため、解放時刻は GC に依存する。
+[合成モデルによる検証](../internal/nam/dispatch_linux_test.go)では単体・Rig と公式 C 版の
+直接呼び出しを比較する。実 A2 の独立した Core 参照波形と実機での安定性は未確認。
+
+PR 5e で共有ラッパーを使い、PR 5d と同じ条件で再測定した（avx2+fma）。
+128 フレームの CPU 時間中央値は Go → SIMD で Lite が 152.45 → 10.96 µs、
+Full が 856.75 → 49.38 µs。SIMD の全 24 条件で p99 は周期の最大 6.364%、
+24,000 ブロック中の周期超過は 0 回。単体・Rig の本番経路は合成 DI で公式 C 版の
+直接呼び出しと全標本一致し、単体 256・Rig 128 フレームで 0 allocs/op を確認した。
+
+通常ビルドの audio / dsp ベンチマークも各 1,000 回 × 3 で全 198 件が 0 allocs/op。
+このうち既存の Gapless 負荷試験は 144 件中 34 件で p99 が周期の 50% を超えた。
+一部は検査用ビルド等と並行したため、これを性能差の判定や切替許可には使わない。

@@ -127,6 +127,25 @@ make bench-a2 NAM_A2=/absolute/path/to/nam-a2-engine
 
 SHA256 の照合後、`a2bench` タグで出力誤差とブロック境界を検証し、64 / 128 / 256 / 512 フレームの処理時間を測定します。SIMD が利用できない場合は比較を中止します。[測定条件と結果](docs/architecture.md#拡張-pr-5d--a2-推論の比較)を参照してください。
 
+### A2 の公式 SIMD 版を演奏に使う
+
+Linux + cgo の任意ビルドです。上記と同じ固定版ソースを指定します。
+通常の `make build` と `make build-audio` は引き続き Go 版を使います。
+
+```sh
+make check-a2 NAM_A2=/absolute/path/to/nam-a2-engine
+make build-a2 NAM_A2=/absolute/path/to/nam-a2-engine
+./bin/fretty-a2 model check --file /absolute/path/to/model.nam --size default
+```
+
+`build-a2` は SHA256 照合後に `a2simd` タグを付け、`bin/fretty-a2` と同じ場所に
+公式版の LICENSE と NOTICE を出力します。配布時は両方を添えてください。
+`model check` は音声デバイスを開かず、選択したサイズの `backend` を表示します。
+表示例は `A2 Lite (avx2+fma)`、`A2 Full (avx2+fma)`、`Go` です。
+[対応形状](docs/architecture.md#拡張-pr-5e--a2-の実装選択)を確認できないモデルや
+SIMD 非対応 CPU では Go 版を使います。読み込みに失敗したモデルはエラーになります。
+
+
 ## 音声対応版の検証とビルド
 
 Linux で cgo と C コンパイラが使える場合は次を実行します。どちらも実機を開きません。`check-audio` は通常の検証に加え、cgo 有効の vet、race テスト、ビルドを行います。malgo の起動・停止テストは Null バックエンド限定です。

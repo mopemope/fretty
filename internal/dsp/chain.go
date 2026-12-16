@@ -4,8 +4,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"strings"
-
-	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 )
 
 type Block struct {
@@ -40,7 +38,7 @@ type Rig struct {
 type stage struct {
 	active bool
 
-	model      *nam.Model
+	model      namProcessor
 	ir         *fir
 	pre, post  equalizer
 	correction float32

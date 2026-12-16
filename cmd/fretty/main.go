@@ -243,6 +243,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "NAM 事前チェック失敗:", err)
 			return 1
 		}
+		fmt.Fprintf(stdout, "backend: %s\n", info.Backend)
 		fmt.Fprintf(stdout, "size: %s / 切替境界: %v / gear: %q\n", info.Size, info.Sizes, info.GearType)
 		name := "不明"
 		if strings.TrimSpace(info.Name) != "" {
