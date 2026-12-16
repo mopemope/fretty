@@ -56,7 +56,7 @@ func (r *route) faultError() error {
 }
 
 // Run owns a single duplex stream until cancellation, quit, EOF or device failure.
-func Run(ctx context.Context, cfg config.Config, in io.Reader, w io.Writer) (err error) {
+func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -84,6 +84,9 @@ func Run(ctx context.Context, cfg config.Config, in io.Reader, w io.Writer) (err
 		}
 		err = errors.Join(err, closeErr)
 	}()
+	if interactive {
+		return controlTUI(ctx, s.route, in, w, report.String(), cfg.ModelFile)
+	}
 	return control(ctx, s.route, in, w, report.String())
 }
 
@@ -138,11 +141,8 @@ func control(ctx context.Context, r *route, in io.Reader, w io.Writer, report st
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		if err := r.faultError(); err != nil {
+		if err := r.streamError(); err != nil {
 			return err
-		}
-		if r.stopped.Load() {
-			return errors.New("音声ストリームが停止しました")
 		}
 		select {
 		case <-ctx.Done():
@@ -166,4 +166,14 @@ func control(ctx context.Context, r *route, in io.Reader, w io.Writer, report st
 			}
 		}
 	}
+}
+
+func (r *route) streamError() error {
+	if err := r.faultError(); err != nil {
+		return err
+	}
+	if r.stopped.Load() {
+		return errors.New("音声ストリームが停止しました")
+	}
+	return nil
 }

@@ -49,3 +49,10 @@ func TestNAMCommand(t *testing.T) {
 		})
 	}
 }
+
+func TestTUIRequiresTerminal(t *testing.T) {
+	var out, stderr bytes.Buffer
+	if code := run([]string{"tui", "--file", "../../examples/config.json"}, &out, &stderr); code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "端末") {
+		t.Fatal(code, out.String(), stderr.String())
+	}
+}

@@ -3,7 +3,6 @@ package dsp
 
 import (
 	"math"
-	"sync/atomic"
 
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 )
@@ -11,15 +10,14 @@ import (
 // Mono processes one channel. Its zero value is muted bypass.
 // A Mono must not be copied after first use.
 type Mono struct {
-	enabled atomic.Bool
-	model   *nam.Model
-	failed  bool // owned by the processing thread
+	Controls
+	name   string
+	model  *nam.Model
+	failed bool // owned by the processing thread
 }
 
-// SetMuted may run concurrently with Process. Each block uses one setting.
-func (m *Mono) SetMuted(muted bool) {
-	m.enabled.Store(!muted)
-}
+// ModelName returns the capture name, if supplied in the model metadata.
+func (m *Mono) ModelName() string { return m.name }
 
 // Process borrows caller-owned buffers for one block on the audio thread.
 // Buffers may be identical for in-place use, but must not partially overlap.
@@ -31,9 +29,17 @@ func (m *Mono) Process(dst, src []float32) bool {
 		return false
 	}
 	enabled := m.enabled.Load()
+	inGain, outGain := float32(1), float32(1)
+	if g := m.gains.Load(); g != nil {
+		inGain, outGain = g.input, g.output
+	}
+	if m.model == nil {
+		inGain *= outGain
+	}
 	if enabled {
 		n := min(len(dst), len(src))
 		for i, x := range src[:n] {
+			x *= inGain
 			if !finite(x) {
 				x = 0
 			}
@@ -46,12 +52,14 @@ func (m *Mono) Process(dst, src []float32) bool {
 	if m.model != nil {
 		// Advance history with silence during mute, never with the muted guitar.
 		m.model.Process(dst, dst)
-		for _, x := range dst {
+		for i, x := range dst {
+			x *= outGain
 			if !finite(x) {
 				clear(dst)
 				m.failed = true
 				return false
 			}
+			dst[i] = x
 		}
 		if !enabled {
 			clear(dst)

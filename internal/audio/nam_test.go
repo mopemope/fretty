@@ -135,6 +135,7 @@ func TestNAMConcurrentStop(t *testing.T) {
 	}()
 	<-started
 	for i := range 1000 {
+		r.mono.SetGains(i%13, -i%61)
 		r.mono.SetMuted(i%2 == 0)
 	}
 	r.mono.SetMuted(true)
@@ -152,6 +153,7 @@ func TestNAMRouteAllocs(t *testing.T) {
 	}
 	in := bytes.Repeat(pcm(.25, -.5), 256)
 	out := make([]byte, len(in))
+	r.mono.SetGains(-3, 2)
 	for _, muted := range []bool{false, true} {
 		r.mono.SetMuted(muted)
 		if n := testing.AllocsPerRun(100, func() { r.data(out, in, 256) }); n != 0 || r.fault.Load() != 0 {
@@ -167,6 +169,7 @@ func BenchmarkNAMRoute(b *testing.B) {
 	}
 	in := bytes.Repeat(pcm(.25, -.5), 256)
 	out := make([]byte, len(in))
+	r.mono.SetGains(-3, 2)
 	r.mono.SetMuted(false)
 	b.ReportAllocs()
 	for b.Loop() {

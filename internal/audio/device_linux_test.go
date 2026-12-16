@@ -5,6 +5,7 @@ package audio
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -115,6 +116,8 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 	silence := make([]byte, 256*8)
 	stereo := bytes.Repeat(pcm(want, want), 256)
 	var stage atomic.Uint32
+	attenuated := bytes.Repeat(pcm(want*.1, want*.1), 256)
+	var level atomic.Int32
 	var mismatch atomic.Bool
 	cb := r.callbacks()
 	cb.Data = func(out, in []byte, n uint32) {
@@ -125,7 +128,20 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 		}
 		step := stage.Load()
 		r.data(out, input[:n*8], n)
-		if n == 0 || step >= 3 {
+		if step >= 3 && n > 0 {
+			switch {
+			case bytes.Equal(out, silence[:n*8]):
+				level.Store(0)
+			case bytes.Equal(out, stereo[:n*8]):
+				level.Store(1)
+			case bytes.Equal(out, attenuated[:n*8]):
+				level.Store(2)
+			default:
+				level.Store(-1)
+			}
+			return
+		}
+		if n == 0 {
 			return
 		}
 		expected := silence
@@ -152,5 +168,137 @@ func testNullDuplex(t *testing.T, path string, want float32) {
 	}
 	if stage.Load() < 3 || mismatch.Load() || r.fault.Load() != 0 {
 		t.Fatalf("stage=%d mismatch=%v fault=%d", stage.Load(), mismatch.Load(), r.fault.Load())
+	}
+
+	// Drive the same running Null stream through Bubble Tea.
+	in, keys, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	defer keys.Close()
+	name := "BYPASS"
+	if path != "" {
+		name = filepath.Base(path)
+	}
+	screen := &screenProbe{name: name, ready: make(chan struct{})}
+	life, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- controlTUI(life, r, in, screen, "", path); close(done) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-screen.ready:
+	case err := <-done:
+		t.Fatalf("panel exited before first frame: %v", err)
+	case <-life.Done():
+		t.Fatal("missing model in first frame")
+	}
+	for _, step := range []struct {
+		keys  string
+		level int32
+	}{
+		{"u", 1}, {strings.Repeat("\x1b[D", 20), 2}, {"0", 1}, {"m", 0}, {"u", 1}, {"q", 0},
+	} {
+		if _, err := keys.WriteString(step.keys); err != nil {
+			t.Fatal(err)
+		}
+		for level.Load() != step.level {
+			if life.Err() != nil {
+				t.Fatalf("no stereo transition for %q, got level %d", step.keys, level.Load())
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if err := <-done; err != nil || life.Err() != nil {
+		t.Fatalf("panel exit %v, context %v", err, life.Err())
+	}
+}
+
+type screenProbe struct {
+	name  string
+	ready chan struct{}
+}
+
+func (s *screenProbe) Write(b []byte) (int, error) {
+	if bytes.Contains(b, []byte(s.name)) {
+		select {
+		case <-s.ready:
+		default:
+			close(s.ready)
+		}
+	}
+	return len(b), nil
+}
+
+func TestTUIStreamFault(t *testing.T) {
+	r, _ := newBypassRoute(1, 0, 64)
+	in, keys, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	defer keys.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	screen := &screenProbe{name: "BYPASS", ready: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { done <- controlTUI(ctx, r, in, screen, "", "") }()
+	select {
+	case <-screen.ready:
+		r.fault.Store(faultBuffer)
+	case <-ctx.Done():
+		t.Fatal("no frame")
+	}
+	if err := <-done; err != errBuffer || ctx.Err() != nil {
+		t.Fatalf("fault = %v, context %v", err, ctx.Err())
+	}
+}
+
+// Losing the controlling terminal must not leave an audible stream running.
+func TestTUIInputEOF(t *testing.T) {
+	r, _ := newBypassRoute(1, 0, 64)
+	in, keys, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	defer keys.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	screen := &screenProbe{name: "BYPASS", ready: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { done <- controlTUI(ctx, r, in, screen, "", ""); close(done) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-screen.ready:
+	case <-ctx.Done():
+		t.Fatal("no frame")
+	}
+	if _, err := keys.WriteString("u"); err != nil {
+		t.Fatal(err)
+	}
+	out := pcm(0, 0)
+	for {
+		r.data(out, pcm(.25), 1)
+		if bytes.Equal(out, pcm(.25, .25)) {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("not unmuted")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := keys.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err = <-done
+	if ctx.Err() != nil {
+		t.Fatal("TUI kept running after input EOF")
+	}
+	if !errors.Is(err, io.EOF) {
+		t.Fatalf("expected terminal disconnect error, got %v", err)
+	}
+	r.data(out, pcm(.25), 1)
+	if !bytes.Equal(out, pcm(0, 0)) {
+		t.Fatal("still audible after EOF")
 	}
 }
