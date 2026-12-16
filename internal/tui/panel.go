@@ -19,6 +19,10 @@ import (
 )
 
 type panel struct {
+	bpm                      int
+	clicking                 bool
+	otherInput, otherOutput  int
+	memoryB                  bool
 	latest                   func() tuner.Reading
 	generation               uint64
 	reading                  tuner.Reading
@@ -46,7 +50,11 @@ func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 		}
 		return r
 	}, name)
-	return panel{controls: controls, hasNAM: preset.ModelFile != "", name: name, muted: true, input: preset.InputDB, output: preset.OutputDB}
+	return panel{
+		bpm: 120, controls: controls, hasNAM: preset.ModelFile != "", name: name, muted: true,
+		input: preset.InputDB, output: preset.OutputDB,
+		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
+	}
 }
 
 func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading) error {
@@ -70,6 +78,9 @@ func nextMeterTick() tea.Cmd {
 func (p panel) small() bool { return p.width < 38 || p.height < 10 }
 
 func (p *panel) mute(on bool) {
+	if on {
+		p.clicking = false
+	}
 	p.muted = on
 	p.controls.SetMuted(on)
 }
@@ -115,8 +126,32 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
+				p.clicking = false
 				p.generation = p.controls.ToggleTuner()
 				p.reading = tuner.Reading{}
+			}
+		case "k", "[", "]":
+			if p.latest != nil && !p.tuning() {
+				switch key {
+				case "k":
+					if msg.IsRepeat || p.muted {
+						return p, nil
+					}
+					p.clicking = !p.clicking
+				case "[":
+					p.bpm = max(dsp.MinBPM, p.bpm-1)
+				case "]":
+					p.bpm = min(dsp.MaxBPM, p.bpm+1)
+				}
+				if p.clicking {
+					p.controls.SetMetronome(p.bpm)
+				} else {
+					p.controls.SetMetronome(0)
+				}
+			}
+		case "a":
+			if p.hasNAM && !p.tuning() && !msg.IsRepeat {
+				p.swapMemory()
 			}
 		case "b":
 			if !p.tuning() && p.hasNAM && !msg.IsRepeat {
@@ -158,6 +193,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return p, nil
 }
 
+func (p *panel) swapMemory() {
+	p.input, p.otherInput = p.otherInput, p.input
+	p.output, p.otherOutput = p.otherOutput, p.output
+	p.memoryB = !p.memoryB
+	p.controls.SetGainTarget(p.input, p.output)
+}
+
 func gainRow(label string, db int, selected bool, width int) string {
 	// Place unity at the same position on both scales.
 	n := width - 22
@@ -174,7 +216,7 @@ func (p panel) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.ReportFocus = true
-	if p.latest != nil {
+	if p.latest != nil || p.hasNAM {
 		v.KeyboardEnhancements.ReportEventTypes = true
 		v.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	}
@@ -211,9 +253,29 @@ func (p panel) View() tea.View {
 		}
 		header += "  " + mode + "  [b] 切替"
 	}
+	label := "MODEL   "
+	if p.hasNAM {
+		label = "GAIN A  MODEL "
+		if p.memoryB {
+			label = "GAIN B  MODEL "
+		}
+		if !p.tuning() {
+			lower = "[a] ゲイン A/B"
+		}
+	}
+	if p.latest != nil && !p.tuning() {
+		status := "OFF"
+		if p.clicking {
+			status = "ON"
+		}
+		lower = fmt.Sprintf("[k] %s %3d BPM [ ]", status, p.bpm)
+		if p.hasNAM {
+			lower += "  [a] ゲイン A/B"
+		}
+	}
 	lines := []string{
 		header + strings.Repeat(" ", max(0, w-ansi.StringWidth(header)-ansi.StringWidth(state))) + state,
-		"MODEL   " + ansi.Truncate(p.name, w-8, "…"),
+		label + ansi.Truncate(p.name, w-len(label), "…"),
 		upper,
 		gainRow("INPUT", p.input, !p.outputSelected, w),
 		meterRow("PRE", p.current.Input, p.held.Input, w),

@@ -15,7 +15,7 @@ const (
 type Controls struct {
 	peaks      atomic.Uint64
 	generation atomic.Uint64
-	enabled    atomic.Bool
+	playback   atomic.Uint32
 	bypass     atomic.Bool
 	gains      atomic.Uint32
 }
@@ -37,7 +37,44 @@ var coefficients = func() [MaxGainDB - MinGainDB + 1]float32 {
 }()
 
 // SetMuted may run concurrently with Process. Each block uses one setting.
-func (c *Controls) SetMuted(muted bool) { c.enabled.Store(!muted) }
+func (c *Controls) SetMuted(muted bool) {
+	if muted {
+		c.playback.And(^(audible | tempoMask))
+	} else {
+		c.playback.Or(audible)
+	}
+}
+
+// The low byte holds BPM (zero means off), followed by the unmute bit.
+// Increment the upper bits on start so even a rapid off/on resets the beat.
+const (
+	tempoMask uint32 = 255
+	audible   uint32 = 256
+	newBeat   uint32 = 512
+	MinBPM           = 40
+	MaxBPM           = 240
+)
+
+// SetMetronome runs on the control side. Zero stops the click.
+func (c *Controls) SetMetronome(bpm int) {
+	if bpm < MinBPM || bpm > MaxBPM {
+		c.playback.And(^tempoMask)
+		return
+	}
+	for {
+		old := c.playback.Load()
+		if old&audible == 0 || c.Generation()%2 != 0 {
+			return
+		}
+		next := old&^tempoMask | uint32(bpm)
+		if old&tempoMask == 0 {
+			next += newBeat
+		}
+		if c.playback.CompareAndSwap(old, next) {
+			return
+		}
+	}
+}
 
 // SetGains applies both gains immediately on the next block.
 func (c *Controls) SetGains(inputDB, outputDB int) {
@@ -48,7 +85,7 @@ func (c *Controls) SetGains(inputDB, outputDB int) {
 // immediately even if unmuted before the next audio block.
 func (c *Controls) SetGainTarget(inputDB, outputDB int) {
 	pair := gainPair(inputDB, outputDB)
-	if c.enabled.Load() {
+	if c.playback.Load()&audible != 0 {
 		pair |= smooth
 	}
 	c.gains.Store(pair)
@@ -62,6 +99,6 @@ func (c *Controls) Bypassed() bool { return c.bypass.Load() }
 
 // ToggleTuner changes the dry override independently of manual bypass.
 // Odd generations are active. Every transition invalidates old readings.
-func (c *Controls) ToggleTuner() uint64 { return c.generation.Add(1) }
+func (c *Controls) ToggleTuner() uint64 { c.SetMetronome(0); return c.generation.Add(1) }
 
 func (c *Controls) Generation() uint64 { return c.generation.Load() }
