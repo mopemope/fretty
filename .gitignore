@@ -37,3 +37,4 @@ go.work.sum
 
 # Local audio interface and channel selection
 /config.local.json
+/config.nam.local.json

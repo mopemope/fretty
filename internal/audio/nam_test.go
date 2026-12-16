@@ -8,7 +8,16 @@ import (
 	"testing"
 
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
+
+func newNAMRoute(channels, channel, frames int, data []byte) (*route, error) {
+	mono, err := dsp.NewNAM(data)
+	if err != nil {
+		return nil, err
+	}
+	return newRoute(channels, channel, frames, mono)
+}
 
 func syntheticNAM(t testing.TB) []byte {
 	t.Helper()
@@ -73,7 +82,7 @@ func TestNAMRoute(t *testing.T) {
 		}
 		offset = end
 	}
-	if r.invalid.Load() || !bytes.Equal(in, pcm(input...)) {
+	if r.fault.Load() != 0 || !bytes.Equal(in, pcm(input...)) {
 		t.Fatal("route fault or modified input")
 	}
 	for i, x := range want {
@@ -85,13 +94,14 @@ func TestNAMRoute(t *testing.T) {
 	}
 }
 
+const doubleGainModel = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[2]}`
+
 func TestNAMRouteFault(t *testing.T) {
 	if r, err := newNAMRoute(2, 0, 256, nil); err == nil || r != nil {
 		t.Fatal("missing model enabled bypass")
 	}
 	// Finite input and weight whose product overflows float32.
-	model := []byte(`{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[2]}`)
-	r, err := newNAMRoute(1, 0, 2, model)
+	r, err := newNAMRoute(1, 0, 2, []byte(doubleGainModel))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +109,7 @@ func TestNAMRouteFault(t *testing.T) {
 		r.mono.SetMuted(false)
 		out := bytes.Repeat([]byte{255}, 16)
 		r.data(out, pcm(.5, x), 2)
-		if !r.invalid.Load() || !bytes.Equal(out, make([]byte, 16)) {
+		if r.fault.Load() != faultInference || !bytes.Equal(out, make([]byte, 16)) {
 			t.Fatal("model fault did not silence entire stream")
 		}
 	}
@@ -130,7 +140,7 @@ func TestNAMConcurrentStop(t *testing.T) {
 	r.mono.SetMuted(true)
 	r.stopped.Store(true)
 	<-done
-	if r.invalid.Load() || !bytes.Equal(out, make([]byte, len(out))) {
+	if r.fault.Load() != 0 || !bytes.Equal(out, make([]byte, len(out))) {
 		t.Fatal("unexpected output after stop")
 	}
 }
@@ -144,8 +154,8 @@ func TestNAMRouteAllocs(t *testing.T) {
 	out := make([]byte, len(in))
 	for _, muted := range []bool{false, true} {
 		r.mono.SetMuted(muted)
-		if n := testing.AllocsPerRun(100, func() { r.data(out, in, 256) }); n != 0 || r.invalid.Load() {
-			t.Fatalf("muted=%v allocs=%g fault=%v", muted, n, r.invalid.Load())
+		if n := testing.AllocsPerRun(100, func() { r.data(out, in, 256) }); n != 0 || r.fault.Load() != 0 {
+			t.Fatalf("muted=%v allocs=%g fault=%d", muted, n, r.fault.Load())
 		}
 	}
 }
@@ -162,7 +172,7 @@ func BenchmarkNAMRoute(b *testing.B) {
 	for b.Loop() {
 		r.data(out, in, 256)
 	}
-	if r.invalid.Load() {
+	if r.fault.Load() != 0 {
 		b.Fatal("route fault")
 	}
 }

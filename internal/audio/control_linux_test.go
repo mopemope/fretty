@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"math"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -17,7 +18,7 @@ import (
 func TestControlBlockedOutput(t *testing.T) {
 	for _, stop := range []string{"mute", "quit", "EOF", "cancel", "unknown"} {
 		t.Run(stop, func(t *testing.T) {
-			r, _ := newRoute(1, 0, 64)
+			r, _ := newBypassRoute(1, 0, 64)
 			in, commands := io.Pipe()
 			defer in.Close()
 			defer commands.Close()
@@ -79,7 +80,7 @@ func TestBlockedStartup(t *testing.T) {
 	for _, stop := range []string{"cancel", "timeout"} {
 		t.Run(stop, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				r, _ := newRoute(1, 0, 64)
+				r, _ := newBypassRoute(1, 0, 64)
 				messages, w := io.Pipe()
 				defer messages.Close()
 				defer w.Close()
@@ -107,6 +108,39 @@ func TestBlockedStartup(t *testing.T) {
 					t.Fatal("read command before startup completed")
 				}
 			})
+		})
+	}
+}
+
+func TestControlFaultReason(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"buffer", errBuffer}, {"inference", errInference},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := newNAMRoute(1, 0, 1, []byte(doubleGainModel))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.mono.SetMuted(false)
+			out := pcm(1, 1)
+			if tc.want == errBuffer {
+				r.data(out, nil, 1)
+			} else {
+				r.data(out, pcm(math.MaxFloat32), 1)
+			}
+			if !bytes.Equal(out, pcm(0, 0)) {
+				t.Fatal("fault did not silence output")
+			}
+			// Neither a subsequent malformed block nor the stop callback may mask the first fault.
+			r.data(out, nil, 1)
+			r.callbacks().Stop()
+			err = control(context.Background(), r, strings.NewReader("quit\n"), io.Discard, "")
+			if err != tc.want {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
 		})
 	}
 }

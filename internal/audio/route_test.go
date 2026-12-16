@@ -6,7 +6,13 @@ import (
 	"math"
 	"slices"
 	"testing"
+
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
+
+func newBypassRoute(channels, channel, frames int) (*route, error) {
+	return newRoute(channels, channel, frames, &dsp.Mono{})
+}
 
 func pcm(samples ...float32) []byte {
 	buf := new(bytes.Buffer)
@@ -26,7 +32,7 @@ func TestRoute(t *testing.T) {
 		{3, 1, pcm(-1, .75, 1, -1, -.25, 1, -1, .125, 1), pcm(.75, .75, -.25, -.25, .125, .125)},
 		{2, 1, pcm(1, float32(math.NaN()), 1, float32(math.Inf(-1)), 1, float32(math.Inf(1))), pcm(0, 0, 0, 0, 0, 0)},
 	} {
-		r, err := newRoute(tc.channels, tc.channel, 256)
+		r, err := newBypassRoute(tc.channels, tc.channel, 256)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,7 +50,7 @@ func TestRoute(t *testing.T) {
 			if muted {
 				want = make([]byte, 24)
 			}
-			if r.invalid.Load() || out[24] != 0xff || !bytes.Equal(out[:24], want) || !bytes.Equal(original, tc.input) {
+			if r.fault.Load() != 0 || out[24] != 0xff || !bytes.Equal(out[:24], want) || !bytes.Equal(original, tc.input) {
 				t.Fatalf("%d ch, index %d, step %d: %x", tc.channels, tc.channel, i, out)
 			}
 		}
@@ -53,7 +59,7 @@ func TestRoute(t *testing.T) {
 
 func TestInvalidRoute(t *testing.T) {
 	for _, ch := range []int{-1, 2, 100} {
-		if _, err := newRoute(2, ch, 256); err == nil {
+		if _, err := newBypassRoute(2, ch, 256); err == nil {
 			t.Fatalf("accepted channel %d", ch)
 		}
 	}
@@ -61,11 +67,11 @@ func TestInvalidRoute(t *testing.T) {
 		in, out int
 		frames  uint32
 	}{{0, 8, 1}, {7, 8, 1}, {8, 7, 1}, {8, 9, 1}, {16, 16, 2}, {0, 8, ^uint32(0)}} {
-		r, _ := newRoute(2, 1, 1)
+		r, _ := newBypassRoute(2, 1, 1)
 		r.mono.SetMuted(false)
 		out := bytes.Repeat([]byte{255}, tc.out)
 		r.data(out, make([]byte, tc.in), tc.frames)
-		if !r.invalid.Load() || !bytes.Equal(out, make([]byte, tc.out)) {
+		if r.fault.Load() != faultBuffer || !bytes.Equal(out, make([]byte, tc.out)) {
 			t.Fatal(tc)
 		}
 		out = pcm(1, 1)
@@ -77,7 +83,7 @@ func TestInvalidRoute(t *testing.T) {
 }
 
 func TestRouteConcurrentStop(t *testing.T) {
-	r, _ := newRoute(2, 1, 256)
+	r, _ := newBypassRoute(2, 1, 256)
 	in := bytes.Repeat(pcm(-.5, .25), 256)
 	out := make([]byte, len(in))
 	stereo := bytes.Repeat(pcm(.25, .25), 256)
@@ -105,7 +111,7 @@ func TestRouteConcurrentStop(t *testing.T) {
 }
 
 func BenchmarkRoute(b *testing.B) {
-	r, _ := newRoute(2, 1, 256)
+	r, _ := newBypassRoute(2, 1, 256)
 	in := bytes.Repeat(pcm(-.5, .25), 256)
 	out := make([]byte, len(in))
 	r.mono.SetMuted(false)
