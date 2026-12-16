@@ -86,3 +86,13 @@ func (m *branchMixer) process(left, right []float32) bool {
 	}
 	return true
 }
+
+// WarmupSamples is the live input history needed before fading in a fresh
+// mixer. It excludes latency inherent in the assets themselves.
+func (m *Mono) WarmupSamples() int {
+	if m.chain == nil || m.chain.mixer == nil {
+		return 0
+	}
+	b := m.chain.mixer
+	return max(len(b.left.delay), len(b.right.delay))
+}

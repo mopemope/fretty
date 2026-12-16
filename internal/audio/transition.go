@@ -31,6 +31,10 @@ func (c *transition) mix(samples, right []float32) (bool, bool) {
 	}
 	for i, a := range samples {
 		c.pos = min(overlapSamples, c.pos+1)
+		// Keep the old signal at unity until both paths have live history.
+		if c.pos <= 0 {
+			continue
+		}
 		t := float64(c.pos) / overlapSamples
 		samples[i] = float32(float64(a)*(1-t) + float64(x[i])*t)
 		right[i] = float32(float64(right[i])*(1-t) + float64(y[i])*t)
@@ -40,7 +44,7 @@ func (c *transition) mix(samples, right []float32) (bool, bool) {
 
 func (r *route) candidate(next *dsp.Mono) *transition {
 	n := len(r.scratch)
-	return &transition{next: next, work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
+	return &transition{next: next, pos: -next.WarmupSamples(), work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
 }
 
 // evaluate never processes a live Mono or the candidate that will be played.
@@ -143,13 +147,15 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (bool,
 		binary.NativeEndian.PutUint32(in[(i*r.channels+r.channel)*4:], math.Float32bits(x))
 	}
 	// Nearest-rank p99 <= half a period and no missed deadline.
+	warmup := b.WarmupSamples()
 	for range budgetTrials {
+		c.pos = -warmup
 		limit := fadeBudget{period: c.deadline}
-		for i := -32; i < budgetBlocks; i++ {
+		for i := -32 - (warmup+n-1)/n; i < budgetBlocks; i++ {
 			if ctx.Err() != nil || r.halted() {
 				return false, nil
 			}
-			c.pos = 0 // measure the full overlap, never its single-route successor
+			c.pos = min(c.pos, 0) // after priming, measure full overlap on every block
 			start := time.Now()
 			ok, muted := probe.process(out, in, uint32(n))
 			elapsed := time.Since(start)

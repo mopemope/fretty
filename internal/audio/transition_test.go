@@ -213,3 +213,35 @@ func TestTransitionRejectsNonFiniteProbe(t *testing.T) {
 		t.Fatal("fault allowed restart or disturbed live route")
 	}
 }
+
+func TestTransitionMixerDelay(t *testing.T) {
+	b := testRig(t, 1, 1).Blocks[1]
+	l, r := b, b
+	l.ID, l.Branch = "l", "left"
+	r.ID, r.Branch = "r", "right"
+	const delay = 4799
+	spec := dsp.Rig{Blocks: []dsp.Block{l, r}, Mixer: &dsp.Mixer{Left: dsp.Lane{Pan: -100, DelaySamples: 7}, Right: dsp.Lane{Pan: 100, DelaySamples: delay}}}
+	route, err := newBypassRoute(1, 0, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := route.active.Load()
+	old.SetMuted(false)
+	poll := route.startFade(t.Context(), old, prepared(t, spec))
+	if poll == nil {
+		t.Fatal("admission")
+	}
+	route.pending.Load().deadline = time.Second
+	in := bytes.Repeat(pcm(.25), 128)
+	want := bytes.Repeat(pcm(.25, .25), 128)
+	out := make([]byte, len(want))
+	for i := 0; i < delay+overlapSamples; i += 128 {
+		route.data(out, in, 128)
+		if !bytes.Equal(out, want) {
+			t.Fatal("gap at block", i)
+		}
+		if done, applied := poll(); done != (i+128 >= delay+overlapSamples) || applied != done {
+			t.Fatal("ack", i, done, applied)
+		}
+	}
+}
