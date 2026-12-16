@@ -17,20 +17,41 @@ type Controls struct {
 	generation atomic.Uint64
 	enabled    atomic.Bool
 	bypass     atomic.Bool
-	gains      atomic.Pointer[gains]
+	gains      atomic.Uint32
 }
 
-type gains struct{ input, output float32 }
+// Each signed dB value occupies one byte. Zero represents immediate unity.
+const smooth = 1 << 16
+
+func gainPair(in, out int) uint32 {
+	clamp := func(db int) uint32 { return uint32(uint8(max(MinGainDB, min(MaxGainDB, db)))) }
+	return clamp(in) | clamp(out)<<8
+}
+
+var coefficients = func() [MaxGainDB - MinGainDB + 1]float32 {
+	var table [MaxGainDB - MinGainDB + 1]float32
+	for i := range table {
+		table[i] = float32(math.Pow(10, float64(i+MinGainDB)/20))
+	}
+	return table
+}()
 
 // SetMuted may run concurrently with Process. Each block uses one setting.
 func (c *Controls) SetMuted(muted bool) { c.enabled.Store(!muted) }
 
-// SetGains converts dB off the audio thread and publishes both gains together.
+// SetGains applies both gains immediately on the next block.
 func (c *Controls) SetGains(inputDB, outputDB int) {
-	linear := func(db int) float32 {
-		return float32(math.Pow(10, float64(max(MinGainDB, min(MaxGainDB, db)))/20))
+	c.gains.Store(gainPair(inputDB, outputDB))
+}
+
+// SetGainTarget publishes one pair. Edits made while muted take effect
+// immediately even if unmuted before the next audio block.
+func (c *Controls) SetGainTarget(inputDB, outputDB int) {
+	pair := gainPair(inputDB, outputDB)
+	if c.enabled.Load() {
+		pair |= smooth
 	}
-	c.gains.Store(&gains{linear(inputDB), linear(outputDB)})
+	c.gains.Store(pair)
 }
 
 // SetBypass selects the dry signal without changing either gain or mute.

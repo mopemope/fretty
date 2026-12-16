@@ -11,12 +11,13 @@ import (
 // A Mono must not be copied after first use.
 type Mono struct {
 	Controls
-	info    NAMInfo
-	model   *nam.Model
-	dry     [512]float32
-	dryMix  int
-	dryGain float32
-	failed  bool // owned by the processing thread
+	inputGain, outputGain gainRamp
+	info                  NAMInfo
+	model                 *nam.Model
+	dry                   [512]float32
+	dryMix                int
+	dryGain               float32
+	failed                bool // owned by the processing thread
 }
 
 // SetBypassGainDB trims only the dry side of the NAM crossfade.
@@ -49,23 +50,25 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 		return false, true
 	}
 	enabled := m.enabled.Load()
-	inGain, outGain := float32(1), float32(1)
-	if g := m.gains.Load(); g != nil {
-		inGain, outGain = g.input, g.output
-	}
-	if m.model == nil {
-		inGain *= outGain
-	}
+	pair := m.gains.Load()
+	ramp := enabled && pair&smooth != 0
+	m.inputGain.set(coefficients[int(int8(pair))-MinGainDB], ramp)
+	m.outputGain.set(coefficients[int(int8(pair>>8))-MinGainDB], ramp)
 	if enabled {
-		n := min(len(dst), len(src))
-		for i, x := range src[:n] {
-			x *= inGain
+		for i := range dst {
+			gain := m.inputGain.next()
+			if m.model == nil {
+				gain *= m.outputGain.next()
+			}
+			var x float32
+			if i < len(src) {
+				x = src[i] * gain
+			}
 			if !finite(x) {
 				x = 0
 			}
 			dst[i] = x
 		}
-		clear(dst[n:])
 	} else {
 		clear(dst)
 	}
@@ -86,7 +89,7 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 			return false, false
 		}
 		for i, x := range dst {
-			x *= outGain
+			x *= m.outputGain.next()
 			if !finite(x) {
 				clear(dst)
 				m.failed = true
@@ -127,4 +130,42 @@ func (m *Mono) mixBypass(samples []float32, target int) bool {
 		samples = samples[n:]
 	}
 	return true
+}
+
+// Both ramps advance once per output frame, on opposite sides of NAM.
+// Multiplication by a constant ratio gives equal dB steps. Keep the
+// accumulator in float64 and snap to the original coefficient at the end.
+type gainRamp struct {
+	current, ratio float64
+	target         float32
+	remaining      int
+}
+
+func (g *gainRamp) set(target float32, ramp bool) {
+	if !ramp {
+		*g = gainRamp{current: float64(target), target: target}
+		return
+	}
+	if g.target == target {
+		return
+	}
+	if g.current == 0 {
+		g.current = 1
+	}
+	g.target = target
+	g.remaining = fadeSamples
+	g.ratio = math.Pow(float64(target)/g.current, 1.0/fadeSamples)
+}
+
+func (g *gainRamp) next() float32 {
+	if g.remaining == 0 {
+		return g.target
+	}
+	g.remaining--
+	if g.remaining == 0 {
+		g.current = float64(g.target)
+	} else {
+		g.current *= g.ratio
+	}
+	return float32(g.current)
 }

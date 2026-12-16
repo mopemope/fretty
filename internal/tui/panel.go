@@ -147,7 +147,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "0":
 				*gain = 0
 			}
-			p.controls.SetGains(p.input, p.output)
+			if p.demoTick != nil {
+				// The silent demo processes only one sample per meter tick.
+				p.controls.SetGains(p.input, p.output)
+			} else {
+				p.controls.SetGainTarget(p.input, p.output)
+			}
 		}
 	}
 	return p, nil

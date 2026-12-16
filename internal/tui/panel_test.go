@@ -54,9 +54,11 @@ func TestPanel(t *testing.T) {
 	}
 	check(float32(.1) * float32(.1))
 	key('0')
+	checkRisingRamp(t, &mono, .1)
 	check(.1)
 	key(tea.KeyUp)
 	key('0')
+	checkRisingRamp(t, &mono, 1)
 	check(1)
 	key('m')
 	check(0)
@@ -187,9 +189,11 @@ func TestPresetPanel(t *testing.T) {
 	check(0)
 	key('u')
 	key('0')
+	checkRisingRamp(t, &mono, gain)
 	check(gain)
 	key(tea.KeyTab)
 	key('0')
+	checkRisingRamp(t, &mono, 1)
 	check(1)
 	key('m')
 	check(0)
@@ -262,5 +266,22 @@ func TestPanelBypass(t *testing.T) {
 	send(b)
 	if c.Bypassed() || strings.Contains(p.View().Content, "[b]") {
 		t.Fatal(p.View())
+	}
+}
+
+// Leave the exact last sample for the caller's existing endpoint assertion.
+func checkRisingRamp(t *testing.T, m *dsp.Mono, want float32) {
+	t.Helper()
+	var samples [239]float32
+	for i := range samples {
+		samples[i] = 1
+	}
+	if !m.Process(samples[:], samples[:]) {
+		t.Fatal("gain ramp failed")
+	}
+	for i, x := range samples {
+		if x <= 0 || x >= want || i > 0 && x <= samples[i-1] {
+			t.Fatalf("gain at %d: %g", i, x)
+		}
 	}
 }
