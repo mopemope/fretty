@@ -60,11 +60,7 @@ func Detect(x *[Window]float32) Pitch {
 	var firstPeriod, firstNorm float64
 	limit := maxLag
 	for lag := 1; lag <= limit; lag++ {
-		var d float64
-		for i, v := range x[:comparison] {
-			delta := float64(v) - float64(x[i+lag])
-			d += delta * delta
-		}
+		d := difference(x, lag)
 		total += d
 		if total == 0 {
 			return Pitch{}
@@ -72,10 +68,19 @@ func Detect(x *[Window]float32) Pitch {
 		next := d * float64(lag) / total
 		if norm < threshold && norm < prev && norm <= next {
 			period := interpolate(lag-1, left, mid, d, 1)
+			// Normalization can move the valley one sample earlier than
+			// the raw minimum. Recenter only if the next sample confirms it.
+			if period == 0 && d < mid && lag < maxLag {
+				right := difference(x, lag+1)
+				if d <= right {
+					period = interpolate(lag, mid, d, right, 1)
+				}
+			}
 			if math.Abs(period-minPeriod) <= minPeriod*edgeWindow {
-				period = refinePeriod(x, minPeriod, 7)
+				// 14 periods at 1400 Hz also align seven periods of a 700 Hz fundamental.
+				period = refinePeriod(x, minPeriod, 14, period)
 			} else if math.Abs(period-maxPeriod) <= maxPeriod*edgeWindow {
-				period = refinePeriod(x, maxPeriod, 1)
+				period = refinePeriod(x, maxPeriod, 1, maxPeriod)
 			}
 			depth := minimum(prev, norm, next)
 			if firstPeriod == 0 {
@@ -102,6 +107,15 @@ func Detect(x *[Window]float32) Pitch {
 		return note(48000 / firstPeriod)
 	}
 	return Pitch{}
+}
+
+func difference(x *[Window]float32, lag int) float64 {
+	var d float64
+	for i, v := range x[:comparison] {
+		delta := float64(v) - float64(x[i+lag])
+		d += delta * delta
+	}
+	return d
 }
 
 func nearDouble(first, period float64) bool {
@@ -133,11 +147,11 @@ func minimum(left, mid, right float64) float64 {
 	return max(0, mid-slope*slope/(2*curvature))
 }
 
-// Compare normalized waveforms to remove amplitude decay. At 1400 Hz
-// seven periods are exactly 240 samples. Shift opposite ends symmetrically.
-func refinePeriod(x *[Window]float32, edge float64, cycles int) float64 {
+// Compare normalized waveforms to remove amplitude decay. Center the
+// multi-cycle fit on the candidate to avoid extrapolating from the cutoff.
+func refinePeriod(x *[Window]float32, edge float64, cycles int, center float64) float64 {
 	target := edge * float64(cycles)
-	lag := int(math.Round(target))
+	lag := int(math.Round(center * float64(cycles)))
 	distance := func(a, b int) float64 {
 		var aa, ab, bb float64
 		for i := range comparison {

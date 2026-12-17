@@ -224,3 +224,56 @@ func TestNearDouble(t *testing.T) {
 		}
 	}
 }
+
+func TestPitchOctaveAtEdges(t *testing.T) {
+	for _, tc := range []struct{ hz, ratio, decay, want float64 }{
+		{65, .2, 0, 65},
+		{65.1, .1, 7, 65.1},
+		{697.8, .1, 0, 697.8},
+		{698, .1, 0, 698},
+		{699.99, .1, 7, 699.99},
+		{700, .1, 0, 700},
+		{700, .2, 20, 700},
+		{700, .05, 0, 1400},
+		{700.001, .1, 0, 0}, // First valley outside the detection range.
+	} {
+		for j := range 8 {
+			phase := float64(j) * math.Pi / 4
+			x := octaveSignal(tc.hz, tc.ratio, tc.decay, phase)
+			if p := Detect(&x); !(math.Abs(p.Hz-tc.want) <= .2) {
+				t.Errorf("%+v phase=%g: got %v", tc, phase, p)
+			}
+		}
+	}
+}
+
+// Exercise both sides of the transition between raw and refined periods.
+func TestPitchEdgeWindow(t *testing.T) {
+	for _, hz := range []float64{65.19, 65.20, 1395.7, 1395.9} {
+		for _, decay := range []float64{0, 7, 20} {
+			x := signal(hz, .7, decay)
+			if p := Detect(&x); !(math.Abs(p.Hz-hz) <= .2) {
+				t.Errorf("%g Hz decay=%g: got %v", hz, decay, p)
+			}
+		}
+	}
+}
+
+// The raw minimum is one sample later than the CMNDF minimum, and
+// decay leaves the second valley just above half the first one's depth.
+func TestPitchKeepShiftedFirstValley(t *testing.T) {
+	x := octaveSignal(65.1, .2, 20, math.Pi)
+	if p := Detect(&x); !(math.Abs(p.Hz-130.2) < 1) {
+		t.Errorf("got %v, want the first valley near 130 Hz", p)
+	}
+}
+
+func octaveSignal(hz, ratio, decay, phase float64) [Window]float32 {
+	var x [Window]float32
+	for i := range x {
+		s := float64(i) / 48000
+		a := 2 * math.Pi * hz * s
+		x[i] = float32(.075 * math.Exp(-decay*s) * (ratio*math.Sin(a+phase) + math.Sin(2*a)))
+	}
+	return x
+}
