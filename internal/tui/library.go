@@ -6,6 +6,7 @@ import (
 	"io"
 	"math/big"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,6 +69,8 @@ type browser struct {
 	tab                    int
 	*libraryTab            // Active list and cursor. Switching tabs leaves the draft untouched.
 	prompt, text, status   string
+	savedPreset            config.Preset
+	exitAction             string
 	saveReturnPrompt       string // Return to the list after Enter, or the search prompt after history edits.
 	historyPos             int    // Zero is the unfinished input.
 	searchDraft            string
@@ -97,6 +100,7 @@ func (b *browser) interruptSwitch() {
 
 func newBrowser(s *library.Session, p config.Preset) *browser {
 	b := &browser{session: s, original: p, visible: s.Offline, draft: library.Draft{Preset: library.Clone(p)}}
+	b.savedPreset = b.draft.Preset
 	b.tab = max(0, slices.Index(libraryKinds[:], s.ActiveTab()))
 	b.filter()
 	return b
@@ -270,12 +274,15 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 			b.draft.Change(msg.edited.Preset)
 		}
 		if msg.loadedRig {
+			b.savedPreset = b.draft.Preset
 			b.draft.Index = 0
 			b.markRecent()
 		}
 		return p, nil
 	}
 	if msg.saved != "" {
+		b.exitAction = "" // A pending discard question no longer applies.
+		b.savedPreset = b.draft.Preset
 		b.status = "保存しました " + msg.saved
 		if err := b.session.IncludeSaved(msg.saved); err != nil {
 			b.status += " / " + err.Error()
@@ -462,6 +469,34 @@ func (b *browser) saveSelection(nextPrompt string) {
 	b.prompt, b.status = nextPrompt, ""
 }
 
+// Draft edits replace snapshots, including on undo and redo.
+func (b *browser) unsaved() bool {
+	return !reflect.DeepEqual(b.draft.Preset, b.savedPreset)
+}
+
+func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
+	b := p.browser
+	dirty := b.unsaved()
+	if quit || dirty {
+		p.mute(true)
+	}
+	if dirty && b.exitAction == "" {
+		b.exitAction = "back"
+		if quit {
+			b.exitAction = "quit"
+			b.interruptSwitch()
+		}
+		return p, nil
+	}
+	b.exitAction = ""
+	if quit {
+		p.quitting = true
+		return p, tea.Quit
+	}
+	b.visible = false
+	return p, nil
+}
+
 func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	b := p.browser
 	s := b.session
@@ -491,6 +526,17 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		p.openLibrary(key == "g")
+		return p, nil
+	}
+	if b.exitAction != "" {
+		if !msg.IsRepeat {
+			switch key {
+			case "esc", "n":
+				b.exitAction = ""
+			case "y":
+				return p.leaveLibrary(b.exitAction == "quit")
+			}
+		}
 		return p, nil
 	}
 	if msg.Text == "?" {
@@ -530,16 +576,21 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if key == "esc" && b.validating != nil {
 		b.validating = nil
-		b.busy, b.visible = false, s.Offline
+		b.busy = false
+		if !s.Offline {
+			return p.leaveLibrary(false)
+		}
 		return p, nil
 	}
 	choosingRole := b.prompt == "IR" || b.prompt == "NAM"
 	quit := key == "q" && (b.prompt == "" || b.prompt == "Pitch" || choosingRole)
 	// Holding Esc to close a subview must not also exit the editor.
 	if quit || key == "esc" && !msg.IsRepeat && s.Offline && b.prompt == "" && b.mixer == nil {
-		p.mute(true)
-		p.quitting = true
-		return p, tea.Quit
+		if b.validating != nil {
+			b.validating = nil
+			b.busy = false
+		}
+		return p.leaveLibrary(true)
 	}
 	if b.mixer != nil {
 		b.mixerKey(key, msg.IsRepeat)
@@ -727,7 +778,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, b.rescan()
 	case "esc", "i":
 		if !s.Offline {
-			b.visible = false
+			return p.leaveLibrary(false)
 		}
 	case "tab", "shift+tab":
 		step := 1
@@ -856,6 +907,7 @@ func (p *panel) openLibrary(live bool) {
 	}
 	b.original = p.currentPreset()
 	b.draft = library.Draft{Preset: library.Clone(b.original)}
+	b.savedPreset = b.draft.Preset
 	b.visible = true
 	b.remember()
 	b.status = ""
@@ -987,6 +1039,13 @@ func (b *browser) lines(w, height int) []string {
 		title = "LIBRARY   OFFLINE"
 	}
 	view := b.view()
+	if b.exitAction != "" {
+		action := "ライブラリを閉じますか？"
+		if b.exitAction == "quit" {
+			action = "終了しますか？"
+		}
+		return []string{title, "未保存の Rig の変更を破棄して", action, "y 破棄  n / Esc 編集に戻る"}
+	}
 	if view.FavoritesOnly {
 		title += "  ★"
 	}
@@ -1166,6 +1225,9 @@ func (b *browser) lines(w, height int) []string {
 		libraryHelp, help}
 	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
 		lines[3] = fmt.Sprintf("RIG %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
+	}
+	if b.unsaved() {
+		lines[3] = "*未保存 " + lines[3]
 	}
 	if b.prompt == "NAM" {
 		lines[6] = "1 amp_head   2 amp_cab"

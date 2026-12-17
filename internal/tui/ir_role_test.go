@@ -149,6 +149,10 @@ func TestLibraryLiveIRRoleCancel(t *testing.T) {
 	}
 	sendLibrary(&p, 'm')
 	sendLibrary(&p, tea.KeyEsc)
+	if !b.visible || b.exitAction != "back" {
+		t.Fatal("missing discard confirmation")
+	}
+	sendLibrary(&p, 'y')
 	m, _ := p.Update(cmd())
 	if !m.(panel).muted || !p.controls.Muted() || b.busy || b.visible || b.draft.Preset.Rig.Blocks[1].Role != "" || s.Next != nil {
 		t.Fatal("late edit applied after cancellation")
