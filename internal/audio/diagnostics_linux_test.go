@@ -4,6 +4,7 @@ package audio
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"math"
@@ -13,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty.go/internal/config"
 	compare "github.com/mopemope/fretty.go/internal/diagnostics"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 func TestDiagnosticsClock(t *testing.T) {
@@ -282,7 +285,11 @@ func TestDiagnosticsCompareRig(t *testing.T) {
 	dir := t.TempDir()
 	var paths []string
 	for _, p := range []config.Preset{{ModelFile: rig.Blocks[0].File}, {Rig: &rig}} {
-		d := newDiagnostics(config.Config{Audio: config.Audio{BlockFrames: 128}, Preset: p}, true)
+		cfg := config.Config{Audio: config.Audio{BlockFrames: 128}, Preset: p}
+		d := newDiagnostics(cfg, true)
+		if _, err := prepareFixed(t.Context(), cfg, d, nil); err != nil {
+			t.Fatal(err)
+		}
 		d.record(0, time.Microsecond, 128, false)
 		f, err := os.CreateTemp(dir, "report")
 		if err != nil {
@@ -300,5 +307,99 @@ func TestDiagnosticsCompareRig(t *testing.T) {
 	rows := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(rows) != 3 || !strings.HasPrefix(rows[1], "tui/nam ") || !strings.HasPrefix(rows[2], "tui/rig ") {
 		t.Fatalf("expected NAM then Rig:\n%s", out.String())
+	}
+}
+
+func TestDiagnosticsCompareOversampling(t *testing.T) {
+	rig := testRig(t, 1, 1)
+	ir := dsp.Rig{Blocks: rig.Blocks[1:]}
+	nam := config.Preset{ModelFile: rig.Blocks[0].File}
+	for _, tc := range []struct {
+		name    string
+		preset  config.Preset
+		request bool
+		result  admission
+		want    string
+	}{
+		{"default", nam, false, unassessed, "1x→1x"},
+		{"single", nam, true, admitted, "2x→2x"},
+		{"rig", config.Preset{Rig: &rig}, true, admitted, "2x→2x"},
+		{"budget", nam, true, overBudget, "2x→1x/over_budget"},
+		{"unknown", config.Preset{Rig: &rig}, true, unassessed, "2x→1x/unassessed"},
+		{"ir", config.Preset{Rig: &ir}, true, unassessed, "2x→—/no_nam"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.Config{Preset: tc.preset, Oversample: tc.request, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
+			d := newDiagnostics(cfg, true)
+			m, err := prepareFixed(t.Context(), cfg, d, func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
+				if !tc.request || tc.preset.Rig == &ir {
+					t.Fatal("unexpected budget check")
+				}
+				return tc.result, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (m.OversampleDelay() > 0) != (tc.result == admitted) {
+				t.Fatal("wrong playback topology")
+			}
+			nullDiagnostic(t, cfg.Audio, m, d)
+			f, err := os.CreateTemp(t.TempDir(), "report")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := d.finish(f, 2*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			if err := compare.Compare(&out, []string{"../diagnostics/testdata/v1.json", f.Name()}); err != nil || !strings.Contains(out.String(), tc.want+" ") {
+				t.Fatal(err, out.String())
+			}
+		})
+	}
+}
+
+func nullDiagnostic(t *testing.T, a config.Audio, m *dsp.Mono, d *diagnostics) {
+	t.Helper()
+	r, err := newRoute(2, 0, a.BlockFrames, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendNull}, malgo.ContextConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &stream{ctx: ctx, route: r, diagnostics: d}
+	defer func() {
+		if err := s.close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	s.dev, err = malgo.InitDevice(ctx.Context, duplex(a, new(malgo.DeviceID), new(malgo.DeviceID), 2), r.callbacks(d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.dev.Start(); err != nil {
+		t.Fatal(err)
+	}
+	s.started = true
+	deadline := time.Now().Add(2 * time.Second)
+	for d.published.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("no callback")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestDiagnosticsCompareModelFailure(t *testing.T) {
+	path := t.TempDir() + "/report"
+	cfg := config.Config{Preset: config.Preset{ModelFile: path + ".missing"}, Oversample: true, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
+	if err := runWith(t.Context(), cfg, nil, io.Discard, false, path, nil); err == nil {
+		t.Fatal("missing model")
+	}
+	var out strings.Builder
+	if err := compare.Compare(&out, []string{path}); err != nil || !strings.Contains(out.String(), "model@") || !strings.Contains(out.String(), "2x→— ") {
+		t.Fatal(err, out.String())
 	}
 }

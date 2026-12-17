@@ -19,7 +19,41 @@ type event struct {
 	Kind string        `json:"kind"`
 }
 
+type namOversampling struct {
+	Requested uint32  `json:"requested"`
+	Applied   *uint32 `json:"applied"`
+	Reason    string  `json:"fallback_reason"`
+}
+
+func (n *namOversampling) prepared(cfg config.Config, delay int, result admission) {
+	if cfg.Rig != nil {
+		hasNAM := false
+		for _, b := range cfg.Rig.Blocks {
+			if b.Kind == "nam" {
+				hasNAM = true
+				break
+			}
+		}
+		if !hasNAM {
+			n.Reason = "no_nam"
+			return
+		}
+	}
+	applied := uint32(1)
+	if delay > 0 {
+		applied = 2
+	} else if n.Requested == 2 {
+		n.Reason = "unassessed"
+		if result == overBudget {
+			n.Reason = "over_budget"
+		}
+	}
+	n.Applied = &applied
+}
+
 type diagnosticReport struct {
+	NAM *namOversampling `json:"nam_oversampling,omitempty"`
+
 	Version       int           `json:"version"`
 	Started       time.Time     `json:"started_at"`
 	UI            string        `json:"ui"`
@@ -71,10 +105,16 @@ func newDiagnostics(cfg config.Config, interactive bool) *diagnostics {
 		d.UI = "tui"
 	}
 	if cfg.Rig != nil {
-		d.Version = 2
 		d.Mode = "rig"
 	} else if cfg.ModelFile != "" {
 		d.Mode = "nam"
+	}
+	if d.Mode != "bypass" {
+		d.Version = 3
+		d.NAM = &namOversampling{Requested: 1, Reason: "none"}
+		if cfg.Oversample {
+			d.NAM.Requested = 2
+		}
 	}
 	return d
 }

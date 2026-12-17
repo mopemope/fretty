@@ -21,58 +21,77 @@ func prepareAtDelay(r *dsp.Rig, delay int) (*dsp.Mono, error) {
 	return m, err
 }
 
-func checkSingle(ctx context.Context, m *dsp.Mono, a config.Audio) (bool, error) {
+type admission int
+
+const (
+	unassessed admission = iota
+	overBudget
+	admitted
+)
+
+func checkSingle(ctx context.Context, m *dsp.Mono, a config.Audio) (admission, error) {
 	// Before opening the device, simulate the fixed stereo capture layout.
 	probe, err := newRoute(2, a.InputChannel, a.BlockFrames, m)
 	if err != nil {
-		return false, nil
+		return unassessed, nil
 	}
-	return probe.measureBudget(ctx, nil, probe.halted)
+	pass, err := probe.measureBudget(ctx, nil, probe.halted)
+	if err != nil || ctx.Err() != nil || probe.halted() || m.Muted() {
+		return unassessed, err
+	}
+	if !pass {
+		return overBudget, nil
+	}
+	return admitted, nil
 }
 
-type singleBudget func(context.Context, *dsp.Mono, config.Audio) (bool, error)
+type singleBudget func(context.Context, *dsp.Mono, config.Audio) (admission, error)
 
 // The probe, the timing run and playback never share state with a live Rig.
-func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, check singleBudget) (*library.Ready, error) {
+func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, check singleBudget) (*library.Ready, admission, error) {
+	fallback := func(result admission) (*library.Ready, admission, error) {
+		ready, err := library.Prepare(p)
+		return ready, result, err
+	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, unassessed, ctx.Err()
 	}
 	if p.Rig == nil {
 		p.Rig = &dsp.Rig{Blocks: []dsp.Block{{ID: "nam", Kind: "nam", File: p.ModelFile, Mix: 1}}}
 	}
 	if check == nil || !config.ValidBlockFrames(a.BlockFrames) || a.SampleRateHz != 48000 {
-		return library.Prepare(p)
+		return fallback(unassessed)
 	}
 	p, err := library.Pin(p)
 	if err != nil {
-		return nil, err
+		return nil, unassessed, err
 	}
 	probe, err := p.Rig.Prepare2x()
 	if err != nil {
-		return nil, err
+		return nil, unassessed, err
 	}
 	if probe.OversampleDelay() == 0 {
-		return library.Prepare(p)
+		return fallback(unassessed)
 	}
 	probe.SetGains(p.InputDB, p.OutputDB)
 	probe.SetMuted(false)
 	if !probe.ProbeRig() {
-		return nil, errors.New("2x Rig 非有限出力")
+		return nil, unassessed, errors.New("2x Rig 非有限出力")
 	}
-	pass, err := check(ctx, probe, a)
+	result, err := check(ctx, probe, a)
 	if err != nil {
-		return nil, err
+		return nil, unassessed, err
 	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, unassessed, ctx.Err()
 	}
-	if !pass {
-		return library.Prepare(p)
+	if result != admitted {
+		return fallback(result)
 	}
 	live, err := prepareAtDelay(p.Rig, probe.OversampleDelay())
 	if err != nil {
-		return nil, err
+		return nil, unassessed, err
 	}
 	live.SetGains(p.InputDB, p.OutputDB)
-	return &library.Ready{Preset: p, Mono: live}, nil
+	return &library.Ready{Preset: p, Mono: live}, admitted, nil
 }

@@ -61,3 +61,46 @@ func TestCompare(t *testing.T) {
 		t.Fatal("directory")
 	}
 }
+
+func TestCompareOversampling(t *testing.T) {
+	const legacy = "testdata/v1.json"
+	data, err := os.ReadFile(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fields = `"nam_oversampling":{"requested":2,"applied":1,"fallback_reason":"over_budget"}`
+	v3 := strings.Replace(string(data), `"version":1`, `"version":3,`+fields, 1)
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	rig := strings.NewReplacer(`"version":1`, `"version":2`, `"mode":"nam"`, `"mode":"rig"`).Replace(string(data))
+	var out strings.Builder
+	if err := Compare(&out, []string{legacy, write("rig", rig), write("v3", v3)}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(out.String(), "\n")
+	for i, want := range []string{"—", "—", "2x→1x/over_budget"} {
+		row := strings.Fields(lines[i+1])
+		if row[len(row)-2] != want {
+			t.Fatal(out.String())
+		}
+	}
+	for _, change := range [][2]string{
+		{fields + ",", ""}, {fields, fields + "," + fields}, {`"version":3`, `"version":1`},
+		{`"mode":"nam"`, `"mode":"bypass"`}, {`"requested":2`, `"requested":1`},
+		{`"requested":2`, `"requested":4`}, {`"applied":1`, `"applied":2`},
+		{`"applied":1`, `"applied":null`}, {`"applied":1`, `"applied":1,"applied":1`},
+		{`"applied":1,`, ""}, {"over_budget", "none"}, {"over_budget", "unknown"},
+	} {
+		out.Reset()
+		bad := strings.Replace(v3, change[0], change[1], 1)
+		if err := Compare(&out, []string{legacy, write("bad", bad)}); err == nil || out.Len() != 0 {
+			t.Fatalf("accepted %q", change)
+		}
+	}
+}
