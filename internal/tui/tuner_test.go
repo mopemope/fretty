@@ -88,7 +88,7 @@ func TestPanelTuner(t *testing.T) {
 
 func TestTunerRows(t *testing.T) {
 	for c, want := range map[float64]string{-3.1: "低い", -3: "OK", 3: "OK", 3.1: "高い"} {
-		value, _ := tunerRows(tuner.Pitch{Note: "A4", Hz: 440, Cents: c})
+		value := tunerHint(c)
 		if !strings.Contains(value, want) {
 			t.Error(value)
 		}
@@ -124,4 +124,73 @@ func TestTunerExpiryBetweenTicks(t *testing.T) {
 			t.Fatal(view)
 		}
 	})
+}
+
+func TestTunerTargets(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Amp", config.Preset{InputDB: -12, OutputDB: -6})
+	p.width, p.height = 38, 10
+	var pitch tuner.Pitch
+	p.latest = func() tuner.Reading { return tuner.Reading{Generation: m.Generation(), At: time.Now(), Pitch: pitch} }
+	send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+	key := func(k rune) { send(tea.KeyPressMsg{Code: k}) }
+	check := func(want ...string) {
+		t.Helper()
+		send(meterTick{})
+		view := ansi.Strip(p.View().Content)
+		for _, word := range want {
+			if !strings.Contains(view, word) {
+				t.Fatalf("missing %q\n%s", word, view)
+			}
+		}
+		if strings.Contains(view, "MODEL") || strings.Count(view, "\n") >= p.height {
+			t.Fatal(view)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if ansi.StringWidth(line) > p.width-1 {
+				t.Fatal(line)
+			}
+		}
+	}
+	key('t')
+	for i, hz := range []float64{329.628, 246.942, 195.998, 146.832, 110, 82.407, 73.416} {
+		key([]rune("123456d")[i])
+		pitch = tuner.Pitch{Note: []string{"E4", "B3", "G3", "D3", "A2", "E2", "D2"}[i], Hz: hz}
+		check("OK", "─●─")
+	}
+	key('6')
+	check("6弦  E2", "D2", "-200.0", "音を上げる", "− ●")
+	pitch = tuner.Pitch{Note: "E2", Hz: 82.407}
+	key('d')
+	check("6弦  D2", "+200.0", "音を下げる", "● +")
+	pitch = tuner.Pitch{Note: "F#6", Hz: 1399.99}
+	for _, size := range []tea.WindowSizeMsg{{Width: 38, Height: 10}, {Width: 39, Height: 12}, {Width: 38, Height: 14}, {Width: 80, Height: 24}} {
+		send(size)
+		check("弦番号と目標音", "F#6", "Drop D")
+		if p.height >= 14 {
+			check("6:D2")
+		}
+	}
+	pitch = tuner.Pitch{Note: "A2", Hz: 110}
+	key('0')
+	check("自動", "OK", "6:E2")
+	key(tea.KeyDown)
+	key(tea.KeyRight)
+	key('6')
+	key('0')
+	key('t')
+	send(tea.KeyPressMsg{Code: '0', IsRepeat: true})
+	if p.input != -12 || p.output != -6 || p.outputSelected || !p.muted || !strings.Contains(p.View().Content, "MODEL") {
+		t.Fatal(p.View().Content)
+	}
+	key('t')
+	check("自動")
+	pitch.Cents = 3.04
+	check("+3.0 cents", "OK", "─●─")
+	pitch.Cents = -3.06
+	check("-3.1 cents", "音を上げる")
+	key('6')
+	key('t')
+	key('t')
+	check("自動")
 }

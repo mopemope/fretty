@@ -66,7 +66,9 @@ func TestGainMemory(t *testing.T) {
 	}
 	key('t')
 	key('a')
-	check("A", -19, -6)
+	if p.memoryB || p.input != -19 || p.output != -6 {
+		t.Fatal(p)
+	}
 	key('t')
 	send(tea.BlurMsg{})
 	key('a')

@@ -6,7 +6,6 @@ import (
 	"charm.land/bubbletea/v2"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/tuner"
 )
 
 var midiPath = regexp.MustCompile(`^/dev/snd/midiC[0-9]+D[0-9]+$`)
@@ -57,9 +56,7 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 	}
 	if !e.program && e.number == 64 {
 		if on != p.tuning() && p.latest != nil {
-			p.clicking = false
-			p.generation = p.controls.ToggleTuner()
-			p.reading = tuner.Reading{}
+			p.toggleTuner()
 		}
 		return p, nil
 	}

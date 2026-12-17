@@ -71,14 +71,21 @@ func TestMIDIControls(t *testing.T) {
 	}
 	cc(20, 64)
 	cc(64, 127)
+	next, _ := p.Update(tea.KeyPressMsg{Code: 'd'})
+	p = next.(panel)
 	cc(64, 127)
-	if !p.tuning() || p.controls.Settings().Blocks[0].Bypass {
+	if !p.tuning() || p.target != dropD || p.controls.Settings().Blocks[0].Bypass {
 		t.Fatal("tuner or block")
 	}
 	cc(64, 0)
 	if p.tuning() {
 		t.Fatal("still tuning")
 	}
+	cc(64, 127)
+	if !p.tuning() || p.target != 0 {
+		t.Fatal("MIDI should reopen in chromatic mode")
+	}
+	cc(64, 0)
 	p.blurred = true
 	cc(7, 127)
 	if p.output != dsp.MinGainDB {
