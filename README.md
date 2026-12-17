@@ -2,6 +2,20 @@
 
 Linux 向けの個人用ギターアンプです。ZOOM AMS-22 のギター入力を PC 内蔵スピーカーの左右に送り、[バイパス](docs/pr1-5-device-test.md)と [Princeton Deluxe による NAM 再生](docs/nam-device-test.md)の両方で、ギター音と再ミュートによる消音を確認しました。[TUI の実機試験](docs/tui-device-test.md)では入出力ゲインを操作し、左右の信号の一致と、スピーカーでの音量変化・消音を確認しました。
 
+## 無音で TUI を試す
+
+Linux、Go 1.27.5 以上、make、38 列 × 10 行以上の対話端末があれば、クローン直後にリポジトリ直下で実行できます。初回は Go の依存モジュール取得が必要です。
+
+```sh
+make demo
+```
+
+従来の `make demo-silent` も同じ動作です。音ありの自動演奏は [`make demo-riff`](#marshall-jcm800-で-tui-を試す) に移しました。通常版のビルド後は `./bin/fretty tui --demo` でも起動できます。機材設定や NAM は不要です。音声デバイスを開かず、合成入力をバイパス処理して表示します。
+
+1. 起動時は MUTED で PRE だけが動きます。`u` で DEMO に切り替えると POST も動きます。音は出ません。
+2. `Tab` または ↑↓ で INPUT / OUTPUT を選び、←→ で 1 dB ずつ調整します。片方を +12 dB にすると POST に CLIP が点灯します。
+3. `0` で選択中のゲインを戻し、`r` で最大値と CLIP を消去します。`m` で再ミュートし、`q` で終了します。
+
 ## 初回のローカル確認
 
 Linux、Go 1.27.5 以上、make が必要です。リポジトリ直下で実行します。Go が古い場合は 1.27.5 以上を用意してから続けてください。初回の依存取得には Go モジュールへのアクセスが必要です。通常版のビルドは cgo 無効で、音声デバイスを開けません。
@@ -24,7 +38,7 @@ Linux + cgo の音声対応デモです。**どちらも実機の出力を開き
 
 | コマンド | 入力 |
 |---|---|
-| `make demo` | 合成した 4 秒のリフを繰り返し再生。録音デバイスは開きません。 |
+| `make demo-riff` | 合成した 4 秒のリフを繰り返し再生。録音デバイスは開きません。 |
 | `make demo-guitar` | AMS-22 のギター入力（左 ch 0）。自動演奏はありません。 |
 
 [自動演奏](presets/demo-riff.json)の OUTPUT は +7 dB、[ギター入力](presets/demo.json)は 0 dB です。ギターは ↓ で OUTPUT を選び、→ で +12 dB まで上げられます。どちらも INPUT 0 dB、MUTED で起動します。消音を確認してから `u` で再生、`m` で消音、`q` で終了します。再生中に `b` を押すと同じフレーズのまま NAM と BYPASS（原音）を聴き比べられます。プリセットの自動演奏（`--preset PATH --riff`）では BYPASS 側だけを +7.4 dB 補正し、初期設定の JCM800 で 4 秒間の平均的な聴感音量をそろえています。固定補正のため、INPUT やモデルを変更すると音量差が出ることがあります。`make demo-guitar` には補正をかけません。入力を切り替えるときは終了してもう一方を起動します。
@@ -35,7 +49,7 @@ Linux + cgo の音声対応デモです。**どちらも実機の出力を開き
 
 - [Marshall JCM800 SC 20 Full Rig](https://www.tone3000.com/tones/29891)（axlthunder、Amp + Cab、A1 Legacy の A1-Standard）を `models.local/jcm800-sc20.nam` に置きます。
 - SHA256 は `775258cfbc5d790073ce1a42fbd675537700494d063644e0b5ee28c86722c36f` です。
-- 配布ページの T3K ライセンスではソフトウェアでの利用と生成音の公開が可能です。作者の許可なくモデル本体をアップロード・再公開・再配布できません。モデルは Git 管理外です。
+- [配布ページの T3K ライセンス](https://www.tone3000.com/tones/marshall-jcm800-sc-20-full-rig-29891)ではソフトウェアでの利用と生成音の公開が可能です。作者の許可なくモデル本体をアップロード・再公開・再配布できません。モデルは Git 管理外です。クローン時の同梱やデモ起動時の自動取得は行いません。別の NAM を使う場合は[ローカルライブラリ](#ローカルライブラリ)に置き、個々のモデルの利用条件を確認してください。
 
 ## NAM の 2 倍オーバーサンプリング
 
@@ -68,20 +82,6 @@ bin/fretty tui --file config.local.json --riff --compare first.nam second.nam
 | `r` / `q` | ピーク消去 / 終了 |
 
 INPUT は 0 dB 固定です。両モデルの音量差を保ち、どちらかがフルスケールを超える場合だけ共通の減衰量（TRIM）を適用します。聴感音量には差があるので、小音量から始めてください。MIX は切替後の共通出力ゲイン適用前、POST は適用後のピークです。ゲイン A/B（`a`）や原音バイパス（`b`）は比較画面では使いません。
-
-## 無音で TUI を試す
-
-38 列 × 10 行以上の端末で、リポジトリ直下から実行します。
-
-```sh
-make demo-silent
-```
-
-通常版のビルド後は `./bin/fretty tui --demo` でも起動できます。機材設定や NAM は不要です。音声デバイスを開かず、合成入力をバイパス処理して表示します。
-
-1. 起動時は MUTED で PRE だけが動きます。`u` で DEMO に切り替えると POST も動きます。音は出ません。
-2. `Tab` または ↑↓ で INPUT / OUTPUT を選び、←→ で 1 dB ずつ調整します。片方を +12 dB にすると POST に CLIP が点灯します。
-3. `0` で選択中のゲインを戻し、`r` で最大値と CLIP を消去します。`m` で再ミュートし、`q` で終了します。
 
 ## NAM の事前チェック
 
@@ -327,7 +327,18 @@ cp -n config.local.json config.nam.local.json
 
 実入力の `tui --file PATH --rig PATH --library DIR` に `--diagnostics PATH` を追加すると、終了時にセッション全体を 1 件の JSON（version 4、mode `library`）に保存します。実機再生には上記の許可と確認が必要です。ライブラリ外の新しいファイルを指定してください。固定経路用の `diagnostics compare` は v1〜v3 専用です。
 
-まず `streams[].switches[]` の `outcome` を確認します。
+保存済みの v4 ファイル 1 件を、音声機材を開かずに集計できます。cgo 無効のビルドでも使えます。入力は 1 MiB 以下の通常ファイルです。
+
+```sh
+./bin/fretty diagnostics summary session.json
+```
+
+先頭に記録できた切替結果の件数と記録上限による欠落数を表示します。ストリームごとに `non_transition` と `transition#N` を比較し、同じ番号の `#N` で要求時刻（セッション開始からの ms）、結果、事前判定、中断理由を確認します。
+
+- `Go_avg_ms`、`Go_p99_ms`、`Go_max_ms` は区間ごとの処理時間です。`Go_over` は処理時間、`gap_over` はブロック開始間隔の周期超過回数です。`gap_max_ms` は最大開始間隔です。標本がない欄は `—` です。
+- 再起動を要求したストリームに `restart_ms` と結果を表示します。`started` は次の起動成功、`open_error` は次の起動エラー、`unknown` は成否不明です。次の記録が上限で省略されても、計測済みの時間は表示します。初期準備の失敗は `setup_error` で確認できます。
+
+切替結果（`outcome`）の読み方は次のとおりです。
 
 | 値 | 意味 |
 |---|---|
@@ -445,6 +456,18 @@ NAM 段の `normalize` は -18 dB を目標に正規化し、`calibrate` は入�
 12 dB を超える場合や必要な値が欠けている場合は起動を拒否します。
 
 ### ローカルライブラリ
+
+当面は、利用条件を確認して自分でダウンロードした `.nam` を Git 管理外のフォルダーに置いて使います。FretTTY に TONE3000 の API キーやログイン設定は不要です。次は `~/Guitar/Models` に `clean.nam` を置いた例です。すべて音声機材を開かずに実行できます。
+
+```sh
+dir="$HOME/Guitar/Models"
+sha256sum "$dir/clean.nam"
+./bin/fretty library list --dir "$dir" --filter kind:nam
+./bin/fretty model check --file "$dir/clean.nam"
+./bin/fretty tui --library "$dir"
+```
+
+作者・配布ページ・利用条件と SHA256 を手元に記録してください。ファイルに含まれない出典情報は自動取得しません。TUI で候補を選んで `a` で詳細を確認し、[オフライン編集](#音を出さずに編集する)で Rig に追加できます。
 
 `fretty library list --dir DIR [--filter TEXT]` は指定フォルダー以下の .nam、
 .wav と Rig（.json / .rig）を機材なしで一覧にします。空白区切りで名前・パス・

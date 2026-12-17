@@ -233,3 +233,21 @@ func TestWarnRigLocations(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestDiagnosticsSummary(t *testing.T) {
+	const file = "../../internal/diagnostics/testdata/v4.json"
+	for _, tc := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"summary", file}, 0}, {[]string{"summary"}, 2}, {[]string{"summary", file, file}, 2},
+		{[]string{"summary", "../../internal/diagnostics/testdata/v1.json"}, 1},
+		{[]string{"compare", file, file}, 1},
+	} {
+		var out, stderr bytes.Buffer
+		code := run(append([]string{"diagnostics"}, tc.args...), &out, &stderr)
+		if code != tc.code || (code == 0) != strings.Contains(out.String(), "gapless=1 fallback=2") || (code == 0) != (stderr.Len() == 0) {
+			t.Fatal(code, out.String(), stderr.String())
+		}
+	}
+}
