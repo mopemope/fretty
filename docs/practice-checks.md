@@ -6,7 +6,7 @@
 
 - cmd/fretty/main.go とテスト、internal/diagnostics の比較処理・合成 JSON・テスト、README、本文書。
 - 再レビューで model / open / close の受理漏れを修正。internal/audio/diagnostics_linux_test.go で実装の書き出しから全 6 エラーの比較までを合成データで検証。追加の `CGO_ENABLED=1 go test -race -count=1 ./internal/audio -run "^TestDiagnostics"` も成功。
-- [保存した診断の比較](../README.md#保存した診断の比較) の通り、diagnostics compare に 2 件以上を渡す。
+- [保存した診断の比較](bench.md) の通り、diagnostics compare に 2 件以上を渡す。
 - `CGO_ENABLED=0 go test -count=1 ./internal/diagnostics ./cmd/fretty`、`make check`、`git diff --check` 成功。実機で採取した JSON は使用していない。
 
 ## PR 2a · codex/gain-ramp

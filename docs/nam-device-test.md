@@ -4,8 +4,8 @@
 
 ## 試験条件
 
-- [実機試験の手順](../README.md#行入力版の実機試験の手順再生の許可後のみ)に従い、Git 管理外の `config.nam.local.json` を使用。AMS-22 の DIRECT MONITOR と LOOPBACK は OFF。音声ルーティングは変更していない。
-- ステレオ入力の左（index 0）だけを [Princeton Deluxe - V10 T9 B2](architecture.md#キャビネット込みの実モデル) のフルサイズで処理し、同じ出力を L/R に送った。モデルは公式 Core との比較に使ったファイルと SHA256 が一致した。
+- [実機試験の手順](../README.md#play-through-your-own-hardware)に従い、Git 管理外の `config.nam.local.json` を使用。AMS-22 の DIRECT MONITOR と LOOPBACK は OFF。音声ルーティングは変更していない。
+- ステレオ入力の左（index 0）だけを [Princeton Deluxe - V10 T9 B2](history-architecture.md#キャビネット込みの実モデル) のフルサイズで処理し、同じ出力を L/R に送った。モデルは公式 Core との比較に使ったファイルと SHA256 が一致した。
 - 両試験とも入出力は 48 kHz。希望は 256 フレームで、起動時に報告された period は入力 256 フレーム（約 5.33 ms）、出力 768 フレーム（16 ms）。往復遅延は未測定。
 - `parec` で AMS-22 の入力と fretty の出力ストリーム（`--monitor-stream`）を並行して測定した。ピークはデジタル信号の値。音声は保存していない。
 

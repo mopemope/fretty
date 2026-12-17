@@ -1,47 +1,5 @@
-# Rig の Pitch Shift
+# Pitch shift
 
-schema_version 1 の Rig 最上位に次の設定を追加する。
+In the [library](rig.md) press j and enter, for example, `-7 0.75`. Enter commits both values together and Esc cancels. Integer semitones range from −24 to +24 and mix runs from dry (0) to fully shifted (1). Zero or missing values disable the effect.
 
-```json
-"pitch": {"semitones": -7, "mix": 0.75}
-```
-
-- semitones は −24〜+24 の整数。mix は 0（原音）〜1（変換音のみ）。どちらかが省略または 0 なら処理を省き、従来の音を保つ。
-- [ライブラリ](../README.md#ローカルライブラリ)の `j` で `-7 0.75` のように入力する。Enter で両方の値をまとめて編集履歴に追加し、Esc で破棄する。別名保存にも引き継ぐ。再生中の設定は試聴・確定で Rig を交換するまで変わらない。
-- [Gate 後、最初のブロック前](../internal/dsp/chain.go)で一度だけ処理する。チューナーは従来どおり PRE を参照する。原音は遅延補正せず混ぜるため、アタックが二重に聞こえる可能性がある。
-
-[実装](../internal/dsp/pitch.go)は入力履歴から 2 本の短い波形を指定倍率で読み、重ねながら滑らかに切り替える。継ぎ目では直近の波形に近い開始点を固定範囲で探す。補間は 32 タップの窓付き sinc で、上げる場合は折り返し低減のため帯域を絞る。使用時は Rig ごとに約 64 KiB の履歴と係数を事前確保する。入力に応じて遅延が変わり、急な立ち上がりの欠落や繰り返し、和音の揺れが起こりうる。
-
-## Gapless 切替
-
-新 Rig の Pitch が有効な場合、最初の 8192 サンプル（約 171 ms）は新旧両経路を同じ実入力で進め、旧音だけを出力する。ミキサーがある場合は左右の遅延の長い方を加える。Pitch が無効でミキサーの遅延だけがある場合もその分を待つ。履歴を満たしてから従来の 960 サンプルのフェードを開始する。これにより切替操作の反映が遅くなる。素材固有の遅延や位相差には対応しない。
-
-事前の予算判定では同じ履歴充填区間を 32 ブロックの予熱前に追加する。充填中も周期超過や短いブロックでは両側を消音して停止式へ移る。
-
-## オフライン検証
-
-```sh
-export GOWORK=off GOTOOLCHAIN=local
-CGO_ENABLED=0 go test -v -count=1 -run '^TestPitch' ./internal/dsp
-CGO_ENABLED=1 go test -run '^$' -bench '^BenchmarkPitch$' -benchtime=1000x -benchmem -count=3 ./internal/audio
-```
-
-[合成試験](../internal/dsp/pitch_test.go)は 48 kHz、Mix 1。冒頭の単位インパルスの絶対値最大位置と、200 / 250 / 300 Hz の正弦波（各振幅 0.2）の合成音を別々に測定した。過渡後 1 秒間、各目標周波数の ±5 Hz を 0.5 Hz 刻みで探索し、全 18 音で目標位置が最大だった。残差は目標 3 周波数の正弦・余弦成分を引いた後のエネルギーを出力全体で割った概算値で、観測窓の影響も含む。
-
-| 半音 | ピーク位置（標本） | 時間（ms） | 残差 |
-|---:|---:|---:|---:|
-| −24 | 1024 | 21.33 | 0.08% |
-| −12 | 512 | 10.67 | <0.01% |
-| −7 | 1149 | 23.94 | 0.22% |
-| +7 | 1193 | 24.85 | 3.16% |
-| +12 | 1664 | 34.67 | <0.01% |
-| +24 | 1600 | 33.33 | <0.01% |
-
-[処理時間](../internal/audio/pitch_test.go)は Linux、Ryzen 9 4900HS、Go 1.27.5、合成 NAM と 256 タップ IR で測定した。128 フレーム時の 1,000 回 × 3 試行の p99 中央値と全試行の最大値を示す。二重は切替中の 2 経路を同時に処理する。
-
-| 半音 | 単独 p99 / 最大（µs） | 二重 p99 / 最大（µs） |
-|---:|---:|---:|
-| 0 | 71.9 / 97.3 | 99.2 / 157.8 |
-| +24 | 179.8 / 256.9 | 376.0 / 566.3 |
-
-64 / 128 / 256 / 512 フレームの全 48 試行で 0 allocs/op、周期超過 0、p99 の周期比は最大 14.10%。実機の往復遅延、実モデル、外部 Core、演奏時の聴感は未検証。
+Processing runs once after the gate before the first stage. The tuner still reads PRE. Dry sound has no latency compensation so attacks may double. See [offline measurements](history-pitch-shift.md).

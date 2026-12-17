@@ -1,43 +1,7 @@
-# 分岐ミキサー
+# Branch mixer
 
-[分岐と合流の設定例](../examples/rig-merge.json)のトップレベルに次の `mixer` を追加すると、左右の最終ブロックの後、最初の `post` の前に一度だけ適用する。`post` がなければ Master の直前で処理する。設定は Rig の読込時に反映し、別名保存で保持する。直列 Rig では指定できない。TUI で全段を共通の前段に戻すか、分岐と合流の段をすべて削除するとミキサーも外れる。Undo で設定ごと復元できる。省略すれば従来の経路を使う。
+Assign both branches in the [library](rig.md), then press c. Select rows with ↑/↓, switch sides with Tab and edit with ←/→. Use −/+ for steps of ten or 48 delay samples. Press 0 to reset all, Esc to cancel or Enter to commit one undoable change.
 
-```json
-{
-  "mixer": {
-    "left":  {"pan": -75, "solo": false, "invert": false, "delay_samples": 48},
-    "right": {"pan":  75, "solo": false, "invert": true,  "delay_samples": 0},
-    "balance": 0
-  }
-}
-```
+Delay the earlier side by 0–4800 samples (48 per ms). Solo isolates a branch unless both are soloed. Invert flips polarity. Linear pan runs from −100 to 100 with half amplitude per side at center. Spread scales the difference signal from zero to double while preserving the mean. Positive balance attenuates left and negative attenuates right. Check for increased peaks.
 
-- `delay_samples` は 0〜4800 の整数。48 kHz で 48 サンプルが 1 ms。早く到達する側を遅らせる。初期値は 0。両側合計で最大 38,400 バイトの履歴を再生前に確保し、ミュート時に滞留サンプルを無効化する。Gapless 切替では、新しい左右の遅延バッファが両方とも埋まるまで元の音を維持してからフェードを始める。素材自体に含まれる遅延は対象外。
-- `solo` を片方だけ true にするとその枝だけをミキサーへ送る。両方 true なら両方を送る。`invert` はその枝の極性を反転する。どちらも初期値は false。
-- `pan` は整数の -100（左）〜100（右）。左枝の初期値は -100、右枝は 100。各枝を線形に配分し、0 では左右それぞれに振幅の半分を送る。
-- `balance` は整数の -100〜100。配分後の左右出力のうち、正値では左、負値では右を絶対値の割合だけ減衰する。初期値は 0。
-
-同じ側への加算では振幅が増え、逆極性の合流では打ち消しが生じうる。後段の mono NAM はミキサー出力の左右平均を受け取る。
-
-## ライブラリでの編集
-
-[ライブラリ](../README.md#ローカルライブラリ)で左右に段を割り当ててから `c` を押す。直列や片側だけの構成では開けない。
-
-- ↑↓ で項目を選ぶ。Pan、Delay（サンプル数）、Solo、Invert は Tab で対象の枝を切り替える。角括弧が選択中の枝を示す。Balance、Spread、Auto Align は共通設定。
-- ←→ で 1 ずつ増減する。スイッチは左で OFF、右で ON。`-` / `+` では 10 ずつ、Delay は 48 サンプルずつ調整する。
-- `0` で全項目を初期値に戻す。Esc で編集を破棄する。Enter で変更を 1 回分の履歴にまとめ、`u` で取り消せる。初期値に戻した場合はミキサーの指定を外す。
-- 編集中は再生中の音を変えない。`v` で試聴、`p` で適用、`s` で別名保存する。Auto Align が ON でも手動遅延や片側 Solo が優先される場合は画面に表示する。
-
-## PR 6f Spread と自動 Align
-
-```json
-{"mixer":{"spread":25,"auto_align":true}}
-```
-
-`spread` は整数の -100〜100。Pan の後、Balance の前で、左右の平均を保ったまま差成分を 0〜2 倍にする。初期値 0 は等倍、-100 は左右同一、100 は差を 2 倍にする。広げると片側のピークが増える場合がある。
-
-`auto_align` の初期値は false。true にすると Rig 準備時に再生用と独立した左右の枝へ同じ合成ノイズを通し、早い側に最大 4800 サンプルの遅延を追加する。共有前段、ミキサー、共有後段は測定から除く。手動の遅延がどちらかにあれば手動を優先し、片側 Solo 時も測定しない。極性の自動反転は行わない。
-
-- 固定シードの 1024 サンプルと後続の無音を合わせた 6144 サンプルで、全区間のエネルギーで正規化した相互相関の絶対値を比較する。最大値が 0.85 以上かつ次点との差が 0.1 以上の場合のみ採用する。
-- 片側でも出力の二乗和が 1e-8 未満、末尾 256 サンプルのエネルギーが 1% 超、分岐内で IR の延長分の合計が 4800 サンプル超、または Room / Reverb 使用時は自動補正を見送る。非線形処理の違いで推定できない場合がある。
-- `fretty rig check --file PATH` で自動追加分を確認できる。どちらも 0 なら補正なし。保存するのは設定だけで、再読込時に再計算する。演奏中にブロック設定を変えても再計算しない。測定のため準備時間と一時的なメモリ使用量は増える。
+Auto Align estimates delay at preparation. Manual delay and single solo take priority. Weak or ambiguous correlation, long tails and Room/Reverb can skip correction. Inspect added delays with rig check. Estimates are recomputed on load. See [measurement conditions](history-branch-mixer.md).
