@@ -1,0 +1,136 @@
+package toneplan
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+)
+
+const MaxSteps = 8
+
+var (
+	baseUnavailable = errors.New("base_unavailable")
+	outOfRange      = errors.New("adjustment_out_of_range")
+)
+
+type Adjustment struct {
+	Field string `json:"field"`
+	Delta int    `json:"delta_db"`
+}
+
+type Refinement struct {
+	Base   *PlanSpec `json:"base,omitempty"`
+	Batch  *string   `json:"batch,omitempty"`
+	Slot   *int      `json:"stage_slot,omitempty"`
+	Field  string    `json:"field"`
+	Deltas []int     `json:"deltas_db"`
+}
+
+func (r Refinement) selected() (PlanSpec, error) {
+	if r.Base != nil && r.Batch == nil && r.Slot == nil {
+		return *r.Base, nil
+	}
+	if r.Base != nil || r.Batch == nil || !batchName.MatchString(*r.Batch+".plan") || r.Slot == nil || *r.Slot < 1 || *r.Slot > 3 {
+		return PlanSpec{}, Invalid
+	}
+	// Match only IDs enumerated by the private queue. Never construct a path from input.
+	batches, err := readBatches(false)
+	if err == nil {
+		for _, b := range batches {
+			if b.ID == *r.Batch && *r.Slot <= len(b.Plans) {
+				return b.Plans[*r.Slot-1], nil
+			}
+		}
+	}
+	return PlanSpec{}, baseUnavailable
+}
+
+// Refine keeps the selected plan as a control. Each variant forks from it,
+// never from the previous variant. Plan resolves every asset again.
+func Refine(c *library.Catalog, r Refinement) Result {
+	if len(r.Deltas) < 1 || len(r.Deltas) > 2 || len(r.Deltas) == 2 && r.Deltas[0] == r.Deltas[1] {
+		return Failure(Invalid)
+	}
+	base, err := r.selected()
+	if err != nil {
+		return Failure(err)
+	}
+	if len(base.Steps) >= MaxSteps {
+		return Failure(Invalid)
+	}
+	specs := []PlanSpec{base}
+	for _, d := range r.Deltas {
+		next := base
+		next.Version = 2
+		next.Steps = append(slices.Clip(base.Steps), Adjustment{r.Field, d})
+		next.Reason, next.Warnings = "", nil
+		specs = append(specs, next)
+	}
+	return Plan(c, specs)
+}
+
+// Replay bounded, single-control edits from a v1 starting point. Validate
+// intermediate settings too, including steps supplied via evaluate or F4.
+func (s PlanSpec) settings() (dsp.Master, int, string, error) {
+	m := dsp.Master{Bass: s.Bass, Treble: s.Treble}
+	gain := s.Gain
+	switch s.Version {
+	case 1:
+		if s.Steps != nil {
+			return m, gain, "", Invalid
+		}
+	case 2:
+		if len(s.Steps) == 0 || len(s.Steps) > MaxSteps {
+			return m, gain, "", Invalid
+		}
+	default:
+		return m, gain, "", Invalid
+	}
+	if s.Bass != 0 && s.Treble != 0 || gain != 0 && (s.Bass != 0 || s.Treble != 0) {
+		return m, gain, "", Invalid
+	}
+	reason := "基準"
+	switch {
+	case s.Bass != 0:
+		reason = "最終 EQ で低域の量を比較"
+	case s.Treble != 0:
+		reason = "最終 EQ で高域の刺さりを比較"
+	case gain != 0:
+		reason = "アンプの歪み量を比較"
+	}
+	valid := func() bool {
+		return m.Bass >= -15 && m.Bass <= 15 && m.Middle >= -15 && m.Middle <= 15 &&
+			m.Treble >= -15 && m.Treble <= 15 && gain >= dsp.MinGainDB && gain <= dsp.MaxGainDB
+	}
+	if !valid() {
+		return m, gain, "", Unsupported
+	}
+	for _, step := range s.Steps {
+		if step.Delta == 0 || step.Delta < -3 || step.Delta > 3 {
+			return m, gain, "", Invalid
+		}
+		var target *int
+		var label string
+		switch step.Field {
+		case "bass_db":
+			target, label = &m.Bass, "最終 EQ 低域"
+		case "middle_db":
+			target, label = &m.Middle, "最終 EQ 中域"
+		case "treble_db":
+			target, label = &m.Treble, "最終 EQ 高域"
+		case "amp_gain_db":
+			target, label = &gain, "NAM 入力"
+		default:
+			return m, gain, "", Invalid
+		}
+		*target += step.Delta
+		if !valid() {
+			return m, gain, "", outOfRange
+		}
+		reason = fmt.Sprintf("%s %+d dB（調整後 %+d dB）", label, step.Delta, *target)
+	}
+	return m, gain, reason, nil
+}

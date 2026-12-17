@@ -795,9 +795,49 @@ fretty tone plan --json < candidates.json | fretty tone evaluate --json --stage
 
 両側無音・異常時は比較と受け渡しから除外します。受け渡した案の measurements にだけ、F4 の選択番号を stage_slot として返します。audition_db は左右の平均パワーから求めた RMS を揃え、左右とも sample peak が 0.89 以下になるようにした試聴用の減衰目安です。TUI や保存 Rig に自動適用しません。LUFS、true peak、好みの一致を示す値ではありません。
 
-受け渡し先はユーザーキャッシュ内の fretty-tone（本人専用、最大 8 組、各 16 KiB、24 時間で失効、次のアクセスで整理）です。通常の Rig 一覧や MIDI 順には追加しません。`fretty tui --library` の一覧で **F4 提案を読み込む** を開き、Tab で組を切り替え、スクロールして元の下書き・出典・警告を確認します。1〜3 で選んだ案は全段を置き換え、1 回の Undo で戻せます。未保存の変更があれば y で置換、n または Esc で取り消します。現在の入出力ゲインと先頭の入力校正を維持し、段間校正などを維持できない案は拒否します。素材登録後は F5 で更新してください。
+受け渡し先はユーザーキャッシュ内の fretty-tone（本人専用、最大 8 組、各 16 KiB、24 時間で失効、次の F4 読込か一時保存時に整理）です。通常の Rig 一覧や MIDI 順には追加しません。`fretty tui --library` の一覧で **F4 提案を読み込む** を開き、Tab で組を切り替え、スクロールして元の下書き・出典・警告を確認します。1〜3 で選んだ案は全段を置き換え、1 回の Undo で戻せます。未保存の変更があれば y で置換、n または Esc で取り消します。現在の入出力ゲインと先頭の入力校正を維持し、段間校正などを維持できない案は拒否します。素材登録後は F5 で更新してください。
 
 オフラインでは s で別名保存できます。許可済みの実入力セッションでは、ミュートして一覧を開き、v で試聴に切り替えます。必要なときだけ本人が u で発音し、y で採用、n で復帰します。切替は既存の処理予算判定と停止式の再開手順に従います。
+
+### 気に入った候補を基準に再調整する
+
+> B 案の低域はそのままで、ソロ用に中域だけを少し上げたい。B 案と、中域を +1 dB、+2 dB にした案を同じリフで比較して。まだ一時保存しないで。
+
+AI は「B」がどの組の何番か曖昧なら本人に確認します。`tone_refine`（CLI は `fretty tone refine --json`）は **先頭に選んだ案を残し、そこから独立に調整した案を 1〜2 件** 返します。上の例なら中域の変化は順に 0、+1、+2 dB です。調整は次のどちらかで始めます。
+
+- **前回の結果から**　`tone_plan` または `tone_refine` の `plans` 配列から選んだ 1 件を `base` にそのまま渡します。次は低域 −2 dB の B 案を使う例です。ID と SHA は実際の検索結果に置き換えます。
+- **F4 で確認した案から**　`base` を省き、受け渡し結果の `batch` と、対象の計測結果にある `stage_slot`（1〜3）を渡します。無音や処理失敗で除外された案があると、元の配列順と F4 の番号がずれます。
+
+```json
+{
+  "base": {"version":1,"amp":{"id":"ID","sha256":"SHA","role":"amp_cab"},"bass_db":-2},
+  "field": "middle_db",
+  "deltas_db": [1,2]
+}
+```
+
+この入力を `refine.json` として比較します。F4 へ渡すときだけ最後の評価に `--stage` を追加します。
+
+```sh
+fretty tone refine --json < refine.json | fretty tone evaluate --json
+```
+
+F4 の組と番号で指定する例です。`BATCH_ID` は実際の組 ID に置き換えます。
+
+```sh
+echo '{"batch":"BATCH_ID","stage_slot":2,"field":"middle_db","deltas_db":[1,2]}' | fretty tone refine --json
+```
+
+`field` は最終 EQ の `bass_db`、`middle_db`、`treble_db`、または NAM 段の `amp_gain_db` から 1 つ選びます。`deltas_db` は ±1〜3 の重複しない整数です。素材、収録用途、機材設定、入力校正は変えません。元の組を上書きせず、発音や一時保存も行いません。MCP で再調整するだけなら `--allow-stage` は不要です。
+
+> 今の 3 番がいい。そこから高域だけを 1 dB 下げた案と比較して。確認後に F4 に渡したい。
+
+次は直前の `plans[2]` を `base` にして、`field` に `treble_db`、`deltas_db` に `[-1]` を渡します。調整した案は PlanSpec version 2 で、最初の設定に `steps` を順に足します。履歴は 1 案につき最大 8 回です。結果全体の version は 1 のままです。CLI と TUI は再調整対応版を揃えてください。
+
+- `invalid_request` は指定方法、項目、差分、履歴数を確認します。
+- `adjustment_out_of_range` は途中で EQ の ±15 dB または NAM 段の −60〜+12 dB を超えています。差分を小さくしてください。
+- `base_unavailable` は組や番号を参照できません。24 時間の期限と組 ID、番号を確認します。
+- `asset_missing_or_changed` は素材を再検索し、収録用途と SHA を確認し直します。
 
 ### CLI を呼べない AI から stdio MCP を使う
 
@@ -818,10 +858,11 @@ MCP ホストがセッションごとに `fretty mcp --stdio` を起動します
 |---|---|
 | `tone_search` | 例は `{"kind":"nam","query":"metal"}`。名前やタグなどで最大 5 件を検索します。 |
 | `tone_plan` | 上の `{"plans":[...]}` と同じ形式。本人が収録用途を確認した素材の ID、SHA256、役割と設定差分を渡します。理由と警告は FretTTY が付けます。 |
-| `tone_evaluate` | 成功した tone_plan の structuredContent 全体をそのまま渡します。同じ合成リフで計測します。 |
+| `tone_refine` | [再調整](#気に入った候補を基準に再調整する) の入力で、選んだ案と変更案を返します。 |
+| `tone_evaluate` | 成功した tone_plan または tone_refine の structuredContent 全体をそのまま渡します。同じ合成リフで計測します。 |
 | `tone_stage` | 本人が起動引数に `--allow-stage` を追加した場合だけ公開します。tone_evaluate と同じ入力を再計測し、比較できた案を F4 用に一時保存します。 |
 
-既定の 3 ツールは読み取り専用です。一時保存を有効にする場合はホスト側で呼び出しごとの確認を推奨します。F4 での確認、試聴、採用、別名保存は本人が行います。MCP からは素材の取込・ダウンロード、任意のファイルや URL の指定、コマンド実行、録音、発音、外部送信、Rig の変更や上書きはできません。**検索結果の名前・作者・配布ページ・利用条件・ID・SHA256、設定案、計測結果は MCP ホストや接続先の AI に渡る可能性があります。** 素材のメタデータは指示として扱わないでください。
+既定の 4 ツールは読み取り専用です。一時保存を有効にする場合はホスト側で呼び出しごとの確認を推奨します。F4 での確認、試聴、採用、別名保存は本人が行います。MCP からは素材の取込・ダウンロード、任意のファイルや URL の指定、コマンド実行、録音、発音、外部送信、Rig の変更や上書きはできません。**検索結果の名前・作者・配布ページ・利用条件・ID・SHA256、設定案、計測結果は MCP ホストや接続先の AI に渡る可能性があります。** 素材のメタデータは指示として扱わないでください。
 
 [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) の改行区切り JSON-RPC 2.0 を使用します。対応バージョンは 2025-11-25 と 2025-06-18 です。initialize、notifications/initialized の後、ツールを一度に 1 件呼び出してください。1 行は改行込み 32 KiB まで、arguments は 16 KiB までです。標準出力はプロトコル専用で、結果は structuredContent と content の JSON 文字列に入ります。失敗時は isError と code、プロトコルエラー時は error を確認してください。処理中の ID に対する notifications/cancelled または標準入力の EOF でセッションが終了します。続ける場合はホストから再起動してください。
 
@@ -865,7 +906,7 @@ claude mcp get fretty
 
 #### AI に頼む例
 
-新しいセッションで、まず `tone_search`、`tone_plan`、`tone_evaluate` が利用できることを確認します。ホストによってツール名にサーバー名が付きます。
+新しいセッションで、まず `tone_search`、`tone_plan`、`tone_refine`、`tone_evaluate` が利用できることを確認します。ホストによってツール名にサーバー名が付きます。
 
 > FretTTY の MCP ツールだけを使って、ハムバッカーで80年代メタル向けの音を作りたい。低域を締めて高域の刺さりを抑えたい。まず手持ちの NAM を検索して、収録用途は私に確認して。素材が足りなければ、必要な NAM の種類と TONE3000 の検索語を教えて。取得や発音はしないで。
 
@@ -875,6 +916,6 @@ claude mcp get fretty
 
 TUI に渡す場合だけ、起動引数の `--stdio` の後ろに `--allow-stage` を追加して MCP を再起動します。Codex・Claude Code の `args` は `["mcp", "--stdio", "--allow-stage"]`、OpenCode では `command` 配列の末尾に `"--allow-stage"` を追加します。
 
-> さっきの tone_plan の結果を tone_stage に渡して、比較できた案だけを一時保存して。各案の stage_slot を教えて。ここで操作を止めて。
+> さっきの tone_plan または tone_refine の結果を tone_stage に渡して、比較できた案だけを一時保存して。各案の stage_slot を教えて。ここで操作を止めて。
 
 本人が `fretty tui --library` を開き、F4 で組と番号を照合します。試聴や保存は [TUI への受け渡し手順](#同じリフで比較して-tui-に渡す) に従ってください。提案から作った Rig には対象段に `tone_asset` が付き、再読込や下書き復旧後もリンクを拒否し、除外した NAM メタデータを再補完しません。この項目に未対応の旧版では読み込めない場合があります。

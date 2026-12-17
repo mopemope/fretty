@@ -119,6 +119,10 @@ func TestHeadCab(t *testing.T) {
 	if _, err := Resolve(c, s, config.Preset{}); err != nil {
 		t.Fatal(err)
 	}
+	refined := Refine(c, Refinement{Base: &s, Field: "middle_db", Deltas: []int{2}})
+	if refined.Count != 2 || refined.Plans[1].Cab == nil || *refined.Plans[1].Cab != *s.Cab {
+		t.Fatal(refined)
+	}
 	if err := os.Truncate(src, 1<<20+1); err != nil {
 		t.Fatal(err)
 	}

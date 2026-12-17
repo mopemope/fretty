@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -265,4 +266,46 @@ func TestToneImportRescanAdopt(t *testing.T) {
 	if b.Author != cr.Author || b.Source != cr.Source || b.License != cr.License || b.SHA256 != ref.SHA {
 		t.Fatal(b)
 	}
+}
+
+func TestToneRefinedBatch(t *testing.T) {
+	p, s := tonePanel(t)
+	s.Offline = true
+	batches, err := toneplan.Batches()
+	if err != nil || len(batches) != 1 {
+		t.Fatal(err, batches)
+	}
+	original := batches[0]
+	r := toneplan.Refine(s.Catalog, toneplan.Refinement{Batch: &original.ID, Slot: new(2), Field: "middle_db", Deltas: []int{1, 2}})
+	staged := toneplan.Evaluate(s.Catalog, r.Plans, true)
+	if staged.Count != 3 || staged.Batch == "" || staged.Batch == original.ID {
+		t.Fatal(staged)
+	}
+	finishTone(t, &p, tea.KeyF4)
+	if p.browser.paths.proposal.batch.ID != staged.Batch {
+		finishTone(t, &p, tea.KeyTab)
+	}
+	finishTone(t, &p, '3')
+	m := p.browser.draft.Preset.Rig.Master
+	if !p.muted || s.Next != nil || m.Treble != -2 || m.Middle != 2 || m.Bass != 0 {
+		t.Fatal(m, p.browser.status)
+	}
+	for _, k := range "srefined" {
+		sendLibrary(&p, k)
+	}
+	finishTone(t, &p, tea.KeyEnter)
+	saved, err := config.LoadRig(filepath.Join(s.Dir, "refined.json"))
+	if err != nil || saved.Rig.Master != m {
+		t.Fatal(err, p.browser.status)
+	}
+	after, err := toneplan.Batches()
+	if err != nil || len(after) != 2 {
+		t.Fatal(err, after)
+	}
+	for _, b := range after {
+		if b.ID == original.ID && reflect.DeepEqual(b, original) {
+			return
+		}
+	}
+	t.Fatal("original proposals changed")
 }

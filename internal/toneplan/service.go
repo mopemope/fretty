@@ -14,6 +14,7 @@ import (
 // Configuration always comes from the user's local settings.
 func Execute(ctx context.Context, operation string, data []byte) Result {
 	var q Query
+	var refinement Refinement
 	var req struct {
 		Plans []PlanSpec `json:"plans"`
 	}
@@ -30,6 +31,15 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		}
 	case "plan":
 		if Decode(data, &req) != nil {
+			return Failure(Invalid)
+		}
+		for _, s := range req.Plans {
+			if s.Version != 1 {
+				return Failure(Invalid)
+			}
+		}
+	case "refine":
+		if Decode(data, &refinement) != nil {
 			return Failure(Invalid)
 		}
 	case "evaluate":
@@ -71,6 +81,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return SearchLocal(c, q, cfg.Audio)
 	case "plan":
 		return Plan(c, req.Plans)
+	case "refine":
+		return Refine(c, refinement)
 	default:
 		return evaluate(ctx, c, evaluation.Plans)
 	}

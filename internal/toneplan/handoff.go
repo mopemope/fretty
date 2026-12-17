@@ -30,14 +30,16 @@ func private(info os.FileInfo) bool {
 
 // Serialize expiry and publication across CLI processes. Neither the user
 // request nor the proposal supplies a filesystem path.
-func queue() (*os.File, []os.FileInfo, error) {
+func queue(maintain bool) (*os.File, []os.FileInfo, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
 		return nil, nil, err
 	}
 	path := filepath.Join(base, "fretty-tone")
-	if err := os.MkdirAll(path, 0700); err != nil {
-		return nil, nil, err
+	if maintain {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			return nil, nil, err
+		}
 	}
 	st, err := os.Lstat(path)
 	if err != nil || !st.IsDir() || !private(st) {
@@ -65,6 +67,9 @@ func queue() (*os.File, []os.FileInfo, error) {
 			return nil, nil, unavailable
 		}
 		if age >= 24*time.Hour {
+			if !maintain {
+				continue
+			}
 			if err := os.Remove(filepath.Join(path, f.Name())); err != nil {
 				dir.Close()
 				return nil, nil, err
@@ -77,7 +82,7 @@ func queue() (*os.File, []os.FileInfo, error) {
 	return dir, live, nil
 }
 func store(plans []PlanSpec) (string, error) {
-	dir, files, err := queue()
+	dir, files, err := queue(true)
 	if err != nil {
 		return "", err
 	}
@@ -96,7 +101,11 @@ func store(plans []PlanSpec) (string, error) {
 	return b.ID, nil
 }
 func Batches() ([]Batch, error) {
-	dir, files, err := queue()
+	return readBatches(true)
+}
+
+func readBatches(maintain bool) ([]Batch, error) {
+	dir, files, err := queue(maintain)
 	if err != nil {
 		return nil, unavailable
 	}

@@ -28,7 +28,7 @@ const usage = `使い方:
   fretty config validate [--file PATH]  (既定は XDG の fretty/config.toml)
   fretty config paths [--file PATH]  (設定ファイルと参照先を表示)
   fretty mcp --stdio [--allow-stage]
-  fretty tone search|plan --json  (標準入力から JSON)
+  fretty tone search|plan|refine --json  (標準入力から JSON)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
