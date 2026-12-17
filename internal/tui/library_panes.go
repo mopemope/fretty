@@ -10,7 +10,57 @@ import (
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
-func (b *browser) fileRows(rows int) []string {
+// Scan orders Entries by absolute path. Keep that rank for ambiguous files
+// across roots, but only display components of the relative path.
+func assetLabels(c *library.Catalog) map[string]string {
+	type key struct{ kind, name, gear string }
+	groups := make(map[key][]int)
+	for id, e := range c.Entries {
+		if e.Kind == "nam" || e.Kind == "ir" {
+			k := key{e.Kind, e.Name, e.Gear}
+			groups[k] = append(groups[k], id)
+		}
+	}
+	short := func(text string) string {
+		q := strconv.Quote(text)
+		return ansi.Truncate(q[1:len(q)-1], 12, "…")
+	}
+	labels := make(map[string]string)
+	for _, ids := range groups {
+		if len(ids) < 2 {
+			continue
+		}
+		parents := make(map[string]int)
+		for _, id := range ids {
+			path := c.Entries[id].Path
+			if dir := filepath.Dir(c.RelativePath(path)); dir != "." {
+				parent := short(filepath.Base(dir))
+				labels[path] = parent
+				parents[parent]++
+			}
+		}
+		count := make(map[string]int)
+		for _, id := range ids {
+			path := c.Entries[id].Path
+			if parents[labels[path]] != 1 {
+				labels[path] = short(filepath.Base(path))
+			}
+			count[labels[path]]++
+		}
+		for _, id := range ids {
+			path := c.Entries[id].Path
+			label := labels[path]
+			// Reserve # for ranks, including when a directory looks like a rank.
+			if count[label] > 1 || strings.HasPrefix(label, "#") {
+				label = "#" + strconv.Itoa(id+1)
+			}
+			labels[path] = "[" + label + "] "
+		}
+	}
+	return labels
+}
+
+func (b *browser) fileRows(rows, width int) []string {
 	list := make([]string, rows)
 	n := min(rows, len(b.ids))
 	start := min(max(0, b.cursor-n/2), len(b.ids)-n)
@@ -27,7 +77,16 @@ func (b *browser) fileRows(rows int) []string {
 		if e.Kind == "preset" || e.Kind == "rig" {
 			name, extra = b.session.RelativePath(e.Path), e.Name
 		}
-		list[j] = fmt.Sprintf("%s%s %-6s %q  %q", mark, fav, e.Kind, name, extra)
+		prefix := fmt.Sprintf("%s%s %-6s %s", mark, fav, e.Kind, b.labels[e.Path])
+		body := fmt.Sprintf("%q  %q", name, extra)
+		if e.Kind == "nam" && strings.TrimSpace(e.Model) != "" {
+			space := width - ansi.StringWidth(prefix)
+			if space >= 24 {
+				model := ansi.Truncate(strconv.Quote(e.Model), space/2, "…")
+				body = ansi.Truncate(body, space-2-ansi.StringWidth(model), "…") + "  " + model
+			}
+		}
+		list[j] = prefix + body
 	}
 	return list
 }
@@ -96,6 +155,9 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 	}
 	if e.Make != "" {
 		add("メーカー", e.Make)
+	}
+	if e.Kind == "nam" && e.Model != "" {
+		add("機種名", e.Model)
 	}
 	if e.Gear != "" {
 		add("機材", e.Gear)
@@ -169,16 +231,18 @@ func (b *browser) rigRows(compact bool) []string {
 	return rows
 }
 
+const candidateHeading = "↑↓ 素材候補"
+
 func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int) []string {
 	e := b.entry()
 	header := []string{title, b.tabBar(width)}
 	rows := b.listRows(width, height)
-	left := []string{"↑↓ 素材候補"}
+	left := []string{candidateHeading}
 	if len(b.ids) > 0 {
 		left[0] += " " + selection
 	}
 	if rows > 0 {
-		files := b.fileRows(rows)
+		files := b.fileRows(rows, w)
 		if len(b.ids) == 0 {
 			files[0] = selection
 		}
