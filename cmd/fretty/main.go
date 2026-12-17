@@ -26,6 +26,8 @@ const usage = `使い方:
   fretty config init
   fretty config validate [--file PATH]  (既定は XDG の fretty/config.toml)
   fretty config paths [--file PATH]  (設定ファイルと参照先を表示)
+  fretty tone search|plan --json  (標準入力から JSON)
+  fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N]
   fretty model check --file PATH.nam [--size default|smallest|full]
@@ -43,6 +45,9 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "tone" {
+		return runTone(args[1:], os.Stdin, stdout)
+	}
 	switch {
 	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help"):
 		fmt.Fprint(stdout, usage)

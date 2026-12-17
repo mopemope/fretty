@@ -1,0 +1,217 @@
+// Package toneplan resolves a small, path-free proposal language against local assets.
+package toneplan
+
+import (
+	"crypto/sha256"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+)
+
+const MaxJSON = 16 << 10
+
+var (
+	Invalid     = errors.New("invalid_request")
+	Changed     = errors.New("asset_missing_or_changed")
+	Unknown     = errors.New("role_confirmation_required")
+	Double      = errors.New("double_cab")
+	Missing     = errors.New("cab_required")
+	Unsupported = errors.New("invalid_rig")
+)
+
+type Result struct {
+	Version int        `json:"version"`
+	Count   int        `json:"count"`
+	Code    string     `json:"code"`
+	Hints   []string   `json:"hints,omitempty"`
+	Assets  []Asset    `json:"assets,omitempty"`
+	Plans   []PlanSpec `json:"plans,omitempty"`
+}
+
+func Failure(err error) Result {
+	r := Result{Version: 1, Code: err.Error()}
+	switch err {
+	case Changed, Unknown, Missing, Unsupported, NoMatch:
+		r.Hints = []string{"TONE3000: 80s metal high gain full rig amp cab", "TONE3000: tight high gain amp head + closed back 4x12 cab IR"}
+	}
+	return r
+}
+
+var NoMatch = errors.New("no_matching_asset")
+
+type Ref struct {
+	ID   string `json:"id"`
+	SHA  string `json:"sha256"`
+	Role string `json:"role"`
+}
+type Credit struct {
+	Author  string `json:"author,omitempty"`
+	Source  string `json:"source,omitempty"`
+	License string `json:"license,omitempty"`
+}
+type Asset struct {
+	Ref
+	Credit
+	Name string `json:"name,omitempty"`
+	Kind string `json:"kind"`
+}
+type Query struct {
+	Query string `json:"query"`
+	Kind  string `json:"kind"`
+}
+
+var label = regexp.MustCompile(`^[\pL\pN ._()+#&,'-]{1,96}$`)
+var page = regexp.MustCompile(`^https://(www\.)?tone3000\.com/tones/[a-zA-Z0-9_-]{1,160}$`)
+
+func clean(s string) string {
+	if !label.MatchString(s) {
+		return ""
+	}
+	return s
+}
+func id(e library.Entry) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(e.Path))) }
+func Search(c *library.Catalog, q Query) Result {
+	if q.Kind != "" && q.Kind != "nam" && q.Kind != "ir" || clean(q.Query) != q.Query {
+		return Failure(Invalid)
+	}
+	words := strings.Fields(strings.ToLower(q.Query))
+	r := Result{Version: 1, Code: "ok"}
+entries:
+	for _, e := range c.Entries {
+		if e.Kind != "nam" && e.Kind != "ir" || q.Kind != "" && q.Kind != e.Kind {
+			continue
+		}
+		fields := []string{clean(e.Name), clean(e.Make), clean(e.Gear)}
+		for _, tag := range e.Tags {
+			if t := clean(tag); t != "" {
+				fields = append(fields, t)
+			}
+		}
+		text := strings.ToLower(strings.Join(fields, " "))
+		for _, w := range words {
+			if !strings.Contains(text, w) {
+				continue entries
+			}
+		}
+		r.Assets = append(r.Assets, Asset{Ref: Ref{id(e), e.Hash, "要確認"}, Kind: e.Kind, Name: fields[0], Credit: credit(e)})
+		r.Count++
+		if r.Count == 5 {
+			break
+		}
+	}
+	if r.Count == 0 {
+		return Failure(NoMatch)
+	}
+	return r
+}
+
+type PlanSpec struct {
+	Version  int      `json:"version"`
+	Amp      Ref      `json:"amp"`
+	Cab      *Ref     `json:"cab,omitempty"`
+	Bass     int      `json:"bass_db,omitzero"`
+	Treble   int      `json:"treble_db,omitzero"`
+	Gain     int      `json:"amp_gain_db,omitzero"`
+	Reason   string   `json:"reason,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+func Decode(data []byte, v any) error {
+	if len(data) > MaxJSON || !strings.HasPrefix(strings.TrimSpace(string(data)), "{") || json.Unmarshal(data, v, json.RejectUnknownMembers(true)) != nil {
+		return Invalid
+	}
+	return nil
+}
+func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
+	for _, e := range c.Entries {
+		if e.Kind == kind && id(e) == ref.ID && e.Hash == ref.SHA && ref.SHA != "" {
+			if path, err := filepath.EvalSymlinks(e.Path); err != nil || path != e.Path {
+				return dsp.Block{}, Changed
+			}
+			b := e.Block(kind)
+			b.Role = ref.Role
+			cr := credit(e)
+			b.Author, b.Source, b.License = cr.Author, cr.Source, cr.License
+			return b, nil
+		}
+	}
+	return dsp.Block{}, Changed
+}
+
+// Resolve constructs a fresh serial chain. Caller-supplied prose is never displayed.
+func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset, error) {
+	var zero config.Preset
+	if s.Version != 1 || s.Bass != 0 && s.Treble != 0 || s.Gain != 0 && (s.Bass != 0 || s.Treble != 0) {
+		return zero, Invalid
+	}
+	switch s.Amp.Role {
+	case "amp_cab":
+		if s.Cab != nil {
+			return zero, Double
+		}
+	case "amp_head":
+		if s.Cab == nil {
+			return zero, Missing
+		}
+		if s.Cab.Role != "cab" {
+			return zero, Unknown
+		}
+	default:
+		return zero, Unknown
+	}
+	amp, err := block(c, s.Amp, "nam")
+	if err != nil {
+		return zero, err
+	}
+	amp.InDB = s.Gain
+	rig := &dsp.Rig{Blocks: []dsp.Block{amp}, Gate: dsp.DefaultGate(), Master: dsp.Master{Bass: s.Bass, Treble: s.Treble}}
+	if base.Rig != nil {
+		rig.FullScale = base.Rig.FullScale
+	}
+	if s.Cab != nil {
+		cab, err := block(c, *s.Cab, "ir")
+		if err != nil {
+			return zero, err
+		}
+		rig.Blocks = append(rig.Blocks, cab)
+	}
+	p := config.Preset{Name: "Tone", Rig: rig, InputDB: base.InputDB, OutputDB: base.OutputDB}
+	if _, err := rig.Prepare(); err != nil {
+		return zero, Unsupported
+	}
+	return p, nil
+}
+func Plan(c *library.Catalog, specs []PlanSpec) Result {
+	if len(specs) < 1 || len(specs) > 3 {
+		return Failure(Invalid)
+	}
+	for i, s := range specs {
+		if _, err := Resolve(c, s, config.Preset{}); err != nil {
+			return Failure(err)
+		}
+		reason := "基準"
+		switch {
+		case s.Bass != 0:
+			reason = "最終 EQ で低域の量を比較"
+		case s.Treble != 0:
+			reason = "最終 EQ で高域の刺さりを比較"
+		case s.Gain != 0:
+			reason = "アンプの歪み量を比較"
+		}
+		warnings := []string{"収録用途は申告値。音量と音質は別に確認してください"}
+		if s.Reason != "" && s.Reason != reason || len(s.Warnings) > 0 && !slices.Equal(s.Warnings, warnings) {
+			return Failure(Invalid)
+		}
+		specs[i].Reason = reason
+		specs[i].Warnings = warnings
+	}
+	return Result{Version: 1, Count: len(specs), Code: "ok", Plans: specs}
+}
