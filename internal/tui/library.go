@@ -29,6 +29,7 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 	model := newPanel(&dsp.Controls{}, "OFFLINE", p)
 	session := &library.Session{Catalog: c, Offline: true}
 	session.RestoreSelection()
+	session.EnableBackup()
 	model.browser = newBrowser(session, p)
 	_, err = tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out)).Run()
 	if saveErr := session.SaveSelection(); saveErr != nil {
@@ -77,6 +78,8 @@ type browser struct {
 	historyPos             int    // Zero is the unfinished input.
 	searchDraft            string
 	historyMatches         []string
+	recovery               config.Preset
+	recoveryIndex          int
 	clearRecentTab         int      // Index of the confirmation target, independent of the visible tab.
 	clearHistoryTabs       []string // Pending confirmation, scoped to one tab or all tabs.
 }
@@ -105,6 +108,9 @@ func newBrowser(s *library.Session, p config.Preset) *browser {
 	b.savedPreset = b.draft.Preset
 	b.tab = max(0, slices.Index(libraryKinds[:], s.ActiveTab()))
 	b.filter()
+	if b.visible {
+		b.offerRecovery()
+	}
 	return b
 }
 
@@ -276,6 +282,9 @@ type libraryResult struct {
 
 func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	b := p.browser
+	if msg.edited != nil || msg.saved != "" {
+		defer b.trackDraft(b.draft.Preset, b.savedPreset)
+	}
 	if msg.edited != nil {
 		// Esc may have discarded this edit and started another operation.
 		if b.validating != msg.edited {
@@ -540,6 +549,13 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if dirty {
+		if err := b.session.ClearBackup(); err != nil {
+			b.exitAction = ""
+			b.status = "下書き削除失敗 " + err.Error()
+			return p, nil
+		}
+	}
 	b.exitAction = ""
 	if quit {
 		p.quitting = true
@@ -591,6 +607,13 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if b.prompt == "Recover" {
+		if !msg.IsRepeat {
+			b.recoverKey(key)
+		}
+		return p, nil
+	}
+	defer b.trackDraft(b.draft.Preset, b.savedPreset)
 	if msg.Text == "?" {
 		key = "?"
 	}
@@ -967,6 +990,7 @@ func (p *panel) openLibrary(live bool) {
 	b.visible = true
 	b.remember()
 	b.status = ""
+	b.offerRecovery()
 }
 
 func (p panel) prepareSwitch(key string) (tea.Model, tea.Cmd) {
@@ -1114,6 +1138,13 @@ func (b *browser) lines(w, height int) []string {
 			action = "終了しますか？"
 		}
 		return []string{title, "未保存の Rig の変更を破棄して", action, "y 破棄  n / Esc 編集に戻る"}
+	}
+	if b.prompt == "Recover" {
+		lines := []string{title, "下書きを復元しますか？", ansi.Truncate(strconv.Quote(b.recovery.Name), w, "…"), "y 復元   d 下書きを破棄", "Ctrl+C 下書きを残して終了"}
+		if b.status != "" {
+			lines = append(lines, ansi.Truncate(strconv.Quote(b.status), w, "…"))
+		}
+		return lines
 	}
 	if view.FavoritesOnly {
 		title += "  ★"

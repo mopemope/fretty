@@ -75,6 +75,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	model.comparison = comparison
 	model.outputSelected = comparison != nil
 	if session != nil {
+		session.EnableBackup()
 		model.attachLibrary(session, preset)
 	}
 	ctx, cancel := context.WithCancel(ctx)
