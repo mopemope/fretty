@@ -40,7 +40,7 @@ type take struct {
 
 type sink interface {
 	WriteBlock([]byte) error
-	Finish(error, func(string) error) (string, error)
+	Finish(error, func(string) error, func() error) (string, error)
 }
 
 type recorder struct {
@@ -220,7 +220,7 @@ func (r *recorder) run(t *take) {
 			return errors.New("保存時間超過")
 		}
 		return nil
-	})
+	}, check)
 }
 
 // Called after terminal restoration and device teardown. The worker owns

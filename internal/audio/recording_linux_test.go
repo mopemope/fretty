@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -434,7 +435,7 @@ type pausedPublication struct {
 	entered, resume chan struct{}
 }
 
-func (w pausedPublication) Finish(abort error, permit func(string) error) (string, error) {
+func (w pausedPublication) Finish(abort error, permit func(string) error, check func() error) (string, error) {
 	pause := func() { close(w.entered); <-w.resume }
 	path, err := w.sink.Finish(abort, func(path string) error {
 		if w.stage == "before" {
@@ -447,7 +448,7 @@ func (w pausedPublication) Finish(abort error, permit func(string) error) (strin
 			pause()
 		}
 		return nil
-	})
+	}, check)
 	if w.stage == "after" {
 		pause()
 	}
@@ -527,7 +528,7 @@ func TestRecordingTimeoutExit(t *testing.T) {
 }
 
 func TestRecordingTimeoutDuringPublication(t *testing.T) {
-	for _, stage := range []string{"before", "after"} {
+	for _, stage := range []string{"before", "authorized", "after"} {
 		t.Run(stage, func(t *testing.T) {
 			base := t.TempDir()
 			t.Setenv("XDG_DATA_HOME", base)
@@ -553,7 +554,7 @@ func TestRecordingTimeoutDuringPublication(t *testing.T) {
 			}
 			close(resume)
 			s := waitRecording(t, r, false)
-			if stage == "before" {
+			if stage != "after" {
 				entries, err := os.ReadDir(dir)
 				if err != nil || len(entries) != 0 || s.Err == nil || s.Path != "" {
 					t.Fatal(s, entries, err)
@@ -565,5 +566,34 @@ func TestRecordingTimeoutDuringPublication(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRecordingUnsupportedRecovery(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	route, _ := newBypassRoute(1, 0, 64)
+	route.active.Load().SetMuted(false)
+	r := newRecorder(64)
+	route.recording = r
+	open := r.open
+	r.open = func() (sink, error) { return nil, syscall.EOPNOTSUPP }
+	r.Start()
+	failed := waitRecording(t, r, false)
+	if !errors.Is(failed.Err, syscall.EOPNOTSUPP) || failed.Path != "" || r.begin() != nil {
+		t.Fatal(failed)
+	}
+	out := make([]byte, 8)
+	route.data(out, pcm(.25), 1)
+	if route.halted() || !bytes.Equal(out, pcm(.25, .25)) {
+		t.Fatal(out)
+	}
+	r.open = open
+	r.Start()
+	waitRecording(t, r, true)
+	route.data(out, pcm(.25), 1)
+	r.Stop()
+	next := waitRecording(t, r, false)
+	if next.Generation != failed.Generation+1 || next.Path == "" || next.Err != nil || next.Frames != 1 {
+		t.Fatal(next)
 	}
 }

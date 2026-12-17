@@ -33,7 +33,7 @@ func TestStereoWAV(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	path, err := w.Finish(nil, nil)
+	path, err := w.Finish(nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestLimit(t *testing.T) {
 	if e != nil || info.Size() != 44+3*4 || w.frames != 28800000 {
 		t.Fatal(e, info, w.frames)
 	}
-	w.Finish(errors.New("test"), nil)
+	w.Finish(errors.New("test"), nil, nil)
 }
 
 type failedFile struct {
@@ -136,7 +136,7 @@ func TestFailure(t *testing.T) {
 					return io.ErrClosedPipe
 				}
 				return nil
-			})
+			}, nil)
 			if e == nil || path != "" {
 				t.Fatal(path, e)
 			}
@@ -171,7 +171,7 @@ func TestDestination(t *testing.T) {
 	if w.dir.Name() != filepath.Join(base, ".local/share/fretty/recordings") {
 		t.Fatal(w.dir.Name())
 	}
-	w.Finish(nil, nil)
+	w.Finish(nil, nil, nil)
 	for _, bad := range []string{"relative", base + "/../other", base + "/bad\nname"} {
 		t.Setenv("XDG_DATA_HOME", bad)
 		if _, err := New(); err == nil {
@@ -225,7 +225,7 @@ func TestPublicationBoundary(t *testing.T) {
 					t.Fatal(e)
 				}
 			}
-			path, err := w.Finish(nil, nil)
+			path, err := w.Finish(nil, nil, nil)
 			if path != "" || err == nil {
 				t.Fatalf("published %q (%v)", path, err)
 			}
@@ -266,7 +266,7 @@ func TestPublicationUsesPinnedFile(t *testing.T) {
 					return os.Symlink(old, target)
 				}
 				return nil
-			})
+			}, nil)
 			if data, e := os.ReadFile(old); e != nil || string(data) != "keep" {
 				t.Fatal(e, string(data))
 			}

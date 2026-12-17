@@ -32,6 +32,8 @@ type WAV struct {
 	dir     *os.Root
 	f       file
 	inode   *os.File
+	source  linkSource
+	link    linkFunc
 	name    string
 	frames  int
 	failure error
@@ -133,6 +135,10 @@ func privateDir(path string, create bool) (*os.Root, error) {
 }
 
 func New(exclude ...string) (*WAV, error) {
+	return newWAV(exclude, anonymous, linkFile)
+}
+
+func newWAV(exclude []string, open func(*os.Root) (*os.File, error), link linkFunc) (*WAV, error) {
 	path, err := destination(exclude)
 	if err != nil {
 		return nil, err
@@ -144,21 +150,30 @@ func New(exclude ...string) (*WAV, error) {
 	var id [6]byte
 	rand.Read(id[:])
 	name := time.Now().UTC().Format("20060102T150405Z-") + hex.EncodeToString(id[:]) + ".wav"
-	f, err := anonymous(dir)
+	f, err := open(dir)
 	if err != nil {
 		dir.Close()
+		if errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.EISDIR) || errors.Is(err, syscall.EINVAL) {
+			return nil, fmt.Errorf("O_TMPFILE 非対応: %w", err)
+		}
 		return nil, fmt.Errorf("録音の匿名一時ファイルを作成できません: %w", err)
 	}
-	w := &WAV{dir: dir, name: name, f: f}
+	w := &WAV{dir: dir, name: name, f: f, link: link}
 	w.inode, err = pin(f)
 	if err == nil {
 		err = w.verifyInode(0)
 	}
 	if err == nil {
+		w.source, err = selectSource(w.inode, dir, link)
+		if err != nil {
+			err = fmt.Errorf("録音公開不可: %w", err)
+		}
+	}
+	if err == nil {
 		err = w.write(make([]byte, 44))
 	}
 	if err != nil {
-		_, err = w.Finish(err, nil)
+		_, err = w.Finish(err, nil, nil)
 		return nil, err
 	}
 	return w, nil
@@ -265,10 +280,14 @@ func (w *WAV) verifyInode(size int64) error {
 }
 
 // Finish consumes the writer. No directory entry exists until linkat
-// succeeds. That operation commits a complete take; never unlink a name
+// succeeds. The one-time permit reserves the name for timeout reporting.
+// The final check rejects expiry or a fault after permit. Never unlink a name
 // that may already have been replaced by someone else.
-func (w *WAV) Finish(abort error, permit func(string) error) (string, error) {
+func (w *WAV) Finish(abort error, permit func(string) error, check func() error) (string, error) {
 	defer w.dir.Close()
+	if w.source.fd != nil && w.source.fd != w.inode {
+		defer w.source.fd.Close()
+	}
 	if w.inode != nil {
 		defer w.inode.Close()
 	}
@@ -296,7 +315,7 @@ func (w *WAV) Finish(abort error, permit func(string) error) (string, error) {
 			return "", err
 		}
 	}
-	if err = linkFile(w.inode, dir, w.name); err != nil {
+	if err = w.link(w.source, dir, w.name, check); err != nil {
 		return "", fmt.Errorf("録音を公開できません: %w", err)
 	}
 	// A changed directory or destination must not be announced as a
