@@ -66,6 +66,8 @@ type PollFade func() (done, applied bool)
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
+	backupPath string
+	backupErr  error
 	selection  selection
 	queries    deletionHistory[queryDeletion]
 	files      deletionHistory[recentDeletion]

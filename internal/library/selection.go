@@ -425,6 +425,14 @@ func (s *Session) SaveSelection() error {
 	if err != nil {
 		return err
 	}
+	if err := writeState(path, data); err != nil {
+		return err
+	}
+	s.selection.dirty = false
+	return nil
+}
+
+func writeState(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -438,9 +446,5 @@ func (s *Session) SaveSelection() error {
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		return err
-	}
-	s.selection.dirty = false
-	return nil
+	return os.Rename(f.Name(), path)
 }
