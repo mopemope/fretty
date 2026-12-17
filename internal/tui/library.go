@@ -272,6 +272,7 @@ func (b *browser) finishRescan(result rescanResult) {
 }
 
 type libraryResult struct {
+	review       *proposalView
 	edited       *library.Draft
 	loadedRig    bool
 	next, backup *library.Ready
@@ -329,6 +330,11 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.edited != nil {
+		if msg.review != nil {
+			b.paths = msg.review.libraryPaths
+			b.paths.proposal = msg.review
+			return p, nil
+		}
 		// Draft edits clone the Rig. Revalidating the same role keeps
 		// the original Rig and must also preserve the redo stack.
 		if msg.edited.Preset.Rig != b.draft.Preset.Rig {
@@ -630,6 +636,15 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if b.paths != nil && key != "q" {
+		if v := b.paths.proposal; v != nil && v.confirm != 0 {
+			if msg.IsRepeat {
+				return p, nil
+			}
+			return p, b.proposalKey(key)
+		}
+		if !msg.IsRepeat && b.paths.proposal != nil && (key == "tab" || key == "1" || key == "2" || key == "3") {
+			return p, b.proposalKey(key)
+		}
 		if key == "esc" || key == b.paths.key {
 			if !msg.IsRepeat {
 				b.paths = nil
@@ -850,6 +865,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			b.helpPage = 1
 		}
 		return p, nil
+	}
+	if key == "f4" {
+		return p, b.reviewProposals("")
 	}
 	if key == "f3" {
 		b.paths = b.exclusions()
@@ -1175,6 +1193,9 @@ func (b *browser) lines(w, height int) []string {
 		return b.helpLines(title, w, height)
 	}
 	if b.paths != nil {
+		if v := b.paths.proposal; v != nil && v.confirm != 0 {
+			return []string{title, "未保存の Rig を置き換えますか？", fmt.Sprintf("提案 %d", v.confirm), "y 全段読込  n / Esc 取消"}
+		}
 		return b.paths.lines(title, w, height)
 	}
 	if b.details != nil {

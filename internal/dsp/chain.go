@@ -10,11 +10,13 @@ import (
 )
 
 type Block struct {
-	SHA256  string   `json:"sha256,omitempty"`
-	Author  string   `json:"author,omitempty"`
-	Source  string   `json:"source,omitempty"`
-	License string   `json:"license,omitempty"`
-	Tags    []string `json:"tags,omitempty"`
+	// Keep an explicitly reviewed metadata subset when pinning a draft.
+	MetadataReviewed bool     `json:"-"`
+	SHA256           string   `json:"sha256,omitempty"`
+	Author           string   `json:"author,omitempty"`
+	Source           string   `json:"source,omitempty"`
+	License          string   `json:"license,omitempty"`
+	Tags             []string `json:"tags,omitempty"`
 
 	EQ             EQ      `json:"eq,omitzero"`
 	Normalize      bool    `json:"normalize"`

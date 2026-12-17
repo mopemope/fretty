@@ -35,7 +35,8 @@ func tone(args []string, in io.Reader) toneplan.Result {
 		}
 		return toneplan.Import(cfg, args[1], toneplan.Credit{Author: args[2], Source: args[3], License: args[4]})
 	}
-	if len(args) != 2 || args[1] != "--json" {
+	stage := len(args) == 3 && args[0] == "evaluate" && args[2] == "--stage"
+	if (len(args) != 2 && !stage) || args[1] != "--json" {
 		return bad
 	}
 	data, err := io.ReadAll(io.LimitReader(in, toneplan.MaxJSON+1))
@@ -54,6 +55,16 @@ func tone(args []string, in io.Reader) toneplan.Result {
 		var q toneplan.Query
 		if toneplan.Decode(data, &q) == nil {
 			return toneplan.SearchLocal(c, q, cfg.Audio)
+		}
+	case "evaluate":
+		var req struct {
+			Version int                 `json:"version"`
+			Count   int                 `json:"count"`
+			Code    string              `json:"code"`
+			Plans   []toneplan.PlanSpec `json:"plans"`
+		}
+		if toneplan.Decode(data, &req) == nil && req.Version == 1 && req.Code == "ok" && req.Count == len(req.Plans) {
+			return toneplan.Evaluate(c, req.Plans, stage)
 		}
 	case "plan":
 		var req struct {
