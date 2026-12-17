@@ -3,10 +3,15 @@ package tuner
 
 import (
 	"math"
+	"strconv"
 	"time"
 )
 
 const (
+	DefaultA4 = 440
+	MinA4     = 430
+	MaxA4     = 450
+
 	Window     = 3072
 	Hop        = 1920
 	MaxAge     = 250 * time.Millisecond
@@ -35,11 +40,33 @@ type Reading struct {
 	At         time.Time
 }
 
-func note(hz float64) Pitch {
-	midi := 69 + 12*math.Log2(hz/440)
-	nearest := int(math.Round(midi))
+func midiAt(hz float64, a4 int) float64 {
+	return 69 + 12*math.Log2(hz/float64(a4))
+}
+
+// NoteName returns the chromatic name of a MIDI note.
+func NoteName(midi int) string {
+	if midi < 0 || midi > 127 {
+		return ""
+	}
 	names := [...]string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}
-	return Pitch{names[nearest%12] + string(rune('0'+nearest/12-1)), hz, 100 * (midi - float64(nearest))}
+	return names[midi%12] + strconv.Itoa(midi/12-1)
+}
+
+// PitchAt labels a measured frequency without changing the measurement.
+func PitchAt(hz float64, a4 int) Pitch {
+	midi := midiAt(hz, a4)
+	rounded := math.Round(midi)
+	if !(rounded >= 0 && rounded <= 127) {
+		return Pitch{}
+	}
+	nearest := int(rounded)
+	return Pitch{Note: NoteName(nearest), Hz: hz, Cents: 100 * (midi - float64(nearest))}
+}
+
+// CentsFrom measures deviation from a fixed MIDI target at the same reference.
+func CentsFrom(hz float64, a4, target int) float64 {
+	return 100 * (midiAt(hz, a4) - float64(target))
 }
 
 // Detect uses YIN steps 2–5 (de Cheveigné & Kawahara, 2002).
@@ -97,14 +124,14 @@ func Detect(x *[Window]float32) Pitch {
 				limit = min(maxLag, int(target*(1+octaveTolerance))+2)
 			} else if firstNorm-depth >= minDrop && depth <= firstNorm*maxRatio &&
 				nearDouble(firstPeriod, period) {
-				return note(48000 / period)
+				return PitchAt(48000/period, DefaultA4)
 			}
 		}
 		left, mid = mid, d
 		prev, norm = norm, next
 	}
 	if firstPeriod != 0 {
-		return note(48000 / firstPeriod)
+		return PitchAt(48000/firstPeriod, DefaultA4)
 	}
 	return Pitch{}
 }

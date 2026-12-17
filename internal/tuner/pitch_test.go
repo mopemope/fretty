@@ -80,7 +80,7 @@ func TestPitchInvalid(t *testing.T) {
 
 func TestNoteBoundary(t *testing.T) {
 	for _, c := range []float64{-50.01, -49.99, 49.99, 50.01} {
-		p := note(440 * math.Exp2(c/1200))
+		p := PitchAt(440*math.Exp2(c/1200), DefaultA4)
 		want, offset := "A4", c
 		if c > 50 {
 			want, offset = "A#4", c-100
@@ -276,4 +276,30 @@ func octaveSignal(hz, ratio, decay, phase float64) [Window]float32 {
 		x[i] = float32(.075 * math.Exp(-decay*s) * (ratio*math.Sin(a+phase) + math.Sin(2*a)))
 	}
 	return x
+}
+
+func TestPitchReference(t *testing.T) {
+	for _, tc := range []struct {
+		a4    int
+		hz    float64
+		note  string
+		midi  int
+		cents float64
+	}{
+		{442, 442, "A4", 69, 0},
+		{442, 440, "A4", 69, -7.9},
+		{432, 108, "A2", 45, 0},
+		{430, 430, "A4", 69, 0},
+		{450, 450, "A4", 69, 0},
+	} {
+		p := PitchAt(tc.hz, tc.a4)
+		if p.Note != tc.note || p.Hz != tc.hz || math.Round(p.Cents*10)/10 != tc.cents || p.Cents != CentsFrom(tc.hz, tc.a4, tc.midi) {
+			t.Errorf("%+v: got %+v", tc, p)
+		}
+	}
+	for _, hz := range []float64{0, -1, math.NaN(), math.Inf(1)} {
+		if p := PitchAt(hz, 440); p != (Pitch{}) {
+			t.Errorf("%g: %v", hz, p)
+		}
+	}
 }

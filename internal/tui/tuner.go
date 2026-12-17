@@ -20,18 +20,13 @@ const (
 	guideCents  = 100
 )
 
-type openString struct {
-	note string
-	midi int
-}
-
 var tunings = [...]struct {
 	name    string
-	strings [6]openString // first to sixth
+	strings [6]int // MIDI notes, first to sixth
 }{
-	{"標準", [6]openString{{"E4", 64}, {"B3", 59}, {"G3", 55}, {"D3", 50}, {"A2", 45}, {"E2", 40}}},
-	{"Drop D", [6]openString{{"E4", 64}, {"B3", 59}, {"G3", 55}, {"D3", 50}, {"A2", 45}, {"D2", 38}}},
-	{"半音下げ", [6]openString{{"D#4", 63}, {"A#3", 58}, {"F#3", 54}, {"C#3", 49}, {"G#2", 44}, {"D#2", 39}}},
+	{"標準", [6]int{64, 59, 55, 50, 45, 40}},
+	{"Drop D", [6]int{64, 59, 55, 50, 45, 38}},
+	{"半音下げ", [6]int{63, 58, 54, 49, 44, 39}},
 }
 
 type tunerDisplay struct {
@@ -54,8 +49,31 @@ func (p *panel) selectTarget(target int) {
 	} else if target == d.target {
 		return
 	}
+	d.target = target
+	p.resetTunerHistory()
+}
+
+func (p *panel) adjustReference(key string) {
+	a4 := tuner.DefaultA4
+	switch key {
+	case "f7":
+		a4 = max(tuner.MinA4, p.tunerA4-1)
+	case "f8":
+		a4 = min(tuner.MaxA4, p.tunerA4+1)
+	}
+	if a4 == p.tunerA4 {
+		return
+	}
+	p.tunerA4 = a4
+	if p.browser != nil {
+		p.browser.session.TunerA4 = a4
+	}
+	p.resetTunerHistory()
+}
+
+func (p *panel) resetTunerHistory() {
 	// Ignore even measurements not yet polled when the target changed.
-	*d = tunerDisplay{set: d.set, target: target, seen: p.tunerNow()}
+	p.tunerDisplay = tunerDisplay{set: p.set, target: p.target, seen: p.tunerNow()}
 }
 
 func (d *tunerDisplay) tuningSet() int {
@@ -65,11 +83,7 @@ func (d *tunerDisplay) tuningSet() int {
 	return d.set
 }
 
-func (s openString) cents(hz float64) float64 {
-	return 1200*math.Log2(hz/440) + 100*float64(69-s.midi)
-}
-
-func (d *tunerDisplay) stringFor(hz float64) int {
+func (d *tunerDisplay) stringFor(hz float64, a4 int) int {
 	switch d.target {
 	case dropD:
 		return 6
@@ -79,7 +93,7 @@ func (d *tunerDisplay) stringFor(hz float64) int {
 		}
 		match := 0
 		for i, s := range tunings[d.set].strings {
-			if math.Abs(s.cents(hz)) <= guideCents+1e-9 { // allow for log2 rounding at a semitone
+			if math.Abs(tuner.CentsFrom(hz, a4, s)) <= guideCents+1e-9 { // allow for log2 rounding at a semitone
 				if match != 0 {
 					return 0
 				}
@@ -99,6 +113,7 @@ func (p *panel) fresh(r tuner.Reading, now time.Time) bool {
 
 func (p *panel) updatePitch(r tuner.Reading) {
 	now := p.tunerNow()
+	r.Pitch = tuner.PitchAt(r.Hz, p.tunerA4)
 	if !p.fresh(r, now) || r.At.Before(p.seen) {
 		if r.Generation == p.generation && r.At.After(p.seen) && !r.At.After(now) {
 			p.seen = r.At
@@ -111,13 +126,13 @@ func (p *panel) updatePitch(r tuner.Reading) {
 		return
 	}
 	p.seen = r.At
-	n := p.stringFor(r.Hz)
+	n := p.stringFor(r.Hz, p.tunerA4)
 	if n != p.stringNo || r.Note != p.history[0].Note || !p.fresh(p.history[0], now) {
 		p.history = [3]tuner.Reading{}
 	}
 	p.stringNo = n
 	if n != 0 {
-		r.Cents = tunings[p.tuningSet()].strings[n-1].cents(r.Hz)
+		r.Cents = tuner.CentsFrom(r.Hz, p.tunerA4, tunings[p.tuningSet()].strings[n-1])
 	}
 	p.history = [3]tuner.Reading{r, p.history[0], p.history[1]}
 }
@@ -144,12 +159,12 @@ func (p panel) tunerLines(w int, state string) []string {
 	center := func(s string) string {
 		return strings.Repeat(" ", max(0, (w-ansi.StringWidth(s))/2)) + s
 	}
-	const header = "TUNER / DRY"
+	header := fmt.Sprintf("TUNER / DRY  A4=%d Hz", p.tunerA4)
 	set := tunings[p.tuningSet()]
 	pitch := p.displayedPitch()
 	n := p.stringNo
 	if pitch.Hz == 0 {
-		n = p.stringFor(0)
+		n = p.stringFor(0, p.tunerA4)
 	}
 	label := "クロマチック 自動"
 	if p.target == chromatic {
@@ -163,7 +178,7 @@ func (p panel) tunerLines(w int, state string) []string {
 		}
 		label = set.name + " " + mode
 		if n != 0 {
-			label += fmt.Sprintf("  %d弦  %s", n, set.strings[n-1].note)
+			label += fmt.Sprintf("  %d弦  %s", n, tuner.NoteName(set.strings[n-1]))
 		}
 	}
 	lines := []string{
@@ -173,7 +188,7 @@ func (p panel) tunerLines(w int, state string) []string {
 	if p.height >= 14 {
 		var notes []string
 		for i := 6; i >= 1; i-- {
-			notes = append(notes, fmt.Sprintf("%d:%s", i, set.strings[i-1].note))
+			notes = append(notes, fmt.Sprintf("%d:%s", i, tuner.NoteName(set.strings[i-1])))
 		}
 		lines = append(lines, center(strings.Join(notes, " ")), "")
 	}
@@ -200,9 +215,9 @@ func (p panel) tunerLines(w int, state string) []string {
 	return append(lines,
 		meterRow("PRE", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
-		center("F6 弦ガイド切替  0 クロマチック"),
-		center("1–6 弦固定  d Drop D  r ピーク消去"),
-		center("m 消音  u 解除  [t] 戻る  q 終了"),
+		center("F6 弦ガイド 0 クロマチック 1–6 固定"),
+		center("F7− F8+ F9=440 Hz   d Drop D"),
+		center("m 消音 u 解除 r 消去 [t] 戻る q 終了"),
 	)
 }
 
