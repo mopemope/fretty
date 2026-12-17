@@ -84,11 +84,15 @@ func (s *stream) UnmarshalJSON(data []byte) error {
 		return invalid
 	}
 	if s.fault != nil {
-		if s.fault.at > uint64(s.closed) {
+		if s.fault.at < uint64(s.open) || s.fault.at > uint64(s.closed) {
 			return invalid
 		}
 		switch s.fault.kind {
-		case "model", "open", "buffer", "inference", "stopped", "close":
+		case "model", "open":
+			if s.started != 0 {
+				return invalid
+			}
+		case "buffer", "inference", "stopped", "close":
 		default:
 			return invalid
 		}
@@ -158,6 +162,10 @@ func (l *load) UnmarshalJSON(data []byte) error {
 func (l load) valid(s stream, frames uint32) bool {
 	if l.count == 0 {
 		return l == (load{})
+	}
+	// Check total <= count * peak without overflowing on malformed input.
+	if l.total > 0 && (l.peak <= 0 || uint64((l.total-1)/l.peak)+1 > l.count) {
+		return false
 	}
 	// The previous block can belong to another group even for a single sample.
 	return l.min > 0 && l.min <= l.max && l.max <= frames && l.first >= s.open && l.end >= l.first && l.end <= s.closed &&
