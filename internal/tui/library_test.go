@@ -1095,7 +1095,7 @@ func TestLibraryTabViewsAcrossSessions(t *testing.T) {
 	check := func(kind string, favorites, recent bool, names string) {
 		t.Helper()
 		b := p.browser
-		title := b.lines(p.width, p.height)[0]
+		title := b.lines(p.width, p.height, p.muted)[0]
 		var got []string
 		for _, id := range b.ids {
 			got = append(got, filepath.Base(b.session.Entries[id].Path))

@@ -119,7 +119,7 @@ func TestLibraryReferenceWarnings(t *testing.T) {
 	stage.Kind = "ir"
 	e.Stages = append(e.Stages, stage)
 	got := strings.Join(b.filePreview(e, 8), "\n")
-	if !strings.Contains(got, "1段 NAM SHA256 不一致") || !strings.Contains(got, "2段 IR 一覧なし") {
+	if !strings.Contains(got, "1段 NAM SHA256 不一致") || !strings.Contains(got, "ほか 1 件の警告  a 詳細") || !strings.Contains(b.referenceWarnings(e)[1], "2段 IR 一覧なし") {
 		t.Fatal(got)
 	}
 }
@@ -143,7 +143,7 @@ func TestLibraryDraftRows(t *testing.T) {
 		p.width, p.height = size[0], size[1]
 		b.draft.Preset.Rig = &dsp.Rig{}
 		b.draft.Index = 0
-		checkLibraryView(t, p, "↑↓ 素材候補", "←→ 編集中のRigの段", "空", "Enter / + 追加", "*未保存")
+		checkLibraryView(t, p, "↑↓ 素材候補", "←→ 編集中のRigの段", "空", "Enter/+ 追加", "*未保存")
 		b.draft.Preset.Rig.Blocks = blocks[:1]
 		checkLibraryView(t, p, "› 1/1 共通 NAM pedal ON", "one.nam", "Enter 1段置換")
 		b.draft.Preset.Rig.Blocks = blocks
@@ -176,7 +176,7 @@ func TestLibraryDraftRows(t *testing.T) {
 	b.filter()
 	for _, size := range [][2]int{{38, 10}, {74, 10}, {80, 24}} {
 		p.width, p.height = size[0], size[1]
-		checkLibraryView(t, p, "LIVE   m 消音", "*未保存", "警告: amp_cab + cab IR 5→6 R", "! 1段 NAM 一覧なし", "Enter / + 全段読込")
+		checkLibraryView(t, p, "LIVE   m 消音", "*未保存", "警告: amp_cab + cab IR 5→6 R", "! 1段 NAM 一覧なし", "Enter/+ 全段読込")
 	}
 }
 
@@ -198,6 +198,73 @@ func TestLibraryNoCandidateActions(t *testing.T) {
 	if view := checkLibraryView(t, empty, "素材なし", "空", "Tab 切替"); strings.Contains(view, "+ 追加") {
 		t.Fatal(view)
 	}
+}
+
+func TestLibraryRouteAndPriority(t *testing.T) {
+	p, s := livePanel(t, true)
+	b := p.browser
+	old := p.controls
+	b.original.Name = "現行\n音色"
+	b.draft.Preset.Name = strings.Repeat("下書き🎸", 60)
+	for _, key := range []rune{tea.KeyDown, tea.KeyUp, tea.KeyEnter} {
+		sendLibrary(&p, key)
+		checkLibraryView(t, p, `発音中 "現行\n音色"`, "下書き", "v 試聴", "p 適用", "Esc戻る")
+	}
+	rescanLibrary(t, &p)
+	checkLibraryView(t, p, `発音中 "現行\n音色"`)
+	if p.controls != old || p.muted || old.Muted() || s.Next != nil {
+		t.Fatal("route changed")
+	}
+	b.draft.Preset.Rig.Blocks = nil
+	for range 4 {
+		b.draft.Preset.Rig.Blocks = append(b.draft.Preset.Rig.Blocks, dsp.Block{Kind: "nam", Role: "amp_cab"}, dsp.Block{Kind: "ir", Role: "cab"})
+	}
+	b.draft.Index = 4
+	s.Entries[0] = library.Entry{Kind: "rig", Name: "candidate", Path: filepath.Join(s.Dir, "a.json"), Stages: []library.SavedStage{{Kind: "nam", Path: "/missing.nam"}, {Kind: "ir", Path: "/missing.wav"}}}
+	b.filter()
+	for _, size := range [][2]int{{38, 10}, {73, 10}, {74, 10}, {74, 24}, {160, 32}} {
+		p.width, p.height = size[0], size[1]
+		checkLibraryView(t, p, "素材候補", "編集中", "› 5/8", "発音中", "m 消音", "警告: amp_cab", " +3", "1段 NAM 一覧なし", "詳細", "?", "下書き Enter/+ 全段読込", "v 試聴", "p 適用", "Esc戻る")
+		sendLibrary(&p, 'g')
+		view := checkLibraryView(t, p, "候補なし", "g ★解除", "› 5/8", "発音中", "Esc戻る")
+		if strings.Contains(view, "全段読込") {
+			t.Fatal(view)
+		}
+		sendLibrary(&p, 'g')
+	}
+	sendLibrary(&p, 'm')
+	checkLibraryView(t, p, "消音中")
+	s.Offline = true
+	if view := checkLibraryView(t, p, "音声なし"); strings.Contains(view, "試聴") || strings.Contains(view, "適用") {
+		t.Fatal(view)
+	}
+}
+
+func TestLibraryRouteHandoff(t *testing.T) {
+	p, _ := livePanel(t, true)
+	p.browser.draft.Preset.Name = "準備先"
+	checkPreparing := func() {
+		t.Helper()
+		view := checkLibraryView(t, p)
+		if strings.Contains(view, "発音中") || strings.Contains(view, "完了") ||
+			(!strings.Contains(view, "準備中") && !strings.Contains(view, "切替中")) {
+			t.Fatal(view)
+		}
+	}
+	cmd := sendLibrary(&p, 'v')
+	checkPreparing()
+	m, _ := p.Update(cmd())
+	if view := checkLibraryView(t, m.(panel), "切替中"); strings.Contains(view, "発音中") {
+		t.Fatal(view)
+	}
+	m, _ = m.Update(meterTick{})
+	p = m.(panel)
+	checkLibraryView(t, p, "y 確定 / n 元に戻す")
+	cmd = sendLibrary(&p, 'n')
+	checkPreparing()
+	sendLibrary(&p, tea.KeyEsc)
+	m, _ = p.Update(cmd())
+	checkLibraryView(t, m.(panel), "y 確定 / n 元に戻す", "切替を取り消しました")
 }
 
 func TestLibraryAssetLabels(t *testing.T) {

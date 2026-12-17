@@ -139,8 +139,8 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 		rows = append(rows, label+"  "+value)
 	}
 	warnings := b.referenceWarnings(e)
-	if len(warnings) > 2 {
-		warnings = []string{warnings[0], fmt.Sprintf("ほか %d 件の警告", len(warnings)-1)}
+	if len(warnings) > 1 {
+		warnings = []string{warnings[0], fmt.Sprintf("ほか %d 件の警告  a 詳細", len(warnings)-1)}
 	}
 	rows = append(rows, warnings...)
 	add("名前", e.Name)
@@ -233,7 +233,7 @@ func (b *browser) rigRows(compact bool) []string {
 
 const candidateHeading = "↑↓ 素材候補"
 
-func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int) []string {
+func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int, muted bool) []string {
 	e := b.entry()
 	header := []string{title, b.tabBar(width)}
 	rows := b.listRows(width, height)
@@ -251,30 +251,75 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		left = append(left, selection)
 	}
 
-	// A short split view still needs space for the candidate's reference warnings.
 	split := width != w
-	var right []string
-	const previewMin = 4 // Detail heading, two warning rows and detail key.
 	bodyHeight := height - len(header)
-	rigHeight := 1 + max(1, len(b.draft.Preset.Rig.Blocks))
-	if split && bodyHeight >= max(10, rigHeight+previewMin) {
+	var right []string
+	if split && bodyHeight >= max(10, 1+len(b.draft.Preset.Rig.Blocks)+4) {
 		right = b.rigRows(false)
-	} else {
-		left = append(left, b.rigRows(true)...)
 	}
+
+	// Reserve the route, warnings and primary keys before adding neighbors
+	// around the selected draft stage. The page step uses the same listRows.
+	route := "発音中 " + strconv.Quote(b.original.Name)
+	switch {
+	case b.session.Offline:
+		route = "音声なし"
+	case b.switching || b.session.Return != nil || b.session.Next != nil:
+		route = "切替中"
+		if muted {
+			route += " 消音中"
+		}
+	case muted:
+		route = "消音中"
+	}
+	var alerts []string
 	if warning != "" {
-		left = append(left, warning)
+		alerts = append(alerts, warning)
 	}
 	if !split {
 		if warnings := b.referenceWarnings(e); len(warnings) > 0 {
-			left = append(left, warnings[0])
+			ref := warnings[0]
+			if len(warnings) > 1 {
+				ref += fmt.Sprintf(" +%d a詳細", len(warnings)-1)
+			}
+			alerts = append(alerts, ref)
 		}
 	}
-	if warning == "" || b.status != "" || b.busy || b.rescanning {
+	space := bodyHeight - len(left) - len(alerts) - 3 // route and two primary actions
+	important := b.status != "" || b.busy
+	if len(right) == 0 {
+		rig := b.rigRows(true)
+		if len(rig) > space && split && (muted || b.session.Offline) {
+			header[0] += "  " + route
+			route = ""
+			space++
+		}
+		if len(rig) > 2 && (len(rig) > space || len(rig) == space && important) {
+			index := 1 + min(1, b.draft.Index)
+			rig = []string{rig[0], rig[index]}
+		}
+		left = append(left, rig...)
+	}
+	if route != "" {
+		if important && len(left)+len(alerts)+3 == bodyHeight {
+			route = ansi.Truncate(route, 14, "…") + "  " + status
+		} else if muted || b.session.Offline {
+			route += "  " + controls[2]
+			controls = append(controls[:2], controls[3:]...)
+		}
+		left = append(left, route)
+	}
+	left = append(left, alerts...)
+	if len(left)+2 < bodyHeight {
 		left = append(left, status)
 	}
-	left = append(left, controls...)
-	left = left[:min(len(left), bodyHeight)]
+	left = append(left, controls[:2]...)
+	for _, line := range controls[2:] {
+		if len(left) >= bodyHeight {
+			break
+		}
+		left = append(left, line)
+	}
 	if split {
 		right = append(right, b.filePreview(e, bodyHeight-len(right))...)
 		for len(left) < len(right) {

@@ -1179,10 +1179,14 @@ func (b *browser) listRows(w, height int) int {
 			rows = max(rows, len(entry.Stages)+3)
 		}
 	}
+	// Keep the heading, tab bar, selection, draft heading and selected
+	// stage, audio state, two primary actions and one status/warning.
+	const reserved = 2 + 1 + 2 + 1 + 2 + 1
 	if w >= minPaneWidth {
-		return min(height-9, 20, max(6, rows))
+		return max(0, min(height-reserved, 20, max(6, rows)))
 	}
-	return max(0, min(height-11, 10, rows))
+	// Without a preview pane, leave room for references and nearby stages.
+	return max(0, min(height-reserved-2, 10, rows))
 }
 
 func (b *browser) emptySelection(view library.TabView) string {
@@ -1209,7 +1213,7 @@ func (b *browser) showList() bool {
 	return b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
 }
 
-func (b *browser) lines(w, height int) []string {
+func (b *browser) lines(w, height int, muted bool) []string {
 	s := b.session
 	title := "LIBRARY   MUTED"
 	if s.Offline {
@@ -1336,19 +1340,19 @@ func (b *browser) lines(w, height int) []string {
 	blocks := q.Rig.Blocks
 	stage := "空 • + 追加"
 	stageAction := "zSize"
-	selectionHelp := "Enter / + 追加  u Undo"
+	selectionHelp := "Enter/+ 追加"
 	if len(blocks) > 0 {
 		x := blocks[b.draft.Index]
 		detail := x.Size
 		if x.Kind == "ir" {
 			stageAction = "z用途"
-			selectionHelp = "Enter 1段置換 + 追加 z用途 u Undo"
+			selectionHelp = "Enter 1段置換 + 追加 z用途"
 			detail = "IR " + x.Role
 			if x.Role == "" {
 				detail = "IR 未指定"
 			}
 		} else {
-			selectionHelp = "Enter 1段置換 + 追加 n用途 u Undo"
+			selectionHelp = "Enter 1段置換 + 追加 n用途"
 			if detail == "" {
 				detail = "default"
 			}
@@ -1362,7 +1366,7 @@ func (b *browser) lines(w, height int) []string {
 		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), detail, x.ID, filepath.Base(x.File))
 	}
 	if e.Kind == "preset" || e.Kind == "rig" {
-		selectionHelp = "Enter / + 全段読込  u Undo"
+		selectionHelp = "Enter/+ 全段読込"
 	}
 	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, view.Query)
 	if s.Skipped+len(b.loadFailures) > 0 {
@@ -1422,7 +1426,7 @@ func (b *browser) lines(w, height int) []string {
 	} else if b.busy {
 		status = "処理中…"
 	}
-	help := "j Pitch v 試聴 p 確定 Esc戻る q終了"
+	help := "j Pitch v 試聴 p 適用 Esc戻る q終了"
 	if s.Offline {
 		help = "j Pitch r 名前 s 別名保存 q 終了"
 	}
@@ -1455,13 +1459,18 @@ func (b *browser) lines(w, height int) []string {
 		}
 
 		if !s.Offline {
-			help = "v 試聴 p 確定 s 保存 Esc戻る q終了"
+			help = "v 試聴 p 適用 s 保存 Esc戻る a詳細 ?"
+		} else {
+			help = "s 別名保存 Esc終了 a詳細 ?"
 		}
-		if len(b.ids) == 0 {
-			selectionHelp = "Tab 切替  / 検索  u Undo"
+		if len(b.ids) > 0 {
+			selectionHelp = "下書き " + selectionHelp
+		} else {
+			selectionHelp = "Tab 切替  / 検索  F5 更新"
+			help = strings.Replace(help, " a詳細", "", 1)
 		}
-		controls := []string{selectionHelp, help, "cMix w分岐 " + stageAction, libraryHelp, "x削除 d複製 h/l移動 r名前 j Pitch"}
-		return b.listLines(title, selection, status, warning, controls, fullWidth, height, w)
+		controls := []string{selectionHelp, help, stageAction + " cMix w分岐", libraryHelp, "x削除 d複製 h/l移動 r名前 j Pitch"}
+		return b.listLines(title, selection, status, warning, controls, fullWidth, height, w, muted)
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		selectionHelp,
