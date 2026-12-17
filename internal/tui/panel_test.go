@@ -354,9 +354,12 @@ func TestRigEditor(t *testing.T) {
 }
 
 func TestMeterViews(t *testing.T) {
-	for _, size := range []tea.WindowSizeMsg{{Width: 38, Height: 10}, {Width: 80, Height: 24}} {
+	for _, size := range []tea.WindowSizeMsg{
+		{Width: 38, Height: 10}, {Width: 38, Height: 11},
+		{Width: 53, Height: 10}, {Width: 54, Height: 10}, {Width: 80, Height: 24},
+	} {
 		for _, mode := range []string{"amp", "demo", "edit", "preview", "tuner", "compare"} {
-			t.Run(fmt.Sprintf("%s/%d", mode, size.Width), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/%dx%d", mode, size.Width, size.Height), func(t *testing.T) {
 				p := newPanel(&dsp.Controls{}, "Amp", config.Preset{ModelFile: "amp"})
 				first, marker := "PRE", "FRETTY"
 				switch mode {
@@ -412,14 +415,14 @@ func TestMeterViews(t *testing.T) {
 					if seen != 2 {
 						t.Fatal(view)
 					}
-					if size.Width == 80 && first == "PRE" {
+					if size.Width >= 54 && first == "PRE" {
 						for _, text := range []string{"処理前入力", "最終出力", "r ピーク消去"} {
 							if !strings.Contains(view, text) {
 								t.Fatal(view)
 							}
 						}
 					}
-					if strings.Contains(view, "AMS-22") != (in && mode != "demo" && mode != "compare") || strings.Contains(view, "出力ゲインを確認") != (out && !in) {
+					if strings.Contains(view, "AMS-22") != (in && mode != "demo" && mode != "compare") || strings.Contains(view, "出力ゲインを確認") != (out && (!in || mode == "compare")) {
 						t.Fatal(view)
 					}
 				}
@@ -437,6 +440,9 @@ func TestMeterViews(t *testing.T) {
 				}
 				tick(dsp.Peaks{Input: 1})
 				check(true, true, "0.0 dBFS CLIP")
+				if mode == "edit" || mode == "preview" {
+					check(true, true, "j/l")
+				}
 				sendLibrary(&p, 'r')
 				check(false, false, "−∞ dBFS")
 				tick(dsp.Peaks{Input: 1})
@@ -447,5 +453,44 @@ func TestMeterViews(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestHeldOutputHintAcrossModes(t *testing.T) {
+	for _, key := range []rune{'b', 't'} {
+		p := newPanel(&dsp.Controls{}, "Amp", config.Preset{ModelFile: "amp"})
+		p.width, p.height = 38, 10
+		p.latest = func() tuner.Reading { return tuner.Reading{} }
+		peak := func(level float32) {
+			p.controls.PublishPeaks(dsp.Peaks{Output: level})
+			next, _ := p.Update(meterTick{})
+			p = next.(panel)
+		}
+		check := func(rig bool) {
+			t.Helper()
+			view := ansi.Strip(p.View().Content)
+			if !strings.Contains(view, "出力ゲインを確認") || strings.Contains(view, "Rig/") != rig {
+				t.Fatalf("key %c, want Rig=%t\n%s", key, rig, view)
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if ansi.StringWidth(line) >= p.width {
+					t.Fatal(view)
+				}
+			}
+		}
+		peak(1.25)
+		sendLibrary(&p, key)
+		peak(1)
+		check(true)
+		peak(1.5)
+		check(false)
+		// A pending dry peak must not be attributed to the newly active Rig.
+		p.controls.PublishPeaks(dsp.Peaks{Output: 2})
+		sendLibrary(&p, key)
+		peak(0)
+		check(false)
+		sendLibrary(&p, 'r')
+		peak(1)
+		check(true)
 	}
 }

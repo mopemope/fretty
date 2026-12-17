@@ -51,20 +51,17 @@ func meterRow(label string, current, held float32, width int) string {
 
 func (p panel) clipHint() string {
 	switch {
-	case p.held.Input >= 1:
-		if p.comparison != nil {
-			// MIX is pre-rendered audio, not the interface input.
-			return ""
-		}
+	// MIX can reach full scale after normalization. It must not mask POST.
+	case p.held.Input >= 1 && p.comparison == nil:
 		if p.demoTick != nil {
 			return "PRE デモ入力"
 		}
-		if p.tuning() && p.height < 12 {
+		if p.height == 10 {
 			return "PRE AMS-22 入力ゲイン↓"
 		}
 		return "PRE AMS-22の入力ゲインを下げる"
 	case p.held.Output >= 1:
-		if p.comparison != nil || p.tuning() || !p.hasEffects || p.controls.Bypassed() {
+		if !p.heldOutputWithEffects {
 			return "POST 出力ゲインを確認"
 		}
 		return "POST Rig/出力ゲインを確認"

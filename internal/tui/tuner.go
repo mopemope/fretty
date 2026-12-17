@@ -40,6 +40,7 @@ func (p *panel) toggleTuner() {
 	p.editNotice = ""
 	p.clicking = false
 	p.generation = p.controls.ToggleTuner()
+	p.meterModeChanged = true
 	p.tunerDisplay = tunerDisplay{}
 }
 
@@ -211,11 +212,11 @@ func (p panel) tunerLines(w int, state string) []string {
 	}
 	clip := p.clipHint()
 	gauge := tunerGauge(pitch, w)
-	if p.height < 12 && clip != "" {
+	if p.height == 10 && clip != "" {
 		gauge = tunerGauge(pitch, w-ansi.StringWidth(clip)-2) + "  " + clip
 	}
 	lines = append(lines, center(gauge), center(hint))
-	if p.height >= 12 {
+	if p.height >= 12 || (p.height == 11 && clip != "") {
 		lines = append(lines, center(clip))
 	}
 	keys := "m 消音 u 解除 r 消去 [t] 戻る q 終了"
