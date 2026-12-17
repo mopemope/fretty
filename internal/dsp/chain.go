@@ -2,7 +2,10 @@ package dsp
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"strings"
 )
 
@@ -152,9 +155,35 @@ func (b Block) ReadAsset() ([]byte, string, error) {
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	if b.SHA256 != "" && !strings.EqualFold(b.SHA256, digest) {
-		return nil, "", fmt.Errorf("SHA256 不一致: %q が変更されています", b.File)
+		return nil, "", fmt.Errorf("変更 (SHA256 不一致): %q", b.File)
 	}
 	return data, digest, nil
+}
+
+// ReadBlockAsset uses the same zero-based index as the editor. Put the
+// location and cause before unbounded IDs and paths for narrow displays.
+func (r Rig) ReadBlockAsset(i int) ([]byte, string, error) {
+	if i < 0 || i >= len(r.Blocks) {
+		return nil, "", fmt.Errorf("段のインデックスが範囲外です: %d", i)
+	}
+	b := r.Blocks[i]
+	data, hash, err := b.ReadAsset()
+	if err != nil {
+		var pathErr *fs.PathError
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			err = fmt.Errorf("見つかりません %q: %w", filepath.Base(b.File), err)
+		case errors.Is(err, fs.ErrPermission):
+			err = fmt.Errorf("権限不足: %w", err)
+		case errors.As(err, &pathErr):
+			err = fmt.Errorf("読込失敗 (%v): %w", pathErr.Err, err)
+		}
+		if b.Kind != "nam" && b.Kind != "ir" {
+			return nil, "", fmt.Errorf("%d段目 %w (ID %q)", i+1, err, b.ID)
+		}
+		return nil, "", fmt.Errorf("%d段目 %s %w (ID %q)", i+1, strings.ToUpper(b.Kind), err, b.ID)
+	}
+	return data, hash, nil
 }
 
 func (r Rig) Prepare() (*Mono, error) { return r.prepare(false) }
@@ -201,9 +230,9 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 		e.Blocks[index] = BlockEdit{b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
 		s := stage{right: b.Branch == "right", merged: b.Branch == "post"}
 		var info NAMInfo
-		data, _, err := b.ReadAsset()
+		data, _, err := r.ReadBlockAsset(index)
 		if err != nil {
-			return nil, fmt.Errorf("%q: %w", b.ID, err)
+			return nil, err
 		}
 		size := b.Size
 		switch b.Kind {

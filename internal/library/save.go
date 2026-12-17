@@ -39,9 +39,9 @@ func pin(p config.Preset, checkSizes bool) (config.Preset, error) {
 	}
 	p = Clone(p)
 	for i, b := range p.Rig.Blocks {
-		data, hash, err := b.ReadAsset()
+		data, hash, err := p.Rig.ReadBlockAsset(i)
 		if err != nil {
-			return config.Preset{}, fmt.Errorf("%q: %w", b.ID, err)
+			return config.Preset{}, err
 		}
 		b.SHA256 = hash
 		if checkSizes && b.Size != "" {
