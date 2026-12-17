@@ -83,9 +83,9 @@ func TestQueue(t *testing.T) {
 }
 
 func TestCalibration(t *testing.T) {
-	dir, c, _ := fixture(t)
-	path := c.Entries[0].Path
-	data, err := os.ReadFile(path)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "calibrated.nam")
+	data, err := os.ReadFile("../nam/testdata/synthetic.nam")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestCalibration(t *testing.T) {
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	c, err = library.Scan(dir)
+	c, err := library.Scan(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,5 +108,92 @@ func TestCalibration(t *testing.T) {
 	base.Rig.Blocks[0].SendCalibrated = true
 	if _, err := Resolve(c, s, base); err != Unsupported {
 		t.Fatal(err)
+	}
+}
+
+func TestReviewedMetadataSaved(t *testing.T) {
+	dir := t.TempDir()
+	const model = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"metadata":{"source":"https://example.org/?token=secret","modeled_by":"/secret","tags":["/secret"]},"weights":[1]}`
+	if err := os.WriteFile(filepath.Join(dir, "clean.nam"), []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Search(c, Query{}).Assets[0].Ref
+	a.Role = "amp_cab"
+	p, err := Resolve(c, PlanSpec{Version: 1, Amp: a}, config.Preset{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := library.SaveAs(dir, "saved.json", p); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := config.LoadRig(filepath.Join(dir, "saved.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := saved.Rig.Blocks[0]
+	if b.Author != "" || b.Source != "" || len(b.Tags) != 0 {
+		t.Fatal("unreviewed metadata restored")
+	}
+}
+
+func TestStageSkipsSilentAndFailed(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	dir := t.TempDir()
+	const header = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":`
+	for name, tail := range map[string]string{"a.nam": `false},"weights":[0]}`, "b.nam": `true},"weights":[3e38,3.4e38]}`, "c.nam": `false},"weights":[1]}`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(header+tail), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := library.Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var specs []PlanSpec
+	for _, a := range Search(c, Query{}).Assets {
+		a.Role = "amp_cab"
+		specs = append(specs, PlanSpec{Version: 1, Amp: a.Ref})
+	}
+	r := Evaluate(c, specs, true)
+	if r.Code != "ok" || len(r.Measurements) != 3 {
+		t.Fatal(r)
+	}
+	ms := r.Measurements
+	if ms[0].Code != "silent" || ms[1].Code != "prepare_failed" || ms[2].Code != "ok" || ms[2].Slot != 1 || ms[0].Slot != 0 || ms[1].Slot != 0 || ms[0].Trim != nil || ms[1].Trim != nil {
+		t.Fatal(ms)
+	}
+	batches, err := Batches()
+	if err != nil || len(batches) != 1 || len(batches[0].Plans) != 1 || batches[0].Plans[0].Amp != specs[2].Amp {
+		t.Fatal(batches, err)
+	}
+}
+
+func TestQueueRejectsLinkAndOversize(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", base)
+	id, err := store([]PlanSpec{{Version: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(base, "fretty-tone", id+".plan")
+	if err := os.Truncate(path, MaxJSON+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Batches(); err == nil {
+		t.Fatal("oversize")
+	}
+	other := filepath.Join(base, "external")
+	if err := os.Rename(path, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Batches(); err == nil {
+		t.Fatal("link")
 	}
 }

@@ -105,3 +105,84 @@ func TestToneCancelAndDrift(t *testing.T) {
 		t.Fatal("asset drift")
 	}
 }
+
+func TestTonePreservesMIDIAndControls(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p, s := testLibrary(t)
+	for _, name := range []string{"a.json", "z.json"} {
+		if err := library.SaveAs(s.Dir, name, p.browser.draft.Preset); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := s.Rescan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.controls.SetBypass(true)
+	p.input, p.output = -3, -8
+	p.controls.SetGains(p.input, p.output)
+	sendLibrary(&p, 'i')
+	original := p.currentPreset()
+	a := toneplan.Search(before, toneplan.Query{}).Assets[0].Ref
+	a.Role = "amp_cab"
+	r := toneplan.Evaluate(before, []toneplan.PlanSpec{{Version: 1, Amp: a, Bass: -2}}, true)
+	if r.Code != "ok" {
+		t.Fatal(r)
+	}
+	finishTone(t, &p, tea.KeyF4)
+	finishTone(t, &p, '1')
+	if !p.controls.Muted() || !p.controls.Bypassed() || p.input != -3 || p.output != -8 || s.Next != nil || p.browser.draft.Preset.InputDB != -3 || p.browser.draft.Preset.OutputDB != -8 || p.currentPreset().Rig.Master != original.Rig.Master {
+		t.Fatal("changed live controls")
+	}
+	after, err := s.Rescan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before.Entries) != len(after.Entries) {
+		t.Fatal("library changed")
+	}
+	for i := range 2 {
+		e := midiEvent{program: true, number: byte(i)}
+		x, y := midiRig(before.Entries, "", e), midiRig(after.Entries, "", e)
+		if x == nil || y == nil || x.Path != y.Path || x.Hash != y.Hash {
+			t.Fatal("MIDI order or Rig changed")
+		}
+	}
+}
+func TestToneMissingAsset(t *testing.T) {
+	p, s := tonePanel(t)
+	original := p.browser.draft.Preset
+	finishTone(t, &p, tea.KeyF4)
+	if err := os.Remove(s.Entries[0].Path); err != nil {
+		t.Fatal(err)
+	}
+	finishTone(t, &p, '1')
+	if p.browser.draft.Preset != original || p.browser.status == "" || s.Next != nil {
+		t.Fatal("missing asset accepted")
+	}
+}
+
+func TestToneReplaceDirty(t *testing.T) {
+	p, _ := tonePanel(t)
+	sendLibrary(&p, 'd')
+	dirty := p.browser.draft.Preset
+	finishTone(t, &p, tea.KeyF4)
+	for _, cancel := range []rune{'n', tea.KeyEsc} {
+		if sendLibrary(&p, '2') != nil || p.browser.paths.proposal.confirm != 2 {
+			t.Fatal("no confirmation")
+		}
+		sendLibrary(&p, cancel)
+		if p.browser.draft.Preset != dirty || p.browser.paths == nil {
+			t.Fatal("cancel")
+		}
+	}
+	sendLibrary(&p, '2')
+	finishTone(t, &p, 'y')
+	if p.browser.draft.Preset.Rig.Master.Treble != -2 {
+		t.Fatal("not applied")
+	}
+	sendLibrary(&p, 'u')
+	if p.browser.draft.Preset != dirty {
+		t.Fatal("undo")
+	}
+}

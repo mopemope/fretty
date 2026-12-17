@@ -636,6 +636,12 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if b.paths != nil && key != "q" {
+		if v := b.paths.proposal; v != nil && v.confirm != 0 {
+			if msg.IsRepeat {
+				return p, nil
+			}
+			return p, b.proposalKey(key)
+		}
 		if !msg.IsRepeat && b.paths.proposal != nil && (key == "tab" || key == "1" || key == "2" || key == "3") {
 			return p, b.proposalKey(key)
 		}
@@ -1168,6 +1174,9 @@ func (b *browser) lines(w, height int) []string {
 		return b.helpLines(title, w, height)
 	}
 	if b.paths != nil {
+		if v := b.paths.proposal; v != nil && v.confirm != 0 {
+			return []string{title, "未保存の Rig を置き換えますか？", fmt.Sprintf("提案 %d", v.confirm), "y 全段読込  n / Esc 取消"}
+		}
 		return b.paths.lines(title, w, height)
 	}
 	if b.details != nil {

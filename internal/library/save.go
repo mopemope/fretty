@@ -58,7 +58,7 @@ func pin(p config.Preset, checkSizes bool) (config.Preset, error) {
 				}
 			}
 		}
-		if b.Kind == "nam" {
+		if b.Kind == "nam" && !b.MetadataReviewed {
 			var e Entry
 			if e.metadata(data) == nil {
 				if b.Author == "" {

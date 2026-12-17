@@ -163,6 +163,9 @@ func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
 			}
 			b := e.Block(kind)
 			b.Role = ref.Role
+			b.MetadataReviewed = true
+			// Search tags are not part of the reviewed proposal.
+			b.Tags = nil
 			cr, err := credit(e)
 			if err != nil {
 				return dsp.Block{}, err

@@ -16,6 +16,7 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
+	Slot    int      `json:"stage_slot,omitzero"`
 	Left    Channel  `json:"left"`
 	Right   Channel  `json:"right"`
 	Opposed bool     `json:"negative_correlation"`
@@ -114,6 +115,14 @@ func Evaluate(c *library.Catalog, specs []PlanSpec, stage bool) Result {
 		r.Batch, err = store(eligible)
 		if err != nil {
 			r.Code = "handoff_failed"
+		} else {
+			slot := 0
+			for i, m := range r.Measurements {
+				if m.Code == "ok" {
+					slot++
+					r.Measurements[i].Slot = slot
+				}
+			}
 		}
 	}
 	return r
