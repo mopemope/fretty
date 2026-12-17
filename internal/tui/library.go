@@ -177,7 +177,40 @@ func (b *browser) entry() library.Entry {
 	return b.session.Entries[b.ids[b.cursor]]
 }
 
+// Compare the entire catalog, independent of tabs, filters and cursor order.
+// IncludeSaved may have appended a Rig out of path order.
+func rescanSummary(before, after *library.Catalog) string {
+	previous := make(map[string]int, len(before.Entries))
+	for i := range before.Entries {
+		previous[before.Entries[i].Path] = i
+	}
+	added, changed := 0, 0
+	for i := range after.Entries {
+		e := &after.Entries[i]
+		j, ok := previous[e.Path]
+		if !ok {
+			added++
+			continue
+		}
+		old := &before.Entries[j]
+		if old.Kind != e.Kind || old.Hash != e.Hash || old.Bytes != e.Bytes {
+			changed++
+		}
+		delete(previous, e.Path)
+	}
+	summary := fmt.Sprintf("追加%d 変更%d 削除%d 除外%d", added, changed, len(previous), after.Skipped)
+	// Keep all four counts visible even with a 36-cell status line and quotes.
+	if full := fmt.Sprintf("%d 件  %s", len(after.Entries), summary); ansi.StringWidth(full) <= 34 {
+		return full
+	}
+	if ansi.StringWidth(summary) > 34 {
+		return strings.ReplaceAll(summary, " ", "")
+	}
+	return summary
+}
+
 type rescanResult struct {
+	summary  string
 	catalog  *library.Catalog
 	restored *library.Session
 	err      error
@@ -192,7 +225,7 @@ func (b *browser) rescan() tea.Cmd {
 			return rescanResult{err: err}
 		}
 		restored, err := next.PrepareSelection(catalog)
-		return rescanResult{catalog: next, restored: restored, err: err}
+		return rescanResult{catalog: next, restored: restored, summary: rescanSummary(catalog, next), err: err}
 	}
 }
 
@@ -216,7 +249,7 @@ func (b *browser) finishRescan(result rescanResult) {
 	b.filter()
 	b.saveSelection("")
 	if b.prompt == "" {
-		b.status = fmt.Sprintf("再スキャン %d 件 除外 %d 件", len(result.catalog.Entries), result.catalog.Skipped)
+		b.status = result.summary
 	}
 }
 

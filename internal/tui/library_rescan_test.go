@@ -52,6 +52,13 @@ func TestLibraryRescan(t *testing.T) {
 	write("c.nam", `{"metadata":{"name":"changed"}}`)
 	write("cab.wav", "data")
 	rescanLibrary(t, &p)
+	if !strings.Contains(p.View().Content, "追加2 変更1 削除0 除外0") {
+		t.Fatal(p.View().Content)
+	}
+	rescanLibrary(t, &p)
+	if !strings.Contains(p.View().Content, "追加0 変更0 削除0 除外0") {
+		t.Fatal(p.View().Content)
+	}
 	e := b.entry()
 	if b.tab != 1 || b.view().Query != "nam" || len(b.ids) != 3 || len(b.tabs[2].ids) != 1 ||
 		e.Path != old.Path || e.Hash == old.Hash || !e.Favorite || e.Recent == 0 || b.draft.Preset.Rig != rig {
@@ -67,7 +74,11 @@ func TestLibraryRescan(t *testing.T) {
 	if err := os.Remove(old.Path); err != nil {
 		t.Fatal(err)
 	}
+	write("invalid.nam", "not JSON")
 	rescanLibrary(t, &p)
+	if !strings.Contains(p.View().Content, "追加0 変更0 削除1 除外1") {
+		t.Fatal(p.View().Content)
+	}
 	if len(b.ids) != 2 || b.entry().Favorite || b.entry().Path == old.Path || !b.session.RedoRecentDeletion() || b.session.Entries[1].Recent != 0 {
 		t.Fatal(b.session.Entries)
 	}
@@ -259,5 +270,13 @@ block_frames=128
 	e := p.browser.entry()
 	if !e.Favorite || p.browser.session.Dir != dir || e.Stages[0].Path != filepath.Join(root, "models", "amp.nam") {
 		t.Fatal(e)
+	}
+}
+
+func TestRescanSummary(t *testing.T) {
+	before := &library.Catalog{Entries: []library.Entry{{Path: "z", Hash: "old"}, {Path: "a", Hash: "keep", Favorite: true}, {Path: "b", Hash: "gone"}}}
+	after := &library.Catalog{Entries: []library.Entry{{Path: "a", Hash: "keep", Recent: 3}, {Path: "c", Hash: "gone"}, {Path: "z", Hash: "new"}}}
+	if got := rescanSummary(before, after); got != "3 件  追加1 変更1 削除1 除外0" {
+		t.Fatal(got)
 	}
 }
