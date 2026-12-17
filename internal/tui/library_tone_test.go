@@ -1,13 +1,17 @@
 package tui
 
 import (
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/toneplan"
 )
@@ -131,6 +135,9 @@ func TestTonePreservesMIDIAndControls(t *testing.T) {
 		t.Fatal(r)
 	}
 	finishTone(t, &p, tea.KeyF4)
+	if v := p.browser.paths; len(v.fixed) != 2 || !strings.Contains(v.fixed[1], "-2/+0/+0") || sendLibrary(&p, '2') != nil || p.browser.paths != v {
+		t.Fatal(p.View().Content)
+	}
 	finishTone(t, &p, '1')
 	if !p.controls.Muted() || !p.controls.Bypassed() || p.input != -3 || p.output != -8 || s.Next != nil || p.browser.draft.Preset.InputDB != -3 || p.browser.draft.Preset.OutputDB != -8 || p.currentPreset().Rig.Master != original.Rig.Master {
 		t.Fatal("changed live controls")
@@ -308,4 +315,160 @@ func TestToneRefinedBatch(t *testing.T) {
 		}
 	}
 	t.Fatal("original proposals changed")
+}
+
+func TestToneSummaryScrollAndSlots(t *testing.T) {
+	p, s := tonePanel(t)
+	batches, err := toneplan.Batches()
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := batches[0].Plans[0]
+	three := toneplan.PlanSpec{Version: 1, Amp: one.Amp, Gain: 3}
+	staged := toneplan.Evaluate(s.Catalog, []toneplan.PlanSpec{one, batches[0].Plans[1], three}, true)
+	if staged.Count != 3 {
+		t.Fatal(staged)
+	}
+	// Only slot two refers to a missing asset.
+	path := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "fretty-tone", staged.Batch+".plan")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch toneplan.Batch
+	if err := toneplan.Decode(data, &batch); err != nil {
+		t.Fatal(err)
+	}
+	batch.Plans[1].Amp.ID = strings.Repeat("0", 64)
+	changed, err := json.Marshal(batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, changed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	author := strings.Repeat("長い出典", 20)
+	s.Entries[0].Author = author
+	base := p.browser.draft.Preset.Rig
+	base.Blocks[0].InDB = -4
+	base.Master.Middle = 2
+	finishTone(t, &p, tea.KeyF4)
+	if !strings.Contains(p.View().Content, "提案 1/2組") {
+		t.Fatal(p.View().Content)
+	}
+	if p.browser.paths.proposal.batch.ID != staged.Batch {
+		finishTone(t, &p, tea.KeyTab)
+		if !strings.Contains(p.View().Content, "提案 2/2組") {
+			t.Fatal(p.View().Content)
+		}
+	}
+	v := p.browser.paths
+	if len(v.fixed) != 4 || !strings.HasPrefix(v.fixed[1], "1 可") || !strings.HasPrefix(v.fixed[2], "2 不可") || !strings.Contains(v.fixed[2], "+0/-2/-2") || strings.Join(strings.Fields(v.fixed[3]), " ") != "3 可 有 内蔵 +7 +0/-2/+0" {
+		t.Fatal(v.fixed)
+	}
+	if sendLibrary(&p, '2') != nil || p.browser.paths != v || v.proposal.confirm != 0 {
+		t.Fatal("invalid slot selected")
+	}
+	var detail strings.Builder
+	for {
+		lines := strings.Split(p.View().Content, "\n")
+		if len(lines) != 10 {
+			t.Fatal(lines)
+		}
+		for _, line := range lines {
+			if ansi.StringWidth(line) > 38 {
+				t.Fatal(line)
+			}
+		}
+		for i, row := range v.fixed {
+			if !strings.Contains(lines[i+2], row) {
+				t.Fatal(lines)
+			}
+		}
+		if v.top == 0 {
+			detail.WriteString(strings.Join(lines[6:8], ""))
+		}
+		detail.WriteString(lines[8])
+		top := v.top
+		sendLibrary(&p, tea.KeyDown)
+		if top == v.top {
+			break
+		}
+	}
+	got := strings.ReplaceAll(detail.String(), " ", "")
+	for _, want := range []string{staged.Batch, author, "アンプの歪み量を比較", "収録用途は申告値", one.Amp.SHA} {
+		if !strings.Contains(got, want) {
+			t.Fatal(want, got)
+		}
+	}
+	if strings.Contains(got, "RMS") {
+		t.Fatal("unexpected measurement")
+	}
+	finishTone(t, &p, '3')
+	if p.browser.draft.Preset.Rig.Blocks[0].InDB != 3 {
+		t.Fatal("slot renumbered")
+	}
+}
+
+func TestToneLossConfirmation(t *testing.T) {
+	p, s := tonePanel(t)
+	orig := p.browser.draft.Preset
+	orig.Rig.Gate.Enabled = true
+	orig.Rig.Pitch = dsp.Pitch{Semitones: 3, Mix: 1}
+	orig.Rig.Mixer = &dsp.Mixer{}
+	orig.Rig.Master.DC = true
+	orig.Rig.Blocks[0].EQ.Bands[0].Enabled = true
+	orig.Rig.Blocks[0].Normalize = true
+	orig.Rig.Blocks[0].Bypass = true
+	orig.Rig.Blocks[0].Mix = 0.5
+	orig.Rig.Blocks[0].OutDB = -3
+	if p.browser.unsaved() {
+		t.Fatal("expected saved Rig")
+	}
+	finishTone(t, &p, tea.KeyF4)
+	sendLibrary(&p, tea.KeyPgDown)
+	before := p.View().Content
+	for _, key := range []rune{'n', tea.KeyEsc} {
+		if sendLibrary(&p, '2') != nil {
+			t.Fatal("missing confirmation")
+		}
+		screen := p.View().Content
+		for _, line := range strings.Split(screen, "\n") {
+			if ansi.StringWidth(line) > 38 {
+				t.Fatal(line)
+			}
+		}
+		if strings.Count(screen, "\n") >= 10 || !strings.Contains(screen, "正規化 / Bypass / Mix / 段ゲイン") || !strings.Contains(screen, "Gate / Pitch / Mixer / DC / 段EQ") || strings.Contains(screen, "未保存") {
+			t.Fatal(screen)
+		}
+		sendLibrary(&p, key)
+		if p.View().Content != before || p.browser.draft.Preset != orig {
+			t.Fatal("cancel")
+		}
+	}
+	sendLibrary(&p, '2')
+	if err := os.WriteFile(s.Entries[0].Path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	finishTone(t, &p, 'y')
+	if p.browser.draft.Preset != orig || !p.muted || s.Next != nil || p.browser.status == "" {
+		t.Fatal("asset drift after confirmation")
+	}
+}
+
+func TestToneSavedStageLoss(t *testing.T) {
+	p, _ := tonePanel(t)
+	p.browser.draft.Preset.Rig.Blocks[0].Mix = 0.5
+	finishTone(t, &p, tea.KeyF4)
+	if sendLibrary(&p, '1') != nil || p.browser.paths.proposal.confirm != 1 || !strings.Contains(p.View().Content, "Mix") || p.browser.unsaved() {
+		t.Fatal(p.View().Content)
+	}
+	finishTone(t, &p, 'y')
+	if p.browser.draft.Preset.Rig.Blocks[0].Mix != 1 {
+		t.Fatal("not replaced")
+	}
+	sendLibrary(&p, 'u')
+	if p.browser.draft.Preset.Rig.Blocks[0].Mix != 0.5 {
+		t.Fatal("undo lost mix")
+	}
 }
