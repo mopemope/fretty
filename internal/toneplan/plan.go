@@ -2,10 +2,13 @@
 package toneplan
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,12 +21,14 @@ import (
 const MaxJSON = 16 << 10
 
 var (
-	Invalid     = errors.New("invalid_request")
-	Changed     = errors.New("asset_missing_or_changed")
-	Unknown     = errors.New("role_confirmation_required")
-	Double      = errors.New("double_cab")
-	Missing     = errors.New("cab_required")
-	Unsupported = errors.New("invalid_rig")
+	ConfigError  = errors.New("config_error")
+	libraryError = errors.New("library_error")
+	Invalid      = errors.New("invalid_request")
+	Changed      = errors.New("asset_missing_or_changed")
+	Unknown      = errors.New("role_confirmation_required")
+	Double       = errors.New("double_cab")
+	Missing      = errors.New("cab_required")
+	Unsupported  = errors.New("invalid_rig")
 )
 
 type Result struct {
@@ -38,10 +43,14 @@ type Result struct {
 }
 
 func Failure(err error) Result {
-	r := Result{Version: 1, Code: err.Error()}
+	// Never serialize arbitrary errors, even when they wrap a public code.
+	r := Result{Version: 1, Code: "internal_error"}
 	switch err {
 	case Changed, Unknown, Missing, Unsupported, NoMatch:
+		r.Code = err.Error()
 		r.Hints = []string{"TONE3000: 80s metal high gain full rig amp cab", "TONE3000: tight high gain amp head + closed back 4x12 cab IR"}
+	case Invalid, Double, ConfigError, libraryError, importFailed, cancelled:
+		r.Code = err.Error()
 	}
 	return r
 }
@@ -150,7 +159,21 @@ type PlanSpec struct {
 }
 
 func Decode(data []byte, v any) error {
-	if len(data) > MaxJSON || !strings.HasPrefix(strings.TrimSpace(string(data)), "{") || json.Unmarshal(data, v, json.RejectUnknownMembers(true)) != nil {
+	if len(data) > MaxJSON || jsontext.Value(data).Kind() != '{' {
+		return Invalid
+	}
+	// JSON null otherwise silently clears integers, booleans and optional references.
+	dec := jsontext.NewDecoder(bytes.NewReader(data))
+	for {
+		token, err := dec.ReadToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil || token.Kind() == 'n' {
+			return Invalid
+		}
+	}
+	if json.Unmarshal(data, v, json.RejectUnknownMembers(true)) != nil {
 		return Invalid
 	}
 	return nil

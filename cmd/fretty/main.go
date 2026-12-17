@@ -15,6 +15,7 @@ import (
 	"github.com/mopemope/fretty.go/internal/diagnostics"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/tonemcp"
 	"github.com/mopemope/fretty.go/internal/tui"
 )
 
@@ -26,6 +27,7 @@ const usage = `使い方:
   fretty config init
   fretty config validate [--file PATH]  (既定は XDG の fretty/config.toml)
   fretty config paths [--file PATH]  (設定ファイルと参照先を表示)
+  fretty mcp --stdio [--allow-stage]
   fretty tone search|plan --json  (標準入力から JSON)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
@@ -46,6 +48,17 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "mcp" {
+		stage := len(args) == 3 && args[2] == "--allow-stage"
+		if (len(args) != 2 && !stage) || args[1] != "--stdio" {
+			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage]")
+			return 2
+		}
+		if err := tonemcp.Serve(os.Stdin, stdout, stage); err != nil {
+			return 1
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "tone" {
 		return runTone(args[1:], os.Stdin, stdout)
 	}

@@ -1,6 +1,7 @@
 package toneplan
 
 import (
+	"context"
 	"math"
 
 	"github.com/mopemope/fretty.go/internal/config"
@@ -75,7 +76,7 @@ func match(ms []Measurement) {
 		}
 	}
 }
-func render(p config.Preset, dry []float32) Measurement {
+func render(ctx context.Context, p config.Preset, dry []float32) Measurement {
 	ready, err := library.Prepare(p)
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
@@ -84,6 +85,9 @@ func render(p config.Preset, dry []float32) Measurement {
 	m.SetMuted(false)
 	l, r := make([]float32, len(dry)), make([]float32, len(dry))
 	for i := 0; i < len(dry); i += 128 {
+		if ctx.Err() != nil {
+			return Measurement{Code: "cancelled"}
+		}
 		j := min(i+128, len(dry))
 		if ok, muted := m.ProcessStereoGeneration(l[i:j], r[i:j], dry[i:j], 0); !ok || muted {
 			return Measurement{Code: "processing_failed"}
@@ -92,38 +96,63 @@ func render(p config.Preset, dry []float32) Measurement {
 	return measure(l, r)
 }
 func Evaluate(c *library.Catalog, specs []PlanSpec, stage bool) Result {
+	r := evaluate(context.Background(), c, specs)
+	if stage {
+		r.Stage()
+	}
+	return r
+}
+func evaluate(ctx context.Context, c *library.Catalog, specs []PlanSpec) Result {
 	r, presets := resolvePlans(c, specs)
 	if r.Code != "ok" {
 		return r
 	}
 	dry := riff.Dry()
-	var eligible []PlanSpec
-	for i, p := range presets {
-		m := render(p, dry)
+	comparable := false
+	for _, p := range presets {
+		if ctx.Err() != nil {
+			return Failure(cancelled)
+		}
+		m := render(ctx, p, dry)
+		if ctx.Err() != nil {
+			return Failure(cancelled)
+		}
 		r.Measurements = append(r.Measurements, m)
+		comparable = comparable || m.Code == "ok"
+	}
+	match(r.Measurements)
+	if !comparable {
+		r.Code = "no_comparable_audio"
+	}
+	return r
+}
+
+// Stage publishes only a completed evaluation. The stdio event loop calls
+// this after it has accepted the result, never from a cancellable worker.
+func (r *Result) Stage() {
+	if r.Code != "ok" || r.Batch != "" || len(r.Measurements) == 0 || len(r.Measurements) != len(r.Plans) {
+		return
+	}
+	var eligible []PlanSpec
+	for i, m := range r.Measurements {
 		if m.Code == "ok" {
 			eligible = append(eligible, r.Plans[i])
 		}
 	}
-	match(r.Measurements)
 	if len(eligible) == 0 {
-		r.Code = "no_comparable_audio"
-		return r
+		return
 	}
-	if stage {
-		var err error
-		r.Batch, err = store(eligible)
-		if err != nil {
-			r.Code = "handoff_failed"
-		} else {
-			slot := 0
-			for i, m := range r.Measurements {
-				if m.Code == "ok" {
-					slot++
-					r.Measurements[i].Slot = slot
-				}
-			}
+	id, err := store(eligible)
+	if err != nil {
+		r.Code = "handoff_failed"
+		return
+	}
+	r.Batch = id
+	slot := 0
+	for i, m := range r.Measurements {
+		if m.Code == "ok" {
+			slot++
+			r.Measurements[i].Slot = slot
 		}
 	}
-	return r
 }

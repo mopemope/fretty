@@ -1,15 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json/v2"
-	"errors"
 	"io"
 	"os"
 
 	"github.com/charmbracelet/x/term"
 
 	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/toneplan"
 )
 
@@ -25,13 +24,13 @@ func runTone(args []string, in io.Reader, out io.Writer) int {
 }
 func tone(args []string, in io.Reader) toneplan.Result {
 	bad := toneplan.Failure(toneplan.Invalid)
-	cfg, err := config.LoadResolved("")
-	if err != nil {
-		return toneplan.Failure(errors.New("config_error"))
-	}
 	if len(args) == 5 && args[0] == "import" {
 		if in != os.Stdin || !term.IsTerminal(os.Stdin.Fd()) {
 			return bad
+		}
+		cfg, err := config.LoadResolved("")
+		if err != nil {
+			return toneplan.Failure(toneplan.ConfigError)
 		}
 		return toneplan.Import(cfg, args[1], toneplan.Credit{Author: args[2], Source: args[3], License: args[4]})
 	}
@@ -43,36 +42,9 @@ func tone(args []string, in io.Reader) toneplan.Result {
 	if err != nil {
 		return bad
 	}
-	c, err := library.ScanConfig(cfg)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || cfg.ModelDir == "" && cfg.IRDir == "" {
-			return toneplan.Failure(toneplan.NoMatch)
-		}
-		return toneplan.Failure(errors.New("library_error"))
+	r := toneplan.Execute(context.Background(), args[0], data)
+	if stage {
+		r.Stage()
 	}
-	switch args[0] {
-	case "search":
-		var q toneplan.Query
-		if toneplan.Decode(data, &q) == nil {
-			return toneplan.SearchLocal(c, q, cfg.Audio)
-		}
-	case "evaluate":
-		var req struct {
-			Version int                 `json:"version"`
-			Count   int                 `json:"count"`
-			Code    string              `json:"code"`
-			Plans   []toneplan.PlanSpec `json:"plans"`
-		}
-		if toneplan.Decode(data, &req) == nil && req.Version == 1 && req.Code == "ok" && req.Count == len(req.Plans) {
-			return toneplan.Evaluate(c, req.Plans, stage)
-		}
-	case "plan":
-		var req struct {
-			Plans []toneplan.PlanSpec `json:"plans"`
-		}
-		if toneplan.Decode(data, &req) == nil {
-			return toneplan.Plan(c, req.Plans)
-		}
-	}
-	return bad
+	return r
 }

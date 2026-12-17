@@ -13,7 +13,8 @@ import (
 	"github.com/mopemope/fretty.go/internal/toneplan"
 )
 
-func TestToneCLI(t *testing.T) {
+func toneFixture(t *testing.T) string {
+	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	path, err := config.Init()
@@ -35,6 +36,11 @@ func TestToneCLI(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "test.nam"), nam, 0600); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+func TestToneCLI(t *testing.T) {
+	dir := toneFixture(t)
 	call := func(input string, args ...string) (string, toneplan.Result) {
 		t.Helper()
 		var out bytes.Buffer
