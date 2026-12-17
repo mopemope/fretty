@@ -45,8 +45,8 @@ var libraryKeys = [...]keyPage{
 		"ファイル本体と★は残ります",
 	}},
 	{"Rig 編集", []string{
-		"←→ 段を選択  Enter 置換  + 追加",
-		"プリセットと Rig は全段を置換",
+		"下書き ←→段 Enter置換/空は追加 +追加",
+		"Rig・Preset は Enter/+ 全段読込",
 		"x 削除  d 複製  h / l 前後へ移動",
 		"n NAM 用途  z NAM サイズ / IR 用途",
 		"w 出力先  c ミキサー  j Pitch",
@@ -67,7 +67,7 @@ var libraryKeys = [...]keyPage{
 func (b *browser) keyPage(number int) keyPage {
 	page := libraryKeys[number-1]
 	if number == 1 {
-		mode := "v 試聴  p 確定  Esc / i 戻る  q 終了"
+		mode := "v 試聴  p 適用  Esc / i 戻る  q 終了"
 		if b.session.Offline {
 			mode = "Esc / q  終了"
 		}

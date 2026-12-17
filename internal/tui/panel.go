@@ -459,7 +459,7 @@ func (p panel) ampLines(w int, state string) []string {
 	}
 	if p.browser != nil {
 		if p.browser.visible {
-			lines = p.browser.lines(w, p.height)
+			lines = p.browser.lines(w, p.height, p.muted)
 			if !p.muted {
 				lines[0] = strings.Replace(lines[0], "MUTED", "LIVE   m 消音", 1)
 			}
