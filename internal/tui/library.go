@@ -395,7 +395,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if key == "a" {
 		if len(b.ids) > 0 {
-			b.details = newEntryDetails(s.Dir, b.entry())
+			b.details = newEntryDetails(s.Catalog, b.entry())
 		}
 		return p, nil
 	}

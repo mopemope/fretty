@@ -12,17 +12,23 @@ import (
 
 type detailField struct{ label, value string }
 
+type detailPage struct {
+	heading string
+	fields  [5]detailField
+}
+
 // Details are a snapshot of the selected catalog entry, independent of the
 // draft stage. No file access or metadata lookup during rendering.
 type entryDetails struct {
-	fields     [5]detailField
+	pages      []detailPage
+	page       int
 	field, top int
 	width      int
 	rows       []string
 }
 
-func newEntryDetails(dir string, e library.Entry) *entryDetails {
-	rel, err := filepath.Rel(dir, e.Path)
+func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
+	rel, err := filepath.Rel(c.Dir, e.Path)
 	if err != nil || !filepath.IsLocal(rel) {
 		rel = ""
 	}
@@ -30,10 +36,80 @@ func newEntryDetails(dir string, e library.Entry) *entryDetails {
 	if e.Kind == "rig" {
 		author = "各段の作者"
 	}
-	return &entryDetails{fields: [5]detailField{
+	d := &entryDetails{pages: make([]detailPage, 1, 1+len(e.Stages))}
+	d.pages[0].fields = [5]detailField{
 		{"相対パス", rel}, {author, e.Author}, {"配布元", e.Source},
 		{"利用条件", e.License}, {"SHA256", e.Hash},
-	}}
+	}
+	for i, stage := range e.Stages {
+		path, lookup := stagePaths(e.Path, stage.Path)
+		kind := "?"
+		switch stage.Kind {
+		case "nam", "ir":
+			kind = strings.ToUpper(stage.Kind)
+		}
+		d.pages = append(d.pages, detailPage{
+			heading: fmt.Sprintf("Rig %d/%d段 %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, stageHashStatus(c, stage, lookup)),
+			fields: [5]detailField{
+				{"パス (Rig 基準)", path}, {"作者", stage.Author}, {"配布元", stage.Source},
+				{"利用条件", stage.License}, {"保存 SHA256", stage.SHA256},
+			},
+		})
+	}
+	return d
+}
+
+// LoadRig prefixes relative references with the Rig directory. Preserve
+// their spelling: cleaning "absent/../amp.nam" could match an unrelated
+// catalog entry even though the original reference cannot be opened.
+func stagePaths(rig, asset string) (display, lookup string) {
+	dir, _ := filepath.Split(rig)
+	display, relative := strings.CutPrefix(asset, dir)
+	if !relative {
+		var err error
+		display, err = filepath.Rel(dir, asset)
+		if err != nil {
+			return "", ""
+		}
+	}
+	reference := asset
+	if relative {
+		reference = display
+	}
+	seenDir := false
+	for part := range strings.SplitSeq(reference, "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if seenDir {
+				return display, ""
+			}
+		default:
+			seenDir = true
+		}
+	}
+	return display, filepath.Clean(asset)
+}
+
+// Use only the catalog snapshot. A missing entry may also be outside the
+// scan root or skipped, so do not report the file as deleted.
+func stageHashStatus(c *library.Catalog, stage library.SavedStage, path string) string {
+	if stage.SHA256 == "" {
+		return "SHA 未記録"
+	}
+	if path == "" {
+		return "未照合"
+	}
+	for i := range c.Entries {
+		e := &c.Entries[i]
+		if e.Path == path && e.Kind == stage.Kind && e.Kind != "rig" && e.Hash != "" {
+			if strings.EqualFold(stage.SHA256, e.Hash) {
+				return "SHA 一覧と一致"
+			}
+			return "SHA 一覧と不一致"
+		}
+	}
+	return "一覧なし"
 }
 
 // Input has already been quoted. Measure the whole grapheme even when it
@@ -56,7 +132,7 @@ func detailPrefix(s string, width int) string {
 func (d *entryDetails) layout(w, height int) int {
 	if d.width != w || d.rows == nil {
 		d.width = w
-		value := d.fields[d.field].value
+		value := d.pages[d.page].fields[d.field].value
 		switch {
 		case strings.TrimSpace(value) == "":
 			value = "不明"
@@ -83,11 +159,21 @@ func (d *entryDetails) move(key string, w, height int) {
 	n := d.layout(w, height)
 	last := max(0, len(d.rows)-n)
 	field := d.field
+	count := len(d.pages[d.page].fields)
 	switch key {
+	case "[", "]":
+		delta := 1
+		if key == "[" {
+			delta = -1
+		}
+		page := (d.page + delta + len(d.pages)) % len(d.pages)
+		if page != d.page {
+			d.page, d.top, d.rows = page, 0, nil
+		}
 	case "left":
-		field = (field + len(d.fields) - 1) % len(d.fields)
+		field = (field + count - 1) % count
 	case "right":
-		field = (field + 1) % len(d.fields)
+		field = (field + 1) % count
 	case "1", "2", "3", "4", "5":
 		field = int(key[0] - '1')
 	case "up":
@@ -111,21 +197,27 @@ func (d *entryDetails) move(key string, w, height int) {
 func (b *browser) detailLines(title string, w, height int) []string {
 	d := b.details
 	n := d.layout(w, height)
-	e := b.entry()
 	end := min(d.top+n, len(d.rows))
 	lines := make([]string, n+5)
 	lines[0] = title
-	name := fmt.Sprintf("詳細 %d/%d %s %q", b.cursor+1, len(b.ids), e.Kind, e.Name)
+	name := d.pages[d.page].heading
+	if d.page == 0 {
+		e := b.entry()
+		name = fmt.Sprintf("詳細 %d/%d %s %q", b.cursor+1, len(b.ids), e.Kind, e.Name)
+	}
 	lines[1] = detailPrefix(name, w)
 	if len(lines[1]) < len(name) {
 		lines[1] = detailPrefix(lines[1], w-1) + "…"
 	}
-	lines[2] = fmt.Sprintf("%d/5 %s", d.field+1, d.fields[d.field].label)
+	lines[2] = fmt.Sprintf("%d/5 %s", d.field+1, d.pages[d.page].fields[d.field].label)
 	if len(d.rows) > n {
 		lines[2] += fmt.Sprintf("  %d/%d 行", d.top+1, len(d.rows))
 	}
 	copy(lines[3:], d.rows[d.top:end])
 	lines[n+3] = "1パス 2作者 3配布元 4条件 5SHA256"
 	lines[n+4] = "←→項目 ↑↓行 PgUp/Dn  Esc 戻る"
+	if len(d.pages) > 1 {
+		lines[n+4] = "[ ]段 ←→項目 ↑↓行 Esc戻る"
+	}
 	return lines
 }

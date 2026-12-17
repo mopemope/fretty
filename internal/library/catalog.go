@@ -21,7 +21,15 @@ const (
 	MaxBytes   = 512 << 20
 )
 
+// SavedStage contains only the reference and provenance stored in the Rig.
+// Path is resolved against the Rig directory, even if the asset is absent.
+type SavedStage struct {
+	Path, Kind, Branch              string
+	Author, Source, License, SHA256 string
+}
+
 type Entry struct {
+	Stages                                                      []SavedStage
 	Path, Kind, Name, Author, Make, Gear, Source, License, Hash string
 	Tags                                                        []string
 	Bytes                                                       int64
@@ -134,7 +142,12 @@ func (e *Entry) inspect() error {
 			return err
 		}
 		e.Name, e.Hash = p.Name, p.RigHash
+		e.Stages = make([]SavedStage, 0, len(p.Rig.Blocks))
 		for _, b := range p.Rig.Blocks {
+			e.Stages = append(e.Stages, SavedStage{
+				Path: b.File, Kind: b.Kind, Branch: b.Branch,
+				Author: b.Author, Source: b.Source, License: b.License, SHA256: b.SHA256,
+			})
 			if b.Author != "" {
 				e.Author += b.Author + " "
 			}
