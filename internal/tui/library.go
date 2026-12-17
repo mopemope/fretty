@@ -41,6 +41,7 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 var libraryKinds = [...]string{"all", "nam", "ir", "preset", "rig"}
 
 type libraryTab struct {
+	total     int   // Before search and favorite filtering.
 	recentIDs []int // Includes files hidden by search or favorites.
 	ids       []int
 	cursor    int
@@ -149,6 +150,7 @@ func (b *browser) filter() {
 				tab.recentIDs = append(tab.recentIDs, id)
 			}
 		}
+		tab.total = len(tab.ids)
 		tab.ids = b.session.ApplyView(tab.ids, b.session.View(kind))
 		tab.cursor = b.session.Cursor(kind, tab.ids)
 	}
@@ -1156,10 +1158,35 @@ func (b *browser) searchLines(title, prompt string, w, height int) []string {
 const minPaneWidth = 72 // 36 for controls, 3 for the divider, 33 for SHA256.
 
 func (b *browser) listRows(w, height int) int {
-	if w >= minPaneWidth {
-		return min(height-9, 20, max(6, len(b.tabs[0].ids), len(b.entry().Stages)+3))
+	// Reserve the same space across independently filtered tabs.
+	rows := 0
+	for i := range b.tabs {
+		tab := &b.tabs[i]
+		rows = max(rows, len(tab.ids))
+		if w >= minPaneWidth && len(tab.ids) > 0 {
+			entry := b.session.Entries[tab.ids[tab.cursor]]
+			rows = max(rows, len(entry.Stages)+3)
+		}
 	}
-	return max(0, min(height-11, 10, len(b.tabs[0].ids)))
+	if w >= minPaneWidth {
+		return min(height-9, 20, max(6, rows))
+	}
+	return max(0, min(height-11, 10, rows))
+}
+
+func (b *browser) emptySelection(view library.TabView) string {
+	switch {
+	case b.total > 0 && view.Query != "" && view.FavoritesOnly:
+		return "候補なし / Enter 検索解除 g ★解除"
+	case b.total > 0 && view.Query != "":
+		return "候補なし  / 空欄でEnter 検索解除"
+	case b.total > 0 && view.FavoritesOnly:
+		return "候補なし  g ★解除"
+	case b.session.Skipped > 0 || len(b.loadFailures) > 0:
+		return "候補なし F3 除外・読込失敗 F5 更新"
+	default:
+		return "候補なし 素材なし F2 設定 F5 更新"
+	}
 }
 
 func (b *browser) showList() bool {
@@ -1262,8 +1289,10 @@ func (b *browser) lines(w, height int) []string {
 		w = max(36, (fullWidth-2)/2)
 	}
 	e := b.entry()
-	selection := "候補なし"
-	if e.Path != "" {
+	var selection string
+	if len(b.ids) == 0 {
+		selection = b.emptySelection(view)
+	} else {
 		star := ""
 		if e.Favorite {
 			star = "★"
