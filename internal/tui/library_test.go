@@ -569,6 +569,9 @@ func TestLibraryAssetStatus(t *testing.T) {
 			} else {
 				b.draft.Change(q)
 			}
+			// Leave a pending redo to detect accidental history edits on failure.
+			b.draft.Rename("pending redo")
+			b.draft.Undo(false)
 			if tc.reason == "変更" {
 				err = os.WriteFile(path, []byte("changed"), 0600)
 			} else {
@@ -603,6 +606,10 @@ func TestLibraryAssetStatus(t *testing.T) {
 			}
 			if next != nil || b.busy || s.Next != nil || s.Return != nil || s.Clock != 0 || b.draft.Preset.Rig != before || !m.(panel).muted {
 				t.Fatal("failed operation changed state")
+			}
+			b.draft.Undo(true)
+			if b.draft.Preset.Name != "pending redo" {
+				t.Fatal("lost redo after asset failure")
 			}
 			if _, err := os.Stat(filepath.Join(s.Dir, "new.json")); !os.IsNotExist(err) {
 				t.Fatal(err)

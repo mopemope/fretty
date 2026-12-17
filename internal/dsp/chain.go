@@ -163,11 +163,20 @@ func (b Block) ReadAsset() ([]byte, string, error) {
 // ReadBlockAsset uses the same zero-based index as the editor. Put the
 // location and cause before unbounded IDs and paths for narrow displays.
 func (r Rig) ReadBlockAsset(i int) ([]byte, string, error) {
+	if i < 0 || i >= len(r.Blocks) {
+		return nil, "", fmt.Errorf("段のインデックスが範囲外です: %d", i)
+	}
 	b := r.Blocks[i]
 	data, hash, err := b.ReadAsset()
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		var pathErr *fs.PathError
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
 			err = fmt.Errorf("見つかりません %q: %w", filepath.Base(b.File), err)
+		case errors.Is(err, fs.ErrPermission):
+			err = fmt.Errorf("権限不足: %w", err)
+		case errors.As(err, &pathErr):
+			err = fmt.Errorf("読込失敗 (%v): %w", pathErr.Err, err)
 		}
 		if b.Kind != "nam" && b.Kind != "ir" {
 			return nil, "", fmt.Errorf("%d段目 %w (ID %q)", i+1, err, b.ID)
