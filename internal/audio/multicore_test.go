@@ -56,11 +56,15 @@ func multicoreFixture(t testing.TB, spec dsp.Rig, n int, doubled bool) *overlap 
 	return overlapFixture(t, a, b, n)
 }
 
+var multicoreCases = []overlapCase{
+	{name: "FX", taps: 256},
+	{name: "Wave8", width: 8, taps: 256},
+	{name: "TwoWave8", width: 8, twoNAM: true, taps: 256},
+}
+
 func TestMulticoreOverlap(t *testing.T) {
-	for _, tc := range []overlapCase{
-		{name: "Stereo", stereo: true, taps: 256},
-		{name: "TwoWave8", width: 8, twoNAM: true, taps: 256},
-	} {
+	cases := append(multicoreCases, overlapCase{name: "Stereo", stereo: true, taps: 256})
+	for _, tc := range cases {
 		spec := tc.rig(t)
 		sizes := []int{128}
 		if tc.stereo {
@@ -74,10 +78,18 @@ func TestMulticoreOverlap(t *testing.T) {
 					run := o.parallelRunner(t, n)
 					silence := make([]byte, len(o.out))
 					distinct := false
-					// Cross two fade boundaries, including partial final blocks.
-					for i := range 2*((overlapSamples+n-1)/n) + 1 {
+					// Both runners share mix. Check direction and position independently.
+					first, second := o.a, o.b
+					blocks := (overlapSamples + n - 1) / n
+					for i := range 2*blocks + 1 {
 						if !ref.process(n) || !run() || !bytes.Equal(ref.out, o.out) || !bytes.Equal(ref.temp, o.temp) {
 							t.Fatalf("block %d: fault, mute or PCM mismatch", i)
+						}
+						if (i+1)%blocks == 0 {
+							first, second = second, first
+						}
+						if o.a != first || o.b != second || o.pos != ((i+1)%blocks)*n {
+							t.Fatalf("block %d: unexpected fade direction or position %d", i, o.pos)
 						}
 						if !bytes.Equal(o.out, silence) && !bytes.Equal(o.temp, silence) && !bytes.Equal(o.out, o.temp) {
 							distinct = true
@@ -114,11 +126,7 @@ func TestMulticoreMute(t *testing.T) {
 
 func BenchmarkMulticoreOverlap(b *testing.B) {
 	const n = 128
-	for _, tc := range []overlapCase{
-		{name: "FX", taps: 256},
-		{name: "Wave8", width: 8, taps: 256},
-		{name: "TwoWave8", width: 8, twoNAM: true, taps: 256},
-	} {
+	for _, tc := range multicoreCases {
 		spec := tc.rig(b)
 		for _, factor := range []int{1, 2} {
 			for _, mode := range []string{"serial", "parallel"} {
