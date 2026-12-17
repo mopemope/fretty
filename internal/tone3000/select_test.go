@@ -336,8 +336,8 @@ func TestAsyncCallback(t *testing.T) {
 		}
 		defer resp.Body.Close()
 		body, err := io.ReadAll(resp.Body)
-		if err != nil || string(body) != "Return to FretTTY." {
-			t.Fatal("callback response truncated")
+		if err != nil || string(body) != "Return to FretTTY." || resp.ContentLength != int64(len(body)) {
+			t.Fatalf("incomplete callback response: content length %d, read %d, error %v", resp.ContentLength, len(body), err)
 		}
 		if err := <-finished; err != nil {
 			t.Fatal(err)
