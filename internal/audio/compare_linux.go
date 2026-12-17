@@ -25,7 +25,7 @@ func prepareComparison(ctx context.Context, paths [2]string) (riffSource, *tui.C
 		}
 		model, err := dsp.LoadNAM(path)
 		if err != nil {
-			return nil, nil, fmt.Errorf("モデル %d %q: %w", i+1, path, err)
+			return nil, nil, fmt.Errorf("Model %d %q: %w", i+1, path, err)
 		}
 		model.SetMuted(false)
 		track := make([]float32, len(dry))
@@ -35,7 +35,7 @@ func prepareComparison(ctx context.Context, paths [2]string) (riffSource, *tui.C
 			}
 			end := min(j+512, len(dry))
 			if !model.Process(track[j:end], dry[j:end]) {
-				return nil, nil, fmt.Errorf("モデル %d %q: %w", i+1, path, errInference)
+				return nil, nil, fmt.Errorf("Model %d %q: %w", i+1, path, errInference)
 			}
 		}
 		// Suppress a discontinuity at the loop seam, including DC offsets.

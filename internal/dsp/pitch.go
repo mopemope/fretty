@@ -13,7 +13,7 @@ type Pitch struct {
 
 func (p Pitch) Validate() error {
 	if p.Semitones < -24 || p.Semitones > 24 || !finite(p.Mix) || p.Mix < 0 || p.Mix > 1 {
-		return errors.New("pitch の semitones は -24〜24、mix は 0〜1 が必要です")
+		return errors.New("Set pitch semitones between -24 and 24 and mix between 0 and 1")
 	}
 	return nil
 }

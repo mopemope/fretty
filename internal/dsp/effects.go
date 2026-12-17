@@ -89,7 +89,7 @@ func (e Edit) compile(n int) (*plan, error) {
 	p := &plan{Edit: e, count: n}
 	g := e.Gate
 	if g.Threshold < -100 || g.Threshold > 0 || g.Hold < 0 || g.Hold > 1000 || g.Release < 1 || g.Release > 2000 || g.Range < 0 || g.Range > 100 {
-		return nil, errors.New("Gate の範囲が不正です")
+		return nil, errors.New("Invalid Gate range")
 	}
 	floor := linear(-float64(g.Range))
 	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - 5), floor, (1 - floor) / float64(g.Release*48), g.Hold * 48}
@@ -109,14 +109,14 @@ func (e Edit) compile(n int) (*plan, error) {
 		b := &p.Blocks[i]
 		s := &p.params[i]
 		if b.InDB < MinGainDB || b.InDB > MaxGainDB || b.OutDB < MinGainDB || b.OutDB > MaxGainDB || !finite(b.Mix) || b.Mix < 0 || b.Mix > 1 {
-			return nil, fmt.Errorf("block %d の gain または mix が不正です", i)
+			return nil, fmt.Errorf("Invalid gain or mix in block %d", i)
 		}
 		s.in, s.out = coefficients[b.InDB-MinGainDB], coefficients[b.OutDB-MinGainDB]
 		target := &s.post
 		if b.EQ.Position == "pre" {
 			target = &s.pre
 		} else if b.EQ.Position != "post" {
-			return nil, errors.New("EQ position は pre または post です")
+			return nil, errors.New("Set EQ position to pre or post")
 		}
 		for _, band := range b.EQ.Bands {
 			if err := target.add(band); err != nil {
@@ -137,7 +137,7 @@ func (c *Controls) Settings() Edit {
 func (c *Controls) UpdateEffects(e Edit) error {
 	old := c.effects.Load()
 	if old == nil {
-		return errors.New("Rig がありません")
+		return errors.New("Missing Rig")
 	}
 	p, err := e.compile(old.count)
 	if err != nil {
@@ -155,34 +155,34 @@ func (b Block) correction(info NAMInfo, device *float64) (Correction, error) {
 		return c, nil
 	}
 	if b.Kind != "nam" || b.Normalize && b.SendCalibrated {
-		return c, errors.New("補正は NAM 専用で、中間校正と正規化は排他です")
+		return c, errors.New("Correction requires NAM. Choose either send calibration or normalization")
 	}
 	valid := func(v *float64) bool { return v != nil && *v >= -40 && *v <= 40 }
 	if b.Calibrate || b.SendCalibrated {
 		if !valid(device) {
-			return c, errors.New("機材の --full-scale-dbu が必要です")
+			return c, errors.New("Specify the device level with --full-scale-dbu")
 		}
 		if b.Calibrate {
 			if !valid(info.InputLevelDBu) {
-				return c, errors.New("input_level_dbu が不明です")
+				return c, errors.New("Missing input_level_dbu")
 			}
 			c.Input = *device - *info.InputLevelDBu
 		}
 		if b.SendCalibrated {
 			if !valid(info.OutputLevelDBu) {
-				return c, errors.New("output_level_dbu が不明です")
+				return c, errors.New("Missing output_level_dbu")
 			}
 			c.Output = *info.OutputLevelDBu - *device
 		}
 	}
 	if b.Normalize {
 		if info.Loudness == nil || !(*info.Loudness >= -100 && *info.Loudness <= 0) {
-			return c, errors.New("loudness が不明です")
+			return c, errors.New("Missing loudness")
 		}
 		c.Output = -18 - *info.Loudness
 	}
 	if max(c.Input, 0)+max(c.Output, 0) > 12 {
-		return c, errors.New("補正の増幅が +12 dB を超えます")
+		return c, errors.New("Correction boost exceeds +12 dB")
 	}
 	return c, nil
 }

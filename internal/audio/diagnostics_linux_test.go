@@ -414,7 +414,7 @@ func TestDiagnosticsCompareIRStartup(t *testing.T) {
 		return nil, stop
 	}
 	err := runWith(t.Context(), cfg, nil, io.Discard, false, path, start)
-	if !errors.Is(err, stop) || !strings.Contains(err.Error(), "NAM なし") || strings.Contains(err.Error(), "NAM 1x") {
+	if !errors.Is(err, stop) || !strings.Contains(err.Error(), "No NAM") || strings.Contains(err.Error(), "NAM 1x") {
 		t.Fatal(err)
 	}
 	var out strings.Builder

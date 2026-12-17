@@ -245,6 +245,6 @@ func writeDiagnostics(f io.WriteCloser, limit time.Duration, report any) error {
 		}
 		return nil
 	case <-timer.C:
-		return errors.New("diagnostics: 書き出しがタイムアウトしました")
+		return errors.New("diagnostics: write timed out")
 	}
 }

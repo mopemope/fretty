@@ -22,7 +22,7 @@ func TestRun(t *testing.T) {
 	}
 	validate := func(path string) []string { return []string{"config", "validate", "--file", path} }
 	const body = `{"schema_version":1,"audio":{"input_device":"private","output_device":"out","input_channel":1,"sample_rate_hz":48000,"block_frames":256},"model_file":"missing.nam"}`
-	const success = "設定の形式を確認。機材・モデルは未検証\n"
+	const success = "Configuration format valid. Devices, models and playback were not tested.\n"
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -109,42 +109,42 @@ func TestPresetCommand(t *testing.T) {
 		code int
 		msg  string
 	}{
-		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--library", dir, "--diagnostics", report}, 1, "端末"},
-		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--library", "--diagnostics", report}, 1, "端末"},
-		{[]string{"tui", "--file", cfg, "--library"}, 1, "ライブラリ編集"},
-		{[]string{"tui", "--file", cfg, "--riff"}, 2, "使い方"},
-		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 1, "端末"},
-		{[]string{"tui", "--file", conflict, "--riff", "--compare", "a.nam", "b.nam"}, 1, "併用"},
-		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam"}, 2, "使い方"},
-		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", " "}, 2, "使い方"},
-		{[]string{"tui", "--file", cfg, "--compare", "a.nam", "b.nam"}, 2, "使い方"},
-		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam", "--diagnostics", report}, 2, "使い方"},
-		{[]string{"nam", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 2, "使い方"},
-		{[]string{"tui", "--file", cfg, "--preset", preset, "--block-frames", "128", "--diagnostics", report}, 1, "端末"},
-		{[]string{"tui", "--file", cfg, "--preset", preset, "--oversample", "2", "--block-frames", "128"}, 1, "端末"},
+		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--library", dir, "--diagnostics", report}, 1, "terminal"},
+		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--library", "--diagnostics", report}, 1, "terminal"},
+		{[]string{"tui", "--file", cfg, "--library"}, 1, "Library editing"},
+		{[]string{"tui", "--file", cfg, "--riff"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 1, "terminal"},
+		{[]string{"tui", "--file", conflict, "--riff", "--compare", "a.nam", "b.nam"}, 1, "Clear model_file"},
+		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", " "}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--compare", "a.nam", "b.nam"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam", "--diagnostics", report}, 2, "Usage"},
+		{[]string{"nam", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--block-frames", "128", "--diagnostics", report}, 1, "terminal"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--oversample", "2", "--block-frames", "128"}, 1, "terminal"},
 		{[]string{"tui", "--file", cfg, "--oversample", "2"}, 2, "NAM"},
 		{[]string{"nam", "--file", cfg, "--oversample", "2"}, 1, "model_file"},
-		{[]string{"nam", "--file", cfg, "--oversample", "4"}, 2, "使い方"},
-		{[]string{"bypass", "--file", cfg, "--oversample", "2"}, 2, "使い方"},
+		{[]string{"nam", "--file", cfg, "--oversample", "4"}, 2, "Usage"},
+		{[]string{"bypass", "--file", cfg, "--oversample", "2"}, 2, "Usage"},
 		{[]string{"tui", "--file", cfg, "--block-frames", "0"}, 2, "--block-frames"},
 		{[]string{"tui", "--file", cfg, "--block-frames", "127"}, 2, "--block-frames"},
 		{[]string{"tui", "--file", cfg, "--block-frames", "abc"}, 2, "--block-frames"},
-		{[]string{"tui", "--file", cfg, "--block-frames"}, 2, "使い方"},
-		{[]string{"tui", "--file", cfg, "--preset", preset, "--riff"}, 1, "端末"},
-		{[]string{"tui", "--file", cfg, "--preset"}, 2, "使い方"},
-		{[]string{"tui", "--file", cfg, "--preset", ""}, 2, "使い方"},
-		{[]string{"tui", "--file", cfg, "--preset", preset, "--preset", preset}, 2, "使い方"},
-		{[]string{"nam", "--file", cfg, "--preset", preset}, 2, "使い方"},
-		{[]string{"bypass", "--file", cfg, "--preset", preset}, 2, "使い方"},
-		{[]string{"tui", "--file", conflict, "--preset", preset}, 1, "併用"},
+		{[]string{"tui", "--file", cfg, "--block-frames"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--riff"}, 1, "terminal"},
+		{[]string{"tui", "--file", cfg, "--preset"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--preset", ""}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--preset", preset}, 2, "Usage"},
+		{[]string{"nam", "--file", cfg, "--preset", preset}, 2, "Usage"},
+		{[]string{"bypass", "--file", cfg, "--preset", preset}, 2, "Usage"},
+		{[]string{"tui", "--file", conflict, "--preset", preset}, 1, "Clear model_file"},
 		{[]string{"tui", "--file", cfg, "--preset", cfg}, 1, "preset:"},
 		{[]string{"tui", "--file", cfg, "--preset", filepath.Join(dir, "missing")}, 1, "preset:"},
-		{[]string{"tui", "--file", cfg, "--preset", preset}, 1, "端末"},
-		{[]string{"tui", "--file", cfg, "--preset", preset, "--diagnostics", report}, 1, "端末"},
+		{[]string{"tui", "--file", cfg, "--preset", preset}, 1, "terminal"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--diagnostics", report}, 1, "terminal"},
 	} {
 		var out, stderr bytes.Buffer
 		code := run(tc.args, &out, &stderr)
-		if code != tc.code || out.Len() != 0 || !(strings.Contains(stderr.String(), tc.msg) || tc.msg == "端末" && strings.Contains(stderr.String(), "CGO_ENABLED=1")) {
+		if code != tc.code || out.Len() != 0 || !(strings.Contains(stderr.String(), tc.msg) || tc.msg == "terminal" && strings.Contains(stderr.String(), "make build-audio")) {
 			t.Fatalf("%v: %d %q %q", tc.args, code, out.String(), stderr.String())
 		}
 	}
@@ -236,9 +236,9 @@ func TestWarnRigLocations(t *testing.T) {
 		{Kind: "ir", Role: "cab", Branch: "left"},
 		{Kind: "ir", Role: "cab", Branch: "right"},
 	}}})
-	if strings.Count(out.String(), "警告:") != 2 ||
-		!strings.Contains(out.String(), "left 1段目 amp_cab の直後に 2段目 cab IR") ||
-		!strings.Contains(out.String(), "right 1段目 amp_cab の直後に 3段目 cab IR") {
+	if strings.Count(out.String(), "Warning:") != 2 ||
+		!strings.Contains(out.String(), "left stage 1 amp_cab feeds stage 2 cab IR") ||
+		!strings.Contains(out.String(), "right stage 1 amp_cab feeds stage 3 cab IR") {
 		t.Fatal(out.String())
 	}
 }

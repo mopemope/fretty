@@ -54,9 +54,9 @@ func TestPeriods(t *testing.T) {
 		t.Fatal("incorrect periods")
 	}
 	var report bytes.Buffer
-	reportPeriod(&report, "入力", 128, 256)
-	reportPeriod(&report, "出力", 0, 256)
-	if !strings.Contains(report.String(), "異なります") || !strings.Contains(report.String(), "取得不可") {
+	reportPeriod(&report, "Input", 128, 256)
+	reportPeriod(&report, "Output", 0, 256)
+	if !strings.Contains(report.String(), "Input period 128 frames (requested 256)") || !strings.Contains(report.String(), "Output period unavailable") {
 		t.Fatal(report.String())
 	}
 }

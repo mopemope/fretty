@@ -17,7 +17,7 @@ import (
 
 const limit = 1 << 20
 
-var invalid = errors.New("診断 JSON の形式または値が不正です")
+var invalid = errors.New("Invalid diagnostics JSON. Check format and values")
 
 // Consume each required field exactly once, including escaped spellings.
 // Unlike decoding into a struct this also rejects case aliases and scalar nulls.
@@ -165,7 +165,7 @@ func (r *report) parse(data []byte) error {
 			return invalid
 		}
 	default:
-		return errors.New("未対応の診断バージョンです")
+		return errors.New("Unsupported diagnostics version")
 	}
 	switch r.request {
 	case 64, 128, 256, 512:
@@ -211,11 +211,11 @@ func (r *report) parse(data []byte) error {
 func readData(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, errors.New("通常ファイルを指定してください")
+		return nil, errors.New("Specify a regular file")
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil, errors.New("開けません")
+		return nil, errors.New("Cannot open file")
 	}
 	defer f.Close()
 	info, err = f.Stat()
@@ -224,10 +224,10 @@ func readData(path string) ([]byte, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
-		return nil, errors.New("読み取れません")
+		return nil, errors.New("Cannot read file")
 	}
 	if len(data) > limit {
-		return nil, errors.New("1 MiB を超えています")
+		return nil, errors.New("File exceeds 1 MiB")
 	}
 	return data, nil
 }

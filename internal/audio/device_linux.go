@@ -23,7 +23,7 @@ func pulseID(name string) (malgo.DeviceID, error) {
 	if len(name) == 0 || len(name) >= 256 || strings.ContainsAny(name, "\x00@") ||
 		strings.TrimSpace(name) != name || name == "default" || strings.HasSuffix(name, ".monitor") ||
 		name == "YOUR_INPUT" || name == "YOUR_OUTPUT" {
-		return id, errors.New("固定機材の PulseAudio source / sink 名を指定してください")
+		return id, errors.New("Specify both PulseAudio source and sink names")
 	}
 	copy(id[:], name)
 	return id, nil
@@ -35,7 +35,7 @@ func endpoint(ctx malgo.Context, kind malgo.DeviceType, id malgo.DeviceID) (malg
 		return malgo.DataFormat{}, err
 	}
 	if info.ID != id || len(info.Formats) != 1 {
-		return malgo.DataFormat{}, errors.New("指定した名前と機材の形式を確認できません")
+		return malgo.DataFormat{}, errors.New("Cannot verify device name or format. Check pactl list sources and pactl list sinks")
 	}
 	return info.Formats[0], nil
 }
@@ -85,11 +85,11 @@ func (p *periods) observe(msg string) {
 func reportPeriod(w io.Writer, name string, actual, want uint32) {
 	switch actual {
 	case 0:
-		fmt.Fprintf(w, "%s period は取得不可（希望 %d frames）\n", name, want)
+		fmt.Fprintf(w, "%s period unavailable (requested %d frames)\n", name, want)
 	case want:
 		fmt.Fprintf(w, "%s period %d frames\n", name, actual)
 	default:
-		fmt.Fprintf(w, "%s period %d frames（希望 %d と異なります）\n", name, actual, want)
+		fmt.Fprintf(w, "%s period %d frames (requested %d)\n", name, actual, want)
 	}
 }
 
@@ -126,7 +126,7 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 		return nil, fmt.Errorf("output_device: %w", err)
 	}
 	if sink.Channels != 2 {
-		return nil, fmt.Errorf("ステレオ出力が必要です（%d ch）", sink.Channels)
+		return nil, fmt.Errorf("Audio output must be stereo (2 channels). Got %d. Check audio.output_device", sink.Channels)
 	}
 	channels, channel := int(src.Channels), a.InputChannel
 	if riff {
@@ -160,24 +160,24 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 	}
 	s.dev = dev
 	if riff {
-		fmt.Fprintf(w, "自動演奏 → NAM → L/R、出力 %d Hz / %d frames（希望）\n", a.SampleRateHz, a.BlockFrames)
+		fmt.Fprintf(w, "Riff → NAM → L/R, requested output %d Hz / %d frames\n", a.SampleRateHz, a.BlockFrames)
 	} else {
-		fmt.Fprintf(w, "希望 %d Hz / %d frames、入力 %d ch の index %d → L/R\n", a.SampleRateHz, a.BlockFrames, src.Channels, a.InputChannel)
-		fmt.Fprintf(w, "PulseAudio source/sink %d/%d Hz、入出力ストリーム %d/%d Hz\n", src.SampleRate, sink.SampleRate, dev.CaptureInternalSampleRate(), dev.PlaybackInternalSampleRate())
-		reportPeriod(w, "入力", p.capture.Load(), cfg.PeriodSizeInFrames)
+		fmt.Fprintf(w, "Requested %d Hz / %d frames, input %d channels, index %d → L/R\n", a.SampleRateHz, a.BlockFrames, src.Channels, a.InputChannel)
+		fmt.Fprintf(w, "PulseAudio source/sink %d/%d Hz, input/output streams %d/%d Hz\n", src.SampleRate, sink.SampleRate, dev.CaptureInternalSampleRate(), dev.PlaybackInternalSampleRate())
+		reportPeriod(w, "Input", p.capture.Load(), cfg.PeriodSizeInFrames)
 	}
 	if (!riff && src.SampleRate != cfg.SampleRate) || sink.SampleRate != cfg.SampleRate {
-		fmt.Fprintln(w, "source / sink のレートが希望値と異なります。サーバー側で変換される可能性があります")
+		fmt.Fprintln(w, "Source or sink rate differs from the request. The server may resample audio")
 	}
-	reportPeriod(w, "出力", p.playback.Load(), cfg.PeriodSizeInFrames)
+	reportPeriod(w, "Output", p.playback.Load(), cfg.PeriodSizeInFrames)
 	badCapture := !riff && (dev.CaptureInternalSampleRate() != cfg.SampleRate || dev.CaptureFormat() != malgo.FormatF32 ||
 		dev.CaptureChannels() != src.Channels || dev.CaptureInternalChannels() != src.Channels)
 	if badCapture || dev.SampleRate() != cfg.SampleRate || dev.PlaybackInternalSampleRate() != cfg.SampleRate ||
 		dev.PlaybackFormat() != malgo.FormatF32 || dev.PlaybackChannels() != 2 || dev.PlaybackInternalChannels() != 2 {
-		return nil, errors.New("交渉後の形式が 48 kHz / F32 / 指定チャンネル数と一致しません")
+		return nil, errors.New("Stream format mismatch. Check for 48 kHz, F32 and the configured channel count")
 	}
 	if err := dev.Start(); err != nil {
-		return nil, fmt.Errorf("開始: %w", err)
+		return nil, fmt.Errorf("Cannot start audio: %w", err)
 	}
 	s.started = true
 	ready = true

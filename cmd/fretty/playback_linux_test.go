@@ -36,9 +36,9 @@ func TestNAMCommand(t *testing.T) {
 	const body = `{"schema_version":1,"audio":{"input_device":"YOUR_INPUT","output_device":"YOUR_OUTPUT","input_channel":0,"sample_rate_hz":48000,"block_frames":256},"model_file":%q}`
 	for _, tc := range []struct{ model, msg string }{
 		{"amp model.nam", "input_device:"}, {abs, "input_device:"},
-		{"bad.nam", "NAM モデル"}, {"wrong-rate.nam", "48000 Hz"},
+		{"bad.nam", "NAM model"}, {"wrong-rate.nam", "48000 Hz"},
 		{"missing.nam", "model_file:"}, {"~/amp model.nam", "model_file:"}, {"$MODELS/amp model.nam", "model_file:"},
-		{".", "通常ファイル"}, {"", "model_file が必要"},
+		{".", "regular file"}, {"", "Set model_file"},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
 			path := write("config.json", []byte(fmt.Sprintf(body, tc.model)))
@@ -53,7 +53,7 @@ func TestNAMCommand(t *testing.T) {
 
 func TestTUIRequiresTerminal(t *testing.T) {
 	var out, stderr bytes.Buffer
-	if code := run([]string{"tui", "--file", "../../examples/config.json"}, &out, &stderr); code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "端末") {
+	if code := run([]string{"tui", "--file", "../../examples/config.json"}, &out, &stderr); code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "terminal") {
 		t.Fatal(code, out.String(), stderr.String())
 	}
 }
@@ -71,10 +71,10 @@ func TestDiagnosticsCLI(t *testing.T) {
 		}
 	}
 	const example = "../../examples/config.json"
-	check(2, "使い方", "nam", "--file", example, "--diagnostics")
-	check(2, "使い方", "bypass", "--file", example, "--diagnostics", "")
-	check(2, "使い方", "tui", "--file", example, "--other", path)
-	check(1, "端末", "tui", "--file", example, "--diagnostics", path)
+	check(2, "Usage", "nam", "--file", example, "--diagnostics")
+	check(2, "Usage", "bypass", "--file", example, "--diagnostics", "")
+	check(2, "Usage", "tui", "--file", example, "--other", path)
+	check(1, "terminal", "tui", "--file", example, "--diagnostics", path)
 	// Invalid placeholders fail before malgo initialization.
 	check(1, "input_device", "bypass", "--file", example, "--diagnostics", path)
 	info, err := os.Stat(path)

@@ -51,7 +51,7 @@ func destination(exclude []string) (string, error) {
 	}
 	base = strings.TrimRight(base, "/")
 	if !filepath.IsAbs(base) || filepath.Clean(base) != base || !utf8.ValidString(base) || strings.IndexFunc(base, unicode.IsControl) >= 0 {
-		return "", errors.New("録音先のパスが不正です")
+		return "", errors.New("Invalid recording path")
 	}
 	path := filepath.Join(base, "fretty", "recordings")
 	cwd, err := os.Getwd()
@@ -70,7 +70,7 @@ func destination(exclude []string) (string, error) {
 			abs = resolved
 		}
 		if rel, e := filepath.Rel(abs, path); e == nil && (rel == "." || filepath.IsLocal(rel)) {
-			return "", errors.New("作業場所・素材の下には録音できません")
+			return "", errors.New("Choose a recording folder outside the workspace and asset folders")
 		}
 	}
 	return path, nil
@@ -111,7 +111,7 @@ func privateDir(path string, create bool) (*os.Root, error) {
 		safe := info.Mode().Perm()&0022 == 0
 		if !info.IsDir() || !trusted || (!safe && info.Mode()&os.ModeSticky == 0) ||
 			(i >= len(parts)-3 && (!mine || !safe)) || (i >= len(parts)-2 && info.Mode().Perm() != 0700) {
-			return nil, fmt.Errorf("録音先の所有者・権限・リンクを確認してください (%q)", name)
+			return nil, fmt.Errorf("Check recording directory ownership, permissions and links (%q)", name)
 		}
 		next, e := root.OpenRoot(name)
 		if e != nil {
@@ -121,11 +121,11 @@ func privateDir(path string, create bool) (*os.Root, error) {
 		root = next
 		actual, e := root.Stat(".")
 		if e != nil || !os.SameFile(info, actual) {
-			return nil, errors.New("録音先が変更されました")
+			return nil, errors.New("Recording directory changed")
 		}
 		if mine && safe {
 			if _, e := root.Lstat(".git"); e == nil || !errors.Is(e, os.ErrNotExist) {
-				return nil, errors.New("Git 作業場所には録音できません")
+				return nil, errors.New("Choose a recording folder outside Git worktrees")
 			}
 		}
 	}
@@ -154,9 +154,9 @@ func newWAV(exclude []string, open func(*os.Root) (*os.File, error), link linkFu
 	if err != nil {
 		dir.Close()
 		if errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.EISDIR) || errors.Is(err, syscall.EINVAL) {
-			return nil, fmt.Errorf("O_TMPFILE 非対応: %w", err)
+			return nil, fmt.Errorf("O_TMPFILE unsupported: %w", err)
 		}
-		return nil, fmt.Errorf("録音の匿名一時ファイルを作成できません: %w", err)
+		return nil, fmt.Errorf("Cannot create an anonymous recording file: %w", err)
 	}
 	w := &WAV{dir: dir, name: name, f: f, link: link}
 	w.inode, err = pin(f)
@@ -166,7 +166,7 @@ func newWAV(exclude []string, open func(*os.Root) (*os.File, error), link linkFu
 	if err == nil {
 		w.source, err = selectSource(w.inode, dir, link)
 		if err != nil {
-			err = fmt.Errorf("録音公開不可: %w", err)
+			err = fmt.Errorf("Cannot publish recording: %w", err)
 		}
 	}
 	if err == nil {
@@ -200,7 +200,7 @@ func (w *WAV) WriteBlock(raw []byte) error {
 		return w.failure
 	}
 	if len(raw)%8 != 0 {
-		w.failure = errors.New("不完全な録音フレーム")
+		w.failure = errors.New("Incomplete recording frame")
 		return w.failure
 	}
 	raw = raw[:min(len(raw), 8*(MaxFrames-w.frames))]
@@ -221,7 +221,7 @@ func (w *WAV) WriteBlock(raw []byte) error {
 
 func (w *WAV) finalize() error {
 	if w.frames == 0 {
-		return errors.New("録音が空です")
+		return errors.New("Empty recording")
 	}
 	var h [44]byte
 	le := binary.LittleEndian
@@ -263,7 +263,7 @@ func (w *WAV) verifyDir() error {
 		return err
 	}
 	if !os.SameFile(a, b) {
-		return errors.New("録音先が変更されました")
+		return errors.New("Recording directory changed")
 	}
 	return nil
 }
@@ -274,7 +274,7 @@ func (w *WAV) verifyInode(size int64) error {
 		return err
 	}
 	if !info.Mode().IsRegular() || owner(info) != uint32(os.Geteuid()) || info.Mode().Perm() != 0600 || info.Sys().(*syscall.Stat_t).Nlink != 0 || info.Size() != size {
-		return errors.New("録音ファイルの所有者・権限・リンク数・サイズが不正です")
+		return errors.New("Check recording file ownership, permissions, link count and size")
 	}
 	return nil
 }
@@ -316,17 +316,17 @@ func (w *WAV) Finish(abort error, permit func(string) error, check func() error)
 		}
 	}
 	if err = w.link(w.source, dir, w.name, check); err != nil {
-		return "", fmt.Errorf("録音を公開できません: %w", err)
+		return "", fmt.Errorf("Cannot publish recording: %w", err)
 	}
 	// A changed directory or destination must not be announced as a
 	// confirmed save. The successful link is never undone by path.
 	if err = w.verifyDir(); err != nil {
-		return "", fmt.Errorf("録音公開後の保存先未確認 %q: %w", path, err)
+		return "", fmt.Errorf("Recording published but destination unverified %q: %w", path, err)
 	}
 	actual, err := w.dir.Lstat(w.name)
 	source, statErr := w.inode.Stat()
 	if err != nil || statErr != nil || !os.SameFile(source, actual) {
-		return "", fmt.Errorf("録音公開後のファイル未確認 %q", path)
+		return "", fmt.Errorf("Recording published but file unverified %q", path)
 	}
 	return path, nil
 }

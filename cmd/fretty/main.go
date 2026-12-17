@@ -19,28 +19,28 @@ import (
 	"github.com/mopemope/fretty.go/internal/tui"
 )
 
-const usage = `使い方:
+const usage = `Usage:
   fretty help | --help
   fretty version
   fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
-  fretty config validate [--file PATH]  (既定は XDG の fretty/config.toml)
-  fretty config paths [--file PATH]  (設定ファイルと参照先を表示)
+  fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
+  fretty config paths [--file PATH]  (show config and resolved paths)
   fretty mcp --stdio [--allow-stage]
-  fretty tone search|plan|refine --json  (標準入力から JSON)
+  fretty tone search|plan|refine --json  (read JSON from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N]
   fretty model check --file PATH.nam [--size default|smallest|full]
-  fretty tui [--file PATH] --library [DIR]  (オフライン編集)
-  fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
-  fretty tui [--file PATH] --riff --compare A.nam B.nam  (Linux + cgo, モデル比較, 起動時ミュート)
-  fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
-  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
-  fretty nam [--file PATH] [--oversample 2] [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
-  fretty bypass [--file PATH] [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
+  fretty tui [--file PATH] --library [DIR]  (offline editor)
+  fretty tui --demo     (interactive terminal, silent, no audio device)
+  fretty tui [--file PATH] --riff --compare A.nam B.nam  (Linux + cgo, compare models, starts muted)
+  fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
+  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
+  fretty nam [--file PATH] [--oversample 2] [--diagnostics PATH]     (Linux + cgo, requires model_file, starts muted)
+  fretty bypass [--file PATH] [--diagnostics PATH]  (Linux + cgo, starts muted)
 `
 
 func main() {
@@ -110,7 +110,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "%s  %d B  %q  %q  %q  %q  %q  %q\n", e.Kind, e.Bytes, e.Name, e.Author, e.Make, e.Gear, e.Tags, e.Path)
 		}
 		if catalog.Skipped != 0 {
-			fmt.Fprintf(stderr, "除外 %d 件\n", catalog.Skipped)
+			fmt.Fprintf(stderr, "Skipped %d entries\n", catalog.Skipped)
 		}
 	case len(args) == 1 && args[0] == "version":
 		version := "devel"
@@ -121,7 +121,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case len(args) == 2 && args[0] == "tui" && args[1] == "--demo":
 		out, ok := stdout.(*os.File)
 		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
-			fmt.Fprintln(stderr, "tui --demo には標準入力と標準出力の両方に端末が必要です")
+			fmt.Fprintln(stderr, "tui --demo requires a terminal on stdin and stdout")
 			return 1
 		}
 		if err := tui.RunDemo(os.Stdin, out); err != nil {
@@ -149,7 +149,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 			out, ok := stdout.(*os.File)
 			if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
-				fmt.Fprintln(stderr, "ライブラリ編集には端末が必要です")
+				fmt.Fprintln(stderr, "Library editing requires an interactive terminal")
 				return 1
 			}
 			if err := tui.RunLibrary(os.Stdin, out, cfg); err != nil {
@@ -195,7 +195,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		var midi string
 		if withLibrary && len(opts) >= 2 && opts[0] == "--midi" {
 			if !tui.ValidMIDIPath(opts[1]) {
-				fmt.Fprintln(stderr, "--midi は /dev/snd/midiC番号D番号 を指定してください")
+				fmt.Fprintln(stderr, "Set --midi to an ALSA device such as /dev/snd/midiC0D0")
 				return 2
 			}
 			midi, opts = opts[1], opts[2:]
@@ -208,7 +208,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--block-frames" {
 			n, err := strconv.Atoi(opts[1])
 			if err != nil || !config.ValidBlockFrames(n) {
-				fmt.Fprintln(stderr, "--block-frames は 64、128、256、512 のいずれかを指定してください")
+				fmt.Fprintln(stderr, "Set --block-frames to 64, 128, 256 or 512")
 				return 2
 			}
 			frames, opts = n, opts[2:]
@@ -225,18 +225,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if args[0] == "bypass" && cfg.ModelFile != "" {
-			fmt.Fprintln(stderr, "bypass では model_file を空にしてください")
+			fmt.Fprintln(stderr, "Clear model_file for bypass")
 			return 1
 		}
 		if compare[0] != "" {
 			if cfg.ModelFile != "" {
-				fmt.Fprintln(stderr, "model_file と --compare は併用できません")
+				fmt.Fprintln(stderr, "Clear model_file before using --compare")
 				return 1
 			}
 			cfg.Compare = compare
 		} else if rig != "" {
 			if cfg.ModelFile != "" {
-				fmt.Fprintln(stderr, "model_file と --rig は併用できません")
+				fmt.Fprintln(stderr, "Clear model_file before using --rig")
 				return 1
 			}
 			cfg.Preset, err = cfg.LoadRig(rig)
@@ -248,7 +248,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			warnRig(stderr, cfg.Preset)
 		} else if preset != "" {
 			if cfg.ModelFile != "" {
-				fmt.Fprintln(stderr, "機材設定の model_file と --preset は併用できません")
+				fmt.Fprintln(stderr, "Clear model_file in the device config before using --preset")
 				return 1
 			}
 			cfg.Preset, err = cfg.LoadPreset(preset)
@@ -258,7 +258,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 		} else if args[0] == "nam" || cfg.ModelFile != "" {
 			if strings.TrimSpace(cfg.ModelFile) == "" {
-				fmt.Fprintln(stderr, "nam には model_file が必要です")
+				fmt.Fprintln(stderr, "Set model_file to use nam")
 				return 1
 			}
 		}
@@ -266,7 +266,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			cfg.Audio.BlockFrames = frames
 		}
 		if oversample && !cfg.HasEffects() {
-			fmt.Fprintln(stderr, "--oversample 2 には NAM または Rig が必要です")
+			fmt.Fprintln(stderr, "--oversample 2 requires a NAM or Rig")
 			return 2
 		}
 		cfg.Oversample = oversample
@@ -307,7 +307,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		m.SetGains(p.InputDB, p.OutputDB)
 		m.SetMuted(false)
 		if !m.ProbeRig() {
-			fmt.Fprintln(stderr, "Rig 非有限出力")
+			fmt.Fprintln(stderr, "Non-finite Rig output. Check stage levels")
 			return 1
 		}
 		for i, b := range p.Rig.Blocks {
@@ -315,18 +315,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stdout, "[%s] ", b.Branch)
 			}
 			c := m.Correction(i)
-			fmt.Fprintf(stdout, "%q 補正 IN %+.2f / OUT %+.2f dB\n", b.ID, c.Input, c.Output)
+			fmt.Fprintf(stdout, "%q trim IN %+.2f / OUT %+.2f dB\n", b.ID, c.Input, c.Output)
 		}
 		warnRig(stderr, p)
 		if p.Rig.Mixer != nil && p.Rig.Mixer.AutoAlign {
 			l, r := m.Alignment()
-			fmt.Fprintf(stdout, "Auto Align 追加遅延 L=%d R=%d samples\n", l, r)
+			fmt.Fprintf(stdout, "Auto Align added delay L=%d R=%d samples\n", l, r)
 		}
 		if m.HasStereoIR() {
 			if p.Rig.Blocks[len(p.Rig.Blocks)-1].Branch == "post" {
-				fmt.Fprintln(stdout, "共有後段: stereo IR (L/R)")
+				fmt.Fprintln(stdout, "Shared post stage: stereo IR (L/R)")
 			} else {
-				fmt.Fprintln(stdout, "最終段: stereo IR (L/R)")
+				fmt.Fprintln(stdout, "Final stage: stereo IR (L/R)")
 			}
 		}
 		fmt.Fprintf(stdout, "Rig %q: %d blocks OK\n", p.Name, len(p.Rig.Blocks))
@@ -340,16 +340,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		info, err := dsp.CheckSizedNAM(args[3], size)
 		if err != nil {
-			fmt.Fprintln(stderr, "NAM 事前チェック失敗:", err)
+			fmt.Fprintln(stderr, "NAM check failed:", err)
 			return 1
 		}
 		fmt.Fprintf(stdout, "backend: %s\n", info.Backend)
-		fmt.Fprintf(stdout, "size: %s / 切替境界: %v / gear: %q\n", info.Size, info.Sizes, info.GearType)
-		name := "不明"
+		fmt.Fprintf(stdout, "size: %s / switch points: %v / gear: %q\n", info.Size, info.Sizes, info.GearType)
+		name := "Unknown"
 		if strings.TrimSpace(info.Name) != "" {
 			name = strconv.Quote(info.Name)
 		}
-		fmt.Fprintf(stdout, "名前: %s\n形式: %s (NAM %s)\n周波数: %g Hz / mono\n読込・簡易推論: 成功（出力は有限）\n", name, info.Architecture, info.Version, info.SampleRate)
+		fmt.Fprintf(stdout, "Name: %s\nFormat: %s (NAM %s)\nRate: %g Hz / mono\nLoaded and tested with finite output\n", name, info.Architecture, info.Version, info.SampleRate)
 	case len(args) == 2 && args[0] == "config" && args[1] == "init":
 		path, err := config.Init()
 		if err != nil {
@@ -373,7 +373,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "設定の形式を確認。機材・モデルは未検証")
+		fmt.Fprintln(stdout, "Configuration format valid. Devices, models and playback were not tested.")
 	default:
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -390,7 +390,7 @@ func printConfigPaths(out io.Writer, path string) error {
 	fmt.Fprintf(out, "config = %q\n", cfg.SourcePath)
 	printPath := func(key, value string) {
 		if value == "" {
-			fmt.Fprintf(out, "%s = (未設定)\n", key)
+			fmt.Fprintf(out, "%s = (unset)\n", key)
 		} else {
 			fmt.Fprintf(out, "%s = %q\n", key, value)
 		}
@@ -415,16 +415,16 @@ func warnRig(w io.Writer, p config.Preset) {
 	for _, pair := range p.DoubleCabPairs() {
 		branch := pair.Branch
 		if branch == "" {
-			branch = "共通"
+			branch = "shared"
 		}
-		fmt.Fprintf(w, "警告: %s %d段目 amp_cab の直後に %d段目 cab IR があります。キャビネットの二重適用を確認してください\n", branch, pair.NAM, pair.IR)
+		fmt.Fprintf(w, "Warning: %s stage %d amp_cab feeds stage %d cab IR. Check for double cabinet filtering.\n", branch, pair.NAM, pair.IR)
 	}
 }
 
 func fullScale(arg string) (*float64, error) {
 	v, err := strconv.ParseFloat(arg, 64)
 	if err != nil || !(v >= -40 && v <= 40) {
-		return nil, fmt.Errorf("--full-scale-dbu は -40〜40 が必要です")
+		return nil, fmt.Errorf("Set --full-scale-dbu between -40 and 40")
 	}
 	return &v, nil
 }

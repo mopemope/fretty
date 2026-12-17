@@ -35,7 +35,7 @@ type filters struct {
 // Normalized RBJ biquads. Only called when building a control snapshot.
 func (f *filters) add(b Band) error {
 	if !(b.Hz >= 20 && b.Hz <= 20000 && b.Q >= .2 && b.Q <= 10 && b.DB >= -15 && b.DB <= 15) {
-		return fmt.Errorf("EQ の周波数、Q または gain が不正です")
+		return fmt.Errorf("Invalid EQ frequency, Q or gain")
 	}
 	w := 2 * math.Pi * b.Hz / 48000
 	c, alpha, a := math.Cos(w), math.Sin(w)/(2*b.Q), math.Pow(10, b.DB/40)
@@ -58,7 +58,7 @@ func (f *filters) add(b Band) error {
 		a0 = u + sign*v*c + z
 		p = biquad{a * (u - sign*v*c + z), 2 * a * (sign*v - u*c), a * (u - sign*v*c - z), -2 * (sign*v + u*c), u + sign*v*c - z}
 	default:
-		return fmt.Errorf("不明な EQ 形式 %q", b.Kind)
+		return fmt.Errorf("Unknown EQ type %q", b.Kind)
 	}
 	if !b.Enabled || b.DB == 0 && b.Kind != "low_cut" && b.Kind != "high_cut" {
 		return nil

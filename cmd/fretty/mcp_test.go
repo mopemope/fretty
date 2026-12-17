@@ -115,6 +115,9 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	plans := compare("plan", string(request))
+	if len(plans.Plans) != 3 || plans.Plans[0].Reason != "基準" || len(plans.Plans[0].Warnings) != 1 || plans.Plans[0].Warnings[0] != "収録用途は申告値。音量と音質は別に確認してください" {
+		t.Fatal(plans)
+	}
 	data, err := json.Marshal(plans)
 	if err != nil || plans.Count != 3 {
 		t.Fatal(plans, err)

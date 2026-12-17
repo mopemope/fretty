@@ -65,7 +65,7 @@ func (s *Session) BackupDraft(d *Draft) error {
 		return err
 	}
 	if len(data) >= backupLimit {
-		return errors.New("下書きが大きすぎます")
+		return errors.New("Draft too large")
 	}
 	return writeState(s.backupPath, data)
 }
@@ -75,7 +75,7 @@ func (s *Session) ReadBackup() (config.Preset, int, error) {
 	if s.backupPath == "" {
 		return empty, 0, s.backupErr
 	}
-	bad := errors.New("下書きの形式が不正です")
+	bad := errors.New("Invalid draft format")
 	info, err := os.Lstat(s.backupPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return empty, 0, nil

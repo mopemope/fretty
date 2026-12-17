@@ -18,7 +18,7 @@ import (
 const maxBatches = 8
 
 var batchName = regexp.MustCompile(`^[A-Z2-7]{26,64}\.plan$`)
-var unavailable = errors.New("提案がないか期限切れです")
+var unavailable = errors.New("Proposal queue unavailable. Check cache access and expiry")
 
 type Batch struct {
 	ID    string     `json:"id"`

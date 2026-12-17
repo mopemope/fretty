@@ -29,7 +29,7 @@ func TestDraftSize(t *testing.T) {
 	d.Undo(false)
 	before := d.Preset.Rig
 	for range 2 {
-		if err := d.Apply("z", variable); err == nil || !strings.Contains(err.Error(), "固定サイズ") {
+		if err := d.Apply("z", variable); err == nil || !strings.Contains(err.Error(), "Fixed-size") {
 			t.Fatal("fixed selected with variable cursor", err)
 		}
 	}
@@ -100,7 +100,7 @@ func TestDraftRejectsInvalidRigSize(t *testing.T) {
 	}
 	d := Draft{Preset: p}
 	for _, key := range []string{"+", "enter"} {
-		if err := d.Apply(key, e); err == nil || !strings.Contains(err.Error(), "固定サイズ") {
+		if err := d.Apply(key, e); err == nil || !strings.Contains(err.Error(), "Fixed-size") {
 			t.Fatal("invalid imported size", err)
 		}
 		if len(d.undo) != 0 || d.Preset.Rig != p.Rig {

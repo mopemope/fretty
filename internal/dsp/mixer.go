@@ -28,14 +28,14 @@ func DefaultMixer() Mixer {
 
 func (m Mixer) validate() error {
 	if m.Spread < -100 || m.Spread > 100 {
-		return fmt.Errorf("spread は -100〜100 です")
+		return fmt.Errorf("Set spread between -100 and 100")
 	}
 	if m.Balance < -100 || m.Balance > 100 {
-		return fmt.Errorf("balance は -100〜100 です")
+		return fmt.Errorf("Set balance between -100 and 100")
 	}
 	for _, b := range []Lane{m.Left, m.Right} {
 		if b.Pan < -100 || b.Pan > 100 || b.DelaySamples < 0 || b.DelaySamples > MaxLaneDelay {
-			return fmt.Errorf("pan は -100〜100、delay_samples は 0〜4800 です")
+			return fmt.Errorf("Set pan between -100 and 100 and delay_samples between 0 and 4800")
 		}
 	}
 	return nil

@@ -93,7 +93,7 @@ func tomlValue(value any) (any, error) {
 			v[i] = item
 		}
 	default:
-		return nil, errors.New("設定のTOMLの型が不正です")
+		return nil, errors.New("Invalid TOML field type. Check the config template")
 	}
 	return value, nil
 }
@@ -106,7 +106,7 @@ func readFile(path string, dst any) ([]byte, error) {
 		return nil, err
 	}
 	if !st.Mode().IsRegular() {
-		return nil, errors.New("設定には通常ファイルが必要です")
+		return nil, errors.New("Configuration must be a regular file")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -118,7 +118,7 @@ func readFile(path string, dst any) ([]byte, error) {
 		return nil, err
 	}
 	if len(data) > maxBytes {
-		return nil, errors.New("設定ファイルが64 KiBを超えています")
+		return nil, errors.New("Configuration exceeds 64 KiB")
 	}
 	source := data
 	if strings.EqualFold(filepath.Ext(path), ".toml") {
@@ -127,16 +127,16 @@ func readFile(path string, dst any) ([]byte, error) {
 			var syntax *toml.DecodeError
 			if errors.As(err, &syntax) {
 				line, col := syntax.Position()
-				return nil, fmt.Errorf("TOML の構文エラー（%d 行 %d 列）", line, col)
+				return nil, fmt.Errorf("TOML syntax error at line %d, column %d", line, col)
 			}
-			return nil, errors.New("設定のTOMLまたは型が不正です")
+			return nil, errors.New("Invalid TOML syntax or field type")
 		}
 		if _, err := tomlValue(table); err != nil {
 			return nil, err
 		}
 		data, err = json.Marshal(table)
 		if err != nil {
-			return nil, errors.New("設定のTOMLの値が不正です")
+			return nil, errors.New("Invalid TOML configuration value")
 		}
 	}
 	if err := json.Unmarshal(data, dst, json.RejectUnknownMembers(true)); err != nil {
@@ -153,17 +153,17 @@ func fieldError(err error) error {
 		if errors.Is(err, json.ErrUnknownName) {
 			switch key {
 			case "audio.model_dir", "audio.ir_dir", "audio.preset_dir", "audio.rig_dir", "audio.model_file":
-				return fmt.Errorf("%s は audio の外に指定してください（TOML では [audio] より前）", strings.TrimPrefix(key, "audio."))
+				return fmt.Errorf("Move %s outside audio (before [audio] in TOML)", strings.TrimPrefix(key, "audio."))
 			}
-			return fmt.Errorf("未知の設定キー %q", key)
+			return fmt.Errorf("Unknown configuration key %q", key)
 		}
-		return fmt.Errorf("設定 %q の型または値が不正です", key)
+		return fmt.Errorf("Invalid type or value for configuration key %q", key)
 	}
 	var syntax *jsontext.SyntacticError
 	if errors.As(err, &syntax) {
-		return fmt.Errorf("JSON の構文エラー（位置 %d バイト）", syntax.ByteOffset)
+		return fmt.Errorf("JSON syntax error at byte %d", syntax.ByteOffset)
 	}
-	return errors.New("設定の形式、キー名または型が不正です")
+	return errors.New("Invalid configuration. Check format, keys and types")
 }
 
 func validNonemptyString(value string) bool {
@@ -189,29 +189,29 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	if raw.SchemaVersion == nil || *raw.SchemaVersion != 1 {
-		return Config{}, errors.New("schema_version は 1 が必要です")
+		return Config{}, errors.New("Set schema_version to 1")
 	}
 	a := raw.Audio
 	if a == nil {
-		return Config{}, errors.New("audio が必要です")
+		return Config{}, errors.New("Missing audio section")
 	}
 	if a.InputDevice == nil || !validNonemptyString(*a.InputDevice) {
-		return Config{}, errors.New("audio.input_device が必要です")
+		return Config{}, errors.New("Set audio.input_device to a PulseAudio source name")
 	}
 	if a.OutputDevice == nil || !validNonemptyString(*a.OutputDevice) {
-		return Config{}, errors.New("audio.output_device が必要です")
+		return Config{}, errors.New("Set audio.output_device to a PulseAudio sink name")
 	}
 	if a.InputChannel == nil || *a.InputChannel < 0 {
-		return Config{}, errors.New("audio.input_channel は0以上の整数が必要です")
+		return Config{}, errors.New("Set audio.input_channel to a nonnegative integer")
 	}
 	if a.SampleRateHz == nil || *a.SampleRateHz != 48000 {
-		return Config{}, errors.New("audio.sample_rate_hz は48000が必要です")
+		return Config{}, errors.New("Set audio.sample_rate_hz to 48000")
 	}
 	if a.BlockFrames == nil {
-		return Config{}, errors.New("audio.block_frames が必要です")
+		return Config{}, errors.New("Missing audio.block_frames")
 	}
 	if !ValidBlockFrames(*a.BlockFrames) {
-		return Config{}, errors.New("audio.block_frames は64、128、256、512のいずれかを指定してください")
+		return Config{}, errors.New("Set audio.block_frames to 64, 128, 256 or 512")
 	}
 	for _, field := range []struct {
 		key string
@@ -221,11 +221,11 @@ func Load(path string) (Config, error) {
 		{"preset_dir", raw.PresetDir}, {"rig_dir", raw.RigDir},
 	} {
 		if field.dir == nil || (*field.dir != "" && !validNonemptyString(*field.dir)) {
-			return Config{}, errors.New(field.key + " はフォルダーのパスを指定してください")
+			return Config{}, errors.New(field.key + " must be a directory path")
 		}
 	}
 	if raw.ModelFile == nil || (*raw.ModelFile != "" && !validNonemptyString(*raw.ModelFile)) {
-		return Config{}, errors.New("model_file はパスまたは空文字列を指定してください")
+		return Config{}, errors.New("Set model_file to a path or an empty string")
 	}
 	return Config{
 		PresetDir:     *raw.PresetDir,

@@ -55,11 +55,11 @@ func NewSizedNAM(data []byte, size string) (*Mono, error) {
 			}
 		}
 		if !supported {
-			return nil, fmt.Errorf("固定サイズのため smallest は選択できません")
+			return nil, fmt.Errorf("Fixed-size NAM. Use default or full instead of smallest")
 		}
 		value = 0
 	default:
-		return nil, fmt.Errorf("size は default, smallest, full のいずれかです")
+		return nil, fmt.Errorf("Set size to default, smallest or full")
 	}
 	processor, backend := tryA2(data, value)
 	if processor == nil {

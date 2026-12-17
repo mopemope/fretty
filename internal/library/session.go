@@ -42,7 +42,7 @@ func probeRig(p config.Preset) error {
 	probe.SetGains(p.InputDB, p.OutputDB)
 	probe.SetMuted(false)
 	if !probe.ProbeRig() {
-		return errors.New("Rig 非有限出力")
+		return errors.New("Non-finite Rig output. Check stage levels")
 	}
 	return nil
 }
@@ -145,7 +145,7 @@ func (d *Draft) SetNAMRole(role string) error {
 	case "", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq", "unknown":
 		return d.setRole("nam", role)
 	default:
-		return fmt.Errorf("不明な NAM 用途 %q", role)
+		return fmt.Errorf("Unknown NAM role %q", role)
 	}
 }
 
@@ -154,7 +154,7 @@ func (d *Draft) SetIRRole(role string) error {
 	case "", "cab", "room", "reverb":
 		return d.setRole("ir", role)
 	default:
-		return fmt.Errorf("不明な IR 用途 %q", role)
+		return fmt.Errorf("Unknown IR role %q", role)
 	}
 }
 
@@ -163,7 +163,7 @@ func (d *Draft) setRole(kind, role string) error {
 	i := d.Index
 	r := d.Preset.Rig
 	if r == nil || i < 0 || i >= len(r.Blocks) || r.Blocks[i].Kind != kind {
-		return fmt.Errorf("%s 段を選択してください", strings.ToUpper(kind))
+		return fmt.Errorf("Select a %s stage", strings.ToUpper(kind))
 	}
 	data, hash, err := r.ReadBlockAsset(i)
 	if err != nil {
@@ -173,7 +173,7 @@ func (d *Draft) setRole(kind, role string) error {
 	b.Role, b.SHA256 = role, hash
 	if kind == "ir" {
 		if err := b.ValidateIR(data); err != nil {
-			return fmt.Errorf("%d段目 %w", i+1, err)
+			return fmt.Errorf("Stage %d %w", i+1, err)
 		}
 	}
 	if r.Blocks[i].Role != role {
@@ -189,27 +189,27 @@ func (d *Draft) Apply(key string, e Entry) error {
 	p := Clone(d.Preset)
 	blocks, i := p.Rig.Blocks, d.Index
 	if len(blocks) == 0 && key != "+" && key != "enter" {
-		return errors.New("先に段を追加してください")
+		return errors.New("Add a stage first")
 	}
 	switch key {
 	case "enter", "+":
 		if e.Path == "" {
-			return errors.New("選択がありません")
+			return errors.New("No selection")
 		}
 		if e.Kind == "rig" || e.Kind == "preset" {
 			label := "Rig"
 			if e.Kind == "preset" {
-				label = "プリセット"
+				label = "Preset"
 			}
 			q, err := config.LoadLibraryFile(e.Path, e.dirs)
 			if errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("%s 見つかりません: %w", label, err)
+				return fmt.Errorf("%s not found: %w", label, err)
 			}
 			if err != nil {
-				return fmt.Errorf("%s 読込失敗: %w", label, err)
+				return fmt.Errorf("%s load failed: %w", label, err)
 			}
 			if q.RigHash != e.Hash || (q.Rig == nil) != (e.Kind == "preset") {
-				return fmt.Errorf("%s 変更 (一覧取得後): %q", label, e.Path)
+				return fmt.Errorf("%s changed since scan: %q", label, e.Path)
 			}
 			if q.Rig == nil {
 				// Keep the preset's input/output gains around a single unity stage.
@@ -243,7 +243,7 @@ func (d *Draft) Apply(key string, e Entry) error {
 			blocks[i] = b
 		} else {
 			if len(blocks) >= 8 {
-				return errors.New("最大8段です")
+				return errors.New("Maximum of 8 stages")
 			}
 			b := e.Block(newID(blocks))
 			if len(blocks) > 0 {
@@ -262,7 +262,7 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 	case "d":
 		if len(blocks) >= 8 {
-			return errors.New("最大8段です")
+			return errors.New("Maximum of 8 stages")
 		}
 		b := blocks[i]
 		b.ID = newID(blocks)
@@ -294,7 +294,7 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 	case "z":
 		if blocks[i].Kind != "nam" {
-			return errors.New("size は NAM 専用です")
+			return errors.New("Size applies only to NAM")
 		}
 		switch blocks[i].Size {
 		case "smallest":
@@ -315,7 +315,7 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 		blocks[i].SHA256 = hash
 	default:
-		return fmt.Errorf("不明な操作 %q", key)
+		return fmt.Errorf("Unknown action %q", key)
 	}
 	// Keep the mixer through incomplete edits, but a fully serial draft
 	// cannot be prepared or saved with a branch mixer. Undo keeps the original.

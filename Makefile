@@ -19,8 +19,8 @@ demo-riff demo-guitar: check-demo-files
 
 .PHONY: check-demo-files
 check-demo-files:
-	@test -f config.local.json && test -r config.local.json || { echo 'config.local.json が必要です。README の「設定と実機試験」を参照してください。無音で試す場合は make demo' >&2; exit 1; }
-	@test -f models.local/jcm800-sc20.nam && test -r models.local/jcm800-sc20.nam || { echo 'models.local/jcm800-sc20.nam が必要です。README の「Marshall JCM800 で TUI を試す」を参照してください。無音で試す場合は make demo' >&2; exit 1; }
+	@test -f config.local.json && test -r config.local.json || { echo 'Missing config.local.json. See README hardware setup or run make demo for a silent demo.' >&2; exit 1; }
+	@test -f models.local/jcm800-sc20.nam && test -r models.local/jcm800-sc20.nam || { echo 'Missing models.local/jcm800-sc20.nam. Supply your own capture or run make demo for a silent demo.' >&2; exit 1; }
 
 demo-riff:
 	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset presets/demo-riff.json --riff

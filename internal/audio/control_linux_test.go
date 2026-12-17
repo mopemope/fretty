@@ -209,7 +209,7 @@ func TestPresetModelFailure(t *testing.T) {
 	if err := os.WriteFile(cfg.ModelFile, []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run(context.Background(), cfg, nil, &out, true, ""); err == nil || !strings.Contains(err.Error(), "NAM モデル") || out.Len() != 0 {
+	if err := Run(context.Background(), cfg, nil, &out, true, ""); err == nil || !strings.Contains(err.Error(), "NAM model") || out.Len() != 0 {
 		t.Fatalf("invalid preset model: %v, stdout=%q", err, out.String())
 	}
 }

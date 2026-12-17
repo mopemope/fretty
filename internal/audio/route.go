@@ -33,13 +33,13 @@ type route struct {
 
 func newRoute(channels, channel, frames int, mono *dsp.Mono) (*route, error) {
 	if mono == nil {
-		return nil, fmt.Errorf("音声処理が未設定です")
+		return nil, fmt.Errorf("Audio processing is not configured")
 	}
 	if frames < 1 || frames > 512 {
-		return nil, fmt.Errorf("不正なブロック長 %d", frames)
+		return nil, fmt.Errorf("Invalid block length %d", frames)
 	}
 	if channels < 1 || channels > 32 || channel < 0 || channel >= channels {
-		return nil, fmt.Errorf("入力 %d ch に input_channel=%d は指定できません", channels, channel)
+		return nil, fmt.Errorf("Input has %d channels. Check zero-based input_channel=%d", channels, channel)
 	}
 	mono.SetMuted(true)
 	r := &route{channels: channels, channel: channel, scratch: make([]float32, frames), right: make([]float32, frames)}
