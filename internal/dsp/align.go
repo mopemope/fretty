@@ -14,7 +14,8 @@ func (m *Mono) Alignment() (int, int) {
 	return max(0, lag), max(0, -lag)
 }
 
-func (m Mixer) shouldAlign() bool {
+// ShouldAlign reports whether the mixer requests a probe during Rig preparation.
+func (m Mixer) ShouldAlign() bool {
 	return m.AutoAlign && m.Left.DelaySamples == 0 && m.Right.DelaySamples == 0 && m.Left.Solo == m.Right.Solo
 }
 
@@ -46,7 +47,7 @@ func (c *chain) measureLag(p *plan, split int) int {
 				side = 1
 			}
 			tails[side] += len(s.ir.taps) - 1
-			if tails[side] > maxDelay {
+			if tails[side] > MaxLaneDelay {
 				return 0
 			}
 		}
@@ -91,7 +92,7 @@ func estimateLag(left, right []float32) int {
 	}
 	best, second := 0., 0.
 	lag := 0
-	for d := -maxDelay; d <= maxDelay; d++ {
+	for d := -MaxLaneDelay; d <= MaxLaneDelay; d++ {
 		l, r := left[max(0, -d):], right[max(0, d):]
 		var dot float64
 		for i := range min(len(l), len(r)) {

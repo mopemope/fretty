@@ -42,6 +42,7 @@ type browser struct {
 	pending                          libraryResult
 	original                         config.Preset
 	draft                            library.Draft
+	mixer                            *mixerEditor
 	visible, busy, favorites, recent bool
 	switching, interrupted           bool
 	ids                              []int
@@ -270,6 +271,10 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.openLibrary(key == "g")
 		return p, nil
 	}
+	if b.mixer != nil && key != "q" {
+		b.mixerKey(key, msg.IsRepeat)
+		return p, nil
+	}
 	if b.prompt != "" && !(b.prompt == "Pitch" && key == "q") {
 		switch key {
 		case "esc":
@@ -351,6 +356,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.draft.Index = max(0, min(len(b.draft.Preset.Rig.Blocks)-1, b.draft.Index+1))
 	case "/":
 		b.prompt, b.text = "Filter", ""
+	case "c":
+		b.openMixer()
 	case "j":
 		b.prompt, b.text = "Pitch", ""
 	case "r":
@@ -490,6 +497,9 @@ func (b *browser) lines(w, height int) []string {
 	if b.recent {
 		title += "  RECENT"
 	}
+	if b.mixer != nil {
+		return b.mixer.lines(title)
+	}
 	e := b.entry()
 	selection := "候補なし"
 	if e.Path != "" {
@@ -539,7 +549,7 @@ func (b *browser) lines(w, height int) []string {
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		"↑↓ 候補  ←→ 段  Enter 置換  + 追加",
-		"x 削除 d 複製 h/l 移動 z size w 分岐",
+		"x削除 d複製 h/l移動 zSize w分岐 cMix",
 		"/ 検索 f★ g絞込 o最近 u Undo ^Y Redo", help}
 	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
 		lines[3] = fmt.Sprintf("RIG %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)

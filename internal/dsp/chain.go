@@ -205,7 +205,7 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 	}
 	c := &chain{splitAt: split}
 	var probe *chain
-	if r.Mixer != nil && r.Mixer.shouldAlign() {
+	if r.Mixer != nil && r.Mixer.ShouldAlign() {
 		probe = &chain{right: &rightChannel{}}
 	}
 	if split < len(r.Blocks) {
@@ -332,7 +332,7 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 		c.bypassDelay.delay = make([]float32, mono.oversampleDelay)
 	}
 	if r.Mixer != nil || left != right {
-		mix := Mixer{Left: Lane{Pan: -100}, Right: Lane{Pan: 100}}
+		mix := DefaultMixer()
 		if r.Mixer != nil {
 			mix = *r.Mixer
 		}
