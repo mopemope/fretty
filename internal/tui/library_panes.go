@@ -231,11 +231,13 @@ func (b *browser) rigRows(compact bool) []string {
 	return rows
 }
 
+const candidateHeading = "↑↓ 素材候補"
+
 func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int) []string {
 	e := b.entry()
 	header := []string{title, b.tabBar(width)}
 	rows := b.listRows(width, height)
-	left := []string{"↑↓ 素材候補"}
+	left := []string{candidateHeading}
 	if len(b.ids) > 0 {
 		left[0] += " " + selection
 	}

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -252,7 +253,10 @@ func TestLibraryAssetLabels(t *testing.T) {
 	sendLibrary(&p, tea.KeyTab)
 	sendLibrary(&p, tea.KeyPgDown)
 	check(second, "[b.nam]")
-	b.session.Entries[1].Recent = 1
+	sendLibrary(&p, tea.KeyEnter)
+	if blocks := b.draft.Preset.Rig.Blocks; len(blocks) != 1 || blocks[0].File != filepath.Join(dir, second) {
+		t.Fatal(blocks)
+	}
 	sendLibrary(&p, 'o')
 	if b.cursor != 0 {
 		t.Fatal(b.cursor)
@@ -323,6 +327,27 @@ func TestLibraryLabelRoots(t *testing.T) {
 		}
 		sendLibrary(&p, tea.KeyDown)
 	}
+
+	// Moving a candidate to the top of RECENT must not retarget the draft.
+	p.width, p.height = 38, 10
+	sendLibrary(&p, 'o')
+	for i, dir := range []string{b, a} {
+		sendLibrary(&p, '+')
+		br := p.browser
+		blocks := br.draft.Preset.Rig.Blocks
+		if br.cursor != 0 || br.entry().Path != filepath.Join(dir, "same.nam") ||
+			len(blocks) != i+1 || br.draft.Index != i || blocks[i].File != br.entry().Path {
+			t.Fatal(p.View().Content)
+		}
+		sendLibrary(&p, tea.KeyPgDown)
+	}
+	sendLibrary(&p, tea.KeyLeft)
+	checkLibraryView(t, p, "素材候補 [#2]", "› 1/2")
+	sendLibrary(&p, tea.KeyRight)
+	checkLibraryView(t, p, "素材候補 [#2]", "› 2/2")
+	if p.browser.entry().Path != filepath.Join(b, "same.nam") {
+		t.Fatal(p.browser.entry())
+	}
 }
 
 func TestAssetLabelsOnlyForCollisions(t *testing.T) {
@@ -337,5 +362,31 @@ func TestAssetLabelsOnlyForCollisions(t *testing.T) {
 	got := assetLabels(c)
 	if len(got) != 2 || got[c.Entries[0].Path] != "[live] " || got[c.Entries[1].Path] != "[studio] " {
 		t.Fatal(got)
+	}
+}
+
+func TestLibraryFullCatalogSelection(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	p := openOfflineLibrary(t, t.TempDir())
+	s := p.browser.session
+	c := &library.Catalog{Dir: s.Dir}
+	for i := range library.MaxEntries {
+		file := fmt.Sprintf("%08d.nam", i)
+		c.Entries = append(c.Entries, library.Entry{Kind: "nam", Name: "Clean", Path: filepath.Join(s.Dir, file), Favorite: true})
+	}
+	s.Catalog = c
+	p.browser = newBrowser(s, p.browser.original)
+	sendLibrary(&p, tea.KeyEnd)
+	for _, width := range []int{38, 73, 74, 160} {
+		p.width, p.height = width, 10
+		view := checkLibraryView(t, p, "↑↓ 素材候補")
+		_, rest, _ := strings.Cut(view, "↑↓ 素材候補")
+		line, _, _ := strings.Cut(rest, "\n")
+		left, _, _ := strings.Cut(line, " │ ")
+		for _, want := range []string{"[00004095.nam]", "4096/4096", "★"} {
+			if !strings.Contains(left, want) {
+				t.Fatal(view)
+			}
+		}
 	}
 }

@@ -1313,8 +1313,24 @@ func (b *browser) lines(w, height int) []string {
 		if e.Favorite {
 			star = "★"
 		}
-		rel := s.RelativePath(e.Path)
-		selection = b.labels[e.Path] + fmt.Sprintf("%d/%d %s%s %s", b.cursor+1, len(b.ids), star, e.Kind, strconv.Quote(rel))
+		label := b.labels[e.Path]
+		position := fmt.Sprintf("%d/%d", b.cursor+1, len(b.ids))
+		selection = label + position + " " + star + e.Kind
+		// At 38 columns this can be the only visible candidate. Keep the
+		// complete position and use the favorite star as the separator.
+		available := w
+		if b.showList() {
+			available -= ansi.StringWidth(candidateHeading + " ")
+		}
+		used := ansi.StringWidth(selection)
+		if label != "" && used > available {
+			selection = label + position
+			if e.Favorite {
+				selection = strings.TrimSuffix(label, " ") + star + position
+			}
+		} else if used < available {
+			selection += " " + strconv.Quote(s.RelativePath(e.Path))
+		}
 	}
 	q := b.draft.Preset
 	blocks := q.Rig.Blocks
