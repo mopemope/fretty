@@ -172,6 +172,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.width, p.height = msg.Width, msg.Height
 		if p.small() {
 			p.browser.interruptSwitch()
+			p.editNotice = ""
 			p.mute(true)
 		}
 	case tea.FocusMsg:
