@@ -63,6 +63,7 @@ type browser struct {
 	details                *entryDetails
 	paths                  *libraryPaths
 	loadFailures           map[string]string
+	excludedKinds          map[string]bool
 	assets                 map[string]int // asset path to unfiltered catalog index
 	helpSearch             *keySearch
 	helpPage               int // 1-based, zero when closed.
@@ -126,6 +127,10 @@ func (b *browser) filter() {
 	// Partition before applying each tab's search, including ALL.
 	for i := range b.tabs {
 		b.tabs[i].ids = b.tabs[i].ids[:0]
+	}
+	b.excludedKinds = make(map[string]bool)
+	for _, x := range b.session.Exclusions {
+		b.excludedKinds[x.Kind] = true
 	}
 	b.assets = make(map[string]int)
 	for id := range b.session.Entries {
@@ -1175,6 +1180,7 @@ func (b *browser) listRows(w, height int) int {
 }
 
 func (b *browser) emptySelection(view library.TabView) string {
+	kind := libraryKinds[b.tab]
 	switch {
 	case b.total > 0 && view.Query != "" && view.FavoritesOnly:
 		return "候補なし / Enter 検索解除 g ★解除"
@@ -1182,8 +1188,12 @@ func (b *browser) emptySelection(view library.TabView) string {
 		return "候補なし  / 空欄でEnter 検索解除"
 	case b.total > 0 && view.FavoritesOnly:
 		return "候補なし  g ★解除"
-	case b.session.Skipped > 0 || len(b.loadFailures) > 0:
+	// Failed selections remain in their original tab. Only ALL reports global failures.
+	case kind == "all" && (b.session.Skipped > 0 || len(b.loadFailures) > 0),
+		(kind == "nam" || kind == "ir") && b.excludedKinds[kind]:
 		return "候補なし F3 除外・読込失敗 F5 更新"
+	case b.excludedKinds[""], (kind == "preset" || kind == "rig") && b.excludedKinds["rig"]:
+		return "候補なし F2 設定 F3 除外 F5 更新"
 	default:
 		return "候補なし 素材なし F2 設定 F5 更新"
 	}
@@ -1330,7 +1340,7 @@ func (b *browser) lines(w, height int) []string {
 	}
 	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, view.Query)
 	if s.Skipped+len(b.loadFailures) > 0 {
-		status = fmt.Sprintf("F3 読込失敗 %d ", len(b.loadFailures)) + status
+		status = fmt.Sprintf("F3 全体 読込失敗%d 除外%d / 検索 %q", len(b.loadFailures), s.Skipped, view.Query)
 	}
 	hint := ""
 	if len(b.tabs[0].recentIDs) > 0 {

@@ -20,7 +20,7 @@ type keyPage struct {
 var libraryKeys = [...]keyPage{
 	{"キーバインド一覧", []string{
 		"Tab/Shift+Tab 次/前のタブ  ↑↓ 候補",
-		"PgUp/PgDn 頁移動 Home/End 先頭/末尾",
+		"PgUp/PgDn 頁 Home/End 先頭/末尾",
 		"/ 検索入力  f お気に入り切替  a 詳細",
 		"g お気に入り限定 o 最近順 F4 提案",
 		"2 検索履歴 3 選択履歴 F2 設定パス",

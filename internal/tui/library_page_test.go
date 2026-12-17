@@ -135,6 +135,45 @@ func TestLibraryEmptyHintsAndModes(t *testing.T) {
 	checkLibraryView(t, p, "F3", "読込失敗", "F5")
 }
 
+func TestLibraryEmptyHintsByTab(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	for _, name := range []string{"broken.NAM", "large.wav", "broken.toml"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, name)
+			if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if name == "large.wav" {
+				if err := os.Truncate(path, 1<<20+1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := openOfflineLibrary(t, root)
+			p.width, p.height = 38, 10
+			for _, kind := range libraryKinds {
+				want := "候補なし 素材なし F2 設定 F5 更新"
+				switch {
+				case kind == "all", kind == "nam" && name == "broken.NAM", kind == "ir" && name == "large.wav":
+					want = "候補なし F3 除外・読込失敗 F5 更新"
+				case name == "broken.toml" && (kind == "preset" || kind == "rig"):
+					want = "候補なし F2 設定 F3 除外 F5 更新"
+				}
+				checkLibraryView(t, p, want)
+				sendLibrary(&p, tea.KeyTab)
+			}
+			if err := os.Rename(path, path+".txt"); err != nil {
+				t.Fatal(err)
+			}
+			rescanLibrary(t, &p)
+			for range libraryKinds {
+				checkLibraryView(t, p, "候補なし 素材なし F2 設定 F5 更新")
+				sendLibrary(&p, tea.KeyTab)
+			}
+		})
+	}
+}
+
 func TestLibraryPageHelpBothModes(t *testing.T) {
 	p, _ := testLibrary(t)
 	sendLibrary(&p, 'i')
@@ -158,7 +197,10 @@ func TestLibraryPageHelpBothModes(t *testing.T) {
 			if len(hits) == 0 || hits[0].page != 1 {
 				t.Fatalf("%q: %s", query, p.View().Content)
 			}
-			checkLibraryView(t, p, "キーバインド一覧")
+			view := checkLibraryView(t, p, "キーバインド一覧")
+			if query != mode && !strings.Contains(view, "Home/End 先頭/末尾") {
+				t.Fatal(view)
+			}
 			sendLibrary(&p, tea.KeyEsc)
 		}
 	}
