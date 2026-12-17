@@ -134,7 +134,28 @@ func TestReviewedMetadataSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := saved.Rig.Blocks[0]
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	session := &library.Session{Catalog: c}
+	session.EnableBackup()
+	if err := session.BackupDraft(&library.Draft{Preset: saved}); err != nil {
+		t.Fatal(err)
+	}
+	recovered, _, err := session.ReadBackup()
+	if err != nil || recovered.Rig == nil {
+		t.Fatal("backup", err)
+	}
+	if err := library.SaveAs(dir, "again.toml", recovered); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := config.LoadRig(filepath.Join(dir, "again.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := library.Pin(reloaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := pinned.Rig.Blocks[0]
 	if b.Author != "" || b.Source != "" || len(b.Tags) != 0 {
 		t.Fatal("unreviewed metadata restored")
 	}
@@ -195,5 +216,45 @@ func TestQueueRejectsLinkAndOversize(t *testing.T) {
 	}
 	if _, err := Batches(); err == nil {
 		t.Fatal("link")
+	}
+}
+
+func TestProposalRequiresPinnedHash(t *testing.T) {
+	dir, c, s := fixture(t)
+	p, err := Resolve(c, s, config.Preset{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Rig.Blocks[0].SHA256 = ""
+	if _, err := library.Pin(p); err == nil {
+		t.Error("silently pinned proposal without expected hash")
+	}
+	if _, err := p.Rig.Prepare(); err == nil {
+		t.Error("prepared proposal without expected hash")
+	}
+	if err := library.SaveAs(dir, "unverified.json", p); err == nil {
+		t.Error("saved proposal without expected hash")
+	}
+	p.Rig.Blocks[0].ToneAsset = false
+	if _, err := library.Pin(p); err != nil {
+		t.Fatal("ordinary draft must still support first pin", err)
+	}
+}
+
+func TestQueueRejectsLinkedAncestor(t *testing.T) {
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "redirect")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(link, "cache"))
+	if _, err := store([]PlanSpec{{Version: 1}}); err == nil {
+		t.Error("published outside cache")
+	}
+	if _, err := Batches(); err == nil {
+		t.Error("read outside cache")
+	}
+	if files, err := os.ReadDir(target); err != nil || len(files) != 0 {
+		t.Fatal("created files through link", files, err)
 	}
 }

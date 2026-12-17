@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
@@ -44,6 +45,16 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	cfg, err := config.LoadResolved("")
 	if err != nil {
 		return Failure(ConfigError)
+	}
+	// ScanConfig skips symlink entries, but a parent of a scan root can redirect
+	// the entire walk. Keep missing directories optional as in the library.
+	for _, dir := range []string{cfg.ModelDir, cfg.IRDir, cfg.RigDir, cfg.PresetDir} {
+		if dir == "" {
+			continue
+		}
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) && !dsp.DirectAssetPath(dir) {
+			return Failure(libraryError)
+		}
 	}
 	c, err := library.ScanConfig(cfg)
 	if err != nil {

@@ -192,6 +192,20 @@ func TestMCPParity(t *testing.T) {
 	if r := compare("search", "{}"); r.Code != "library_error" {
 		t.Fatal(r)
 	}
+	link := filepath.Join(t.TempDir(), "private_key")
+	if err := os.Symlink(filepath.Dir(dir), link); err != nil {
+		t.Fatal(err)
+	}
+	indirect := filepath.Join(link, filepath.Base(dir))
+	if err := os.WriteFile(model, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, bytes.Replace(original, []byte(dir), []byte(indirect), 1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("search", "{}"); r.Code != "library_error" || len(r.Assets) != 0 {
+		t.Fatal(r)
+	}
 	w.Close()
 	if scan.Scan() || scan.Err() != nil {
 		t.Fatal(scan.Text(), scan.Err())

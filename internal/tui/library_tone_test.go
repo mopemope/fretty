@@ -186,3 +186,83 @@ func TestToneReplaceDirty(t *testing.T) {
 		t.Fatal("undo")
 	}
 }
+
+func TestToneLinkAfterAcceptance(t *testing.T) {
+	p, s := tonePanel(t)
+	finishTone(t, &p, tea.KeyF4)
+	finishTone(t, &p, '2')
+	path := s.Entries[0].Path
+	other := filepath.Join(t.TempDir(), "copy.nam")
+	if err := os.Rename(path, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := library.SaveAs(s.Dir, "escaped.json", p.browser.draft.Preset); err == nil {
+		t.Error("saved a redirected proposal")
+	}
+	finishTone(t, &p, 'v')
+	if s.Next != nil || !p.muted {
+		t.Fatal("previewed a redirected proposal")
+	}
+}
+
+func TestToneImportRescanAdopt(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p, s := testLibrary(t)
+	s.EnableBackup()
+	cfg := config.Config{AssetDirs: config.AssetDirs{ModelDir: s.Dir}}
+	cr := toneplan.Credit{Author: "Fixture", Source: "https://tone3000.com/tones/test", License: "Test only"}
+	r := toneplan.Import(cfg, "../nam/testdata/synthetic.nam", cr)
+	if r.Code != "ok" {
+		t.Fatal(r)
+	}
+	c, err := library.ScanConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := toneplan.Search(c, toneplan.Query{Query: "synthetic"})
+	if found.Count != 1 || found.Assets[0].Credit != cr || found.Assets[0].Ref != r.Assets[0].Ref {
+		t.Fatal(found)
+	}
+	ref := found.Assets[0].Ref
+	ref.Role = "amp_cab"
+	base := toneplan.PlanSpec{Version: 1, Amp: ref}
+	low := base
+	low.Bass = -2
+	plans := toneplan.Plan(c, []toneplan.PlanSpec{base, low})
+	result := toneplan.Evaluate(c, plans.Plans, true)
+	if result.Count != 2 || result.Batch == "" || result.Measurements[1].Slot != 2 {
+		t.Fatal(result)
+	}
+	sendLibrary(&p, 'i')
+	rescanLibrary(t, &p)
+	finishTone(t, &p, tea.KeyF4)
+	finishTone(t, &p, '2')
+	finishTone(t, &p, 'v')
+	if s.Next == nil || s.Return == nil {
+		t.Fatal(p.browser.status)
+	}
+	p = sessionPanel(s.Next, s)
+	sendLibrary(&p, 'y')
+	if !p.muted || s.Return != nil || p.rig.Master.Bass != -2 {
+		t.Fatal("adoption changed mute or lost EQ")
+	}
+	sendLibrary(&p, 'i')
+	if p.browser.prompt == "Recover" {
+		sendLibrary(&p, 'y')
+	}
+	for _, k := range "smetal" {
+		sendLibrary(&p, k)
+	}
+	finishTone(t, &p, tea.KeyEnter)
+	saved, err := config.LoadRig(filepath.Join(s.Dir, "metal.json"))
+	if err != nil || saved.Rig.Master.Bass != -2 {
+		t.Fatal(err, p.browser.status)
+	}
+	b := saved.Rig.Blocks[0]
+	if b.Author != cr.Author || b.Source != cr.Source || b.License != cr.License || b.SHA256 != ref.SHA {
+		t.Fatal(b)
+	}
+}

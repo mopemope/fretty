@@ -181,12 +181,12 @@ func Decode(data []byte, v any) error {
 func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
 	for _, e := range c.Entries {
 		if e.Kind == kind && id(e) == ref.ID && e.Hash == ref.SHA && ref.SHA != "" {
-			if !directPath(e.Path) {
+			if !dsp.DirectAssetPath(e.Path) {
 				return dsp.Block{}, Changed
 			}
 			b := e.Block(kind)
 			b.Role = ref.Role
-			b.MetadataReviewed = true
+			b.ToneAsset = true
 			// Search tags are not part of the reviewed proposal.
 			b.Tags = nil
 			cr, err := credit(e)

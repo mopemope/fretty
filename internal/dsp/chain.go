@@ -10,13 +10,13 @@ import (
 )
 
 type Block struct {
-	// Keep an explicitly reviewed metadata subset when pinning a draft.
-	MetadataReviewed bool     `json:"-"`
-	SHA256           string   `json:"sha256,omitempty"`
-	Author           string   `json:"author,omitempty"`
-	Source           string   `json:"source,omitempty"`
-	License          string   `json:"license,omitempty"`
-	Tags             []string `json:"tags,omitempty"`
+	// Preserve proposal path and metadata restrictions across saves and recovery.
+	ToneAsset bool     `json:"tone_asset,omitzero"`
+	SHA256    string   `json:"sha256,omitempty"`
+	Author    string   `json:"author,omitempty"`
+	Source    string   `json:"source,omitempty"`
+	License   string   `json:"license,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
 
 	EQ             EQ      `json:"eq,omitzero"`
 	Normalize      bool    `json:"normalize"`
@@ -140,8 +140,20 @@ type chain struct {
 	dry         [512]float32
 }
 
+// DirectAssetPath rejects symbolic links in the file or its parent directories.
+func DirectAssetPath(path string) bool {
+	resolved, err := filepath.EvalSymlinks(path)
+	return err == nil && resolved == filepath.Clean(path)
+}
+
 // ReadAsset checks the same bytes that will be decoded, including bypassed stages.
 func (b Block) ReadAsset() ([]byte, string, error) {
+	if b.ToneAsset && b.SHA256 == "" {
+		return nil, "", errors.New("提案素材の SHA256 がありません")
+	}
+	if b.ToneAsset && !DirectAssetPath(b.File) {
+		return nil, "", errors.New("提案素材のパスを確認できません")
+	}
 	var data []byte
 	var err error
 	switch b.Kind {
