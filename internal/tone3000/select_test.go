@@ -80,7 +80,7 @@ func TestSelect(t *testing.T) {
 		}))
 		t.Cleanup(mock.Close)
 		var redirect string
-		got, err := selectTone(t.Context(), mock.URL, clientID, func(ctx context.Context, raw string) error {
+		got, err := selectTone(t.Context(), mock.URL, clientID, toneRequest{}, func(ctx context.Context, raw string) error {
 			u, _ := url.Parse(raw)
 			q := u.Query()
 			if lastState == q.Get("state") || lastChallenge == q.Get("code_challenge") {
@@ -159,7 +159,7 @@ func TestRejectedCallback(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var redirect string
-			got, err := selectTone(t.Context(), mock.URL, clientID, func(ctx context.Context, raw string) error {
+			got, err := selectTone(t.Context(), mock.URL, clientID, toneRequest{}, func(ctx context.Context, raw string) error {
 				u, _ := url.Parse(raw)
 				redirect = u.Query().Get("redirect_uri")
 				resp, err := mock.Client().Get(redirect + "?" + strings.ReplaceAll(tc.query, "STATE", u.Query().Get("state")))
@@ -182,7 +182,7 @@ func TestRejectedCallback(t *testing.T) {
 
 func TestLocalOnly(t *testing.T) {
 	for _, origin := range []string{"https://example.invalid", "http://localhost:8080", "http://127.0.0.1:80@other.invalid", "http://127.0.0.1:80/path", "http://127.0.0.1:0"} {
-		_, err := selectTone(t.Context(), origin, clientID, func(context.Context, string) error {
+		_, err := selectTone(t.Context(), origin, clientID, toneRequest{}, func(context.Context, string) error {
 			t.Fatal("opened non-mock URL")
 			return nil
 		})
@@ -205,7 +205,7 @@ func TestListenerLifetime(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 			defer cancel()
 			var redirect string
-			_, err := selectTone(ctx, mock.URL, clientID, func(ctx context.Context, raw string) error {
+			_, err := selectTone(ctx, mock.URL, clientID, toneRequest{}, func(ctx context.Context, raw string) error {
 				u, _ := url.Parse(raw)
 				redirect = u.Query().Get("redirect_uri")
 				if tc.want == errBrowser {
@@ -282,7 +282,7 @@ func TestExchangeFailure(t *testing.T) {
 				io.WriteString(w, tc.body)
 			}))
 			defer mock.Close()
-			got, err := selectTone(t.Context(), mock.URL, clientID, acceptSelection(mock.Client()))
+			got, err := selectTone(t.Context(), mock.URL, clientID, toneRequest{}, acceptSelection(mock.Client()))
 			if err != errExchange || got != (selection{}) || calls.Load() != 1 {
 				t.Fatalf("expected a rejected response with no result and one request, got err=%v, empty=%t, requests=%d", err, got == (selection{}), calls.Load())
 			}
@@ -298,7 +298,7 @@ func TestCancelExchange(t *testing.T) {
 		io.WriteString(w, success)
 	}))
 	defer mock.Close()
-	got, err := selectTone(ctx, mock.URL, clientID, acceptSelection(mock.Client()))
+	got, err := selectTone(ctx, mock.URL, clientID, toneRequest{}, acceptSelection(mock.Client()))
 	if err != context.Canceled || got != (selection{}) {
 		t.Fatal("returned a canceled result")
 	}
@@ -314,7 +314,7 @@ func TestAsyncCallback(t *testing.T) {
 	opened := make(chan string, 1)
 	finished := make(chan error, 1)
 	go func() {
-		got, err := selectTone(ctx, mock.URL, clientID, func(_ context.Context, raw string) error {
+		got, err := selectTone(ctx, mock.URL, clientID, toneRequest{}, func(_ context.Context, raw string) error {
 			opened <- raw
 			return nil
 		})

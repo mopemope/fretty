@@ -1,0 +1,249 @@
+package tone3000
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	errRequest      = errors.New("invalid tone or model request")
+	errResponse     = errors.New("invalid mock API response")
+	errUnauthorized = errors.New("authorization required")
+	errForbidden    = errors.New("tone access denied")
+	errNotFound     = errors.New("tone not found")
+	errRateLimit    = errors.New("rate limited")
+	errReplacement  = errors.New("confirm replacement tone first")
+)
+
+func validArchitecture(a string) bool { return a == "" || a == "1" || a == "2" }
+
+// Only fixed API paths are requested. Response URLs are never followed.
+func (s selection) get(ctx context.Context, path string, dst any) error {
+	if !localOrigin(s.origin) {
+		return errOrigin
+	}
+	if !bearerToken.MatchString(s.accessToken) || !time.Now().Before(s.expiresAt) {
+		return errUnauthorized
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	if s.expiresAt.Before(deadline) {
+		deadline = s.expiresAt
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.origin+"/api/v1/"+path, nil)
+	if err != nil {
+		return errRequest
+	}
+	req.Header.Set("Authorization", "Bearer "+s.accessToken)
+	resp, err := mockClient().Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errResponse
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		return errUnauthorized
+	case http.StatusForbidden:
+		return errForbidden
+	case http.StatusNotFound:
+		return errNotFound
+	case http.StatusTooManyRequests:
+		return errRateLimit
+	default:
+		return errResponse
+	}
+	const limit = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil || len(data) > limit || json.Unmarshal(data, dst) != nil {
+		return errResponse
+	}
+	return ctx.Err()
+}
+
+type tone struct {
+	Error       string `json:"error"`
+	ID          int64  `json:"id"`
+	Public      bool   `json:"is_public"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Gear        string `json:"gear"`
+	Format      string `json:"format"`
+	License     string `json:"license"`
+	URL         string `json:"url"`
+	User        struct {
+		Username string `json:"username"`
+	} `json:"user"`
+}
+
+// A view belongs to one authorization. Calls are serialized by its owner.
+type toneView struct {
+	session            selection
+	detail             tone
+	pendingReplacement bool
+	page               modelPage
+	architecture       string
+	chosen             model
+}
+
+// fmt does not call Format on an unexported nested session.
+func (toneView) Format(w fmt.State, _ rune) { io.WriteString(w, "[tone view]") }
+
+func (s selection) details(ctx context.Context) (*toneView, error) {
+	if s.toneID <= 0 {
+		return nil, errRequest
+	}
+	var t tone
+	if err := s.get(ctx, "tones/"+strconv.FormatInt(s.toneID, 10), &t); err != nil {
+		return nil, err
+	}
+	if t.Error != "" || t.ID != s.toneID {
+		return nil, errResponse
+	}
+	if !t.Public {
+		return nil, errForbidden
+	}
+	u, err := url.Parse(t.URL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+		return nil, errResponse
+	}
+	for _, v := range []string{t.Title, t.Gear, t.User.Username, t.License} {
+		if strings.TrimSpace(v) == "" {
+			return nil, errResponse
+		}
+	}
+	if t.Format != "nam" && t.Format != "ir" {
+		return nil, errResponse
+	}
+	return &toneView{session: s, detail: t, pendingReplacement: s.requestedID != 0 && s.requestedID != t.ID}, nil
+}
+
+func (v *toneView) confirmReplacement(id int64) error {
+	if !v.pendingReplacement || id != v.detail.ID {
+		return errRequest
+	}
+	v.pendingReplacement = false
+	return nil
+}
+
+// Discard model_url at this stage. Choosing a model does not fetch a file.
+type model struct {
+	ID           int64          `json:"id"`
+	ToneID       int64          `json:"tone_id"`
+	Name         string         `json:"name"`
+	Architecture jsontext.Value `json:"architecture_version"`
+}
+
+const pageSize = 3 // visible rows in the 38-column proposal
+
+type modelPage struct {
+	Data               []model
+	Page, Total, Pages int
+}
+
+// A missing or null count must not turn a malformed response into an empty page.
+type pageResponse struct {
+	Error string  `json:"error"`
+	Data  []model `json:"data"`
+	Page  int     `json:"page"`
+	Size  int     `json:"page_size"`
+	Total *int    `json:"total"`
+	Pages *int    `json:"total_pages"`
+}
+
+func (p pageResponse) valid(id int64, page int, architecture string) bool {
+	if p.Error != "" || p.Page != page || p.Size != pageSize || p.Data == nil || p.Total == nil || p.Pages == nil {
+		return false
+	}
+	total, pages := *p.Total, *p.Pages
+	if total == 0 {
+		return page == 1 && len(p.Data) == 0 && (pages == 0 || pages == 1)
+	}
+	if total < 0 || pages != 1+(total-1)/pageSize || page > pages ||
+		len(p.Data) != min(pageSize, total-(page-1)*pageSize) {
+		return false
+	}
+	for i, m := range p.Data {
+		if m.ToneID != id || m.ID <= 0 || strings.TrimSpace(m.Name) == "" {
+			return false
+		}
+		a := string(m.Architecture)
+		if architecture == "" {
+			if a != "" && a != "null" {
+				return false
+			}
+		} else if a != architecture && a != strconv.Quote(architecture) {
+			return false
+		}
+		for _, prev := range p.Data[:i] {
+			if m.ID == prev.ID {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Load a single requested page. No automatic retries or background paging.
+func (v *toneView) loadPage(ctx context.Context, page int, architecture string) error {
+	if v.pendingReplacement {
+		return errReplacement
+	}
+	if !validArchitecture(architecture) || page < 1 {
+		return errRequest
+	}
+	// NAM queries always specify A1 or A2. IR queries omit the filter.
+	if v.detail.Format == "nam" && architecture == "" || v.detail.Format == "ir" && architecture != "" {
+		return errRequest
+	}
+	if page != 1 && (v.architecture != architecture || page > v.page.Pages) {
+		return errRequest
+	}
+	v.chosen = model{}
+	v.page = modelPage{}
+	q := url.Values{
+		"tone_id":   {strconv.FormatInt(v.detail.ID, 10)},
+		"page":      {strconv.Itoa(page)},
+		"page_size": {strconv.Itoa(pageSize)},
+	}
+	if architecture != "" {
+		q.Set("architecture", architecture)
+	}
+	var p pageResponse
+	if err := v.session.get(ctx, "models?"+q.Encode(), &p); err != nil {
+		return err
+	}
+	if !p.valid(v.detail.ID, page, architecture) {
+		return errResponse
+	}
+	v.page = modelPage{Data: p.Data, Page: p.Page, Total: *p.Total, Pages: *p.Pages}
+	v.architecture = architecture
+	return nil
+}
+
+func (v *toneView) choose(id int64) error {
+	v.chosen = model{}
+	for _, m := range v.page.Data {
+		if m.ID == id {
+			v.chosen = m
+			return nil
+		}
+	}
+	return errRequest
+}
