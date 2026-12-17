@@ -7,7 +7,7 @@ import (
 
 func TestReplaceRoomIR(t *testing.T) {
 	_, p := fixture(t)
-	for _, role := range []string{"room", "reverb"} {
+	for _, role := range []string{"room", "reverb", "cab"} {
 		p.Rig.Blocks = []dsp.Block{{ID: "tail", Kind: "ir", Branch: "post", Role: role, File: "old.wav", Mix: .25}}
 		d := Draft{Preset: p}
 		if err := d.Apply("enter", Entry{Path: "new.wav", Kind: "ir"}); err != nil {

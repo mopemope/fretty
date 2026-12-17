@@ -253,15 +253,14 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 			if b.Size != "" {
 				return nil, fmt.Errorf("%q: IR に size は指定できません", b.ID)
 			}
-			limit, build := maxTaps, newFIR
-			if b.Role == "room" || b.Role == "reverb" {
-				limit, build = maxRoomTaps, newRoom
-			}
+			limit := b.irLimit()
+			build := newFIR
 			taps, err := decodeWave(data, limit)
 			if err != nil {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
 			if limit == maxRoomTaps {
+				build = newRoom
 				channels := len(taps)
 				if s.merged {
 					channels = 2

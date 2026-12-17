@@ -11,6 +11,20 @@ const maxTaps = 4096
 
 var errWave = errors.New("IR は 48 kHz mono / stereo WAV (PCM16/24 または float32) が必要です")
 
+func (b Block) irLimit() int {
+	if b.Role == "room" || b.Role == "reverb" {
+		return maxRoomTaps
+	}
+	return maxTaps
+}
+
+// ValidateIR checks one draft stage without constructing the convolver.
+// Placement and aggregate memory limits require a complete Rig.
+func (b Block) ValidateIR(data []byte) error {
+	_, err := decodeWave(data, b.irLimit())
+	return err
+}
+
 func decodeIR(w []byte) ([][]float32, error) {
 	return decodeWave(w, maxTaps)
 }
