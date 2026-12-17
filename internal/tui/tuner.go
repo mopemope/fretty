@@ -37,6 +37,7 @@ type tunerDisplay struct {
 }
 
 func (p *panel) toggleTuner() {
+	p.editNotice = ""
 	p.clicking = false
 	p.generation = p.controls.ToggleTuner()
 	p.tunerDisplay = tunerDisplay{}

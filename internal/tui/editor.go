@@ -12,6 +12,7 @@ import (
 
 type editor struct {
 	rig                      *dsp.Rig
+	editNotice               string
 	page, block, field, band int
 }
 
@@ -20,6 +21,7 @@ func (e *editor) editKey(key string, repeat bool, c *dsp.Controls) bool {
 		if !repeat {
 			e.page = (e.page + 1) % 5
 			e.field = 0
+			e.editNotice = ""
 		}
 		return true
 	}
@@ -27,6 +29,9 @@ func (e *editor) editKey(key string, repeat bool, c *dsp.Controls) bool {
 		return false
 	}
 	switch key {
+	case "0":
+		e.editNotice = "ゲインを戻すには通常画面へ"
+		return true
 	case "j", "l":
 		n := len(e.rig.Blocks)
 		e.block = (e.block + n + map[string]int{"j": -1, "l": 1}[key]) % n
@@ -46,11 +51,13 @@ func (e *editor) editKey(key string, repeat bool, c *dsp.Controls) bool {
 		e.parameter(&v, d)
 		// Out-of-range steps leave the currently published snapshot unchanged.
 		if err := c.UpdateEffects(v); err != nil {
+			e.editNotice = "範囲外・未反映"
 			return true
 		}
 	default:
 		return false
 	}
+	e.editNotice = ""
 	return true
 }
 
@@ -156,17 +163,32 @@ func branchLabel(branch string) string {
 
 func (e editor) renderEdit(lines []string, w int, c *dsp.Controls) {
 	v := c.Settings()
-	b := v.Blocks[e.block]
 	page := [5]string{"", "Rig", "Gate", "EQ", "Master"}[e.page]
-	adj := c.Correction(e.block)
-	lines[1] = ansi.Truncate(fmt.Sprintf("%s %d/%d %s %s %s", page, e.block+1, len(e.rig.Blocks), branchLabel(e.rig.Blocks[e.block].Branch), on(!b.Bypass), strconv.Quote(e.rig.Blocks[e.block].ID)), w, "…")
-	lines[2] = fmt.Sprintf("IN %+d OUT %+d Mix %.0f%% %s", b.InDB, b.OutDB, 100*b.Mix, strings.ToUpper(b.EQ.Position))
-	lines[3] = fmt.Sprintf("補正 IN %+.1f OUT %+.1f dB", adj.Input, adj.Output)
-	lines[5] = "› " + e.parameter(&v, 0)
-	if e.page == 3 {
-		band := b.EQ.Bands[e.band]
-		lines[3] = fmt.Sprintf("Band %d %s %s", e.band+1, band.Kind, on(band.Enabled))
-	}
+	// Preview reserves rows 2 and 7 for confirmation and status.
+	lines[3] = "› " + e.parameter(&v, 0)
 	lines[7] = "[e] Rig / Gate / EQ / Master / 戻る"
-	lines[8] = "j/l 段   ↑↓ 項目   ←→ 変更"
+	lines[8] = "↑↓ 項目   ←→ 変更"
+	if e.page == 1 || e.page == 3 {
+		block := e.rig.Blocks[e.block]
+		b := v.Blocks[e.block]
+		lines[1] = ansi.Truncate(fmt.Sprintf("%s %d/%d段 %s %s %s", page, e.block+1, len(e.rig.Blocks), branchLabel(block.Branch), on(!b.Bypass), strconv.Quote(block.ID)), w, "…")
+		lines[2] = fmt.Sprintf("IN %+d OUT %+d Mix %.0f%% %s", b.InDB, b.OutDB, 100*b.Mix, strings.ToUpper(b.EQ.Position))
+		lines[8] = "j/l 段   " + lines[8]
+		if e.page == 3 {
+			band := b.EQ.Bands[e.band]
+			lines[5] = fmt.Sprintf("Band %d %s %s", e.band+1, band.Kind, on(band.Enabled))
+		} else {
+			adj := c.Correction(e.block)
+			lines[5] = fmt.Sprintf("補正 IN %+.1f OUT %+.1f dB", adj.Input, adj.Output)
+		}
+	} else {
+		lines[1] = page + " 全体"
+		lines[2], lines[5] = "", ""
+	}
+	if e.editNotice != "" {
+		lines[5] = e.editNotice
+		if e.page == 3 {
+			lines[5] = fmt.Sprintf("Band %d  %s", e.band+1, e.editNotice)
+		}
+	}
 }
