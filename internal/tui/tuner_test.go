@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -188,9 +189,234 @@ func TestTunerTargets(t *testing.T) {
 	pitch.Cents = 3.04
 	check("+3.0 cents", "OK", "─●─")
 	pitch.Cents = -3.06
+	send(meterTick{}) // Two new readings move the three-point median.
 	check("-3.1 cents", "音を上げる")
 	key('6')
 	key('t')
 	key('t')
 	check("自動")
+}
+
+func TestTunerGuide(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 38, Height: 10}, {Width: 38, Height: 14}, {Width: 100, Height: 30}} {
+		var m dsp.Mono
+		p := newPanel(&m.Controls, "Amp", config.Preset{ModelFile: "amp", InputDB: -12, OutputDB: -6})
+		now := time.Unix(100, 0)
+		p.tunerNow = func() time.Time { return now }
+		pitch := tuner.Pitch{Note: "D2", Hz: 440 * math.Exp2(-31.0/12)}
+		p.latest = func() tuner.Reading { return tuner.Reading{Generation: m.Generation(), At: now, Pitch: pitch} }
+		send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+		key := func(code rune) { send(tea.KeyPressMsg{Code: code}) }
+		send(size)
+		key('b')
+		key('t')
+		check := func(ok bool, want ...string) {
+			t.Helper()
+			now = now.Add(100 * time.Millisecond)
+			send(meterTick{})
+			view := ansi.Strip(p.View().Content)
+			if strings.Contains(view, "OK") != ok || !m.Muted() || !m.Bypassed() || p.input != -12 || p.output != -6 || p.clicking || p.bpm != 120 {
+				t.Fatal(view)
+			}
+			for _, s := range append(want, "MUTED", "検出 "+pitch.Note, "目標", "F6", "0 クロマチック", "1–6", "d Drop D", "m 消音", "u 解除", "[t] 戻る", "q 終了") {
+				if !strings.Contains(view, s) {
+					t.Fatalf("missing %q\n%s", s, view)
+				}
+			}
+			if strings.Count(view, "\n") >= size.Height {
+				t.Fatal(view)
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if ansi.StringWidth(line) >= size.Width {
+					t.Fatal(line)
+				}
+			}
+		}
+		check(true, "クロマチック 自動  D2", "+0.0 cents")
+		key('6')
+		check(false, "標準 固定  6弦  E2", "-200.0 cents", "音を上げる", "− ●")
+		key(tea.KeyF6)
+		send(tea.KeyPressMsg{Code: tea.KeyF6, IsRepeat: true})
+		check(false, "標準 ガイド", "弦番号を選んで")
+		pitch = tuner.Pitch{Note: "D#2", Hz: 440 * math.Exp2(-30.0/12)}
+		check(false, "標準 ガイド  6弦  E2", "-100.0 cents")
+		pitch.Hz *= math.Exp2(-0.1 / 1200)
+		check(false, "弦番号を選んで")
+		pitch = tuner.Pitch{Note: "A3", Hz: 220} // midway between G3 and B3
+		check(false, "弦番号を選んで")
+		if strings.Contains(p.View().Content, "●") || strings.Contains(p.View().Content, "cents") {
+			t.Fatal(p.View().Content)
+		}
+		pitch = tuner.Pitch{Note: "D2", Hz: 440 * math.Exp2(-31.0/12)}
+		key(tea.KeyF6)
+		check(true, "Drop D ガイド  6弦  D2", "+0.0 cents")
+		key('6')
+		check(true, "Drop D 固定  6弦  D2")
+		key(tea.KeyF6)
+		key(tea.KeyF6)
+		pitch = tuner.Pitch{Note: "D#2", Hz: 440 * math.Exp2(-30.0/12)}
+		check(true, "半音下げ ガイド  6弦  D#2")
+		for i, note := range []string{"D#4", "A#3", "F#3", "C#3", "G#2", "D#2"} {
+			key('1' + rune(i))
+			pitch = tuner.Pitch{Note: note, Hz: 440 * math.Exp2(float64([]int{63, 58, 54, 49, 44, 39}[i]-69)/12)}
+			check(true, "半音下げ 固定", string('1'+rune(i))+"弦  "+note)
+		}
+		key('d')
+		check(false, "6弦  D2", "+100.0 cents")
+		key('6')
+		check(true, "半音下げ 固定  6弦  D#2")
+		key(tea.KeyF6)
+		key(tea.KeyF6)
+		key('k')
+		key('b')
+		key(tea.KeyRight)
+		pitch = tuner.Pitch{Note: "E2", Hz: 440 * math.Exp2(-29.0/12)}
+		check(true, "標準 ガイド  6弦  E2")
+		check(true, "標準 ガイド  6弦  E2")
+		pitch = tuner.Pitch{Note: "A3", Hz: 220}
+		check(false, "弦番号を選んで")
+		pitch = tuner.Pitch{Note: "E2", Hz: 440 * math.Exp2((-29.0+.12)/12)}
+		check(false, "標準 ガイド  6弦  E2", "+12.0 cents", "音を下げる")
+		key('0')
+		pitch = tuner.Pitch{Note: "E2", Hz: 440 * math.Exp2(-29.0/12)}
+		check(true, "クロマチック")
+
+		// Exercise the widest valid numeric fields with both clip flags.
+		m.PublishPeaks(dsp.Peaks{Input: 1, Output: 1})
+		key('d')
+		pitch = tuner.Pitch{Note: "C#6", Hz: 440 * math.Exp2(16.0/12)}
+		check(false, "6弦  D2", "+4700.0 cents", "● +", "CLIP")
+		key('1')
+		pitch = tuner.Pitch{Note: "C2", Hz: 440 * math.Exp2(-33.0/12)}
+		check(false, "1弦  E4", "-2800.0 cents", "− ●")
+	}
+}
+
+func TestTunerHistory(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Amp", config.Preset{})
+	p.width, p.height = 38, 10
+	now := time.Unix(100, 0)
+	p.tunerNow = func() time.Time { return now }
+	var r tuner.Reading
+	p.latest = func() tuner.Reading { return r }
+	send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+	key := func(code rune) { send(tea.KeyPressMsg{Code: code}) }
+	read := func(note string, cents float64) {
+		now = now.Add(40 * time.Millisecond)
+		base := 110.0
+		if note == "B2" {
+			base *= math.Exp2(2.0 / 12)
+		}
+		r = tuner.Reading{At: now, Generation: p.generation, Pitch: tuner.Pitch{Note: note, Hz: base * math.Exp2(cents/1200), Cents: cents}}
+		send(meterTick{})
+	}
+	check := func(ok bool, want ...string) {
+		t.Helper()
+		view := ansi.Strip(p.View().Content)
+		if strings.Contains(view, "OK") != ok {
+			t.Fatal(view)
+		}
+		for _, s := range want {
+			if !strings.Contains(view, s) {
+				t.Fatalf("missing %q\n%s", s, view)
+			}
+		}
+	}
+	key('t')
+	read("A2", 0)
+	read("A2", 2)
+	read("A2", 20)
+	check(true, "+2.0 cents", "110.13 Hz", "─●─")
+	for range 3 {
+		send(meterTick{})
+		check(true, "+2.0 cents")
+	}
+	read("A2", 16)
+	check(false, "+16.0 cents", "音を下げる")
+	read("A2", 0)
+	read("A2", 0)
+	key('5')
+	send(meterTick{})
+	check(false, "1弦ずつ")
+	read("A2", -12)
+	check(false, "-12.0 cents", "音を上げる")
+	read("A2", 0)
+	read("A2", 0)
+	r.Pitch = tuner.Pitch{}
+	send(meterTick{})
+	check(false, "1弦ずつ")
+	read("A2", 15)
+	check(false, "+15.0 cents")
+	read("A2", 0)
+	read("A2", 0)
+	now = r.At.Add(tuner.MaxAge - time.Nanosecond)
+	check(true)
+	now = now.Add(time.Nanosecond)
+	check(false, "1弦ずつ")
+	read("A2", 16)
+	check(false, "+16.0 cents")
+	key('0')
+	read("A2", 0)
+	read("A2", 0)
+	read("B2", 12)
+	check(false, "B2", "+12.0 cents")
+	key('t')
+	key('t')
+	send(meterTick{})
+	check(false, "1弦ずつ")
+	read("B2", 0)
+	check(true, "B2")
+}
+
+func TestTunerTargetRejectsPendingReading(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Amp", config.Preset{})
+	p.width, p.height = 38, 10
+	now := time.Unix(100, 0)
+	p.tunerNow = func() time.Time { return now }
+	var r tuner.Reading
+	p.latest = func() tuner.Reading { return r }
+	send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+	send(tea.KeyPressMsg{Code: 't'})
+	send(tea.KeyPressMsg{Code: tea.KeyF6})
+	r = tuner.Reading{At: now.Add(40 * time.Millisecond), Generation: p.generation,
+		Pitch: tuner.Pitch{Note: "D2", Hz: 440 * math.Exp2(-31.0/12)}}
+	// A result arrived after the last tick, but before switching to Drop D.
+	now = now.Add(70 * time.Millisecond)
+	send(tea.KeyPressMsg{Code: tea.KeyF6})
+	now = now.Add(30 * time.Millisecond)
+	send(meterTick{})
+	if view := ansi.Strip(p.View().Content); strings.Contains(view, "OK") || strings.Contains(view, "検出 D2") {
+		t.Fatalf("pre-selection reading used for the new target\n%s", view)
+	}
+	r.At = now
+	send(meterTick{})
+	if view := ansi.Strip(p.View().Content); !strings.Contains(view, "OK") || !strings.Contains(view, "6弦  D2") {
+		t.Fatal(view)
+	}
+}
+
+func TestTunerGuideCandidates(t *testing.T) {
+	for set, notes := range [][6]int{{64, 59, 55, 50, 45, 40}, {64, 59, 55, 50, 45, 38}, {63, 58, 54, 49, 44, 39}} {
+		d := tunerDisplay{set: set, target: guide}
+		for i, midi := range notes {
+			for _, offset := range []float64{-100.01, -100, 0, 100, 100.01} {
+				hz := 440 * math.Exp2((float64(midi-69)+offset/100)/12)
+				want := i + 1
+				if math.Abs(offset) > 100 {
+					want = 0
+				}
+				if got := d.stringFor(hz); got != want {
+					t.Errorf("set=%d MIDI=%d offset=%g got string %d want %d", set, midi, offset, got, want)
+				}
+			}
+			if i > 0 {
+				mid := float64(notes[i-1]+midi) / 2
+				if got := d.stringFor(440 * math.Exp2((mid-69)/12)); got != 0 {
+					t.Errorf("set=%d midpoint=%g got string %d", set, mid, got)
+				}
+			}
+		}
+	}
 }

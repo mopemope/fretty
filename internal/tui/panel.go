@@ -22,6 +22,7 @@ type panel struct {
 	browser    *browser
 	comparison *Comparison
 	editor
+	tunerDisplay
 
 	bpm                      int
 	clicking                 bool
@@ -29,8 +30,7 @@ type panel struct {
 	memoryB                  bool
 	latest                   func() tuner.Reading
 	generation               uint64
-	reading                  tuner.Reading
-	target                   int
+	tunerNow                 func() time.Time
 	controls                 *dsp.Controls
 	demoTick                 func()
 	hasEffects               bool
@@ -63,7 +63,8 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 		return r
 	}, name)
 	return panel{
-		editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
+		tunerNow: time.Now,
+		editor:   editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
 		input: preset.InputDB, output: preset.OutputDB,
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
@@ -160,7 +161,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.demoTick()
 		}
 		if p.tuning() {
-			p.reading = p.latest()
+			p.updatePitch(p.latest())
 		}
 		p.current = p.controls.TakePeaks()
 		p.held.Input = max(p.held.Input, p.current.Input)
@@ -204,10 +205,15 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.tuning() {
 			switch key {
 			case "0", "1", "2", "3", "4", "5", "6":
-				p.target = int(key[0] - '0')
+				p.selectTarget(int(key[0] - '0'))
 				return p, nil
 			case "d":
-				p.target = dropD
+				p.selectTarget(dropD)
+				return p, nil
+			case "f6":
+				if !msg.IsRepeat {
+					p.selectTarget(guide)
+				}
 				return p, nil
 			case "q", "ctrl+c", "esc", "r", "t", "m", "u":
 				// Shared transport and safety controls below.

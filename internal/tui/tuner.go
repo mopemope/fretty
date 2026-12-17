@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,30 +13,131 @@ import (
 )
 
 const (
-	dropD       = 7
+	guide       = -1
+	chromatic   = 0
+	dropD       = 7 // direct shortcut, independent of the selected set
 	inTuneCents = 3
+	guideCents  = 100
 )
 
-// Index by string number, with 0 reserved for chromatic tuning.
-var targets = [...]struct {
-	label string
-	midi  int
+type openString struct {
+	note string
+	midi int
+}
+
+var tunings = [...]struct {
+	name    string
+	strings [6]openString // first to sixth
 }{
-	0:     {"自動  /  半音単位", 0},
-	1:     {"1弦  E4", 64},
-	2:     {"2弦  B3", 59},
-	3:     {"3弦  G3", 55},
-	4:     {"4弦  D3", 50},
-	5:     {"5弦  A2", 45},
-	6:     {"6弦  E2", 40},
-	dropD: {"6弦  D2  /  Drop D", 38},
+	{"標準", [6]openString{{"E4", 64}, {"B3", 59}, {"G3", 55}, {"D3", 50}, {"A2", 45}, {"E2", 40}}},
+	{"Drop D", [6]openString{{"E4", 64}, {"B3", 59}, {"G3", 55}, {"D3", 50}, {"A2", 45}, {"D2", 38}}},
+	{"半音下げ", [6]openString{{"D#4", 63}, {"A#3", 58}, {"F#3", 54}, {"C#3", 49}, {"G#2", 44}, {"D#2", 39}}},
+}
+
+type tunerDisplay struct {
+	set, target int
+	stringNo    int
+	seen        time.Time
+	history     [3]tuner.Reading // newest first
 }
 
 func (p *panel) toggleTuner() {
 	p.clicking = false
 	p.generation = p.controls.ToggleTuner()
-	p.reading = tuner.Reading{}
-	p.target = 0
+	p.tunerDisplay = tunerDisplay{}
+}
+
+func (p *panel) selectTarget(target int) {
+	d := &p.tunerDisplay
+	if target == guide && d.target == guide {
+		d.set = (d.set + 1) % len(tunings)
+	} else if target == d.target {
+		return
+	}
+	// Ignore even measurements not yet polled when the target changed.
+	*d = tunerDisplay{set: d.set, target: target, seen: p.tunerNow()}
+}
+
+func (d *tunerDisplay) tuningSet() int {
+	if d.target == dropD {
+		return 1
+	}
+	return d.set
+}
+
+func (s openString) cents(hz float64) float64 {
+	return 1200*math.Log2(hz/440) + 100*float64(69-s.midi)
+}
+
+func (d *tunerDisplay) stringFor(hz float64) int {
+	switch d.target {
+	case dropD:
+		return 6
+	case guide:
+		if hz <= 0 {
+			return 0
+		}
+		match := 0
+		for i, s := range tunings[d.set].strings {
+			if math.Abs(s.cents(hz)) <= guideCents+1e-9 { // allow for log2 rounding at a semitone
+				if match != 0 {
+					return 0
+				}
+				match = i + 1
+			}
+		}
+		return match
+	default:
+		return d.target
+	}
+}
+
+func (p *panel) fresh(r tuner.Reading, now time.Time) bool {
+	age := now.Sub(r.At)
+	return r.Generation == p.generation && age >= 0 && age < tuner.MaxAge && r.Hz > 0 && r.Note != ""
+}
+
+func (p *panel) updatePitch(r tuner.Reading) {
+	now := p.tunerNow()
+	if !p.fresh(r, now) || r.At.Before(p.seen) {
+		if r.Generation == p.generation && r.At.After(p.seen) && !r.At.After(now) {
+			p.seen = r.At
+		}
+		p.history = [3]tuner.Reading{}
+		p.stringNo = 0
+		return
+	}
+	if r.At.Equal(p.seen) {
+		return
+	}
+	p.seen = r.At
+	n := p.stringFor(r.Hz)
+	if n != p.stringNo || r.Note != p.history[0].Note || !p.fresh(p.history[0], now) {
+		p.history = [3]tuner.Reading{}
+	}
+	p.stringNo = n
+	if n != 0 {
+		r.Cents = tunings[p.tuningSet()].strings[n-1].cents(r.Hz)
+	}
+	p.history = [3]tuner.Reading{r, p.history[0], p.history[1]}
+}
+
+func (p panel) displayedPitch() tuner.Pitch {
+	now := p.tunerNow()
+	if !p.fresh(p.history[0], now) {
+		return tuner.Pitch{}
+	}
+	r := p.history[0]
+	if p.fresh(p.history[2], now) {
+		// Sort the view's copy, leaving the measurement order intact.
+		slices.SortFunc(p.history[:], func(a, b tuner.Reading) int { return cmp.Compare(a.Cents, b.Cents) })
+		r = p.history[1]
+	}
+	r.Cents = math.Round(r.Cents*10) / 10
+	if r.Cents == 0 {
+		r.Cents = 0 // avoid displaying -0.0
+	}
+	return r.Pitch
 }
 
 func (p panel) tunerLines(w int, state string) []string {
@@ -42,33 +145,49 @@ func (p panel) tunerLines(w int, state string) []string {
 		return strings.Repeat(" ", max(0, (w-ansi.StringWidth(s))/2)) + s
 	}
 	const header = "TUNER / DRY"
-	target := targets[p.target]
+	set := tunings[p.tuningSet()]
+	pitch := p.displayedPitch()
+	n := p.stringNo
+	if pitch.Hz == 0 {
+		n = p.stringFor(0)
+	}
+	label := "クロマチック 自動"
+	if p.target == chromatic {
+		if pitch.Hz > 0 {
+			label += "  " + pitch.Note
+		}
+	} else {
+		mode := "固定"
+		if p.target == guide {
+			mode = "ガイド"
+		}
+		label = set.name + " " + mode
+		if n != 0 {
+			label += fmt.Sprintf("  %d弦  %s", n, set.strings[n-1].note)
+		}
+	}
 	lines := []string{
 		"\x1b[1m" + header + "\x1b[0m" + strings.Repeat(" ", w-len(header)-ansi.StringWidth(state)) + state,
-		center("\x1b[36m目標  " + target.label + "\x1b[0m"),
+		center("\x1b[36m目標  " + label + "\x1b[0m"),
 	}
 	if p.height >= 14 {
-		sixth := "E2"
-		if p.target == dropD {
-			sixth = "D2"
+		var notes []string
+		for i := 6; i >= 1; i-- {
+			notes = append(notes, fmt.Sprintf("%d:%s", i, set.strings[i-1].note))
 		}
-		lines = append(lines, center("6:"+sixth+"  5:A2  4:D3  3:G3  2:B3  1:E4"), "")
+		lines = append(lines, center(strings.Join(notes, " ")), "")
 	}
 
-	// A key or resize can redraw an expired reading between ticks.
-	var pitch tuner.Pitch
-	if p.reading.Generation == p.generation && time.Since(p.reading.At) < tuner.MaxAge {
-		pitch = p.reading.Pitch
-	}
-	value, hint := "音を待っています", "1弦ずつ弾いてください"
+	value, hint := "検出  音を待っています", "1弦ずつ弾いてください"
 	if pitch.Hz > 0 {
-		if p.target != 0 {
-			pitch.Cents = 1200*math.Log2(pitch.Hz/440) + 100*float64(69-target.midi)
+		value = fmt.Sprintf("検出 \x1b[1m%s\x1b[0m  %.2f Hz", pitch.Note, pitch.Hz)
+		if p.target == guide && n == 0 {
+			hint = "弦番号を選んでください（1–6）"
+			pitch = tuner.Pitch{}
+		} else {
+			value += fmt.Sprintf("  %+.1f cents", pitch.Cents)
+			hint = tunerHint(pitch.Cents)
 		}
-		// Keep the needle and guidance consistent with the displayed precision.
-		pitch.Cents = math.Round(pitch.Cents*10) / 10
-		value = fmt.Sprintf("\x1b[1m%s\x1b[0m   %.2f Hz   %+.1f cents", pitch.Note, pitch.Hz, pitch.Cents)
-		hint = tunerHint(pitch.Cents)
 	}
 	lines = append(lines, center(value))
 	if p.height >= 12 {
@@ -81,9 +200,9 @@ func (p panel) tunerLines(w int, state string) []string {
 	return append(lines,
 		meterRow("PRE", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
-		center("1–6 弦を選択   d Drop D   0 自動"),
-		center("m 消音   u 解除   r ピーク消去"),
-		center("[t] 戻る    q 終了"),
+		center("F6 弦ガイド切替  0 クロマチック"),
+		center("1–6 弦固定  d Drop D  r ピーク消去"),
+		center("m 消音  u 解除  [t] 戻る  q 終了"),
 	)
 }
 
