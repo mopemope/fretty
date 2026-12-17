@@ -15,10 +15,13 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/recording"
 	"github.com/mopemope/fretty.go/internal/tuner"
 )
 
 type panel struct {
+	recorder   Recorder
+	take       recording.Status
 	browser    *browser
 	comparison *Comparison
 	editor
@@ -73,9 +76,12 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	}
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison, rec Recorder) error {
 	model := newPanel(controls, name, preset)
 	model.latest = latest
+	if session == nil && comparison == nil {
+		model.recorder = rec
+	}
 	model.comparison = comparison
 	model.outputSelected = comparison != nil
 	if session != nil {
@@ -117,6 +123,7 @@ func (p panel) small() bool { return p.width < 38 || p.height < 10 }
 
 func (p *panel) mute(on bool) {
 	if on {
+		p.stopRecording()
 		p.clicking = false
 		if b := p.browser; b != nil && b.poll != nil {
 			b.pending.fade.Mono.SetMuted(true)
@@ -139,6 +146,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case meterTick:
+		p.refreshRecording()
 		if b := p.browser; b != nil && b.visible && !b.busy && b.exitAction == "" && (b.showList() || b.prompt == "Filter") {
 			if err := b.session.SelectionError(); err != nil {
 				b.saveReturnPrompt = b.prompt
@@ -247,6 +255,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return p.libraryKey(msg)
 				}
 			}
+			if p.rig != nil && key == "e" && !msg.IsRepeat && p.page == 0 {
+				p.stopRecording()
+			}
 			if p.rig != nil && p.editKey(key, msg.IsRepeat, p.controls) {
 				return p, nil
 			}
@@ -262,7 +273,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.heldOutputWithEffects, p.meterModeChanged = false, false
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
+				p.stopRecording()
 				p.toggleTuner()
+			}
+		case "v":
+			if !msg.IsRepeat {
+				p.toggleRecording()
 			}
 		case "k", "[", "]":
 			if p.latest != nil {
@@ -362,7 +378,7 @@ func (p panel) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.ReportFocus = true
-	if p.latest != nil || p.hasEffects || p.comparison != nil {
+	if p.recorder != nil || p.latest != nil || p.hasEffects || p.comparison != nil {
 		v.KeyboardEnhancements.ReportEventTypes = true
 		v.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	}
@@ -379,7 +395,9 @@ func (p panel) View() tea.View {
 		state = "\x1b[1;33m■  MUTED\x1b[0m"
 	}
 	if p.tuning() {
-		v.SetContent(p.layout(p.tunerLines(w, state)))
+		lines := p.tunerLines(w, state)
+		p.recordingNotice(lines, w)
+		v.SetContent(p.layout(lines))
 		return v
 	}
 	v.SetContent(p.layout(p.ampLines(w, state)))
@@ -480,6 +498,11 @@ func (p panel) ampLines(w int, state string) []string {
 	if p.comparison != nil {
 		lines = p.comparisonLines(w, state)
 	}
+	if p.page == 0 {
+		p.recordingLines(lines, w)
+	} else {
+		p.recordingNotice(lines, w)
+	}
 	if p.browser != nil && p.browser.visible {
 		return lines
 	}
@@ -489,6 +512,15 @@ func (p panel) ampLines(w int, state string) []string {
 			lines = append(lines, hint)
 		case ansi.StringWidth(lines[8]+"  "+hint) <= w:
 			lines[8] += "  " + hint
+		case p.page == 0 && p.take.Path != "" && p.take.Err == nil:
+			// Keep the save location and the clip warning on a ten-row screen.
+			label := "保存済 [v]"
+			if p.take.Frames == recording.MaxFrames {
+				label = "10分上限 " + label
+			}
+			lines[0] = label + "  " + state
+			lines[2] = lines[8]
+			lines[8] = "↑↓ ←→ 0  " + hint
 		case p.comparison != nil:
 			lines[8] = "m 消音 u 再生  " + hint
 		case p.page == 1 || p.page == 3:

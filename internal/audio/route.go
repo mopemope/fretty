@@ -18,6 +18,7 @@ const (
 )
 
 type route struct {
+	recording         *recorder
 	analysis          *analysis
 	active            atomic.Pointer[dsp.Mono]
 	pending           atomic.Pointer[transition]
@@ -57,17 +58,26 @@ func (r *route) halted() bool {
 }
 
 func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
-	return r.processBlock(out, in, frames, nil)
+	return r.processBlock(out, in, frames, nil, r.beginRecording(frames))
 }
 
-func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation) (ok, muted bool) {
+func (r *route) beginRecording(frames uint32) *take {
+	if r.recording != nil && frames != 0 {
+		return r.recording.begin()
+	}
+	return nil
+}
+
+func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation, capture *take) (ok, muted bool) {
 	if uint64(frames) > uint64(len(r.scratch)) || len(out) != int(frames)*8 || len(in) != int(frames)*r.channels*4 {
 		clear(out)
 		r.fault.CompareAndSwap(0, faultBuffer)
+		r.rejectRecording(capture)
 		return false, true
 	}
 	if r.halted() {
 		clear(out)
+		r.rejectRecording(capture)
 		return false, true
 	}
 	var start time.Time
@@ -117,6 +127,7 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	if !ok {
 		clear(out)
 		r.fault.CompareAndSwap(0, faultInference)
+		r.rejectRecording(capture)
 		return false, true
 	}
 	for i, x := range samples {
@@ -130,6 +141,7 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	// and the staged PRE block only if the stream is still running.
 	if r.halted() {
 		clear(out)
+		r.rejectRecording(capture)
 		return false, true
 	}
 	if change != nil {
@@ -154,6 +166,12 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	}
 	if obs != nil && change != nil && change.pos > 0 && !muted {
 		obs.fading = true
+	}
+	if capture != nil {
+		if muted {
+			r.recording.Stop()
+		}
+		r.recording.publish(capture, out)
 	}
 	if staged {
 		r.analysis.write.Add(1)

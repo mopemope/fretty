@@ -118,9 +118,10 @@ func periodValue(n uint32) *uint32 {
 
 func (d *diagnostics) wrap(r *route) malgo.DataProc {
 	return func(out, in []byte, frames uint32) {
+		capture := r.beginRecording(frames)
 		start := d.now()
 		var obs fadeObservation
-		ok, muted := r.processBlock(out, in, frames, &obs)
+		ok, muted := r.processBlock(out, in, frames, &obs, capture)
 		end := d.now()
 		if ok && frames != 0 {
 			if d.live != nil {

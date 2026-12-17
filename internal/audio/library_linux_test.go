@@ -55,7 +55,10 @@ func nullLibrary(t *testing.T, mode string) {
 		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
 	var last *route
 	starts := 0
-	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, d *diagnostics, _ riffSource, an *analysis) (*stream, error) {
+	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, d *diagnostics, _ riffSource, an *analysis, rec *recorder) (*stream, error) {
+		if rec != nil {
+			return nil, fmt.Errorf("library stream has a recorder")
+		}
 		if last != nil && (!last.closing.Load() || !last.stopped.Load()) {
 			return nil, fmt.Errorf("previous callbacks still active")
 		}
