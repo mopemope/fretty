@@ -31,7 +31,14 @@ func (p panel) comparisonLines(w int, state string) []string {
 		meterRow("POST", p.current.Output, p.held.Output, w),
 		"c Switch model   ←→ Output",
 		p.muteKey(),
-		"r Reset peaks   q Quit",
+		"r Reset peaks   ? Help   q Quit",
+	}
+	if hint := p.clipHint(); hint != "" {
+		if ansi.StringWidth(lines[8]+" "+hint) <= w {
+			lines[8] += " " + hint
+		} else {
+			lines[7] = "c Switch  " + hint
+		}
 	}
 	second := c.Second.Load()
 	names := comparisonNames(c.Names, w-5)
