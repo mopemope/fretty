@@ -432,16 +432,19 @@ func (p panel) ampLines(w int, state string) []string {
 		if p.browser.visible {
 			lines = p.browser.lines(w, p.height)
 			if !p.muted {
-				lines[0] = "LIBRARY   LIVE   m 消音"
+				lines[0] = strings.Replace(lines[0], "MUTED", "LIVE   m 消音", 1)
 			}
 			b := p.browser
 			if b.showList() && !b.busy {
 				hint := "  ? キー"
 				if len(b.ids) > 0 {
 					hint = "  a 詳細" + hint
-					if !p.muted && ansi.StringWidth(lines[0]+hint) > w {
+					if ansi.StringWidth(lines[0]+hint) > w {
 						hint = " a 詳細 ?キー"
 					}
+				}
+				if ansi.StringWidth(lines[0]+hint) > w {
+					hint = " ?"
 				}
 				for _, extra := range []string{"  F2 設定  F5 再スキャン", "  F2設定 F5更新", "  F2設定"} {
 					if ansi.StringWidth(lines[0]+hint+extra) <= w {
@@ -449,7 +452,7 @@ func (p panel) ampLines(w int, state string) []string {
 						break
 					}
 				}
-				lines[0] = ansi.Truncate(lines[0], w-ansi.StringWidth(hint), "…") + hint
+				lines[0] += hint
 			}
 		} else if p.browser.session.Return != nil {
 			lines[2] = "PREVIEW   y 確定 / n 元に戻す"

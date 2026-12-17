@@ -14,20 +14,19 @@ import (
 // even at the minimum terminal size (38 x 10).
 type keyPage struct {
 	title string
-	rows  [7]string
+	rows  []string
 }
 
 var libraryKeys = [...]keyPage{
-	{"キーバインド一覧", [7]string{
-		"Tab / Shift+Tab  次 / 前のタブ",
-		"↑↓候補 a詳細 F4 提案 F5 再スキャン",
-		"/   検索入力    f  お気に入り切替",
-		"g   お気に入り限定   o  最近順",
-		"2   検索履歴   F2 設定パスを確認",
-		"3 選択履歴   F3 除外・読込失敗",
-		"PgUp/PgDn 頁 Home/End 端 q 終了",
+	{"キーバインド一覧", []string{
+		"Tab/Shift+Tab 次/前のタブ  ↑↓ 候補",
+		"PgUp/PgDn 頁 Home/End 先頭/末尾",
+		"/ 検索入力  f お気に入り切替  a 詳細",
+		"g お気に入り限定 o 最近順 F4 提案",
+		"2 検索履歴 3 選択履歴 F2 設定パス",
+		"F3 除外・読込失敗  F5 再スキャン",
 	}},
-	{"検索履歴（/ で入力中）", [7]string{
+	{"検索履歴（/ で入力中）", []string{
 		"↑↓ 選択  Enter 確定  Esc 取消",
 		"Delete   選択した履歴を削除",
 		"Ctrl+D   現在のタブの履歴を削除",
@@ -36,7 +35,7 @@ var libraryKeys = [...]keyPage{
 		"Ctrl+P  検索語と履歴を完全削除",
 		"完全削除は Undo・Redo も消去",
 	}},
-	{"最近選択したファイルの履歴", [7]string{
+	{"最近選択したファイルの履歴", []string{
 		"Delete   選択中の1件を履歴から外す",
 		"Ctrl+D   種類別削除（ALL は全件）",
 		"Ctrl+X   全タブの履歴を削除",
@@ -45,7 +44,7 @@ var libraryKeys = [...]keyPage{
 		"y 削除   n / Esc 取消",
 		"ファイル本体と★は残ります",
 	}},
-	{"Rig 編集", [7]string{
+	{"Rig 編集", []string{
 		"←→ 段を選択  Enter 置換  + 追加",
 		"プリセットと Rig は全段を置換",
 		"x 削除  d 複製  h / l 前後へ移動",
@@ -54,7 +53,7 @@ var libraryKeys = [...]keyPage{
 		"u / Ctrl+Z 取消  Ctrl+Y やり直し",
 		"r 名前変更  s 別名保存",
 	}},
-	{"詳細・ミキサー", [7]string{
+	{"詳細・ミキサー", []string{
 		"a 詳細  ←→ / 1〜5 項目  [ ] 参照先",
 		"↑↓ 行  PgUp/PgDn ページ送り",
 		"Home / End 先頭 / 末尾  Esc 戻る",
@@ -68,11 +67,11 @@ var libraryKeys = [...]keyPage{
 func (b *browser) keyPage(number int) keyPage {
 	page := libraryKeys[number-1]
 	if number == 1 {
+		mode := "v 試聴  p 確定  Esc / i 戻る  q 終了"
 		if b.session.Offline {
-			page.rows[6] = "Esc / q  終了"
-		} else {
-			page.rows[6] = "v 試聴  p 確定  Esc / i 戻る  q 終了"
+			mode = "Esc / q  終了"
 		}
+		page.rows = append(page.rows, mode)
 	}
 	return page
 }
@@ -83,7 +82,7 @@ func (b *browser) helpLines(title string, w, height int) []string {
 	}
 	page := b.keyPage(b.helpPage)
 	lines := []string{title, fmt.Sprintf("%d/%d  %s", b.helpPage, len(libraryKeys), page.title)}
-	lines = append(lines, page.rows[:]...)
+	lines = append(lines, page.rows...)
 	return append(lines, "←→ ↑↓ ページ  / 検索  ? Esc 閉じる")
 }
 

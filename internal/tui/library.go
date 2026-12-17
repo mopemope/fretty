@@ -41,6 +41,7 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 var libraryKinds = [...]string{"all", "nam", "ir", "preset", "rig"}
 
 type libraryTab struct {
+	total     int   // Before search and favorite filtering.
 	recentIDs []int // Includes files hidden by search or favorites.
 	ids       []int
 	cursor    int
@@ -62,6 +63,7 @@ type browser struct {
 	details                *entryDetails
 	paths                  *libraryPaths
 	loadFailures           map[string]string
+	excludedKinds          map[string]bool
 	assets                 map[string]int // asset path to unfiltered catalog index
 	helpSearch             *keySearch
 	helpPage               int // 1-based, zero when closed.
@@ -126,6 +128,10 @@ func (b *browser) filter() {
 	for i := range b.tabs {
 		b.tabs[i].ids = b.tabs[i].ids[:0]
 	}
+	b.excludedKinds = make(map[string]bool)
+	for _, x := range b.session.Exclusions {
+		b.excludedKinds[x.Kind] = true
+	}
 	b.assets = make(map[string]int)
 	for id := range b.session.Entries {
 		e := &b.session.Entries[id]
@@ -149,6 +155,7 @@ func (b *browser) filter() {
 				tab.recentIDs = append(tab.recentIDs, id)
 			}
 		}
+		tab.total = len(tab.ids)
 		tab.ids = b.session.ApplyView(tab.ids, b.session.View(kind))
 		tab.cursor = b.session.Cursor(kind, tab.ids)
 	}
@@ -1156,10 +1163,40 @@ func (b *browser) searchLines(title, prompt string, w, height int) []string {
 const minPaneWidth = 72 // 36 for controls, 3 for the divider, 33 for SHA256.
 
 func (b *browser) listRows(w, height int) int {
-	if w >= minPaneWidth {
-		return min(height-9, 20, max(6, len(b.tabs[0].ids), len(b.entry().Stages)+3))
+	// Reserve the same space across independently filtered tabs.
+	rows := 0
+	for i := range b.tabs {
+		tab := &b.tabs[i]
+		rows = max(rows, len(tab.ids))
+		if w >= minPaneWidth && len(tab.ids) > 0 {
+			entry := b.session.Entries[tab.ids[tab.cursor]]
+			rows = max(rows, len(entry.Stages)+3)
+		}
 	}
-	return max(0, min(height-11, 10, len(b.tabs[0].ids)))
+	if w >= minPaneWidth {
+		return min(height-9, 20, max(6, rows))
+	}
+	return max(0, min(height-11, 10, rows))
+}
+
+func (b *browser) emptySelection(view library.TabView) string {
+	kind := libraryKinds[b.tab]
+	switch {
+	case b.total > 0 && view.Query != "" && view.FavoritesOnly:
+		return "候補なし / Enter 検索解除 g ★解除"
+	case b.total > 0 && view.Query != "":
+		return "候補なし  / 空欄でEnter 検索解除"
+	case b.total > 0 && view.FavoritesOnly:
+		return "候補なし  g ★解除"
+	// Failed selections remain in their original tab. Only ALL reports global failures.
+	case kind == "all" && (b.session.Skipped > 0 || len(b.loadFailures) > 0),
+		(kind == "nam" || kind == "ir") && b.excludedKinds[kind]:
+		return "候補なし F3 除外・読込失敗 F5 更新"
+	case b.excludedKinds[""], (kind == "preset" || kind == "rig") && b.excludedKinds["rig"]:
+		return "候補なし F2 設定 F3 除外 F5 更新"
+	default:
+		return "候補なし 素材なし F2 設定 F5 更新"
+	}
 }
 
 func (b *browser) showList() bool {
@@ -1262,8 +1299,10 @@ func (b *browser) lines(w, height int) []string {
 		w = max(36, (fullWidth-2)/2)
 	}
 	e := b.entry()
-	selection := "候補なし"
-	if e.Path != "" {
+	var selection string
+	if len(b.ids) == 0 {
+		selection = b.emptySelection(view)
+	} else {
 		star := ""
 		if e.Favorite {
 			star = "★"
@@ -1301,7 +1340,7 @@ func (b *browser) lines(w, height int) []string {
 	}
 	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, view.Query)
 	if s.Skipped+len(b.loadFailures) > 0 {
-		status = fmt.Sprintf("F3 読込失敗 %d ", len(b.loadFailures)) + status
+		status = fmt.Sprintf("F3 全体 読込失敗%d 除外%d / 検索 %q", len(b.loadFailures), s.Skipped, view.Query)
 	}
 	hint := ""
 	if len(b.tabs[0].recentIDs) > 0 {

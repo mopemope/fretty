@@ -38,7 +38,10 @@ type Entry struct {
 	Recent                                                             int
 }
 
-type Exclusion struct{ Path, Reason string }
+type Exclusion struct {
+	Path, Reason string
+	Kind         string // Scan classification. "rig" includes presets, "" means unknown.
+}
 
 type Catalog struct {
 	configPath  string
@@ -52,11 +55,11 @@ type Catalog struct {
 	Exclusions  []Exclusion
 }
 
-func (c *Catalog) skip(path, reason string) {
+func (c *Catalog) skip(path, kind, reason string) {
 	if len(reason) > 512 {
 		reason = strings.ToValidUTF8(reason[:512], "") + "…"
 	}
-	c.Exclusions = append(c.Exclusions, Exclusion{path, reason})
+	c.Exclusions = append(c.Exclusions, Exclusion{Path: path, Reason: reason, Kind: kind})
 	c.Skipped = len(c.Exclusions)
 }
 
@@ -166,7 +169,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 		st, err := os.Lstat(root)
 		if len(folders) > 1 && errors.Is(err, os.ErrNotExist) {
 			missing = err
-			c.skip(root, "フォルダーがありません")
+			c.skip(root, "", "フォルダーがありません")
 			continue
 		}
 		if err != nil {
@@ -209,7 +212,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 					return errors.New("走査上限 4096 件を超えました")
 				}
 				if d.Type()&os.ModeSymlink != 0 {
-					c.skip(filepath.Join(path, d.Name()), "シンボリックリンク")
+					c.skip(filepath.Join(path, d.Name()), "", "シンボリックリンク")
 					continue
 				}
 				name := filepath.Join(path, d.Name())
@@ -218,7 +221,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 						continue // This nested root gets its own traversal.
 					}
 					if depth >= MaxDepth {
-						c.skip(name, "階層の上限を超過")
+						c.skip(name, "", "階層の上限を超過")
 						continue
 					}
 					if err := walk(name, depth+1); err != nil {
@@ -246,11 +249,11 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 					return err
 				}
 				if !info.Mode().IsRegular() {
-					c.skip(name, "通常ファイルではありません")
+					c.skip(name, kind, "通常ファイルではありません")
 					continue
 				}
 				if info.Size() > limit {
-					c.skip(name, "サイズ上限 "+strconv.FormatInt(limit>>10, 10)+" KiB を超過")
+					c.skip(name, kind, "サイズ上限 "+strconv.FormatInt(limit>>10, 10)+" KiB を超過")
 					continue
 				}
 				total += info.Size()
@@ -259,7 +262,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 				}
 				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
 				if err := e.inspect(); err != nil {
-					c.skip(name, err.Error())
+					c.skip(name, kind, err.Error())
 					continue
 				}
 				c.Entries = append(c.Entries, e)
