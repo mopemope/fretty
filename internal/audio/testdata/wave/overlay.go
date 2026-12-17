@@ -24,7 +24,11 @@ func main() {
 	const dst = "internal/audio/testdata/wave/probe/"
 	const dir = "internal/audio/testdata/wave/"
 	files := map[string]string{
-		"internal/audio/vector_test.go": dir + "vector_test.go",
+		"internal/audio/vector_test.go":        dir + "vector_test.go",
+		"internal/dsp/wave_probe.go":           dir + "rig.go",
+		"internal/audio/wave_budget_test.go":   dir + "budget_test.go",
+		"internal/audio/nam_2x_budget_test.go": "internal/audio/testdata/nam_2x_budget_test.go",
+		"internal/dsp/nam_2x_probe.go":         "internal/dsp/nam_2x_core_test.go",
 	}
 	entries, err := os.ReadDir(src)
 	check(err)

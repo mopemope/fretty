@@ -31,15 +31,23 @@ func probeRig(t testing.TB, name string) dsp.Rig {
 
 func probeRoute(t testing.TB, s dsp.Rig, n int, mode string) func() {
 	a := dsp.PrepareNAMProbe(t, s, mode == "2x" || mode == "2dual", mode == "1to2")
+	var next *dsp.Mono
+	if mode == "1to2" || mode == "2dual" || mode == "1dual" {
+		next = dsp.PrepareNAMProbe(t, s, mode != "1dual", false)
+		next.SetGains(-3, -6)
+	}
+	run, _ := preparedProbe(t, a, next, n)
+	return run
+}
+
+func preparedProbe(t testing.TB, a, next *dsp.Mono, n int) (func(), []byte) {
 	r, err := newRoute(2, 0, n, a)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.SetMuted(false)
 	var change *transition
-	if mode == "1to2" || mode == "2dual" || mode == "1dual" {
-		next := dsp.PrepareNAMProbe(t, s, mode != "1dual", false)
-		next.SetGains(-3, -6)
+	if next != nil {
 		next.SetMuted(false)
 		change = r.candidate(next)
 		// Record all misses instead of muting on the first one.
@@ -73,7 +81,7 @@ func probeRoute(t testing.TB, s dsp.Rig, n int, mode string) func() {
 	if change != nil && (r.pending.Load() != change || change.pos != n || !live(change.work) || !live(change.right)) {
 		t.Fatal("expected active two-channel overlap")
 	}
-	return run
+	return run, out
 }
 
 func TestNAMBudgetRoutes(t *testing.T) {
@@ -97,25 +105,29 @@ func BenchmarkNAMBudget(b *testing.B) {
 			for _, mode := range []string{"1x", "2x", "1dual", "1to2", "2dual"} {
 				b.Run(fmt.Sprintf("%s/%d/%s", name, n, mode), func(b *testing.B) {
 					run := probeRoute(b, s, n, mode)
-					times := make([]time.Duration, b.N)
-					b.ReportAllocs()
-					b.ResetTimer()
-					for i := range times {
-						start := time.Now()
-						run()
-						times[i] = time.Since(start)
-					}
-					b.StopTimer()
-					period := time.Second * time.Duration(n) / 48000
-					p, peak, over := overlapStats(times, period)
-					b.ReportMetric(float64(p), "ns/p99")
-					b.ReportMetric(float64(peak), "ns/max")
-					b.ReportMetric(float64(over), "overruns")
-					b.ReportMetric(100*float64(p)/float64(period), "pct-period/p99")
+					benchmarkProbe(b, n, run)
 				})
 			}
 		}
 	}
+}
+
+func benchmarkProbe(b *testing.B, n int, run func()) {
+	times := make([]time.Duration, b.N)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range times {
+		start := time.Now()
+		run()
+		times[i] = time.Since(start)
+	}
+	b.StopTimer()
+	period := time.Second * time.Duration(n) / 48000
+	p, peak, over := overlapStats(times, period)
+	b.ReportMetric(float64(p), "ns/p99")
+	b.ReportMetric(float64(peak), "ns/max")
+	b.ReportMetric(float64(over), "overruns")
+	b.ReportMetric(100*float64(p)/float64(period), "pct-period/p99")
 }
 
 // Two stages add 96 frames, half a 250 Hz period. Use a continuous tone
