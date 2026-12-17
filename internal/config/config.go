@@ -22,7 +22,13 @@ type AssetDirs struct {
 	IRDir    string
 }
 
+// DirectorySetting keeps the configured value alongside its resolved path.
+type DirectorySetting struct {
+	Key, Value, Path string
+}
+
 type Config struct {
+	directoryValues   [4]string
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
 	Oversample        bool      // CLI-only request, subject to the playback budget.
 	Compare           [2]string // CLI-only NAM files for playback-only riff comparison.
@@ -237,6 +243,23 @@ func Load(path string) (Config, error) {
 	}, nil
 }
 
+// LibraryDirectories excludes device identifiers and playback parameters.
+func (cfg Config) LibraryDirectories() [4]DirectorySetting {
+	dirs := [4]DirectorySetting{
+		{Key: "model_dir", Path: cfg.ModelDir},
+		{Key: "ir_dir", Path: cfg.IRDir},
+		{Key: "preset_dir", Path: cfg.PresetDir},
+		{Key: "rig_dir", Path: cfg.RigDir},
+	}
+	for i := range dirs {
+		dirs[i].Value = cfg.directoryValues[i]
+		if dirs[i].Value == "" {
+			dirs[i].Value = dirs[i].Path
+		}
+	}
+	return dirs
+}
+
 // LoadResolved prepares device paths without opening the model or scanning its directory.
 func LoadResolved(path string) (Config, error) {
 	if path == "" {
@@ -264,7 +287,8 @@ func LoadResolved(path string) (Config, error) {
 	}
 	cfg.SourcePath = path
 	base := filepath.Dir(path)
-	for _, dir := range []*string{&cfg.ModelDir, &cfg.IRDir, &cfg.PresetDir, &cfg.RigDir} {
+	for i, dir := range []*string{&cfg.ModelDir, &cfg.IRDir, &cfg.PresetDir, &cfg.RigDir} {
+		cfg.directoryValues[i] = *dir
 		if *dir != "" && !filepath.IsAbs(*dir) {
 			*dir = filepath.Join(base, *dir)
 		}

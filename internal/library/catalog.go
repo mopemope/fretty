@@ -39,13 +39,14 @@ type Entry struct {
 }
 
 type Catalog struct {
-	configPath string
-	folders    []string // One explicit root or four configured slots, including missing directories.
-	roots      []string
-	dirs       config.AssetDirs
-	Dir        string
-	Entries    []Entry
-	Skipped    int
+	configPath  string
+	directories [4]config.DirectorySetting
+	folders     []string // One explicit root or four configured slots, including missing directories.
+	roots       []string
+	dirs        config.AssetDirs
+	Dir         string
+	Entries     []Entry
+	Skipped     int
 }
 
 func Scan(dir string) (*Catalog, error) {
@@ -53,7 +54,12 @@ func Scan(dir string) (*Catalog, error) {
 }
 
 func ScanWithDirs(dir string, dirs config.AssetDirs) (*Catalog, error) {
-	return scan([]string{dir}, dirs)
+	c, err := scan([]string{dir}, dirs)
+	if err != nil {
+		return nil, err
+	}
+	c.directories = config.Config{AssetDirs: c.dirs}.LibraryDirectories()
+	return c, nil
 }
 
 // ScanConfig combines the configured folders under one traversal budget.
@@ -68,7 +74,16 @@ func ScanConfig(cfg config.Config) (*Catalog, error) {
 		return nil, err
 	}
 	c.configPath = cfg.SourcePath
+	c.directories = cfg.LibraryDirectories()
 	return c, nil
+}
+
+// Paths reports the last successful scan, including settings overridden by --library.
+func (c *Catalog) Paths() (source string, dirs [4]config.DirectorySetting, override string) {
+	if len(c.folders) == 1 {
+		override = c.folders[0]
+	}
+	return c.configPath, c.directories, override
 }
 
 // Rescan reads only the library settings from the original device file.
@@ -78,6 +93,9 @@ func (c *Catalog) Rescan() (*Catalog, error) {
 	var err error
 	if c.configPath == "" {
 		next, err = scan(c.folders, c.dirs)
+		if err == nil {
+			next.directories = c.directories
+		}
 	} else {
 		cfg, loadErr := config.LoadResolved(c.configPath)
 		if loadErr != nil {

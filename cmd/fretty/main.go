@@ -369,17 +369,17 @@ func printConfigPaths(out io.Writer, path string) error {
 		return err
 	}
 	fmt.Fprintf(out, "config = %q\n", cfg.SourcePath)
-	for _, entry := range []struct{ name, path string }{
-		{"model_dir", cfg.ModelDir}, {"ir_dir", cfg.IRDir},
-		{"preset_dir", cfg.PresetDir}, {"rig_dir", cfg.RigDir},
-		{"model_file", cfg.ModelFile},
-	} {
-		if entry.path == "" {
-			fmt.Fprintf(out, "%s = (未設定)\n", entry.name)
+	printPath := func(key, value string) {
+		if value == "" {
+			fmt.Fprintf(out, "%s = (未設定)\n", key)
 		} else {
-			fmt.Fprintf(out, "%s = %q\n", entry.name, entry.path)
+			fmt.Fprintf(out, "%s = %q\n", key, value)
 		}
 	}
+	for _, dir := range cfg.LibraryDirectories() {
+		printPath(dir.Key, dir.Path)
+	}
+	printPath("model_file", cfg.ModelFile)
 	return nil
 }
 

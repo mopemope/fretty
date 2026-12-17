@@ -405,7 +405,7 @@ func (p panel) ampLines(w int, state string) []string {
 				lines[0] = "LIBRARY   LIVE   m 消音"
 			}
 			b := p.browser
-			if b.helpPage == 0 && b.details == nil && b.mixer == nil && b.prompt == "" && !b.busy {
+			if b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == "" && !b.busy {
 				hint := "  ? キー"
 				if len(b.ids) > 0 {
 					hint = "  a 詳細" + hint
@@ -413,8 +413,11 @@ func (p panel) ampLines(w int, state string) []string {
 						hint = " a 詳細 ?キー"
 					}
 				}
-				if extra := "  F5 再スキャン"; ansi.StringWidth(lines[0]+hint+extra) <= w {
-					hint += extra
+				for _, extra := range []string{"  F2 設定  F5 再スキャン", "  F2設定 F5更新", "  F2設定"} {
+					if ansi.StringWidth(lines[0]+hint+extra) <= w {
+						hint += extra
+						break
+					}
 				}
 				lines[0] = ansi.Truncate(lines[0], w-ansi.StringWidth(hint), "…") + hint
 			}

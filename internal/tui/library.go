@@ -58,6 +58,7 @@ type browser struct {
 	draft                  library.Draft
 	mixer                  *mixerEditor
 	details                *entryDetails
+	paths                  *libraryPaths
 	helpSearch             *keySearch
 	helpPage               int // 1-based, zero when closed.
 	visible, busy          bool
@@ -507,6 +508,16 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if b.paths != nil && key != "q" {
+		if key == "esc" || key == "f2" {
+			if !msg.IsRepeat {
+				b.paths = nil
+			}
+		} else {
+			b.paths.move(key, p.contentWidth(), p.height)
+		}
+		return p, nil
+	}
 	if b.details != nil && key != "q" {
 		if key == "esc" || key == "a" {
 			if !msg.IsRepeat {
@@ -698,6 +709,10 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if b.helpPage < 1 || b.helpPage > len(libraryKeys) {
 			b.helpPage = 1
 		}
+		return p, nil
+	}
+	if key == "f2" {
+		b.paths = newLibraryPaths(s.Catalog)
 		return p, nil
 	}
 	if key == "a" {
@@ -980,6 +995,9 @@ func (b *browser) lines(w, height int) []string {
 	}
 	if b.helpPage != 0 && b.prompt == "" {
 		return b.helpLines(title, w, height)
+	}
+	if b.paths != nil {
+		return b.paths.lines(title, w, height)
 	}
 	if b.details != nil {
 		return b.detailLines(title, w, height)
