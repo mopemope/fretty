@@ -124,7 +124,7 @@ func TestComparisonTrim(t *testing.T) {
 
 func TestComparisonRejectBeforeOpen(t *testing.T) {
 	cfg := config.Config{Riff: true, Compare: comparisonModels(t, [2]int{1, 2})}
-	start := func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis) (*stream, error) {
+	start := func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis, *recorder) (*stream, error) {
 		t.Fatal("opened device")
 		return nil, nil
 	}
@@ -191,8 +191,8 @@ func TestNullComparison(t *testing.T) {
 	}
 	var level atomic.Int32
 	var playback *route
-	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, d *diagnostics, source riffSource, an *analysis) (*stream, error) {
-		if source == nil || an != nil || d != nil || !m.Muted() {
+	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, d *diagnostics, source riffSource, an *analysis, rec *recorder) (*stream, error) {
+		if source == nil || an != nil || rec != nil || d != nil || !m.Muted() {
 			return nil, errors.New("expected muted playback only")
 		}
 		r, err := newRoute(1, 0, a.BlockFrames, m)

@@ -1,0 +1,353 @@
+//go:build cgo
+
+package audio
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/recording"
+)
+
+func waitRecording(t *testing.T, r *recorder, active bool) recording.Status {
+	t.Helper()
+	end := time.Now().Add(3 * time.Second)
+	for time.Now().Before(end) {
+		s := r.Status()
+		if active && s.Active || !active && !s.Busy() {
+			return s
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("active=%v status=%+v", active, r.Status())
+	return recording.Status{}
+}
+
+func TestRecordingOutput(t *testing.T) {
+	for _, mode := range []string{"normal", "diagnostics"} {
+		t.Run(mode, func(t *testing.T) {
+			base := t.TempDir()
+			t.Setenv("XDG_DATA_HOME", base)
+			m := prepared(t, stereoRig(t, .5, -2))
+			route, err := newRoute(2, 0, 256, m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := newRecorder(256)
+			route.recording = r
+			var d *diagnostics
+			if mode == "diagnostics" {
+				d = newDiagnostics(config.Config{}, true)
+			}
+			data := route.callbacks(d).Data
+			in := bytes.Repeat(pcm(.25, 1), 256)
+			out := make([]byte, 256*8)
+			data(out, in, 256)
+			if files, _ := os.ReadDir(base); len(files) != 0 {
+				t.Fatal(files)
+			}
+			m.SetMuted(false)
+			m.SetGains(-3, -4)
+			r.Start()
+			waitRecording(t, r, true)
+			data(nil, nil, 0)
+			var want []byte
+			for i := range 400 {
+				if i == 140 {
+					m.SetMetronome(120)
+				}
+				if i == 250 {
+					m.SetBypass(true)
+				}
+				n := 17 + i%85
+				data(out[:n*8], in[:n*8], uint32(n))
+				if i == 0 && bytes.Equal(out[:4], out[4:8]) {
+					t.Fatal("mono")
+				}
+				for j := range n * 2 {
+					x := math.Float32frombits(binary.NativeEndian.Uint32(out[j*4:]))
+					want = binary.LittleEndian.AppendUint16(want, uint16(int16(math.Round(float64(x)*32768))))
+				}
+				clear(out)
+				if i%32 == 31 {
+					take := r.current.Load()
+					deadline := time.Now().Add(time.Second)
+					for r.Status().Active && blocksOf(take.state.Load())-take.read.Load() > 32 {
+						if time.Now().After(deadline) {
+							t.Fatal("writer stalled")
+						}
+						time.Sleep(time.Millisecond)
+					}
+				}
+			}
+			r.Stop()
+			r.Stop()
+			for range 100 {
+				data(out, in, 256)
+			}
+			s := waitRecording(t, r, false)
+			got, err := os.ReadFile(s.Path)
+			if err != nil || s.Err != nil || len(got) != 44+len(want) || !bytes.Equal(got[44:], want) || s.Frames*4 != len(want) {
+				t.Fatalf("%+v %v %d want %d", s, err, len(got), len(want))
+			}
+		})
+	}
+}
+
+func TestRecordingStopAck(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	r := newRecorder(16)
+	for i := 1; i <= 12; i++ {
+		r.Start()
+		waitRecording(t, r, true)
+		r.publish(r.begin(), pcm(.25, .5))
+		flight := r.begin()
+		r.Stop()
+		r.Start()
+		if !r.Status().Saving || r.begin() != nil {
+			t.Fatal(r.Status())
+		}
+		r.publish(flight, pcm(-1, -1))
+		s := waitRecording(t, r, false)
+		if s.Generation != uint64(i) || s.Frames != 1 || s.Err != nil {
+			t.Fatal(s)
+		}
+	}
+}
+
+type stalled struct {
+	sink
+	pause chan struct{}
+	fail  bool
+}
+
+func (s stalled) WriteBlock(b []byte) error {
+	<-s.pause
+	if s.fail {
+		return io.ErrClosedPipe
+	}
+	return s.sink.WriteBlock(b)
+}
+
+func TestRecordingAbort(t *testing.T) {
+	for _, mode := range []string{"full", "timeout", "write", "fault", "mute", "preparing", "device"} {
+		t.Run(mode, func(t *testing.T) {
+			base := t.TempDir()
+			t.Setenv("XDG_DATA_HOME", base)
+			route, _ := newBypassRoute(1, 0, 64)
+			r := newRecorder(64)
+			route.recording = r
+			pause := make(chan struct{})
+			r.open = func() (sink, error) {
+				if mode == "preparing" {
+					<-pause
+				}
+				w, err := recording.New()
+				return stalled{w, pause, mode == "write"}, err
+			}
+			route.active.Load().SetMuted(mode == "mute")
+			r.Start()
+			out := pcm(0, 0)
+			if mode != "preparing" {
+				waitRecording(t, r, true)
+				route.data(out, pcm(.5), 1)
+			}
+			switch mode {
+			case "preparing":
+				r.Stop()
+			case "full":
+				for range slots {
+					route.data(out, pcm(.5), 1)
+				}
+				if !r.Status().Saving || r.Status().Frames != slots || !bytes.Equal(out, pcm(.5, .5)) || route.halted() {
+					t.Fatal(r.Status())
+				}
+			case "fault":
+				route.data(out, nil, 1)
+			case "device":
+				route.callbacks(nil).Stop()
+			case "timeout":
+				r.shutdown()
+				var buf bytes.Buffer
+				r.report(&buf, time.Millisecond)
+				if !strings.Contains(buf.String(), "未確認") {
+					t.Fatal(buf.String())
+				}
+			}
+			close(pause)
+			s := waitRecording(t, r, false)
+			if s.Err == nil || s.Path != "" {
+				t.Fatal(s)
+			}
+			files, e := os.ReadDir(filepath.Join(base, "fretty", "recordings"))
+			if e != nil || len(files) != 0 {
+				t.Fatal(files, e)
+			}
+		})
+	}
+}
+
+func TestRecordingSupervisor(t *testing.T) {
+	for _, mode := range []string{"EOF", "context", "quit"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("XDG_DATA_HOME", t.TempDir())
+			r, _ := newBypassRoute(1, 0, 64)
+			r.recording = newRecorder(64)
+			in, keys, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer in.Close()
+			defer keys.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			screen := &screenProbe{name: "BYPASS", ready: make(chan struct{})}
+			go func() { done <- controlTUI(ctx, r, in, screen, "", config.Preset{}, nil, nil) }()
+			select {
+			case <-screen.ready:
+			case <-time.After(3 * time.Second):
+				t.Fatal("startup")
+			}
+			keys.WriteString("uv")
+			waitRecording(t, r.recording, true)
+			r.data(make([]byte, 8), pcm(.25), 1)
+			switch mode {
+			case "EOF":
+				keys.Close()
+			case "context":
+				cancel()
+			case "quit":
+				keys.WriteString("q")
+			}
+			select {
+			case err := <-done:
+				if mode == "EOF" && !errors.Is(err, io.EOF) || mode != "EOF" && err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("shutdown")
+			}
+			var b bytes.Buffer
+			r.recording.report(&b, time.Second)
+			if strings.Count(b.String(), "録音保存") != 1 || r.recording.Status().Frames != 1 || !r.active.Load().Muted() {
+				t.Fatal(b.String(), r.recording.Status())
+			}
+		})
+	}
+}
+
+func TestRecordingModes(t *testing.T) {
+	for _, mode := range []string{"line", "riff", "midi", "library", "fixed"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := config.Config{Audio: config.Audio{BlockFrames: 128}, Riff: mode == "riff"}
+			if mode == "midi" {
+				cfg.MIDIDevice = "test"
+			}
+			var session *library.Session
+			if mode == "library" {
+				session = &library.Session{}
+			}
+			called := false
+			start := func(_ config.Audio, _ *dsp.Mono, _ io.Writer, _ *diagnostics, _ riffSource, _ *analysis, r *recorder) (*stream, error) {
+				called = true
+				if (r != nil) != (mode == "fixed") {
+					t.Fatal(mode)
+				}
+				return nil, errors.New("before device")
+			}
+			runStream(context.Background(), cfg, nil, io.Discard, mode != "line", nil, session, &dsp.Mono{}, start)
+			if !called {
+				t.Fatal("not reached")
+			}
+		})
+	}
+}
+
+func BenchmarkRecording(b *testing.B) {
+	for _, mode := range []string{"none", "off", "on"} {
+		b.Run(mode, func(b *testing.B) {
+			route, _ := newBypassRoute(2, 1, 256)
+			route.active.Load().SetMuted(false)
+			in := bytes.Repeat(pcm(-.5, .25), 256)
+			out := make([]byte, len(in))
+			r := newRecorder(256)
+			if mode != "none" {
+				route.recording = r
+			}
+			t := &take{}
+			if mode == "on" {
+				r.current.Store(t)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				route.data(out, in, 256)
+				if mode == "on" {
+					// Simulate a consumer and renew the frame budget outside the callback.
+					s := t.state.Load()
+					t.read.Store(blocksOf(s))
+					if framesOf(s) > recording.MaxFrames/2 {
+						t.state.Store(0)
+						t.read.Store(0)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestRecordingConcurrentStop(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	route, _ := newBypassRoute(1, 0, 512)
+	route.active.Load().SetMuted(false)
+	r := newRecorder(512)
+	route.recording = r
+	in := bytes.Repeat(pcm(.125), 512)
+	out := make([]byte, 4096)
+	for i := range 20 {
+		r.Start()
+		waitRecording(t, r, true)
+		route.data(out, in, 512)
+		done := make(chan struct{})
+		go func() {
+			for range 48 {
+				route.data(out, in, 512)
+			}
+			close(done)
+		}()
+		if i%2 == 0 {
+			time.Sleep(20 * time.Microsecond)
+		}
+		r.Stop()
+		atStop := r.Status().Frames
+		<-done
+		s := waitRecording(t, r, false)
+		f, e := os.Stat(s.Path)
+		if e != nil || s.Err != nil || atStop != s.Frames || f.Size() != 44+4*int64(atStop) {
+			t.Fatal(atStop, s, e)
+		}
+	}
+}
+
+func TestRecordingAutoStop(t *testing.T) {
+	r := newRecorder(128)
+	take := &take{done: make(chan struct{})}
+	take.state.Store(recording.MaxFrames - 7)
+	r.current.Store(take)
+	r.publish(r.begin(), make([]byte, 128*8))
+	if r.begin() != nil || !r.Status().Saving || r.Status().Frames != recording.MaxFrames || r.lengths[0] != 7*8 {
+		t.Fatal(r.Status())
+	}
+}

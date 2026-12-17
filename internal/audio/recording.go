@@ -1,0 +1,247 @@
+package audio
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/mopemope/fretty.go/internal/recording"
+)
+
+const slots = 128
+
+// A take has at most 28,800,000 nonempty blocks. Pack the frame and
+// block counts with the gate so Stop and publish have ONE ordering.
+const (
+	blockStep uint64 = 1 << 25
+	preparing uint64 = 1 << 60
+	producing uint64 = 1 << 61
+	overflow  uint64 = 1 << 62
+	stopped   uint64 = 1 << 63
+)
+
+func framesOf(s uint64) int { return int(s & (blockStep - 1)) }
+
+func blocksOf(s uint64) uint32 { return uint32(s / blockStep) }
+
+type take struct {
+	state    atomic.Uint64
+	read     atomic.Uint32
+	canceled atomic.Bool
+	done     chan struct{}
+	result   recording.Status
+}
+
+type sink interface {
+	WriteBlock([]byte) error
+	Finish(error, func() error) (string, error)
+}
+
+type recorder struct {
+	ring    [slots][]byte
+	lengths [slots]int
+	current atomic.Pointer[take]
+	fault   atomic.Bool
+	// Control only. Never held across I/O or a worker join.
+	mu         sync.Mutex
+	closed     bool
+	generation uint64
+	open       func() (sink, error)
+}
+
+func newRecorder(maxBlock int, exclude ...string) *recorder {
+	r := &recorder{open: func() (sink, error) { return recording.New(exclude...) }}
+	data := make([]byte, slots*maxBlock*8)
+	for i := range r.ring {
+		n := maxBlock * 8
+		r.ring[i] = data[:n:n]
+		data = data[n:]
+	}
+	return r
+}
+
+// begin pins this exact generation before processing. A stale pointer
+// cannot acquire a stopped take, even after its ring has been reused.
+func (r *recorder) begin() *take {
+	t := r.current.Load()
+	if t != nil {
+		s := t.state.Load()
+		if s&(preparing|stopped|producing) == 0 && t.state.CompareAndSwap(s, s|producing) {
+			return t
+		}
+	}
+	return nil
+}
+
+func (r *recorder) publish(t *take, out []byte) {
+	s := t.state.Load()
+	if s&stopped == 0 && len(out) > 0 {
+		pos := blocksOf(s)
+		next := s &^ producing
+		if pos-t.read.Load() == slots {
+			next |= stopped | overflow
+		} else {
+			n := min(len(out)/8, recording.MaxFrames-framesOf(s))
+			r.lengths[pos%slots] = n * 8
+			copy(r.ring[pos%slots][:n*8], out)
+			next += blockStep + uint64(n)
+			if framesOf(next) == recording.MaxFrames {
+				next |= stopped
+			}
+		}
+		if t.state.CompareAndSwap(s, next) {
+			return
+		}
+	}
+	// Stop won. Acknowledge the producer without advancing either cursor.
+	t.state.And(^producing)
+}
+
+func (r *recorder) Stop() {
+	if t := r.current.Load(); t != nil {
+		t.state.Or(stopped)
+	}
+}
+
+func (r *recorder) fail() {
+	r.fault.Store(true)
+	r.Stop()
+}
+
+func (r *recorder) shutdown() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.closed = true
+	r.Stop()
+	r.mu.Unlock()
+}
+
+func (r *recorder) Start() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.fault.Load() || r.Status().Busy() {
+		return
+	}
+	r.generation++
+	t := &take{done: make(chan struct{})}
+	t.result.Generation = r.generation
+	t.state.Store(preparing)
+	r.current.Store(t)
+	if r.fault.Load() {
+		r.Stop()
+	}
+	go r.run(t)
+}
+
+func (r *recorder) Status() recording.Status {
+	t := r.current.Load()
+	if t == nil {
+		return recording.Status{}
+	}
+	select {
+	case <-t.done:
+		return t.result
+	default:
+	}
+	s := t.state.Load()
+	return recording.Status{
+		Generation: t.result.Generation, Frames: framesOf(s),
+		Preparing: s&stopped == 0 && s&preparing != 0,
+		Active:    s&(stopped|preparing) == 0,
+		Saving:    s&stopped != 0,
+	}
+}
+
+func (r *recorder) run(t *take) {
+	defer close(t.done)
+	w, err := r.open()
+	if err != nil {
+		t.state.Or(stopped)
+		t.result.Err = err
+		return
+	}
+	t.state.CompareAndSwap(preparing, 0)
+	check := func() error {
+		if r.fault.Load() {
+			return errors.New("音声経路の障害")
+		}
+		if t.canceled.Load() {
+			return errors.New("保存時間超過")
+		}
+		return nil
+	}
+	for {
+		s := t.state.Load()
+		if s&overflow != 0 {
+			err = errors.New("録音バッファ満杯")
+		}
+		if err == nil {
+			err = check()
+		}
+		if err != nil {
+			t.state.Or(stopped)
+			if t.state.Load()&producing == 0 {
+				break
+			}
+		} else if pos := t.read.Load(); pos != blocksOf(s) {
+			i := pos % slots
+			err = w.WriteBlock(r.ring[i][:r.lengths[i]])
+			if err == nil {
+				t.read.Store(pos + 1)
+			} else {
+				t.state.Or(stopped)
+			}
+			continue
+		} else if s&(stopped|producing) == stopped {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.result.Frames = framesOf(t.state.Load())
+	t.result.Path, t.result.Err = w.Finish(err, check)
+}
+
+// Called after terminal restoration and device teardown. The worker owns
+// only Go storage and its file, even when a filesystem call outlives us.
+func (r *recorder) report(out io.Writer, timeout time.Duration) {
+	if r == nil {
+		return
+	}
+	t := r.current.Load()
+	if t == nil {
+		return
+	}
+	select {
+	case <-t.done:
+		s := t.result
+		reason := ""
+		if s.Frames == recording.MaxFrames {
+			reason = "10分上限 "
+		}
+		if s.Path != "" {
+			fmt.Fprintf(out, "%s録音保存 %q\n", reason, s.Path)
+		}
+		if s.Err != nil {
+			fmt.Fprintf(out, "%s録音エラー %q\n", reason, s.Err.Error())
+		}
+	case <-time.After(timeout):
+		t.canceled.Store(true)
+		fmt.Fprintln(out, "録音保存未確認 (時間超過)")
+	}
+}
+
+func (r *route) rejectRecording(t *take) {
+	if r.recording != nil {
+		if r.fault.Load() != 0 {
+			r.recording.fail()
+		}
+		if t != nil {
+			t.state.And(^producing)
+		}
+	}
+}

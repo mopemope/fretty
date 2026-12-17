@@ -410,7 +410,7 @@ func TestDiagnosticsCompareIRStartup(t *testing.T) {
 	cfg := config.Config{Preset: config.Preset{Rig: &rig}, Oversample: true, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
 	path := t.TempDir() + "/report"
 	stop := errors.New("stop before opening device")
-	start := func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis) (*stream, error) {
+	start := func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis, *recorder) (*stream, error) {
 		return nil, stop
 	}
 	err := runWith(t.Context(), cfg, nil, io.Discard, false, path, start)

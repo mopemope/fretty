@@ -64,7 +64,7 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 	return runWith(ctx, cfg, in, w, interactive, path, open)
 }
 
-type openStream func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis) (*stream, error)
+type openStream func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis, *recorder) (*stream, error)
 
 func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, start openStream) (err error) {
 	if ctx.Err() != nil {
@@ -210,7 +210,22 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		d.live.Delay = mono.OversampleDelay()
 		d.live.Open = d.now()
 	}
-	s, err := start(cfg.Audio, mono, &report, d, source, a)
+	var rec *recorder
+	if interactive && !cfg.Riff && session == nil && cfg.MIDIDevice == "" && comparison == nil {
+		dirs := []string{cfg.ModelDir, cfg.IRDir, cfg.PresetDir, cfg.RigDir}
+		if cfg.ModelFile != "" {
+			dirs = append(dirs, filepath.Dir(cfg.ModelFile))
+		}
+		if cfg.Rig != nil {
+			for _, block := range cfg.Rig.Blocks {
+				if block.File != "" {
+					dirs = append(dirs, filepath.Dir(block.File))
+				}
+			}
+		}
+		rec = newRecorder(cfg.Audio.BlockFrames, dirs...)
+	}
+	s, err := start(cfg.Audio, mono, &report, d, source, a, rec)
 	if err != nil {
 		if d != nil {
 			d.fail("open", d.now())
@@ -229,6 +244,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 			d.fail("close", d.now())
 		}
 		err = s.route.finalError(err, closeErr)
+		rec.report(w, 2*time.Second)
 	}()
 	if interactive {
 		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison)

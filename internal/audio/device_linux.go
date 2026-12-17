@@ -93,7 +93,7 @@ func reportPeriod(w io.Writer, name string, actual, want uint32) {
 	}
 }
 
-func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source riffSource, analysis *analysis) (*stream, error) {
+func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source riffSource, analysis *analysis, rec *recorder) (*stream, error) {
 	riff := source != nil
 	in, err := pulseID(a.InputDevice)
 	if err != nil {
@@ -137,6 +137,7 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 		return nil, err
 	}
 	r.analysis = analysis
+	r.recording = rec
 	s.route = r
 	var cfg malgo.DeviceConfig
 	callbacks := r.callbacks(d)
@@ -195,6 +196,9 @@ func (r *route) callbacks(d *diagnostics) malgo.DeviceCallbacks {
 	cb := malgo.DeviceCallbacks{Data: r.data, Stop: func() {
 		// A requested stop must silence output without reporting a device fault.
 		firstFault := !r.closing.Load() && r.fault.CompareAndSwap(0, faultStopped)
+		if firstFault && r.recording != nil {
+			r.recording.fail()
+		}
 		if firstFault && d != nil {
 			d.stopAt.Store(int64(d.now()) + 1)
 		}

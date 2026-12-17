@@ -38,6 +38,7 @@ func (in terminalInput) Read(buf []byte) (int, error) {
 
 func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report string, preset config.Preset, session *library.Session, comparison *tui.Comparison) error {
 	defer func() {
+		r.recording.shutdown()
 		if c := r.pending.Load(); c != nil {
 			c.next.SetMuted(true)
 		}
@@ -72,8 +73,12 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 	if r.analysis != nil {
 		latest = r.analysis.latest
 	}
+	var port tui.Recorder
+	if r.recording != nil {
+		port = r.recording
+	}
 	go func() {
-		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, latest, session, comparison)
+		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, latest, session, comparison, port)
 	}()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -97,6 +102,7 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 			}
 		}
 		// Ignore late unmute events while Bubble Tea restores the terminal.
+		r.recording.shutdown()
 		r.stopped.Store(true)
 		r.active.Load().SetMuted(true)
 		cancel()
