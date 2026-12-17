@@ -26,13 +26,24 @@ var (
 
 func validArchitecture(a string) bool { return a == "" || a == "1" || a == "2" }
 
-// Only fixed API paths are requested. Response URLs are never followed.
 func (s selection) get(ctx context.Context, path string, dst any) error {
-	if !localOrigin(s.origin) {
-		return errOrigin
+	data, err := s.read(ctx, "/api/v1/"+path, 1<<20)
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(data, dst) != nil {
+		return errResponse
+	}
+	return ctx.Err()
+}
+
+// Only caller-built paths on the original mock origin are requested.
+func (s selection) read(ctx context.Context, path string, limit int64) ([]byte, error) {
+	if !localOrigin(s.origin) || !strings.HasPrefix(path, "/") {
+		return nil, errOrigin
 	}
 	if !bearerToken.MatchString(s.accessToken) || !time.Now().Before(s.expiresAt) {
-		return errUnauthorized
+		return nil, errUnauthorized
 	}
 	deadline := time.Now().Add(15 * time.Second)
 	if s.expiresAt.Before(deadline) {
@@ -40,41 +51,43 @@ func (s selection) get(ctx context.Context, path string, dst any) error {
 	}
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.origin+"/api/v1/"+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.origin+path, nil)
 	if err != nil {
-		return errRequest
+		return nil, errRequest
 	}
 	req.Header.Set("Authorization", "Bearer "+s.accessToken)
 	resp, err := mockClient().Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
-		return errResponse
+		return nil, errResponse
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		return errUnauthorized
+		return nil, errUnauthorized
 	case http.StatusForbidden:
-		return errForbidden
+		return nil, errForbidden
 	case http.StatusNotFound:
-		return errNotFound
+		return nil, errNotFound
 	case http.StatusTooManyRequests:
-		return errRateLimit
+		return nil, errRateLimit
 	default:
-		return errResponse
+		return nil, errResponse
 	}
-	const limit = 1 << 20
+	if resp.ContentLength > limit {
+		return nil, errResponse
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
-	if err != nil || len(data) > limit || json.Unmarshal(data, dst) != nil {
-		return errResponse
+	if err != nil || int64(len(data)) > limit {
+		return nil, errResponse
 	}
-	return ctx.Err()
+	return data, nil
 }
 
 type tone struct {
@@ -150,6 +163,14 @@ type model struct {
 	Architecture jsontext.Value `json:"architecture_version"`
 }
 
+func (m model) matchesArchitecture(architecture string) bool {
+	a := string(m.Architecture)
+	if architecture == "" {
+		return a == "" || a == "null"
+	}
+	return a == architecture || a == strconv.Quote(architecture)
+}
+
 const pageSize = 3 // visible rows in the 38-column proposal
 
 type modelPage struct {
@@ -183,12 +204,7 @@ func (p pageResponse) valid(id int64, page int, architecture string) bool {
 		if m.ToneID != id || m.ID <= 0 || strings.TrimSpace(m.Name) == "" {
 			return false
 		}
-		a := string(m.Architecture)
-		if architecture == "" {
-			if a != "" && a != "null" {
-				return false
-			}
-		} else if a != architecture && a != strconv.Quote(architecture) {
+		if !m.matchesArchitecture(architecture) {
 			return false
 		}
 		for _, prev := range p.Data[:i] {
