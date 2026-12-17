@@ -5,6 +5,7 @@ package audio
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -31,12 +32,17 @@ func (s libraryScreen) Write(data []byte) (int, error) {
 
 // Drive the actual terminal supervisor through preview, cancellation and quit.
 // The only device factory used by this test is malgo's Null backend.
-func TestNullLibraryRestart(t *testing.T) { nullLibrary(t, false, false) }
-func TestNullLibraryLive(t *testing.T)    { nullLibrary(t, true, false) }
+func TestNullLibraryRestart(t *testing.T) { nullLibrary(t, "restart") }
+func TestNullLibraryLive(t *testing.T)    { nullLibrary(t, "live") }
 
-func TestNullLibraryOversample(t *testing.T) { nullLibrary(t, true, true) }
+func TestNullLibraryOversample(t *testing.T) { nullLibrary(t, "oversample") }
 
-func nullLibrary(t *testing.T, live, oversample bool) {
+func TestNullLibraryFallback(t *testing.T)           { nullLibrary(t, "bypass") }
+func TestNullLibraryWithoutDiagnostics(t *testing.T) { nullLibrary(t, "off") }
+
+func nullLibrary(t *testing.T, mode string) {
+	live := mode != "restart" && mode != "off"
+	oversample := mode == "oversample"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "amp.nam")
 	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
@@ -46,7 +52,7 @@ func nullLibrary(t *testing.T, live, oversample bool) {
 		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
 	var last *route
 	starts := 0
-	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, _ *diagnostics, _ riffSource, an *analysis) (*stream, error) {
+	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, d *diagnostics, _ riffSource, an *analysis) (*stream, error) {
 		if last != nil && (!last.closing.Load() || !last.stopped.Load()) {
 			return nil, fmt.Errorf("previous callbacks still active")
 		}
@@ -63,8 +69,8 @@ func nullLibrary(t *testing.T, live, oversample bool) {
 		if err != nil {
 			return nil, err
 		}
-		s := &stream{ctx: ctx, route: r}
-		s.dev, err = malgo.InitDevice(ctx.Context, duplex(a, new(malgo.DeviceID), new(malgo.DeviceID), 2), r.callbacks(nil))
+		s := &stream{ctx: ctx, route: r, diagnostics: d}
+		s.dev, err = malgo.InitDevice(ctx.Context, duplex(a, new(malgo.DeviceID), new(malgo.DeviceID), 2), r.callbacks(d))
 		if err == nil {
 			err = s.dev.Start()
 		}
@@ -87,10 +93,17 @@ func nullLibrary(t *testing.T, live, oversample bool) {
 	defer cancel()
 	screen := make(libraryScreen, 1)
 	done := make(chan error, 1)
-	go func() { done <- runWith(ctx, cfg, in, screen, true, "", start) }()
+	report := filepath.Join(t.TempDir(), "switch.json")
+	if mode == "off" {
+		report = ""
+	}
+	go func() { done <- runWith(ctx, cfg, in, screen, true, report, start) }()
 	sequence := []string{"idv", "n", "q"}
 	if live {
 		sequence = []string{"ugdv", "q"}
+		if mode == "bypass" {
+			sequence = []string{"ubgv", "q"}
+		}
 		if oversample {
 			sequence = []string{"ugv", "q"}
 		} // Keep the same resampling latency.
@@ -122,5 +135,45 @@ func nullLibrary(t *testing.T, live, oversample bool) {
 	}
 	if err != nil || ctx.Err() != nil || !valid || !last.stopped.Load() {
 		t.Fatalf("starts=%d err=%v context=%v", starts, err, ctx.Err())
+	}
+
+	if report == "" {
+		return
+	}
+	raw, err := os.ReadFile(report)
+	if err != nil || bytes.Contains(raw, []byte(dir)) || bytes.Contains(raw, []byte("amp.nam")) {
+		t.Fatal("missing or identifying report", err)
+	}
+	var log libraryReport
+	if err := json.Unmarshal(raw, &log); err != nil || log.Version != 4 || log.Mode != "library" || len(log.Streams) != starts {
+		t.Fatal(err, string(raw))
+	}
+	for i, s := range log.Streams {
+		if s.Started == 0 || s.Closed < s.Started || s.Restart != (i < starts-1) || i > 0 && s.Open < log.Streams[i-1].Closed || s.Fault != nil {
+			t.Fatal(string(raw))
+		}
+		if s.Restart && (s.RestartNS <= 0 || s.RestartNS != log.Streams[i+1].Started-s.Closing) {
+			t.Fatal("restart interval", string(raw))
+		}
+		if i == 0 || !live && i == 1 {
+			if len(s.Switches) != 1 {
+				t.Fatal(string(raw))
+			}
+			x := s.Switches[0]
+			want := "stopped"
+			if live {
+				want = "fallback"
+				if starts == 1 {
+					want = "gapless"
+				}
+			}
+			if mode == "bypass" && (x.Decision != "bypass" || x.Outcome != "fallback" || starts != 2 || x.Load.Count != 0) {
+				t.Fatal(string(raw))
+			}
+			if x.Outcome != want || x.Live != live || x.Requested < s.Started || want == "gapless" && (x.Load.Count == 0 || x.Applied != x.Load.End || x.FadeStart == 0 || x.Decision != "admitted") {
+				t.Fatal(string(raw))
+			}
+			t.Logf("outcome=%s decision=%s abort=%s blocks=%d p99=%s max=%s over=%d restart=%s", x.Outcome, x.Decision, x.Abort, x.Load.Count, x.Load.P99, x.Load.Max, x.Load.Over, s.RestartNS)
+		}
 	}
 }

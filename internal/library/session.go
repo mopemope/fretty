@@ -70,10 +70,12 @@ type Session struct {
 	*Catalog
 	PreparePlayback func(context.Context, config.Preset) (*Ready, error)
 	Evaluate        Evaluate
-	Offline         bool
-	Next, Return    *Ready
-	BeforePreview   *Performance
-	Clock           int
+	// BeginSwitch runs on the UI thread before dispatch to the preparation worker.
+	BeginSwitch   func(context.Context, bool) context.Context
+	Offline       bool
+	Next, Return  *Ready
+	BeforePreview *Performance
+	Clock         int
 }
 
 type Draft struct {

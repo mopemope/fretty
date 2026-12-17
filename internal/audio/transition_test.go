@@ -178,7 +178,7 @@ func BenchmarkTransitionAdmission(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				if pass {
+				if pass == admitted {
 					count++
 				}
 			}

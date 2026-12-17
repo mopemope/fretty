@@ -279,6 +279,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					b.visible = true
 					return p.prepareSwitch("n")
 				}
+				if s.BeginSwitch != nil {
+					s.BeginSwitch(context.Background(), false)
+				}
 				return p.finishLibrary(libraryResult{next: s.Return})
 			}
 			return p, nil
@@ -489,6 +492,9 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 	b.switching, b.busy = true, true
 	b.midiTarget = target
 	evaluate, restore := b.session.Evaluate, b.session.Return
+	if begin := b.session.BeginSwitch; begin != nil {
+		ctx = begin(ctx, !p.muted && evaluate != nil)
+	}
 	prepare := b.session.PreparePlayback
 	if prepare == nil {
 		prepare = func(_ context.Context, p config.Preset) (*library.Ready, error) { return library.Prepare(p) }

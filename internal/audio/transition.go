@@ -16,6 +16,7 @@ const overlapSamples = 48000 / 50 // 20 ms
 
 // Only the callback touches work, right and pos after publication.
 type transition struct {
+	trace       *switchTrace
 	id          uint64
 	next        *dsp.Mono
 	work, right []float32
@@ -50,22 +51,40 @@ func (r *route) candidate(next *dsp.Mono) *transition {
 // evaluate never processes a live Mono or the candidate that will be played.
 // Both presets must be pinned, including the running Rig's current edits.
 func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.Ready) (*library.Fade, error) {
+	trace := traceFrom(ctx)
 	old := r.active.Load()
 	// The active path cannot acquire additional delay mid-stream.
 	if old.OversampleDelay() != next.Mono.OversampleDelay() {
+		trace.decision("delay_mismatch")
 		return nil, nil
 	}
-	if old.Muted() || old.Bypassed() || next.Mono.Bypassed() || ctx.Err() != nil || r.halted() {
+	if old.Bypassed() || next.Mono.Bypassed() {
+		trace.decision("bypass")
 		return nil, nil
 	}
-	if pass, err := r.withinBudget(ctx, from, next.Preset); err != nil || !pass {
+	if old.Muted() || ctx.Err() != nil || r.halted() {
+		trace.decision("inactive")
+		return nil, nil
+	}
+	result, err := r.withinBudget(ctx, from, next.Preset)
+	if err != nil || result != admitted {
+		switch {
+		case err != nil:
+			trace.decision("probe_error")
+		case result == overBudget:
+			trace.decision("over_budget")
+		default:
+			trace.decision("unassessed")
+		}
 		return nil, err
 	}
 	// Never restart with input history from a partially completed fade.
 	live, err := prepareAtDelay(next.Preset.Rig, old.OversampleDelay())
 	if err != nil || ctx.Err() != nil {
+		trace.decision("unassessed")
 		return nil, nil
 	}
+	trace.decision("admitted")
 	live.SetGains(next.Preset.InputDB, next.Preset.OutputDB)
 	return &library.Fade{Mono: live, Start: func() library.PollFade {
 		return r.startFade(ctx, old, live)
@@ -77,6 +96,7 @@ func (r *route) startFade(ctx context.Context, old, next *dsp.Mono) library.Poll
 	if ctx.Err() != nil || r.halted() || r.active.Load() != old || old.Muted() || r.pending.Load() != nil {
 		return nil
 	}
+	change.trace = traceFrom(ctx)
 	change.id = r.serial.Add(1)
 	change.next.ContinueTuner(old.Generation())
 	change.next.SetMuted(false)
@@ -108,11 +128,11 @@ func (b *fadeBudget) accept(elapsed time.Duration) bool {
 	return elapsed <= b.period && b.slow <= budgetBlocks/100
 }
 
-func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (bool, error) {
+func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (admission, error) {
 	n := len(r.scratch)
 	delay := r.active.Load().OversampleDelay()
 	if !config.ValidBlockFrames(n) {
-		return false, nil
+		return unassessed, nil
 	}
 	load := func(p config.Preset) *dsp.Mono {
 		if p.Rig == nil || ctx.Err() != nil {
@@ -132,17 +152,24 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (bool,
 	}
 	a := load(from)
 	if a == nil {
-		return false, nil
+		return unassessed, nil
 	}
 	b := load(to)
 	if b == nil {
-		return false, nil
+		return unassessed, nil
 	}
 	probe, err := newRoute(r.channels, r.channel, n, a)
 	if err != nil {
-		return false, nil
+		return unassessed, nil
 	}
-	return probe.measureBudget(ctx, b, r.halted)
+	pass, err := probe.measureBudget(ctx, b, r.halted)
+	if err != nil || ctx.Err() != nil || r.halted() {
+		return unassessed, err
+	}
+	if !pass {
+		return overBudget, nil
+	}
+	return admitted, nil
 }
 
 // Measure an isolated route. A nil second processor measures steady playback.

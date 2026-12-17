@@ -109,6 +109,7 @@ func TestPresetCommand(t *testing.T) {
 		code int
 		msg  string
 	}{
+		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--library", dir, "--diagnostics", report}, 1, "端末"},
 		{[]string{"tui", "--file", cfg, "--riff"}, 2, "使い方"},
 		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 1, "端末"},
 		{[]string{"tui", "--file", conflict, "--riff", "--compare", "a.nam", "b.nam"}, 1, "併用"},
