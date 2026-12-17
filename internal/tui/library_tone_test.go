@@ -418,6 +418,10 @@ func TestToneLossConfirmation(t *testing.T) {
 	orig.Rig.Mixer = &dsp.Mixer{}
 	orig.Rig.Master.DC = true
 	orig.Rig.Blocks[0].EQ.Bands[0].Enabled = true
+	orig.Rig.Blocks[0].Normalize = true
+	orig.Rig.Blocks[0].Bypass = true
+	orig.Rig.Blocks[0].Mix = 0.5
+	orig.Rig.Blocks[0].OutDB = -3
 	if p.browser.unsaved() {
 		t.Fatal("expected saved Rig")
 	}
@@ -429,7 +433,12 @@ func TestToneLossConfirmation(t *testing.T) {
 			t.Fatal("missing confirmation")
 		}
 		screen := p.View().Content
-		if !strings.Contains(screen, "Gate / Pitch / Mixer / DC / 段EQ") || strings.Contains(screen, "未保存") {
+		for _, line := range strings.Split(screen, "\n") {
+			if ansi.StringWidth(line) > 38 {
+				t.Fatal(line)
+			}
+		}
+		if strings.Count(screen, "\n") >= 10 || !strings.Contains(screen, "正規化 / Bypass / Mix / 段ゲイン") || !strings.Contains(screen, "Gate / Pitch / Mixer / DC / 段EQ") || strings.Contains(screen, "未保存") {
 			t.Fatal(screen)
 		}
 		sendLibrary(&p, key)
@@ -444,5 +453,22 @@ func TestToneLossConfirmation(t *testing.T) {
 	finishTone(t, &p, 'y')
 	if p.browser.draft.Preset != orig || !p.muted || s.Next != nil || p.browser.status == "" {
 		t.Fatal("asset drift after confirmation")
+	}
+}
+
+func TestToneSavedStageLoss(t *testing.T) {
+	p, _ := tonePanel(t)
+	p.browser.draft.Preset.Rig.Blocks[0].Mix = 0.5
+	finishTone(t, &p, tea.KeyF4)
+	if sendLibrary(&p, '1') != nil || p.browser.paths.proposal.confirm != 1 || !strings.Contains(p.View().Content, "Mix") || p.browser.unsaved() {
+		t.Fatal(p.View().Content)
+	}
+	finishTone(t, &p, 'y')
+	if p.browser.draft.Preset.Rig.Blocks[0].Mix != 1 {
+		t.Fatal("not replaced")
+	}
+	sendLibrary(&p, 'u')
+	if p.browser.draft.Preset.Rig.Blocks[0].Mix != 0.5 {
+		t.Fatal("undo lost mix")
 	}
 }

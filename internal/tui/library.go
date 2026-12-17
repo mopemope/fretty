@@ -1235,7 +1235,7 @@ func (b *browser) lines(w, height int) []string {
 	}
 	if b.paths != nil {
 		if v := b.paths.proposal; v != nil && v.confirm != 0 {
-			return v.confirmation(title, b.unsaved())
+			return v.confirmation(title, b.unsaved(), w)
 		}
 		return b.paths.lines(title, w, height)
 	}

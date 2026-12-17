@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/toneplan"
@@ -133,24 +133,54 @@ func proposalLosses(base, next config.Preset) []string {
 	if old.Master.DC != fresh.Master.DC {
 		lost = append(lost, "DC")
 	}
-	for _, block := range old.Blocks {
+	// The first input gain is already compared in the summary. All other
+	// stage gains, mix, bypass, normalization and band settings are reset.
+	var eq, normalize, bypass, mix, gain bool
+	for i, block := range old.Blocks {
+		normalize = normalize || block.Normalize
+		bypass = bypass || block.Bypass
+		mix = mix || block.Mix != 1
+		gain = gain || block.OutDB != 0 || (i > 0 && block.InDB != 0)
 		for _, band := range block.EQ.Bands {
-			if band.Enabled {
-				return append(lost, "段EQ")
-			}
+			eq = eq || band.Enabled
 		}
+	}
+	if eq {
+		lost = append(lost, "段EQ")
+	}
+	if normalize {
+		lost = append(lost, "正規化")
+	}
+	if bypass {
+		lost = append(lost, "Bypass")
+	}
+	if mix {
+		lost = append(lost, "Mix")
+	}
+	if gain {
+		lost = append(lost, "段ゲイン")
 	}
 	return lost
 }
 
-func (v *proposalView) confirmation(title string, dirty bool) []string {
+func (v *proposalView) confirmation(title string, dirty bool, width int) []string {
 	question := "Rig を置き換えますか？"
 	if dirty {
 		question = "未保存の " + question
 	}
 	lines := []string{title, fmt.Sprintf("提案 %d", v.confirm), question, v.fixed[0], v.fixed[v.confirm]}
 	if len(v.losses) > 0 {
-		lines = append(lines, "次の設定は引き継がれません", strings.Join(v.losses, " / "))
+		lines = append(lines, "次の設定は引き継がれません")
+		row := v.losses[0]
+		for _, name := range v.losses[1:] {
+			if ansi.StringWidth(row+" / "+name) > width {
+				lines = append(lines, row)
+				row = name
+			} else {
+				row += " / " + name
+			}
+		}
+		lines = append(lines, row)
 	}
 	return append(lines, "y 全段読込  n / Esc 取消")
 }
