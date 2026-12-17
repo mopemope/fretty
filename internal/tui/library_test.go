@@ -438,7 +438,10 @@ func TestLibraryLoadRigHistory(t *testing.T) {
 	b.filter()
 	sendLibrary(&p, tea.KeyDown)
 	sendLibrary(&p, 'd')
-	cmd := sendLibrary(&p, tea.KeyEnter)
+	if sendLibrary(&p, tea.KeyEnter) != nil {
+		t.Fatal("unconfirmed load")
+	}
+	cmd := sendLibrary(&p, 'y')
 	if cmd == nil || !b.busy {
 		t.Fatal("missing rig validation")
 	}
@@ -829,6 +832,9 @@ output_db = -12
 			t.Fatal(kind, p.View().Content)
 		}
 		cmd := sendLibrary(&p, tea.KeyEnter)
+		if p.browser.prompt == "ReplaceRig" {
+			cmd = sendLibrary(&p, 'y')
+		}
 		if cmd != nil {
 			m, _ := p.Update(cmd())
 			p = m.(panel)

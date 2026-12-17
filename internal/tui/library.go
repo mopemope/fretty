@@ -692,6 +692,20 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.prompt = ""
 		return p, b.validateEdit(false, func(d *library.Draft) error { return setRole(d, roles[n]) })
 	}
+	if b.prompt == "ReplaceRig" {
+		if msg.IsRepeat {
+			return p, nil
+		}
+		switch key {
+		case "n", "esc":
+			b.prompt = ""
+		case "y":
+			b.prompt = ""
+			e := b.entry()
+			return p, b.validateEdit(true, func(d *library.Draft) error { return d.Apply("enter", e) })
+		}
+		return p, nil
+	}
 	if b.prompt == "SelectionSaveError" {
 		if !msg.IsRepeat {
 			switch key {
@@ -950,7 +964,12 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			b.prompt = "IR"
 			return p, nil
 		}
-		if key == "z" || selectAsset && (e.Kind == "rig" || e.Kind == "preset") {
+		replace := selectAsset && (e.Kind == "rig" || e.Kind == "preset")
+		if replace && b.unsaved() {
+			b.prompt = "ReplaceRig"
+			return p, nil
+		}
+		if key == "z" || replace {
 			return p, b.validateEdit(selectAsset, func(d *library.Draft) error { return d.Apply(key, e) })
 		}
 		if err := b.draft.Apply(key, e); err != nil {
@@ -1172,6 +1191,9 @@ func (b *browser) lines(w, height int) []string {
 			"終了時にも再試行します",
 			"r 再試行  Esc 戻る",
 		}
+	}
+	if b.prompt == "ReplaceRig" {
+		return []string{title, "未保存の Rig を置き換えますか？", ansi.Truncate(strconv.Quote(b.entry().Name), w, "…"), ansi.Truncate(strconv.Quote(s.RelativePath(b.entry().Path)), w, "…"), "y 全段読込  n / Esc 取消"}
 	}
 	if b.prompt == "ClearRecent" {
 		target := b.clearRecentTab
