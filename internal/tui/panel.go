@@ -295,6 +295,8 @@ func gainRow(label string, db int, selected bool, width int) string {
 	return row
 }
 
+func (p panel) contentWidth() int { return min(68, p.width-2) }
+
 func (p panel) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
@@ -307,7 +309,7 @@ func (p panel) View() tea.View {
 		v.SetContent(ansi.Truncate("MUTED  •  38×10 以上に拡大  q 終了", max(0, p.width), ""))
 		return v
 	}
-	w := min(68, p.width-2)
+	w := p.contentWidth()
 	state := "\x1b[1;32m●  ON AIR\x1b[0m"
 	if p.demoTick != nil {
 		state = "\x1b[1;32m●  DEMO\x1b[0m"
@@ -382,6 +384,11 @@ func (p panel) View() tea.View {
 			lines = p.browser.lines(w, p.height)
 			if !p.muted {
 				lines[0] = "LIBRARY   LIVE   m 消音"
+			}
+			b := p.browser
+			if b.details == nil && b.mixer == nil && b.prompt == "" && !b.busy && len(b.ids) > 0 {
+				const hint = "  a 詳細"
+				lines[0] = ansi.Truncate(lines[0], w-ansi.StringWidth(hint), "…") + hint
 			}
 		} else if p.browser.session.Return != nil {
 			lines[2] = "PREVIEW   y 確定 / n 元に戻す"

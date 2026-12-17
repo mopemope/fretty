@@ -43,6 +43,7 @@ type browser struct {
 	original                         config.Preset
 	draft                            library.Draft
 	mixer                            *mixerEditor
+	details                          *entryDetails
 	visible, busy, favorites, recent bool
 	switching, interrupted           bool
 	ids                              []int
@@ -289,6 +290,16 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.openLibrary(key == "g")
 		return p, nil
 	}
+	if b.details != nil && key != "q" {
+		if key == "esc" || key == "a" {
+			if !msg.IsRepeat {
+				b.details = nil
+			}
+		} else {
+			b.details.move(key, p.contentWidth(), p.height)
+		}
+		return p, nil
+	}
 	if key == "esc" && b.validating != nil {
 		b.validating = nil
 		b.busy, b.visible = false, s.Offline
@@ -379,6 +390,12 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.cancel()
 	}
 	if b.busy || msg.IsRepeat && key != "up" && key != "down" {
+		return p, nil
+	}
+	if key == "a" {
+		if len(b.ids) > 0 {
+			b.details = newEntryDetails(s.Dir, b.entry())
+		}
 		return p, nil
 	}
 	b.status = ""
@@ -544,6 +561,9 @@ func (b *browser) lines(w, height int) []string {
 	}
 	if b.recent {
 		title += "  RECENT"
+	}
+	if b.details != nil {
+		return b.detailLines(title, w, height)
 	}
 	if b.mixer != nil {
 		return b.mixer.lines(title)
