@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 )
@@ -255,4 +257,195 @@ func TestLibraryRouteHandoff(t *testing.T) {
 	sendLibrary(&p, tea.KeyEsc)
 	m, _ = p.Update(cmd())
 	checkLibraryView(t, m.(panel), "y 確定 / n 元に戻す", "切替を取り消しました")
+}
+
+func TestLibraryAssetLabels(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	first, second := "a\n.nam", "b.nam"
+	for _, file := range []string{first, second} {
+		data := `{"metadata":{"name":"音🎸\u001b\n` + strings.Repeat("長い名前🎸", 30) + `","gear_type":"amp"} }`
+		if file == second {
+			data = strings.Replace(data, `"amp"`, `"amp","gear_make":"社\t名","gear_model":"JCM800\n","modeled_by":"Aya"`, 1)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := openOfflineLibrary(t, dir)
+	b := p.browser
+	check := func(file, label string) {
+		t.Helper()
+		if b.entry().Path != filepath.Join(dir, file) {
+			t.Fatal(b.entry())
+		}
+		for _, size := range [][2]int{{38, 10}, {73, 18}, {74, 18}, {160, 24}} {
+			p.width, p.height = size[0], size[1]
+			view := checkLibraryView(t, p, "素材候補 "+label)
+			_, body, _ := strings.Cut(view, "素材候補")
+			if strings.Contains(view, dir) || strings.ContainsAny(body, "\x1b\t") {
+				t.Fatal(view)
+			}
+			if p.height > 10 {
+				found := false
+				for _, line := range strings.Split(view, "\n") {
+					left, _, _ := strings.Cut(line, " │ ")
+					if strings.HasPrefix(strings.TrimSpace(left), "›") && strings.Contains(left, label) {
+						found = true
+						if p.width == 160 && file == second && !strings.Contains(left, `JCM800\n`) {
+							t.Fatal(left)
+						}
+					}
+				}
+				if !found {
+					t.Fatal(view)
+				}
+			}
+		}
+		p.width, p.height = 38, 10
+	}
+	check(first, `[a\n.nam]`)
+	sendLibrary(&p, 'a')
+	sendLibrary(&p, '7')
+	checkLibraryView(t, p, "機種名", "不明")
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, tea.KeyTab)
+	sendLibrary(&p, tea.KeyPgDown)
+	check(second, "[b.nam]")
+	sendLibrary(&p, tea.KeyEnter)
+	if blocks := b.draft.Preset.Rig.Blocks; len(blocks) != 1 || blocks[0].File != filepath.Join(dir, second) {
+		t.Fatal(blocks)
+	}
+	sendLibrary(&p, 'o')
+	if b.cursor != 0 {
+		t.Fatal(b.cursor)
+	}
+	check(second, "[b.nam]")
+	sendLibrary(&p, 'f')
+	sendLibrary(&p, 'g')
+	check(second, "[b.nam]")
+	sendLibrary(&p, 'g')
+	for _, key := range "/model:jcm800 author:aya" {
+		sendLibrary(&p, key)
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	if len(b.ids) != 1 {
+		t.Fatal(b.ids)
+	}
+	check(second, "[b.nam]")
+	sendLibrary(&p, 'a')
+	sendLibrary(&p, '6')
+	checkLibraryView(t, p, "メーカー", `社\t名`, `音🎸\x1b\n`)
+	sendLibrary(&p, tea.KeyRight)
+	checkLibraryView(t, p, "機種名", `JCM800\n`)
+	sendLibrary(&p, tea.KeyEsc)
+	p.width, p.height = 160, 24
+	checkLibraryView(t, p, "機種名", "メーカー", "SHA256", "配布元", "利用条件")
+	if err := os.WriteFile(filepath.Join(dir, first), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(second, "[b.nam]")
+	rescanLibrary(t, &p)
+	if strings.Contains(p.View().Content, "[b.nam]") || b.entry().Path != filepath.Join(dir, second) {
+		t.Fatal(p.View().Content)
+	}
+}
+
+func TestLibraryLabelRoots(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, dir := range []string{a, b} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "same.nam"), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := library.ScanConfig(config.Config{RigDir: b, AssetDirs: config.AssetDirs{ModelDir: a}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := openOfflineLibrary(t, root)
+	p.browser = newBrowser(&library.Session{Catalog: c, Offline: true}, p.browser.original)
+	for i, dir := range []string{a, b} {
+		if p.browser.entry().Path != filepath.Join(dir, "same.nam") || c.RelativePath(p.browser.entry().Path) != "same.nam" {
+			t.Fatal(p.browser.entry())
+		}
+		label := []string{"[#1]", "[#2]"}[i]
+		for _, size := range [][2]int{{38, 10}, {73, 18}, {74, 18}, {160, 24}} {
+			p.width, p.height = size[0], size[1]
+			view := checkLibraryView(t, p, "素材候補 "+label)
+			if strings.Contains(view, root) {
+				t.Fatal(view)
+			}
+			if p.height > 10 {
+				checkLibraryView(t, p, "[#1]", "[#2]")
+			}
+		}
+		sendLibrary(&p, tea.KeyDown)
+	}
+
+	// Moving a candidate to the top of RECENT must not retarget the draft.
+	p.width, p.height = 38, 10
+	sendLibrary(&p, 'o')
+	for i, dir := range []string{b, a} {
+		sendLibrary(&p, '+')
+		br := p.browser
+		blocks := br.draft.Preset.Rig.Blocks
+		if br.cursor != 0 || br.entry().Path != filepath.Join(dir, "same.nam") ||
+			len(blocks) != i+1 || br.draft.Index != i || blocks[i].File != br.entry().Path {
+			t.Fatal(p.View().Content)
+		}
+		sendLibrary(&p, tea.KeyPgDown)
+	}
+	sendLibrary(&p, tea.KeyLeft)
+	checkLibraryView(t, p, "素材候補 [#2]", "› 1/2")
+	sendLibrary(&p, tea.KeyRight)
+	checkLibraryView(t, p, "素材候補 [#2]", "› 2/2")
+	if p.browser.entry().Path != filepath.Join(b, "same.nam") {
+		t.Fatal(p.browser.entry())
+	}
+}
+
+func TestAssetLabelsOnlyForCollisions(t *testing.T) {
+	c := &library.Catalog{Dir: "/root", Entries: []library.Entry{
+		{Kind: "ir", Path: "/root/live/x.wav", Name: "x"},
+		{Kind: "ir", Path: "/root/studio/x.wav", Name: "x"},
+		{Kind: "nam", Path: "/root/x.nam", Name: "x"},
+		{Kind: "nam", Path: "/root/y.nam", Name: "x", Gear: "amp"},
+		{Kind: "rig", Path: "/root/one.json", Name: "x"},
+		{Kind: "rig", Path: "/root/two.json", Name: "x"},
+	}}
+	got := assetLabels(c)
+	if len(got) != 2 || got[c.Entries[0].Path] != "[live] " || got[c.Entries[1].Path] != "[studio] " {
+		t.Fatal(got)
+	}
+}
+
+func TestLibraryFullCatalogSelection(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	p := openOfflineLibrary(t, t.TempDir())
+	s := p.browser.session
+	c := &library.Catalog{Dir: s.Dir}
+	for i := range library.MaxEntries {
+		file := fmt.Sprintf("%08d.nam", i)
+		c.Entries = append(c.Entries, library.Entry{Kind: "nam", Name: "Clean", Path: filepath.Join(s.Dir, file), Favorite: true})
+	}
+	s.Catalog = c
+	p.browser = newBrowser(s, p.browser.original)
+	sendLibrary(&p, tea.KeyEnd)
+	for _, width := range []int{38, 73, 74, 160} {
+		p.width, p.height = width, 10
+		view := checkLibraryView(t, p, "↑↓ 素材候補")
+		_, rest, _ := strings.Cut(view, "↑↓ 素材候補")
+		line, _, _ := strings.Cut(rest, "\n")
+		left, _, _ := strings.Cut(line, " │ ")
+		for _, want := range []string{"[00004095.nam]", "4096/4096", "★"} {
+			if !strings.Contains(left, want) {
+				t.Fatal(view)
+			}
+		}
+	}
 }

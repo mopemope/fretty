@@ -64,6 +64,8 @@ type browser struct {
 	paths                  *libraryPaths
 	loadFailures           map[string]string
 	excludedKinds          map[string]bool
+	labels                 map[string]string
+	labeledCatalog         *library.Catalog
 	assets                 map[string]int // asset path to unfiltered catalog index
 	helpSearch             *keySearch
 	helpPage               int // 1-based, zero when closed.
@@ -131,6 +133,10 @@ func (b *browser) filter() {
 	b.excludedKinds = make(map[string]bool)
 	for _, x := range b.session.Exclusions {
 		b.excludedKinds[x.Kind] = true
+	}
+	if b.labeledCatalog != b.session.Catalog {
+		b.labeledCatalog = b.session.Catalog
+		b.labels = assetLabels(b.labeledCatalog)
 	}
 	b.assets = make(map[string]int)
 	for id := range b.session.Entries {
@@ -1311,8 +1317,24 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		if e.Favorite {
 			star = "★"
 		}
-		rel := s.RelativePath(e.Path)
-		selection = fmt.Sprintf("%d/%d %s%s %s", b.cursor+1, len(b.ids), star, e.Kind, strconv.Quote(rel))
+		label := b.labels[e.Path]
+		position := fmt.Sprintf("%d/%d", b.cursor+1, len(b.ids))
+		selection = label + position + " " + star + e.Kind
+		// At 38 columns this can be the only visible candidate. Keep the
+		// complete position and use the favorite star as the separator.
+		available := w
+		if b.showList() {
+			available -= ansi.StringWidth(candidateHeading + " ")
+		}
+		used := ansi.StringWidth(selection)
+		if label != "" && used > available {
+			selection = label + position
+			if e.Favorite {
+				selection = strings.TrimSuffix(label, " ") + star + position
+			}
+		} else if used < available {
+			selection += " " + strconv.Quote(s.RelativePath(e.Path))
+		}
 	}
 	q := b.draft.Preset
 	blocks := q.Rig.Blocks
@@ -1488,7 +1510,7 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		lines[1], lines[2] = bar, selection
 	} else {
 		rows := b.listRows(fullWidth, height)
-		list := append([]string{bar}, b.fileRows(rows)...)
+		list := append([]string{bar}, b.fileRows(rows, w)...)
 		if len(b.ids) == 0 {
 			lines[2] = ""
 			if rows > 0 {

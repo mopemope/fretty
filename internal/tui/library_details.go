@@ -14,7 +14,7 @@ type detailField struct{ label, value string }
 
 type detailPage struct {
 	heading string
-	fields  [5]detailField
+	fields  []detailField
 }
 
 // Details are a snapshot of the selected catalog entry, independent of the
@@ -34,9 +34,12 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 		author = "各段の作者"
 	}
 	d := &entryDetails{pages: make([]detailPage, 1, 1+len(e.Stages))}
-	d.pages[0].fields = [5]detailField{
+	d.pages[0].fields = []detailField{
 		{"相対パス", rel}, {author, e.Author}, {"配布元", e.Source},
 		{"利用条件", e.License}, {"SHA256", e.Hash},
+	}
+	if e.Kind == "nam" {
+		d.pages[0].fields = append(d.pages[0].fields, detailField{"メーカー", e.Make}, detailField{"機種名", e.Model})
 	}
 	for i, stage := range e.Stages {
 		path, lookup := stagePaths(e.Path, stage.Path)
@@ -48,13 +51,13 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 		if e.Kind == "preset" {
 			d.pages = append(d.pages, detailPage{
 				heading: "プリセット NAM",
-				fields:  [5]detailField{{"パス (プリセット基準)", path}, {"作者", ""}, {"配布元", ""}, {"利用条件", ""}, {"保存 SHA256", ""}},
+				fields:  []detailField{{"パス (プリセット基準)", path}, {"作者", ""}, {"配布元", ""}, {"利用条件", ""}, {"保存 SHA256", ""}},
 			})
 			continue
 		}
 		d.pages = append(d.pages, detailPage{
 			heading: fmt.Sprintf("Rig %d/%d段 %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, stageHashStatus(c, stage, lookup)),
-			fields: [5]detailField{
+			fields: []detailField{
 				{"パス (Rig 基準)", path}, {"作者", stage.Author}, {"配布元", stage.Source},
 				{"利用条件", stage.License}, {"保存 SHA256", stage.SHA256},
 			},
@@ -195,13 +198,16 @@ func (d *entryDetails) move(key string, w, height int) {
 		page := (d.page + delta + len(d.pages)) % len(d.pages)
 		if page != d.page {
 			d.page, d.top, d.rows = page, 0, nil
+			field = min(field, len(d.pages[page].fields)-1)
 		}
 	case "left":
 		field = (field + count - 1) % count
 	case "right":
 		field = (field + 1) % count
-	case "1", "2", "3", "4", "5":
-		field = int(key[0] - '1')
+	case "1", "2", "3", "4", "5", "6", "7":
+		if index := int(key[0] - '1'); index < count {
+			field = index
+		}
 	default:
 		d.top = scrollTop(key, d.top, n, last)
 	}
@@ -225,12 +231,16 @@ func (b *browser) detailLines(title string, w, height int) []string {
 	if len(lines[1]) < len(name) {
 		lines[1] = detailPrefix(lines[1], w-1) + "…"
 	}
-	lines[2] = fmt.Sprintf("%d/5 %s", d.field+1, d.pages[d.page].fields[d.field].label)
+	fields := d.pages[d.page].fields
+	lines[2] = fmt.Sprintf("%d/%d %s", d.field+1, len(fields), fields[d.field].label)
 	if len(d.rows) > n {
 		lines[2] += fmt.Sprintf("  %d/%d 行", d.top+1, len(d.rows))
 	}
 	copy(lines[3:], d.rows[d.top:end])
 	lines[n+3] = "1パス 2作者 3配布元 4条件 5SHA256"
+	if len(fields) == 7 {
+		lines[n+3] = "1〜5 基本情報 6メーカー 7機種名"
+	}
 	lines[n+4] = "←→項目 ↑↓行 PgUp/Dn  Esc 戻る"
 	if len(d.pages) > 1 {
 		lines[n+4] = "[ ]段 ←→項目 ↑↓行 Esc戻る"
