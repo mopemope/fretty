@@ -170,6 +170,8 @@ TUI が終了し、旧ストリームの Stop・Uninit と解析ワーカーの�
 
 ### 拡張 PR 5 — Gapless 切替の処理予算（オフライン）
 
+[PR 7q の並列処理の検証](multicore-overlap.md)では、この負荷試験の新旧 Rig を別々の goroutine で処理した場合と比較した。試作はテストに限定し、本番の処理順と予算判定は維持する。
+
 `BenchmarkSwitch` は単一 Rig の手動 bypass を測る。新しい
 `BenchmarkSwitchGapless` はテスト内だけで独立した二つの Rig を同じ入力で
 順に処理し、20 ms（960 標本）の線形クロスフェードを繰り返す。
