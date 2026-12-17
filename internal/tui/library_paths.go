@@ -10,6 +10,7 @@ import (
 
 // Build from the active catalog, never from a possibly edited configuration file.
 type libraryPaths struct {
+	proposal     *proposalView
 	key, heading string
 	text, rows   []string
 	width, top   int

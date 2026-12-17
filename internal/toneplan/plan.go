@@ -28,12 +28,14 @@ var (
 )
 
 type Result struct {
-	Version int        `json:"version"`
-	Count   int        `json:"count"`
-	Code    string     `json:"code"`
-	Hints   []string   `json:"hints,omitempty"`
-	Assets  []Asset    `json:"assets,omitempty"`
-	Plans   []PlanSpec `json:"plans,omitempty"`
+	Measurements []Measurement `json:"measurements,omitempty"`
+	Batch        string        `json:"batch,omitempty"`
+	Version      int           `json:"version"`
+	Count        int           `json:"count"`
+	Code         string        `json:"code"`
+	Hints        []string      `json:"hints,omitempty"`
+	Assets       []Asset       `json:"assets,omitempty"`
+	Plans        []PlanSpec    `json:"plans,omitempty"`
 }
 
 func Failure(err error) Result {
@@ -175,6 +177,14 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 	rig := &dsp.Rig{Blocks: []dsp.Block{amp}, Gate: dsp.DefaultGate(), Master: dsp.Master{Bass: s.Bass, Treble: s.Treble}}
 	if base.Rig != nil {
 		rig.FullScale = base.Rig.FullScale
+		for i, old := range base.Rig.Blocks {
+			if old.SendCalibrated || old.Calibrate && i != 0 {
+				return zero, Unsupported
+			}
+			if old.Calibrate {
+				rig.Blocks[0].Calibrate = true
+			}
+		}
 	}
 	if s.Cab != nil {
 		cab, err := block(c, *s.Cab, "ir")
@@ -189,29 +199,45 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 	}
 	return p, nil
 }
+func (s PlanSpec) annotated() (PlanSpec, error) {
+	reason := "基準"
+	switch {
+	case s.Bass != 0:
+		reason = "最終 EQ で低域の量を比較"
+	case s.Treble != 0:
+		reason = "最終 EQ で高域の刺さりを比較"
+	case s.Gain != 0:
+		reason = "アンプの歪み量を比較"
+	}
+	warnings := []string{"収録用途は申告値。音量と音質は別に確認してください"}
+	if s.Reason != "" && s.Reason != reason || len(s.Warnings) > 0 && !slices.Equal(s.Warnings, warnings) {
+		return PlanSpec{}, Invalid
+	}
+	s.Reason, s.Warnings = reason, warnings
+	return s, nil
+}
+
 func Plan(c *library.Catalog, specs []PlanSpec) Result {
+	r, _ := resolvePlans(c, specs)
+	return r
+}
+func resolvePlans(c *library.Catalog, specs []PlanSpec) (Result, []config.Preset) {
 	if len(specs) < 1 || len(specs) > 3 {
-		return Failure(Invalid)
+		return Failure(Invalid), nil
 	}
-	for i, s := range specs {
-		if _, err := Resolve(c, s, config.Preset{}); err != nil {
-			return Failure(err)
+	r := Result{Version: 1, Count: len(specs), Code: "ok"}
+	var presets []config.Preset
+	for _, s := range specs {
+		s, err := s.annotated()
+		if err != nil {
+			return Failure(err), nil
 		}
-		reason := "基準"
-		switch {
-		case s.Bass != 0:
-			reason = "最終 EQ で低域の量を比較"
-		case s.Treble != 0:
-			reason = "最終 EQ で高域の刺さりを比較"
-		case s.Gain != 0:
-			reason = "アンプの歪み量を比較"
+		p, err := Resolve(c, s, config.Preset{})
+		if err != nil {
+			return Failure(err), nil
 		}
-		warnings := []string{"収録用途は申告値。音量と音質は別に確認してください"}
-		if s.Reason != "" && s.Reason != reason || len(s.Warnings) > 0 && !slices.Equal(s.Warnings, warnings) {
-			return Failure(Invalid)
-		}
-		specs[i].Reason = reason
-		specs[i].Warnings = warnings
+		r.Plans = append(r.Plans, s)
+		presets = append(presets, p)
 	}
-	return Result{Version: 1, Count: len(specs), Code: "ok", Plans: specs}
+	return r, presets
 }

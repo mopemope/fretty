@@ -1,0 +1,129 @@
+package toneplan
+
+import (
+	"crypto/rand"
+	"encoding/json/v2"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"syscall"
+	"time"
+)
+
+const maxBatches = 8
+
+var batchName = regexp.MustCompile(`^[A-Z2-7]{26,64}\.plan$`)
+var unavailable = errors.New("提案がないか期限切れです")
+
+type Batch struct {
+	ID    string     `json:"id"`
+	Plans []PlanSpec `json:"plans"`
+}
+
+func private(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == uint32(os.Geteuid()) && info.Mode().Perm()&0077 == 0
+}
+
+// Serialize expiry and publication across CLI processes. Neither the user
+// request nor the proposal supplies a filesystem path.
+func queue() (*os.File, []os.FileInfo, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return nil, nil, err
+	}
+	path := filepath.Join(base, "fretty-tone")
+	if err := os.MkdirAll(path, 0700); err != nil {
+		return nil, nil, err
+	}
+	st, err := os.Lstat(path)
+	if err != nil || !st.IsDir() || !private(st) {
+		return nil, nil, unavailable
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	opened, err := dir.Stat()
+	if err != nil || !os.SameFile(st, opened) || syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		dir.Close()
+		return nil, nil, unavailable
+	}
+	files, err := dir.Readdir(maxBatches + 1)
+	if err != nil && err != io.EOF || len(files) > maxBatches {
+		dir.Close()
+		return nil, nil, unavailable
+	}
+	var live []os.FileInfo
+	for _, f := range files {
+		age := time.Since(f.ModTime())
+		if !f.Mode().IsRegular() || !private(f) || !batchName.MatchString(f.Name()) || f.Size() > MaxJSON || age < 0 {
+			dir.Close()
+			return nil, nil, unavailable
+		}
+		if age >= 24*time.Hour {
+			if err := os.Remove(filepath.Join(path, f.Name())); err != nil {
+				dir.Close()
+				return nil, nil, err
+			}
+			continue
+		}
+		live = append(live, f)
+	}
+	slices.SortFunc(live, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	return dir, live, nil
+}
+func store(plans []PlanSpec) (string, error) {
+	dir, files, err := queue()
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+	if len(files) >= maxBatches {
+		return "", unavailable
+	}
+	b := Batch{ID: rand.Text(), Plans: plans}
+	data, err := json.Marshal(b)
+	if err != nil || len(data) > MaxJSON {
+		return "", unavailable
+	}
+	if err := publish(filepath.Join(dir.Name(), b.ID+".plan"), data); err != nil {
+		return "", err
+	}
+	return b.ID, nil
+}
+func Batches() ([]Batch, error) {
+	dir, files, err := queue()
+	if err != nil {
+		return nil, unavailable
+	}
+	defer dir.Close()
+	var batches []Batch
+	for _, info := range files {
+		f, err := os.Open(filepath.Join(dir.Name(), info.Name()))
+		if err != nil {
+			return nil, unavailable
+		}
+		data, err := io.ReadAll(io.LimitReader(f, MaxJSON+1))
+		f.Close()
+		var b Batch
+		if err != nil || Decode(data, &b) != nil || b.ID+".plan" != info.Name() || len(b.Plans) < 1 || len(b.Plans) > 3 {
+			return nil, unavailable
+		}
+		for i, s := range b.Plans {
+			annotated, err := s.annotated()
+			if err != nil {
+				return nil, unavailable
+			}
+			b.Plans[i] = annotated
+		}
+		batches = append(batches, b)
+	}
+	if len(batches) == 0 {
+		return nil, unavailable
+	}
+	return batches, nil
+}

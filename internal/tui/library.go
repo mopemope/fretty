@@ -272,6 +272,7 @@ func (b *browser) finishRescan(result rescanResult) {
 }
 
 type libraryResult struct {
+	review       *proposalView
 	edited       *library.Draft
 	loadedRig    bool
 	next, backup *library.Ready
@@ -329,6 +330,11 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.edited != nil {
+		if msg.review != nil {
+			b.paths = msg.review.libraryPaths
+			b.paths.proposal = msg.review
+			return p, nil
+		}
 		// Draft edits clone the Rig. Revalidating the same role keeps
 		// the original Rig and must also preserve the redo stack.
 		if msg.edited.Preset.Rig != b.draft.Preset.Rig {
@@ -630,6 +636,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if b.paths != nil && key != "q" {
+		if !msg.IsRepeat && b.paths.proposal != nil && (key == "tab" || key == "1" || key == "2" || key == "3") {
+			return p, b.proposalKey(key)
+		}
 		if key == "esc" || key == b.paths.key {
 			if !msg.IsRepeat {
 				b.paths = nil
@@ -836,6 +845,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			b.helpPage = 1
 		}
 		return p, nil
+	}
+	if key == "f4" {
+		return p, b.reviewProposals("")
 	}
 	if key == "f3" {
 		b.paths = b.exclusions()
