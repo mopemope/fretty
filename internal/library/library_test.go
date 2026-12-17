@@ -315,8 +315,8 @@ func TestDraftAppendSharedBeforeSplit(t *testing.T) {
 func TestCatalogFieldFilter(t *testing.T) {
 	c := Catalog{Entries: []Entry{
 		{Kind: "ir", Path: "/nam/green-a-test-amp-clean-123.wav", Name: "Other", Bytes: 1234, Favorite: true},
-		{Kind: "nam", Path: "/models/green.nam", Name: "Green", Author: "Aya", Make: "Test", Gear: "Amp Head", Tags: []string{"Clean", "春"}, Bytes: 123, Favorite: true, Recent: 1},
-		{Kind: "rig", Path: "/rig/green.json", Name: "Tone:Blue", Author: "Aya Ben ", Tags: []string{"Clean"}, Bytes: 123, Favorite: true, Recent: 2},
+		{Kind: "nam", Path: "/models/green.nam", Name: "Green", Author: "Aya", Make: "Test", Gear: "Amp Head", Model: "JCM800 Lead", Tags: []string{"Clean", "春"}, Bytes: 123, Favorite: true, Recent: 1},
+		{Kind: "rig", Path: "/rig/green.json", Name: "Tone:Blue model:", Author: "Aya Ben ", Tags: []string{"Clean"}, Bytes: 123, Favorite: true, Recent: 2},
 		{Kind: "nam", Path: "/models/green2.nam", Name: "Clean", Author: "Test", Gear: "Other", Tags: []string{"Aya"}, Bytes: 512, Recent: 3},
 	}}
 	for _, tc := range []struct {
@@ -329,6 +329,13 @@ func TestCatalogFieldFilter(t *testing.T) {
 		{"author:AYA", []int{1, 2}},
 		{"make:test", []int{1}},
 		{"gear:amp", []int{1}},
+		{"gear:jcm800", nil},
+		{"model:jcm800", []int{1}},
+		{"JCM800", []int{1}},
+		{"MODEL:cm8 author:aya", []int{1}},
+		{"model:jcm800 author:test", nil},
+		{"model:green2", nil},
+		{"model:", []int{2}},
 		{"bytes:123", []int{1, 2}},
 		{"tag:clean", []int{1, 2}},
 		{"tag:春 tag:clean green KIND:nam", []int{1}},

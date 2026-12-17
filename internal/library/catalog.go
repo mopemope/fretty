@@ -421,13 +421,15 @@ func (e *Entry) matches(words []string) bool {
 			text = e.Author
 		case "make":
 			text = e.Make
+		case "model":
+			text = e.Model
 		case "gear":
 			text = e.Gear
 		case "tag":
 			text = strings.Join(e.Tags, " ")
 		default:
 			if all == "" {
-				all = strings.ToLower(strings.Join([]string{e.Name, e.Path, e.Author, e.Make, e.Kind, e.Gear, strconv.FormatInt(e.Bytes, 10), strings.Join(e.Tags, " ")}, " "))
+				all = strings.ToLower(strings.Join([]string{e.Name, e.Path, e.Author, e.Make, e.Kind, e.Gear, e.Model, strconv.FormatInt(e.Bytes, 10), strings.Join(e.Tags, " ")}, " "))
 			}
 			if !strings.Contains(all, word) {
 				return false
