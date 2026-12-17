@@ -189,15 +189,7 @@ func (c *Catalog) Filter(query string, favorites, recent bool) []int {
 		if favorites && !e.Favorite {
 			continue
 		}
-		hay := strings.ToLower(strings.Join([]string{e.Name, e.Path, e.Author, e.Make, e.Kind, e.Gear, strconv.FormatInt(e.Bytes, 10), strings.Join(e.Tags, " ")}, " "))
-		match := true
-		for _, w := range words {
-			if !strings.Contains(hay, w) {
-				match = false
-				break
-			}
-		}
-		if match {
+		if e.matches(words) {
 			ids = append(ids, i)
 		}
 	}
@@ -205,6 +197,55 @@ func (c *Catalog) Filter(query string, favorites, recent bool) []int {
 		slices.SortStableFunc(ids, func(i, j int) int { return c.Entries[j].Recent - c.Entries[i].Recent })
 	}
 	return ids
+}
+
+// Keep unqualified terms (including unknown prefixes) as literal searches.
+// Build the combined text only when a term actually needs it.
+func (e *Entry) matches(words []string) bool {
+	var all string
+	for _, word := range words {
+		field, value, _ := strings.Cut(word, ":")
+		if value == "" {
+			field = ""
+		}
+		var text string
+		switch field {
+		case "kind":
+			if e.Kind != value {
+				return false
+			}
+			continue
+		case "bytes":
+			if strconv.FormatInt(e.Bytes, 10) != value {
+				return false
+			}
+			continue
+		case "name":
+			text = e.Name
+		case "path":
+			text = e.Path
+		case "author":
+			text = e.Author
+		case "make":
+			text = e.Make
+		case "gear":
+			text = e.Gear
+		case "tag":
+			text = strings.Join(e.Tags, " ")
+		default:
+			if all == "" {
+				all = strings.ToLower(strings.Join([]string{e.Name, e.Path, e.Author, e.Make, e.Kind, e.Gear, strconv.FormatInt(e.Bytes, 10), strings.Join(e.Tags, " ")}, " "))
+			}
+			if !strings.Contains(all, word) {
+				return false
+			}
+			continue
+		}
+		if !strings.Contains(strings.ToLower(text), value) {
+			return false
+		}
+	}
+	return true
 }
 
 func (e Entry) Block(id string) dsp.Block {

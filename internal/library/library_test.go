@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -274,5 +275,38 @@ func TestDraftAppendSharedBeforeSplit(t *testing.T) {
 	d.Undo(true)
 	if err := SaveAs(dir, "split.json", d.Preset); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCatalogFieldFilter(t *testing.T) {
+	c := Catalog{Entries: []Entry{
+		{Kind: "ir", Path: "/nam/green-a-test-amp-clean-123.wav", Name: "Other", Bytes: 1234, Favorite: true},
+		{Kind: "nam", Path: "/models/green.nam", Name: "Green", Author: "Aya", Make: "Test", Gear: "Amp Head", Tags: []string{"Clean", "春"}, Bytes: 123, Favorite: true, Recent: 1},
+		{Kind: "rig", Path: "/rig/green.json", Name: "Tone:Blue", Author: "Aya Ben ", Tags: []string{"Clean"}, Bytes: 123, Favorite: true, Recent: 2},
+		{Kind: "nam", Path: "/models/green2.nam", Name: "Clean", Author: "Test", Gear: "Other", Tags: []string{"Aya"}, Bytes: 512, Recent: 3},
+	}}
+	for _, tc := range []struct {
+		query string
+		want  []int
+	}{
+		{"kind:NAM", []int{1, 3}},
+		{"kind:na", nil},
+		{"name:ree", []int{1}},
+		{"author:AYA", []int{1, 2}},
+		{"make:test", []int{1}},
+		{"gear:amp", []int{1}},
+		{"bytes:123", []int{1, 2}},
+		{"tag:clean", []int{1, 2}},
+		{"tag:春 tag:clean green KIND:nam", []int{1}},
+		{"kind:ir kind:nam", nil},
+		{"tone:blue", []int{2}},
+		{"green 123", []int{0, 1, 2}},
+	} {
+		if got := c.Filter(tc.query, false, false); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %v want %v", tc.query, got, tc.want)
+		}
+	}
+	if got := c.Filter("path:green", true, true); !slices.Equal(got, []int{2, 1, 0}) {
+		t.Fatal(got)
 	}
 }

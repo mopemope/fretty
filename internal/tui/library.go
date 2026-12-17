@@ -477,7 +477,19 @@ func (b *browser) lines(w, height int) []string {
 		status = strconv.Quote(b.status)
 	}
 	if b.prompt != "" {
-		status = b.prompt + " > " + b.text + "▏"
+		prefix := b.prompt + " > "
+		text := b.text + "▏"
+		if b.prompt == "Filter" {
+			// Keep the cursor visible when the cut falls inside a wide glyph.
+			if excess := ansi.StringWidth(prefix+text) - w; excess > 0 {
+				tail := ansi.TruncateLeft(text, excess+1, "…")
+				if ansi.StringWidth(prefix+tail) > w {
+					tail = ansi.TruncateLeft(text, excess+2, "…")
+				}
+				text = tail
+			}
+		}
+		status = prefix + text
 	}
 	if b.busy {
 		status = "処理中…"
@@ -489,7 +501,13 @@ func (b *browser) lines(w, height int) []string {
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		"↑↓ 候補  ←→ 段  Enter 置換  + 追加",
 		"x 削除 d 複製 h/l 移動 z size w 分岐",
-		"f ★ g 絞込 o 最近 u Undo ^Y Redo", help}
+		"/ 検索 f★ g絞込 o最近 u Undo ^Y Redo", help}
+	if b.prompt == "Filter" {
+		lines[6] = "例  kind:NAM tag:clean"
+		lines[7] = "NAME: PATH: AUTHOR: MAKE: GEAR: TAG:"
+		lines[8] = "kind: bytes:  空白で AND"
+		lines[9] = "Enter 確定  Esc 取消  空欄で解除"
+	}
 	if !s.Offline {
 		lines[3] += "  r 名前 s 保存"
 	}
