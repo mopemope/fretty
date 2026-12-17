@@ -16,7 +16,7 @@ func userPath() (string, error) {
 	if !filepath.IsAbs(dir) {
 		home, err := os.UserHomeDir()
 		if err != nil || !filepath.IsAbs(home) {
-			return "", errors.New("XDG_CONFIG_HOME または HOME に絶対パスが必要です")
+			return "", errors.New("Set XDG_CONFIG_HOME or HOME to an absolute path")
 		}
 		dir = filepath.Join(home, ".config")
 	}
@@ -40,7 +40,7 @@ func Init() (string, error) {
 	return path, errors.Join(err, f.Close())
 }
 
-var ErrNoConfig = errors.New("設定がありません。fretty config init で作成してください")
+var ErrNoConfig = errors.New("No configuration found. Run fretty config init")
 
 // DefaultPath selects the first existing file. Invalid settings must surface
 // to the user instead of silently selecting another device configuration.

@@ -261,7 +261,7 @@ func (c *Catalog) selectionPath() (string, error) {
 	if !filepath.IsAbs(base) {
 		home, err := os.UserHomeDir()
 		if err != nil || !filepath.IsAbs(home) {
-			return "", errors.New("XDG_STATE_HOME または HOME に絶対パスが必要です")
+			return "", errors.New("Set XDG_STATE_HOME or HOME to an absolute path")
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
@@ -295,7 +295,7 @@ func (c *Catalog) PrepareSelection(previous *Catalog) (*Session, error) {
 	}
 	next := &Session{Catalog: c}
 	if err := next.readSelection(); err != nil {
-		return nil, fmt.Errorf("移動先の履歴を読めません: %w", err)
+		return nil, fmt.Errorf("Cannot read destination history: %w", err)
 	}
 	return next, nil
 }
@@ -313,7 +313,7 @@ func (s *Session) readSelection() error {
 		return err
 	}
 	if !info.Mode().IsRegular() || info.Size() > selectionLimit {
-		return errors.New("状態ファイルが不正です")
+		return errors.New("Invalid state file")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -327,7 +327,7 @@ func (s *Session) readSelection() error {
 	var state selectionFile
 	if len(data) > selectionLimit || json.Unmarshal(data, &state) != nil ||
 		len(state.Favorites) > MaxEntries || len(state.Recent) > MaxEntries {
-		return errors.New("状態ファイルが不正です")
+		return errors.New("Invalid state file")
 	}
 	for tab, view := range state.Views {
 		// Only legacy state lacks the field. An explicit [] means the

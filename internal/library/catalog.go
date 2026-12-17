@@ -132,7 +132,7 @@ func (c *Catalog) Rescan() (*Catalog, error) {
 	for _, dir := range next.folders {
 		if dir != "" && !slices.Contains(next.roots, dir) &&
 			(!slices.Contains(c.folders, dir) || slices.Contains(c.roots, dir)) {
-			return nil, errors.New("フォルダーが見つかりません " + dir)
+			return nil, errors.New("Directory not found " + dir)
 		}
 	}
 	return next, nil
@@ -169,14 +169,14 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 		st, err := os.Lstat(root)
 		if len(folders) > 1 && errors.Is(err, os.ErrNotExist) {
 			missing = err
-			c.skip(root, "", "フォルダーがありません")
+			c.skip(root, "", "Missing directory")
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
 		if !st.IsDir() {
-			return nil, errors.New("通常のディレクトリが必要です")
+			return nil, errors.New("Choose a regular directory")
 		}
 		c.roots = append(c.roots, root)
 	}
@@ -184,7 +184,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 		if missing != nil {
 			return nil, missing
 		}
-		return nil, errors.New("フォルダーを指定してください")
+		return nil, errors.New("Specify a directory")
 	}
 	if c.Dir == "" {
 		c.Dir = c.roots[0]
@@ -209,10 +209,10 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 			for _, d := range entries {
 				left--
 				if left < 0 {
-					return errors.New("走査上限 4096 件を超えました")
+					return errors.New("Scan exceeds 4096 entries")
 				}
 				if d.Type()&os.ModeSymlink != 0 {
-					c.skip(filepath.Join(path, d.Name()), "", "シンボリックリンク")
+					c.skip(filepath.Join(path, d.Name()), "", "Symbolic link")
 					continue
 				}
 				name := filepath.Join(path, d.Name())
@@ -221,7 +221,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 						continue // This nested root gets its own traversal.
 					}
 					if depth >= MaxDepth {
-						c.skip(name, "", "階層の上限を超過")
+						c.skip(name, "", "Directory depth limit exceeded")
 						continue
 					}
 					if err := walk(name, depth+1); err != nil {
@@ -249,16 +249,16 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 					return err
 				}
 				if !info.Mode().IsRegular() {
-					c.skip(name, kind, "通常ファイルではありません")
+					c.skip(name, kind, "Not a regular file")
 					continue
 				}
 				if info.Size() > limit {
-					c.skip(name, kind, "サイズ上限 "+strconv.FormatInt(limit>>10, 10)+" KiB を超過")
+					c.skip(name, kind, "Exceeds "+strconv.FormatInt(limit>>10, 10)+" KiB limit")
 					continue
 				}
 				total += info.Size()
 				if total > MaxBytes {
-					return errors.New("走査上限 512 MiB を超えました")
+					return errors.New("Scan exceeds 512 MiB")
 				}
 				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
 				if err := e.inspect(); err != nil {
@@ -465,7 +465,7 @@ func (c *Catalog) IncludeSaved(filename string) error {
 		}
 	}
 	if len(c.Entries) >= MaxEntries {
-		return errors.New("一覧の上限です")
+		return errors.New("Catalog limit reached")
 	}
 	c.Entries = append(c.Entries, e)
 	return nil

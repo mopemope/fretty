@@ -82,7 +82,7 @@ func TestCheckNAMNonFiniteTail(t *testing.T) {
 	if err := os.WriteFile(path, []byte(model), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CheckNAM(path); err == nil || !strings.Contains(err.Error(), "非有限") {
+	if _, err := CheckNAM(path); err == nil || !strings.Contains(err.Error(), "Non-finite") {
 		t.Fatalf("tail fault: %v", err)
 	}
 }

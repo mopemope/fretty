@@ -20,7 +20,7 @@ func playback(cfg config.Config, w io.Writer, interactive bool, diagnostics stri
 	if interactive {
 		out, ok := w.(*os.File)
 		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
-			return errors.New("tui には標準入力と標準出力の両方に端末が必要です")
+			return errors.New("tui requires a terminal on stdin and stdout")
 		}
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

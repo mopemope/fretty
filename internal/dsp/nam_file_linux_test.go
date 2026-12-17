@@ -15,7 +15,7 @@ func TestLoadNAMRejectsFIFO(t *testing.T) {
 	const fifoEnv = "FRETTY_TEST_NAM_FIFO"
 	if path := os.Getenv(fifoEnv); path != "" {
 		m, err := LoadNAM(path)
-		if m != nil || err == nil || !strings.Contains(err.Error(), "通常ファイル") {
+		if m != nil || err == nil || !strings.Contains(err.Error(), "regular file") {
 			t.Fatalf("expected a regular-file error, got model=%v err=%v", m, err)
 		}
 		return

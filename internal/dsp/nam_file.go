@@ -21,7 +21,7 @@ func LoadSizedNAM(path, size string) (*Mono, error) {
 	}
 	mono, err := NewSizedNAM(data, size)
 	if err != nil {
-		return nil, fmt.Errorf("NAM モデルを初期化できません: %w", err)
+		return nil, fmt.Errorf("Cannot initialize NAM model: %w", err)
 	}
 	return mono, nil
 }
@@ -36,7 +36,7 @@ func readAsset(path string, limit int64, tooLarge error) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("通常ファイルを指定してください")
+		return nil, errors.New("Specify a regular file")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -48,7 +48,7 @@ func readAsset(path string, limit int64, tooLarge error) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("通常ファイルを指定してください")
+		return nil, errors.New("Specify a regular file")
 	}
 	if info.Size() > limit {
 		return nil, tooLarge
@@ -63,7 +63,7 @@ func readAsset(path string, limit int64, tooLarge error) ([]byte, error) {
 	return data, nil
 }
 
-var errNAMSize = fmt.Errorf("NAM ファイルが %d MiB を超えています", maxNAMBytes>>20)
+var errNAMSize = fmt.Errorf("NAM file exceeds %d MiB", maxNAMBytes>>20)
 
 // CheckNAM runs only on its own offline instance. Never reuse the probe's
 // unmuted state or signal history for playback.
@@ -99,7 +99,7 @@ func probeNAM(mono *Mono) (NAMInfo, error) {
 		samples := signal[start:min(start+block, len(signal))]
 		// Process detects non-finite inference before clearing the failed block.
 		if !mono.Process(samples, samples) {
-			return NAMInfo{}, errors.New("簡易推論で非有限値を検出しました")
+			return NAMInfo{}, errors.New("Non-finite output during test inference")
 		}
 	}
 	return mono.info, nil

@@ -209,7 +209,7 @@ func (probe *route) measureBudget(ctx context.Context, b *dsp.Mono, halted func(
 			ok, muted := probe.process(out, in, uint32(n))
 			elapsed := time.Since(start)
 			if !ok {
-				return false, errors.New("再生の事前計測で DSP 異常を検出しました")
+				return false, errors.New("DSP failure during playback preflight. Check the Rig")
 			}
 			if muted || i >= 0 && !limit.accept(elapsed) {
 				return false, nil

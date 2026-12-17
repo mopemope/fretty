@@ -184,7 +184,7 @@ func TestRecordingAbort(t *testing.T) {
 				r.shutdown()
 				var buf bytes.Buffer
 				r.report(&buf, time.Millisecond)
-				if !strings.Contains(buf.String(), "未確認") {
+				if !strings.Contains(buf.String(), "timed out") {
 					t.Fatal(buf.String())
 				}
 			}
@@ -244,7 +244,7 @@ func TestRecordingSupervisor(t *testing.T) {
 			}
 			var b bytes.Buffer
 			r.recording.report(&b, time.Second)
-			if strings.Count(b.String(), "録音保存") != 1 || r.recording.Status().Frames != 1 || !r.active.Load().Muted() {
+			if strings.Count(b.String(), "Recording saved") != 1 || r.recording.Status().Frames != 1 || !r.active.Load().Muted() {
 				t.Fatal(b.String(), r.recording.Status())
 			}
 		})
@@ -495,7 +495,7 @@ func TestRecordingTimeoutExit(t *testing.T) {
 			cmd.Env = append(os.Environ(), "FRETTY_TEST_EXIT_STAGE="+stage, "XDG_DATA_HOME="+base)
 			output, err := cmd.CombinedOutput()
 			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 23 || !bytes.Contains(output, []byte("未確認")) {
+			if !errors.As(err, &exit) || exit.ExitCode() != 23 || !bytes.Contains(output, []byte("timed out")) {
 				t.Fatal(err, string(output))
 			}
 			dir := filepath.Join(base, "fretty", "recordings")
@@ -504,13 +504,13 @@ func TestRecordingTimeoutExit(t *testing.T) {
 				t.Fatal(e)
 			}
 			if stage == "authorized" {
-				if len(entries) != 0 || !bytes.Contains(output, []byte("確認先")) {
+				if len(entries) != 0 || !bytes.Contains(output, []byte("Check")) {
 					t.Fatal(entries, string(output))
 				}
 				return
 			}
 			if stage != "after" {
-				if len(entries) != 0 || !bytes.Contains(output, []byte("公開中止")) {
+				if len(entries) != 0 || !bytes.Contains(output, []byte("Publication canceled")) {
 					t.Fatal(entries, string(output))
 				}
 				return

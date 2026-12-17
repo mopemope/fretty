@@ -177,17 +177,17 @@ func (r *recorder) run(t *take) {
 	}
 	check := func() error {
 		if r.fault.Load() {
-			return errors.New("音声経路の障害")
+			return errors.New("Audio path failed")
 		}
 		if deadline := t.deadline.Load(); deadline != nil && !time.Now().Before(*deadline) {
-			return errors.New("保存時間超過")
+			return errors.New("Save timed out")
 		}
 		return nil
 	}
 	for {
 		s := t.state.Load()
 		if s&overflow != 0 {
-			err = errors.New("録音バッファ満杯")
+			err = errors.New("Recording buffer full")
 		}
 		if err == nil {
 			err = check()
@@ -217,7 +217,7 @@ func (r *recorder) run(t *take) {
 			return e
 		}
 		if !t.publication.CompareAndSwap(nil, &path) {
-			return errors.New("保存時間超過")
+			return errors.New("Save timed out")
 		}
 		return nil
 	}, check)
@@ -246,13 +246,13 @@ func (r *recorder) report(out io.Writer, timeout time.Duration) {
 		s := t.result
 		reason := ""
 		if s.Frames == recording.MaxFrames {
-			reason = "10分上限 "
+			reason = "10 min limit "
 		}
 		if s.Path != "" {
-			fmt.Fprintf(out, "%s録音保存 %q\n", reason, s.Path)
+			fmt.Fprintf(out, "%sRecording saved %q\n", reason, s.Path)
 		}
 		if s.Err != nil {
-			fmt.Fprintf(out, "%s録音エラー %q\n", reason, s.Err.Error())
+			fmt.Fprintf(out, "%sRecording error %q\n", reason, s.Err.Error())
 		}
 		return
 	case <-time.After(time.Until(deadline)):
@@ -262,9 +262,9 @@ func (r *recorder) report(out io.Writer, timeout time.Duration) {
 	var canceled string
 	t.publication.CompareAndSwap(nil, &canceled)
 	if path := *t.publication.Load(); path != "" {
-		fmt.Fprintf(out, "録音公開結果未確認 (時間超過) 確認先 %q\n", path)
+		fmt.Fprintf(out, "Recording timed out during publication. Check %q\n", path)
 	} else {
-		fmt.Fprintln(out, "録音保存未確認 (時間超過・公開中止)")
+		fmt.Fprintln(out, "Recording timed out. Publication canceled")
 	}
 }
 

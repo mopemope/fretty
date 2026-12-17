@@ -190,7 +190,7 @@ func TestLibraryIRRoleReselect(t *testing.T) {
 		t.Fatal(err)
 	}
 	choose('1')
-	if !strings.Contains(p.View().Content, "2段目 IR 見つかりません") || b.draft.Preset.Rig != before {
+	if !strings.Contains(p.View().Content, "Stage 2 IR Not found") || b.draft.Preset.Rig != before {
 		t.Fatal(p.View().Content)
 	}
 	b.draft.Undo(true)

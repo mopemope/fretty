@@ -18,7 +18,7 @@ func TestReadBlockAsset(t *testing.T) {
 	}
 	_, _, err := r.ReadBlockAsset(0)
 	var pathErr *fs.PathError
-	if !errors.As(err, &pathErr) || !strings.HasPrefix(err.Error(), "1段目 NAM 読込失敗") || pathErr.Path != r.Blocks[0].File {
+	if !errors.As(err, &pathErr) || !strings.HasPrefix(err.Error(), "Stage 1 NAM Load failed") || pathErr.Path != r.Blocks[0].File {
 		t.Errorf("unexpected path error: %v", err)
 	}
 	for _, i := range []int{-1, len(r.Blocks)} {

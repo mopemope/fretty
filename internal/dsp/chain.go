@@ -52,31 +52,31 @@ func (r Rig) SplitIndex() (int, error) {
 		switch b.Branch {
 		case "":
 			if left || right {
-				return 0, fmt.Errorf("%q: 分岐後の共有段には branch に post を指定してください", b.ID)
+				return 0, fmt.Errorf("%q: set branch to post for a shared stage after a split", b.ID)
 			}
 			continue
 		case "left", "right":
 			if merged {
-				return 0, fmt.Errorf("%q: 合流後は再分岐できません", b.ID)
+				return 0, fmt.Errorf("%q: cannot split again after merging", b.ID)
 			}
 			left = left || b.Branch == "left"
 			right = right || b.Branch == "right"
 		case "post":
 			if !left || !right {
-				return 0, fmt.Errorf("%q: post の前に left と right の両方が必要です", b.ID)
+				return 0, fmt.Errorf("%q: both left and right are required before post", b.ID)
 			}
 			merged = true
 		default:
-			return 0, fmt.Errorf("%q: branch は left、right、post のいずれかです", b.ID)
+			return 0, fmt.Errorf("%q: set branch to left, right or post", b.ID)
 		}
 		split = min(split, i)
 	}
 	if left != right {
-		return 0, fmt.Errorf("分岐には left と right の両方が必要です")
+		return 0, fmt.Errorf("A split requires both left and right branches")
 	}
 	if r.Mixer != nil {
 		if !left {
-			return 0, fmt.Errorf("mixer は分岐 Rig 専用です")
+			return 0, fmt.Errorf("Mixer requires a split Rig")
 		}
 		if err := r.Mixer.validate(); err != nil {
 			return 0, err
@@ -149,10 +149,10 @@ func DirectAssetPath(path string) bool {
 // ReadAsset checks the same bytes that will be decoded, including bypassed stages.
 func (b Block) ReadAsset() ([]byte, string, error) {
 	if b.ToneAsset && b.SHA256 == "" {
-		return nil, "", errors.New("提案素材の SHA256 がありません")
+		return nil, "", errors.New("Missing proposal asset SHA256")
 	}
 	if b.ToneAsset && !DirectAssetPath(b.File) {
-		return nil, "", errors.New("提案素材のパスを確認できません")
+		return nil, "", errors.New("Cannot verify proposal asset path")
 	}
 	var data []byte
 	var err error
@@ -160,16 +160,16 @@ func (b Block) ReadAsset() ([]byte, string, error) {
 	case "nam":
 		data, err = readNAM(b.File)
 	case "ir":
-		data, err = readAsset(b.File, 1<<20, fmt.Errorf("IR が1 MiBを超えています"))
+		data, err = readAsset(b.File, 1<<20, fmt.Errorf("IR exceeds 1 MiB"))
 	default:
-		return nil, "", fmt.Errorf("kind は nam または ir です")
+		return nil, "", fmt.Errorf("Set kind to nam or ir")
 	}
 	if err != nil {
 		return nil, "", err
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	if b.SHA256 != "" && !strings.EqualFold(b.SHA256, digest) {
-		return nil, "", fmt.Errorf("変更 (SHA256 不一致): %q", b.File)
+		return nil, "", fmt.Errorf("Changed (SHA256 mismatch): %q", b.File)
 	}
 	return data, digest, nil
 }
@@ -178,7 +178,7 @@ func (b Block) ReadAsset() ([]byte, string, error) {
 // location and cause before unbounded IDs and paths for narrow displays.
 func (r Rig) ReadBlockAsset(i int) ([]byte, string, error) {
 	if i < 0 || i >= len(r.Blocks) {
-		return nil, "", fmt.Errorf("段のインデックスが範囲外です: %d", i)
+		return nil, "", fmt.Errorf("Stage index out of range: %d", i)
 	}
 	b := r.Blocks[i]
 	data, hash, err := b.ReadAsset()
@@ -186,16 +186,16 @@ func (r Rig) ReadBlockAsset(i int) ([]byte, string, error) {
 		var pathErr *fs.PathError
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			err = fmt.Errorf("見つかりません %q: %w", filepath.Base(b.File), err)
+			err = fmt.Errorf("Not found %q: %w", filepath.Base(b.File), err)
 		case errors.Is(err, fs.ErrPermission):
-			err = fmt.Errorf("権限不足: %w", err)
+			err = fmt.Errorf("Permission denied: %w", err)
 		case errors.As(err, &pathErr):
-			err = fmt.Errorf("読込失敗 (%v): %w", pathErr.Err, err)
+			err = fmt.Errorf("Load failed (%v): %w", pathErr.Err, err)
 		}
 		if b.Kind != "nam" && b.Kind != "ir" {
-			return nil, "", fmt.Errorf("%d段目 %w (ID %q)", i+1, err, b.ID)
+			return nil, "", fmt.Errorf("Stage %d %w (ID %q)", i+1, err, b.ID)
 		}
-		return nil, "", fmt.Errorf("%d段目 %s %w (ID %q)", i+1, strings.ToUpper(b.Kind), err, b.ID)
+		return nil, "", fmt.Errorf("Stage %d %s %w (ID %q)", i+1, strings.ToUpper(b.Kind), err, b.ID)
 	}
 	return data, hash, nil
 }
@@ -208,7 +208,7 @@ func (r Rig) Prepare2x() (*Mono, error) { return r.prepare(true) }
 func (r Rig) prepare(doubled bool) (*Mono, error) {
 	var left, right int
 	if len(r.Blocks) < 1 || len(r.Blocks) > 8 {
-		return nil, fmt.Errorf("blocks は1〜8個が必要です")
+		return nil, fmt.Errorf("Specify 1 to 8 blocks")
 	}
 	split, err := r.SplitIndex()
 	if err != nil {
@@ -235,7 +235,7 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 	mono := &Mono{chain: c, dryGain: 1}
 	for index, b := range r.Blocks {
 		if b.ID == "" || seen[b.ID] {
-			return nil, fmt.Errorf("block ID %q が空または重複しています", b.ID)
+			return nil, fmt.Errorf("Block ID %q is empty or duplicated", b.ID)
 		}
 		seen[b.ID] = true
 		if b.EQ == (EQ{}) {
@@ -265,7 +265,7 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 			}
 		case "ir":
 			if b.Size != "" {
-				return nil, fmt.Errorf("%q: IR に size は指定できません", b.ID)
+				return nil, fmt.Errorf("%q: remove size from the IR stage", b.ID)
 			}
 			limit := b.irLimit()
 			build := newFIR
@@ -281,7 +281,7 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 				}
 				remaining -= channels * roomBytes(len(taps[0]))
 				if remaining < 0 {
-					return nil, fmt.Errorf("%q: Room / Reverb IR が Rig のメモリ上限 8 MiB を超えています", b.ID)
+					return nil, fmt.Errorf("%q: Room / Reverb IR exceeds the 8 MiB Rig memory limit", b.ID)
 				}
 			}
 			s.ir = build(taps[0])
@@ -290,10 +290,10 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 				s.second = &irChannel{ir: build(taps[len(taps)-1])}
 			} else if len(taps) == 2 {
 				if split < len(r.Blocks) {
-					return nil, fmt.Errorf("%q: 合流前の IR は mono を指定してください", b.ID)
+					return nil, fmt.Errorf("%q: use a mono IR before the merge", b.ID)
 				}
 				if index != len(r.Blocks)-1 {
-					return nil, fmt.Errorf("%q: ステレオ IR は最終段にのみ配置できます", b.ID)
+					return nil, fmt.Errorf("%q: move the stereo IR to the final stage", b.ID)
 				}
 				c.right = &rightChannel{}
 				s.second = &irChannel{ir: build(taps[1])}
@@ -302,10 +302,10 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 				c.stereoIR = true
 			}
 		default:
-			return nil, fmt.Errorf("%q: kind は nam または ir です", b.ID)
+			return nil, fmt.Errorf("%q: set kind to nam or ir", b.ID)
 		}
 		if b.SendCalibrated && !r.hasReceiver(index) {
-			return nil, fmt.Errorf("%q: 各出力経路に後続 NAM が必要です", b.ID)
+			return nil, fmt.Errorf("%q: each output path needs a downstream NAM", b.ID)
 		}
 		adj, err := b.correction(info, r.FullScale)
 		if err != nil {

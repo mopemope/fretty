@@ -16,7 +16,7 @@ func prepareAtDelay(r *dsp.Rig, delay int) (*dsp.Mono, error) {
 	}
 	m, err := r.Prepare2x()
 	if err == nil && m.OversampleDelay() != delay {
-		return nil, errors.New("NAM の追加遅延が変わりました")
+		return nil, errors.New("NAM processing delay changed")
 	}
 	return m, err
 }
@@ -76,7 +76,7 @@ func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, che
 	probe.SetGains(p.InputDB, p.OutputDB)
 	probe.SetMuted(false)
 	if !probe.ProbeRig() {
-		return nil, unassessed, errors.New("2x Rig 非有限出力")
+		return nil, unassessed, errors.New("Non-finite 2x Rig output")
 	}
 	result, err := check(ctx, probe, a)
 	if err != nil {

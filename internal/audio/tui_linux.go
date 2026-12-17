@@ -29,7 +29,7 @@ func (in terminalInput) Read(buf []byte) (int, error) {
 	n, err := in.File.Read(buf)
 	if err != nil {
 		select {
-		case in.disconnected <- fmt.Errorf("端末入力が切断されました: %w", err):
+		case in.disconnected <- fmt.Errorf("Terminal input disconnected: %w", err):
 		default:
 		}
 	}
@@ -48,7 +48,7 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 		session.Evaluate = r.evaluate
 		defer func() { session.Evaluate = nil }()
 	}
-	if err := writeStartup(ctx, out, report+"ミュート中。u で解除、m で消音、q で終了。\n"); err != nil || ctx.Err() != nil {
+	if err := writeStartup(ctx, out, report+"Muted. Press u to unmute, m to mute or q to quit.\n"); err != nil || ctx.Err() != nil {
 		return err
 	}
 	if err := r.streamError(); err != nil {

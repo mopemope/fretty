@@ -31,7 +31,7 @@ func TestLibraryExclusions(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	text := strings.Join(v.text, " ")
-	for _, part := range []string{"bad.nam", "invalid.toml", "サイズ上限", "シンボリックリンク", `link\n.nam`} {
+	for _, part := range []string{"bad.nam", "invalid.toml", "Exceeds", "Symbolic link", `link\n.nam`} {
 		if !strings.Contains(text, part) {
 			t.Fatalf("%q missing in %q", part, text)
 		}

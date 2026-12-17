@@ -24,13 +24,13 @@ func TestModelCheck(t *testing.T) {
 	}
 	named := write("test model.nam", strings.Replace(string(data), "{", `{"metadata":{"name":"Amp\u001b[2J\n\u009b\u202e"},`, 1))
 	for _, tc := range []struct{ path, name string }{
-		{fixture, "不明"}, {named, `"Amp\x1b[2J\n\u009b\u202e"`},
+		{fixture, "Unknown"}, {named, `"Amp\x1b[2J\n\u009b\u202e"`},
 	} {
 		var out, errs bytes.Buffer
 		if code := run([]string{"model", "check", "--file", tc.path}, &out, &errs); code != 0 || errs.Len() != 0 {
 			t.Fatal(code, errs.String())
 		}
-		for _, field := range []string{tc.name, "WaveNet", "0.5.4", "48000 Hz", "mono", "簡易推論: 成功"} {
+		for _, field := range []string{tc.name, "WaveNet", "0.5.4", "48000 Hz", "mono", "tested with finite output"} {
 			if !strings.Contains(out.String(), field) {
 				t.Fatalf("missing %q in %q", field, out.String())
 			}

@@ -71,7 +71,7 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 			break
 		}
 		if err != nil || tok.Kind() == 'n' {
-			return Preset{}, errors.New("null または JSON が不正です")
+			return Preset{}, errors.New("Unexpected null or invalid JSON")
 		}
 	}
 	if err := json.Unmarshal(value, &raw, json.RejectUnknownMembers(true)); err != nil {
@@ -79,10 +79,10 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 	}
 	valid := func(v *int) bool { return v != nil && *v >= dsp.MinGainDB && *v <= dsp.MaxGainDB }
 	if raw.Gate.Release == 0 {
-		return Preset{}, errors.New("release_ms は1以上が必要です")
+		return Preset{}, errors.New("Set release_ms to at least 1")
 	}
 	if raw.Version != 1 || strings.TrimSpace(raw.Name) == "" || !valid(raw.Input) || !valid(raw.Output) || len(raw.Blocks) < 1 || len(raw.Blocks) > 8 {
-		return Preset{}, errors.New("rig の version、名前、ゲイン、ブロック数が不正です")
+		return Preset{}, errors.New("Invalid Rig. Check version, name, gains and stage count")
 	}
 	if err := raw.Pitch.Validate(); err != nil {
 		return Preset{}, err
@@ -104,25 +104,25 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 			return Preset{}, err
 		}
 		if _, ok := fields["sha256"]; ok && len(b.SHA256) != 64 {
-			return Preset{}, errors.New("sha256 が不正です")
+			return Preset{}, errors.New("Invalid sha256")
 		}
 		if _, ok := fields["branch"]; ok && b.Branch == "" {
-			return Preset{}, errors.New("branch が空です")
+			return Preset{}, errors.New("Empty branch")
 		}
 		if _, ok := fields["size"]; ok && b.Size == "" {
-			return Preset{}, errors.New("size が不正です")
+			return Preset{}, errors.New("Invalid size")
 		}
 		if !validNonemptyString(b.File) || strings.TrimSpace(b.ID) == "" {
-			return Preset{}, errors.New("block に file と id が必要です")
+			return Preset{}, errors.New("Each block needs file and id")
 		}
 		switch b.Role {
 		case "room", "reverb":
 			if b.Kind != "ir" {
-				return Preset{}, errors.New("room / reverb は IR 専用です")
+				return Preset{}, errors.New("Only IR stages support room or reverb")
 			}
 		case "", "unknown", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq":
 		default:
-			return Preset{}, fmt.Errorf("不明な role %q", b.Role)
+			return Preset{}, fmt.Errorf("Unknown role %q", b.Role)
 		}
 		var base string
 		switch b.Kind {

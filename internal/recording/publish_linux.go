@@ -67,7 +67,7 @@ func selectSource(inode *os.File, root *os.Root, link linkFunc) (linkSource, err
 	const procSuperMagic = 0x9fa0
 	if e = syscall.Fstatfs(int(proc.Fd()), &fs); e != nil || fs.Type != procSuperMagic {
 		proc.Close()
-		return linkSource{}, errors.New("procfs を確認できません")
+		return linkSource{}, errors.New("Cannot verify procfs")
 	}
 	// Keep both descriptors open through linkat. Only the kernel-generated
 	// decimal descriptor entry is followed, never the destination.

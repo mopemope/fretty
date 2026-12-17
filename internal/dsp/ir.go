@@ -9,7 +9,7 @@ import (
 
 const maxTaps = 4096
 
-var errWave = errors.New("IR は 48 kHz mono / stereo WAV (PCM16/24 または float32) が必要です")
+var errWave = errors.New("Use a 48 kHz mono or stereo WAV IR (PCM16, PCM24 or float32)")
 
 func (b Block) irLimit() int {
 	if b.Role == "room" || b.Role == "reverb" {
@@ -71,7 +71,7 @@ func decodeWave(w []byte, limit int) ([][]float32, error) {
 		return nil, errWave
 	}
 	if len(data)/stride > limit {
-		return nil, fmt.Errorf("IR が1chあたり%dサンプルを超えています", limit)
+		return nil, fmt.Errorf("IR exceeds %d samples per channel", limit)
 	}
 	frames := len(data) / stride
 	planes := make([][]float32, channels)

@@ -71,3 +71,57 @@ func TestToneCLI(t *testing.T) {
 		}
 	}
 }
+
+// Pin the v1 wire text independently of the current plan generator and TUI.
+func TestLegacyProposalHandoff(t *testing.T) {
+	toneFixture(t)
+	var out bytes.Buffer
+	if runTone([]string{"search", "--json"}, strings.NewReader("{}"), &out) != 0 {
+		t.Fatal(out.String())
+	}
+	var result toneplan.Result
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || len(result.Assets) != 1 || result.Assets[0].Role != "要確認" {
+		t.Fatal(err, out.String())
+	}
+	a := result.Assets[0]
+	const warning = "収録用途は申告値。音量と音質は別に確認してください"
+	legacy := fmt.Sprintf(`{"version":1,"count":1,"code":"ok","plans":[{"version":1,"amp":{"id":%q,"sha256":%q,"role":"amp_cab"},"reason":"基準","warnings":[%q]}]}`, a.ID, a.SHA, warning)
+	evaluate := func(input string, want int) toneplan.Result {
+		t.Helper()
+		out.Reset()
+		code := runTone([]string{"evaluate", "--json", "--stage"}, strings.NewReader(input), &out)
+		var r toneplan.Result
+		if code != want || json.Unmarshal(out.Bytes(), &r) != nil {
+			t.Fatal(code, out.String())
+		}
+		return r
+	}
+	r := evaluate(legacy, 0)
+	dir := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "fretty-tone")
+	path := filepath.Join(dir, r.Batch+".plan")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batches, err := toneplan.Batches()
+	if err != nil || len(batches) != 1 || len(batches[0].Plans) != 1 {
+		t.Fatal(err, batches)
+	}
+	plan := batches[0].Plans[0]
+	if plan.Reason != "基準" || len(plan.Warnings) != 1 || plan.Warnings[0] != warning {
+		t.Fatal(plan)
+	}
+	for _, field := range []string{"基準", warning} {
+		if bad := evaluate(strings.Replace(legacy, field, "arbitrary", 1), 1); bad.Code != "invalid_request" || bad.Batch != "" {
+			t.Fatal(bad)
+		}
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("existing proposal changed", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatal("unexpected queue contents", entries, err)
+	}
+}

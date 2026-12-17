@@ -42,9 +42,9 @@ func prepare(preset config.Preset) (*dsp.Mono, error) {
 }
 
 var (
-	errStopped   = errors.New("音声ストリームが停止しました")
-	errBuffer    = errors.New("音声バッファのサイズが不正です")
-	errInference = errors.New("DSP で非有限値を検出し、出力を停止しました")
+	errStopped   = errors.New("Audio stream stopped. Check device connections")
+	errBuffer    = errors.New("Invalid audio buffer size. Check the server format")
+	errInference = errors.New("Non-finite DSP result. Output stopped")
 )
 
 func (r *route) faultError() error {
@@ -72,10 +72,10 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	}
 	withLibrary := cfg.ConfiguredLibrary || cfg.LibraryDir != ""
 	if cfg.Compare != [2]string{} && (!interactive || !cfg.Riff || withLibrary || cfg.HasEffects() || path != "") {
-		return errors.New("モデル比較は専用のリフ再生のみです")
+		return errors.New("Model comparison requires riff playback")
 	}
 	if withLibrary && (!interactive || cfg.Riff || cfg.Rig == nil) {
-		return errors.New("ライブラリ切替は実入力 Rig のみです")
+		return errors.New("Library switching requires a live input Rig")
 	}
 	var catalog *library.Catalog
 	if withLibrary {
@@ -106,7 +106,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	session.RestoreSelection()
 	defer func() {
 		if saveErr := session.SaveSelection(); saveErr != nil {
-			_ = writeStartup(ctx, w, fmt.Sprintf("ライブラリの状態を保存できません: %v\n", saveErr))
+			_ = writeStartup(ctx, w, fmt.Sprintf("Cannot save library state: %v\n", saveErr))
 		}
 	}()
 	session.PreparePlayback = func(ctx context.Context, p config.Preset) (*library.Ready, error) {
@@ -155,7 +155,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	var source riffSource
 	var comparison *tui.Comparison
 	if cfg.Compare != [2]string{} {
-		if err := writeStartup(ctx, w, "同じリフを2つのモデルで処理しています。Ctrl+C で中止。\n"); err != nil || ctx.Err() != nil {
+		if err := writeStartup(ctx, w, "Processing the same riff with both models. Press Ctrl+C to cancel.\n"); err != nil || ctx.Err() != nil {
 			return err
 		}
 		source, comparison, err = prepareComparison(ctx, cfg.Compare)
@@ -187,11 +187,11 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	var report strings.Builder
 	if cfg.Oversample {
 		if !hasNAM(cfg.Preset) {
-			report.WriteString("NAM なし (2x 対象外)\n")
+			report.WriteString("No NAM (2x unavailable)\n")
 		} else if n := mono.OversampleDelay(); n > 0 {
 			fmt.Fprintf(&report, "NAM 2x (+%d samples)\n", n)
 		} else {
-			report.WriteString("NAM 1x (2x 未適用)\n")
+			report.WriteString("NAM 1x (2x not applied)\n")
 		}
 	}
 	if cfg.Rig != nil {
@@ -199,7 +199,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		for i, b := range cfg.Rig.Blocks {
 			adj := mono.Correction(i)
 			if b.Calibrate || b.Normalize || b.SendCalibrated {
-				fmt.Fprintf(&report, "%q 補正 IN %+.2f / OUT %+.2f dB\n", b.ID, adj.Input, adj.Output)
+				fmt.Fprintf(&report, "%q trim IN %+.2f / OUT %+.2f dB\n", b.ID, adj.Input, adj.Output)
 			}
 		}
 	}
@@ -275,7 +275,7 @@ func (r *route) finalError(err, closeErr error) error {
 	return errors.Join(err, closeErr)
 }
 
-const prompt = "ミュート中。unmute で解除、mute で消音、quit で終了。操作ごとの表示はありません。\n"
+const prompt = "Muted. Type unmute to play, mute to silence or quit to exit. Commands have no echo from the app.\n"
 
 // The CLI owns stdout for the lifetime of the process. A blocked Write may
 // outlive shutdown, so the writer must hold no stream or callback resources.
@@ -294,7 +294,7 @@ func writeStartup(ctx context.Context, w io.Writer, message string) error {
 	case <-ctx.Done():
 		return nil
 	case <-timer.C:
-		return errors.New("起動案内の出力がタイムアウトしました")
+		return errors.New("Timed out writing startup instructions")
 	case err := <-result:
 		return err
 	}

@@ -43,17 +43,17 @@ func decodePreset(path, modelDir string, value jsontext.Value) (Preset, error) {
 		return Preset{}, fieldError(err)
 	}
 	if raw.SchemaVersion == nil || *raw.SchemaVersion != 1 {
-		return Preset{}, errors.New("schema_version は 1 が必要です")
+		return Preset{}, errors.New("Set schema_version to 1")
 	}
 	if raw.Name == nil || strings.TrimSpace(*raw.Name) == "" {
-		return Preset{}, errors.New("name が必要です")
+		return Preset{}, errors.New("Missing name")
 	}
 	if raw.ModelFile == nil || !validNonemptyString(*raw.ModelFile) {
-		return Preset{}, errors.New("model_file が必要です")
+		return Preset{}, errors.New("Missing model_file")
 	}
 	valid := func(db *int) bool { return db != nil && *db >= dsp.MinGainDB && *db <= dsp.MaxGainDB }
 	if !valid(raw.InputDB) || !valid(raw.OutputDB) {
-		return Preset{}, errors.New("input_db と output_db は -60〜12 の整数が必要です")
+		return Preset{}, errors.New("Set input_db and output_db to integers from -60 to 12")
 	}
 	model := resolveAsset(path, modelDir, *raw.ModelFile)
 	return Preset{Name: *raw.Name, ModelFile: model, InputDB: *raw.InputDB, OutputDB: *raw.OutputDB}, nil

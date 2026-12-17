@@ -105,7 +105,7 @@ func TestLibraryBadCandidate(t *testing.T) {
 	}
 	m, quit := p.Update(cmd())
 	p = m.(panel)
-	if quit != nil || s.Next != nil || p.controls != old || !p.muted || !strings.Contains(p.browser.status, "固定サイズ") {
+	if quit != nil || s.Next != nil || p.controls != old || !p.muted || !strings.Contains(p.browser.status, "Fixed-size") {
 		t.Fatal(p.browser.status)
 	}
 	if p.browser.draft.Preset.Rig.Blocks[0].Size != "" || p.browser.busy {
@@ -413,7 +413,7 @@ func TestLibrarySizeEdit(t *testing.T) {
 	cmd = sendLibrary(&p, 'z')
 	m, _ = p.Update(cmd())
 	p = m.(panel)
-	if !strings.Contains(p.View().Content, "固定サイズ") {
+	if !strings.Contains(p.View().Content, "Fixed-size") {
 		t.Fatal("missing status", b.status)
 	}
 	b.draft.Undo(true)
@@ -557,13 +557,13 @@ func TestLibraryLongFilter(t *testing.T) {
 
 func TestLibraryAssetStatus(t *testing.T) {
 	for _, tc := range []struct{ op, kind, reason string }{
-		{"save", "ir", "変更"},
-		{"load", "nam", "見つかりません"},
-		{"preview", "ir", "見つかりません"},
-		{"size", "nam", "変更"},
-		{"role", "ir", "変更"},
-		{"namRole", "nam", "変更"},
-		{"namRoleMissing", "nam", "見つかりません"},
+		{"save", "ir", "Changed"},
+		{"load", "nam", "Not found"},
+		{"preview", "ir", "Not found"},
+		{"size", "nam", "Changed"},
+		{"role", "ir", "Changed"},
+		{"namRole", "nam", "Changed"},
+		{"namRoleMissing", "nam", "Not found"},
 	} {
 		t.Run(tc.op, func(t *testing.T) {
 			p, s := testLibrary(t)
@@ -606,7 +606,7 @@ func TestLibraryAssetStatus(t *testing.T) {
 			// Leave a pending redo to detect accidental history edits on failure.
 			b.draft.Rename("pending redo")
 			b.draft.Undo(false)
-			if tc.reason == "変更" {
+			if tc.reason == "Changed" {
 				err = os.WriteFile(path, []byte("changed"), 0600)
 			} else {
 				err = os.Remove(path)
@@ -642,7 +642,7 @@ func TestLibraryAssetStatus(t *testing.T) {
 			}
 			before := b.draft.Preset.Rig
 			m, next := p.Update(cmd())
-			want := "2段目 " + strings.ToUpper(tc.kind) + " " + tc.reason
+			want := "Stage 2 " + strings.ToUpper(tc.kind) + " " + tc.reason
 			if view := m.(panel).View().Content; !strings.Contains(view, want) {
 				t.Fatalf("want %s in %s", want, view)
 			}
@@ -674,7 +674,7 @@ func TestLibraryPreviewMissingOriginal(t *testing.T) {
 	}
 	m, next := p.Update(cmd())
 	got := m.(panel)
-	if next != nil || s.Next != nil || s.Return != nil || got.controls != old || got.muted || got.browser.busy || !strings.Contains(got.View().Content, "Revert 1段目 NAM 見つかりません") {
+	if next != nil || s.Next != nil || s.Return != nil || got.controls != old || got.muted || got.browser.busy || !strings.Contains(got.View().Content, "Revert Stage 1 NAM Not found") {
 		t.Fatal(got.View().Content)
 	}
 }
@@ -868,7 +868,7 @@ output_db = -12
 	}
 	write(preset, body+"\n# changed")
 	selectKind("preset")
-	if !strings.Contains(p.browser.status, "変更") || p.browser.draft.Preset.Name != "Stack" {
+	if !strings.Contains(p.browser.status, "changed") || p.browser.draft.Preset.Name != "Stack" {
 		t.Fatal(p.View().Content)
 	}
 	if s.Clock != 4 {

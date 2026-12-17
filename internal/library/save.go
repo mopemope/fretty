@@ -39,7 +39,7 @@ func Pin(p config.Preset) (config.Preset, error) {
 // restrictions against the bytes being pinned before recording an edit.
 func pin(p config.Preset, checkSizes bool) (config.Preset, error) {
 	if p.Rig == nil {
-		return config.Preset{}, errors.New("Rig が必要です")
+		return config.Preset{}, errors.New("Rig required")
 	}
 	p = Clone(p)
 	for i, b := range p.Rig.Blocks {
@@ -50,7 +50,7 @@ func pin(p config.Preset, checkSizes bool) (config.Preset, error) {
 		b.SHA256 = hash
 		if checkSizes && b.Size != "" {
 			if b.Kind != "nam" {
-				return config.Preset{}, fmt.Errorf("%q: size は NAM 専用です", b.ID)
+				return config.Preset{}, fmt.Errorf("%q: size is only available for NAM", b.ID)
 			}
 			if b.Size != "default" && b.Size != "full" {
 				if _, err := dsp.NewSizedNAM(data, b.Size); err != nil {
@@ -89,7 +89,7 @@ func isTemporaryRig(name string) bool {
 func SaveAs(dir, filename string, p config.Preset) error {
 	ext := strings.ToLower(filepath.Ext(filename))
 	if isTemporaryRig(filename) || !filepath.IsLocal(filename) || filename != filepath.Base(filename) || (ext != ".json" && ext != ".toml") {
-		return errors.New("保存先はフォルダー直下の .json または .toml が必要です")
+		return errors.New("Save a .json or .toml file directly in the destination directory")
 	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -105,7 +105,7 @@ func SaveAs(dir, filename string, p config.Preset) error {
 		if b.Source != "" {
 			u, err := url.Parse(b.Source)
 			if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-				return errors.New("source に認証情報やクエリを含められません")
+				return errors.New("Remove credentials and query parameters from source")
 			}
 		}
 		abs, err := filepath.Abs(b.File)

@@ -157,9 +157,9 @@ file = "amp.nam"`},
 func TestConfigDiagnostics(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	for _, tc := range []struct{ from, to, want string }{
-		{"128", "[broken", "行"},
+		{"128", "[broken", "syntax error at line"},
 		{"128", "'private-value'", "audio.block_frames"},
-		{"128", "128\nir_dir = 'private-value'", "[audio] より前"},
+		{"128", "128\nir_dir = 'private-value'", "before [audio]"},
 		{"input_channel", "input_chanel", "audio.input_chanel"},
 		{`model_file = ""`, `model_file = "   "`, "model_file"},
 		{`model_file = ""`, `model_file = "\u0000"`, "model_file"},
