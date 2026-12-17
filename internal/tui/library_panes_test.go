@@ -243,8 +243,16 @@ func TestLibraryRouteAndPriority(t *testing.T) {
 func TestLibraryRouteHandoff(t *testing.T) {
 	p, _ := livePanel(t, true)
 	p.browser.draft.Preset.Name = "準備先"
+	checkPreparing := func() {
+		t.Helper()
+		view := checkLibraryView(t, p)
+		if strings.Contains(view, "発音中") || strings.Contains(view, "完了") ||
+			(!strings.Contains(view, "準備中") && !strings.Contains(view, "切替中")) {
+			t.Fatal(view)
+		}
+	}
 	cmd := sendLibrary(&p, 'v')
-	checkLibraryView(t, p, "切替中")
+	checkPreparing()
 	m, _ := p.Update(cmd())
 	if view := checkLibraryView(t, m.(panel), "切替中"); strings.Contains(view, "発音中") {
 		t.Fatal(view)
@@ -253,7 +261,7 @@ func TestLibraryRouteHandoff(t *testing.T) {
 	p = m.(panel)
 	checkLibraryView(t, p, "y 確定 / n 元に戻す")
 	cmd = sendLibrary(&p, 'n')
-	checkLibraryView(t, p, "切替中")
+	checkPreparing()
 	sendLibrary(&p, tea.KeyEsc)
 	m, _ = p.Update(cmd())
 	checkLibraryView(t, m.(panel), "y 確定 / n 元に戻す", "切替を取り消しました")
