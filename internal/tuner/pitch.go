@@ -20,7 +20,7 @@ const (
 	octaveTolerance = .01 // fraction of twice the interpolated period
 	minDrop         = .01
 	maxRatio        = .5
-	edgeWindow      = .001 // samples
+	edgeWindow      = .003 // relative to the cutoff
 )
 
 // A zero Pitch means no reliable fundamental.
@@ -71,11 +71,11 @@ func Detect(x *[Window]float32) Pitch {
 		}
 		next := d * float64(lag) / total
 		if norm < threshold && norm < prev && norm <= next {
-			period := interpolate(lag-1, left, mid, d)
-			if math.Abs(period-minPeriod) <= edgeWindow {
-				period = refinePeriod(x, period, minPeriod)
-			} else if math.Abs(period-maxPeriod) <= edgeWindow {
-				period = refinePeriod(x, period, maxPeriod)
+			period := interpolate(lag-1, left, mid, d, 1)
+			if math.Abs(period-minPeriod) <= minPeriod*edgeWindow {
+				period = refinePeriod(x, minPeriod, 7)
+			} else if math.Abs(period-maxPeriod) <= maxPeriod*edgeWindow {
+				period = refinePeriod(x, maxPeriod, 1)
 			}
 			depth := minimum(prev, norm, next)
 			if firstPeriod == 0 {
@@ -113,13 +113,13 @@ func inRange(period float64) bool {
 	return period >= minPeriod && period <= maxPeriod
 }
 
-func interpolate(lag int, left, mid, right float64) float64 {
+func interpolate(lag int, left, mid, right, radius float64) float64 {
 	curvature := left - 2*mid + right
-	if curvature <= 0 {
+	if !(curvature > 0) {
 		return 0
 	}
 	offset := (left - right) / (2 * curvature)
-	if math.Abs(offset) > 1 {
+	if math.Abs(offset) > radius {
 		return 0
 	}
 	return float64(lag) + offset
@@ -133,39 +133,28 @@ func minimum(left, mid, right float64) float64 {
 	return max(0, mid-slope*slope/(2*curvature))
 }
 
-// Near the cutoffs a parabolic fit can land on the wrong side of the
-// boundary. Estimate the remaining shift by least squares against the
-// signal slope, sampling the delayed waveform by six-point Lagrange interpolation.
-func refinePeriod(x *[Window]float32, period, edge float64) float64 {
-	start := int(edge) - 2
-	var weights [6]float64
-	for i := range weights {
-		weights[i] = 1
-		for j := range weights {
-			if i != j {
-				weights[i] *= (edge - float64(start+j)) / float64(i-j)
-			}
+// Compare normalized waveforms to remove amplitude decay. At 1400 Hz
+// seven periods are exactly 240 samples. Shift opposite ends symmetrically.
+func refinePeriod(x *[Window]float32, edge float64, cycles int) float64 {
+	target := edge * float64(cycles)
+	lag := int(math.Round(target))
+	distance := func(a, b int) float64 {
+		var aa, ab, bb float64
+		for i := range comparison {
+			u, v := float64(x[i+a]), float64(x[i+b])
+			aa += u * u
+			ab += u * v
+			bb += v * v
 		}
-	}
-	var cross, power float64
-	for i := 1; i < comparison; i++ {
-		diff := float64(x[i])
-		for j, w := range weights {
-			diff -= w * float64(x[i+start+j])
+		if aa == 0 || bb == 0 {
+			return math.NaN()
 		}
-		slope := (float64(x[i+1]) - float64(x[i-1])) / 2
-		cross += diff * slope
-		power += slope * slope
+		return 1 - ab/math.Sqrt(aa*bb)
 	}
-	if power == 0 {
-		return period
-	}
-	shift := cross / power
-	if math.Abs(shift) > edgeWindow {
-		return period
-	}
-	if math.Abs(shift) < 1e-7 {
+	mid := (distance(0, lag) + distance(1, lag+1)) / 2
+	p := interpolate(lag, distance(1, lag), mid, distance(0, lag+1), 1+target*edgeWindow) / float64(cycles)
+	if p > 0 && math.Abs(48000/p-48000/edge) < 5e-8 {
 		return edge
 	}
-	return edge + shift
+	return p
 }

@@ -185,16 +185,23 @@ func TestPitchFractionalPeriod(t *testing.T) {
 }
 
 func TestPitchRange(t *testing.T) {
-	for _, hz := range []float64{64.999, 65, 65.001, 65.01, 1399.9, 1399.999, 1400, 1400.001} {
-		for _, phase := range []float64{0, .7, 1.6, 3.9} {
-			x := signal(hz, phase, 0)
-			p := Detect(&x)
-			if hz < 65 || hz > 1400 {
-				if p != (Pitch{}) {
-					t.Errorf("%g Hz phase=%g: got %v outside range", hz, phase, p)
+	// Include decaying harmonics: the unnormalized difference can place
+	// their first valley inside the range even at 64.85 Hz.
+	for _, decay := range []float64{0, 7, 20} {
+		for _, hz := range []float64{
+			64.85, 64.95, 64.999, 64.999999, 65, 65.001, 65.01,
+			1399.9, 1399.999, 1400, 1400.000001, 1400.001, 1401,
+		} {
+			for _, phase := range []float64{0, 3 * math.Pi / 32, .7, 1.6, 3.9} {
+				x := signal(hz, phase, decay)
+				p := Detect(&x)
+				if hz < 65 || hz > 1400 {
+					if p != (Pitch{}) {
+						t.Errorf("%g Hz phase=%g decay=%g: got %v outside range", hz, phase, decay, p)
+					}
+				} else if !(p.Hz >= 65 && p.Hz <= 1400 && math.Abs(p.Hz-hz) <= .05) {
+					t.Errorf("%g Hz phase=%g decay=%g: got %v", hz, phase, decay, p)
 				}
-			} else if p.Hz < 65 || p.Hz > 1400 || math.Abs(p.Hz-hz) > .05 {
-				t.Errorf("%g Hz phase=%g: got %v", hz, phase, p)
 			}
 		}
 	}
