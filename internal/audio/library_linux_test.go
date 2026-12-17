@@ -17,6 +17,7 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 	compare "github.com/mopemope/fretty.go/internal/diagnostics"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 )
 
 type libraryScreen chan string
@@ -42,6 +43,7 @@ func TestNullLibraryFallback(t *testing.T)           { nullLibrary(t, "bypass") 
 func TestNullLibraryWithoutDiagnostics(t *testing.T) { nullLibrary(t, "off") }
 
 func nullLibrary(t *testing.T, mode string) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	live := mode != "restart" && mode != "off"
 	oversample := mode == "oversample"
 	dir := t.TempDir()
@@ -96,12 +98,15 @@ func nullLibrary(t *testing.T, mode string) {
 	done := make(chan error, 1)
 	report := filepath.Join(t.TempDir(), "switch.json")
 	if mode == "off" {
+		cfg.LibraryDir = ""
+		cfg.ConfiguredLibrary = true
+		cfg.ModelDir, cfg.RigDir = dir, t.TempDir()
 		report = ""
 	}
 	go func() { done <- runWith(ctx, cfg, in, screen, true, report, start) }()
-	sequence := []string{"idv", "n", "q"}
+	sequence := []string{"i\tf\rdv", "n", "q"}
 	if live {
-		sequence = []string{"ugdv", "q"}
+		sequence = []string{"ug\tf\rdv", "q"}
 		if mode == "bypass" {
 			sequence = []string{"ubgv", "q"}
 		}
@@ -138,6 +143,17 @@ func nullLibrary(t *testing.T, mode string) {
 		t.Fatalf("starts=%d err=%v context=%v", starts, err, ctx.Err())
 	}
 
+	if mode == "restart" || mode == "live" || mode == "off" {
+		catalog, err := library.ScanConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		session := &library.Session{Catalog: catalog}
+		session.RestoreSelection()
+		if session.ActiveTab() != "nam" || len(session.Entries) != 1 || !session.Entries[0].Favorite || session.Entries[0].Recent != 1 {
+			t.Fatalf("restored tab %q, entries %+v", session.ActiveTab(), session.Entries)
+		}
+	}
 	if report == "" {
 		return
 	}

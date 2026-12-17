@@ -1,6 +1,8 @@
 package library
 
 import (
+	"bytes"
+	jsonv1 "encoding/json"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -9,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
@@ -76,11 +80,16 @@ func pin(p config.Preset, checkSizes bool) (config.Preset, error) {
 	return p, nil
 }
 
+func isTemporaryRig(name string) bool {
+	return strings.HasPrefix(name, ".fretty-") && strings.HasSuffix(name, ".tmp.toml")
+}
+
 // SaveAs publishes a fully written file by creating a new hard link. An
 // existing destination, including a symlink, makes Link fail atomically.
 func SaveAs(dir, filename string, p config.Preset) error {
-	if !filepath.IsLocal(filename) || filename != filepath.Base(filename) || !strings.HasSuffix(filename, ".json") {
-		return errors.New("保存先はフォルダー直下の .json が必要です")
+	ext := strings.ToLower(filepath.Ext(filename))
+	if isTemporaryRig(filename) || !filepath.IsLocal(filename) || filename != filepath.Base(filename) || (ext != ".json" && ext != ".toml") {
+		return errors.New("保存先はフォルダー直下の .json または .toml が必要です")
 	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
@@ -107,6 +116,11 @@ func SaveAs(dir, filename string, p config.Preset) error {
 		if err != nil {
 			return err
 		}
+		// Saved references must keep pointing at the pinned asset even when
+		// the next session uses different asset directories.
+		if !strings.HasPrefix(rel, "../") {
+			rel = "./" + rel
+		}
 		b.File = rel
 	}
 	data, err := json.Marshal(struct {
@@ -123,12 +137,30 @@ func SaveAs(dir, filename string, p config.Preset) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".fretty-*")
+	pattern := ".fretty-*"
+	if ext == ".toml" {
+		pattern += ".tmp.toml"
+		// Reuse the exact field names and omissions from the JSON schema.
+		dec := jsonv1.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		var table map[string]any
+		if err := dec.Decode(&table); err != nil {
+			return err
+		}
+		var buf bytes.Buffer
+		if err := toml.NewEncoder(&buf).SetMarshalJSONNumbers(true).Encode(table); err != nil {
+			return err
+		}
+		data = buf.Bytes()
+	} else {
+		data = append(data, '\n')
+	}
+	f, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.Write(append(data, '\n'))
+	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
 	}

@@ -8,6 +8,7 @@ require (
 	github.com/charmbracelet/x/term v0.2.2
 	github.com/gen2brain/malgo v0.11.28
 	github.com/meteuix/vst3go/v2 v2.2.3
+	github.com/pelletier/go-toml/v2 v2.4.3
 )
 
 require (

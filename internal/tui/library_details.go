@@ -28,10 +28,7 @@ type entryDetails struct {
 }
 
 func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
-	rel, err := filepath.Rel(c.Dir, e.Path)
-	if err != nil || !filepath.IsLocal(rel) {
-		rel = ""
-	}
+	rel := c.RelativePath(e.Path)
 	author := "作者"
 	if e.Kind == "rig" {
 		author = "各段の作者"
@@ -47,6 +44,13 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 		switch stage.Kind {
 		case "nam", "ir":
 			kind = strings.ToUpper(stage.Kind)
+		}
+		if e.Kind == "preset" {
+			d.pages = append(d.pages, detailPage{
+				heading: "プリセット NAM",
+				fields:  [5]detailField{{"パス (プリセット基準)", path}, {"作者", ""}, {"配布元", ""}, {"利用条件", ""}, {"保存 SHA256", ""}},
+			})
+			continue
 		}
 		d.pages = append(d.pages, detailPage{
 			heading: fmt.Sprintf("Rig %d/%d段 %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, stageHashStatus(c, stage, lookup)),

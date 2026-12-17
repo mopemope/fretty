@@ -402,8 +402,14 @@ func (p panel) ampLines(w int, state string) []string {
 				lines[0] = "LIBRARY   LIVE   m 消音"
 			}
 			b := p.browser
-			if b.details == nil && b.mixer == nil && b.prompt == "" && !b.busy && len(b.ids) > 0 {
-				const hint = "  a 詳細"
+			if b.helpPage == 0 && b.details == nil && b.mixer == nil && b.prompt == "" && !b.busy {
+				hint := "  ? キー"
+				if len(b.ids) > 0 {
+					hint = "  a 詳細" + hint
+					if !p.muted && ansi.StringWidth(lines[0]+hint) > w {
+						hint = " a 詳細 ?キー"
+					}
+				}
 				lines[0] = ansi.Truncate(lines[0], w-ansi.StringWidth(hint), "…") + hint
 			}
 		} else if p.browser.session.Return != nil {

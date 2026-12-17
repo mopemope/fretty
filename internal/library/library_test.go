@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -341,5 +342,110 @@ func TestCatalogFieldFilter(t *testing.T) {
 	}
 	if got := c.Filter("path:green", true, true); !slices.Equal(got, []int{2, 1, 0}) {
 		t.Fatal(got)
+	}
+}
+
+func TestTOMLRigRoundTrip(t *testing.T) {
+	dir, p := fixture(t)
+	p.Rig.Pitch = dsp.Pitch{Semitones: -3, Mix: 0.75}
+	p.Rig.Master.Bass = 2
+	p.Rig.Gate.Enabled = true
+	p.Rig.Mixer = new(dsp.DefaultMixer())
+	p.Rig.Mixer.Left.DelaySamples = 7
+	b := p.Rig.Blocks[0]
+	b.EQ = dsp.DefaultEQ()
+	b.EQ.Bands[1].DB = 2.25
+	b.EQ.Bands[1].Enabled = true
+	b.Mix = 0.65
+	b.ID, b.Branch = "a", "left"
+	p.Rig.Blocks[0] = b
+	b.ID, b.Branch = "b", "right"
+	p.Rig.Blocks = append(p.Rig.Blocks, b)
+	if err := SaveAs(dir, "split.toml", p); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAs(dir, "split.toml", p); !errors.Is(err, os.ErrExist) {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "split.toml")
+	got, err := config.LoadRig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Pin(p)
+	if err != nil || !reflect.DeepEqual(got.Rig, want.Rig) {
+		t.Fatalf("round trip: %+v want %+v, %v", got.Rig, want.Rig, err)
+	}
+	c, err := Scan(dir)
+	if err != nil || len(c.Entries) != 2 || c.Entries[0].Hash != got.RigHash || c.Entries[0].Kind != "rig" {
+		t.Fatal(c, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(data, []byte("[[blocks]]")) {
+		t.Fatal("missing TOML blocks", err)
+	}
+	if err := os.WriteFile(path, append(data, []byte("\n# edited\n")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	edited, err := config.LoadRig(path)
+	if err != nil || edited.RigHash == got.RigHash {
+		t.Fatal("source change undetected", err)
+	}
+}
+
+func TestCatalogModelDir(t *testing.T) {
+	models, p := fixture(t)
+	dir := t.TempDir()
+	const rig = `{"schema_version":1,"name":"External","input_db":0,"output_db":0,"blocks":[{"id":"amp","kind":"nam","file":"test.nam"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "external.json"), []byte(rig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := ScanWithDirs(dir, config.AssetDirs{ModelDir: models})
+	if err != nil || len(c.Entries) != 1 || c.Entries[0].Stages[0].Path != filepath.Join(models, "test.nam") {
+		t.Fatal(c, err)
+	}
+	d := Draft{Preset: p}
+	if err := d.Apply("enter", c.Entries[0]); err != nil || d.Preset.Rig.Blocks[0].File != filepath.Join(models, "test.nam") {
+		t.Fatal(d.Preset, err)
+	}
+
+	// A saved local reference must survive switching to another model_dir.
+	local, q := fixture(t)
+	if err := SaveAs(local, "saved.toml", q); err != nil {
+		t.Fatal(err)
+	}
+	got, err := config.LoadRigWithDirs(filepath.Join(local, "saved.toml"), config.AssetDirs{ModelDir: models})
+	if err != nil || got.Rig.Blocks[0].File != filepath.Join(local, "test.nam") {
+		t.Fatal(got, err)
+	}
+}
+
+func TestCombinedRoots(t *testing.T) {
+	root, p := fixture(t)
+	sub := filepath.Join(root, "sub")
+	if err := os.Mkdir(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "single.json"), []byte(`{"schema_version":1,"name":"Clean","model_file":"test.nam","input_db":0,"output_db":-6}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{RigDir: root, PresetDir: sub, AssetDirs: config.AssetDirs{ModelDir: root, IRDir: filepath.Join(root, "missing")}}
+	c, err := ScanConfig(cfg)
+	if err != nil || len(c.Entries) != 2 || c.Skipped != 1 {
+		t.Fatal(c, err)
+	}
+	if c.Entries[0].Kind != "preset" || c.RelativePath(c.Entries[0].Path) != "single.json" {
+		t.Fatal(c)
+	}
+	if err := SaveAs(c.Dir, "new.toml", p); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.IncludeSaved("new.toml"); err != nil || len(c.Entries) != 3 {
+		t.Fatal(c, err)
+	}
+	cfg.LibraryDir = sub
+	only, err := ScanConfig(cfg)
+	if err != nil || len(only.Entries) != 1 || only.Dir != sub {
+		t.Fatal(only, err)
 	}
 }

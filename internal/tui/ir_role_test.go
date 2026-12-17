@@ -194,3 +194,38 @@ func TestLibraryIRRoleReselect(t *testing.T) {
 		t.Fatal("reselection cleared redo")
 	}
 }
+
+func TestLibraryIRDir(t *testing.T) {
+	p, s := testLibrary(t)
+	sendLibrary(&p, 'i')
+	addTestIR(t, &p, 64)
+	dir := t.TempDir()
+	const rig = `schema_version = 1
+name = "external IR"
+input_db = 0
+output_db = 0
+[[blocks]]
+id = "cab"
+kind = "ir"
+file = "tail.wav"
+`
+	if err := os.WriteFile(filepath.Join(dir, "cab.toml"), []byte(rig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.ScanWithDirs(dir, config.AssetDirs{IRDir: s.Dir})
+	want := filepath.Join(s.Dir, "tail.wav")
+	if err != nil || len(c.Entries) != 1 || c.Entries[0].Stages[0].Path != want {
+		t.Fatal(c, err)
+	}
+	d := &p.browser.draft
+	if err := d.Apply("enter", c.Entries[0]); err != nil || d.Preset.Rig.Blocks[0].File != want {
+		t.Fatal(err)
+	}
+	if err := library.SaveAs(s.Dir, "pinned.toml", d.Preset); err != nil {
+		t.Fatal(err)
+	}
+	q, err := config.LoadRigWithDirs(filepath.Join(s.Dir, "pinned.toml"), config.AssetDirs{IRDir: dir})
+	if err != nil || q.Rig.Blocks[0].File != want {
+		t.Fatal(q, err)
+	}
+}
