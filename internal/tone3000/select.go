@@ -1,4 +1,4 @@
-// Package tone3000 exercises Select against a local mock only.
+// Package tone3000 exercises Select and Load Tone against a local mock only.
 // It is not linked into the player.
 package tone3000
 
@@ -30,7 +30,15 @@ var (
 	errExchange = errors.New("select token exchange failed")
 )
 
+// A zero toneID opens Select. A positive ID requests Load Tone.
+type toneRequest struct {
+	toneID       int64
+	architecture string // optional browser filter for NAMs
+}
+
 type selection struct {
+	origin      string
+	requestedID int64
 	toneID      int64
 	accessToken string
 	expiresAt   time.Time
@@ -53,13 +61,19 @@ func randomValue() string {
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
+func localOrigin(origin string) bool {
+	addr, err := netip.ParseAddrPort(strings.TrimPrefix(origin, "http://"))
+	return err == nil && origin == "http://"+addr.String() && addr.Addr().String() == "127.0.0.1" && addr.Port() != 0
+}
+
 // selectTone runs one authorization. open simulates the system browser and
 // must respect ctx. Only the tests provide an opener.
-func selectTone(ctx context.Context, origin, clientID string, open browserOpener) (selection, error) {
-	addr, err := netip.ParseAddrPort(strings.TrimPrefix(origin, "http://"))
-	if err != nil || origin != "http://"+addr.String() || addr.Addr().String() != "127.0.0.1" ||
-		addr.Port() == 0 || strings.TrimSpace(clientID) == "" {
+func selectTone(ctx context.Context, origin, clientID string, request toneRequest, open browserOpener) (selection, error) {
+	if !localOrigin(origin) || strings.TrimSpace(clientID) == "" {
 		return selection{}, errOrigin
+	}
+	if request.toneID < 0 || !validArchitecture(request.architecture) {
+		return selection{}, errRequest
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -75,6 +89,13 @@ func selectTone(ctx context.Context, origin, clientID string, open browserOpener
 		"state":                 {state},
 		"code_challenge_method": {"S256"},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(digest[:])},
+	}
+	if request.toneID > 0 {
+		params.Set("prompt", "load_tone")
+		params.Set("tone_id", strconv.FormatInt(request.toneID, 10))
+	}
+	if request.architecture != "" {
+		params.Set("architecture", request.architecture)
 	}
 	cb, redirect := authorize(ctx, origin, params, open)
 	if err := ctx.Err(); err != nil {
@@ -97,6 +118,7 @@ func selectTone(ctx context.Context, origin, clientID string, open browserOpener
 	if err != nil {
 		return selection{}, err
 	}
+	result.origin, result.requestedID = origin, request.toneID
 	result.toneID = cb.toneID
 	return result, nil
 }
@@ -180,6 +202,14 @@ func parseCallback(raw, state string) callback {
 	return callback{code: q.Get("code"), toneID: id}
 }
 
+func mockClient() *http.Client {
+	// No environment proxies or redirects, including 307/308 POST replays.
+	return &http.Client{
+		Transport:     &http.Transport{DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
 // RFC 6750 section 2.1 permits padding only at the end of a bearer token.
 var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
@@ -189,13 +219,8 @@ func exchange(ctx context.Context, origin string, form url.Values) (selection, e
 		return selection{}, errExchange
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	// No environment proxies or redirects, including 307/308 POST replays.
-	client := http.Client{
-		Transport:     &http.Transport{DisableKeepAlives: true},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
 	start := time.Now()
-	resp, err := client.Do(req)
+	resp, err := mockClient().Do(req)
 	if err != nil {
 		return selection{}, errExchange
 	}
