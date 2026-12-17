@@ -146,7 +146,7 @@ func (b *browser) rigRows(compact bool) []string {
 	}
 	rows := []string{title + " " + strconv.Quote(q.Name)}
 	if len(blocks) == 0 {
-		return append(rows, "空 • + 追加")
+		return append(rows, "空")
 	}
 	for i := first; i < end; i++ {
 		x := blocks[i]

@@ -1433,9 +1433,12 @@ func (b *browser) lines(w, height int) []string {
 		}
 
 		if !s.Offline {
-			help = "v 試聴 p 確定 r 名前 s 保存 q 終了"
+			help = "v 試聴 p 確定 s 保存 Esc戻る q終了"
 		}
-		controls := []string{selectionHelp, help, "cMix w分岐 " + stageAction, libraryHelp, "x削除 d複製 h/l移動"}
+		if len(b.ids) == 0 {
+			selectionHelp = "Tab 切替  / 検索  u Undo"
+		}
+		controls := []string{selectionHelp, help, "cMix w分岐 " + stageAction, libraryHelp, "x削除 d複製 h/l移動 r名前 j Pitch"}
 		return b.listLines(title, selection, status, warning, controls, fullWidth, height, w)
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,

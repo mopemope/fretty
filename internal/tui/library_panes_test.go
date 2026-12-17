@@ -141,7 +141,7 @@ func TestLibraryDraftRows(t *testing.T) {
 		p.width, p.height = size[0], size[1]
 		b.draft.Preset.Rig = &dsp.Rig{}
 		b.draft.Index = 0
-		checkLibraryView(t, p, "↑↓ 素材候補", "←→ 編集中のRigの段", "空 • + 追加", "*未保存")
+		checkLibraryView(t, p, "↑↓ 素材候補", "←→ 編集中のRigの段", "空", "Enter / + 追加", "*未保存")
 		b.draft.Preset.Rig.Blocks = blocks[:1]
 		checkLibraryView(t, p, "› 1/1 共通 NAM pedal ON", "one.nam", "Enter 1段置換")
 		b.draft.Preset.Rig.Blocks = blocks
@@ -175,5 +175,25 @@ func TestLibraryDraftRows(t *testing.T) {
 	for _, size := range [][2]int{{38, 10}, {74, 10}, {80, 24}} {
 		p.width, p.height = size[0], size[1]
 		checkLibraryView(t, p, "LIVE   m 消音", "*未保存", "警告: amp_cab + cab IR 5→6 R", "! 1段 NAM 一覧なし", "Enter / + 全段読込")
+	}
+}
+
+func TestLibraryNoCandidateActions(t *testing.T) {
+	p, _ := testLibrary(t)
+	sendLibrary(&p, 'i')
+	sendLibrary(&p, 'g')
+	for _, size := range [][2]int{{38, 10}, {74, 10}, {80, 24}} {
+		p.width, p.height = size[0], size[1]
+		view := checkLibraryView(t, p, "候補なし", "g ★解除", "Tab 切替", "Esc戻る", "› 1/1")
+		if strings.Contains(view, "1段置換") || strings.Contains(view, "+ 追加") {
+			t.Fatal(view)
+		}
+	}
+	sendLibrary(&p, 'g')
+	checkLibraryView(t, p, "Enter 1段置換", "+ 追加")
+	empty := openOfflineLibrary(t, t.TempDir())
+	empty.width, empty.height = 38, 10
+	if view := checkLibraryView(t, empty, "素材なし", "空", "Tab 切替"); strings.Contains(view, "+ 追加") {
+		t.Fatal(view)
 	}
 }
