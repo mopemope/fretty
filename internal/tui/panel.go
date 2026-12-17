@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -31,6 +30,7 @@ type panel struct {
 	latest                   func() tuner.Reading
 	generation               uint64
 	reading                  tuner.Reading
+	target                   int
 	controls                 *dsp.Controls
 	demoTick                 func()
 	hasEffects               bool
@@ -186,18 +186,33 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 		}
-		if p.browser != nil && !p.tuning() && key != "ctrl+c" {
-			if key == "m" && p.browser.visible && (!p.muted || p.browser.midiTarget != nil) {
-				p.browser.interruptSwitch()
-				p.mute(true)
+		if p.tuning() {
+			switch key {
+			case "0", "1", "2", "3", "4", "5", "6":
+				p.target = int(key[0] - '0')
+				return p, nil
+			case "d":
+				p.target = dropD
+				return p, nil
+			case "q", "ctrl+c", "esc", "r", "t", "m", "u":
+				// Shared transport and safety controls below.
+			default:
 				return p, nil
 			}
-			if p.browser.visible || key == "i" || key == "g" || p.browser.session.Return != nil && (key == "y" || key == "n") {
-				return p.libraryKey(msg)
+		} else {
+			if p.browser != nil && key != "ctrl+c" {
+				if key == "m" && p.browser.visible && (!p.muted || p.browser.midiTarget != nil) {
+					p.browser.interruptSwitch()
+					p.mute(true)
+					return p, nil
+				}
+				if p.browser.visible || key == "i" || key == "g" || p.browser.session.Return != nil && (key == "y" || key == "n") {
+					return p.libraryKey(msg)
+				}
 			}
-		}
-		if p.rig != nil && !p.tuning() && p.editKey(key, msg.IsRepeat, p.controls) {
-			return p, nil
+			if p.rig != nil && p.editKey(key, msg.IsRepeat, p.controls) {
+				return p, nil
+			}
 		}
 		switch key {
 		case "q", "ctrl+c", "esc":
@@ -209,12 +224,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
-				p.clicking = false
-				p.generation = p.controls.ToggleTuner()
-				p.reading = tuner.Reading{}
+				p.toggleTuner()
 			}
 		case "k", "[", "]":
-			if p.latest != nil && !p.tuning() {
+			if p.latest != nil {
 				switch key {
 				case "k":
 					if msg.IsRepeat || p.muted {
@@ -233,11 +246,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		case "a":
-			if p.hasEffects && !p.tuning() && !msg.IsRepeat {
+			if p.hasEffects && !msg.IsRepeat {
 				p.swapMemory()
 			}
 		case "b":
-			if !p.tuning() && p.hasEffects && !msg.IsRepeat {
+			if p.hasEffects && !msg.IsRepeat {
 				p.controls.SetBypass(!p.controls.Bypassed())
 			}
 		case "m":
@@ -253,6 +266,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "down":
 			p.outputSelected = true
 		case "left", "right", "0":
+			// A held chromatic-mode key can repeat after leaving the tuner.
+			if key == "0" && msg.IsRepeat {
+				return p, nil
+			}
 			gain := &p.input
 			if p.outputSelected {
 				gain = &p.output
@@ -317,21 +334,22 @@ func (p panel) View() tea.View {
 	if p.muted {
 		state = "\x1b[1;33m■  MUTED\x1b[0m"
 	}
+	if p.tuning() {
+		v.SetContent(p.layout(p.tunerLines(w, state)))
+		return v
+	}
+	v.SetContent(p.layout(p.ampLines(w, state)))
+	return v
+}
+
+func (p panel) ampLines(w int, state string) []string {
 	header := "\x1b[1mFRETTY\x1b[0m"
 	rule := "\x1b[2m" + strings.Repeat("─", w) + "\x1b[0m"
 	upper, lower := rule, rule
 	if p.latest != nil {
 		upper = "[t] チューナー開始"
 	}
-	if p.tuning() {
-		header = "TUNER / DRY  [b] 無効"
-		// A key or resize can redraw an expired reading between ticks.
-		var pitch tuner.Pitch
-		if p.reading.Generation == p.generation && time.Since(p.reading.At) < tuner.MaxAge {
-			pitch = p.reading.Pitch
-		}
-		upper, lower = tunerRows(pitch)
-	} else if p.hasEffects {
+	if p.hasEffects {
 		mode := "\x1b[1;36mNAM\x1b[0m"
 		if p.rig != nil {
 			mode = "RIG"
@@ -347,11 +365,9 @@ func (p panel) View() tea.View {
 		if p.memoryB {
 			label = "GAIN B  MODEL "
 		}
-		if !p.tuning() {
-			lower = "[a] ゲイン A/B"
-		}
+		lower = "[a] ゲイン A/B"
 	}
-	if p.latest != nil && !p.tuning() {
+	if p.latest != nil {
 		status := "OFF"
 		if p.clicking {
 			status = "ON"
@@ -373,13 +389,13 @@ func (p panel) View() tea.View {
 		"↑↓ / Tab 選択    ←→ 1 dB    0 戻す",
 		"m 消音  u 解除  r ピーク消去  q 終了",
 	}
-	if p.rig != nil && !p.tuning() {
+	if p.rig != nil {
 		lines[2] = "[t] チューナー  [e] Rig 編集"
 		if p.page != 0 {
 			p.renderEdit(lines, w, p.controls)
 		}
 	}
-	if p.browser != nil && !p.tuning() {
+	if p.browser != nil {
 		if p.browser.visible {
 			lines = p.browser.lines(w, p.height)
 			if !p.muted {
@@ -405,26 +421,13 @@ func (p panel) View() tea.View {
 	if p.comparison != nil {
 		lines = p.comparisonLines(w, state)
 	}
+	return lines
+}
+
+func (p panel) layout(lines []string) string {
+	w := p.contentWidth()
 	pad := strings.Repeat(" ", (p.width-w)/2)
-	v.SetContent(strings.Repeat("\n", min(3, (p.height-len(lines))/2)) + pad + strings.Join(lines, "\n"+pad))
-	return v
+	return strings.Repeat("\n", min(3, (p.height-len(lines))/2)) + pad + strings.Join(lines, "\n"+pad)
 }
 
 func (p panel) tuning() bool { return p.generation%2 != 0 }
-
-func tunerRows(p tuner.Pitch) (string, string) {
-	if p.Hz == 0 {
-		return "1弦ずつ弾いてください", "[t] 戻る"
-	}
-	status := "低い"
-	if math.Abs(p.Cents) <= 3 {
-		status = "OK"
-	} else if p.Cents > 0 {
-		status = "高い"
-	}
-	value := fmt.Sprintf("%s %.2f Hz %+.1f cents %s", p.Note, p.Hz, p.Cents, status)
-	bar := []rune("──────────│──────────")
-	pos := 10 + int(math.Round(p.Cents/5))
-	bar[max(0, min(len(bar)-1, pos))] = '●'
-	return value, "−" + string(bar) + "+  [t] 戻る"
-}
