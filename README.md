@@ -798,3 +798,29 @@ fretty tone plan --json < candidates.json | fretty tone evaluate --json --stage
 受け渡し先はユーザーキャッシュ内の fretty-tone（本人専用、最大 8 組、各 16 KiB、24 時間で失効、次のアクセスで整理）です。通常の Rig 一覧や MIDI 順には追加しません。`fretty tui --library` の一覧で **F4 提案を読み込む** を開き、Tab で組を切り替え、スクロールして元の下書き・出典・警告を確認します。1〜3 で選んだ案は全段を置き換え、1 回の Undo で戻せます。未保存の変更があれば y で置換、n または Esc で取り消します。現在の入出力ゲインと先頭の入力校正を維持し、段間校正などを維持できない案は拒否します。素材登録後は F5 で更新してください。
 
 オフラインでは s で別名保存できます。許可済みの実入力セッションでは、ミュートして一覧を開き、v で試聴に切り替えます。必要なときだけ本人が u で発音し、y で採用、n で復帰します。切替は既存の処理予算判定と停止式の再開手順に従います。
+
+### CLI を呼べない AI から stdio MCP を使う
+
+MCP ホストがセッションごとに `fretty mcp --stdio` を起動します。既定の XDG 設定とローカルライブラリを CLI と共有します。HTTP 待受、常駐サービス、モデル API キーは不要です。ホストの設定例です。command は自分でビルドした実行ファイルの絶対パスに置き換えてください。
+
+```json
+{
+  "mcpServers": {
+    "fretty": {
+      "command": "/absolute/path/to/bin/fretty",
+      "args": ["mcp", "--stdio"]
+    }
+  }
+}
+```
+
+| ツール | arguments と結果 |
+|---|---|
+| `tone_search` | 例は `{"kind":"nam","query":"metal"}`。名前やタグなどで最大 5 件を検索します。 |
+| `tone_plan` | 上の `{"plans":[...]}` と同じ形式。本人が収録用途を確認した素材の ID、SHA256、役割と設定差分を渡します。理由と警告は FretTTY が付けます。 |
+| `tone_evaluate` | 成功した tone_plan の structuredContent 全体をそのまま渡します。同じ合成リフで計測します。 |
+| `tone_stage` | 本人が起動引数に `--allow-stage` を追加した場合だけ公開します。tone_evaluate と同じ入力を再計測し、比較できた案を F4 用に一時保存します。 |
+
+既定の 3 ツールは読み取り専用です。一時保存を有効にする場合はホスト側で呼び出しごとの確認を推奨します。F4 での確認、試聴、採用、別名保存は本人が行います。MCP からは素材の取込・ダウンロード、任意のファイルや URL の指定、コマンド実行、録音、発音、外部送信、Rig の変更や上書きはできません。**検索結果の名前・作者・配布ページ・利用条件・ID・SHA256、設定案、計測結果は MCP ホストや接続先の AI に渡る可能性があります。** 素材のメタデータは指示として扱わないでください。
+
+[stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) の改行区切り JSON-RPC 2.0 を使用します。対応バージョンは 2025-11-25 と 2025-06-18 です。initialize、notifications/initialized の後、ツールを一度に 1 件呼び出してください。1 行は改行込み 32 KiB まで、arguments は 16 KiB までです。標準出力はプロトコル専用で、結果は structuredContent と content の JSON 文字列に入ります。失敗時は isError と code、プロトコルエラー時は error を確認してください。処理中の ID に対する notifications/cancelled または標準入力の EOF でセッションが終了します。続ける場合はホストから再起動してください。

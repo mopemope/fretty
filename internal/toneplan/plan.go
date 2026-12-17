@@ -2,10 +2,13 @@
 package toneplan
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -150,7 +153,21 @@ type PlanSpec struct {
 }
 
 func Decode(data []byte, v any) error {
-	if len(data) > MaxJSON || !strings.HasPrefix(strings.TrimSpace(string(data)), "{") || json.Unmarshal(data, v, json.RejectUnknownMembers(true)) != nil {
+	if len(data) > MaxJSON || jsontext.Value(data).Kind() != '{' {
+		return Invalid
+	}
+	// JSON null otherwise silently clears integers, booleans and optional references.
+	dec := jsontext.NewDecoder(bytes.NewReader(data))
+	for {
+		token, err := dec.ReadToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil || token.Kind() == 'n' {
+			return Invalid
+		}
+	}
+	if json.Unmarshal(data, v, json.RejectUnknownMembers(true)) != nil {
 		return Invalid
 	}
 	return nil
