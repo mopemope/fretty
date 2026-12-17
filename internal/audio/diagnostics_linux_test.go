@@ -403,3 +403,22 @@ func TestDiagnosticsCompareModelFailure(t *testing.T) {
 		t.Fatal(err, out.String())
 	}
 }
+
+func TestDiagnosticsCompareIRStartup(t *testing.T) {
+	rig := testRig(t, 1, 1)
+	rig.Blocks = rig.Blocks[1:]
+	cfg := config.Config{Preset: config.Preset{Rig: &rig}, Oversample: true, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
+	path := t.TempDir() + "/report"
+	stop := errors.New("stop before opening device")
+	start := func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis) (*stream, error) {
+		return nil, stop
+	}
+	err := runWith(t.Context(), cfg, nil, io.Discard, false, path, start)
+	if !errors.Is(err, stop) || !strings.Contains(err.Error(), "NAM なし") || strings.Contains(err.Error(), "NAM 1x") {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := compare.Compare(&out, []string{path}); err != nil || !strings.Contains(out.String(), "2x→—/no_nam") || !strings.Contains(out.String(), "open@") {
+		t.Fatal(err, out.String())
+	}
+}

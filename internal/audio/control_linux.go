@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -152,7 +153,9 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	// Collect the device report without blocking device initialization on stdout.
 	var report strings.Builder
 	if cfg.Oversample {
-		if n := mono.OversampleDelay(); n > 0 {
+		if !hasNAM(cfg.Preset) {
+			report.WriteString("NAM なし (2x 対象外)\n")
+		} else if n := mono.OversampleDelay(); n > 0 {
 			fmt.Fprintf(&report, "NAM 2x (+%d samples)\n", n)
 		} else {
 			report.WriteString("NAM 1x (2x 未適用)\n")
@@ -291,6 +294,13 @@ func (r *route) streamError() error {
 		return errStopped
 	}
 	return nil
+}
+
+func hasNAM(p config.Preset) bool {
+	if p.Rig == nil {
+		return p.ModelFile != ""
+	}
+	return slices.ContainsFunc(p.Rig.Blocks, func(b dsp.Block) bool { return b.Kind == "nam" })
 }
 
 // prepareFixed captures the decision before the stream can start callbacks.

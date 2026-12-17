@@ -26,18 +26,9 @@ type namOversampling struct {
 }
 
 func (n *namOversampling) prepared(cfg config.Config, delay int, result admission) {
-	if cfg.Rig != nil {
-		hasNAM := false
-		for _, b := range cfg.Rig.Blocks {
-			if b.Kind == "nam" {
-				hasNAM = true
-				break
-			}
-		}
-		if !hasNAM {
-			n.Reason = "no_nam"
-			return
-		}
+	if !hasNAM(cfg.Preset) {
+		n.Reason = "no_nam"
+		return
 	}
 	applied := uint32(1)
 	if delay > 0 {
