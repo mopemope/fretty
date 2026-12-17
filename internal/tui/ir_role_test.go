@@ -154,3 +154,43 @@ func TestLibraryLiveIRRoleCancel(t *testing.T) {
 		t.Fatal("late edit applied after cancellation")
 	}
 }
+
+func TestLibraryIRRoleReselect(t *testing.T) {
+	p, s := testLibrary(t)
+	sendLibrary(&p, 'i')
+	addTestIR(t, &p, 4097)
+	b := p.browser
+	choose := func(key rune) {
+		t.Helper()
+		sendLibrary(&p, 'z')
+		cmd := sendLibrary(&p, key)
+		if cmd == nil {
+			t.Fatal("reselecting a role skipped WAV validation")
+		}
+		m, _ := p.Update(cmd())
+		p = m.(panel)
+	}
+	choose('0')
+	if !strings.Contains(p.View().Content, "4096") {
+		t.Fatal("unassigned long IR accepted", p.View().Content)
+	}
+	choose('1')
+	before := b.draft.Preset.Rig
+	b.draft.Rename("pending redo")
+	b.draft.Undo(false)
+	choose('1')
+	if b.status != "" || b.draft.Preset.Rig != before {
+		t.Fatal("unchanged role modified draft", b.status)
+	}
+	if err := os.Remove(filepath.Join(s.Dir, "tail.wav")); err != nil {
+		t.Fatal(err)
+	}
+	choose('1')
+	if !strings.Contains(p.View().Content, "2段目 IR 見つかりません") || b.draft.Preset.Rig != before {
+		t.Fatal(p.View().Content)
+	}
+	b.draft.Undo(true)
+	if b.draft.Preset.Name != "pending redo" {
+		t.Fatal("reselection cleared redo")
+	}
+}

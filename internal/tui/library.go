@@ -130,7 +130,11 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.edited != nil {
-		b.draft.Change(msg.edited.Preset)
+		// Draft edits clone the Rig. Revalidating the same IR role keeps
+		// the original Rig and must also preserve the redo stack.
+		if msg.edited.Preset.Rig != b.draft.Preset.Rig {
+			b.draft.Change(msg.edited.Preset)
+		}
 		if msg.loadedRig {
 			b.draft.Index = 0
 			b.markRecent()
@@ -318,9 +322,6 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		b.prompt = ""
-		if b.draft.Preset.Rig.Blocks[b.draft.Index].Role == role {
-			return p, nil
-		}
 		return p, b.validateEdit(false, func(d *library.Draft) error { return d.SetIRRole(role) })
 	}
 	if b.prompt != "" {

@@ -132,20 +132,20 @@ func (d *Draft) SetIRRole(role string) error {
 	default:
 		return fmt.Errorf("不明な IR 用途 %q", role)
 	}
-	if r.Blocks[i].Role == role {
-		return nil
-	}
 	data, hash, err := r.ReadBlockAsset(i)
 	if err != nil {
 		return err
 	}
-	p := Clone(d.Preset)
-	b := &p.Rig.Blocks[i]
+	b := r.Blocks[i]
 	b.Role, b.SHA256 = role, hash
 	if err := b.ValidateIR(data); err != nil {
 		return fmt.Errorf("%d段目 %w", i+1, err)
 	}
-	d.Change(p)
+	if r.Blocks[i].Role != role {
+		p := Clone(d.Preset)
+		p.Rig.Blocks[i] = b
+		d.Change(p)
+	}
 	return nil
 }
 
