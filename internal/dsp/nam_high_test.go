@@ -91,3 +91,44 @@ func TestHighNAMDelay(t *testing.T) {
 		t.Logf("%dx peak=%d sum=%g", f, peak, sum)
 	}
 }
+
+// Exercise the same stage replacement as the budget benchmark. A nonzero
+// output and the delay alone cannot distinguish 2x from 4x or 8x.
+func TestHighNAMRig(t *testing.T) {
+	const file = "../nam/testdata/synthetic.nam"
+	spec := Rig{Blocks: []Block{
+		{ID: "a", Kind: "nam", File: file, Mix: 1},
+		{ID: "b", Kind: "nam", File: file, Mix: 1},
+	}}
+	data := probeData(t)
+	input := tone(1027)
+	for i := range input {
+		input[i] += float32(.2 * math.Sin(2*math.Pi*11250*float64(i)/48000))
+	}
+	for _, f := range []int{4, 8} {
+		m := PrepareHighProbe(t, spec, f)
+		want := input
+		for i, stage := range m.chain.stages {
+			p, ok := stage.model.(*highNAM)
+			if !ok || len(p.phases) != f {
+				t.Fatalf("stage %d: expected %d phases", i, f)
+			}
+			want = highReference(t, data, want, f)
+		}
+		m.SetMuted(false)
+		got := make([]float32, len(input))
+		if ok, muted := m.ProcessBlock(got, input); !ok || muted {
+			t.Fatalf("%dx route failed", f)
+		}
+		var worst, squares float64
+		for i, v := range got {
+			d := float64(v) - float64(want[i])
+			worst = max(worst, math.Abs(d))
+			squares += d * d
+		}
+		if !(worst <= 1e-6) || slices.Max(got) == slices.Min(got) {
+			t.Fatalf("%dx error=%g or constant signal", f, worst)
+		}
+		t.Logf("%dx two stages: max absolute error %g RMSE %g", f, worst, math.Sqrt(squares/float64(len(got))))
+	}
+}
