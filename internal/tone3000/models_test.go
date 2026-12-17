@@ -205,6 +205,7 @@ func TestRejectTone(t *testing.T) {
 		name, from, to string
 		want           error
 	}{
+		{"error with detail", "{", `{"error":"denied",`, errResponse},
 		{"private", "true", "false", errForbidden},
 		{"unknown", "true", "null", errForbidden},
 		{"missing", `"is_public":true,`, "", errForbidden},
@@ -251,6 +252,9 @@ func TestMetadataErrors(t *testing.T) {
 
 func TestRejectPage(t *testing.T) {
 	for _, tc := range []struct{ name, body string }{
+		{"error with rows", strings.Replace(firstPage, "{", `{"error":"denied",`, 1)},
+		{"missing total", strings.Replace(emptyPage, `"total":0,`, "", 1)},
+		{"null page count", strings.Replace(emptyPage, `"total_pages":0`, `"total_pages":null`, 1)},
 		{"wrong tone", strings.Replace(firstPage, "42", "43", 1)},
 		{"duplicate ID", strings.Replace(firstPage, "11", "12", 1)},
 		{"wrong architecture", strings.Replace(firstPage, `"2"`, `"1"`, 1)},

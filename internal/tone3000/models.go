@@ -78,6 +78,7 @@ func (s selection) get(ctx context.Context, path string, dst any) error {
 }
 
 type tone struct {
+	Error       string `json:"error"`
 	ID          int64  `json:"id"`
 	Public      bool   `json:"is_public"`
 	Title       string `json:"title"`
@@ -112,7 +113,7 @@ func (s selection) details(ctx context.Context) (*toneView, error) {
 	if err := s.get(ctx, "tones/"+strconv.FormatInt(s.toneID, 10), &t); err != nil {
 		return nil, err
 	}
-	if t.ID != s.toneID {
+	if t.Error != "" || t.ID != s.toneID {
 		return nil, errResponse
 	}
 	if !t.Public {
@@ -152,22 +153,30 @@ type model struct {
 const pageSize = 3 // visible rows in the 38-column proposal
 
 type modelPage struct {
+	Data               []model
+	Page, Total, Pages int
+}
+
+// A missing or null count must not turn a malformed response into an empty page.
+type pageResponse struct {
+	Error string  `json:"error"`
 	Data  []model `json:"data"`
 	Page  int     `json:"page"`
 	Size  int     `json:"page_size"`
-	Total int     `json:"total"`
-	Pages int     `json:"total_pages"`
+	Total *int    `json:"total"`
+	Pages *int    `json:"total_pages"`
 }
 
-func (p modelPage) valid(id int64, page int, architecture string) bool {
-	if p.Page != page || p.Size != pageSize || p.Data == nil || p.Total < 0 {
+func (p pageResponse) valid(id int64, page int, architecture string) bool {
+	if p.Error != "" || p.Page != page || p.Size != pageSize || p.Data == nil || p.Total == nil || p.Pages == nil {
 		return false
 	}
-	if p.Total == 0 {
-		return page == 1 && len(p.Data) == 0 && (p.Pages == 0 || p.Pages == 1)
+	total, pages := *p.Total, *p.Pages
+	if total == 0 {
+		return page == 1 && len(p.Data) == 0 && (pages == 0 || pages == 1)
 	}
-	if p.Pages != 1+(p.Total-1)/pageSize || page > p.Pages ||
-		len(p.Data) != min(pageSize, p.Total-(page-1)*pageSize) {
+	if total < 0 || pages != 1+(total-1)/pageSize || page > pages ||
+		len(p.Data) != min(pageSize, total-(page-1)*pageSize) {
 		return false
 	}
 	for i, m := range p.Data {
@@ -216,14 +225,15 @@ func (v *toneView) loadPage(ctx context.Context, page int, architecture string) 
 	if architecture != "" {
 		q.Set("architecture", architecture)
 	}
-	var p modelPage
+	var p pageResponse
 	if err := v.session.get(ctx, "models?"+q.Encode(), &p); err != nil {
 		return err
 	}
 	if !p.valid(v.detail.ID, page, architecture) {
 		return errResponse
 	}
-	v.page, v.architecture = p, architecture
+	v.page = modelPage{Data: p.Data, Page: p.Page, Total: *p.Total, Pages: *p.Pages}
+	v.architecture = architecture
 	return nil
 }
 
