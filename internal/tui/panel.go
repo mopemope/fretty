@@ -315,7 +315,12 @@ func gainRow(label string, db int, selected bool, width int) string {
 	return row
 }
 
-func (p panel) contentWidth() int { return min(68, p.width-2) }
+func (p panel) contentWidth() int {
+	if b := p.browser; b != nil && b.visible && b.showList() && p.width-2 >= minPaneWidth && !p.tuning() && p.comparison == nil {
+		return min(139, p.width-2)
+	}
+	return min(68, p.width-2)
+}
 
 func (p panel) View() tea.View {
 	v := tea.NewView("")
@@ -405,7 +410,7 @@ func (p panel) ampLines(w int, state string) []string {
 				lines[0] = "LIBRARY   LIVE   m 消音"
 			}
 			b := p.browser
-			if b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == "" && !b.busy {
+			if b.showList() && !b.busy {
 				hint := "  ? キー"
 				if len(b.ids) > 0 {
 					hint = "  a 詳細" + hint

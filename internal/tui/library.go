@@ -980,6 +980,12 @@ func (b *browser) searchLines(title, prompt string, w, height int) []string {
 	return lines
 }
 
+const minPaneWidth = 72 // 36 for controls, 3 for the divider, 33 for SHA256.
+
+func (b *browser) showList() bool {
+	return b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
+}
+
 func (b *browser) lines(w, height int) []string {
 	s := b.session
 	title := "LIBRARY   MUTED"
@@ -1050,6 +1056,10 @@ func (b *browser) lines(w, height int) []string {
 			"絞り込みで隠れた履歴も含みます",
 			"y 削除  n / Esc 取消",
 		}
+	}
+	fullWidth := w
+	if b.showList() && w >= minPaneWidth {
+		w = max(36, (fullWidth-2)/2)
 	}
 	e := b.entry()
 	selection := "候補なし"
@@ -1204,37 +1214,28 @@ func (b *browser) lines(w, height int) []string {
 			}
 		}
 	}
-	// Keep the tabs and Rig controls stationary across categories. At the
-	// minimum height use the metadata row for the selected file instead.
-	bar := b.tabBar(w)
+	bar := b.tabBar(fullWidth)
+	if fullWidth != w {
+		rows := min(height-9, 20, max(6, len(b.tabs[0].ids), len(e.Stages)+3))
+		left := b.fileRows(rows)
+		if len(b.ids) == 0 {
+			left[0] = selection
+		}
+		left = append(left, lines[3:]...)
+		right := b.filePreview(e, len(left))
+		return append([]string{title, bar}, joinPanes(left, right, w, fullWidth-w-3)...)
+	}
+	// In compact mode keep the controls stationary across tabs.
 	if height <= 10 {
 		lines[1], lines[2] = bar, selection
 	} else {
 		rows := min(height-11, 10, len(b.tabs[0].ids))
-		list := make([]string, rows+1)
-		list[0] = bar
+		list := append([]string{bar}, b.fileRows(rows)...)
 		if len(b.ids) == 0 {
 			lines[2] = ""
 			if rows > 0 {
 				list[1], lines[1] = selection, ""
 			}
-		}
-		n := min(rows, len(b.ids))
-		start := min(max(0, b.cursor-n/2), len(b.ids)-n)
-		for j, id := range b.ids[start : start+n] {
-			x := s.Entries[id]
-			mark, fav := "  ", " "
-			if start+j == b.cursor {
-				mark = "› "
-			}
-			if x.Favorite {
-				fav = "★"
-			}
-			name, extra := x.Name, x.Gear
-			if x.Kind == "preset" || x.Kind == "rig" {
-				name, extra = s.RelativePath(x.Path), x.Name
-			}
-			list[j+1] = fmt.Sprintf("%s%s %-6s %q  %q", mark, fav, x.Kind, name, extra)
 		}
 		lines = append(append(lines[:1:1], list...), lines[1:]...)
 	}
