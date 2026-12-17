@@ -466,6 +466,19 @@ func (p panel) ampLines(w int, state string) []string {
 	if p.comparison != nil {
 		lines = p.comparisonLines(w, state)
 	}
+	if p.browser != nil && p.browser.visible {
+		return lines
+	}
+	if hint := p.clipHint(); hint != "" {
+		switch {
+		case p.height > len(lines):
+			lines = append(lines, hint)
+		case p.comparison != nil:
+			lines[8] = "m 消音 u 再生  " + hint
+		default:
+			lines[8] = hint
+		}
+	}
 	return lines
 }
 
