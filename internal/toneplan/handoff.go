@@ -11,6 +11,8 @@ import (
 	"slices"
 	"syscall"
 	"time"
+
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 const maxBatches = 8
@@ -34,6 +36,17 @@ func queue(maintain bool) (*os.File, []os.FileInfo, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {
 		return nil, nil, err
+	}
+	// Check the nearest existing ancestor before MkdirAll can create anything
+	// through a redirected cache path. A missing XDG cache is normal.
+	for parent := filepath.Clean(base); ; parent = filepath.Dir(parent) {
+		if _, err := os.Lstat(parent); errors.Is(err, os.ErrNotExist) && parent != filepath.Dir(parent) {
+			continue
+		}
+		if !dsp.DirectAssetPath(parent) {
+			return nil, nil, unavailable
+		}
+		break
 	}
 	path := filepath.Join(base, "fretty-tone")
 	if maintain {

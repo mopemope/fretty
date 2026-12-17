@@ -218,3 +218,43 @@ func TestQueueRejectsLinkAndOversize(t *testing.T) {
 		t.Fatal("link")
 	}
 }
+
+func TestProposalRequiresPinnedHash(t *testing.T) {
+	dir, c, s := fixture(t)
+	p, err := Resolve(c, s, config.Preset{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Rig.Blocks[0].SHA256 = ""
+	if _, err := library.Pin(p); err == nil {
+		t.Error("silently pinned proposal without expected hash")
+	}
+	if _, err := p.Rig.Prepare(); err == nil {
+		t.Error("prepared proposal without expected hash")
+	}
+	if err := library.SaveAs(dir, "unverified.json", p); err == nil {
+		t.Error("saved proposal without expected hash")
+	}
+	p.Rig.Blocks[0].ToneAsset = false
+	if _, err := library.Pin(p); err != nil {
+		t.Fatal("ordinary draft must still support first pin", err)
+	}
+}
+
+func TestQueueRejectsLinkedAncestor(t *testing.T) {
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "redirect")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(link, "cache"))
+	if _, err := store([]PlanSpec{{Version: 1}}); err == nil {
+		t.Error("published outside cache")
+	}
+	if _, err := Batches(); err == nil {
+		t.Error("read outside cache")
+	}
+	if files, err := os.ReadDir(target); err != nil || len(files) != 0 {
+		t.Fatal("created files through link", files, err)
+	}
+}

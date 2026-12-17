@@ -148,6 +148,9 @@ func DirectAssetPath(path string) bool {
 
 // ReadAsset checks the same bytes that will be decoded, including bypassed stages.
 func (b Block) ReadAsset() ([]byte, string, error) {
+	if b.ToneAsset && b.SHA256 == "" {
+		return nil, "", errors.New("提案素材の SHA256 がありません")
+	}
 	if b.ToneAsset && !DirectAssetPath(b.File) {
 		return nil, "", errors.New("提案素材のパスを確認できません")
 	}
