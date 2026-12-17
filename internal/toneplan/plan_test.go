@@ -130,3 +130,88 @@ func TestHeadCab(t *testing.T) {
 		t.Fatal(files, err)
 	}
 }
+
+func TestImportValidation(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}}
+	cr := Credit{"Tester", "https://www.tone3000.com/tones/test", "Test only"}
+	src := filepath.Join(t.TempDir(), "test.nam")
+	for _, bad := range []string{
+		`{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":true},"weights":[3e38,3.4e38]}`,
+		`{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[1],"metadata":{"tags":123}}`,
+	} {
+		if err := os.WriteFile(src, []byte(bad), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if r := Import(cfg, src, cr); r.Code != Unsupported.Error() {
+			t.Fatal(r)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Fatal(entries, err)
+		}
+	}
+}
+func TestImportDrift(t *testing.T) {
+	dir, c, s := fixture(t)
+	path := c.Entries[0].Path
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(data, ' '), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err = library.Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := Search(c, Query{}); r.Code != Changed.Error() || len(r.Hints) == 0 {
+		t.Fatal(r)
+	}
+	s.Amp.SHA = c.Entries[0].Hash
+	if _, err := Resolve(c, s, config.Preset{}); err != Changed {
+		t.Fatal(err)
+	}
+}
+func TestImportLinkedDirectory(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "models")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{AssetDirs: config.AssetDirs{ModelDir: filepath.Join(link, "models")}}
+	cr := Credit{"Tester", "https://www.tone3000.com/tones/test", "Test only"}
+	if r := Import(cfg, "../nam/testdata/synthetic.nam", cr); r.Count != 0 {
+		t.Fatal(r)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+}
+
+func TestPublicFields(t *testing.T) {
+	e := library.Entry{Path: "model.nam", Kind: "nam", Name: "device123", Model: "SC20", Author: "Bearer secret", License: "github_pat_secret", Tags: []string{"otherDevice"}}
+	c := &library.Catalog{Entries: []library.Entry{e}}
+	audio := config.Audio{InputDevice: "device123", OutputDevice: "otherDevice"}
+	r := SearchLocal(c, Query{Query: "SC20"}, audio)
+	if r.Count != 1 || r.Assets[0].Name != "" || r.Assets[0].Credit != (Credit{}) {
+		t.Fatal(r)
+	}
+	if r := SearchLocal(c, Query{Query: "otherDevice"}, audio); r.Count != 0 {
+		t.Fatal(r)
+	}
+}
+func TestPlanLimits(t *testing.T) {
+	_, c, s := fixture(t)
+	if r := Plan(c, []PlanSpec{s, s, s, s}); r.Code != Invalid.Error() {
+		t.Fatal(r)
+	}
+	s.Amp.SHA = strings.Repeat("1", 64)
+	if r := Plan(c, []PlanSpec{s}); r.Code != Changed.Error() {
+		t.Fatal(r)
+	}
+}
