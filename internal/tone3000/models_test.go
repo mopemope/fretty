@@ -15,7 +15,7 @@ import (
 
 const (
 	publicTone = `{"id":42,"is_public":true,"title":"Demo","gear":"amp","format":"nam",
- "description":"Synthetic","license":"cc-by","user":{"username":"tester"},"url":"https://example.invalid/tone/42"}`
+ "description":"Synthetic","license":"cc-by","user_id":71,"user":{"id":71,"username":"tester"},"url":"https://example.invalid/tone/42"}`
 	firstPage = `{"page":1,"page_size":3,"total":4,"total_pages":2,"data":[
  {"id":11,"tone_id":42,"name":"One","architecture_version":"2","model_url":"/never-fetch"},
  {"id":12,"tone_id":42,"name":"Two","architecture_version":"2"},
@@ -212,6 +212,7 @@ func TestRejectTone(t *testing.T) {
 		{"share link", "tone/42", "tone/42?token=hidden", errResponse},
 		{"mismatched ID", `"id":42`, `"id":43`, errResponse},
 		{"no license", `"cc-by"`, "null", errResponse},
+		{"inconsistent creator", "71", "72", errResponse},
 		{"no creator", "tester", "", errResponse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

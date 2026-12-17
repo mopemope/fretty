@@ -106,8 +106,12 @@ func TestDownloadChosen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if fmt.Sprintf("%#v", got) != "[verified download]" {
+		t.Fatal("download contents visible in diagnostic output")
+	}
 	if !bytes.Equal(data, got.data) || got.sha256 != namPin || got.modelID != 13 || got.name != "Two" || got.architecture != "1" ||
-		got.source.ID != 42 || got.source.User.Username != "tester" || got.source.License != "cc-by" || got.source.URL != "https://example.invalid/tone/42" {
+		got.source.ID != 42 || got.source.UserID != 71 || got.source.User.ID != 71 ||
+		got.source.User.Username != "tester" || got.source.License != "cc-by" || got.source.URL != "https://example.invalid/tone/42" {
 		t.Fatal("wrong file or provenance")
 	}
 	if _, err := v.downloadChosen(ctx, 13, namPin); err != errRequest {
@@ -147,6 +151,7 @@ func TestDownloadRevalidation(t *testing.T) {
 	}{
 		{"private", replaceValue("true", "false"), nil, errForbidden},
 		{"license", replaceValue("cc-by", "other"), nil, errChanged},
+		{"same name different creator", func(s string) string { return strings.ReplaceAll(s, "71", "72") }, nil, errChanged},
 		{"creator", replaceValue("tester", "another"), nil, errChanged},
 		{"source", replaceValue("tone/42", "tone/changed"), nil, errChanged},
 		{"model", nil, replaceValue(`"id":13`, `"id":12`), errChanged},

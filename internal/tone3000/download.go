@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"io"
 	"strconv"
 	"time"
 
@@ -27,6 +29,9 @@ type download struct {
 	sha256       string
 	data         []byte
 }
+
+// Keep the model bytes and source metadata out of diagnostic formatting.
+func (download) Format(w fmt.State, _ rune) { io.WriteString(w, "[verified download]") }
 
 // downloadChosen consumes one explicit confirmation. The view owner serializes
 // calls, as for loadPage. After a failure a new choice is required.

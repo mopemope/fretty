@@ -100,7 +100,9 @@ type tone struct {
 	Format      string `json:"format"`
 	License     string `json:"license"`
 	URL         string `json:"url"`
+	UserID      int64  `json:"user_id"`
 	User        struct {
+		ID       int64  `json:"id"`
 		Username string `json:"username"`
 	} `json:"user"`
 }
@@ -131,6 +133,11 @@ func (s selection) details(ctx context.Context) (*toneView, error) {
 	}
 	if !t.Public {
 		return nil, errForbidden
+	}
+	// Preserve both IDs for the pre-download comparison, including changes
+	// where the public username stays the same.
+	if t.UserID < 0 || t.User.ID < 0 || (t.UserID != 0 && t.User.ID != 0 && t.UserID != t.User.ID) {
+		return nil, errResponse
 	}
 	u, err := url.Parse(t.URL)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
