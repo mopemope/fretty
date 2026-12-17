@@ -31,6 +31,7 @@ type panel struct {
 	latest                   func() tuner.Reading
 	generation               uint64
 	tunerNow                 func() time.Time
+	tunerA4                  int
 	controls                 *dsp.Controls
 	demoTick                 func()
 	hasEffects               bool
@@ -63,8 +64,8 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 		return r
 	}, name)
 	return panel{
-		tunerNow: time.Now,
-		editor:   editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
+		tunerNow: time.Now, tunerA4: tuner.DefaultA4,
+		editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
 		input: preset.InputDB, output: preset.OutputDB,
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
@@ -209,6 +210,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			case "d":
 				p.selectTarget(dropD)
+				return p, nil
+			case "f7", "f8", "f9":
+				if !msg.IsRepeat {
+					p.adjustReference(key)
+				}
 				return p, nil
 			case "f6":
 				if !msg.IsRepeat {

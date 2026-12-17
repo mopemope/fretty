@@ -86,6 +86,9 @@ type browser struct {
 
 func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	p.browser = newBrowser(s, q)
+	if s.TunerA4 != 0 {
+		p.tunerA4 = s.TunerA4
+	}
 	if state := s.BeforePreview; state != nil && s.Return == nil {
 		p.otherInput, p.otherOutput, p.bpm = state.OtherInput, state.OtherOutput, state.BPM
 		p.memoryB, p.outputSelected = state.MemoryB, state.OutputSelected

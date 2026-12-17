@@ -81,6 +81,7 @@ type Session struct {
 	Next, Return  *Ready
 	BeforePreview *Performance
 	Clock         int
+	TunerA4       int `json:"-"` // UI only, carried across Rig switches
 	writer        *selectionWriter
 }
 

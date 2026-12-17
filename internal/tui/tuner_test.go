@@ -49,23 +49,23 @@ func TestPanelTuner(t *testing.T) {
 		}
 		check("1弦ずつ弾いてください")
 		m.PublishPeaks(dsp.Peaks{Input: 1, Output: 1})
-		result = tuner.Reading{Generation: m.Generation(), At: time.Now(), Pitch: tuner.Pitch{Note: "F#6", Hz: 1399.99, Cents: -49.9}}
+		result = tuner.Reading{Generation: m.Generation(), At: time.Now(), Pitch: tuner.Pitch{Note: "F6", Hz: 1399.99, Cents: 3.8}}
 		send(meterTick{})
-		check("F#6")
+		check("1399.99 Hz")
 		check("CLIP")
 		result.At = time.Now().Add(-250 * time.Millisecond)
 		send(meterTick{})
 		check("1弦ずつ")
 		result.At = time.Now()
 		send(meterTick{})
-		check("F#6")
+		check("1399.99 Hz")
 		key('t')
 		key('t')
 		send(meterTick{})
 		check("1弦ずつ")
 		result.Generation = m.Generation()
 		send(meterTick{})
-		check("F#6")
+		check("1399.99 Hz")
 		result.Pitch = tuner.Pitch{}
 		send(meterTick{})
 		check("1弦ずつ")
@@ -114,14 +114,14 @@ func TestTunerExpiryBetweenTicks(t *testing.T) {
 		result = tuner.Reading{Generation: m.Generation(), At: time.Now(), Pitch: tuner.Pitch{Note: "A4", Hz: 440}}
 		time.Sleep(240 * time.Millisecond)
 		send(meterTick{})
-		if !strings.Contains(p.View().Content, "A4") {
+		if !strings.Contains(ansi.Strip(p.View().Content), "検出 A4") {
 			t.Fatal("missing pitch")
 		}
 		time.Sleep(10 * time.Millisecond)
 		// A key can trigger a redraw before another meter tick arrives.
 		send(tea.KeyPressMsg{Code: 'u'})
 		view := p.View().Content
-		if strings.Contains(view, "A4") || !strings.Contains(view, "1弦ずつ") || !strings.Contains(view, "ON AIR") {
+		if strings.Contains(ansi.Strip(view), "検出 A4") || !strings.Contains(view, "1弦ずつ") || !strings.Contains(view, "ON AIR") {
 			t.Fatal(view)
 		}
 	})
@@ -164,10 +164,10 @@ func TestTunerTargets(t *testing.T) {
 	pitch = tuner.Pitch{Note: "E2", Hz: 82.407}
 	key('d')
 	check("6弦  D2", "+200.0", "音を下げる", "● +")
-	pitch = tuner.Pitch{Note: "F#6", Hz: 1399.99}
+	pitch = tuner.Pitch{Note: "F6", Hz: 1399.99}
 	for _, size := range []tea.WindowSizeMsg{{Width: 38, Height: 10}, {Width: 39, Height: 12}, {Width: 38, Height: 14}, {Width: 80, Height: 24}} {
 		send(size)
-		check("弦番号と目標音", "F#6", "Drop D")
+		check("弦番号と目標音", "検出 F6", "Drop D")
 		if p.height >= 14 {
 			check("6:D2")
 		}
@@ -186,9 +186,9 @@ func TestTunerTargets(t *testing.T) {
 	}
 	key('t')
 	check("自動")
-	pitch.Cents = 3.04
+	pitch.Hz = 110 * math.Exp2(3.04/1200)
 	check("+3.0 cents", "OK", "─●─")
-	pitch.Cents = -3.06
+	pitch.Hz = 110 * math.Exp2(-3.06/1200)
 	send(meterTick{}) // Two new readings move the three-point median.
 	check("-3.1 cents", "音を上げる")
 	key('6')
@@ -407,16 +407,125 @@ func TestTunerGuideCandidates(t *testing.T) {
 				if math.Abs(offset) > 100 {
 					want = 0
 				}
-				if got := d.stringFor(hz); got != want {
+				if got := d.stringFor(hz, 440); got != want {
 					t.Errorf("set=%d MIDI=%d offset=%g got string %d want %d", set, midi, offset, got, want)
 				}
 			}
 			if i > 0 {
 				mid := float64(notes[i-1]+midi) / 2
-				if got := d.stringFor(440 * math.Exp2((mid-69)/12)); got != 0 {
+				if got := d.stringFor(440*math.Exp2((mid-69)/12), 440); got != 0 {
 					t.Errorf("set=%d midpoint=%g got string %d", set, mid, got)
 				}
 			}
 		}
+	}
+}
+
+func TestTunerReference(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Amp", config.Preset{})
+	p.width, p.height = 38, 10
+	now := time.Unix(100, 0)
+	p.tunerNow = func() time.Time { return now }
+	var r tuner.Reading
+	p.latest = func() tuner.Reading { return r }
+	send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+	key := func(k rune) { send(tea.KeyPressMsg{Code: k}) }
+	read := func(hz float64) {
+		now = now.Add(50 * time.Millisecond)
+		r = tuner.Reading{Generation: p.generation, At: now, Pitch: tuner.PitchAt(hz, 440)}
+		send(meterTick{})
+	}
+	check := func(ok bool, want ...string) {
+		t.Helper()
+		view := ansi.Strip(p.View().Content)
+		if !m.Muted() || strings.Count(view, "\n") != 9 || strings.Contains(view, "OK") != ok {
+			t.Fatal(view)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if ansi.StringWidth(line) > 37 {
+				t.Fatal(line)
+			}
+		}
+		for _, s := range append(want, "MUTED", "F7−", "F8+", "F9=440 Hz", "F6", "1–6", "d Drop D", "m 消音", "u 解除", "[t] 戻る", "q 終了") {
+			if !strings.Contains(view, s) {
+				t.Fatalf("missing %q\n%s", s, view)
+			}
+		}
+	}
+	key(tea.KeyF8) // unavailable outside the tuner
+	key('t')
+	check(false, "A4=440 Hz")
+	read(440)
+	read(440)
+	read(440)
+	check(true, "440.00 Hz")
+	key(tea.KeyF8)
+	key(tea.KeyF8)
+	send(tea.KeyPressMsg{Code: tea.KeyF8, IsRepeat: true})
+	send(meterTick{})
+	check(false, "A4=442 Hz", "1弦ずつ")
+	read(440)
+	check(false, "検出 A4", "440.00 Hz", "-7.9 cents", "音を上げる")
+	read(442)
+	check(true, "A4=442 Hz", "442.00 Hz", "+0.0 cents")
+	key('5')
+	read(110)
+	check(false, "5弦  A2", "110.00 Hz", "-7.9 cents")
+	read(110.5)
+	check(true, "5弦  A2", "+0.0 cents")
+	key('t')
+	key('t')
+	check(false, "A4=442 Hz")
+	for range 10 {
+		key(tea.KeyF7)
+	}
+	read(108)
+	check(true, "A4=432 Hz", "検出 A2", "108.00 Hz", "+0.0 cents")
+	key(tea.KeyF6)
+	read(108)
+	check(true, "5弦  A2", "+0.0 cents")
+	read(102) // within a semitone of 108 Hz, outside one from 110 Hz
+	check(false, "5弦  A2", "音を上げる")
+	key('5')
+	read(108)
+	check(true, "5弦  A2", "+0.0 cents")
+	key(tea.KeyF9)
+	check(false, "A4=440 Hz", "5弦  A2")
+	read(108)
+	check(false, "5弦  A2", "-31.8 cents")
+	for range 12 {
+		key(tea.KeyF7)
+	}
+	key('0')
+	read(450)
+	check(false, "A4=430 Hz", "検出 A#4", "450.00 Hz")
+	for range 22 {
+		key(tea.KeyF8)
+	}
+	read(450)
+	check(true, "A4=450 Hz", "検出 A4")
+	key(tea.KeyF8)
+	check(true, "A4=450 Hz")
+	key(tea.KeyF9)
+	check(false, "A4=440 Hz")
+}
+
+func TestTunerReferenceSession(t *testing.T) {
+	p, session := testLibrary(t)
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	for _, key := range []rune{'t', tea.KeyF8, 't'} {
+		next, _ := p.Update(tea.KeyPressMsg{Code: key})
+		p = next.(panel)
+	}
+	var m dsp.Mono
+	next := newPanel(&m.Controls, "Amp", config.Preset{})
+	next.attachLibrary(session, p.browser.original)
+	if next.tunerA4 != 441 {
+		t.Fatal("lost tuning reference on panel replacement")
+	}
+	fresh, _ := testLibrary(t)
+	if fresh.tunerA4 != 440 {
+		t.Fatal("tuning reference leaked into a new session")
 	}
 }
