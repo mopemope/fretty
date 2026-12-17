@@ -63,18 +63,22 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 // their spelling: cleaning "absent/../amp.nam" could match an unrelated
 // catalog entry even though the original reference cannot be opened.
 func stagePaths(rig, asset string) (display, lookup string) {
-	dir, _ := filepath.Split(rig)
-	display, relative := strings.CutPrefix(asset, dir)
-	if !relative {
-		var err error
-		display, err = filepath.Rel(dir, asset)
-		if err != nil {
-			return "", ""
-		}
+	// Remove only the shared directory prefix. filepath.Rel would also
+	// clean the asset suffix, hiding invalid references in the display.
+	if !filepath.IsAbs(rig) || !filepath.IsAbs(asset) {
+		return "", ""
 	}
-	reference := asset
-	if relative {
-		reference = display
+	dir, _ := filepath.Split(rig)
+	up := 0
+	for !strings.HasPrefix(asset, dir) {
+		dir, _ = filepath.Split(strings.TrimSuffix(dir, "/"))
+		up++
+	}
+	reference := strings.TrimPrefix(asset, dir)
+	display = strings.Repeat("../", up) + reference
+	// A trailing slash or dot requires a directory, never a regular asset.
+	if _, file := filepath.Split(asset); file == "" || file == "." || file == ".." {
+		return display, ""
 	}
 	seenDir := false
 	for part := range strings.SplitSeq(reference, "/") {

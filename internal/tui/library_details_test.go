@@ -334,6 +334,10 @@ func TestLibraryDetailsRigPaths(t *testing.T) {
 	c := &library.Catalog{Dir: dir, Entries: []library.Entry{{Path: asset, Kind: "nam", Hash: hash}}}
 	for _, tc := range []struct{ path, want, status string }{
 		{asset, "../amp.nam", "SHA 一覧と一致"},
+		{asset + "/", "../amp.nam/", "未照合"},
+		{asset + "/.", "../amp.nam/.", "未照合"},
+		{dir + "/absent/../amp.nam", "../absent/../amp.nam", "未照合"},
+		{filepath.Dir(rig) + "/../amp.nam/", "../amp.nam/", "未照合"},
 		{filepath.Dir(rig) + "/../absent/../amp.nam", "../absent/../amp.nam", "未照合"},
 	} {
 		d := newEntryDetails(c, library.Entry{Kind: "rig", Path: rig, Stages: []library.SavedStage{{Kind: "nam", Path: tc.path, SHA256: hash}}})
