@@ -95,7 +95,7 @@ func TestNoteBoundary(t *testing.T) {
 }
 
 func BenchmarkPitch(b *testing.B) {
-	for name, hz := range map[string]float64{"low": 73.42, "high": 1390, "noise": -1, "silent": 0} {
+	for name, hz := range map[string]float64{"low": 73.42, "high": 1390, "edge": 1400, "noise": -1, "silent": 0} {
 		b.Run(name, func(b *testing.B) {
 			x := signal(hz, 0, 0)
 			for b.Loop() {
@@ -135,13 +135,15 @@ func TestPitchOctave(t *testing.T) {
 	}
 }
 
-func TestPitchOctaveBelowRange(t *testing.T) {
-	x, y := signal(64, 0, 0), signal(128, 0, 0)
-	for i := range x {
-		x[i] = .1*x[i] + y[i]
-	}
-	if p := Detect(&x); math.Abs(p.Hz-128) > .5 {
-		t.Errorf("got %v, want 128 Hz", p)
+func TestPitchOctaveLowerBoundary(t *testing.T) {
+	for _, tc := range []struct{ hz, want float64 }{{64, 128}, {64.99, 129.98}, {65, 65}, {65.01, 65.01}} {
+		x, y := signal(tc.hz, 0, 0), signal(2*tc.hz, 0, 0)
+		for i := range x {
+			x[i] = .1*x[i] + y[i]
+		}
+		if p := Detect(&x); math.Abs(p.Hz-tc.want) > .5 {
+			t.Errorf("got %v, want %g Hz", p, tc.want)
+		}
 	}
 }
 
@@ -163,4 +165,55 @@ func TestPitchLimits(t *testing.T) {
 		x[i] += y[i]
 	}
 	t.Log("chord", Detect(&x))
+}
+
+// A half-sample period puts only the doubled period on the sample grid.
+func TestPitchFractionalPeriod(t *testing.T) {
+	for _, period := range []float64{34.5, 40.5, 50.5} {
+		hz := 48000 / period
+		for _, phase := range []float64{0, .7, 1.6, 3.9} {
+			x := signal(hz, phase, 0)
+			for i := range x {
+				a := 2*math.Pi*float64(i)/period + phase
+				x[i] += float32(.075 * (.6*math.Sin(3*a) + .4*math.Sin(5*a)))
+			}
+			if p := Detect(&x); math.Abs(p.Hz-hz) > .5 {
+				t.Errorf("period=%g phase=%g: got %v, want %g Hz", period, phase, p, hz)
+			}
+		}
+	}
+}
+
+func TestPitchRange(t *testing.T) {
+	for _, hz := range []float64{64.999, 65, 65.001, 65.01, 1399.9, 1399.999, 1400, 1400.001} {
+		for _, phase := range []float64{0, .7, 1.6, 3.9} {
+			x := signal(hz, phase, 0)
+			p := Detect(&x)
+			if hz < 65 || hz > 1400 {
+				if p != (Pitch{}) {
+					t.Errorf("%g Hz phase=%g: got %v outside range", hz, phase, p)
+				}
+			} else if p.Hz < 65 || p.Hz > 1400 || math.Abs(p.Hz-hz) > .05 {
+				t.Errorf("%g Hz phase=%g: got %v", hz, phase, p)
+			}
+		}
+	}
+}
+
+func TestNearDouble(t *testing.T) {
+	for _, tc := range []struct {
+		first, period float64
+		want          bool
+	}{
+		{200, 395.99, false},
+		{200, 396, true},
+		{200, 404, true},
+		{200, 404.01, false},
+		{200, 600, false},
+		{370, 740, false}, // Exactly double but below 65 Hz.
+	} {
+		if nearDouble(tc.first, tc.period) != tc.want {
+			t.Errorf("first=%g period=%g want %t", tc.first, tc.period, tc.want)
+		}
+	}
 }
