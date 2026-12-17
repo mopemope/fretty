@@ -43,6 +43,7 @@ type browser struct {
 	original                         config.Preset
 	draft                            library.Draft
 	mixer                            *mixerEditor
+	details                          *entryDetails
 	visible, busy, favorites, recent bool
 	switching, interrupted           bool
 	ids                              []int
@@ -289,6 +290,16 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.openLibrary(key == "g")
 		return p, nil
 	}
+	if b.details != nil && key != "q" {
+		if key == "esc" || key == "a" {
+			if !msg.IsRepeat {
+				b.details = nil
+			}
+		} else {
+			b.details.move(key, p.contentWidth(), p.height)
+		}
+		return p, nil
+	}
 	if key == "esc" && b.validating != nil {
 		b.validating = nil
 		b.busy, b.visible = false, s.Offline
@@ -296,7 +307,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	choosingRole := b.prompt == "IR" || b.prompt == "NAM"
 	quit := key == "q" && (b.prompt == "" || b.prompt == "Pitch" || choosingRole)
-	if quit || key == "esc" && s.Offline && b.prompt == "" && b.mixer == nil {
+	// Holding Esc to close a subview must not also exit the editor.
+	if quit || key == "esc" && !msg.IsRepeat && s.Offline && b.prompt == "" && b.mixer == nil {
 		p.mute(true)
 		p.quitting = true
 		return p, tea.Quit
@@ -379,6 +391,12 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.cancel()
 	}
 	if b.busy || msg.IsRepeat && key != "up" && key != "down" {
+		return p, nil
+	}
+	if key == "a" {
+		if len(b.ids) > 0 {
+			b.details = newEntryDetails(s.Dir, b.entry())
+		}
 		return p, nil
 	}
 	b.status = ""
@@ -544,6 +562,9 @@ func (b *browser) lines(w, height int) []string {
 	}
 	if b.recent {
 		title += "  RECENT"
+	}
+	if b.details != nil {
+		return b.detailLines(title, w, height)
 	}
 	if b.mixer != nil {
 		return b.mixer.lines(title)

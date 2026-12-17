@@ -151,12 +151,16 @@ func authorize(ctx context.Context, origin string, params url.Values, open brows
 				return
 			}
 			cb := parseCallback(r.URL.RawQuery, params.Get("state"))
+			// Close can run immediately after Flush, before net/http writes
+			// the final chunk on handler return. Frame the whole reply now.
+			const reply = "Return to FretTTY."
+			w.Header().Set("Content-Length", strconv.Itoa(len(reply)))
 			if cb.err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 			} else {
 				w.WriteHeader(http.StatusOK)
 			}
-			io.WriteString(w, "Return to FretTTY.")
+			io.WriteString(w, reply)
 			// An asynchronous opener may have returned before this request.
 			// Flush the reply before the receiver closes the listener.
 			http.NewResponseController(w).Flush()
