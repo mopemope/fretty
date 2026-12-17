@@ -30,7 +30,8 @@ func blocksOf(s uint64) uint32 { return uint32(s / blockStep) }
 type take struct {
 	state    atomic.Uint64
 	read     atomic.Uint32
-	canceled atomic.Bool
+	deadline atomic.Pointer[time.Time]
+	finished time.Time // Read only after done.
 	done     chan struct{}
 	result   recording.Status
 }
@@ -43,7 +44,8 @@ type sink interface {
 type recorder struct {
 	ring    [slots][]byte
 	lengths [slots]int
-	current atomic.Pointer[take]
+	current atomic.Pointer[take] // Control and worker lifetime, including preparation.
+	armed   atomic.Pointer[take] // Only generations ready at callback entry.
 	fault   atomic.Bool
 	// Control only. Never held across I/O or a worker join.
 	mu         sync.Mutex
@@ -66,7 +68,7 @@ func newRecorder(maxBlock int, exclude ...string) *recorder {
 // begin pins this exact generation before processing. A stale pointer
 // cannot acquire a stopped take, even after its ring has been reused.
 func (r *recorder) begin() *take {
-	t := r.current.Load()
+	t := r.armed.Load()
 	if t != nil {
 		s := t.state.Load()
 		if s&(preparing|stopped|producing) == 0 && t.state.CompareAndSwap(s, s|producing) {
@@ -148,29 +150,34 @@ func (r *recorder) Status() recording.Status {
 		return t.result
 	default:
 	}
+	ready := r.armed.Load() == t
 	s := t.state.Load()
 	return recording.Status{
 		Generation: t.result.Generation, Frames: framesOf(s),
-		Preparing: s&stopped == 0 && s&preparing != 0,
-		Active:    s&(stopped|preparing) == 0,
+		Preparing: s&stopped == 0 && !ready,
+		Active:    s&stopped == 0 && ready,
 		Saving:    s&stopped != 0,
 	}
 }
 
 func (r *recorder) run(t *take) {
-	defer close(t.done)
+	defer func() { t.finished = time.Now(); close(t.done) }()
 	w, err := r.open()
 	if err != nil {
 		t.state.Or(stopped)
 		t.result.Err = err
 		return
 	}
-	t.state.CompareAndSwap(preparing, 0)
+	if t.state.CompareAndSwap(preparing, 0) {
+		r.armed.Store(t)
+		// Retire before closing done, so a new generation cannot be cleared.
+		defer r.armed.Store(nil)
+	}
 	check := func() error {
 		if r.fault.Load() {
 			return errors.New("音声経路の障害")
 		}
-		if t.canceled.Load() {
+		if deadline := t.deadline.Load(); deadline != nil && !time.Now().Before(*deadline) {
 			return errors.New("保存時間超過")
 		}
 		return nil
@@ -216,8 +223,16 @@ func (r *recorder) report(out io.Writer, timeout time.Duration) {
 	if t == nil {
 		return
 	}
+	// The worker checks the deadline itself even when the timer goroutine
+	// is scheduled late or Link is already in progress.
+	limit := time.Now().Add(timeout)
+	t.deadline.CompareAndSwap(nil, &limit)
+	deadline := *t.deadline.Load()
 	select {
 	case <-t.done:
+		if !t.finished.Before(deadline) {
+			break
+		}
 		s := t.result
 		reason := ""
 		if s.Frames == recording.MaxFrames {
@@ -229,10 +244,10 @@ func (r *recorder) report(out io.Writer, timeout time.Duration) {
 		if s.Err != nil {
 			fmt.Fprintf(out, "%s録音エラー %q\n", reason, s.Err.Error())
 		}
-	case <-time.After(timeout):
-		t.canceled.Store(true)
-		fmt.Fprintln(out, "録音保存未確認 (時間超過)")
+		return
+	case <-time.After(time.Until(deadline)):
 	}
+	fmt.Fprintln(out, "録音保存未確認 (時間超過)")
 }
 
 func (r *route) rejectRecording(t *take) {

@@ -226,3 +226,83 @@ func TestTempNameChanged(t *testing.T) {
 		t.Fatal(e, string(b))
 	}
 }
+
+func TestPublicationBoundary(t *testing.T) {
+	for _, mode := range []string{"moved", "permission", "late-cancel", "replacement"} {
+		t.Run(mode, func(t *testing.T) {
+			w := create(t)
+			if err := w.WriteBlock(make([]byte, 8)); err != nil {
+				t.Fatal(err)
+			}
+			dir := w.dir.Name()
+			switch mode {
+			case "moved":
+				if e := os.Rename(dir, dir+".old"); e != nil {
+					t.Fatal(e)
+				}
+				dir += ".old"
+			case "permission":
+				if e := os.Chmod(dir, 0755); e != nil {
+					t.Fatal(e)
+				}
+			}
+			tmp := filepath.Join(dir, w.temp)
+			final := filepath.Join(dir, w.name)
+			replaced := false
+			path, err := w.Finish(nil, func() error {
+				if mode == "late-cancel" {
+					if _, e := os.Stat(final); e == nil {
+						return io.ErrClosedPipe
+					}
+				}
+				if mode == "replacement" && !replaced {
+					replaced = true
+					if e := os.Rename(tmp, tmp+".old"); e != nil {
+						t.Fatal(e)
+					}
+					if e := os.WriteFile(tmp, []byte("keep"), 0600); e != nil {
+						t.Fatal(e)
+					}
+				}
+				return nil
+			})
+			if path != "" || err == nil {
+				t.Errorf("published %q (%v)", path, err)
+			}
+			if _, e := os.Lstat(final); !errors.Is(e, os.ErrNotExist) {
+				t.Error("unexpected final name", e)
+			}
+			if mode == "replacement" {
+				if b, e := os.ReadFile(tmp); e != nil || string(b) != "keep" {
+					t.Error("replacement lost", e)
+				}
+			} else if _, e := os.Stat(tmp); !errors.Is(e, os.ErrNotExist) {
+				t.Error("temporary name left", e)
+			}
+		})
+	}
+}
+
+func TestRollbackKeepsReplacement(t *testing.T) {
+	w := create(t)
+	if err := w.WriteBlock(make([]byte, 8)); err != nil {
+		t.Fatal(err)
+	}
+	final := filepath.Join(w.dir.Name(), w.name)
+	path, err := w.Finish(nil, func() error {
+		if _, err := os.Stat(final); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err := os.Remove(final); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(final, []byte("keep"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return io.ErrClosedPipe
+	})
+	data, e := os.ReadFile(final)
+	if path != "" || err == nil || e != nil || string(data) != "keep" {
+		t.Fatal(path, err, e, string(data))
+	}
+}

@@ -290,6 +290,7 @@ func BenchmarkRecording(b *testing.B) {
 			t := &take{}
 			if mode == "on" {
 				r.current.Store(t)
+				r.armed.Store(t)
 			}
 			b.ReportAllocs()
 			for b.Loop() {
@@ -346,8 +347,131 @@ func TestRecordingAutoStop(t *testing.T) {
 	take := &take{done: make(chan struct{})}
 	take.state.Store(recording.MaxFrames - 7)
 	r.current.Store(take)
+	r.armed.Store(take)
 	r.publish(r.begin(), make([]byte, 128*8))
 	if r.begin() != nil || !r.Status().Saving || r.Status().Frames != recording.MaxFrames || r.lengths[0] != 7*8 {
 		t.Fatal(r.Status())
+	}
+}
+
+// Suspend the callback at its first diagnostic timestamp. A take started
+// while it is suspended must never get that buffer, even across generations.
+func TestRecordingDiagnosticEntry(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	route, _ := newBypassRoute(1, 0, 64)
+	route.active.Load().SetMuted(false)
+	r := newRecorder(64)
+	route.recording = r
+	d := newDiagnostics(config.Config{}, true)
+	first := true
+	d.now = func() time.Duration {
+		if first {
+			first = false
+			r.Start()
+			waitRecording(t, r, true)
+		}
+		return time.Millisecond
+	}
+	data := d.wrap(route)
+	data(make([]byte, 8), pcm(-.5), 1)
+	data(make([]byte, 8), pcm(.25), 1)
+	r.Stop()
+	s := waitRecording(t, r, false)
+	b, e := os.ReadFile(s.Path)
+	if e != nil || s.Frames != 1 || len(b) != 48 || !bytes.Equal(b[44:], []byte{0, 32, 0, 32}) {
+		t.Fatalf("unexpected take %+v, %v", s, e)
+	}
+}
+
+// Simulate a filesystem stall while the final name is being published.
+type pausedPublication struct {
+	sink
+	linked, resume chan struct{}
+	dir            string
+}
+
+func (w pausedPublication) Finish(abort error, check func() error) (string, error) {
+	return w.sink.Finish(abort, func() error {
+		files, err := filepath.Glob(filepath.Join(w.dir, "*.wav"))
+		if err != nil {
+			return err
+		}
+		if len(files) != 0 {
+			close(w.linked)
+			<-w.resume
+		}
+		return check()
+	})
+}
+
+func TestRecordingTimeoutDuringPublication(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", base)
+	dir := filepath.Join(base, "fretty", "recordings")
+	linked, resume := make(chan struct{}), make(chan struct{})
+	r := newRecorder(64)
+	r.open = func() (sink, error) {
+		w, err := recording.New()
+		return pausedPublication{w, linked, resume, dir}, err
+	}
+	r.Start()
+	waitRecording(t, r, true)
+	r.publish(r.begin(), pcm(.25, -.5))
+	r.shutdown()
+	select {
+	case <-linked:
+	case <-time.After(3 * time.Second):
+		close(resume)
+		t.Fatal("no link", r.Status())
+	}
+	var out bytes.Buffer
+	r.report(&out, time.Millisecond)
+	close(resume)
+	s := waitRecording(t, r, false)
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 || s.Path != "" || s.Err == nil || !strings.Contains(out.String(), "未確認") {
+		t.Fatal(err, entries, s, out.String())
+	}
+}
+
+func TestRecordingStopDuringDiagnosticCallback(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	route, _ := newBypassRoute(1, 0, 64)
+	route.active.Load().SetMuted(false)
+	r := newRecorder(64)
+	route.recording = r
+	r.Start()
+	waitRecording(t, r, true)
+	route.data(make([]byte, 8), pcm(.25), 1)
+	d := newDiagnostics(config.Config{}, true)
+	entered, resume := make(chan struct{}), make(chan struct{})
+	first := true
+	d.now = func() time.Duration {
+		if first {
+			first = false
+			close(entered)
+			<-resume
+		}
+		return time.Millisecond
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); d.wrap(route)(make([]byte, 8), pcm(-.5), 1) }()
+	<-entered
+	r.Stop()
+	r.Start()
+	during := r.Status()
+	close(resume)
+	<-done
+	s := waitRecording(t, r, false)
+	if !during.Saving || during.Generation != 1 || s.Err != nil || s.Frames != 1 {
+		t.Fatal(during, s)
+	}
+	r.Start()
+	waitRecording(t, r, true)
+	route.data(make([]byte, 8), pcm(.5), 1)
+	r.Stop()
+	next := waitRecording(t, r, false)
+	if next.Generation != 2 || next.Frames != 1 || next.Path == s.Path || next.Err != nil {
+		t.Fatal(next)
 	}
 }

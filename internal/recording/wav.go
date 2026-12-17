@@ -78,7 +78,7 @@ func owner(info os.FileInfo) uint32 { return info.Sys().(*syscall.Stat_t).Uid }
 
 // Descend through pinned directories. Shared sticky ancestors (e.g. /tmp)
 // are allowed only above the user-owned data home.
-func privateDir(path string) (*os.Root, error) {
+func privateDir(path string, create bool) (*os.Root, error) {
 	root, err := os.OpenRoot("/")
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func privateDir(path string) (*os.Root, error) {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	for i, name := range parts {
 		info, e := root.Lstat(name)
-		if errors.Is(e, os.ErrNotExist) {
+		if create && errors.Is(e, os.ErrNotExist) {
 			if e = root.Mkdir(name, 0700); e != nil {
 				return nil, e
 			}
@@ -137,7 +137,7 @@ func New(exclude ...string) (*WAV, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := privateDir(path)
+	dir, err := privateDir(path, true)
 	if err != nil {
 		return nil, err
 	}
@@ -232,34 +232,105 @@ func (w *WAV) finalize() error {
 	return w.f.Sync()
 }
 
+// Rewalk without creating anything. A pinned directory can stay open after
+// it has been moved or replaced, while its advertised path is no longer valid.
+func (w *WAV) verifyDir() error {
+	current, err := privateDir(w.dir.Name(), false)
+	if err != nil {
+		return err
+	}
+	defer current.Close()
+	a, err := current.Stat(".")
+	if err != nil {
+		return err
+	}
+	b, err := w.dir.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(a, b) {
+		return errors.New("録音先が変更されました")
+	}
+	return nil
+}
+
+func (w *WAV) ownFile(name string) (os.FileInfo, error) {
+	info, e := w.dir.Lstat(name)
+	if e != nil || w.info == nil || !os.SameFile(info, w.info) {
+		return nil, fmt.Errorf("録音ファイルを確認できません %q", filepath.Join(w.dir.Name(), name))
+	}
+	return info, nil
+}
+
+func (w *WAV) removeOwn(name string) error {
+	if _, err := w.ownFile(name); err != nil {
+		return err
+	}
+	if err := w.dir.Remove(name); err != nil {
+		return fmt.Errorf("録音ファイル残存 %q", filepath.Join(w.dir.Name(), name))
+	}
+	return nil
+}
+
+func (w *WAV) verify(name string, links uint64) error {
+	info, err := w.ownFile(name)
+	if err != nil {
+		return err
+	}
+	if owner(info) != uint32(os.Geteuid()) || info.Mode().Perm() != 0600 || uint64(info.Sys().(*syscall.Stat_t).Nlink) != links || info.Size() != int64(44+w.frames*4) {
+		return errors.New("録音ファイルの所有者・権限・リンク数・サイズが変わりました")
+	}
+	return nil
+}
+
 // Finish consumes the writer, including on abort. A nonempty path with an
 // error means publication succeeded but temporary name cleanup failed.
-func (w *WAV) Finish(abort error, check func() error) (string, error) {
+func (w *WAV) Finish(abort error, check func() error) (path string, err error) {
 	defer w.dir.Close()
-	err := errors.Join(abort, w.failure)
+	defer func() {
+		if cleanup := w.removeOwn(w.temp); cleanup != nil {
+			err = errors.Join(err, cleanup)
+		}
+	}()
+	err = errors.Join(abort, w.failure)
 	if err == nil {
 		err = w.finalize()
 	}
 	err = errors.Join(err, w.f.Close())
-	info, e := w.dir.Lstat(w.temp)
-	if e != nil || w.info == nil || !os.SameFile(info, w.info) {
-		return "", fmt.Errorf("一時名を確認できません %q", filepath.Join(w.dir.Name(), w.temp))
+	if err != nil {
+		return "", err
 	}
-	if err == nil && (info.Mode().Perm() != 0600 || info.Sys().(*syscall.Stat_t).Nlink != 1 || info.Size() != int64(44+w.frames*4)) {
-		err = errors.New("録音ファイルの権限・リンク数・サイズが変わりました")
+	if check != nil {
+		if err = check(); err != nil {
+			return "", err
+		}
+	}
+	if err = w.verifyDir(); err != nil {
+		return "", err
+	}
+	if err = w.verify(w.temp, 1); err != nil {
+		return "", err
+	}
+	if check != nil {
+		if err = check(); err != nil {
+			return "", err
+		}
+	}
+	if err = w.dir.Link(w.temp, w.name); err != nil {
+		return "", err
+	}
+
+	// Link can itself block past shutdown. Only roll back the link created
+	// above, never a collision or a replacement with a different identity.
+	err = w.verify(w.name, 2)
+	if err == nil {
+		err = w.verifyDir()
 	}
 	if err == nil && check != nil {
 		err = check()
 	}
-	var path string
-	if err == nil {
-		err = w.dir.Link(w.temp, w.name)
-		if err == nil {
-			path = filepath.Join(w.dir.Name(), w.name)
-		}
+	if err != nil {
+		return "", errors.Join(err, w.removeOwn(w.name))
 	}
-	if e = w.dir.Remove(w.temp); e != nil {
-		return path, fmt.Errorf("一時ファイル残存 %q", filepath.Join(w.dir.Name(), w.temp))
-	}
-	return path, err
+	return filepath.Join(w.dir.Name(), w.name), nil
 }

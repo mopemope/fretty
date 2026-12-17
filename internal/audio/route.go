@@ -58,14 +58,17 @@ func (r *route) halted() bool {
 }
 
 func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
-	return r.processBlock(out, in, frames, nil)
+	return r.processBlock(out, in, frames, nil, r.beginRecording(frames))
 }
 
-func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation) (ok, muted bool) {
-	var capture *take
+func (r *route) beginRecording(frames uint32) *take {
 	if r.recording != nil && frames != 0 {
-		capture = r.recording.begin()
+		return r.recording.begin()
 	}
+	return nil
+}
+
+func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation, capture *take) (ok, muted bool) {
 	if uint64(frames) > uint64(len(r.scratch)) || len(out) != int(frames)*8 || len(in) != int(frames)*r.channels*4 {
 		clear(out)
 		r.fault.CompareAndSwap(0, faultBuffer)
