@@ -125,6 +125,10 @@ func TestLibrarySaveOffline(t *testing.T) {
 		sendLibrary(&p, k)
 	}
 	sendLibrary(&p, tea.KeyEnter)
+	for _, k := range "j+24 1" {
+		sendLibrary(&p, k)
+	}
+	sendLibrary(&p, tea.KeyEnter)
 	for _, k := range "sjazz" {
 		sendLibrary(&p, k)
 	}
@@ -134,7 +138,7 @@ func TestLibrarySaveOffline(t *testing.T) {
 	}
 	m, _ := p.Update(cmd())
 	q, err := config.LoadRig(filepath.Join(s.Dir, "jazz.json"))
-	if err != nil || q.Name != "Jazz" || s.Next != nil {
+	if err != nil || q.Name != "Jazz" || q.Rig.Pitch != (dsp.Pitch{Semitones: 24, Mix: 1}) || s.Next != nil {
 		t.Fatal(err, m.(panel).browser.status)
 	}
 }
@@ -634,5 +638,67 @@ func TestLibraryPreviewMissingOriginal(t *testing.T) {
 	got := m.(panel)
 	if next != nil || s.Next != nil || s.Return != nil || got.controls != old || got.muted || got.browser.busy || !strings.Contains(got.View().Content, "復帰元 1段目 NAM 見つかりません") {
 		t.Fatal(got.View().Content)
+	}
+}
+
+func TestLibraryPitch(t *testing.T) {
+	p, s := testLibrary(t)
+	sendLibrary(&p, 'i')
+	b := p.browser
+	edit := func(value string, key rune) {
+		t.Helper()
+		for _, k := range "j" + value {
+			sendLibrary(&p, k)
+		}
+		if !strings.Contains(p.View().Content, "-24") {
+			t.Fatal(p.View().Content)
+		}
+		sendLibrary(&p, key)
+	}
+	want := dsp.Pitch{Semitones: -7, Mix: .75}
+	edit("-7 0.75", tea.KeyEnter)
+	if b.draft.Preset.Rig.Pitch != want || !strings.Contains(p.View().Content, "-7st 0.75") {
+		t.Fatal(p.View().Content)
+	}
+	edit("-7 0.75", tea.KeyEnter)
+	sendLibrary(&p, 'u')
+	for _, bad := range []string{"1", "1 1 1", "0.5 1", "25 1", "-25 1", "1 -1", "1 1.1", "1 NaN", "1 abc"} {
+		edit(bad, tea.KeyEnter)
+		if !strings.Contains(b.status, "Pitch") || b.draft.Preset.Rig.Pitch != (dsp.Pitch{}) {
+			t.Fatal(bad, b.status)
+		}
+	}
+	edit("+24 1", tea.KeyEsc)
+	b.draft.Undo(true)
+	if b.draft.Preset.Rig.Pitch != want || p.currentPreset().Rig.Pitch != (dsp.Pitch{}) || s.Next != nil {
+		t.Fatal("pitch history or active rig changed")
+	}
+	cmd := sendLibrary(&p, 'v')
+	if cmd == nil {
+		t.Fatal("missing preview")
+	}
+	p.Update(cmd())
+	if s.Next == nil || s.Return == nil || s.Next.Preset.Rig.Pitch != want || s.Return.Preset.Rig.Pitch != (dsp.Pitch{}) {
+		t.Fatal("preview pitch or backup")
+	}
+}
+
+func TestLibraryLivePitch(t *testing.T) {
+	p, s := livePanel(t, true)
+	old := p.controls
+	for _, k := range "j-24 1" {
+		sendLibrary(&p, k)
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	if p.muted || p.controls != old || p.currentPreset().Rig.Pitch != (dsp.Pitch{}) || s.Next != nil || p.browser.draft.Preset.Rig.Pitch.Semitones != -24 {
+		t.Fatal("live pitch edit must only change the draft")
+	}
+	sendLibrary(&p, 'j')
+	sendLibrary(&p, 'm')
+	if !p.muted {
+		t.Fatal("pitch prompt blocked mute")
+	}
+	if sendLibrary(&p, 'q') == nil || !p.quitting {
+		t.Fatal("pitch prompt blocked quit")
 	}
 }

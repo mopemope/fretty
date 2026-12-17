@@ -210,6 +210,26 @@ func (p panel) currentPreset() config.Preset {
 	return q
 }
 
+func (b *browser) editPitch(value string) {
+	fields := strings.Fields(value)
+	if len(fields) != 2 {
+		b.status = "Pitch 入力例: -7 0.75"
+		return
+	}
+	semi, semiErr := strconv.Atoi(fields[0])
+	mix, mixErr := strconv.ParseFloat(fields[1], 64)
+	pitch := dsp.Pitch{Semitones: semi, Mix: float32(mix)}
+	if semiErr != nil || mixErr != nil || mix < 0 || mix > 1 || pitch.Validate() != nil {
+		b.status = "Pitch 半音 -24〜24 / Mix 0〜1"
+		return
+	}
+	if pitch != b.draft.Preset.Rig.Pitch {
+		q := library.Clone(b.draft.Preset)
+		q.Rig.Pitch = pitch
+		b.draft.Change(q)
+	}
+}
+
 func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	b := p.browser
 	s := b.session
@@ -238,7 +258,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.openLibrary(key == "g")
 		return p, nil
 	}
-	if b.prompt != "" {
+	if b.prompt != "" && !(b.prompt == "Pitch" && key == "q") {
 		switch key {
 		case "esc":
 			b.prompt = ""
@@ -254,6 +274,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			case "Filter":
 				b.query = value
 				b.filter()
+			case "Pitch":
+				b.editPitch(value)
 			case "Name":
 				b.draft.Rename(value)
 			case "Save As":
@@ -317,6 +339,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.draft.Index = max(0, min(len(b.draft.Preset.Rig.Blocks)-1, b.draft.Index+1))
 	case "/":
 		b.prompt, b.text = "Filter", ""
+	case "j":
+		b.prompt, b.text = "Pitch", ""
 	case "r":
 		b.prompt, b.text = "Name", ""
 	case "s":
@@ -482,7 +506,7 @@ func (b *browser) lines(w, height int) []string {
 	if b.prompt != "" {
 		prefix := b.prompt + " > "
 		text := b.text + "▏"
-		if b.prompt == "Filter" {
+		if b.prompt == "Filter" || b.prompt == "Pitch" {
 			// Keep the cursor visible when the cut falls inside a wide glyph.
 			if excess := ansi.StringWidth(prefix+text) - w; excess > 0 {
 				tail := ansi.TruncateLeft(text, excess+1, "…")
@@ -497,14 +521,23 @@ func (b *browser) lines(w, height int) []string {
 	if b.busy {
 		status = "処理中…"
 	}
-	help := "v 試聴 p 確定 Esc 戻る q 終了"
+	help := "j Pitch v 試聴 p 確定 Esc戻る q終了"
 	if s.Offline {
-		help = "r 名前 s 別名保存 q 終了"
+		help = "j Pitch r 名前 s 別名保存 q 終了"
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		"↑↓ 候補  ←→ 段  Enter 置換  + 追加",
 		"x 削除 d 複製 h/l 移動 z size w 分岐",
 		"/ 検索 f★ g絞込 o最近 u Undo ^Y Redo", help}
+	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
+		lines[3] = fmt.Sprintf("RIG Pitch %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
+	}
+	if b.prompt == "Pitch" {
+		lines[6] = "半音 -24〜24 (整数)  Mix 0〜1"
+		lines[7] = "例  -7 0.75  (変換音 75%)"
+		lines[8] = "どちらかが 0 なら無効"
+		lines[9] = "Enter 確定  Esc 取消"
+	}
 	if b.prompt == "Filter" {
 		lines[6] = "例  kind:NAM tag:clean"
 		lines[7] = "NAME: PATH: AUTHOR: MAKE: GEAR: TAG:"
