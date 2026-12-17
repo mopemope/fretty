@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -25,7 +26,8 @@ const usage = `使い方:
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
   fretty config validate [--file PATH]  (既定は XDG の fretty/config.toml)
-  fretty library list [--dir DIR] [--filter TEXT]
+  fretty config paths [--file PATH]  (設定ファイルと参照先を表示)
+  fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N]
   fretty model check --file PATH.nam [--size default|smallest|full]
   fretty tui [--file PATH] --library [DIR]  (オフライン編集)
@@ -57,7 +59,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	case len(args) >= 2 && args[0] == "library" && args[1] == "list":
 		opts := args[2:]
-		var dir, query string
+		var path, dir, query string
+		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
+			path, opts = opts[1], opts[2:]
+		}
 		if len(opts) >= 2 && opts[0] == "--dir" && opts[1] != "" {
 			dir, opts = opts[1], opts[2:]
 		}
@@ -67,15 +72,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprint(stderr, usage)
 			return 2
 		}
-		cfg := config.Config{LibraryDir: dir}
-		if dir == "" {
+		var cfg config.Config
+		if path != "" || dir == "" {
 			var err error
-			cfg, err = config.LoadResolved("")
+			cfg, err = config.LoadResolved(path)
 			if err != nil {
 				fmt.Fprintln(stderr, err)
 				return 1
 			}
 		}
+		cfg.LibraryDir = dir
 		catalog, err := library.ScanConfig(cfg)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -111,7 +117,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			path, opts = opts[1], opts[2:]
 		}
 		if args[0] == "tui" && (len(opts) == 1 || len(opts) == 2 && opts[1] != "") && opts[0] == "--library" {
-			cfg, err := optionalConfig(path)
+			load := config.LoadResolved
+			if len(opts) == 2 {
+				load = optionalConfig
+			}
+			cfg, err := load(path)
 			if err != nil {
 				fmt.Fprintln(stderr, err)
 				return 1
@@ -329,10 +339,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintln(stdout, path)
-	case (len(args) == 2 || len(args) == 4 && args[2] == "--file" && args[3] != "") && args[0] == "config" && args[1] == "validate":
+	case (len(args) == 2 || len(args) == 4 && args[2] == "--file" && args[3] != "") && args[0] == "config" && (args[1] == "validate" || args[1] == "paths"):
 		var path string
 		if len(args) == 4 {
 			path = args[3]
+		}
+		if args[1] == "paths" {
+			if err := printConfigPaths(stdout, path); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 0
 		}
 		if _, err := config.LoadResolved(path); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -344,6 +361,42 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return 0
+}
+
+// Show the same bases used by the library without printing audio identifiers.
+func printConfigPaths(out io.Writer, path string) error {
+	var err error
+	if path == "" {
+		path, err = config.DefaultPath()
+		if err != nil {
+			return err
+		}
+	}
+	if !filepath.IsAbs(path) {
+		dir, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		// Open the caller's exact path, including symlink/.. components.
+		path = strings.TrimSuffix(dir, "/") + "/" + path
+	}
+	cfg, err := config.LoadResolved(path)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "config = %q\n", path)
+	for _, entry := range []struct{ name, path string }{
+		{"model_dir", cfg.ModelDir}, {"ir_dir", cfg.IRDir},
+		{"preset_dir", cfg.PresetDir}, {"rig_dir", cfg.RigDir},
+		{"model_file", cfg.ModelFile},
+	} {
+		if entry.path == "" {
+			fmt.Fprintf(out, "%s = (未設定)\n", entry.name)
+		} else {
+			fmt.Fprintf(out, "%s = %q\n", entry.name, entry.path)
+		}
+	}
+	return nil
 }
 
 // Offline Rig commands also work without a device configuration.

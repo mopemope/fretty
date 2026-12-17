@@ -356,3 +356,63 @@ file = "cab.wav"
 		t.Fatal(out.String())
 	}
 }
+
+func TestConfigPathsAndExplicitLibrary(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	path, err := config.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := "model_dir = '../my amps'\nir_dir = 'irs'\npreset_dir = 'presets'\nrig_dir = 'rigs'\n"
+	body := settings + strings.Replace(string(data), `model_file = ""`, `model_file = "head.nam"`, 1)
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(args ...string) string {
+		t.Helper()
+		var out, errs bytes.Buffer
+		if code := run(args, &out, &errs); code != 0 || errs.Len() != 0 {
+			t.Fatalf("%v: %d %s", args, code, errs.String())
+		}
+		return out.String()
+	}
+	paths := check("config", "paths")
+	for _, want := range []string{path, root + "/my amps/head.nam", root + "/fretty/irs", root + "/fretty/presets", root + "/fretty/rigs"} {
+		if !strings.Contains(paths, want) {
+			t.Fatal(paths)
+		}
+	}
+	if strings.Contains(paths, "YOUR_") {
+		t.Fatal("printed device identifiers")
+	}
+	t.Chdir(root)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if got := check("config", "paths", "--file", "fretty/config.toml"); got != paths {
+		t.Fatal(got)
+	}
+	if err := os.Mkdir("my amps", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("my amps/head.nam", []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{"irs", "presets", "rigs"} {
+		if err := os.Mkdir(filepath.Join("fretty", folder), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile("fretty/irs/cab.wav", []byte("data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := check("library", "list", "--file", path); !strings.Contains(got, "head.nam") || !strings.Contains(got, "cab.wav") {
+		t.Fatal(got)
+	}
+	if got := check("library", "list", "--file", path, "--dir", "my amps"); !strings.Contains(got, "head.nam") || strings.Contains(got, "cab.wav") {
+		t.Fatal(got)
+	}
+}

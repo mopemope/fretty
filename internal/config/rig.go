@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -40,13 +39,6 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 		Input   *int             `json:"input_db"`
 		Output  *int             `json:"output_db"`
 		Blocks  []jsontext.Value `json:"blocks"`
-	}
-	st, err := os.Stat(path)
-	if err != nil {
-		return Preset{}, err
-	}
-	if !st.Mode().IsRegular() {
-		return Preset{}, errors.New("rig は通常ファイルが必要です")
 	}
 	raw.Gate = dsp.DefaultGate()
 	var value jsontext.Value
@@ -83,7 +75,7 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 		}
 	}
 	if err := json.Unmarshal(value, &raw, json.RejectUnknownMembers(true)); err != nil {
-		return Preset{}, err
+		return Preset{}, fieldError(err)
 	}
 	valid := func(v *int) bool { return v != nil && *v >= dsp.MinGainDB && *v <= dsp.MaxGainDB }
 	if raw.Gate.Release == 0 {
@@ -120,7 +112,7 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 		if _, ok := fields["size"]; ok && b.Size == "" {
 			return Preset{}, errors.New("size が不正です")
 		}
-		if strings.TrimSpace(b.File) == "" || strings.TrimSpace(b.ID) == "" {
+		if !validNonemptyString(b.File) || strings.TrimSpace(b.ID) == "" {
 			return Preset{}, errors.New("block に file と id が必要です")
 		}
 		switch b.Role {

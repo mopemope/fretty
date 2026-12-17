@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -92,6 +93,14 @@ func tomlValue(value any) (any, error) {
 
 // Return the original bytes for library change detection, including TOML comments.
 func readFile(path string, dst any) ([]byte, error) {
+	// Check before opening so a FIFO cannot stall validation or startup.
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errors.New("設定には通常ファイルが必要です")
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -107,7 +116,12 @@ func readFile(path string, dst any) ([]byte, error) {
 	source := data
 	if strings.EqualFold(filepath.Ext(path), ".toml") {
 		var table map[string]any
-		if toml.Unmarshal(data, &table) != nil {
+		if err := toml.Unmarshal(data, &table); err != nil {
+			var syntax *toml.DecodeError
+			if errors.As(err, &syntax) {
+				line, col := syntax.Position()
+				return nil, fmt.Errorf("TOML の構文エラー（%d 行 %d 列）", line, col)
+			}
 			return nil, errors.New("設定のTOMLまたは型が不正です")
 		}
 		if _, err := tomlValue(table); err != nil {
@@ -119,9 +133,34 @@ func readFile(path string, dst any) ([]byte, error) {
 		}
 	}
 	if err := json.Unmarshal(data, dst, json.RejectUnknownMembers(true)); err != nil {
-		return nil, errors.New("設定の形式、キー名または型が不正です")
+		return nil, fieldError(err)
 	}
 	return source, nil
+}
+
+// Report field locations without quoting the input line or device values.
+func fieldError(err error) error {
+	var field *json.SemanticError
+	if errors.As(err, &field) && field.JSONPointer != "" {
+		key := strings.ReplaceAll(strings.TrimPrefix(string(field.JSONPointer), "/"), "/", ".")
+		if errors.Is(err, json.ErrUnknownName) {
+			switch key {
+			case "audio.model_dir", "audio.ir_dir", "audio.preset_dir", "audio.rig_dir", "audio.model_file":
+				return fmt.Errorf("%s は audio の外に指定してください（TOML では [audio] より前）", strings.TrimPrefix(key, "audio."))
+			}
+			return fmt.Errorf("未知の設定キー %q", key)
+		}
+		return fmt.Errorf("設定 %q の型または値が不正です", key)
+	}
+	var syntax *jsontext.SyntacticError
+	if errors.As(err, &syntax) {
+		return fmt.Errorf("JSON の構文エラー（位置 %d バイト）", syntax.ByteOffset)
+	}
+	return errors.New("設定の形式、キー名または型が不正です")
+}
+
+func validNonemptyString(value string) bool {
+	return strings.TrimSpace(value) != "" && !strings.ContainsRune(value, 0)
 }
 
 // ValidBlockFrames applies the same limits to device files and TUI overrides.
@@ -149,10 +188,10 @@ func Load(path string) (Config, error) {
 	if a == nil {
 		return Config{}, errors.New("audio が必要です")
 	}
-	if a.InputDevice == nil || strings.TrimSpace(*a.InputDevice) == "" {
+	if a.InputDevice == nil || !validNonemptyString(*a.InputDevice) {
 		return Config{}, errors.New("audio.input_device が必要です")
 	}
-	if a.OutputDevice == nil || strings.TrimSpace(*a.OutputDevice) == "" {
+	if a.OutputDevice == nil || !validNonemptyString(*a.OutputDevice) {
 		return Config{}, errors.New("audio.output_device が必要です")
 	}
 	if a.InputChannel == nil || *a.InputChannel < 0 {
@@ -174,12 +213,12 @@ func Load(path string) (Config, error) {
 		{"model_dir", raw.ModelDir}, {"ir_dir", raw.IRDir},
 		{"preset_dir", raw.PresetDir}, {"rig_dir", raw.RigDir},
 	} {
-		if field.dir == nil || (*field.dir != "" && strings.TrimSpace(*field.dir) == "") {
+		if field.dir == nil || (*field.dir != "" && !validNonemptyString(*field.dir)) {
 			return Config{}, errors.New(field.key + " はフォルダーのパスを指定してください")
 		}
 	}
-	if raw.ModelFile == nil {
-		return Config{}, errors.New("model_file は文字列で指定してください")
+	if raw.ModelFile == nil || (*raw.ModelFile != "" && !validNonemptyString(*raw.ModelFile)) {
+		return Config{}, errors.New("model_file はパスまたは空文字列を指定してください")
 	}
 	return Config{
 		PresetDir:     *raw.PresetDir,
@@ -208,7 +247,11 @@ func LoadResolved(path string) (Config, error) {
 	}
 	cfg, err := Load(path)
 	if err != nil {
-		return Config{}, err
+		var fileErr *os.PathError
+		if errors.As(err, &fileErr) {
+			return Config{}, fmt.Errorf("%q: %w", fileErr.Path, fileErr.Err)
+		}
+		return Config{}, fmt.Errorf("%q: %w", path, err)
 	}
 	base := filepath.Dir(path)
 	for _, dir := range []*string{&cfg.ModelDir, &cfg.IRDir, &cfg.PresetDir, &cfg.RigDir} {
@@ -219,8 +262,9 @@ func LoadResolved(path string) (Config, error) {
 	if cfg.ModelDir != "" {
 		base = cfg.ModelDir
 	}
-	if strings.TrimSpace(cfg.ModelFile) != "" && !filepath.IsAbs(cfg.ModelFile) {
-		cfg.ModelFile = filepath.Join(base, cfg.ModelFile)
+	if cfg.ModelFile != "" && !filepath.IsAbs(cfg.ModelFile) {
+		// Preserve embedded .. and trailing separators for the OS, as for Presets.
+		cfg.ModelFile = strings.TrimSuffix(base, "/") + "/" + cfg.ModelFile
 	}
 	return cfg, nil
 }

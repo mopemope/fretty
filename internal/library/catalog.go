@@ -39,6 +39,7 @@ type Entry struct {
 }
 
 type Catalog struct {
+	folders []string // Original scan request, including missing configured directories.
 	roots   []string
 	dirs    config.AssetDirs
 	Dir     string
@@ -63,6 +64,22 @@ func ScanConfig(cfg config.Config) (*Catalog, error) {
 	return scan([]string{cfg.RigDir, cfg.ModelDir, cfg.IRDir, cfg.PresetDir}, cfg.AssetDirs)
 }
 
+// Rescan builds a separate catalog without reading mutable entry state.
+func (c *Catalog) Rescan() (*Catalog, error) {
+	next, err := scan(c.folders, c.dirs)
+	if err != nil {
+		return nil, err
+	}
+	// A missing root is optional at startup, but publishing a partial
+	// refresh would drop favorites and recent history for that entire root.
+	for _, root := range c.roots {
+		if !slices.Contains(next.roots, root) {
+			return nil, errors.New("フォルダーが見つかりません " + root)
+		}
+	}
+	return next, nil
+}
+
 func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
 		if *base != "" {
@@ -73,7 +90,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 			*base = abs
 		}
 	}
-	c := &Catalog{dirs: dirs}
+	c := &Catalog{dirs: dirs, folders: make([]string, len(folders))}
 	var missing error
 	for i, folder := range folders {
 		if folder == "" {
@@ -83,6 +100,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 		if err != nil {
 			return nil, err
 		}
+		c.folders[i] = root
 		// Keep rig_dir as the save destination even if it is missing.
 		if i == 0 {
 			c.Dir = root

@@ -123,6 +123,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case midiEvent:
 		return p.midi(msg)
+	case rescanResult:
+		p.browser.finishRescan(msg)
+		return p, nil
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case meterTick:
@@ -409,6 +412,9 @@ func (p panel) ampLines(w int, state string) []string {
 					if !p.muted && ansi.StringWidth(lines[0]+hint) > w {
 						hint = " a 詳細 ?キー"
 					}
+				}
+				if extra := "  F5 再スキャン"; ansi.StringWidth(lines[0]+hint+extra) <= w {
+					hint += extra
 				}
 				lines[0] = ansi.Truncate(lines[0], w-ansi.StringWidth(hint), "…") + hint
 			}
