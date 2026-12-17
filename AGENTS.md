@@ -25,11 +25,13 @@ Use [architecture](docs/architecture.md) for contracts, [README](README.md) for 
 
 ## Branches and push
 
-Replace NAME with the task name. Never use main or develop as push source or destination.
+The [branch ruleset](https://github.com/mopemope/fretty.go/rules/29858486) protects `develop` and `main` with no bypasses. Direct pushes, force pushes and deletion are prohibited. Both branches require a PR and the GitHub Actions check `Linux / Go`. GitHub requires neither reviewer approval nor an up-to-date PR branch. Still perform the [self-review](#review-and-draft-pr) before merging.
+
+Replace NAME with the task name. Never use `main` or `develop` as a Git push source or destination. Selecting `develop` as the head of a PR to `main` uses the existing remote branch.
 
 1. From latest origin/develop run `git switch --no-track -c codex/NAME origin/develop`. Immediately and on resume check `git status -sb` and `git branch -vv`.
 2. Before every push recheck current branch and upstream. Allow only unset or matching origin branch. Stop, correct any other upstream and recheck.
-3. Always use full refspecs. Never rely on push.default=tracking or omit the destination. Run `git push --dry-run --porcelain origin refs/heads/codex/NAME:refs/heads/codex/NAME`. Verify repository and exactly one matching branch. Only then run `git push -u origin refs/heads/codex/NAME:refs/heads/codex/NAME`. Verify result and upstream with `git status -sb`. Immediately report mistakes. Never force push without permission.
+3. Always use full refspecs. Never rely on push.default=tracking or omit the destination. Run `git push --dry-run --porcelain origin refs/heads/codex/NAME:refs/heads/codex/NAME`. Verify repository and exactly one matching branch. Only then run `git push -u origin refs/heads/codex/NAME:refs/heads/codex/NAME`. Verify result and upstream with `git status -sb`. Immediately report mistakes. Never force push a work branch without permission.
 
 ## Verification
 
@@ -46,5 +48,7 @@ Use -v for filtered tests. Never count zero matches or skips as passes. Check co
 
 1. Review the entire diff including new files for omissions, regressions, failure paths, missing tests and unrelated files.
 2. Address findings, add regressions, review again and verify the final version. Hold the PR for unresolved findings or failed checks and report impact.
-3. Commit only reviewed and verified changes. Follow [push rules](#branches-and-push). Create a draft PR against develop or update the existing task PR. Include changes, review fixes, results and omissions.
-4. Report PR link and CI. Do not mark ready or merge without explicit instruction.
+3. Commit only reviewed and verified changes. Follow [push rules](#branches-and-push). Open or update a draft PR from `codex/NAME` to `develop`. Include changes, review fixes, results and omissions.
+4. Only with separate owner approval, open a promotion PR from `develop` to `main`. Review the full change since `main`. Route fixes through a work branch and a PR to `develop`, then recheck the promotion PR.
+5. For either PR, verify the head and base, address review findings and confirm that `Linux / Go` passed on the latest revision. Report the PR link and CI result. Do not mark ready or merge without explicit instruction.
+6. After each merge, check the destination branch's CI. Leave automatic deletion enabled for merged work branches. Verify that `develop` remains after promotion.
