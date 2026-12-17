@@ -4,6 +4,7 @@
 
 ## #74 後の方針
 
+- **初回の確認は [`make demo`](../README.md#無音で-tui-を試す)。** 合成入力で無音の TUI を起動する。機材設定や外部モデルは不要。JCM800 の実出力は手動準備後に `make demo-riff` または `make demo-guitar` で確認する。
 - **NAM は手動取得と[ローカルライブラリ](../README.md#ローカルライブラリ)を標準の手順とする。** 利用者が選んだ `.nam` を Git 管理外のフォルダーに置き、作者・配布ページ・利用条件・SHA256 を記録する。`library list` で候補を探し、`model check` で互換性を確認して、`tui --library` で Rig を作成する。比較用の固定モデルは維持する。
 - **公式 API 連携は後回し。** ローカル利用や検証に PR 8f は不要。8a〜8e の調査とモックを保持し、実サービスへの接続、問い合わせの送信、アプリからの自動取得は行わない。
 - **[診断 v4 のオフライン集計](../README.md#切替の診断)を実装。** `diagnostics summary FILE` で通常時と切替時の負荷、要求ごとの結果と理由、再起動の成否・時間、欠測を確認できる。[合成ログ](../internal/diagnostics/summary_test.go)と [Null 出力](../internal/audio/library_linux_test.go)で検証。固定経路の v1〜v3 は引き続き `diagnostics compare` を使う。
