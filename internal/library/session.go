@@ -198,9 +198,15 @@ func (d *Draft) Apply(key string, e Entry) error {
 			return nil
 		}
 		if key == "enter" && len(blocks) > 0 {
-			b := e.Block(blocks[i].ID)
+			old := blocks[i]
+			b := e.Block(old.ID)
+			// Reselecting the same pinned NAM must not discard its role or size.
+			if old.Kind == "nam" && b.Kind == "nam" && old.File == b.File &&
+				old.SHA256 != "" && strings.EqualFold(old.SHA256, b.SHA256) {
+				return nil
+			}
 			// Keep the chosen IR use when replacing its WAV.
-			if old := blocks[i]; b.Kind == "ir" && old.Kind == "ir" && (old.Role == "room" || old.Role == "reverb" || old.Role == "cab") {
+			if b.Kind == "ir" && old.Kind == "ir" && (old.Role == "room" || old.Role == "reverb" || old.Role == "cab") {
 				b.Role = old.Role
 			}
 			b.Branch = blocks[i].Branch

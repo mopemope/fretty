@@ -41,6 +41,11 @@ func TestLibraryNAMRole(t *testing.T) {
 	if role() != "amp_cab" || !strings.Contains(p.View().Content, "警告: amp_cab + cab IR") || !strings.Contains(p.View().Content, "default amp_cab") {
 		t.Fatal(p.View().Content)
 	}
+	sendLibrary(&p, tea.KeyUp)
+	sendLibrary(&p, tea.KeyEnter)
+	if role() != "amp_cab" || !strings.Contains(p.View().Content, "警告: amp_cab + cab IR") {
+		t.Fatal("reselecting the NAM lost the warning", p.View().Content)
+	}
 	if err := library.SaveAs(s.Dir, "roles.json", b.draft.Preset); err != nil {
 		t.Fatal(err)
 	}

@@ -21,14 +21,24 @@ func TestNAMRole(t *testing.T) {
 	if err := d.SetNAMRole("amp_cab"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Apply("enter", Entry{Kind: "nam", Path: "replacement.nam", Gear: "amp_cab"}); err != nil {
-		t.Fatal(err)
+	same := Entry{Kind: "nam", Path: before.File, Hash: before.SHA256}
+	current := d.Preset.Rig
+	if err := d.Apply("enter", same); err != nil || d.Preset.Rig != current {
+		t.Fatal("reselecting the same NAM changed the draft", err)
 	}
-	if d.Preset.Rig.Blocks[0].Role != "" {
-		t.Fatal("assumed replacement role")
-	}
-	d.Undo(false)
-	if d.Preset.Rig.Blocks[0].Role != "amp_cab" {
-		t.Fatal("undo lost role")
+	for _, replacement := range []Entry{
+		{Kind: "nam", Path: "replacement.nam", Hash: before.SHA256, Gear: "amp_cab"},
+		{Kind: "nam", Path: before.File, Hash: "different"},
+	} {
+		if err := d.Apply("enter", replacement); err != nil {
+			t.Fatal(err)
+		}
+		if d.Preset.Rig.Blocks[0].Role != "" {
+			t.Fatal("assumed replacement role")
+		}
+		d.Undo(false)
+		if d.Preset.Rig.Blocks[0].Role != "amp_cab" {
+			t.Fatal("undo lost role")
+		}
 	}
 }
