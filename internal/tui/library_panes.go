@@ -44,7 +44,28 @@ func joinPanes(left, right []string, lw, rw int) []string {
 	return left
 }
 
-// Only use the catalog snapshot. Stage hash lookups belong in the full detail view.
+// Check the unfiltered scan snapshot, never the filesystem during redraw.
+func (b *browser) referenceWarnings(e library.Entry) []string {
+	var warnings []string
+	for i, stage := range e.Stages {
+		_, path := stagePaths(e.Path, stage.Path)
+		id, ok := b.assets[path]
+		var reason string
+		switch {
+		case path == "":
+			reason = "未照合"
+		case !ok || b.session.Entries[id].Kind != stage.Kind:
+			reason = "一覧なし"
+		case stage.SHA256 != "" && !strings.EqualFold(stage.SHA256, b.session.Entries[id].Hash):
+			reason = "SHA256 不一致"
+		default:
+			continue
+		}
+		warnings = append(warnings, fmt.Sprintf("! %d段 %s %s", i+1, strings.ToUpper(stage.Kind), reason))
+	}
+	return warnings
+}
+
 func (b *browser) filePreview(e library.Entry, height int) []string {
 	if e.Path == "" {
 		return []string{"ファイル詳細", "選択なし"}
@@ -58,12 +79,17 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 		}
 		rows = append(rows, label+"  "+value)
 	}
+	warnings := b.referenceWarnings(e)
+	if len(warnings) > 2 {
+		warnings = []string{warnings[0], fmt.Sprintf("ほか %d 件の警告", len(warnings)-1)}
+	}
+	rows = append(rows, warnings...)
 	add("名前", e.Name)
 	add("相対パス", b.session.RelativePath(e.Path))
 	add("作者", e.Author)
 	add("配布元", e.Source)
 	add("利用条件", e.License)
-	if height >= 10 && len(e.Hash) == 64 && strings.Trim(e.Hash, "0123456789abcdefABCDEF") == "" {
+	if height-len(warnings) >= 10 && len(e.Hash) == 64 && strings.Trim(e.Hash, "0123456789abcdefABCDEF") == "" {
 		rows = append(rows, "SHA256", e.Hash[:32], e.Hash[32:])
 	} else {
 		add("SHA256", e.Hash)
