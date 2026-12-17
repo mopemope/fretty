@@ -1,0 +1,15 @@
+schema_version = 1
+
+# Relative paths start at this file. model_file is relative to model_dir.
+# model_dir = "/home/user/Music/NAM"
+# ir_dir = "/home/user/Music/IR"
+# preset_dir = "presets"
+# rig_dir = "rigs"
+model_file = ""
+
+[audio]
+input_device = "YOUR_INPUT"
+output_device = "YOUR_OUTPUT"
+input_channel = 0
+sample_rate_hz = 48000
+block_frames = 128

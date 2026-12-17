@@ -70,15 +70,16 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	if ctx.Err() != nil {
 		return nil
 	}
-	if cfg.Compare != [2]string{} && (!interactive || !cfg.Riff || cfg.LibraryDir != "" || cfg.HasEffects() || path != "") {
+	withLibrary := cfg.ConfiguredLibrary || cfg.LibraryDir != ""
+	if cfg.Compare != [2]string{} && (!interactive || !cfg.Riff || withLibrary || cfg.HasEffects() || path != "") {
 		return errors.New("モデル比較は専用のリフ再生のみです")
 	}
-	if cfg.LibraryDir != "" && (!interactive || cfg.Riff || cfg.Rig == nil) {
+	if withLibrary && (!interactive || cfg.Riff || cfg.Rig == nil) {
 		return errors.New("ライブラリ切替は実入力 Rig のみです")
 	}
 	var catalog *library.Catalog
-	if cfg.LibraryDir != "" {
-		catalog, err = library.Scan(cfg.LibraryDir)
+	if withLibrary {
+		catalog, err = library.ScanConfig(cfg)
 		if err != nil {
 			return err
 		}
@@ -90,7 +91,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		if e != nil {
 			return fmt.Errorf("diagnostics: %w", e)
 		}
-		if cfg.LibraryDir == "" {
+		if !withLibrary {
 			d = newDiagnostics(cfg, interactive)
 			defer func() { err = errors.Join(err, d.finish(f, 2*time.Second)) }()
 		} else {
@@ -98,10 +99,16 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 			defer func() { err = errors.Join(err, writeDiagnostics(f, 2*time.Second, report)) }()
 		}
 	}
-	if cfg.LibraryDir == "" {
+	if !withLibrary {
 		return runStream(ctx, cfg, in, w, interactive, d, nil, nil, start)
 	}
 	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
+	session.RestoreSelection()
+	defer func() {
+		if saveErr := session.SaveSelection(); saveErr != nil {
+			_ = writeStartup(ctx, w, fmt.Sprintf("ライブラリの状態を保存できません: %v\n", saveErr))
+		}
+	}()
 	session.PreparePlayback = func(ctx context.Context, p config.Preset) (*library.Ready, error) {
 		if cfg.Oversample {
 			ready, _, err := prepareOversample(ctx, p, cfg.Audio, checkSingle)

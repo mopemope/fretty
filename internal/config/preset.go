@@ -1,8 +1,9 @@
 package config
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
-	"path/filepath"
 	"strings"
 
 	"github.com/mopemope/fretty.go/internal/dsp"
@@ -11,7 +12,7 @@ import (
 // Preset holds the model and initial gains. Legacy configurations start unnamed at 0 dB.
 type Preset struct {
 	RigPath           string `json:"-"` // Absolute source path for catalog navigation only.
-	RigHash           string // Digest of the source Rig JSON, never serialized.
+	RigHash           string // Digest of the source library file, never serialized.
 	Rig               *dsp.Rig
 	Name              string
 	ModelFile         string
@@ -19,6 +20,18 @@ type Preset struct {
 }
 
 func LoadPreset(path string) (Preset, error) {
+	return LoadPresetWithModelDir(path, "")
+}
+
+func LoadPresetWithModelDir(path, modelDir string) (Preset, error) {
+	var value jsontext.Value
+	if _, err := readFile(path, &value); err != nil {
+		return Preset{}, err
+	}
+	return decodePreset(path, modelDir, value)
+}
+
+func decodePreset(path, modelDir string, value jsontext.Value) (Preset, error) {
 	var raw struct {
 		SchemaVersion *int    `json:"schema_version"`
 		Name          *string `json:"name"`
@@ -26,8 +39,8 @@ func LoadPreset(path string) (Preset, error) {
 		InputDB       *int    `json:"input_db"`
 		OutputDB      *int    `json:"output_db"`
 	}
-	if err := readJSON(path, &raw); err != nil {
-		return Preset{}, err
+	if err := json.Unmarshal(value, &raw, json.RejectUnknownMembers(true)); err != nil {
+		return Preset{}, errors.New("設定の形式、キー名または型が不正です")
 	}
 	if raw.SchemaVersion == nil || *raw.SchemaVersion != 1 {
 		return Preset{}, errors.New("schema_version は 1 が必要です")
@@ -42,11 +55,6 @@ func LoadPreset(path string) (Preset, error) {
 	if !valid(raw.InputDB) || !valid(raw.OutputDB) {
 		return Preset{}, errors.New("input_db と output_db は -60〜12 の整数が必要です")
 	}
-	model := *raw.ModelFile
-	if !filepath.IsAbs(model) {
-		// Leave symlinks, .. and trailing separators for the OS to resolve.
-		dir, _ := filepath.Split(path)
-		model = dir + model
-	}
+	model := resolveAsset(path, modelDir, *raw.ModelFile)
 	return Preset{Name: *raw.Name, ModelFile: model, InputDB: *raw.InputDB, OutputDB: *raw.OutputDB}, nil
 }

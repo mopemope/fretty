@@ -16,6 +16,20 @@ import (
 )
 
 func LoadRig(path string) (Preset, error) {
+	return LoadRigWithDirs(path, AssetDirs{})
+}
+
+func LoadRigWithDirs(path string, dirs AssetDirs) (Preset, error) {
+	return loadRigFile(path, dirs, false)
+}
+
+// LoadLibraryFile classifies and hashes the same snapshot. A single-model
+// preset has ModelFile set and no Rig, just like LoadPreset.
+func LoadLibraryFile(path string, dirs AssetDirs) (Preset, error) {
+	return loadRigFile(path, dirs, !strings.EqualFold(filepath.Ext(path), ".rig"))
+}
+
+func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) {
 	var raw struct {
 		Pitch   dsp.Pitch        `json:"pitch"`
 		Mixer   jsontext.Value   `json:"mixer"`
@@ -36,8 +50,27 @@ func LoadRig(path string) (Preset, error) {
 	}
 	raw.Gate = dsp.DefaultGate()
 	var value jsontext.Value
-	if err := readJSON(path, &value); err != nil {
+	sourceBytes, err := readFile(path, &value)
+	if err != nil {
 		return Preset{}, err
+	}
+	// Retain the existing JSON digest, which excludes outer whitespace.
+	if !strings.EqualFold(filepath.Ext(path), ".toml") {
+		sourceBytes = value
+	}
+	if allowPreset {
+		var fields map[string]jsontext.Value
+		if err := json.Unmarshal(value, &fields); err != nil {
+			return Preset{}, err
+		}
+		if _, ok := fields["model_file"]; ok {
+			p, err := decodePreset(path, dirs.ModelDir, value)
+			if err != nil {
+				return Preset{}, err
+			}
+			p.RigHash = fmt.Sprintf("%x", sha256.Sum256(sourceBytes))
+			return p, nil
+		}
 	}
 	dec := jsontext.NewDecoder(bytes.NewReader(value))
 	for {
@@ -59,7 +92,6 @@ func LoadRig(path string) (Preset, error) {
 	if raw.Version != 1 || strings.TrimSpace(raw.Name) == "" || !valid(raw.Input) || !valid(raw.Output) || len(raw.Blocks) < 1 || len(raw.Blocks) > 8 {
 		return Preset{}, errors.New("rig の version、名前、ゲイン、ブロック数が不正です")
 	}
-	dir, _ := filepath.Split(path)
 	if err := raw.Pitch.Validate(); err != nil {
 		return Preset{}, err
 	}
@@ -100,9 +132,14 @@ func LoadRig(path string) (Preset, error) {
 		default:
 			return Preset{}, fmt.Errorf("不明な role %q", b.Role)
 		}
-		if !filepath.IsAbs(b.File) {
-			b.File = dir + b.File
+		var base string
+		switch b.Kind {
+		case "nam":
+			base = dirs.ModelDir
+		case "ir":
+			base = dirs.IRDir
 		}
+		b.File = resolveAsset(path, base, b.File)
 		r.Blocks = append(r.Blocks, b)
 	}
 	if _, err := r.SplitIndex(); err != nil {
@@ -112,7 +149,7 @@ func LoadRig(path string) (Preset, error) {
 	if err != nil {
 		return Preset{}, err
 	}
-	return Preset{RigPath: source, RigHash: fmt.Sprintf("%x", sha256.Sum256(value)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, Rig: r}, nil
+	return Preset{RigPath: source, RigHash: fmt.Sprintf("%x", sha256.Sum256(sourceBytes)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, Rig: r}, nil
 }
 
 func (p Preset) HasEffects() bool { return p.ModelFile != "" || p.Rig != nil }

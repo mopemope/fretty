@@ -98,7 +98,7 @@ func TestLibraryDetailsSameName(t *testing.T) {
 		}
 	}
 	sendLibrary(&p, tea.KeyEsc)
-	if p.quitting || !p.browser.visible || p.browser.details != nil || p.browser.cursor != 1 || p.browser.query != "kind:nam" || !reflect.DeepEqual(before, s.Entries) {
+	if p.quitting || !p.browser.visible || p.browser.details != nil || p.browser.cursor != 1 || p.browser.view().Query != "kind:nam" || !reflect.DeepEqual(before, s.Entries) {
 		t.Fatal("changed selection/catalog")
 	}
 }
@@ -302,7 +302,7 @@ func TestLibraryDetailsRigStages(t *testing.T) {
 	sendLibrary(&p, '[')
 	check("4/4段 POST IR")
 	sendLibrary(&p, tea.KeyEsc)
-	if p.browser.details != nil || p.browser.query != "kind:rig" || len(p.browser.draft.Preset.Rig.Blocks) != 1 {
+	if p.browser.details != nil || p.browser.view().Query != "kind:rig" || len(p.browser.draft.Preset.Rig.Blocks) != 1 {
 		t.Fatal("changed editor")
 	}
 }

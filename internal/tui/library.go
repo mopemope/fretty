@@ -6,6 +6,7 @@ import (
 	"io"
 	"math/big"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -18,37 +19,59 @@ import (
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
-func RunLibrary(in io.Reader, out io.Writer, dir string) error {
-	c, err := library.Scan(dir)
+func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
+	c, err := library.ScanConfig(cfg)
 	if err != nil {
 		return err
 	}
 	p := config.Preset{Name: "New Rig", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate()}}
 	model := newPanel(&dsp.Controls{}, "OFFLINE", p)
-	model.browser = newBrowser(&library.Session{Catalog: c, Offline: true}, p)
+	session := &library.Session{Catalog: c, Offline: true}
+	session.RestoreSelection()
+	model.browser = newBrowser(session, p)
 	_, err = tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out)).Run()
+	if saveErr := session.SaveSelection(); saveErr != nil {
+		fmt.Fprintln(out, "ライブラリの状態を保存できません:", saveErr)
+	}
 	return err
+}
+
+var libraryKinds = [...]string{"all", "nam", "ir", "preset", "rig"}
+
+type libraryTab struct {
+	recentIDs []int // Includes files hidden by search or favorites.
+	ids       []int
+	cursor    int
 }
 
 type browser struct {
 	// Only compare identity until the worker returns its private draft.
-	validating                       *library.Draft
-	midiTarget                       *library.Entry // latest requested Rig while a MIDI switch is pending
-	session                          *library.Session
-	cancel                           context.CancelFunc
-	queued                           string
-	livePreview                      bool
-	poll                             library.PollFade
-	pending                          libraryResult
-	original                         config.Preset
-	draft                            library.Draft
-	mixer                            *mixerEditor
-	details                          *entryDetails
-	visible, busy, favorites, recent bool
-	switching, interrupted           bool
-	ids                              []int
-	cursor                           int
-	query, prompt, text, status      string
+	validating             *library.Draft
+	midiTarget             *library.Entry // latest requested Rig while a MIDI switch is pending
+	session                *library.Session
+	cancel                 context.CancelFunc
+	queued                 string
+	livePreview            bool
+	poll                   library.PollFade
+	pending                libraryResult
+	original               config.Preset
+	draft                  library.Draft
+	mixer                  *mixerEditor
+	details                *entryDetails
+	helpSearch             *keySearch
+	helpPage               int // 1-based, zero when closed.
+	visible, busy          bool
+	switching, interrupted bool
+	tabs                   [len(libraryKinds)]libraryTab
+	tab                    int
+	*libraryTab            // Active list and cursor. Switching tabs leaves the draft untouched.
+	prompt, text, status   string
+	saveReturnPrompt       string // Return to the list after Enter, or the search prompt after history edits.
+	historyPos             int    // Zero is the unfinished input.
+	searchDraft            string
+	historyMatches         []string
+	clearRecentTab         int      // Index of the confirmation target, independent of the visible tab.
+	clearHistoryTabs       []string // Pending confirmation, scoped to one tab or all tabs.
 }
 
 func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
@@ -72,14 +95,79 @@ func (b *browser) interruptSwitch() {
 
 func newBrowser(s *library.Session, p config.Preset) *browser {
 	b := &browser{session: s, original: p, visible: s.Offline, draft: library.Draft{Preset: library.Clone(p)}}
+	b.tab = max(0, slices.Index(libraryKinds[:], s.ActiveTab()))
 	b.filter()
 	return b
 }
 
-func (b *browser) filter() {
-	b.ids = b.session.Filter(b.query, b.favorites, b.recent)
-	b.cursor = 0
+func (b *browser) view() library.TabView {
+	return b.session.View(libraryKinds[b.tab])
 }
+
+func (b *browser) filter() {
+	// Partition before applying each tab's search, including ALL.
+	for i := range b.tabs {
+		b.tabs[i].ids = b.tabs[i].ids[:0]
+	}
+	for id := range b.session.Entries {
+		b.tabs[0].ids = append(b.tabs[0].ids, id)
+		kind := b.session.Entries[id].Kind
+		for i := 1; i < len(libraryKinds); i++ {
+			if kind == libraryKinds[i] {
+				b.tabs[i].ids = append(b.tabs[i].ids, id)
+				break
+			}
+		}
+	}
+	for i, kind := range libraryKinds {
+		tab := &b.tabs[i]
+		tab.recentIDs = tab.recentIDs[:0]
+		for _, id := range tab.ids {
+			if b.session.Entries[id].Recent > 0 {
+				tab.recentIDs = append(tab.recentIDs, id)
+			}
+		}
+		tab.ids = b.session.ApplyView(tab.ids, b.session.View(kind))
+		tab.cursor = b.session.Cursor(kind, tab.ids)
+	}
+	initial := b.libraryTab == nil
+	b.libraryTab = &b.tabs[b.tab]
+	if !initial || b.session.Offline {
+		b.remember()
+	}
+}
+
+func (b *browser) remember() {
+	b.session.Remember(libraryKinds[b.tab], b.ids, b.cursor)
+}
+
+func (b *browser) tabBar(width int) string {
+	var labels [len(libraryKinds)]string
+	for i, kind := range libraryKinds {
+		labels[i] = strings.ToUpper(kind) + " " + strconv.Itoa(len(b.tabs[i].ids))
+	}
+	// Reserve two cells per label for the active brackets at every width.
+	const shortHint = "  Tab"
+	const fullHint = "  Tab / Shift+Tab"
+	if len(strings.Join(labels[:], " "))+2*len(labels)+len(shortHint) > width {
+		for i, kind := range libraryKinds {
+			labels[i] = strings.ToUpper(kind)
+		}
+	}
+	for i, label := range labels {
+		if i == b.tab {
+			labels[i] = "\x1b[1;7m[" + label + "]\x1b[0m"
+		} else {
+			labels[i] = " " + label + " "
+		}
+	}
+	bar := strings.Join(labels[:], " ")
+	if ansi.StringWidth(bar)+len(fullHint) <= width {
+		return bar + fullHint
+	}
+	return bar + shortHint
+}
+
 func (b *browser) entry() library.Entry {
 	if len(b.ids) == 0 {
 		return library.Entry{}
@@ -259,6 +347,76 @@ func (b *browser) validateEdit(loadedRig bool, edit func(*library.Draft) error) 
 	}
 }
 
+// Previewing a candidate keeps the draft and matching rows intact.
+func (b *browser) filterQueryHistory() {
+	b.historyPos, b.searchDraft = 0, b.text
+	b.historyMatches = b.historyMatches[:0]
+	needle := strings.ToLower(b.text)
+	for _, query := range b.view().QueryHistory {
+		if needle == "" || strings.Contains(strings.ToLower(query), needle) {
+			b.historyMatches = append(b.historyMatches, query)
+		}
+	}
+}
+
+func (b *browser) moveQueryHistory(key string) {
+	history := b.historyMatches
+	if key == "up" {
+		if b.historyPos == len(history) {
+			return
+		}
+		b.historyPos++
+	} else {
+		if b.historyPos == 0 {
+			return
+		}
+		b.historyPos--
+	}
+	if b.historyPos == 0 {
+		b.text = b.searchDraft
+	} else {
+		b.text = history[b.historyPos-1]
+	}
+}
+
+func (b *browser) historyCount(tabs []string) int {
+	count := 0
+	for _, tab := range tabs {
+		count += len(b.session.View(tab).QueryHistory)
+	}
+	return count
+}
+
+func (b *browser) hasRecentData() bool {
+	return len(b.tabs[0].recentIDs) > 0 || b.session.CanUndoRecentDeletion() || b.session.CanRedoRecentDeletion()
+}
+
+// Refresh the affected list and publish the change once per operation.
+func (b *browser) finishHistoryChange(changed bool) {
+	if !changed {
+		return
+	}
+	if b.prompt == "Filter" {
+		b.text = b.searchDraft
+		b.filterQueryHistory()
+		b.saveSelection("Filter")
+	} else {
+		b.filter()
+		b.saveSelection("")
+	}
+}
+
+// Retry only the write, without repeating an edit or toggling a favorite again.
+// SaveSelection keeps the session dirty on failure.
+func (b *browser) saveSelection(nextPrompt string) {
+	if err := b.session.SaveSelection(); err != nil {
+		b.saveReturnPrompt = nextPrompt
+		b.prompt, b.status = "SelectionSaveError", err.Error()
+		return
+	}
+	b.prompt, b.status = nextPrompt, ""
+}
+
 func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	b := p.browser
 	s := b.session
@@ -288,6 +446,21 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		p.openLibrary(key == "g")
+		return p, nil
+	}
+	if msg.Text == "?" {
+		key = "?"
+	}
+	if b.helpSearch != nil {
+		if !msg.IsRepeat || (key != "esc" && key != "enter") {
+			b.searchHelp(key, msg.Text)
+		}
+		return p, nil
+	}
+	if b.helpPage != 0 && b.prompt == "" && key != "q" {
+		if !msg.IsRepeat || (key != "?" && key != "esc") {
+			b.moveHelp(key)
+		}
 		return p, nil
 	}
 	if b.details != nil && key != "q" {
@@ -338,10 +511,86 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.prompt = ""
 		return p, b.validateEdit(false, func(d *library.Draft) error { return setRole(d, roles[n]) })
 	}
+	if b.prompt == "SelectionSaveError" {
+		if !msg.IsRepeat {
+			switch key {
+			case "r":
+				b.saveSelection(b.saveReturnPrompt)
+			case "esc":
+				b.prompt, b.status = b.saveReturnPrompt, ""
+			}
+		}
+		return p, nil
+	}
+	if b.prompt == "ClearRecent" || b.prompt == "PurgeRecent" || b.prompt == "PurgeHistory" || b.clearHistoryTabs != nil {
+		if msg.IsRepeat || (key != "y" && key != "n" && key != "esc") {
+			return p, nil
+		}
+		prompt, tabs := b.prompt, b.clearHistoryTabs
+		b.clearHistoryTabs = nil
+		b.prompt = ""
+		if prompt == "PurgeHistory" || tabs != nil {
+			b.prompt = "Filter"
+		}
+		if key == "y" {
+			switch prompt {
+			case "ClearRecent":
+				b.finishHistoryChange(s.RemoveRecent(b.tabs[b.clearRecentTab].recentIDs...))
+			case "PurgeRecent":
+				s.PurgeRecentHistory()
+				b.finishHistoryChange(true)
+			case "PurgeHistory":
+				s.PurgeQueryHistory()
+				b.searchDraft, b.historyMatches = "", nil
+				b.filter()
+				b.finishHistoryChange(true)
+			default:
+				b.finishHistoryChange(s.DeleteQueries(tabs, ""))
+			}
+		}
+		return p, nil
+	}
 	if b.prompt != "" {
+		before := b.text
 		switch key {
+		case "up", "down":
+			if b.prompt == "Filter" {
+				b.moveQueryHistory(key)
+				return p, nil
+			}
 		case "esc":
 			b.prompt = ""
+		case "ctrl+p":
+			if b.prompt == "Filter" && !msg.IsRepeat && s.HasQueryData() {
+				b.prompt = "PurgeHistory"
+			}
+			return p, nil
+		case "ctrl+d", "ctrl+x":
+			if b.prompt == "Filter" && !msg.IsRepeat {
+				tabs := libraryKinds[b.tab : b.tab+1]
+				if key == "ctrl+x" {
+					tabs = libraryKinds[:]
+				}
+				if b.historyCount(tabs) > 0 {
+					b.clearHistoryTabs = tabs
+				}
+			}
+			return p, nil
+		case "ctrl+z", "ctrl+y":
+			if b.prompt != "Filter" || msg.IsRepeat {
+				return p, nil
+			}
+			if key == "ctrl+z" {
+				b.finishHistoryChange(s.UndoQueryDeletion())
+			} else {
+				b.finishHistoryChange(s.RedoQueryDeletion())
+			}
+			return p, nil
+		case "delete":
+			if b.prompt == "Filter" && !msg.IsRepeat && b.historyPos > 0 {
+				b.finishHistoryChange(s.DeleteQueries(libraryKinds[b.tab:b.tab+1], b.historyMatches[b.historyPos-1]))
+			}
+			return p, nil
 		case "backspace":
 			r := []rune(b.text)
 			if len(r) > 0 {
@@ -352,8 +601,11 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			b.prompt = ""
 			switch action {
 			case "Filter":
-				b.query = value
+				view := b.view()
+				view.SetQuery(value)
+				s.SetView(libraryKinds[b.tab], view)
 				b.filter()
+				b.saveSelection("")
 			case "Pitch":
 				b.editPitch(value)
 			case "Name":
@@ -362,7 +614,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				if value == "" {
 					return p, nil
 				}
-				if !strings.HasSuffix(value, ".json") {
+				if ext := strings.ToLower(filepath.Ext(value)); ext != ".json" && ext != ".toml" {
 					value += ".json"
 				}
 				dir, q := s.Dir, b.draft.Preset
@@ -370,13 +622,17 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return p, func() tea.Msg { return libraryResult{saved: value, err: library.SaveAs(dir, value, q)} }
 			}
 		default:
-			if len(b.text) < 160 {
-				for _, r := range msg.Text {
-					if unicode.IsPrint(r) {
-						b.text += string(r)
-					}
+			for _, r := range msg.Text {
+				if len(b.text) >= library.QueryInputLimit {
+					break
+				}
+				if unicode.IsPrint(r) {
+					b.text += string(r)
 				}
 			}
+		}
+		if b.prompt == "Filter" && before != b.text {
+			b.filterQueryHistory()
 		}
 		return p, nil
 	}
@@ -393,6 +649,13 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if b.busy || msg.IsRepeat && key != "up" && key != "down" {
 		return p, nil
 	}
+	if key == "?" {
+		b.helpPage = s.HelpPage()
+		if b.helpPage < 1 || b.helpPage > len(libraryKeys) {
+			b.helpPage = 1
+		}
+		return p, nil
+	}
 	if key == "a" {
 		if len(b.ids) > 0 {
 			b.details = newEntryDetails(s.Catalog, b.entry())
@@ -405,16 +668,32 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if !s.Offline {
 			b.visible = false
 		}
-	case "up":
-		b.cursor = max(0, b.cursor-1)
-	case "down":
-		b.cursor = max(0, min(len(b.ids)-1, b.cursor+1))
+	case "tab", "shift+tab":
+		step := 1
+		if key == "shift+tab" {
+			step = -1
+		}
+		b.tab = (b.tab + step + len(b.tabs)) % len(b.tabs)
+		b.libraryTab = &b.tabs[b.tab]
+		b.remember()
+		b.saveSelection("")
+	case "up", "down":
+		row := b.cursor + 1
+		if key == "up" {
+			row = b.cursor - 1
+		}
+		if row >= 0 && row < len(b.ids) {
+			b.cursor = row
+			b.remember()
+			b.saveSelection("")
+		}
 	case "left":
 		b.draft.Index = max(0, b.draft.Index-1)
 	case "right":
 		b.draft.Index = max(0, min(len(b.draft.Preset.Rig.Blocks)-1, b.draft.Index+1))
 	case "/":
 		b.prompt, b.text = "Filter", ""
+		b.filterQueryHistory()
 	case "c":
 		b.openMixer()
 	case "n":
@@ -430,20 +709,44 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.prompt, b.text = "Name", ""
 	case "s":
 		b.prompt, b.text = "Save As", ""
+	case "ctrl+p":
+		if b.hasRecentData() {
+			b.prompt = "PurgeRecent"
+		}
+	case "ctrl+d", "ctrl+x":
+		target := b.tab
+		if key == "ctrl+x" {
+			target = 0 // ALL contains each file once, including hidden entries.
+		}
+		if len(b.tabs[target].recentIDs) > 0 {
+			b.clearRecentTab = target
+			b.prompt = "ClearRecent"
+		}
+	case "ctrl+u":
+		b.finishHistoryChange(s.UndoRecentDeletion())
+	case "ctrl+r":
+		b.finishHistoryChange(s.RedoRecentDeletion())
+	case "delete":
+		if len(b.ids) > 0 {
+			b.finishHistoryChange(s.RemoveRecent(b.ids[b.cursor]))
+		}
 	case "f":
 		if len(b.ids) > 0 {
-			e := &s.Entries[b.ids[b.cursor]]
-			e.Favorite = !e.Favorite
-			if b.favorites {
-				b.filter()
-			}
+			s.ToggleFavorite(b.ids[b.cursor])
+			b.filter()
+			b.saveSelection("")
 		}
-	case "g":
-		b.favorites = !b.favorites
+	case "g", "o":
+		kind := libraryKinds[b.tab]
+		view := s.View(kind)
+		if key == "g" {
+			view.FavoritesOnly = !view.FavoritesOnly
+		} else {
+			view.RecentFirst = !view.RecentFirst
+		}
+		s.SetView(kind, view)
 		b.filter()
-	case "o":
-		b.recent = !b.recent
-		b.filter()
+		b.saveSelection("")
 	case "u", "ctrl+z":
 		b.draft.Undo(false)
 	case "ctrl+y":
@@ -456,7 +759,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			b.prompt = "IR"
 			return p, nil
 		}
-		if key == "z" || selectAsset && e.Kind == "rig" {
+		if key == "z" || selectAsset && (e.Kind == "rig" || e.Kind == "preset") {
 			return p, b.validateEdit(selectAsset, func(d *library.Draft) error { return d.Apply(key, e) })
 		}
 		if err := b.draft.Apply(key, e); err != nil {
@@ -475,12 +778,10 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (b *browser) markRecent() {
-	s := b.session
-	s.Clock++
-	s.Entries[b.ids[b.cursor]].Recent = s.Clock
-	if b.recent {
-		b.filter()
-	}
+	b.remember()
+	b.session.MarkRecent(b.ids[b.cursor])
+	b.filter()
+	b.saveSelection("")
 }
 
 func (p *panel) openLibrary(live bool) {
@@ -495,6 +796,7 @@ func (p *panel) openLibrary(live bool) {
 	b.original = p.currentPreset()
 	b.draft = library.Draft{Preset: library.Clone(b.original)}
 	b.visible = true
+	b.remember()
 	b.status = ""
 }
 
@@ -551,23 +853,139 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 	}
 }
 
+func (b *browser) searchLines(title, prompt string, w, height int) []string {
+	history := b.historyMatches
+	total := len(b.view().QueryHistory)
+	heading := fmt.Sprintf("検索履歴  %d 件", len(history))
+	if total == 0 {
+		heading = "検索履歴なし"
+	} else if len(history) == 0 {
+		heading = "一致する履歴なし"
+	} else if b.historyPos > 0 {
+		heading = fmt.Sprintf("検索履歴  %d/%d  Del 削除", b.historyPos, len(history))
+	}
+	actions := ""
+	if total > 0 {
+		actions = "全削除 Ctrl+D このタブ Ctrl+X 全タブ"
+	} else if b.historyCount(libraryKinds[:]) > 0 {
+		actions = "全削除 Ctrl+X 全タブ"
+	}
+	lines := []string{title, b.tabBar(w), heading}
+	help := []string{
+		prompt,
+		"↑↓ 履歴  Enter 確定  Esc 取消",
+	}
+	if b.session.HasQueryData() {
+		help = append(help, "Ctrl+P 全タブの検索履歴を完全削除")
+	}
+	if actions != "" {
+		help = append(help, actions)
+	}
+	var hints []string
+	if b.session.CanUndoQueryDeletion() {
+		hints = append(hints, "Ctrl+Z 取消")
+	}
+	if b.session.CanRedoQueryDeletion() {
+		hints = append(hints, "Ctrl+Y やり直し")
+	}
+	if len(hints) > 0 {
+		help = append(help, "削除  "+strings.Join(hints, "  "))
+	}
+	// Reserve room for two results before showing additional search tips.
+	for _, tip := range []string{
+		"例  kind:NAM tag:clean  空欄で解除",
+		"NAME: PATH: AUTHOR: MAKE: GEAR: TAG:",
+		"kind: bytes: 空白でAND 履歴:部分一致",
+	} {
+		if height-len(lines)-len(help) <= 2 {
+			break
+		}
+		help = append(help, tip)
+	}
+	// Place the latest query just above the input so Up moves visually up.
+	rows := min(len(history), max(0, height-len(lines)-len(help)))
+	start := min(max(0, b.historyPos-1-rows/2), len(history)-rows)
+	for i := start + rows; i > start; i-- {
+		line := ansi.Truncate(history[i-1], w-2, "…")
+		if i == b.historyPos {
+			lines = append(lines, "\x1b[7m› "+line+"\x1b[0m")
+		} else {
+			lines = append(lines, "  "+line)
+		}
+	}
+	for _, line := range help {
+		lines = append(lines, ansi.Truncate(line, w, "…"))
+	}
+	return lines
+}
+
 func (b *browser) lines(w, height int) []string {
 	s := b.session
 	title := "LIBRARY   MUTED"
 	if s.Offline {
 		title = "LIBRARY   OFFLINE"
 	}
-	if b.favorites {
+	view := b.view()
+	if view.FavoritesOnly {
 		title += "  ★"
 	}
-	if b.recent {
+	if view.RecentFirst {
 		title += "  RECENT"
+	}
+	if b.helpPage != 0 && b.prompt == "" {
+		return b.helpLines(title, w, height)
 	}
 	if b.details != nil {
 		return b.detailLines(title, w, height)
 	}
 	if b.mixer != nil {
 		return b.mixer.lines(title)
+	}
+	if b.prompt == "SelectionSaveError" {
+		return []string{title, b.tabBar(w),
+			"ライブラリの状態の保存に失敗",
+			"状態ファイルは未更新です",
+			ansi.Truncate(strconv.Quote(b.status), w, "…"),
+			"終了時にも再試行します",
+			"r 再試行  Esc 戻る",
+		}
+	}
+	if b.prompt == "ClearRecent" {
+		target := b.clearRecentTab
+		scope := strings.ToUpper(libraryKinds[target])
+		if target == 0 {
+			scope = "ALL（全種類）"
+		}
+		return []string{title, b.tabBar(w),
+			fmt.Sprintf("%s の選択履歴 %d 件", scope, len(b.tabs[target].recentIDs)),
+			"最近の選択履歴を一括削除しますか？",
+			"絞り込みで隠れた履歴も含みます",
+			"ファイルとお気に入りは残ります",
+			"y 削除  n / Esc 取消",
+		}
+	}
+	if b.prompt == "PurgeHistory" || b.prompt == "PurgeRecent" {
+		question, detail := "全タブの検索履歴を完全削除？", "検索文字列と削除の Undo・Redo も"
+		if b.prompt == "PurgeRecent" {
+			question, detail = "全タブの選択履歴を完全削除？", "選択履歴の削除の Undo・Redo も"
+		}
+		return []string{title, b.tabBar(w),
+			question, detail,
+			"すべて消去します。元に戻せません",
+			"確定後すぐにファイルを更新します",
+			"y 完全削除  n / Esc 取消",
+		}
+	}
+	if tabs := b.clearHistoryTabs; tabs != nil {
+		scope := "全タブ"
+		if len(tabs) == 1 {
+			scope = strings.ToUpper(tabs[0]) + " "
+		}
+		return []string{title, b.tabBar(w),
+			fmt.Sprintf("%sの検索履歴 %d 件を全削除？", scope, b.historyCount(tabs)),
+			"絞り込みで隠れた履歴も含みます",
+			"y 削除  n / Esc 取消",
+		}
 	}
 	e := b.entry()
 	selection := "候補なし"
@@ -576,7 +994,7 @@ func (b *browser) lines(w, height int) []string {
 		if e.Favorite {
 			star = "★"
 		}
-		rel, _ := filepath.Rel(s.Dir, e.Path)
+		rel := s.RelativePath(e.Path)
 		selection = fmt.Sprintf("%d/%d %s%s %s", b.cursor+1, len(b.ids), star, e.Kind, strconv.Quote(rel))
 	}
 	q := b.draft.Preset
@@ -604,7 +1022,34 @@ func (b *browser) lines(w, height int) []string {
 		}
 		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), detail, x.ID, filepath.Base(x.File))
 	}
-	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, b.query)
+	if e.Kind == "preset" || e.Kind == "rig" {
+		selectionHelp = "↑↓ 候補  Enter / + 全段読込  u 取消"
+	}
+	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, view.Query)
+	hint := ""
+	if len(b.tabs[0].recentIDs) > 0 {
+		hint = "  Ctrl+X 全タブ履歴削除"
+		if len(b.recentIDs) > 0 {
+			hint = "  履歴削除 Ctrl+D 現在 Ctrl+X 全タブ"
+			if ansi.StringWidth(status+hint) > w {
+				hint = "  Ctrl+D/Ctrl+X 履歴削除"
+			}
+		}
+	}
+	if s.CanUndoRecentDeletion() || s.CanRedoRecentDeletion() {
+		if len(b.recentIDs) > 0 {
+			hint = "  ^D/^X"
+		} else if len(b.tabs[0].recentIDs) > 0 {
+			hint = "  ^X"
+		}
+		if s.CanUndoRecentDeletion() {
+			hint += " Ctrl+U 復元"
+		}
+		if s.CanRedoRecentDeletion() {
+			hint += " Ctrl+R 再削除"
+		}
+	}
+	status = ansi.Truncate(status, w-ansi.StringWidth(hint), "…") + hint
 	if b.status != "" {
 		status = strconv.Quote(b.status)
 	}
@@ -627,6 +1072,9 @@ func (b *browser) lines(w, height int) []string {
 		}
 		status = prefix + text
 	}
+	if b.prompt == "Filter" {
+		return b.searchLines(title, status, w, height)
+	}
 	if b.busy {
 		status = "処理中…"
 	}
@@ -634,10 +1082,22 @@ func (b *browser) lines(w, height int) []string {
 	if s.Offline {
 		help = "j Pitch r 名前 s 別名保存 q 終了"
 	}
+	libraryHelp := "/ 検索 f★ g絞込 o最近 u Undo ^Y Redo"
+	if e.Recent > 0 {
+		const hint = "  Del 選択履歴削除"
+		if ansi.StringWidth(libraryHelp+hint) <= w {
+			libraryHelp += hint
+		} else {
+			libraryHelp = "/検索 f★ g絞込 o最近 Del 履歴削除"
+		}
+	}
+	if hint := "  Ctrl+P 選択履歴を完全削除"; b.hasRecentData() && ansi.StringWidth(libraryHelp+hint) <= w {
+		libraryHelp += hint
+	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		selectionHelp,
 		"x削除 d複製 h/l移動 " + stageAction + " w分岐 cMix",
-		"/ 検索 f★ g絞込 o最近 u Undo ^Y Redo", help}
+		libraryHelp, help}
 	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
 		lines[3] = fmt.Sprintf("RIG %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
 	}
@@ -659,12 +1119,6 @@ func (b *browser) lines(w, height int) []string {
 		lines[8] = "どちらかが 0 なら無効"
 		lines[9] = "Enter 確定  Esc 取消"
 	}
-	if b.prompt == "Filter" {
-		lines[6] = "例  kind:NAM tag:clean"
-		lines[7] = "NAME: PATH: AUTHOR: MAKE: GEAR: TAG:"
-		lines[8] = "kind: bytes:  空白で AND"
-		lines[9] = "Enter 確定  Esc 取消  空欄で解除"
-	}
 	if !s.Offline {
 		const actions = " r 名前 s 保存"
 		lines[3] = ansi.Truncate(lines[3], w-ansi.StringWidth(actions), "…") + actions
@@ -684,20 +1138,37 @@ func (b *browser) lines(w, height int) []string {
 			}
 		}
 	}
-	if rows := min(height-10, 10, len(b.ids)); rows > 0 {
-		start := min(max(0, b.cursor-rows/2), len(b.ids)-rows)
-		list := make([]string, 0, rows)
-		for j, id := range b.ids[start : start+rows] {
+	// Keep the tabs and Rig controls stationary across categories. At the
+	// minimum height use the metadata row for the selected file instead.
+	bar := b.tabBar(w)
+	if height <= 10 {
+		lines[1], lines[2] = bar, selection
+	} else {
+		rows := min(height-11, 10, len(b.tabs[0].ids))
+		list := make([]string, rows+1)
+		list[0] = bar
+		if len(b.ids) == 0 {
+			lines[2] = ""
+			if rows > 0 {
+				list[1], lines[1] = selection, ""
+			}
+		}
+		n := min(rows, len(b.ids))
+		start := min(max(0, b.cursor-n/2), len(b.ids)-n)
+		for j, id := range b.ids[start : start+n] {
 			x := s.Entries[id]
-			mark := "  "
+			mark, fav := "  ", " "
 			if start+j == b.cursor {
 				mark = "› "
 			}
-			fav := " "
 			if x.Favorite {
 				fav = "★"
 			}
-			list = append(list, fmt.Sprintf("%s%s %-3s %q  %q", mark, fav, x.Kind, x.Name, x.Gear))
+			name, extra := x.Name, x.Gear
+			if x.Kind == "preset" || x.Kind == "rig" {
+				name, extra = s.RelativePath(x.Path), x.Name
+			}
+			list[j+1] = fmt.Sprintf("%s%s %-6s %q  %q", mark, fav, x.Kind, name, extra)
 		}
 		lines = append(append(lines[:1:1], list...), lines[1:]...)
 	}

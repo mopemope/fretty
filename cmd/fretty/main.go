@@ -1,10 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -23,17 +23,18 @@ const usage = `使い方:
   fretty version
   fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
-  fretty config validate --file PATH
-  fretty library list --dir DIR [--filter TEXT]
+  fretty config init
+  fretty config validate [--file PATH]  (既定は XDG の fretty/config.toml)
+  fretty library list [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N]
   fretty model check --file PATH.nam [--size default|smallest|full]
-  fretty tui --library DIR  (オフライン編集)
+  fretty tui [--file PATH] --library [DIR]  (オフライン編集)
   fretty tui --demo     (端末必須, 音声デバイス不要, 無音)
-  fretty tui --file PATH --riff --compare A.nam B.nam  (Linux + cgo, モデル比較, 起動時ミュート)
-  fretty tui --file PATH --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
-  fretty tui --file PATH [--preset PATH | --rig PATH [--full-scale-dbu N] [--library DIR [--midi DEVICE]]] [--oversample 2] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
-  fretty nam --file PATH [--oversample 2] [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
-  fretty bypass --file PATH [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
+  fretty tui [--file PATH] --riff --compare A.nam B.nam  (Linux + cgo, モデル比較, 起動時ミュート)
+  fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, 自動演奏, 起動時ミュート)
+  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, 端末必須, 起動時ミュート)
+  fretty nam [--file PATH] [--oversample 2] [--diagnostics PATH]     (Linux + cgo, model_file 必須, 起動時ミュート)
+  fretty bypass [--file PATH] [--diagnostics PATH]  (Linux + cgo, 起動時ミュート)
 `
 
 func main() {
@@ -54,15 +55,31 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-	case (len(args) == 4 || len(args) == 6 && args[4] == "--filter") && args[0] == "library" && args[1] == "list" && args[2] == "--dir":
-		catalog, err := library.Scan(args[3])
+	case len(args) >= 2 && args[0] == "library" && args[1] == "list":
+		opts := args[2:]
+		var dir, query string
+		if len(opts) >= 2 && opts[0] == "--dir" && opts[1] != "" {
+			dir, opts = opts[1], opts[2:]
+		}
+		if len(opts) == 2 && opts[0] == "--filter" {
+			query = opts[1]
+		} else if len(opts) != 0 {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
+		cfg := config.Config{LibraryDir: dir}
+		if dir == "" {
+			var err error
+			cfg, err = config.LoadResolved("")
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+		}
+		catalog, err := library.ScanConfig(cfg)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
-		}
-		var query string
-		if len(args) == 6 {
-			query = args[5]
 		}
 		for _, id := range catalog.Filter(query, false, false) {
 			e := catalog.Entries[id]
@@ -77,16 +94,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 			version = info.Main.Version
 		}
 		fmt.Fprintln(stdout, version)
-	case len(args) == 3 && args[0] == "tui" && args[1] == "--library" && args[2] != "":
-		out, ok := stdout.(*os.File)
-		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
-			fmt.Fprintln(stderr, "ライブラリ編集には端末が必要です")
-			return 1
-		}
-		if err := tui.RunLibrary(os.Stdin, out, args[2]); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
 	case len(args) == 2 && args[0] == "tui" && args[1] == "--demo":
 		out, ok := stdout.(*os.File)
 		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
@@ -97,8 +104,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-	case len(args) >= 3 && (args[0] == "bypass" || args[0] == "nam" || args[0] == "tui") && args[1] == "--file" && args[2] != "":
-		opts := args[3:]
+	case args[0] == "bypass" || args[0] == "nam" || args[0] == "tui":
+		opts := args[1:]
+		var path string
+		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
+			path, opts = opts[1], opts[2:]
+		}
+		if args[0] == "tui" && (len(opts) == 1 || len(opts) == 2 && opts[1] != "") && opts[0] == "--library" {
+			cfg, err := optionalConfig(path)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			if len(opts) == 2 {
+				cfg.LibraryDir = opts[1]
+			}
+			out, ok := stdout.(*os.File)
+			if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
+				fmt.Fprintln(stderr, "ライブラリ編集には端末が必要です")
+				return 1
+			}
+			if err := tui.RunLibrary(os.Stdin, out, cfg); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 0
+		}
 		var preset, rig, diagnostics string
 		var scale *float64
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--rig" && opts[1] != "" {
@@ -117,20 +148,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 			preset, opts = opts[1], opts[2:]
 		}
 		var compare [2]string
-		if args[0] == "tui" && len(args) == 7 && args[3] == "--riff" && args[4] == "--compare" &&
-			strings.TrimSpace(args[5]) != "" && strings.TrimSpace(args[6]) != "" {
-			compare = [2]string{args[5], args[6]}
+		if args[0] == "tui" && len(opts) == 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
+			strings.TrimSpace(opts[2]) != "" && strings.TrimSpace(opts[3]) != "" {
+			compare = [2]string{opts[2], opts[3]}
 		}
 		riff := compare[0] != "" || preset != "" && len(opts) == 1 && opts[0] == "--riff"
 		if riff {
 			opts = nil
 		}
 		var dir string
-		if rig != "" && len(opts) >= 2 && opts[0] == "--library" && opts[1] != "" {
-			dir, opts = opts[1], opts[2:]
+		withLibrary := rig != "" && len(opts) > 0 && opts[0] == "--library"
+		if withLibrary {
+			opts = opts[1:]
+			if len(opts) > 0 && opts[0] != "" && !strings.HasPrefix(opts[0], "--") {
+				dir, opts = opts[0], opts[1:]
+			}
 		}
 		var midi string
-		if dir != "" && len(opts) >= 2 && opts[0] == "--midi" {
+		if withLibrary && len(opts) >= 2 && opts[0] == "--midi" {
 			if !tui.ValidMIDIPath(opts[1]) {
 				fmt.Fprintln(stderr, "--midi は /dev/snd/midiC番号D番号 を指定してください")
 				return 2
@@ -156,7 +191,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprint(stderr, usage)
 			return 2
 		}
-		cfg, err := config.Load(args[2])
+		cfg, err := config.LoadResolved(path)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -176,7 +211,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stderr, "model_file と --rig は併用できません")
 				return 1
 			}
-			cfg.Preset, err = config.LoadRig(rig)
+			cfg.Preset, err = cfg.LoadRig(rig)
 			if err != nil {
 				fmt.Fprintln(stderr, err)
 				return 1
@@ -188,7 +223,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stderr, "機材設定の model_file と --preset は併用できません")
 				return 1
 			}
-			cfg.Preset, err = config.LoadPreset(preset)
+			cfg.Preset, err = cfg.LoadPreset(preset)
 			if err != nil {
 				fmt.Fprintln(stderr, "preset:", err)
 				return 1
@@ -197,9 +232,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 			if strings.TrimSpace(cfg.ModelFile) == "" {
 				fmt.Fprintln(stderr, "nam には model_file が必要です")
 				return 1
-			}
-			if !filepath.IsAbs(cfg.ModelFile) {
-				cfg.ModelFile = filepath.Join(filepath.Dir(args[2]), cfg.ModelFile)
 			}
 		}
 		if frames != 0 {
@@ -210,6 +242,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		cfg.Oversample = oversample
+		cfg.ConfiguredLibrary = withLibrary && dir == ""
 		cfg.LibraryDir = dir
 		cfg.MIDIDevice = midi
 		cfg.Riff = riff
@@ -221,7 +254,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	case (len(args) == 4 || len(args) == 6 && args[4] == "--full-scale-dbu") && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
-		p, err := config.LoadRig(args[3])
+		cfg, err := optionalConfig("")
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		p, err := cfg.LoadRig(args[3])
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
@@ -284,8 +322,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 			name = strconv.Quote(info.Name)
 		}
 		fmt.Fprintf(stdout, "名前: %s\n形式: %s (NAM %s)\n周波数: %g Hz / mono\n読込・簡易推論: 成功（出力は有限）\n", name, info.Architecture, info.Version, info.SampleRate)
-	case len(args) == 4 && args[0] == "config" && args[1] == "validate" && args[2] == "--file" && args[3] != "":
-		if _, err := config.Load(args[3]); err != nil {
+	case len(args) == 2 && args[0] == "config" && args[1] == "init":
+		path, err := config.Init()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintln(stdout, path)
+	case (len(args) == 2 || len(args) == 4 && args[2] == "--file" && args[3] != "") && args[0] == "config" && args[1] == "validate":
+		var path string
+		if len(args) == 4 {
+			path = args[3]
+		}
+		if _, err := config.LoadResolved(path); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -295,6 +344,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return 0
+}
+
+// Offline Rig commands also work without a device configuration.
+func optionalConfig(path string) (config.Config, error) {
+	cfg, err := config.LoadResolved(path)
+	if errors.Is(err, config.ErrNoConfig) {
+		return config.Config{}, nil
+	}
+	return cfg, err
 }
 
 func warnRig(w io.Writer, p config.Preset) {

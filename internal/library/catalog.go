@@ -22,13 +22,14 @@ const (
 )
 
 // SavedStage contains only the reference and provenance stored in the Rig.
-// Path is resolved against the Rig directory, even if the asset is absent.
+// Path is resolved at scan time, even if the asset is absent.
 type SavedStage struct {
 	Path, Kind, Branch              string
 	Author, Source, License, SHA256 string
 }
 
 type Entry struct {
+	dirs                                                        config.AssetDirs // Reopen a Rig with the same bases used during inspection.
 	Stages                                                      []SavedStage
 	Path, Kind, Name, Author, Make, Gear, Source, License, Hash string
 	Tags                                                        []string
@@ -38,27 +39,80 @@ type Entry struct {
 }
 
 type Catalog struct {
+	roots   []string
+	dirs    config.AssetDirs
 	Dir     string
 	Entries []Entry
 	Skipped int
 }
 
 func Scan(dir string) (*Catalog, error) {
-	if dir == "" {
+	return ScanWithDirs(dir, config.AssetDirs{})
+}
+
+func ScanWithDirs(dir string, dirs config.AssetDirs) (*Catalog, error) {
+	return scan([]string{dir}, dirs)
+}
+
+// ScanConfig combines the configured folders under one traversal budget.
+// An explicit directory keeps the original single-folder behavior.
+func ScanConfig(cfg config.Config) (*Catalog, error) {
+	if cfg.LibraryDir != "" {
+		return ScanWithDirs(cfg.LibraryDir, cfg.AssetDirs)
+	}
+	return scan([]string{cfg.RigDir, cfg.ModelDir, cfg.IRDir, cfg.PresetDir}, cfg.AssetDirs)
+}
+
+func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
+	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
+		if *base != "" {
+			abs, err := filepath.Abs(*base)
+			if err != nil {
+				return nil, err
+			}
+			*base = abs
+		}
+	}
+	c := &Catalog{dirs: dirs}
+	var missing error
+	for i, folder := range folders {
+		if folder == "" {
+			continue
+		}
+		root, err := filepath.Abs(folder)
+		if err != nil {
+			return nil, err
+		}
+		// Keep rig_dir as the save destination even if it is missing.
+		if i == 0 {
+			c.Dir = root
+		}
+		if slices.Contains(c.roots, root) {
+			continue
+		}
+		st, err := os.Lstat(root)
+		if len(folders) > 1 && errors.Is(err, os.ErrNotExist) {
+			missing = err
+			c.Skipped++
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !st.IsDir() {
+			return nil, errors.New("通常のディレクトリが必要です")
+		}
+		c.roots = append(c.roots, root)
+	}
+	if len(c.roots) == 0 {
+		if missing != nil {
+			return nil, missing
+		}
 		return nil, errors.New("フォルダーを指定してください")
 	}
-	root, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, err
+	if c.Dir == "" {
+		c.Dir = c.roots[0]
 	}
-	st, err := os.Lstat(root)
-	if err != nil {
-		return nil, err
-	}
-	if !st.IsDir() {
-		return nil, errors.New("通常のディレクトリが必要です")
-	}
-	c := &Catalog{Dir: root}
 	left := MaxEntries
 	var total int64
 	var walk func(string, int) error
@@ -87,6 +141,9 @@ func Scan(dir string) (*Catalog, error) {
 				}
 				name := filepath.Join(path, d.Name())
 				if d.IsDir() {
+					if slices.Contains(c.roots, name) {
+						continue // This nested root gets its own traversal.
+					}
 					if depth >= MaxDepth {
 						c.Skipped++
 						continue
@@ -96,13 +153,17 @@ func Scan(dir string) (*Catalog, error) {
 					}
 					continue
 				}
+				// SaveAs validates the temporary TOML file before publication.
+				if isTemporaryRig(d.Name()) {
+					continue
+				}
 				kind, limit := "", int64(0)
 				switch strings.ToLower(filepath.Ext(name)) {
 				case ".nam":
 					kind, limit = "nam", 16<<20
 				case ".wav":
 					kind, limit = "ir", 1<<20
-				case ".json", ".rig":
+				case ".json", ".rig", ".toml":
 					kind, limit = "rig", 64<<10
 				default:
 					continue
@@ -119,7 +180,7 @@ func Scan(dir string) (*Catalog, error) {
 				if total > MaxBytes {
 					return errors.New("走査上限 512 MiB を超えました")
 				}
-				e := Entry{Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
+				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
 				if err := e.inspect(); err != nil {
 					c.Skipped++
 					continue
@@ -128,20 +189,45 @@ func Scan(dir string) (*Catalog, error) {
 			}
 		}
 	}
-	if err := walk(root, 0); err != nil {
-		return nil, err
+	for _, root := range c.roots {
+		if err := walk(root, 0); err != nil {
+			return nil, err
+		}
 	}
 	slices.SortFunc(c.Entries, func(a, b Entry) int { return strings.Compare(a.Path, b.Path) })
 	return c, nil
 }
 
+// RelativePath uses the closest scan root, not the Rig save directory.
+func (c *Catalog) RelativePath(path string) string {
+	base := ""
+	for _, root := range c.roots {
+		if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) && len(root) > len(base) {
+			base = root
+		}
+	}
+	if base == "" {
+		base = c.Dir
+	}
+	rel, err := filepath.Rel(base, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	return rel
+}
+
 func (e *Entry) inspect() error {
 	if e.Kind == "rig" {
-		p, err := config.LoadRig(e.Path)
+		p, err := config.LoadLibraryFile(e.Path, e.dirs)
 		if err != nil {
 			return err
 		}
 		e.Name, e.Hash = p.Name, p.RigHash
+		if p.Rig == nil {
+			e.Kind = "preset"
+			e.Stages = []SavedStage{{Path: p.ModelFile, Kind: "nam"}}
+			return nil
+		}
 		e.Stages = make([]SavedStage, 0, len(p.Rig.Blocks))
 		for _, b := range p.Rig.Blocks {
 			e.Stages = append(e.Stages, SavedStage{
@@ -196,17 +282,23 @@ func (e *Entry) metadata(data []byte) error {
 
 // Filter returns catalog indices so that sorting never changes the selected asset.
 func (c *Catalog) Filter(query string, favorites, recent bool) []int {
-	var ids []int
-	words := strings.Fields(strings.ToLower(query))
-	for i, e := range c.Entries {
-		if favorites && !e.Favorite {
-			continue
-		}
-		if e.matches(words) {
-			ids = append(ids, i)
-		}
+	ids := make([]int, len(c.Entries))
+	for i := range ids {
+		ids[i] = i
 	}
-	if recent {
+	return c.ApplyView(ids, TabView{Query: query, FavoritesOnly: favorites, RecentFirst: recent})
+}
+
+// ApplyView filters and orders a tab's own slice in place.
+func (c *Catalog) ApplyView(ids []int, view TabView) []int {
+	if view.FavoritesOnly || view.Query != "" {
+		words := strings.Fields(strings.ToLower(view.Query))
+		ids = slices.DeleteFunc(ids, func(id int) bool {
+			e := &c.Entries[id]
+			return (view.FavoritesOnly && !e.Favorite) || !e.matches(words)
+		})
+	}
+	if view.RecentFirst {
 		slices.SortStableFunc(ids, func(i, j int) int { return c.Entries[j].Recent - c.Entries[i].Recent })
 	}
 	return ids
@@ -272,7 +364,7 @@ func (c *Catalog) IncludeSaved(filename string) error {
 	if err != nil {
 		return err
 	}
-	e := Entry{Path: path, Kind: "rig", Bytes: info.Size()}
+	e := Entry{dirs: c.dirs, Path: path, Kind: "rig", Bytes: info.Size()}
 	if err := e.inspect(); err != nil {
 		return err
 	}

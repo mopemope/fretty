@@ -110,6 +110,8 @@ func TestPresetCommand(t *testing.T) {
 		msg  string
 	}{
 		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--library", dir, "--diagnostics", report}, 1, "端末"},
+		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--library", "--diagnostics", report}, 1, "端末"},
+		{[]string{"tui", "--file", cfg, "--library"}, 1, "ライブラリ編集"},
 		{[]string{"tui", "--file", cfg, "--riff"}, 2, "使い方"},
 		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 1, "端末"},
 		{[]string{"tui", "--file", conflict, "--riff", "--compare", "a.nam", "b.nam"}, 1, "併用"},
@@ -166,6 +168,8 @@ func TestDiagnosticsCompare(t *testing.T) {
 
 func TestRigCheck(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_CONFIG_DIRS", dir)
 	path := filepath.Join(dir, "test.json")
 	model, err := os.ReadFile("../../internal/nam/testdata/synthetic.nam")
 	if err != nil {
@@ -189,6 +193,8 @@ func TestRigCheck(t *testing.T) {
 
 func TestCalibratedRig(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_CONFIG_DIRS", dir)
 	path := filepath.Join(dir, "rig.json")
 	if err := os.WriteFile(filepath.Join(dir, "a.nam"), []byte(`{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"metadata":{"input_level_dbu":0,"loudness":-20},"weights":[1]}`), 0600); err != nil {
 		t.Fatal(err)
@@ -249,5 +255,104 @@ func TestDiagnosticsSummary(t *testing.T) {
 		if code != tc.code || (code == 0) != strings.Contains(out.String(), "gapless=1 fallback=2") || (code == 0) != (stderr.Len() == 0) {
 			t.Fatal(code, out.String(), stderr.String())
 		}
+	}
+}
+
+func TestXDGCommands(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("XDG_CONFIG_DIRS", root+"/empty")
+	check := func(want int, args ...string) string {
+		t.Helper()
+		var out, errs bytes.Buffer
+		if code := run(args, &out, &errs); code != want {
+			t.Fatalf("%v: code %d, %s", args, code, errs.String())
+		}
+		return out.String()
+	}
+	check(1, "config", "validate")
+	path := strings.TrimSpace(check(0, "config", "init"))
+	if path != filepath.Join(root, "fretty/config.toml") {
+		t.Fatal(path)
+	}
+	check(0, "config", "validate")
+	check(1, "nam")
+	check(1, "library", "list")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append([]byte("model_dir = '../models'\n"), data...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "models"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	check(0, "library", "list", "--filter", "test")
+	if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(0, "config", "validate", "--file", "../../examples/config.json")
+	check(0, "library", "list", "--dir", root+"/models")
+}
+
+func TestRigCheckXDGAssetDirs(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	path, err := config.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append([]byte("model_dir = '../models'\nir_dir = '../irs'\nrig_dir = '..'\n"), body...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	model, err := os.ReadFile("../../internal/nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "models")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "amp.nam"), model, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "amp.nam"), []byte("wrong model"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	irs := filepath.Join(root, "irs")
+	if err := os.Mkdir(irs, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// One 48 kHz mono PCM impulse, present only in ir_dir.
+	wav := []byte("RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00" +
+		"\x01\x00\x01\x00\x80\xbb\x00\x00\x00\x77\x01\x00\x02\x00\x10\x00data\x02\x00\x00\x00\x00\x40")
+	if err := os.WriteFile(filepath.Join(irs, "cab.wav"), wav, 0600); err != nil {
+		t.Fatal(err)
+	}
+	rig := filepath.Join(root, "test.toml")
+	const spec = `schema_version = 1
+name = "test"
+input_db = 0
+output_db = 0
+[[blocks]]
+id = "amp"
+kind = "nam"
+file = "amp.nam"
+[[blocks]]
+id = "cab"
+kind = "ir"
+file = "cab.wav"
+`
+	if err := os.WriteFile(rig, []byte(spec), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if run([]string{"rig", "check", "--file", "test.toml"}, &out, &out) != 0 {
+		t.Fatal(out.String())
 	}
 }

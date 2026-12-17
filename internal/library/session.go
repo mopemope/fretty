@@ -66,6 +66,9 @@ type PollFade func() (done, applied bool)
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
+	selection  selection
+	queries    deletionHistory[queryDeletion]
+	files      deletionHistory[recentDeletion]
 	MIDIDevice string
 	*Catalog
 	PreparePlayback func(context.Context, config.Preset) (*Ready, error)
@@ -84,8 +87,10 @@ type Draft struct {
 	undo, redo []config.Preset
 }
 
-func push(stack []config.Preset, p config.Preset) []config.Preset {
-	if len(stack) >= 32 {
+const undoLimit = 32
+
+func push[T any](stack []T, p T) []T {
+	if len(stack) >= undoLimit {
 		stack = stack[1:]
 	}
 	return append(stack, p)
@@ -179,16 +184,26 @@ func (d *Draft) Apply(key string, e Entry) error {
 		if e.Path == "" {
 			return errors.New("選択がありません")
 		}
-		if e.Kind == "rig" {
-			q, err := config.LoadRig(e.Path)
+		if e.Kind == "rig" || e.Kind == "preset" {
+			label := "Rig"
+			if e.Kind == "preset" {
+				label = "プリセット"
+			}
+			q, err := config.LoadLibraryFile(e.Path, e.dirs)
 			if errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("Rig 見つかりません: %w", err)
+				return fmt.Errorf("%s 見つかりません: %w", label, err)
 			}
 			if err != nil {
-				return fmt.Errorf("Rig 読込失敗: %w", err)
+				return fmt.Errorf("%s 読込失敗: %w", label, err)
 			}
-			if q.RigHash != e.Hash {
-				return fmt.Errorf("Rig 変更 (一覧取得後): %q", e.Path)
+			if q.RigHash != e.Hash || (q.Rig == nil) != (e.Kind == "preset") {
+				return fmt.Errorf("%s 変更 (一覧取得後): %q", label, e.Path)
+			}
+			if q.Rig == nil {
+				// Keep the preset's input/output gains around a single unity stage.
+				block := Entry{Kind: "nam", Path: q.ModelFile}.Block("amp")
+				q.Rig = &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{block}}
+				q.ModelFile = ""
 			}
 			q.Rig.FullScale = p.Rig.FullScale
 			q, err = pin(q, true)
