@@ -49,6 +49,33 @@ func TestCatalog(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+func TestSavedStageSnapshot(t *testing.T) {
+	dir, p := fixture(t)
+	c, err := Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &p.Rig.Blocks[0]
+	b.Author = "Rig author"
+	if err := SaveAs(dir, "saved.json", p); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.IncludeSaved("saved.json"); err != nil {
+		t.Fatal(err)
+	}
+	want := SavedStage{Path: b.File, Kind: "nam", Author: "Rig author", Source: "https://example.org/test", License: "local", SHA256: c.Entries[0].Hash}
+	if !slices.Equal(c.Entries[1].Stages, []SavedStage{want}) {
+		t.Fatal(c.Entries[1].Stages)
+	}
+	if err := os.Remove(b.File); err != nil {
+		t.Fatal(err)
+	}
+	c, err = Scan(dir)
+	if err != nil || len(c.Entries) != 1 || !slices.Equal(c.Entries[0].Stages, []SavedStage{want}) {
+		t.Fatal(c, err)
+	}
+}
+
 func TestSaveAs(t *testing.T) {
 	dir, p := fixture(t)
 	p.Rig.FullScale = new(10.)

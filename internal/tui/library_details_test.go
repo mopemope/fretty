@@ -211,3 +211,138 @@ func TestLibraryDetailsEscapeRepeat(t *testing.T) {
 		t.Fatal("a new Esc should exit")
 	}
 }
+
+func TestLibraryDetailsRigStages(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Offline = true
+	dir := t.TempDir()
+	write := func(path string, data []byte) {
+		t.Helper()
+		path = filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data := []byte("{}")
+	hash := fmt.Sprintf("%X", sha256.Sum256(data))
+	write("A/same.nam", data)
+	write("B/same.nam", []byte("{} "))
+	source := "https://example.invalid/" + strings.Repeat("abc/", 100) + "end"
+	license := "条件\n\x1b[31m"
+	rig, err := json.Marshal(map[string]any{
+		"schema_version": 1, "name": "R", "input_db": 0, "output_db": -18,
+		"blocks": []map[string]string{
+			{"id": "l", "kind": "nam", "branch": "left", "file": "../A/same.nam", "author": "作者A", "source": source, "license": license, "sha256": hash},
+			{"id": "r", "kind": "nam", "branch": "right", "file": "../B/same.nam", "author": "作者B", "sha256": hash},
+			{"id": "cab", "kind": "ir", "branch": "post", "file": "missing.wav", "sha256": hash},
+			{"id": "room", "kind": "ir", "branch": "post", "file": "room.wav"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("rigs/test.json", rig)
+	s.Catalog, err = library.Scan(dir)
+	if err != nil || len(s.Entries) != 3 {
+		t.Fatal(err)
+	}
+	// No re-reading either the Rig or its assets on the interactive path.
+	write("rigs/test.json", nil)
+	write("A/same.nam", nil)
+	p.browser = newBrowser(s, p.browser.original)
+	for _, k := range "/kind:rig" {
+		sendLibrary(&p, k)
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	sendLibrary(&p, 'a')
+	check := func(parts ...string) {
+		t.Helper()
+		screen := strings.Join(detailScreen(t, p), "\n")
+		if strings.Contains(screen, dir) {
+			t.Fatal(screen)
+		}
+		for _, part := range parts {
+			if !strings.Contains(screen, part) {
+				t.Fatalf("missing %q in %s", part, screen)
+			}
+		}
+	}
+	check("rigs/test.json", "[ ]段")
+	sendLibrary(&p, ']')
+	check("1/4段 L NAM", "SHA 一覧と一致", "../A/same.nam")
+	sendLibrary(&p, '2')
+	check("作者A")
+	sendLibrary(&p, '3')
+	check("https://example.invalid/")
+	sendLibrary(&p, tea.KeyEnd)
+	check("end")
+	sendLibrary(&p, ']')
+	check("2/4段 R NAM", "SHA 一覧と不一致", "配布元", "不明")
+	sendLibrary(&p, '1')
+	check("../B/same.nam")
+	sendLibrary(&p, '2')
+	check("作者B")
+	sendLibrary(&p, '[')
+	check("作者A")
+	sendLibrary(&p, '4')
+	check(strconv.Quote(license))
+	sendLibrary(&p, '5')
+	check("保存 SHA256", hash[:32]+"\n "+hash[32:])
+	sendLibrary(&p, ']')
+	check("SHA 一覧と不一致", hash[:32])
+	sendLibrary(&p, ']')
+	check("3/4段 POST IR", "一覧なし", hash[32:])
+	sendLibrary(&p, ']')
+	check("4/4段 POST IR", "SHA 未記録", "不明")
+	sendLibrary(&p, ']')
+	check("詳細 1/1 rig", fmt.Sprintf("%x", sha256.Sum256(rig))[:32])
+	sendLibrary(&p, '[')
+	check("4/4段 POST IR")
+	sendLibrary(&p, tea.KeyEsc)
+	if p.browser.details != nil || p.browser.query != "kind:rig" || len(p.browser.draft.Preset.Rig.Blocks) != 1 {
+		t.Fatal("changed editor")
+	}
+}
+
+func TestLibraryDetailsRigLive(t *testing.T) {
+	p, s := livePanel(t, true)
+	e := &s.Entries[0]
+	e.Kind = "rig"
+	e.Stages = []library.SavedStage{{Kind: "nam", Path: filepath.Join(s.Dir, "amp.nam")}}
+	for _, k := range "a]" {
+		if sendLibrary(&p, k) != nil {
+			t.Fatal("unexpected command")
+		}
+	}
+	if p.controls.Muted() || !strings.Contains(p.View().Content, "m 消音") || !strings.Contains(p.View().Content, "1/1段") {
+		t.Fatal(p.View().Content)
+	}
+	sendLibrary(&p, 'm')
+	if !p.controls.Muted() || s.Next != nil || p.browser.details.page != 1 {
+		t.Fatal("mute or stage")
+	}
+}
+
+func TestLibraryDetailsRigPaths(t *testing.T) {
+	dir := t.TempDir()
+	hash := strings.Repeat("f", 64)
+	asset := filepath.Join(dir, "amp.nam")
+	rig := filepath.Join(dir, "rigs", "test.json")
+	c := &library.Catalog{Dir: dir, Entries: []library.Entry{{Path: asset, Kind: "nam", Hash: hash}}}
+	for _, tc := range []struct{ path, want, status string }{
+		{asset, "../amp.nam", "SHA 一覧と一致"},
+		{asset + "/", "../amp.nam/", "未照合"},
+		{asset + "/.", "../amp.nam/.", "未照合"},
+		{dir + "/absent/../amp.nam", "../absent/../amp.nam", "未照合"},
+		{filepath.Dir(rig) + "/../amp.nam/", "../amp.nam/", "未照合"},
+		{filepath.Dir(rig) + "/../absent/../amp.nam", "../absent/../amp.nam", "未照合"},
+	} {
+		d := newEntryDetails(c, library.Entry{Kind: "rig", Path: rig, Stages: []library.SavedStage{{Kind: "nam", Path: tc.path, SHA256: hash}}})
+		if got := d.pages[1]; got.fields[0].value != tc.want || !strings.Contains(got.heading, tc.status) {
+			t.Fatal(got)
+		}
+	}
+}
