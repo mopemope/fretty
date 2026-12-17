@@ -465,3 +465,25 @@ func TestLibraryCancelValidation(t *testing.T) {
 		t.Fatal("stale size error", b.status)
 	}
 }
+
+func TestLibraryFieldFilter(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Entries = append(s.Entries, library.Entry{Kind: "ir", Name: "sample.nam", Path: "sample.wav"})
+	sendLibrary(&p, 'i')
+	sendLibrary(&p, '/')
+	if view := p.View().Content; !strings.Contains(view, "kind:nam") || !strings.Contains(view, "tag:clean") {
+		t.Fatal(view)
+	}
+	for _, r := range "kind:ir sample" {
+		sendLibrary(&p, r)
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	if len(p.browser.ids) != 1 || p.browser.entry().Kind != "ir" {
+		t.Fatal(p.browser.query, p.browser.ids)
+	}
+	sendLibrary(&p, '/')
+	sendLibrary(&p, tea.KeyEnter)
+	if len(p.browser.ids) != 2 || !p.muted {
+		t.Fatal(p.browser.ids, p.muted)
+	}
+}

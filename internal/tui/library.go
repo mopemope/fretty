@@ -489,7 +489,13 @@ func (b *browser) lines(w, height int) []string {
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		"↑↓ 候補  ←→ 段  Enter 置換  + 追加",
 		"x 削除 d 複製 h/l 移動 z size w 分岐",
-		"f ★ g 絞込 o 最近 u Undo ^Y Redo", help}
+		"/ 検索 f★ g絞込 o最近 u Undo ^Y Redo", help}
+	if b.prompt == "Filter" {
+		lines[6] = "例  kind:nam tag:clean"
+		lines[7] = "name: path: author: make: gear: tag:"
+		lines[8] = "kind: bytes:  空白で AND"
+		lines[9] = "Enter 確定  Esc 取消  空欄で解除"
+	}
 	if !s.Offline {
 		lines[3] += "  r 名前 s 保存"
 	}

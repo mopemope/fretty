@@ -202,3 +202,16 @@ func TestCalibratedRig(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestLibraryFieldFilter(t *testing.T) {
+	dir := t.TempDir()
+	for name, author := range map[string]string{"other.nam": "Aya", "aya.nam": "Other"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(`{"metadata":{"modeled_by":"`+author+`"}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, stderr bytes.Buffer
+	if run([]string{"library", "list", "--dir", dir, "--filter", "kind:nam author:aya"}, &out, &stderr) != 0 || !strings.Contains(out.String(), "other.nam") || strings.Contains(out.String(), "aya.nam") {
+		t.Fatal(out.String(), stderr.String())
+	}
+}
