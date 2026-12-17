@@ -87,6 +87,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	if session != nil {
 		session.EnableBackup()
 		model.attachLibrary(session, preset)
+		model.browser.consumeRestartNotice()
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	p := tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
@@ -202,6 +203,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		key := msg.Keystroke()
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
 			return p, nil
+		}
+		if b := p.browser; b != nil && !b.switching {
+			b.notice, b.restartLabel = "", ""
 		}
 		if p.comparison != nil {
 			switch key {
@@ -405,6 +409,9 @@ func (p panel) View() tea.View {
 }
 
 func (p panel) ampLines(w int, state string) []string {
+	if b := p.browser; b != nil && b.visible && b.switching && !p.quitting {
+		return p.switchLines(w)
+	}
 	header := "\x1b[1mFRETTY\x1b[0m"
 	rule := "\x1b[2m" + strings.Repeat("─", w) + "\x1b[0m"
 	upper, lower := rule, rule
@@ -492,6 +499,18 @@ func (p panel) ampLines(w int, state string) []string {
 			lines[2] = "[t] Tune  [e] Rig  [i] Library"
 			if !p.muted && p.browser.session.Evaluate != nil {
 				lines[2] = "[t]Tune [e]Rig [i]Library [g]Live"
+			}
+		}
+	}
+	if b := p.browser; b != nil && b.notice != "" {
+		if b.visible {
+			// Use the tab row for a transient result. Leave the selected
+			// file, draft and the full preparation error in their own rows.
+			lines[1] = b.notice
+		} else {
+			lines[7] = b.notice
+			if b.restartLabel != "" {
+				lines[1] = ansi.Truncate(b.restartLabel, w, "…")
 			}
 		}
 	}

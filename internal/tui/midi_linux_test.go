@@ -186,7 +186,9 @@ func TestMIDILatestPreset(t *testing.T) {
 			t.Fatal("parallel preparation")
 		}
 	}
+	checkLibraryView(t, m.(panel), "適用を準備中", `"b"`)
 	m, last := m.Update(stale)
+	checkLibraryView(t, m.(panel), "適用を準備中", `"b"`)
 	if last == nil || s.Next != nil || m.(panel).output != p.output {
 		t.Fatal("stale result applied or gain changed")
 	}
