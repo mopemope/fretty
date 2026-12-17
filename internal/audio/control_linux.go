@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -85,7 +86,8 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
 	session.PreparePlayback = func(ctx context.Context, p config.Preset) (*library.Ready, error) {
 		if cfg.Oversample {
-			return prepareOversample(ctx, p, cfg.Audio, checkSingle)
+			ready, _, err := prepareOversample(ctx, p, cfg.Audio, checkSingle)
+			return ready, err
 		}
 		return library.Prepare(p)
 	}
@@ -136,14 +138,8 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	} else if cfg.Riff {
 		source = riffCallback
 	}
-	if mono == nil && cfg.Oversample {
-		var ready *library.Ready
-		ready, err = prepareOversample(ctx, cfg.Preset, cfg.Audio, checkSingle)
-		if err == nil {
-			mono = ready.Mono
-		}
-	} else if mono == nil {
-		mono, err = prepare(cfg.Preset)
+	if mono == nil {
+		mono, err = prepareFixed(ctx, cfg, d, checkSingle)
 	}
 	if err != nil {
 		if d != nil {
@@ -157,7 +153,9 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	// Collect the device report without blocking device initialization on stdout.
 	var report strings.Builder
 	if cfg.Oversample {
-		if n := mono.OversampleDelay(); n > 0 {
+		if !hasNAM(cfg.Preset) {
+			report.WriteString("NAM なし (2x 対象外)\n")
+		} else if n := mono.OversampleDelay(); n > 0 {
 			fmt.Fprintf(&report, "NAM 2x (+%d samples)\n", n)
 		} else {
 			report.WriteString("NAM 1x (2x 未適用)\n")
@@ -296,4 +294,31 @@ func (r *route) streamError() error {
 		return errStopped
 	}
 	return nil
+}
+
+func hasNAM(p config.Preset) bool {
+	if p.Rig == nil {
+		return p.ModelFile != ""
+	}
+	return slices.ContainsFunc(p.Rig.Blocks, func(b dsp.Block) bool { return b.Kind == "nam" })
+}
+
+// prepareFixed captures the decision before the stream can start callbacks.
+func prepareFixed(ctx context.Context, cfg config.Config, d *diagnostics, check singleBudget) (*dsp.Mono, error) {
+	var mono *dsp.Mono
+	var err error
+	var result admission
+	if cfg.Oversample {
+		var ready *library.Ready
+		ready, result, err = prepareOversample(ctx, cfg.Preset, cfg.Audio, check)
+		if err == nil {
+			mono = ready.Mono
+		}
+	} else {
+		mono, err = prepare(cfg.Preset)
+	}
+	if err == nil && d != nil && d.NAM != nil {
+		d.NAM.prepared(cfg, mono.OversampleDelay(), result)
+	}
+	return mono, err
 }

@@ -307,7 +307,17 @@ cp -n config.local.json config.nam.local.json
 3. 別端末の `pw-top` で該当ノードごとにミュート解除直前と再ミュート直後の ERR を控えます。各回の解除区間、入出力 period、Go 処理時間の最大・p99・超過回数、開始間隔の最大・超過回数、ERR の差分、聴感上の途切れの時刻を並べます。診断なしの回は解除時刻を手元で控え、取得できない値は未測定とします。
 4. BYPASS でも起きれば経路とスケジューリング、NAM だけならモデル負荷、TUI だけなら描画などの影響から調べます。512 だけで改善しても既定値は変更しません。
 
-#### JSON の読み方（version 1）
+#### JSON の読み方
+
+NAM と Rig は version 3、バイパスは従来の version 1 で保存します。version 3 の `nam_oversampling` は起動時に準備した再生経路の記録です。例えば `--oversample 2` が処理予算を超えた場合、次の値になります。
+
+```json
+{"requested": 2, "applied": 1, "fallback_reason": "over_budget"}
+```
+
+- `requested` は指定倍率（省略時は 1）、`applied` は準備した NAM の適用倍率です。複数の NAM には同じ倍率を適用します。再生中の一時的なバイパスやミュートの時間は区別しません。
+- `fallback_reason` は指定どおりなら `none`、2 倍を指定して 1 倍に戻した場合は予算超過なら `over_budget`、未評価なら `unassessed` です。
+- NAM を含まない Rig では `applied` は `null`、理由は `no_nam` です。モデル準備の失敗は `first_audio_error.kind` が `model` で、倍率未確定のため `applied` は `null`、フォールバックは行わないため理由は `none` です。
 
 - `started_at` は診断開始の壁時計です。各 `at_ns` はそこからの単調時計による経過 ns です。`mute_changes` の初回と変化点は DSP が使った状態です。`unmute` から次の `mute` まで、末尾は `last_block_end_ns` までを目安にします。変化点は先頭 256 件、超過などの `events` は先頭 1024 件を保存します。各 `*_dropped` が正なら以降の時系列は不完全です。最大値の時刻と最初の音声エラーは別に残ります。
 - period の取得不可は `null` です。`callbacks` とフレーム範囲・時間統計はミュート中を含む正常な非ゼロブロックが対象です。0 件なら範囲と時間は 0 です。`go_max_ns` と `go_p99_ns` は Go 側の音声処理区間だけを測ります。p99 は 10 µs 幅のバケット上端を実測最大値で制限し、20.47 ms を超える最終バケットでは最大値を使います。
@@ -321,7 +331,9 @@ cp -n config.local.json config.nam.local.json
 ./bin/fretty diagnostics compare bypass256.json nam256.json tui256.json tui512.json
 ```
 
-v1（bypass・nam）と v2（rig）の通常ファイル（各 1 MiB 以下）を引数順に表示します。req / IN / OUT は希望 frames と入出力の実効 period、frames は観測範囲です。欠測や標本なしの統計は — です。Go の p99・最大・予算超過率はミュート込みの正常 callback が対象です。開始間隔（gap）は有効な区間数が不明なので割合を出しません。超過件数は聴感上の音切れ回数と一致するとは限りません。どちらにも b / t の区間情報はなく、起動後の経路別には分けられません。
+v1（bypass・nam）、v2（rig）、v3（nam・rig）の通常ファイル（各 1 MiB 以下）を引数順に表示します。req / IN / OUT は希望 frames と入出力の実効 period、frames は観測範囲です。欠測や標本なしの統計は — です。Go の p99・最大・予算超過率はミュート込みの正常 callback が対象です。開始間隔（gap）は有効な区間数が不明なので割合を出しません。超過件数は聴感上の音切れ回数と一致するとは限りません。いずれも b / t の区間情報はなく、起動後の経路別には分けられません。
+
+`NAM_req→applied` 列は指定倍率と適用倍率を `2x→1x/over_budget` のように表示します。旧 v1・v2 の倍率は不明のため `—` です。
 
 unmute は解除時間の概算で、ミュート履歴の欠落時は — です。events_lost と mute_lost は各履歴の欠落数、first_error は最初の音声エラーと開始からの経過 ms です。音声エラーが記録された報告も比較できます。読み取り失敗や不完全な JSON は終了コード 1、引数不足は 2 です。
 
@@ -346,7 +358,7 @@ IR は 48 kHz WAV（PCM16/24、float32）、最大 1 MiB、通常は各チャン
 各段の in_db / out_db は -60〜12、mix は0〜1（省略時1）、bypass は段全体を迂回します。
 段をバイパスすると IR と EQ の残響を消去します。NAM は履歴を進めるため無音入力で処理を続けます。
 role は明示した用途であり、IR の自動追加はありません。複数段の負荷は構成ごとに異なります。
-Rig の診断だけ version 2、mode rig となり、従来の version 1 と比較できます。
+Rig の診断は mode が `rig` です。
 
 ### 共有前段から左右の AMP / CAB に分岐する
 

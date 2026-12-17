@@ -1,4 +1,4 @@
-// Package diagnostics reads completed v1 and Rig v2 reports without an audio backend.
+// Package diagnostics reads completed v1–v3 reports without an audio backend.
 package diagnostics
 
 import (
@@ -70,7 +70,50 @@ func (e *event) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type oversampling struct {
+	requested uint32
+	applied   *uint32
+	reason    string
+}
+
+func (n *oversampling) UnmarshalJSON(data []byte) error {
+	return object(data, map[string]any{
+		"requested": &n.requested, "applied": &n.applied, "fallback_reason": &n.reason,
+	})
+}
+
+func (n oversampling) valid(r *report) bool {
+	if n.requested != 1 && n.requested != 2 {
+		return false
+	}
+	if r.fault != nil && r.fault.kind == "model" {
+		return r.count == 0 && n.applied == nil && n.reason == "none"
+	}
+	if n.applied == nil {
+		return r.mode == "rig" && n.reason == "no_nam"
+	}
+	if *n.applied == n.requested {
+		return n.reason == "none"
+	}
+	return n.requested == 2 && *n.applied == 1 && (n.reason == "unassessed" || n.reason == "over_budget")
+}
+
+func (n oversampling) String() string {
+	if n.requested == 0 {
+		return "—"
+	}
+	applied := "—"
+	if n.applied != nil {
+		applied = fmt.Sprintf("%dx", *n.applied)
+	}
+	if n.reason != "none" {
+		applied += "/" + n.reason
+	}
+	return fmt.Sprintf("%dx→%s", n.requested, applied)
+}
+
 type report struct {
+	nam                              oversampling
 	ui, mode                         string
 	request, min, max                uint32
 	in, out                          *uint32
@@ -81,26 +124,44 @@ type report struct {
 }
 
 func (r *report) parse(data []byte) error {
-	var version int
+	var header struct {
+		Version int `json:"version"`
+	}
 	var start time.Time
 	var peakAt, gapAt time.Duration
 	var events []event
-	if !utf8.Valid(data) || !json.Valid(data) {
+	if !utf8.Valid(data) || json.Unmarshal(data, &header) != nil {
 		return invalid
 	}
-	err := object(data, map[string]any{
-		"version": &version, "started_at": &start, "ui": &r.ui, "mode": &r.mode,
+	fields := map[string]any{
+		"version": &header.Version, "started_at": &start, "ui": &r.ui, "mode": &r.mode,
 		"requested_frames": &r.request, "input_period_frames": &r.in, "output_period_frames": &r.out,
 		"callbacks": &r.count, "min_frames": &r.min, "max_frames": &r.max,
 		"go_max_ns": &r.peak, "go_max_at_ns": &peakAt, "go_p99_ns": &r.p99, "go_over_budget": &r.over,
 		"interval_max_ns": &r.gap, "interval_max_at_ns": &gapAt, "interval_over_budget": &r.gaps,
 		"mute_changes": &r.changes, "mute_changes_dropped": &r.lost, "last_block_end_ns": &r.end,
 		"events": &events, "events_dropped": &r.dropped, "first_audio_error": &r.fault,
-	})
-	if err != nil {
+	}
+	if header.Version == 3 {
+		fields["nam_oversampling"] = &r.nam
+	}
+	if err := object(data, fields); err != nil {
 		return err
 	}
-	if (version != 1 || r.mode == "rig") && (version != 2 || r.mode != "rig") {
+	switch header.Version {
+	case 1:
+		if r.mode == "rig" {
+			return invalid
+		}
+	case 2:
+		if r.mode != "rig" {
+			return invalid
+		}
+	case 3:
+		if r.mode == "bypass" || !r.nam.valid(r) {
+			return invalid
+		}
+	default:
 		return errors.New("未対応の診断バージョンです")
 	}
 	switch r.request {
@@ -198,7 +259,7 @@ func (r report) unmuted() string {
 func Compare(w io.Writer, paths []string) error {
 	var buf bytes.Buffer
 	t := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(t, "UI/mode\treq\tIN\tOUT\tcallbacks\tframes\tGo_p99_ms\tGo_max_ms\tGo_over\tGo_%\tgap_max_ms\tgap_over\tunmute_~ms\tevents_lost\tmute_lost\tfirst_error@ms\tfile")
+	fmt.Fprintln(t, "UI/mode\treq\tIN\tOUT\tcallbacks\tframes\tGo_p99_ms\tGo_max_ms\tGo_over\tGo_%\tgap_max_ms\tgap_over\tunmute_~ms\tevents_lost\tmute_lost\tfirst_error@ms\tNAM_req→applied\tfile")
 	for _, path := range paths {
 		name := strconv.QuoteToASCII(path)
 		r, err := read(path)
@@ -217,7 +278,7 @@ func Compare(w io.Writer, paths []string) error {
 		if r.fault != nil {
 			fault = r.fault.kind + "@" + ms(time.Duration(r.fault.at))
 		}
-		fmt.Fprintf(t, "%s/%s\t%d\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%s\t%s\n", r.ui, r.mode, r.request, period(r.in), period(r.out), r.count, stats, gap, r.unmuted(), r.dropped, r.lost, fault, name)
+		fmt.Fprintf(t, "%s/%s\t%d\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n", r.ui, r.mode, r.request, period(r.in), period(r.out), r.count, stats, gap, r.unmuted(), r.dropped, r.lost, fault, r.nam, name)
 	}
 	if err := t.Flush(); err != nil {
 		return err

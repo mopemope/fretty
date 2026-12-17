@@ -23,26 +23,26 @@ func TestOversampleAdmission(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		frames int
-		pass   bool
+		result admission
 		want   int
 	}{
-		{"allowed", 128, true, 48}, {"over", 128, false, 0}, {"unknown", 96, true, 0},
+		{"allowed", 128, admitted, 48}, {"over", 128, overBudget, 0}, {"unknown", 96, unassessed, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			audio := a
 			audio.BlockFrames = tc.frames
 			var measured *dsp.Mono
-			ready, err := prepareOversample(t.Context(), p, audio, func(_ context.Context, m *dsp.Mono, got config.Audio) (bool, error) {
+			ready, result, err := prepareOversample(t.Context(), p, audio, func(_ context.Context, m *dsp.Mono, got config.Audio) (admission, error) {
 				if got != audio || m.OversampleDelay() != 48 {
 					t.Fatal("wrong candidate")
 				}
 				measured = m
-				return tc.pass, nil
+				return tc.result, nil
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (measured == nil) != (tc.frames == 96) || ready.Mono == measured || !ready.Mono.Muted() || ready.Mono.OversampleDelay() != tc.want || ready.Preset.Rig.Blocks[0].SHA256 == "" {
+			if result != tc.result || (measured == nil) != (tc.frames == 96) || ready.Mono == measured || !ready.Mono.Muted() || ready.Mono.OversampleDelay() != tc.want || ready.Preset.Rig.Blocks[0].SHA256 == "" {
 				t.Fatal("admission")
 			}
 		})
@@ -51,15 +51,15 @@ func TestOversampleAdmission(t *testing.T) {
 		t.Fatal("modified source")
 	}
 	errDSP := errors.New("fault")
-	if _, err := prepareOversample(t.Context(), p, a, func(context.Context, *dsp.Mono, config.Audio) (bool, error) { return false, errDSP }); !errors.Is(err, errDSP) {
+	if _, _, err := prepareOversample(t.Context(), p, a, func(context.Context, *dsp.Mono, config.Audio) (admission, error) { return unassessed, errDSP }); !errors.Is(err, errDSP) {
 		t.Fatal("fault masked", err)
 	}
 	single := config.Preset{ModelFile: postNAM(t).File}
-	if _, err := prepareOversample(t.Context(), single, a, func(context.Context, *dsp.Mono, config.Audio) (bool, error) {
+	if _, _, err := prepareOversample(t.Context(), single, a, func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
 		if err := os.WriteFile(single.ModelFile, []byte(doubleGainModel+" "), 0600); err != nil {
 			t.Fatal(err)
 		}
-		return true, nil
+		return admitted, nil
 	}); err == nil {
 		t.Fatal("changed model accepted")
 	}
