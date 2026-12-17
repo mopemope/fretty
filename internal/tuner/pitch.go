@@ -14,6 +14,12 @@ const (
 	comparison = Window - maxLag
 	minRMS     = .001 // -60 dBFS after DC removal
 	threshold  = .10  // YIN absolute threshold, reject ambiguous windows
+
+	minPeriod       = 48000.0 / 1400
+	maxPeriod       = 48000.0 / 65
+	octaveTolerance = .01 // fraction of twice the interpolated period
+	minDrop         = .01
+	maxRatio        = .5
 )
 
 // A zero Pitch means no reliable fundamental.
@@ -36,8 +42,8 @@ func note(hz float64) Pitch {
 }
 
 // Detect uses YIN steps 2–5 (de Cheveigné & Kawahara, 2002).
-// Stop at the first deep local CMNDF minimum, even outside the
-// display range. No global-minimum fallback for unpitched signals.
+// Keep the first deep CMNDF minimum unless a much clearer minimum
+// near twice its period indicates a dominant second harmonic.
 func Detect(x *[Window]float32) Pitch {
 	var sum, power float64
 	for _, v := range x {
@@ -50,7 +56,9 @@ func Detect(x *[Window]float32) Pitch {
 	}
 	var total, left, mid float64
 	prev, norm := 1., 1.
-	for lag := 1; lag <= maxLag; lag++ {
+	var firstPeriod, firstNorm float64
+	limit := maxLag
+	for lag := 1; lag <= limit; lag++ {
 		var d float64
 		for i, v := range x[:comparison] {
 			delta := float64(v) - float64(x[i+lag])
@@ -62,19 +70,45 @@ func Detect(x *[Window]float32) Pitch {
 		}
 		next := d * float64(lag) / total
 		if norm < threshold && norm < prev && norm <= next {
-			curvature := left - 2*mid + d
-			if curvature <= 0 {
-				return Pitch{}
+			period := interpolate(lag-1, left, mid, d)
+			if firstPeriod == 0 {
+				if !inRange(period) {
+					return Pitch{}
+				}
+				firstPeriod, firstNorm = period, norm
+				// CMNDF is nonnegative. Skip impossible corrections.
+				target := 2 * period
+				if norm < minDrop || target*(1-octaveTolerance) > maxPeriod {
+					break
+				}
+				// Allow one sample for interpolation and one for the right neighbor.
+				limit = min(maxLag, int(target*(1+octaveTolerance))+2)
+			} else if firstNorm-norm >= minDrop && norm <= firstNorm*maxRatio &&
+				inRange(period) && math.Abs(period-2*firstPeriod) <= 2*firstPeriod*octaveTolerance {
+				return note(48000 / period)
 			}
-			offset := (left - d) / (2 * curvature)
-			hz := 48000 / (float64(lag-1) + offset)
-			if math.Abs(offset) <= 1 && hz >= 65 && hz <= 1400 {
-				return note(hz)
-			}
-			return Pitch{}
 		}
 		left, mid = mid, d
 		prev, norm = norm, next
 	}
+	if firstPeriod != 0 {
+		return note(48000 / firstPeriod)
+	}
 	return Pitch{}
+}
+
+func inRange(period float64) bool {
+	return period >= minPeriod && period <= maxPeriod
+}
+
+func interpolate(lag int, left, mid, right float64) float64 {
+	curvature := left - 2*mid + right
+	if curvature <= 0 {
+		return 0
+	}
+	offset := (left - right) / (2 * curvature)
+	if math.Abs(offset) > 1 {
+		return 0
+	}
+	return float64(lag) + offset
 }

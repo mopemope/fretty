@@ -105,16 +105,62 @@ func BenchmarkPitch(b *testing.B) {
 	}
 }
 
-// Characterize ambiguous signals without requiring a particular note.
-func TestPitchLimits(t *testing.T) {
-	for name, hz := range map[string]float64{"octave": 220, "chord": 164.81} {
-		x, y := signal(110, 0, 0), signal(hz, 0, 0)
-		for i := range x {
-			if name == "octave" {
-				x[i] *= .1
-			}
-			x[i] += y[i]
-		}
-		t.Log(name, Detect(&x))
+func BenchmarkPitchOctave(b *testing.B) {
+	x, y := signal(110, 0, 0), signal(220, 0, 0)
+	for i := range x {
+		x[i] = .1*x[i] + y[i]
 	}
+	for b.Loop() {
+		Detect(&x)
+	}
+}
+
+func TestPitchOctave(t *testing.T) {
+	for _, phase := range []float64{0, .7, 1.6, 3.9} {
+		for _, tc := range []struct {
+			ratio float32
+			want  float64
+		}{{0, 220}, {.05, 220}, {.08, 110}, {.1, 110}, {.2, 110}} {
+			x, y := signal(110, phase, 0), signal(220, 0, 0)
+			if tc.ratio == 0 {
+				y = signal(220, phase, 0)
+			}
+			for i := range x {
+				x[i] = tc.ratio*x[i] + y[i]
+			}
+			if p := Detect(&x); math.Abs(p.Hz-tc.want) > .5 {
+				t.Errorf("phase=%g ratio=%g: got %v, want %g Hz", phase, tc.ratio, p, tc.want)
+			}
+		}
+	}
+}
+
+func TestPitchOctaveBelowRange(t *testing.T) {
+	x, y := signal(64, 0, 0), signal(128, 0, 0)
+	for i := range x {
+		x[i] = .1*x[i] + y[i]
+	}
+	if p := Detect(&x); math.Abs(p.Hz-128) > .5 {
+		t.Errorf("got %v, want 128 Hz", p)
+	}
+}
+
+func TestPitchModestRelativeImprovement(t *testing.T) {
+	// The second valley improves by about 0.015, but less than half.
+	x, a, b := signal(220, 0, 0), signal(110, 0, 0), signal(165, 0, 0)
+	for i := range x {
+		x[i] += .12*a[i] + .10*b[i]
+	}
+	if p := Detect(&x); p.Note != "A3" {
+		t.Errorf("got %v, want A3", p)
+	}
+}
+
+// Characterize an ambiguous chord without requiring a particular note.
+func TestPitchLimits(t *testing.T) {
+	x, y := signal(110, 0, 0), signal(164.81, 0, 0)
+	for i := range x {
+		x[i] += y[i]
+	}
+	t.Log("chord", Detect(&x))
 }
