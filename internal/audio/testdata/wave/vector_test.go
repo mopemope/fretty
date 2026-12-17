@@ -34,7 +34,9 @@ func TestWaveVector(t *testing.T) {
 		data := waveData(t, width)
 		want := make([]float32, len(input))
 		waveModel(t, data).Process(input, want)
-		for _, size := range []int{1, 8, 17, 63, 64, 65, 128, 256, 512, len(input)} {
+		// Process splits at 256. A 257-frame block repeatedly switches
+		// from vector to scalar and back with live convolution history.
+		for _, size := range []int{1, 8, 17, 63, 64, 65, 128, 255, 256, 257, 512, len(input)} {
 			m := vectorModel(t, data)
 			got := make([]float32, len(input))
 			for i := 0; i < len(input); i += size {
