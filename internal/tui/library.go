@@ -804,7 +804,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.queued = key
 		b.cancel()
 	}
-	if b.busy || msg.IsRepeat && key != "up" && key != "down" {
+	if b.busy || msg.IsRepeat && key != "up" && key != "down" && key != "pgup" && key != "pgdown" {
 		return p, nil
 	}
 	if key == "?" {
@@ -845,12 +845,12 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.libraryTab = &b.tabs[b.tab]
 		b.remember()
 		b.saveSelection("")
-	case "up", "down":
-		row := b.cursor + 1
-		if key == "up" {
-			row = b.cursor - 1
+	case "up", "down", "pgup", "pgdown", "home", "end":
+		if len(b.ids) == 0 {
+			return p, nil
 		}
-		if row >= 0 && row < len(b.ids) {
+		page := max(1, b.listRows(p.contentWidth(), p.height))
+		if row := scrollTop(key, b.cursor, page, len(b.ids)-1); row != b.cursor {
 			b.cursor = row
 			b.remember()
 			b.saveSelection("")
@@ -1089,6 +1089,13 @@ func (b *browser) searchLines(title, prompt string, w, height int) []string {
 }
 
 const minPaneWidth = 72 // 36 for controls, 3 for the divider, 33 for SHA256.
+
+func (b *browser) listRows(w, height int) int {
+	if w >= minPaneWidth {
+		return min(height-9, 20, max(6, len(b.tabs[0].ids), len(b.entry().Stages)+3))
+	}
+	return max(0, min(height-11, 10, len(b.tabs[0].ids)))
+}
 
 func (b *browser) showList() bool {
 	return b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
@@ -1337,7 +1344,7 @@ func (b *browser) lines(w, height int) []string {
 	}
 	bar := b.tabBar(fullWidth)
 	if fullWidth != w {
-		rows := min(height-9, 20, max(6, len(b.tabs[0].ids), len(e.Stages)+3))
+		rows := b.listRows(fullWidth, height)
 		left := b.fileRows(rows)
 		if len(b.ids) == 0 {
 			left[0] = selection
@@ -1350,7 +1357,7 @@ func (b *browser) lines(w, height int) []string {
 	if height <= 10 {
 		lines[1], lines[2] = bar, selection
 	} else {
-		rows := min(height-11, 10, len(b.tabs[0].ids))
+		rows := b.listRows(fullWidth, height)
 		list := append([]string{bar}, b.fileRows(rows)...)
 		if len(b.ids) == 0 {
 			lines[2] = ""

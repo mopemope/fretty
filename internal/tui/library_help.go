@@ -25,7 +25,7 @@ var libraryKeys = [...]keyPage{
 		"g   お気に入り限定   o  最近順",
 		"2   検索履歴   F2 設定パスを確認",
 		"3 選択履歴   F3 除外・読込失敗",
-		"q   終了",
+		"PgUp/PgDn 頁 Home/End 端 q 終了",
 	}},
 	{"検索履歴（/ で入力中）", [7]string{
 		"↑↓ 選択  Enter 確定  Esc 取消",
