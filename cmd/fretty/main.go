@@ -21,6 +21,7 @@ import (
 const usage = `使い方:
   fretty help | --help
   fretty version
+  fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config validate --file PATH
   fretty library list --dir DIR [--filter TEXT]
@@ -43,6 +44,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help"):
 		fmt.Fprint(stdout, usage)
+	case len(args) == 3 && args[0] == "diagnostics" && args[1] == "summary":
+		if err := diagnostics.Summary(stdout, args[2]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
 	case len(args) >= 4 && args[0] == "diagnostics" && args[1] == "compare":
 		if err := diagnostics.Compare(stdout, args[2:]); err != nil {
 			fmt.Fprintln(stderr, err)

@@ -15,6 +15,7 @@ import (
 
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty.go/internal/config"
+	compare "github.com/mopemope/fretty.go/internal/diagnostics"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
@@ -144,6 +145,10 @@ func nullLibrary(t *testing.T, mode string) {
 	if err != nil || bytes.Contains(raw, []byte(dir)) || bytes.Contains(raw, []byte("amp.nam")) {
 		t.Fatal("missing or identifying report", err)
 	}
+	var summary bytes.Buffer
+	if err := compare.Summary(&summary, report); err != nil || bytes.Count(summary.Bytes(), []byte("non_transition")) != starts {
+		t.Fatal(err, string(raw), summary.String())
+	}
 	var log libraryReport
 	if err := json.Unmarshal(raw, &log); err != nil || log.Version != 4 || log.Mode != "library" || len(log.Streams) != starts {
 		t.Fatal(err, string(raw))
@@ -170,7 +175,7 @@ func nullLibrary(t *testing.T, mode string) {
 			if mode == "bypass" && (x.Decision != "bypass" || x.Outcome != "fallback" || starts != 2 || x.Load.Count != 0) {
 				t.Fatal(string(raw))
 			}
-			if x.Outcome != want || x.Live != live || x.Requested < s.Started || want == "gapless" && (x.Load.Count == 0 || x.Applied != x.Load.End || x.FadeStart == 0 || x.Decision != "admitted") {
+			if !bytes.Contains(summary.Bytes(), []byte("outcome="+want+" preflight="+x.Decision)) || x.Outcome != want || x.Live != live || x.Requested < s.Started || want == "gapless" && (x.Load.Count == 0 || x.Applied != x.Load.End || x.FadeStart == 0 || x.Decision != "admitted") {
 				t.Fatal(string(raw))
 			}
 			t.Logf("outcome=%s decision=%s abort=%s blocks=%d p99=%s max=%s over=%d restart=%s", x.Outcome, x.Decision, x.Abort, x.Load.Count, x.Load.P99, x.Load.Max, x.Load.Over, s.RestartNS)

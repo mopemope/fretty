@@ -327,7 +327,18 @@ cp -n config.local.json config.nam.local.json
 
 実入力の `tui --file PATH --rig PATH --library DIR` に `--diagnostics PATH` を追加すると、終了時にセッション全体を 1 件の JSON（version 4、mode `library`）に保存します。実機再生には上記の許可と確認が必要です。ライブラリ外の新しいファイルを指定してください。固定経路用の `diagnostics compare` は v1〜v3 専用です。
 
-まず `streams[].switches[]` の `outcome` を確認します。
+保存済みの v4 ファイル 1 件を、音声機材を開かずに集計できます。cgo 無効のビルドでも使えます。入力は 1 MiB 以下の通常ファイルです。
+
+```sh
+./bin/fretty diagnostics summary session.json
+```
+
+先頭に記録できた切替結果の件数と記録上限による欠落数を表示します。ストリームごとに `non_transition` と `transition#N` を比較し、同じ番号の `#N` で要求時刻（セッション開始からの ms）、結果、事前判定、中断理由を確認します。
+
+- `Go_avg_ms`、`Go_p99_ms`、`Go_max_ms` は区間ごとの処理時間です。`Go_over` は処理時間、`gap_over` はブロック開始間隔の周期超過回数です。`gap_max_ms` は最大開始間隔です。標本がない欄は `—` です。
+- 再起動を要求したストリームに `restart_ms` と結果を表示します。`started` は次の起動成功、`open_error` は次の起動エラー、`unknown` は成否不明です。次の記録が上限で省略されても、計測済みの時間は表示します。初期準備の失敗は `setup_error` で確認できます。
+
+切替結果（`outcome`）の読み方は次のとおりです。
 
 | 値 | 意味 |
 |---|---|
@@ -445,6 +456,18 @@ NAM 段の `normalize` は -18 dB を目標に正規化し、`calibrate` は入�
 12 dB を超える場合や必要な値が欠けている場合は起動を拒否します。
 
 ### ローカルライブラリ
+
+当面は、利用条件を確認して自分でダウンロードした `.nam` を Git 管理外のフォルダーに置いて使います。FretTTY に TONE3000 の API キーやログイン設定は不要です。次は `~/Guitar/Models` に `clean.nam` を置いた例です。すべて音声機材を開かずに実行できます。
+
+```sh
+dir="$HOME/Guitar/Models"
+sha256sum "$dir/clean.nam"
+./bin/fretty library list --dir "$dir" --filter kind:nam
+./bin/fretty model check --file "$dir/clean.nam"
+./bin/fretty tui --library "$dir"
+```
+
+作者・配布ページ・利用条件と SHA256 を手元に記録してください。ファイルに含まれない出典情報は自動取得しません。TUI で候補を選んで `a` で詳細を確認し、[オフライン編集](#音を出さずに編集する)で Rig に追加できます。
 
 `fretty library list --dir DIR [--filter TEXT]` は指定フォルダー以下の .nam、
 .wav と Rig（.json / .rig）を機材なしで一覧にします。空白区切りで名前・パス・

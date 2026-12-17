@@ -1,4 +1,4 @@
-// Package diagnostics reads completed v1–v3 reports without an audio backend.
+// Package diagnostics reads completed v1–v4 reports without an audio backend.
 package diagnostics
 
 import (
@@ -21,7 +21,7 @@ var invalid = errors.New("診断 JSON の形式または値が不正です")
 
 // Consume each required field exactly once, including escaped spellings.
 // Unlike decoding into a struct this also rejects case aliases and scalar nulls.
-func object(data []byte, fields map[string]any) error {
+func object(data []byte, fields map[string]any, optional ...string) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	if t, e := d.Token(); e != nil || t != json.Delim('{') {
 		return invalid
@@ -51,6 +51,9 @@ func object(data []byte, fields map[string]any) error {
 		if json.Unmarshal(raw, dst) != nil {
 			return invalid
 		}
+	}
+	for _, key := range optional {
+		delete(fields, key)
 	}
 	if _, e := d.Token(); e != nil || len(fields) != 0 {
 		return invalid
@@ -205,27 +208,35 @@ func (r *report) parse(data []byte) error {
 	return nil
 }
 
-func read(path string) (report, error) {
-	var r report
+func readData(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return r, errors.New("通常ファイルを指定してください")
+		return nil, errors.New("通常ファイルを指定してください")
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return r, errors.New("開けません")
+		return nil, errors.New("開けません")
 	}
 	defer f.Close()
 	info, err = f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
-		return r, invalid
+		return nil, invalid
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
-		return r, errors.New("読み取れません")
+		return nil, errors.New("読み取れません")
 	}
 	if len(data) > limit {
-		return r, errors.New("1 MiB を超えています")
+		return nil, errors.New("1 MiB を超えています")
+	}
+	return data, nil
+}
+
+func read(path string) (report, error) {
+	var r report
+	data, err := readData(path)
+	if err != nil {
+		return r, err
 	}
 	err = r.parse(data)
 	return r, err
