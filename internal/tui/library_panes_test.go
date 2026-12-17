@@ -79,3 +79,43 @@ func TestLibraryPanes(t *testing.T) {
 		t.Fatal(preview())
 	}
 }
+
+func TestLibraryReferenceWarnings(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a.toml", "schema_version=1\nname='clean'\ninput_db=0\noutput_db=-12\nmodel_file='sample.nam'")
+	p := openOfflineLibrary(t, dir)
+	p.width, p.height = 74, 10
+	for range 3 {
+		sendLibrary(&p, tea.KeyTab)
+	}
+	if !strings.Contains(p.View().Content, "! 1段 NAM 一覧なし") {
+		t.Fatal(p.View().Content)
+	}
+	write("sample.nam", "{}")
+	if !strings.Contains(p.View().Content, "一覧なし") {
+		t.Fatal("changed before F5")
+	}
+	rescanLibrary(t, &p)
+	if strings.Contains(p.View().Content, "一覧なし") {
+		t.Fatal(p.View().Content)
+	}
+	b := p.browser
+	e := b.entry()
+	e.Kind = "rig"
+	e.Stages[0].SHA256 = strings.Repeat("a", 64)
+	stage := e.Stages[0]
+	stage.Path = filepath.Join(dir, "gone.wav")
+	stage.Kind = "ir"
+	e.Stages = append(e.Stages, stage)
+	got := strings.Join(b.filePreview(e, 8), "\n")
+	if !strings.Contains(got, "1段 NAM SHA256 不一致") || !strings.Contains(got, "2段 IR 一覧なし") {
+		t.Fatal(got)
+	}
+}

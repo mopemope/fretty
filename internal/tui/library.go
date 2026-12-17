@@ -61,6 +61,7 @@ type browser struct {
 	details                *entryDetails
 	paths                  *libraryPaths
 	loadFailures           map[string]string
+	assets                 map[string]int // asset path to unfiltered catalog index
 	helpSearch             *keySearch
 	helpPage               int // 1-based, zero when closed.
 	visible, busy          bool
@@ -116,7 +117,12 @@ func (b *browser) filter() {
 	for i := range b.tabs {
 		b.tabs[i].ids = b.tabs[i].ids[:0]
 	}
+	b.assets = make(map[string]int)
 	for id := range b.session.Entries {
+		e := &b.session.Entries[id]
+		if e.Kind == "nam" || e.Kind == "ir" {
+			b.assets[e.Path] = id
+		}
 		b.tabs[0].ids = append(b.tabs[0].ids, id)
 		kind := b.session.Entries[id].Kind
 		for i := 1; i < len(libraryKinds); i++ {
