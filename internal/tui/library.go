@@ -59,6 +59,7 @@ type browser struct {
 	mixer                  *mixerEditor
 	details                *entryDetails
 	paths                  *libraryPaths
+	loadFailures           map[string]string
 	helpSearch             *keySearch
 	helpPage               int // 1-based, zero when closed.
 	visible, busy          bool
@@ -246,6 +247,7 @@ func (b *browser) finishRescan(result rescanResult) {
 			b.tab = tab
 		}
 	}
+	b.loadFailures = nil
 	b.filter()
 	b.saveSelection("")
 	if b.prompt == "" {
@@ -288,6 +290,17 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		b.visible = b.session.Return == nil
 		b.status = "切替を取り消しました"
 		return p, nil
+	}
+	if msg.loadedRig {
+		path := b.entry().Path
+		if msg.err == nil {
+			delete(b.loadFailures, path)
+		} else {
+			if b.loadFailures == nil {
+				b.loadFailures = make(map[string]string)
+			}
+			b.loadFailures[path] = fmt.Sprintf("%.512s", msg.err)
+		}
 	}
 	if msg.err != nil {
 		if b.session.Return != nil {
@@ -542,7 +555,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if b.paths != nil && key != "q" {
-		if key == "esc" || key == "f2" {
+		if key == "esc" || key == b.paths.key {
 			if !msg.IsRepeat {
 				b.paths = nil
 			}
@@ -742,6 +755,10 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if b.helpPage < 1 || b.helpPage > len(libraryKeys) {
 			b.helpPage = 1
 		}
+		return p, nil
+	}
+	if key == "f3" {
+		b.paths = b.exclusions()
 		return p, nil
 	}
 	if key == "f2" {
@@ -1133,6 +1150,9 @@ func (b *browser) lines(w, height int) []string {
 		selectionHelp = "↑↓ 候補  Enter / + 全段読込  u 取消"
 	}
 	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, view.Query)
+	if s.Skipped+len(b.loadFailures) > 0 {
+		status = fmt.Sprintf("F3 読込失敗 %d ", len(b.loadFailures)) + status
+	}
 	hint := ""
 	if len(b.tabs[0].recentIDs) > 0 {
 		hint = "  Ctrl+X 全タブ履歴削除"

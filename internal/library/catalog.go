@@ -38,6 +38,8 @@ type Entry struct {
 	Recent                                                      int
 }
 
+type Exclusion struct{ Path, Reason string }
+
 type Catalog struct {
 	configPath  string
 	directories [4]config.DirectorySetting
@@ -47,6 +49,15 @@ type Catalog struct {
 	Dir         string
 	Entries     []Entry
 	Skipped     int
+	Exclusions  []Exclusion
+}
+
+func (c *Catalog) skip(path, reason string) {
+	if len(reason) > 512 {
+		reason = strings.ToValidUTF8(reason[:512], "") + "…"
+	}
+	c.Exclusions = append(c.Exclusions, Exclusion{path, reason})
+	c.Skipped = len(c.Exclusions)
 }
 
 func Scan(dir string) (*Catalog, error) {
@@ -155,7 +166,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 		st, err := os.Lstat(root)
 		if len(folders) > 1 && errors.Is(err, os.ErrNotExist) {
 			missing = err
-			c.Skipped++
+			c.skip(root, "フォルダーがありません")
 			continue
 		}
 		if err != nil {
@@ -198,7 +209,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 					return errors.New("走査上限 4096 件を超えました")
 				}
 				if d.Type()&os.ModeSymlink != 0 {
-					c.Skipped++
+					c.skip(filepath.Join(path, d.Name()), "シンボリックリンク")
 					continue
 				}
 				name := filepath.Join(path, d.Name())
@@ -207,7 +218,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 						continue // This nested root gets its own traversal.
 					}
 					if depth >= MaxDepth {
-						c.Skipped++
+						c.skip(name, "階層の上限を超過")
 						continue
 					}
 					if err := walk(name, depth+1); err != nil {
@@ -234,8 +245,12 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 				if err != nil {
 					return err
 				}
-				if !info.Mode().IsRegular() || info.Size() > limit {
-					c.Skipped++
+				if !info.Mode().IsRegular() {
+					c.skip(name, "通常ファイルではありません")
+					continue
+				}
+				if info.Size() > limit {
+					c.skip(name, "サイズ上限 "+strconv.FormatInt(limit>>10, 10)+" KiB を超過")
 					continue
 				}
 				total += info.Size()
@@ -244,7 +259,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 				}
 				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
 				if err := e.inspect(); err != nil {
-					c.Skipped++
+					c.skip(name, err.Error())
 					continue
 				}
 				c.Entries = append(c.Entries, e)

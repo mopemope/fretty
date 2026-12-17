@@ -3,19 +3,21 @@ package tui
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
 // Build from the active catalog, never from a possibly edited configuration file.
 type libraryPaths struct {
-	text, rows []string
-	width, top int
+	key, heading string
+	text, rows   []string
+	width, top   int
 }
 
 func newLibraryPaths(c *library.Catalog) *libraryPaths {
 	source, dirs, override := c.Paths()
-	view := &libraryPaths{}
+	view := &libraryPaths{key: "f2", heading: "ライブラリ設定"}
 	add := func(key, value string) {
 		label := "未設定"
 		if value != "" {
@@ -39,6 +41,25 @@ func newLibraryPaths(c *library.Catalog) *libraryPaths {
 		view.text = append(view.text, "  走査と保存はこの指定を優先")
 	}
 	return view
+}
+
+func (b *browser) exclusions() *libraryPaths {
+	v := &libraryPaths{key: "f3", heading: "除外・読込失敗"}
+	add := func(path, reason string) {
+		v.text = append(v.text, fmt.Sprintf("%d. %q", len(v.text)/2+1, reason), strconv.Quote(path))
+	}
+	for _, e := range b.session.Entries {
+		if err, ok := b.loadFailures[e.Path]; ok {
+			add(e.Path, err)
+		}
+	}
+	for _, e := range b.session.Exclusions {
+		add(e.Path, e.Reason)
+	}
+	if len(v.text) == 0 {
+		v.text = []string{"除外・読込失敗なし"}
+	}
+	return v
 }
 
 func (v *libraryPaths) layout(w, height int) int {
@@ -65,8 +86,8 @@ func (v *libraryPaths) move(key string, w, height int) {
 
 func (v *libraryPaths) lines(title string, w, height int) []string {
 	n := v.layout(w, height)
-	heading := fmt.Sprintf("ライブラリ設定  %d–%d/%d", v.top+1, v.top+n, len(v.rows))
+	heading := fmt.Sprintf("%s  %d–%d/%d", v.heading, v.top+1, v.top+n, len(v.rows))
 	lines := []string{title, heading}
 	lines = append(lines, v.rows[v.top:v.top+n]...)
-	return append(lines, "↑↓ 行  PgUp/Dn  F2 / Esc 戻る")
+	return append(lines, "↑↓ 行  PgUp/Dn  "+strings.ToUpper(v.key)+" / Esc 戻る")
 }
