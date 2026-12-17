@@ -657,12 +657,12 @@ func TestLibraryPitch(t *testing.T) {
 	}
 	want := dsp.Pitch{Semitones: -7, Mix: .75}
 	edit("-7 0.75", tea.KeyEnter)
-	if b.draft.Preset.Rig.Pitch != want || !strings.Contains(p.View().Content, "-7st 0.75") {
+	if b.draft.Preset.Rig.Pitch != want || !strings.Contains(p.View().Content, "-7st 0.75") || !strings.Contains(p.View().Content, "s 保存") {
 		t.Fatal(p.View().Content)
 	}
 	edit("-7 0.75", tea.KeyEnter)
 	sendLibrary(&p, 'u')
-	for _, bad := range []string{"1", "1 1 1", "0.5 1", "25 1", "-25 1", "1 -1", "1 1.1", "1 NaN", "1 abc"} {
+	for _, bad := range []string{"1", "1 1 1", "0.5 1", "25 1", "-25 1", "1 -1", "1 1.1", "1 NaN", "1 abc", "1 1e-50", "1 -1e-500", "1 1.00000000000000001"} {
 		edit(bad, tea.KeyEnter)
 		if !strings.Contains(b.status, "Pitch") || b.draft.Preset.Rig.Pitch != (dsp.Pitch{}) {
 			t.Fatal(bad, b.status)
@@ -673,6 +673,11 @@ func TestLibraryPitch(t *testing.T) {
 	if b.draft.Preset.Rig.Pitch != want || p.currentPreset().Rig.Pitch != (dsp.Pitch{}) || s.Next != nil {
 		t.Fatal("pitch history or active rig changed")
 	}
+	edit("12 0", tea.KeyEnter)
+	if b.draft.Preset.Rig.Pitch != (dsp.Pitch{Semitones: 12}) {
+		t.Fatal("explicit zero mix must bypass pitch")
+	}
+	sendLibrary(&p, 'u')
 	cmd := sendLibrary(&p, 'v')
 	if cmd == nil {
 		t.Fatal("missing preview")

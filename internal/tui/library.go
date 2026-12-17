@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math/big"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -210,6 +211,17 @@ func (p panel) currentPreset() config.Preset {
 	return q
 }
 
+func parsePitchMix(text string) (float32, bool) {
+	// Round outward for the range check so a value just above 1 cannot
+	// become valid. A nonzero mix must not round to bypass in the DSP.
+	value, _, err := big.ParseFloat(text, 10, 64, big.AwayFromZero)
+	if err != nil || value.Sign() < 0 || value.Cmp(big.NewFloat(1)) > 0 {
+		return 0, false
+	}
+	mix, _ := value.Float32()
+	return mix, mix != 0 || value.Sign() == 0
+}
+
 func (b *browser) editPitch(value string) {
 	fields := strings.Fields(value)
 	if len(fields) != 2 {
@@ -217,9 +229,9 @@ func (b *browser) editPitch(value string) {
 		return
 	}
 	semi, semiErr := strconv.Atoi(fields[0])
-	mix, mixErr := strconv.ParseFloat(fields[1], 64)
-	pitch := dsp.Pitch{Semitones: semi, Mix: float32(mix)}
-	if semiErr != nil || mixErr != nil || mix < 0 || mix > 1 || pitch.Validate() != nil {
+	mix, ok := parsePitchMix(fields[1])
+	pitch := dsp.Pitch{Semitones: semi, Mix: mix}
+	if semiErr != nil || !ok || pitch.Validate() != nil {
 		b.status = "Pitch 半音 -24〜24 / Mix 0〜1"
 		return
 	}
@@ -530,7 +542,7 @@ func (b *browser) lines(w, height int) []string {
 		"x 削除 d 複製 h/l 移動 z size w 分岐",
 		"/ 検索 f★ g絞込 o最近 u Undo ^Y Redo", help}
 	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
-		lines[3] = fmt.Sprintf("RIG Pitch %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
+		lines[3] = fmt.Sprintf("RIG %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
 	}
 	if b.prompt == "Pitch" {
 		lines[6] = "半音 -24〜24 (整数)  Mix 0〜1"
@@ -545,7 +557,8 @@ func (b *browser) lines(w, height int) []string {
 		lines[9] = "Enter 確定  Esc 取消  空欄で解除"
 	}
 	if !s.Offline {
-		lines[3] += "  r 名前 s 保存"
+		const actions = " r 名前 s 保存"
+		lines[3] = ansi.Truncate(lines[3], w-ansi.StringWidth(actions), "…") + actions
 	}
 	if q.DoubleCab() && b.prompt == "" && b.status == "" && !b.busy {
 		lines[5] = "警告: amp_cab + cab IR"
