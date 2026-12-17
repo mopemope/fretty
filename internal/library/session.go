@@ -120,17 +120,31 @@ func newID(blocks []dsp.Block) string {
 	}
 }
 
-// SetIRRole validates the selected IR independently of other draft stages.
-func (d *Draft) SetIRRole(role string) error {
-	i := d.Index
-	r := d.Preset.Rig
-	if i < 0 || i >= len(r.Blocks) || r.Blocks[i].Kind != "ir" {
-		return errors.New("IR 段を選択してください")
+// SetNAMRole records the user's classification, independent of gear metadata.
+func (d *Draft) SetNAMRole(role string) error {
+	switch role {
+	case "", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq", "unknown":
+		return d.setRole("nam", role)
+	default:
+		return fmt.Errorf("不明な NAM 用途 %q", role)
 	}
+}
+
+func (d *Draft) SetIRRole(role string) error {
 	switch role {
 	case "", "cab", "room", "reverb":
+		return d.setRole("ir", role)
 	default:
 		return fmt.Errorf("不明な IR 用途 %q", role)
+	}
+}
+
+// Validate only the selected asset. Other stages may still be incomplete.
+func (d *Draft) setRole(kind, role string) error {
+	i := d.Index
+	r := d.Preset.Rig
+	if r == nil || i < 0 || i >= len(r.Blocks) || r.Blocks[i].Kind != kind {
+		return fmt.Errorf("%s 段を選択してください", strings.ToUpper(kind))
 	}
 	data, hash, err := r.ReadBlockAsset(i)
 	if err != nil {
@@ -138,8 +152,10 @@ func (d *Draft) SetIRRole(role string) error {
 	}
 	b := r.Blocks[i]
 	b.Role, b.SHA256 = role, hash
-	if err := b.ValidateIR(data); err != nil {
-		return fmt.Errorf("%d段目 %w", i+1, err)
+	if kind == "ir" {
+		if err := b.ValidateIR(data); err != nil {
+			return fmt.Errorf("%d段目 %w", i+1, err)
+		}
 	}
 	if r.Blocks[i].Role != role {
 		p := Clone(d.Preset)
@@ -182,9 +198,15 @@ func (d *Draft) Apply(key string, e Entry) error {
 			return nil
 		}
 		if key == "enter" && len(blocks) > 0 {
-			b := e.Block(blocks[i].ID)
+			old := blocks[i]
+			b := e.Block(old.ID)
+			// Reselecting the same pinned NAM must not discard its role or size.
+			if old.Kind == "nam" && b.Kind == "nam" && old.File == b.File &&
+				old.SHA256 != "" && strings.EqualFold(old.SHA256, b.SHA256) {
+				return nil
+			}
 			// Keep the chosen IR use when replacing its WAV.
-			if old := blocks[i]; b.Kind == "ir" && old.Kind == "ir" && (old.Role == "room" || old.Role == "reverb" || old.Role == "cab") {
+			if b.Kind == "ir" && old.Kind == "ir" && (old.Role == "room" || old.Role == "reverb" || old.Role == "cab") {
 				b.Role = old.Role
 			}
 			b.Branch = blocks[i].Branch

@@ -130,7 +130,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.edited != nil {
-		// Draft edits clone the Rig. Revalidating the same IR role keeps
+		// Draft edits clone the Rig. Revalidating the same role keeps
 		// the original Rig and must also preserve the redo stack.
 		if msg.edited.Preset.Rig != b.draft.Preset.Rig {
 			b.draft.Change(msg.edited.Preset)
@@ -291,7 +291,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.busy, b.visible = false, s.Offline
 		return p, nil
 	}
-	quit := key == "q" && (b.prompt == "" || b.prompt == "Pitch" || b.prompt == "IR")
+	choosingRole := b.prompt == "IR" || b.prompt == "NAM"
+	quit := key == "q" && (b.prompt == "" || b.prompt == "Pitch" || choosingRole)
 	if quit || key == "esc" && s.Offline && b.prompt == "" && b.mixer == nil {
 		p.mute(true)
 		p.quitting = true
@@ -301,28 +302,26 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.mixerKey(key, msg.IsRepeat)
 		return p, nil
 	}
-	if b.prompt == "IR" {
+	if choosingRole {
 		if msg.IsRepeat {
 			return p, nil
 		}
-		var role string
-		switch key {
-		case "esc":
+		if key == "esc" {
 			b.prompt = ""
 			return p, nil
-		case "0":
-			role = ""
-		case "1":
-			role = "room"
-		case "2":
-			role = "reverb"
-		case "3":
-			role = "cab"
-		default:
+		}
+		roles := []string{"", "room", "reverb", "cab"}
+		setRole := (*library.Draft).SetIRRole
+		if b.prompt == "NAM" {
+			roles = []string{"", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq", "unknown"}
+			setRole = (*library.Draft).SetNAMRole
+		}
+		n, err := strconv.Atoi(key)
+		if err != nil || n < 0 || n >= len(roles) {
 			return p, nil
 		}
 		b.prompt = ""
-		return p, b.validateEdit(false, func(d *library.Draft) error { return d.SetIRRole(role) })
+		return p, b.validateEdit(false, func(d *library.Draft) error { return setRole(d, roles[n]) })
 	}
 	if b.prompt != "" {
 		switch key {
@@ -397,6 +396,13 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.prompt, b.text = "Filter", ""
 	case "c":
 		b.openMixer()
+	case "n":
+		blocks := b.draft.Preset.Rig.Blocks
+		if len(blocks) == 0 || blocks[b.draft.Index].Kind != "nam" {
+			b.status = "NAM 段を選択してください"
+			return p, nil
+		}
+		b.prompt = "NAM"
 	case "j":
 		b.prompt, b.text = "Pitch", ""
 	case "r":
@@ -550,6 +556,7 @@ func (b *browser) lines(w, height int) []string {
 	blocks := q.Rig.Blocks
 	stage := "空 • + 追加"
 	stageAction := "zSize"
+	selectionHelp := "↑↓ 候補  ←→ 段  Enter 置換  + 追加"
 	if len(blocks) > 0 {
 		x := blocks[b.draft.Index]
 		detail := x.Size
@@ -559,8 +566,14 @@ func (b *browser) lines(w, height int) []string {
 			if x.Role == "" {
 				detail = "IR 未指定"
 			}
-		} else if detail == "" {
-			detail = "default"
+		} else {
+			selectionHelp = "↑↓候補 ←→段 Enter置換 +追加 n用途"
+			if detail == "" {
+				detail = "default"
+			}
+			if x.Role != "" {
+				detail += " " + x.Role
+			}
 		}
 		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), detail, x.ID, filepath.Base(x.File))
 	}
@@ -568,7 +581,9 @@ func (b *browser) lines(w, height int) []string {
 	if b.status != "" {
 		status = strconv.Quote(b.status)
 	}
-	if b.prompt == "IR" {
+	if b.prompt == "NAM" {
+		status = "NAM 用途を選択  Esc 取消  q 終了"
+	} else if b.prompt == "IR" {
 		status = "IR 用途を選択"
 	} else if b.prompt != "" {
 		prefix := b.prompt + " > "
@@ -593,11 +608,17 @@ func (b *browser) lines(w, height int) []string {
 		help = "j Pitch r 名前 s 別名保存 q 終了"
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
-		"↑↓ 候補  ←→ 段  Enter 置換  + 追加",
+		selectionHelp,
 		"x削除 d複製 h/l移動 " + stageAction + " w分岐 cMix",
 		"/ 検索 f★ g絞込 o最近 u Undo ^Y Redo", help}
 	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
 		lines[3] = fmt.Sprintf("RIG %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
+	}
+	if b.prompt == "NAM" {
+		lines[6] = "1 amp_head   2 amp_cab"
+		lines[7] = "3 cab        4 pedal"
+		lines[8] = "5 preamp     6 power_amp"
+		lines[9] = "7 eq         8 unknown   0 未指定"
 	}
 	if b.prompt == "IR" {
 		lines[6] = "1 Room    2 Reverb"
