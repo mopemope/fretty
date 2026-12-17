@@ -146,6 +146,18 @@ func testLibrarySaveOffline(t *testing.T, name string) {
 		t.Fatal("missing save")
 	}
 	m, _ := p.Update(cmd())
+	p = m.(panel)
+	if p.browser.unsaved() {
+		t.Fatal("saved rig still dirty")
+	}
+	sendLibrary(&p, 'u')
+	if !p.browser.unsaved() {
+		t.Fatal("undo away from saved rig")
+	}
+	m, _ = p.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
+	if m.(panel).browser.unsaved() {
+		t.Fatal("redo to saved rig")
+	}
 	if name == "jazz" {
 		name += ".json"
 	}
@@ -726,8 +738,8 @@ func TestLibraryLivePitch(t *testing.T) {
 	if !p.muted {
 		t.Fatal("pitch prompt blocked mute")
 	}
-	if sendLibrary(&p, 'q') == nil || !p.quitting {
-		t.Fatal("pitch prompt blocked quit")
+	if sendLibrary(&p, 'q') != nil || p.quitting || sendLibrary(&p, 'y') == nil || !p.quitting {
+		t.Fatal("pitch prompt must confirm discard")
 	}
 }
 
