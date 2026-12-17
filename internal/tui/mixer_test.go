@@ -23,12 +23,12 @@ func TestLibraryMixer(t *testing.T) {
 	}
 	for _, k := range "wdw" {
 		keys('c')
-		if !strings.Contains(b.status, "分岐") {
+		if !strings.Contains(b.status, "branches") {
 			t.Fatal("accepted an incomplete split", b.status)
 		}
 		keys(k)
 	}
-	if !strings.Contains(p.View().Content, "cMix") {
+	if !strings.Contains(p.View().Content, "c Mix") {
 		t.Fatal(p.View().Content)
 	}
 	keys('c')
@@ -101,7 +101,7 @@ func TestLibraryLiveMixer(t *testing.T) {
 	for _, k := range "ugc" {
 		sendLibrary(&p, k)
 	}
-	if view := p.View().Content; !strings.Contains(view, "LIVE") || !strings.Contains(view, "Delay/Solo 優先") {
+	if view := p.View().Content; !strings.Contains(view, "Live") || !strings.Contains(view, "Delay/Solo first") {
 		t.Fatal(view)
 	}
 	for _, k := range []rune{tea.KeyTab, tea.KeyRight, tea.KeyDown, '+', 'p', 'v', tea.KeyEnter} {

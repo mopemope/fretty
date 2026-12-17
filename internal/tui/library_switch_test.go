@@ -16,10 +16,10 @@ func TestSwitchFeedbackRequest(t *testing.T) {
 	old := p.controls
 	p.browser.draft.Preset.Name = "新規\n🎸" + strings.Repeat("音", 100)
 	first := sendLibrary(&p, 'p')
-	checkLibraryView(t, p, "適用を準備中", `新規\n🎸`, "Esc 取消", "m 消音")
+	checkLibraryView(t, p, "Apply preparing", `新規\n🎸`, "Esc Back", "m Mute")
 	stale := first().(libraryResult)
 	sendLibrary(&p, 'v')
-	checkLibraryView(t, p, "試聴を準備中")
+	checkLibraryView(t, p, "Preview preparing")
 	m, latest := p.Update(stale)
 	p = m.(panel)
 	if latest == nil || stale.request.ID == 0 || p.browser.request.ID == stale.request.ID {
@@ -27,25 +27,25 @@ func TestSwitchFeedbackRequest(t *testing.T) {
 	}
 	stale.err = errors.New("stale")
 	m, _ = p.Update(stale)
-	if view := checkLibraryView(t, m.(panel), "試聴を準備中"); strings.Contains(view, "stale") {
+	if view := checkLibraryView(t, m.(panel), "Preview preparing"); strings.Contains(view, "stale") {
 		t.Fatal(view)
 	}
 	result := latest()
 	m, _ = m.Update(result)
 	m, _ = m.Update(result)
 	p = m.(panel)
-	if view := checkLibraryView(t, p, "試聴 切替中", "Esc 取消", "m 消音"); strings.Contains(view, "完了") || p.controls != old || s.Return != nil {
+	if view := checkLibraryView(t, p, "Preview Switching", "Esc Back", "m Mute"); strings.Contains(view, " done") || p.controls != old || s.Return != nil {
 		t.Fatal(view)
 	}
 	m, _ = p.Update(meterTick{})
 	p = m.(panel)
-	checkLibraryView(t, p, "試聴完了", "y 確定 / n 元に戻す", "新規")
+	checkLibraryView(t, p, "Preview done", "y Keep / n Revert", "新規")
 	back := sendLibrary(&p, 'n')
-	checkLibraryView(t, p, "復帰を準備中", "original")
+	checkLibraryView(t, p, "Revert preparing", "original")
 	m, _ = p.Update(back())
-	checkLibraryView(t, m.(panel), "復帰 切替中")
+	checkLibraryView(t, m.(panel), "Revert Switching")
 	m, _ = m.Update(meterTick{})
-	checkLibraryView(t, m.(panel), "復帰完了", "original")
+	checkLibraryView(t, m.(panel), "Revert done", "original")
 }
 
 func TestSwitchFeedbackLateMute(t *testing.T) {
@@ -58,8 +58,8 @@ func TestSwitchFeedbackLateMute(t *testing.T) {
 		m, _ = m.Update(meterTick{})
 		m, _ = m.Update(tea.WindowSizeMsg{Width: 38, Height: 10})
 		p = m.(panel)
-		view := checkLibraryView(t, p, "適用完了", "消音中", "Confirmed", "MUTED")
-		if strings.Contains(view, "取り消し") || !p.muted || !p.controls.Muted() || s.Next != nil {
+		view := checkLibraryView(t, p, "Apply done", "Muted", "Confirmed", "Muted")
+		if strings.Contains(view, "canceled") || !p.muted || !p.controls.Muted() || s.Next != nil {
 			t.Fatal(view)
 		}
 	}
@@ -71,7 +71,7 @@ func TestSwitchFeedbackCancelAndError(t *testing.T) {
 		cmd := sendLibrary(&p, 'v')
 		m, _ := p.Update(event)
 		m, _ = m.Update(cmd())
-		checkLibraryView(t, m.(panel), "切替を取り消しました")
+		checkLibraryView(t, m.(panel), "Switch canceled")
 		if s.Next != nil || s.Return != nil {
 			t.Fatal("canceled preview committed")
 		}
@@ -80,11 +80,11 @@ func TestSwitchFeedbackCancelAndError(t *testing.T) {
 	sendLibrary(&p, 'i')
 	s.PreparePlayback = func(context.Context, config.Preset) (*library.Ready, error) { return nil, errors.New("bad\nrig") }
 	cmd := sendLibrary(&p, 'p')
-	if view := checkLibraryView(t, p, "適用を準備中", "MUTED", "Esc 取消"); strings.Contains(view, "m 消音") {
+	if view := checkLibraryView(t, p, "Apply preparing", "Muted", "Esc Back"); strings.Contains(view, "m Mute") {
 		t.Fatal(view)
 	}
 	m, _ := p.Update(cmd())
-	checkLibraryView(t, m.(panel), "切替失敗・元のRigを維持", `bad\nrig`, "MUTED")
+	checkLibraryView(t, m.(panel), "Switch failed, kept previous Rig", `bad\nrig`, "Muted")
 }
 
 func TestSwitchFeedbackFallback(t *testing.T) {
@@ -92,8 +92,8 @@ func TestSwitchFeedbackFallback(t *testing.T) {
 	cmd := sendLibrary(&p, 'p')
 	m, _ := p.Update(cmd())
 	m, _ = m.Update(meterTick{})
-	view := checkLibraryView(t, m.(panel), "停止式で切替", "MUTED")
-	if strings.Contains(view, "完了") || strings.Contains(view, "切替済み") || s.RestartNotice == nil || s.RestartNotice.Action != "適用" || !s.Next.Mono.Muted() {
+	view := checkLibraryView(t, m.(panel), "Restart", "Muted")
+	if strings.Contains(view, " done") || strings.Contains(view, "Switched") || s.RestartNotice == nil || s.RestartNotice.Action != "Apply" || !s.Next.Mono.Muted() {
 		t.Fatal(view)
 	}
 }
@@ -111,7 +111,7 @@ func TestSwitchRestartNoticeOnce(t *testing.T) {
 	if s.RestartNotice != nil {
 		t.Fatal("notice not consumed")
 	}
-	checkLibraryView(t, p, "切替済み・消音中 / u で発音", "MUTED")
+	checkLibraryView(t, p, "Switched, Muted / u Unmute", "Muted")
 	sendLibrary(&p, 'u')
 	p.browser.consumeRestartNotice()
 	if p.browser.notice != "" || p.muted {
@@ -134,11 +134,11 @@ func TestSwitchFeedbackSlowPreparation(t *testing.T) {
 	for range 3 {
 		m, _ := p.Update(meterTick{})
 		p = m.(panel)
-		checkLibraryView(t, p, "適用を準備中", "Esc 取消", "m 消音")
+		checkLibraryView(t, p, "Apply preparing", "Esc Back", "m Mute")
 	}
 	sendLibrary(&p, tea.KeyEsc)
 	m, _ := p.Update(<-done)
-	checkLibraryView(t, m.(panel), "切替を取り消しました")
+	checkLibraryView(t, m.(panel), "Switch canceled")
 	if s.Next != nil || p.controls.Muted() {
 		t.Fatal("unexpected change during preparation")
 	}

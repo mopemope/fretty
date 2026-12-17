@@ -25,7 +25,7 @@ import (
 type libraryScreen chan string
 
 func (s libraryScreen) Write(data []byte) (int, error) {
-	if bytes.Contains(data, []byte("MUTED")) && bytes.Contains(data, []byte("FRETTY")) || bytes.Contains(data, []byte("PREVIEW")) {
+	if bytes.Contains(data, []byte("Muted")) && bytes.Contains(data, []byte("FRETTY")) || bytes.Contains(data, []byte("y Keep / n Revert")) {
 		select {
 		case s <- string(data):
 		default:
@@ -127,7 +127,7 @@ func nullLibrary(t *testing.T, mode string) {
 	if mode == "failure" {
 		sequence = sequence[:1]
 	}
-	const notice = "切替済み・消音中 / u で発音"
+	const notice = "Switched, Muted / u Unmute"
 	for i, key := range sequence {
 		select {
 		case frame := <-screen:
@@ -135,12 +135,12 @@ func nullLibrary(t *testing.T, mode string) {
 				t.Fatalf("stream %d notice: %q", i, frame)
 			}
 			if !live && i > 0 {
-				action := []string{"", "試聴", "復帰"}[i]
-				if !strings.Contains(frame, "MUTED") || !strings.Contains(frame, "停止式で切替  "+action) {
+				action := []string{"", "Preview", "Revert"}[i]
+				if !strings.Contains(frame, "Muted") || !strings.Contains(frame, "Restarted  "+action) {
 					t.Fatal(frame)
 				}
 			}
-			if live && key == "q" && !bytes.Contains([]byte(frame), []byte("PREVIEW")) {
+			if live && key == "q" && !bytes.Contains([]byte(frame), []byte("y Keep / n Revert")) {
 				t.Fatalf("not preview %q", frame)
 			}
 			if _, err := keys.WriteString(key); err != nil {

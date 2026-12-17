@@ -33,7 +33,7 @@ func TestPanel(t *testing.T) {
 	size := tea.WindowSizeMsg{Width: 38, Height: 10}
 	send(size)
 	view := p.View().Content
-	if !strings.Contains(view, "MUTED") || !strings.Contains(view, "Princeton�[2J�") || !strings.Contains(view, "…") {
+	if !strings.Contains(view, "Muted") || !strings.Contains(view, "Princeton�[2J�") || !strings.Contains(view, "…") {
 		t.Fatal(view)
 	}
 	for _, line := range strings.Split(view, "\n") {
@@ -52,7 +52,7 @@ func TestPanel(t *testing.T) {
 		key(tea.KeyLeft)
 	}
 	key('u')
-	if !strings.Contains(p.View().Content, "ON AIR") {
+	if !strings.Contains(p.View().Content, "Live") {
 		t.Fatal(p.View())
 	}
 	check(float32(.1) * float32(.1))
@@ -114,7 +114,7 @@ func TestMeterDisplay(t *testing.T) {
 	controls.PublishPeaks(dsp.Peaks{Input: 1})
 	controls.PublishPeaks(dsp.Peaks{Input: .25})
 	view := update(meterTick{})
-	if !strings.Contains(view, "MUTED") || !strings.Contains(view, "0.0 dBFS CLIP") || strings.Count(view, "CLIP") != 1 || !strings.Contains(view, "−∞ dBFS") {
+	if !strings.Contains(view, "Muted") || !strings.Contains(view, "0.0 dBFS CLIP") || strings.Count(view, "CLIP") != 1 || !strings.Contains(view, "−∞ dBFS") {
 		t.Fatal(view)
 	}
 	view = update(meterTick{})
@@ -162,7 +162,7 @@ func TestPresetPanel(t *testing.T) {
 	}
 	send(tea.WindowSizeMsg{Width: 38, Height: 10})
 	view := ansi.Strip(p.View().Content)
-	for _, text := range []string{"MUTED", "Clean�[2J� / 音", "…", "-20 dB", "-6 dB", "0 戻す", "r ピーク消去", "q 終了"} {
+	for _, text := range []string{"Muted", "Clean�[2J� / 音", "…", "-20 dB", "-6 dB", "0 Reset", "r Clear peaks", "q Quit"} {
 		if !strings.Contains(view, text) {
 			t.Fatalf("missing %q in %s", text, view)
 		}
@@ -210,12 +210,12 @@ func TestDemo(t *testing.T) {
 	}
 	send(tea.WindowSizeMsg{Width: 38, Height: 10})
 	send(meterTick{})
-	if p.current.Input == 0 || p.current.Output != 0 || !strings.Contains(p.View().Content, "DEMO (無音)") {
+	if p.current.Input == 0 || p.current.Output != 0 || !strings.Contains(p.View().Content, "DEMO (silent)") {
 		t.Fatal(p.View())
 	}
 	send(tea.KeyPressMsg{Code: 'u'})
 	send(meterTick{})
-	if p.current.Output != p.current.Input || p.current.Output == 0 || strings.Contains(p.View().Content, "ON AIR") {
+	if p.current.Output != p.current.Input || p.current.Output == 0 || strings.Contains(p.View().Content, "Live") {
 		t.Fatal(p.View())
 	}
 	for range 12 {
@@ -356,7 +356,7 @@ func TestRigEditor(t *testing.T) {
 func TestMeterViews(t *testing.T) {
 	for _, size := range []tea.WindowSizeMsg{
 		{Width: 38, Height: 10}, {Width: 38, Height: 11},
-		{Width: 53, Height: 10}, {Width: 54, Height: 10}, {Width: 80, Height: 24},
+		{Width: 73, Height: 10}, {Width: 74, Height: 11}, {Width: 53, Height: 10}, {Width: 54, Height: 10}, {Width: 80, Height: 24},
 	} {
 		for _, mode := range []string{"amp", "demo", "edit", "preview", "tuner", "compare"} {
 			t.Run(fmt.Sprintf("%s/%dx%d", mode, size.Width, size.Height), func(t *testing.T) {
@@ -369,10 +369,10 @@ func TestMeterViews(t *testing.T) {
 					rig, session := testLibrary(t)
 					p = rig
 					sendLibrary(&p, 'e')
-					marker = "Rig 1/1段"
+					marker = "Rig Stage 1/1"
 					if mode == "preview" {
 						session.Return = &library.Ready{}
-						marker = "y 確定 / n 元に戻す"
+						marker = "y Keep / n Revert"
 					}
 				case "tuner":
 					p.latest = func() tuner.Reading { return tuner.Reading{} }
@@ -416,13 +416,13 @@ func TestMeterViews(t *testing.T) {
 						t.Fatal(view)
 					}
 					if size.Width >= 54 && first == "PRE" {
-						for _, text := range []string{"処理前入力", "最終出力", "r ピーク消去"} {
+						for _, text := range []string{"Input", "Output", "r Clear peaks"} {
 							if !strings.Contains(view, text) {
 								t.Fatal(view)
 							}
 						}
 					}
-					if strings.Contains(view, "AMS-22") != (in && mode != "demo" && mode != "compare") || strings.Contains(view, "出力ゲインを確認") != (out && (!in || mode == "compare")) {
+					if strings.Contains(view, "interface") != (in && mode != "demo" && mode != "compare") || strings.Contains(view, "output") != (out && (!in || mode == "compare")) {
 						t.Fatal(view)
 					}
 				}
@@ -436,7 +436,7 @@ func TestMeterViews(t *testing.T) {
 				tick(dsp.Peaks{Output: 1.25})
 				check(false, true, "1.9 dBFS CLIP")
 				if mode == "amp" || mode == "edit" || mode == "preview" {
-					check(false, true, "Rig/出力ゲインを確認")
+					check(false, true, "lower Rig/output")
 				}
 				tick(dsp.Peaks{Input: 1})
 				check(true, true, "0.0 dBFS CLIP")
@@ -469,7 +469,7 @@ func TestHeldOutputHintAcrossModes(t *testing.T) {
 		check := func(rig bool) {
 			t.Helper()
 			view := ansi.Strip(p.View().Content)
-			if !strings.Contains(view, "出力ゲインを確認") || strings.Contains(view, "Rig/") != rig {
+			if !strings.Contains(view, "output") || strings.Contains(view, "Rig/") != rig {
 				t.Fatalf("key %c, want Rig=%t\n%s", key, rig, view)
 			}
 			for _, line := range strings.Split(view, "\n") {

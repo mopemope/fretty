@@ -375,7 +375,7 @@ func (p panel) contentWidth() int {
 	if b := p.browser; b != nil && b.visible && b.showList() && p.width-2 >= minPaneWidth && !p.tuning() && p.comparison == nil {
 		return min(139, p.width-2)
 	}
-	return min(68, p.width-2)
+	return max(0, min(68, p.width-2))
 }
 
 func (p panel) View() tea.View {
@@ -386,17 +386,20 @@ func (p panel) View() tea.View {
 		v.KeyboardEnhancements.ReportEventTypes = true
 		v.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	}
+	if p.height <= 0 || p.width <= 0 {
+		return v
+	}
 	if p.small() {
-		v.SetContent(ansi.Truncate("MUTED  •  38×10 以上に拡大  q 終了", max(0, p.width), ""))
+		v.SetContent(ansi.Truncate("Muted • Resize to 38×10  q Quit", max(0, p.width), ""))
 		return v
 	}
 	w := p.contentWidth()
-	state := "\x1b[1;32m●  ON AIR\x1b[0m"
+	state := "\x1b[1;32m●  Live\x1b[0m"
 	if p.demoTick != nil {
 		state = "\x1b[1;32m●  DEMO\x1b[0m"
 	}
 	if p.muted {
-		state = "\x1b[1;33m■  MUTED\x1b[0m"
+		state = "\x1b[1;33m■  Muted\x1b[0m"
 	}
 	if p.tuning() {
 		lines := p.tunerLines(w, state)
@@ -408,6 +411,13 @@ func (p panel) View() tea.View {
 	return v
 }
 
+func (p panel) muteKey() string {
+	if p.muted {
+		return "m Mute u Unmute"
+	}
+	return "m Mute"
+}
+
 func (p panel) ampLines(w int, state string) []string {
 	if b := p.browser; b != nil && b.visible && b.switching && !p.quitting {
 		return p.switchLines(w)
@@ -416,7 +426,7 @@ func (p panel) ampLines(w int, state string) []string {
 	rule := "\x1b[2m" + strings.Repeat("─", w) + "\x1b[0m"
 	upper, lower := rule, rule
 	if p.latest != nil {
-		upper = "[t] チューナー開始"
+		upper = "[t] Tuner"
 	}
 	if p.hasEffects {
 		mode := "\x1b[1;36mNAM\x1b[0m"
@@ -426,7 +436,7 @@ func (p panel) ampLines(w int, state string) []string {
 		if p.controls.Bypassed() {
 			mode = "\x1b[1;33mBYPASS\x1b[0m"
 		}
-		header += "  " + mode + "  [b] 切替"
+		header += "  " + mode + "  [b] Switch"
 	}
 	label := "MODEL   "
 	if p.hasEffects {
@@ -434,7 +444,7 @@ func (p panel) ampLines(w int, state string) []string {
 		if p.memoryB {
 			label = "GAIN B  MODEL "
 		}
-		lower = "[a] ゲイン A/B"
+		lower = "[a] Gain A/B"
 	}
 	if p.latest != nil {
 		status := "OFF"
@@ -443,7 +453,7 @@ func (p panel) ampLines(w int, state string) []string {
 		}
 		lower = fmt.Sprintf("[k] %s %3d BPM [ ]", status, p.bpm)
 		if p.hasEffects {
-			lower += "  [a] ゲイン A/B"
+			lower += "  [a] Gain A/B"
 		}
 	}
 	lines := []string{
@@ -455,11 +465,11 @@ func (p panel) ampLines(w int, state string) []string {
 		gainRow("OUTPUT", p.output, p.outputSelected, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
 		lower,
-		"↑↓ / Tab 選択    ←→ 1 dB    0 戻す",
-		"m 消音  u 解除  r ピーク消去  q 終了",
+		"↑↓ / Tab Select   ←→ 1 dB   0 Reset",
+		p.muteKey() + " r Clear peaks q Quit",
 	}
 	if p.rig != nil {
-		lines[2] = "[t] チューナー  [e] Rig 編集"
+		lines[2] = "[t] Tuner  [e] Edit Rig"
 		if p.page != 0 {
 			p.renderEdit(lines, w, p.controls)
 		}
@@ -467,22 +477,19 @@ func (p panel) ampLines(w int, state string) []string {
 	if p.browser != nil {
 		if p.browser.visible {
 			lines = p.browser.lines(w, p.height, p.muted)
-			if !p.muted {
-				lines[0] = strings.Replace(lines[0], "MUTED", "LIVE   m 消音", 1)
-			}
 			b := p.browser
 			if b.showList() && !b.busy {
-				hint := "  ? キー"
+				hint := "  ? Keys"
 				if len(b.ids) > 0 {
-					hint = "  a 詳細" + hint
+					hint = "  a Info" + hint
 					if ansi.StringWidth(lines[0]+hint) > w {
-						hint = " a 詳細 ?キー"
+						hint = " a Info ?"
 					}
 				}
 				if ansi.StringWidth(lines[0]+hint) > w {
 					hint = " ?"
 				}
-				for _, extra := range []string{"  F2 設定  F5 再スキャン", "  F2設定 F5更新", "  F2設定"} {
+				for _, extra := range []string{"  F2 Paths  F5 Rescan", "  F2 Paths F5 Scan", "  F2 Paths"} {
 					if ansi.StringWidth(lines[0]+hint+extra) <= w {
 						hint += extra
 						break
@@ -491,7 +498,7 @@ func (p panel) ampLines(w int, state string) []string {
 				lines[0] += hint
 			}
 		} else if p.browser.session.Return != nil {
-			lines[2] = "PREVIEW   y 確定 / n 元に戻す"
+			lines[2] = "Preview   y Keep / n Revert"
 			if p.browser.status != "" {
 				lines[7] = ansi.Truncate(fmt.Sprintf("%q", p.browser.status), w, "…")
 			}
@@ -533,15 +540,15 @@ func (p panel) ampLines(w int, state string) []string {
 			lines[8] += "  " + hint
 		case p.page == 0 && p.take.Path != "" && p.take.Err == nil:
 			// Keep the save location and the clip warning on a ten-row screen.
-			label := "保存済 [v]"
+			label := "Saved [v]"
 			if p.take.Frames == recording.MaxFrames {
-				label = "10分上限 " + label
+				label = "10m max " + label
 			}
 			lines[0] = label + "  " + state
 			lines[2] = lines[8]
 			lines[8] = "↑↓ ←→ 0  " + hint
 		case p.comparison != nil:
-			lines[8] = "m 消音 u 再生  " + hint
+			lines[8] = p.muteKey() + " " + hint
 		case p.page == 1 || p.page == 3:
 			lines[8] = "j/l ↑↓ ←→  " + hint
 		case p.page != 0:
@@ -555,8 +562,11 @@ func (p panel) ampLines(w int, state string) []string {
 
 func (p panel) layout(lines []string) string {
 	w := p.contentWidth()
-	pad := strings.Repeat(" ", (p.width-w)/2)
-	return strings.Repeat("\n", min(3, (p.height-len(lines))/2)) + pad + strings.Join(lines, "\n"+pad)
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, w, "…")
+	}
+	pad := strings.Repeat(" ", max(0, (p.width-w)/2))
+	return strings.Repeat("\n", max(0, min(3, (p.height-len(lines))/2))) + pad + strings.Join(lines, "\n"+pad)
 }
 
 func (p panel) tuning() bool { return p.generation%2 != 0 }

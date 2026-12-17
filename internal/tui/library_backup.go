@@ -5,7 +5,7 @@ import "github.com/mopemope/fretty.go/internal/config"
 func (b *browser) offerRecovery() {
 	q, index, err := b.session.ReadBackup()
 	if err != nil {
-		b.status = "下書き読込失敗 " + err.Error()
+		b.status = "Draft load failed " + err.Error()
 		return
 	}
 	if q.Rig == nil {
@@ -27,7 +27,7 @@ func (b *browser) recoverKey(key string) {
 	}
 	if key == "d" || !b.unsaved() {
 		if err := b.session.ClearBackup(); err != nil {
-			b.status = "下書き削除失敗 " + err.Error()
+			b.status = "Cannot delete draft " + err.Error()
 			return
 		}
 	}
@@ -47,6 +47,6 @@ func (b *browser) trackDraft(before, saved config.Preset) {
 		err = b.session.ClearBackup()
 	}
 	if err != nil {
-		b.status = "下書き更新失敗 " + err.Error()
+		b.status = "Draft update failed " + err.Error()
 	}
 }

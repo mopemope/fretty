@@ -36,7 +36,7 @@ func TestLibraryDetailsSameName(t *testing.T) {
 	dir := t.TempDir()
 	var path, hash string
 	source := "https://example.invalid/" + strings.Repeat("long-source/", 27) + "end"
-	license := "利用条件\n\x1b[31m" + strings.Repeat("日本語 ", 51) + "末尾"
+	license := "Terms\n\x1b[31m" + strings.Repeat("日本語 ", 51) + "末尾"
 	for _, folder := range []string{"A", "B"} {
 		path = filepath.Join(strings.Repeat("同じフォルダ", 12), folder, "same.nam")
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, path)), 0700); err != nil {
@@ -63,7 +63,7 @@ func TestLibraryDetailsSameName(t *testing.T) {
 	}
 	sendLibrary(&p, tea.KeyEnter)
 	sendLibrary(&p, tea.KeyDown)
-	if !strings.Contains(p.View().Content, "a 詳細") {
+	if !strings.Contains(p.View().Content, "a Info") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, 'a')
@@ -109,7 +109,7 @@ func TestLibraryDetailsLive(t *testing.T) {
 	sendLibrary(&p, 'u')
 	sendLibrary(&p, 'a')
 	sendLibrary(&p, '5')
-	if !strings.Contains(p.View().Content, "SHA256") || !strings.Contains(p.View().Content, "m 消音") {
+	if !strings.Contains(p.View().Content, "SHA256") || !strings.Contains(p.View().Content, "m Mute") {
 		t.Fatal(p.View().Content)
 	}
 	for _, key := range []rune{'d', 'f', 'u', 'p', 'v', 'x', '+', tea.KeyEnter} {
@@ -121,7 +121,7 @@ func TestLibraryDetailsLive(t *testing.T) {
 		t.Fatal("changed playback or draft")
 	}
 	sendLibrary(&p, 'm')
-	if !p.controls.Muted() || !strings.Contains(p.View().Content, "MUTED") {
+	if !p.controls.Muted() || !strings.Contains(p.View().Content, "Muted") {
 		t.Fatal("mute")
 	}
 	sendLibrary(&p, 'a')
@@ -137,20 +137,20 @@ func TestLibraryDetailsMissing(t *testing.T) {
 	s.Entries[0].License = ""
 	sendLibrary(&p, 'a')
 	sendLibrary(&p, '4')
-	if !strings.Contains(p.View().Content, "不明") {
+	if !strings.Contains(p.View().Content, "Unknown") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyEsc)
 	p.browser.ids = nil
 	sendLibrary(&p, 'a')
-	if p.browser.details != nil || !strings.Contains(p.View().Content, "候補なし") {
+	if p.browser.details != nil || !strings.Contains(p.View().Content, "None") {
 		t.Fatal("empty catalog")
 	}
 }
 
 func TestLibraryDetailsResize(t *testing.T) {
 	p, s := testLibrary(t)
-	s.Entries[0].Source = strings.Repeat("配布元", 100) + "END"
+	s.Entries[0].Source = strings.Repeat("Source", 100) + "END"
 	sendLibrary(&p, 'i')
 	sendLibrary(&p, 'a')
 	sendLibrary(&p, '3')
@@ -171,12 +171,12 @@ func TestLibraryDetailsResize(t *testing.T) {
 		p = m.(panel)
 		detailScreen(t, p)
 		sendLibrary(&p, tea.KeyHome)
-		if !strings.Contains(p.View().Content, "配布元配布元") {
+		if !strings.Contains(p.View().Content, "SourceSource") {
 			t.Fatal("home")
 		}
 	}
 	sendLibrary(&p, tea.KeyLeft)
-	if !strings.Contains(p.View().Content, "2/7 作者") {
+	if !strings.Contains(p.View().Content, "2/7 Author") {
 		t.Fatal(p.View().Content)
 	}
 	if cmd := sendLibrary(&p, 'q'); cmd == nil || !p.quitting {
@@ -270,9 +270,9 @@ func TestLibraryDetailsRigStages(t *testing.T) {
 			}
 		}
 	}
-	check("rigs/test.json", "[ ]段")
+	check("rigs/test.json", "[] Stage")
 	sendLibrary(&p, ']')
-	check("1/4段 L NAM", "SHA 一覧と一致", "../A/same.nam")
+	check("Stage 1/4 L NAM", "SHA OK", "../A/same.nam")
 	sendLibrary(&p, '2')
 	check("作者A")
 	sendLibrary(&p, '3')
@@ -280,7 +280,7 @@ func TestLibraryDetailsRigStages(t *testing.T) {
 	sendLibrary(&p, tea.KeyEnd)
 	check("end")
 	sendLibrary(&p, ']')
-	check("2/4段 R NAM", "SHA 一覧と不一致", "配布元", "不明")
+	check("Stage 2/4 R NAM", "SHA mismatch", "Source", "Unknown")
 	sendLibrary(&p, '1')
 	check("../B/same.nam")
 	sendLibrary(&p, '2')
@@ -290,17 +290,17 @@ func TestLibraryDetailsRigStages(t *testing.T) {
 	sendLibrary(&p, '4')
 	check(strconv.Quote(license))
 	sendLibrary(&p, '5')
-	check("保存 SHA256", hash[:32]+"\n "+hash[32:])
+	check("Saved SHA256", hash[:32]+"\n "+hash[32:])
 	sendLibrary(&p, ']')
-	check("SHA 一覧と不一致", hash[:32])
+	check("SHA mismatch", hash[:32])
 	sendLibrary(&p, ']')
-	check("3/4段 POST IR", "一覧なし", hash[32:])
+	check("Stage 3/4 POST IR", "Missing", hash[32:])
 	sendLibrary(&p, ']')
-	check("4/4段 POST IR", "SHA 未記録", "不明")
+	check("Stage 4/4 POST IR", "No SHA", "Unknown")
 	sendLibrary(&p, ']')
-	check("詳細 1/1 rig", fmt.Sprintf("%x", sha256.Sum256(rig))[:32])
+	check("Details 1/1 rig", fmt.Sprintf("%x", sha256.Sum256(rig))[:32])
 	sendLibrary(&p, '[')
-	check("4/4段 POST IR")
+	check("Stage 4/4 POST IR")
 	sendLibrary(&p, tea.KeyEsc)
 	if p.browser.details != nil || p.browser.view().Query != "kind:rig" || len(p.browser.draft.Preset.Rig.Blocks) != 1 {
 		t.Fatal("changed editor")
@@ -317,7 +317,7 @@ func TestLibraryDetailsRigLive(t *testing.T) {
 			t.Fatal("unexpected command")
 		}
 	}
-	if p.controls.Muted() || !strings.Contains(p.View().Content, "m 消音") || !strings.Contains(p.View().Content, "1/1段") {
+	if p.controls.Muted() || !strings.Contains(p.View().Content, "m Mute") || !strings.Contains(p.View().Content, "Stage 1/1") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, 'm')
@@ -333,12 +333,12 @@ func TestLibraryDetailsRigPaths(t *testing.T) {
 	rig := filepath.Join(dir, "rigs", "test.json")
 	c := &library.Catalog{Dir: dir, Entries: []library.Entry{{Path: asset, Kind: "nam", Hash: hash}}}
 	for _, tc := range []struct{ path, want, status string }{
-		{asset, "../amp.nam", "SHA 一覧と一致"},
-		{asset + "/", "../amp.nam/", "未照合"},
-		{asset + "/.", "../amp.nam/.", "未照合"},
-		{dir + "/absent/../amp.nam", "../absent/../amp.nam", "未照合"},
-		{filepath.Dir(rig) + "/../amp.nam/", "../amp.nam/", "未照合"},
-		{filepath.Dir(rig) + "/../absent/../amp.nam", "../absent/../amp.nam", "未照合"},
+		{asset, "../amp.nam", "SHA OK"},
+		{asset + "/", "../amp.nam/", "Unchecked"},
+		{asset + "/.", "../amp.nam/.", "Unchecked"},
+		{dir + "/absent/../amp.nam", "../absent/../amp.nam", "Unchecked"},
+		{filepath.Dir(rig) + "/../amp.nam/", "../amp.nam/", "Unchecked"},
+		{filepath.Dir(rig) + "/../absent/../amp.nam", "../absent/../amp.nam", "Unchecked"},
 	} {
 		d := newEntryDetails(c, library.Entry{Kind: "rig", Path: rig, Stages: []library.SavedStage{{Kind: "nam", Path: tc.path, SHA256: hash}}})
 		if got := d.pages[1]; got.fields[0].value != tc.want || !strings.Contains(got.heading, tc.status) {

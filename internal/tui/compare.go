@@ -23,15 +23,15 @@ func (p panel) comparisonLines(w int, state string) []string {
 	c := p.comparison
 	title := "FRETTY  RIFF COMPARE"
 	lines := []string{
-		title + strings.Repeat(" ", w-len(title)-ansi.StringWidth(state)) + state,
+		title + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state,
 		"", "",
 		fmt.Sprintf("  %4.2f / 4.00 s   TRIM %.1f dB", float64(c.Frame.Load())/48000, c.TrimDB),
 		gainRow("OUTPUT", p.output, true, w),
 		meterRow("MIX", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
-		"c モデル切替   ←→ 共通出力",
-		"m 消音   u 先頭から再生",
-		"r ピーク消去   q 終了",
+		"c Switch model   ←→ Output",
+		p.muteKey(),
+		"r Reset peaks   q Quit",
 	}
 	second := c.Second.Load()
 	names := comparisonNames(c.Names, w-5)

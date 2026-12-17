@@ -20,7 +20,7 @@ func TestComparisonPanel(t *testing.T) {
 	size := tea.WindowSizeMsg{Width: 38, Height: 10}
 	send(size)
 	view := p.View().Content
-	if !strings.Contains(view, "MUTED") || !strings.Contains(view, "› 1") || strings.Contains(view, "\x1b[2J") || strings.Count(view, "\n") != 9 {
+	if !strings.Contains(view, "Muted") || !strings.Contains(view, "› 1") || strings.Contains(view, "\x1b[2J") || strings.Count(view, "\n") != 9 {
 		t.Fatal(view)
 	}
 	for _, line := range strings.Split(view, "\n") {

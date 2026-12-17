@@ -226,7 +226,7 @@ func livePanel(t *testing.T, applied bool) (panel, *library.Session) {
 	}
 	sendLibrary(&p, 'u')
 	sendLibrary(&p, 'g')
-	if p.muted || !strings.Contains(p.View().Content, "LIVE") {
+	if p.muted || !strings.Contains(p.View().Content, "Live") {
 		t.Fatal("live editor")
 	}
 	return p, s
@@ -674,7 +674,7 @@ func TestLibraryPreviewMissingOriginal(t *testing.T) {
 	}
 	m, next := p.Update(cmd())
 	got := m.(panel)
-	if next != nil || s.Next != nil || s.Return != nil || got.controls != old || got.muted || got.browser.busy || !strings.Contains(got.View().Content, "復帰元 1段目 NAM 見つかりません") {
+	if next != nil || s.Next != nil || s.Return != nil || got.controls != old || got.muted || got.browser.busy || !strings.Contains(got.View().Content, "Revert 1段目 NAM 見つかりません") {
 		t.Fatal(got.View().Content)
 	}
 }
@@ -695,7 +695,7 @@ func TestLibraryPitch(t *testing.T) {
 	}
 	want := dsp.Pitch{Semitones: -7, Mix: .75}
 	edit("-7 0.75", tea.KeyEnter)
-	if b.draft.Preset.Rig.Pitch != want || !strings.Contains(p.View().Content, "-7st 0.75") || !strings.Contains(p.View().Content, "s 保存") {
+	if b.draft.Preset.Rig.Pitch != want || !strings.Contains(p.View().Content, "-7st 0.75") || !strings.Contains(p.View().Content, "s Save") {
 		t.Fatal(p.View().Content)
 	}
 	edit("-7 0.75", tea.KeyEnter)
@@ -763,7 +763,7 @@ func TestLibraryDoubleCabLocations(t *testing.T) {
 			sendLibrary(&p, tea.KeyRight)
 		}
 		view := p.View().Content
-		if !strings.Contains(view, "警告: amp_cab + cab IR "+want) || strings.Count(view, "\n") >= 10 {
+		if !strings.Contains(view, "Warn: amp_cab + cab IR "+want) || strings.Count(view, "\n") >= 10 {
 			t.Fatal(view)
 		}
 		for _, line := range strings.Split(view, "\n") {
@@ -773,7 +773,7 @@ func TestLibraryDoubleCabLocations(t *testing.T) {
 		}
 	}
 	sendLibrary(&p, '/')
-	if strings.Contains(p.View().Content, "警告:") {
+	if strings.Contains(p.View().Content, "Warn:") {
 		t.Fatal("warning obscures prompt")
 	}
 }
@@ -936,7 +936,7 @@ func TestLibraryTabs(t *testing.T) {
 	sendLibrary(&p, tea.KeyDown)
 	sendLibrary(&p, tea.KeyTab)
 	check("IR", 0)
-	if !strings.Contains(p.View().Content, "候補なし") {
+	if !strings.Contains(p.View().Content, "None") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyEnter)
@@ -1002,7 +1002,7 @@ func openOfflineLibrary(t *testing.T, root string) panel {
 	s := &library.Session{Catalog: c, Offline: true}
 	s.RestoreSelection()
 	p := config.Preset{Name: "New Rig", Rig: &dsp.Rig{}}
-	m := newPanel(&dsp.Controls{}, "OFFLINE", p)
+	m := newPanel(&dsp.Controls{}, "Offline", p)
 	m.width, m.height = 80, 24
 	m.browser = newBrowser(s, p)
 	return m
@@ -1161,7 +1161,7 @@ func TestLibraryTabQueriesAcrossSessions(t *testing.T) {
 		search(query, tea.KeyEnter)
 		sendLibrary(&p, tea.KeyTab)
 	}
-	search("取消", tea.KeyEsc)
+	search("Back", tea.KeyEsc)
 	restart()
 	for i, query := range queries {
 		b := p.browser
@@ -1229,7 +1229,7 @@ func TestLibraryQueryHistoryAcrossSessions(t *testing.T) {
 	restart()
 	for _, kind := range libraryKinds {
 		typeQuery("")
-		if !strings.Contains(p.View().Content, "↑↓ 履歴") {
+		if !strings.Contains(p.View().Content, "↑↓ History") {
 			t.Fatal(p.View().Content)
 		}
 		recall(tea.KeyUp, "tag:"+kind)
@@ -1276,7 +1276,7 @@ func TestLibrarySearchHistoryList(t *testing.T) {
 	p := openOfflineLibrary(t, root)
 	p.width, p.height = 38, 10
 	sendLibrary(&p, '/')
-	if !strings.Contains(p.View().Content, "検索履歴なし") {
+	if !strings.Contains(p.View().Content, "No search history") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyEsc)
@@ -1292,7 +1292,7 @@ func TestLibrarySearchHistoryList(t *testing.T) {
 	p = openOfflineLibrary(t, root)
 	sendLibrary(&p, '/')
 	view := p.View().Content
-	if !strings.Contains(view, "検索履歴  4 件") || !strings.Contains(view, "  春") || !strings.Contains(view, "  秋") || strings.Index(view, "  春") > strings.Index(view, "  秋") {
+	if !strings.Contains(view, "Search history  4") || !strings.Contains(view, "  春") || !strings.Contains(view, "  秋") || strings.Index(view, "  春") > strings.Index(view, "  秋") {
 		t.Fatal(view)
 	}
 	p.width, p.height = 38, 10
@@ -1301,7 +1301,7 @@ func TestLibrarySearchHistoryList(t *testing.T) {
 		sendLibrary(&p, key)
 		view := p.View().Content
 		lines := strings.Split(view, "\n")
-		if len(lines) > p.height || !strings.Contains(view, "› "+want) || strings.Count(view, "› ") != 1 || !strings.Contains(view, "Enter 確定") || p.browser.view().Query != "kind:nam" {
+		if len(lines) > p.height || !strings.Contains(view, "› "+want) || strings.Count(view, "› ") != 1 || !strings.Contains(view, "Enter Confirm") || p.browser.view().Query != "kind:nam" {
 			t.Fatal(view)
 		}
 		for _, line := range lines {
@@ -1341,22 +1341,22 @@ func TestLibraryLiveQueryHistoryMatches(t *testing.T) {
 			t.Fatalf("want %q, %q\n%s", text, heading, view)
 		}
 	}
-	check("cLe", "検索履歴  2 件")
+	check("cLe", "Search history  2")
 	sendLibrary(&p, tea.KeyUp)
 	check("春CLEAN Boost", "› 春CLEAN Boost")
 	sendLibrary(&p, tea.KeyUp)
 	check("春Clean", "› 春Clean")
 	sendLibrary(&p, tea.KeyDown)
 	sendLibrary(&p, tea.KeyDown)
-	check("cLe", "検索履歴  2 件")
+	check("cLe", "Search history  2")
 	typeText("冬")
 	sendLibrary(&p, tea.KeyUp)
-	check("cLe冬", "一致する履歴なし")
+	check("cLe冬", "No matching history")
 	sendLibrary(&p, tea.KeyBackspace)
-	check("cLe", "検索履歴  2 件")
+	check("cLe", "Search history  2")
 	sendLibrary(&p, tea.KeyUp)
 	sendLibrary(&p, tea.KeyBackspace)
-	check("春CLEAN Boos", "検索履歴  1 件")
+	check("春CLEAN Boos", "Search history  1")
 	sendLibrary(&p, tea.KeyUp)
 	sendLibrary(&p, tea.KeyEnter)
 	if p.browser.view().Query != "春CLEAN Boost" {
@@ -1364,7 +1364,7 @@ func TestLibraryLiveQueryHistoryMatches(t *testing.T) {
 	}
 	typeText("/春")
 	sendLibrary(&p, tea.KeyBackspace)
-	if !strings.Contains(p.View().Content, "検索履歴  4 件") {
+	if !strings.Contains(p.View().Content, "Search history  4") {
 		t.Fatal(p.View().Content)
 	}
 }
@@ -1396,7 +1396,7 @@ func TestLibraryDeleteQueryHistory(t *testing.T) {
 	search("春雨")
 	restart()
 	keys('/', '春', tea.KeyDelete, tea.KeyUp, tea.KeyUp)
-	if p.browser.text != "春風" || !strings.Contains(p.View().Content, "Del 削除") {
+	if p.browser.text != "春風" || !strings.Contains(p.View().Content, "Del Delete") {
 		t.Fatal(p.View().Content)
 	}
 	keys(tea.KeyDelete)
@@ -1417,7 +1417,7 @@ func TestLibraryDeleteQueryHistory(t *testing.T) {
 		t.Fatal(v)
 	}
 	keys('/', tea.KeyUp)
-	if p.browser.text != "" || !strings.Contains(p.View().Content, "検索履歴なし") {
+	if p.browser.text != "" || !strings.Contains(p.View().Content, "No search history") {
 		t.Fatal(p.View().Content)
 	}
 	keys(tea.KeyEsc, tea.KeyTab, tea.KeyTab, tea.KeyTab, tea.KeyTab, '/', tea.KeyUp)
@@ -1446,13 +1446,13 @@ func TestLibraryClearTabQueryHistory(t *testing.T) {
 	p = openOfflineLibrary(t, root)
 	p.width, p.height = 38, 10
 	keys('/', '春', tea.KeyUp)
-	if !strings.Contains(p.View().Content, "全削除") {
+	if !strings.Contains(p.View().Content, "Clear") {
 		t.Fatal(p.View().Content)
 	}
 	for _, cancel := range []rune{'n', tea.KeyEsc} {
 		clearHistory()
 		keys(tea.KeyEnter)
-		if !strings.Contains(p.View().Content, "NAM の検索履歴 2 件を全削除") {
+		if !strings.Contains(p.View().Content, "NAM clear 2") {
 			t.Fatal(p.View().Content)
 		}
 		keys(cancel)
@@ -1462,7 +1462,7 @@ func TestLibraryClearTabQueryHistory(t *testing.T) {
 	}
 	clearHistory()
 	keys('y')
-	if b := p.browser; b.text != "春" || b.historyPos != 0 || len(b.historyMatches) != 0 || !strings.Contains(p.View().Content, "検索履歴なし") {
+	if b := p.browser; b.text != "春" || b.historyPos != 0 || len(b.historyMatches) != 0 || !strings.Contains(p.View().Content, "No search history") {
 		t.Fatal(p.View().Content)
 	}
 	clearHistory()
@@ -1506,12 +1506,12 @@ func TestLibraryClearAllQueryHistory(t *testing.T) {
 	p = openOfflineLibrary(t, root)
 	p.width, p.height = 38, 10
 	keys('/', '春', tea.KeyUp)
-	if !strings.Contains(p.View().Content, "Ctrl+X 全タブ") {
+	if !strings.Contains(p.View().Content, "Ctrl+X all tabs") {
 		t.Fatal(p.View().Content)
 	}
 	clearAll()
 	keys(tea.KeyEnter)
-	if !strings.Contains(p.View().Content, "全タブの検索履歴 10 件") {
+	if !strings.Contains(p.View().Content, "All tabs clear 10") {
 		t.Fatal(p.View().Content)
 	}
 	keys(tea.KeyEsc)
@@ -1542,12 +1542,12 @@ func TestLibraryClearAllQueryHistory(t *testing.T) {
 	// An empty current tab must not hide history in another tab.
 	keys(tea.KeyTab, '/', '夏', tea.KeyEnter, tea.KeyTab, '/')
 	clearAll()
-	if !strings.Contains(p.View().Content, "全タブの検索履歴 1 件") {
+	if !strings.Contains(p.View().Content, "All tabs clear 1") {
 		t.Fatal(p.View().Content)
 	}
 	keys('y')
 	clearAll()
-	if p.browser.prompt != "Filter" || !strings.Contains(p.View().Content, "検索履歴なし") {
+	if p.browser.prompt != "Filter" || !strings.Contains(p.View().Content, "No search history") {
 		t.Fatal(p.View().Content)
 	}
 }
@@ -1693,7 +1693,7 @@ func TestLibraryPurgeQueryHistory(t *testing.T) {
 	for _, cancel := range []rune{'n', tea.KeyEsc} {
 		ctrl('p')
 		keys(tea.KeyEnter)
-		if view := p.View().Content; !strings.Contains(view, "Undo") || !strings.Contains(view, "元に戻せません") {
+		if view := p.View().Content; !strings.Contains(view, "Undo") || !strings.Contains(view, "Cannot undo") {
 			t.Fatal(view)
 		}
 		keys(cancel)
@@ -1756,7 +1756,7 @@ func TestPurgeHistorySaveRetry(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", blocked)
 	purge()
 	sendLibrary(&p, 'y')
-	if view := p.View().Content; !strings.Contains(view, "保存に失敗") || !strings.Contains(view, "再試行") || p.browser.session.HasQueryData() {
+	if view := p.View().Content; !strings.Contains(view, "save failed") || !strings.Contains(view, "Retry") || p.browser.session.HasQueryData() {
 		t.Fatal(view)
 	}
 	t.Setenv("XDG_STATE_HOME", state)
@@ -1814,7 +1814,7 @@ func TestLibraryHistoryImmediateSave(t *testing.T) {
 	}
 	t.Setenv("XDG_STATE_HOME", blocked)
 	ctrl('z')
-	if !strings.Contains(p.View().Content, "保存に失敗") {
+	if !strings.Contains(p.View().Content, "save failed") {
 		t.Fatal(p.View().Content)
 	}
 	t.Setenv("XDG_STATE_HOME", state)
@@ -1857,7 +1857,7 @@ func TestLibraryQueryImmediateSave(t *testing.T) {
 	}
 	t.Setenv("XDG_STATE_HOME", blocked)
 	keys('/', '秋', tea.KeyEnter)
-	if !strings.Contains(p.View().Content, "保存に失敗") {
+	if !strings.Contains(p.View().Content, "save failed") {
 		t.Fatal(p.View().Content)
 	}
 	t.Setenv("XDG_STATE_HOME", state)
@@ -1914,7 +1914,7 @@ func TestLibraryAssetImmediateSave(t *testing.T) {
 	}
 	t.Setenv("XDG_STATE_HOME", blocked)
 	keys('f')
-	if !strings.Contains(p.View().Content, "保存に失敗") {
+	if !strings.Contains(p.View().Content, "save failed") {
 		t.Fatal(p.View().Content)
 	}
 	t.Setenv("XDG_STATE_HOME", state)
@@ -1923,7 +1923,7 @@ func TestLibraryAssetImmediateSave(t *testing.T) {
 	keys(tea.KeyDown)
 	t.Setenv("XDG_STATE_HOME", blocked)
 	keys('+')
-	if !strings.Contains(p.View().Content, "保存に失敗") {
+	if !strings.Contains(p.View().Content, "save failed") {
 		t.Fatal(p.View().Content)
 	}
 	count := len(p.browser.draft.Preset.Rig.Blocks)
@@ -1978,7 +1978,7 @@ func TestLibraryNavigationImmediateSave(t *testing.T) {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyDown)
-	if !strings.Contains(p.View().Content, "保存に失敗") {
+	if !strings.Contains(p.View().Content, "save failed") {
 		t.Fatal(p.View().Content)
 	}
 	t.Setenv("XDG_STATE_HOME", state)
@@ -2006,7 +2006,7 @@ func TestLibraryDeleteRecentFile(t *testing.T) {
 	}
 	keys(tea.KeyEnter, tea.KeyDown, tea.KeyEnter, 'f', tea.KeyDown, tea.KeyEnter, 'o', tea.KeyTab, 'o', tea.KeyUp)
 	b := p.browser
-	if filepath.Base(b.entry().Path) != "b.nam" || !strings.Contains(p.View().Content, "Del 履歴削除") {
+	if filepath.Base(b.entry().Path) != "b.nam" || !strings.Contains(p.View().Content, "Del") {
 		t.Fatal(p.View().Content)
 	}
 	rig := b.draft.Preset.Rig
@@ -2089,7 +2089,7 @@ func TestLibraryClearTabRecentFiles(t *testing.T) {
 	for _, cancel := range []rune{'n', tea.KeyEsc} {
 		clearTab()
 		keys(tea.KeyEnter)
-		if !strings.Contains(p.View().Content, "NAM の選択履歴 2 件") {
+		if !strings.Contains(p.View().Content, "NAM recent selections: 2") {
 			t.Fatal(p.View().Content)
 		}
 		keys(cancel)
@@ -2111,7 +2111,7 @@ func TestLibraryClearTabRecentFiles(t *testing.T) {
 	}
 	keys(tea.KeyTab, tea.KeyTab, tea.KeyTab, tea.KeyTab)
 	clearTab()
-	if !strings.Contains(p.View().Content, "全種類") {
+	if !strings.Contains(p.View().Content, "all types") {
 		t.Fatal(p.View().Content)
 	}
 	keys('y')
@@ -2147,7 +2147,7 @@ func TestLibraryClearAllRecentFiles(t *testing.T) {
 		}
 		clearAll()
 		keys(tea.KeyEnter)
-		if view := p.View().Content; !strings.Contains(view, "全種類") || !strings.Contains(view, "選択履歴 2 件") {
+		if view := p.View().Content; !strings.Contains(view, "all types") || !strings.Contains(view, "recent selections: 2") {
 			t.Fatal(view)
 		}
 		keys(tea.KeyEsc)
@@ -2279,7 +2279,7 @@ func TestLibraryKeyHelp(t *testing.T) {
 	sendLibrary(&p, 'i')
 	sendLibrary(&p, tea.KeyEnter)
 	before := p.View().Content
-	if !strings.Contains(before, "? キー") {
+	if !strings.Contains(before, "? Keys") {
 		t.Fatal(before)
 	}
 	sendLibrary(&p, '?')
@@ -2299,7 +2299,7 @@ func TestLibraryKeyHelp(t *testing.T) {
 		key  rune
 		want string
 	}{
-		{'2', "検索履歴"}, {tea.KeyRight, "Ctrl+U / Ctrl+R"}, {tea.KeyUp, "Ctrl+Z / Ctrl+Y"}, {'3', "最近選択したファイルの履歴"},
+		{'2', "Search history"}, {tea.KeyRight, "Ctrl+U / Ctrl+R"}, {tea.KeyUp, "Ctrl+Z / Ctrl+Y"}, {'3', "Recent selections"},
 	} {
 		sendLibrary(&p, tc.key)
 		got := p.View().Content
@@ -2331,7 +2331,7 @@ func TestOfflineLibraryHelpAndQuestionMark(t *testing.T) {
 	for _, closeKey := range []rune{'?', tea.KeyEsc} {
 		m, _ := p.Update(tea.KeyPressMsg{Code: '/', Mod: tea.ModShift, Text: "?"})
 		p = m.(panel)
-		if !strings.Contains(p.View().Content, "キーバインド一覧") {
+		if !strings.Contains(p.View().Content, "Key bindings") {
 			t.Fatal(p.View().Content)
 		}
 		if cmd := sendLibrary(&p, closeKey); cmd != nil || p.browser.helpPage != 0 || p.quitting {
@@ -2381,7 +2381,7 @@ func TestLibraryHelpPagePersistence(t *testing.T) {
 		t.Fatal("rewrote unchanged page")
 	}
 	sendLibrary(&p, tea.KeyHome)
-	if !strings.Contains(p.View().Content, "保存に失敗") {
+	if !strings.Contains(p.View().Content, "save failed") {
 		t.Fatal(p.View().Content)
 	}
 	t.Setenv("XDG_STATE_HOME", state)
@@ -2413,20 +2413,20 @@ func TestLibraryHelpSearch(t *testing.T) {
 	}
 	keys("?4/ctrl+d")
 	b := p.browser
-	if len(b.helpSearch.hits) != 2 || !strings.Contains(p.View().Content, "検索履歴") {
+	if len(b.helpSearch.hits) != 2 || !strings.Contains(p.View().Content, "Search history") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyDown)
-	if !strings.Contains(p.View().Content, "最近選択") {
+	if !strings.Contains(p.View().Content, "Recent selections") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyEnter)
 	if b.helpSearch != nil || b.helpPage != 3 || openOfflineLibrary(t, root).browser.session.HelpPage() != 3 {
 		t.Fatal(p.View().Content)
 	}
-	keys("/検索履歴 削除外")
+	keys("/Search history deletex")
 	sendLibrary(&p, tea.KeyEnter)
-	if !strings.Contains(p.View().Content, "一致する操作なし") {
+	if !strings.Contains(p.View().Content, "No matching keys") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyBackspace)
@@ -2447,8 +2447,8 @@ func TestLibraryHelpSearch(t *testing.T) {
 	if b.helpPage != 3 || b.helpSearch != nil || b.session.HasQueryData() {
 		t.Fatal(p.View().Content)
 	}
-	keys("/お気に入り")
-	if !strings.Contains(p.View().Content, "お気に入り切替") {
+	keys("/favorite")
+	if !strings.Contains(p.View().Content, "Favorite") {
 		t.Fatal(p.View().Content)
 	}
 }

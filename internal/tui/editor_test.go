@@ -34,14 +34,14 @@ func TestEditorZero(t *testing.T) {
 				}
 				send(tea.KeyPressMsg{Code: '0', IsRepeat: repeat})
 				if p.input != -6 || p.output != -18 || p.controls.Settings() != before || p.controls.Muted() ||
-					!strings.Contains(p.View().Content, "ゲインを戻すには通常画面へ") {
+					!strings.Contains(p.View().Content, "Reset gain in Playing") {
 					t.Fatalf("%s repeat=%t gains=%d/%d\n%s", page, repeat, p.input, p.output, p.View().Content)
 				}
 			}
 			send(tea.BlurMsg{})
 			key('u')
 			send(tea.FocusMsg{})
-			if !p.controls.Muted() || !strings.Contains(p.View().Content, "MUTED") {
+			if !p.controls.Muted() || !strings.Contains(p.View().Content, "Muted") {
 				t.Fatal(p.View().Content)
 			}
 		}
@@ -64,7 +64,7 @@ func TestEditorFeedback(t *testing.T) {
 			t.Helper()
 			view := p.View().Content
 			lines := strings.Split(view, "\n")
-			if len(lines) > p.height || strings.Count(view, "CLIP") != 2 || strings.Contains(view, "未反映") != warn {
+			if len(lines) > p.height || strings.Count(view, "CLIP") != 2 || strings.Contains(view, "unchanged") != warn {
 				t.Fatal(view)
 			}
 			for _, line := range lines {
@@ -72,7 +72,7 @@ func TestEditorFeedback(t *testing.T) {
 					t.Fatal(line)
 				}
 			}
-			for _, text := range append(want, "MUTED", "m 消音", "q 終了") {
+			for _, text := range append(want, "Muted", "m Mute", "q Quit") {
 				if !strings.Contains(view, text) {
 					t.Fatalf("missing %q\n%s", text, view)
 				}
@@ -85,10 +85,10 @@ func TestEditorFeedback(t *testing.T) {
 		if p.controls.Settings() != before {
 			t.Fatal("rejected edit changed settings")
 		}
-		check(true, "Rig 1/1段", "› Mix  100.0%", "範囲外")
+		check(true, "Rig Stage 1/1", "› Mix  100.0%", "Out of range")
 		s.Return = &library.Ready{}
-		p.browser.status = "切替失敗"
-		check(true, "y 確定 / n 元に戻す", "切替失敗", "› Mix  100.0%")
+		p.browser.status = "Switch failed"
+		check(true, "y Keep / n Revert", "Switch failed", "› Mix  100.0%")
 		key('y')
 		key(tea.KeyLeft)
 		check(false, "› Mix  99.0%")
@@ -109,16 +109,16 @@ func TestEditorFeedback(t *testing.T) {
 		key(tea.KeyRight)
 		key('e')
 		key(tea.KeyDown)
-		check(false, "Gate 全体", "› Threshold  -55 dB")
+		check(false, "Gate All", "› Threshold  -55 dB")
 		key('e')
 		key(tea.KeyDown)
 		key(tea.KeyDown)
 		key(tea.KeyDown)
-		check(false, "EQ 1/1段", "› Frequency", "Hz")
+		check(false, "EQ Stage 1/1", "› Frequency", "Hz")
 		key('0')
-		check(false, "Band 1", "ゲインを戻すには通常画面へ", "› Frequency")
+		check(false, "Band 1", "Reset gain in Playing", "› Frequency")
 		key('e')
 		key(tea.KeyDown)
-		check(false, "Master 全体", "› Bass  0 dB")
+		check(false, "Master All", "› Bass  0 dB")
 	}
 }

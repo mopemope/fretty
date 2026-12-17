@@ -46,7 +46,7 @@ func TestLibraryPanes(t *testing.T) {
 	for _, size := range [][2]int{{74, 10}, {80, 24}, {160, 40}} {
 		p.width, p.height = size[0], size[1]
 		got := preview()
-		for _, want := range []string{"Clean", "a.nam", "作者", "CC", "site", "SHA256"} {
+		for _, want := range []string{"Clean", "a.nam", "Author", "CC", "site", "SHA256"} {
 			if !strings.Contains(got, want) {
 				t.Fatal(got)
 			}
@@ -65,7 +65,7 @@ func TestLibraryPanes(t *testing.T) {
 		t.Fatal(preview())
 	}
 	sendLibrary(&p, 'g')
-	if !strings.Contains(preview(), "選択なし") {
+	if !strings.Contains(preview(), "No selection") {
 		t.Fatal(preview())
 	}
 	sendLibrary(&p, 'g')
@@ -99,15 +99,15 @@ func TestLibraryReferenceWarnings(t *testing.T) {
 	for range 3 {
 		sendLibrary(&p, tea.KeyTab)
 	}
-	if !strings.Contains(p.View().Content, "! 1段 NAM 一覧なし") {
+	if !strings.Contains(p.View().Content, "! Stage 1 NAM Missing") {
 		t.Fatal(p.View().Content)
 	}
 	write("sample.nam", "{}")
-	if !strings.Contains(p.View().Content, "一覧なし") {
+	if !strings.Contains(p.View().Content, "Missing") {
 		t.Fatal("changed before F5")
 	}
 	rescanLibrary(t, &p)
-	if strings.Contains(p.View().Content, "一覧なし") {
+	if strings.Contains(p.View().Content, "Missing") {
 		t.Fatal(p.View().Content)
 	}
 	b := p.browser
@@ -119,7 +119,7 @@ func TestLibraryReferenceWarnings(t *testing.T) {
 	stage.Kind = "ir"
 	e.Stages = append(e.Stages, stage)
 	got := strings.Join(b.filePreview(e, 8), "\n")
-	if !strings.Contains(got, "1段 NAM SHA256 不一致") || !strings.Contains(got, "ほか 1 件の警告  a 詳細") || !strings.Contains(b.referenceWarnings(e)[1], "2段 IR 一覧なし") {
+	if !strings.Contains(got, "Stage 1 NAM SHA256 mismatch") || !strings.Contains(got, "1 more  a Details") || !strings.Contains(b.referenceWarnings(e)[1], "Stage 2 IR Missing") {
 		t.Fatal(got)
 	}
 }
@@ -143,12 +143,12 @@ func TestLibraryDraftRows(t *testing.T) {
 		p.width, p.height = size[0], size[1]
 		b.draft.Preset.Rig = &dsp.Rig{}
 		b.draft.Index = 0
-		checkLibraryView(t, p, "↑↓ 素材候補", "←→ 編集中のRigの段", "空", "Enter/+ 追加", "*未保存")
+		checkLibraryView(t, p, "↑↓ Candidate", "←→ Draft Rig", "Empty", "Enter/+ Add stage", "*Unsaved")
 		b.draft.Preset.Rig.Blocks = blocks[:1]
-		checkLibraryView(t, p, "› 1/1 共通 NAM pedal ON", "one.nam", "Enter 1段置換")
+		checkLibraryView(t, p, "› 1/1 All NAM pedal ON", "one.nam", "Enter Replace stage")
 		b.draft.Preset.Rig.Blocks = blocks
 		b.draft.Index = 3
-		view := checkLibraryView(t, p, "3/8 L NAM amp_head", "› 4/8 L IR cab BYP", "長い和名", "5/8 R NAM amp_head", "*未保存")
+		view := checkLibraryView(t, p, "3/8 L NAM amp_head", "› 4/8 L IR cab BYP", "長い和名", "5/8 R NAM amp_head", "*Unsaved")
 		if p.width >= 74 && p.height == 24 {
 			for _, name := range []string{"one.nam", "two.", "three.", "長い和名", "five.", "six.wav", "7/8 POST NAM eq", "8/8 POST IR room"} {
 				_, tail, ok := strings.Cut(view, name)
@@ -158,12 +158,12 @@ func TestLibraryDraftRows(t *testing.T) {
 				view = tail
 			}
 		} else {
-			checkLibraryView(t, p, "…前2", "…後3")
+			checkLibraryView(t, p, "…↑2", "…↓3")
 			if strings.Contains(view, "one.nam") || strings.Contains(view, "eight.wav") {
 				t.Fatal(view)
 			}
 			b.draft.Index = 7
-			checkLibraryView(t, p, "…前6", "7/8 POST", "› 8/8 POST")
+			checkLibraryView(t, p, "…↑6", "7/8 POST", "› 8/8 POST")
 		}
 	}
 	p.muted = false
@@ -176,7 +176,7 @@ func TestLibraryDraftRows(t *testing.T) {
 	b.filter()
 	for _, size := range [][2]int{{38, 10}, {74, 10}, {80, 24}} {
 		p.width, p.height = size[0], size[1]
-		checkLibraryView(t, p, "LIVE   m 消音", "*未保存", "警告: amp_cab + cab IR 5→6 R", "! 1段 NAM 一覧なし", "Enter/+ 全段読込")
+		checkLibraryView(t, p, "Live m Mute", "*Unsaved", "Warn: amp_cab + cab IR 5→6 R", "! Stage 1 NAM Missing", "Enter/+ Load all stages")
 	}
 }
 
@@ -186,16 +186,16 @@ func TestLibraryNoCandidateActions(t *testing.T) {
 	sendLibrary(&p, 'g')
 	for _, size := range [][2]int{{38, 10}, {74, 10}, {80, 24}} {
 		p.width, p.height = size[0], size[1]
-		view := checkLibraryView(t, p, "候補なし", "g ★解除", "Tab 切替", "Esc戻る", "› 1/1")
-		if strings.Contains(view, "1段置換") || strings.Contains(view, "+ 追加") {
+		view := checkLibraryView(t, p, "None", "g clear ★", "Tab Next tab", "Esc Back", "› 1/1")
+		if strings.Contains(view, "Replace stage") || strings.Contains(view, "+ Add stage") {
 			t.Fatal(view)
 		}
 	}
 	sendLibrary(&p, 'g')
-	checkLibraryView(t, p, "Enter 1段置換", "+ 追加")
+	checkLibraryView(t, p, "Enter Replace stage", "+ Add stage")
 	empty := openOfflineLibrary(t, t.TempDir())
 	empty.width, empty.height = 38, 10
-	if view := checkLibraryView(t, empty, "素材なし", "空", "Tab 切替"); strings.Contains(view, "+ 追加") {
+	if view := checkLibraryView(t, empty, "No files", "Empty", "Tab Next tab"); strings.Contains(view, "+ Add stage") {
 		t.Fatal(view)
 	}
 }
@@ -208,10 +208,10 @@ func TestLibraryRouteAndPriority(t *testing.T) {
 	b.draft.Preset.Name = strings.Repeat("下書き🎸", 60)
 	for _, key := range []rune{tea.KeyDown, tea.KeyUp, tea.KeyEnter} {
 		sendLibrary(&p, key)
-		checkLibraryView(t, p, `発音中 "現行\n音色"`, "下書き", "v 試聴", "p 適用", "Esc戻る")
+		checkLibraryView(t, p, `Playing "現行\n音色"`, "下書き", "v Preview", "p Apply", "Esc Back")
 	}
 	rescanLibrary(t, &p)
-	checkLibraryView(t, p, `発音中 "現行\n音色"`)
+	checkLibraryView(t, p, `Playing "現行\n音色"`)
 	if p.controls != old || p.muted || old.Muted() || s.Next != nil {
 		t.Fatal("route changed")
 	}
@@ -224,18 +224,18 @@ func TestLibraryRouteAndPriority(t *testing.T) {
 	b.filter()
 	for _, size := range [][2]int{{38, 10}, {73, 10}, {74, 10}, {74, 24}, {160, 32}} {
 		p.width, p.height = size[0], size[1]
-		checkLibraryView(t, p, "素材候補", "編集中", "› 5/8", "発音中", "m 消音", "警告: amp_cab", " +3", "1段 NAM 一覧なし", "詳細", "?", "下書き Enter/+ 全段読込", "v 試聴", "p 適用", "Esc戻る")
+		checkLibraryView(t, p, "Candidate", "Draft", "› 5/8", "Playing", "m Mute", "Warn: amp_cab", " +3", "Stage 1 NAM Missing", "Info", "?", "Enter/+ Load all stages", "v Preview", "p Apply", "Esc Back")
 		sendLibrary(&p, 'g')
-		view := checkLibraryView(t, p, "候補なし", "g ★解除", "› 5/8", "発音中", "Esc戻る")
-		if strings.Contains(view, "全段読込") {
+		view := checkLibraryView(t, p, "None", "g clear ★", "› 5/8", "Playing", "Esc Back")
+		if strings.Contains(view, "Load all stages") {
 			t.Fatal(view)
 		}
 		sendLibrary(&p, 'g')
 	}
 	sendLibrary(&p, 'm')
-	checkLibraryView(t, p, "消音中")
+	checkLibraryView(t, p, "Muted")
 	s.Offline = true
-	if view := checkLibraryView(t, p, "音声なし"); strings.Contains(view, "試聴") || strings.Contains(view, "適用") {
+	if view := checkLibraryView(t, p, "Offline"); strings.Contains(view, "Preview") || strings.Contains(view, "Apply") {
 		t.Fatal(view)
 	}
 }
@@ -246,25 +246,25 @@ func TestLibraryRouteHandoff(t *testing.T) {
 	checkPreparing := func() {
 		t.Helper()
 		view := checkLibraryView(t, p)
-		if strings.Contains(view, "発音中") || strings.Contains(view, "完了") ||
-			(!strings.Contains(view, "準備中") && !strings.Contains(view, "切替中")) {
+		if strings.Contains(view, "Playing") || strings.Contains(view, " done") ||
+			(!strings.Contains(view, "preparing") && !strings.Contains(view, "Switching")) {
 			t.Fatal(view)
 		}
 	}
 	cmd := sendLibrary(&p, 'v')
 	checkPreparing()
 	m, _ := p.Update(cmd())
-	if view := checkLibraryView(t, m.(panel), "切替中"); strings.Contains(view, "発音中") {
+	if view := checkLibraryView(t, m.(panel), "Switching"); strings.Contains(view, "Playing") {
 		t.Fatal(view)
 	}
 	m, _ = m.Update(meterTick{})
 	p = m.(panel)
-	checkLibraryView(t, p, "y 確定 / n 元に戻す")
+	checkLibraryView(t, p, "y Keep / n Revert")
 	cmd = sendLibrary(&p, 'n')
 	checkPreparing()
 	sendLibrary(&p, tea.KeyEsc)
 	m, _ = p.Update(cmd())
-	checkLibraryView(t, m.(panel), "y 確定 / n 元に戻す", "切替を取り消しました")
+	checkLibraryView(t, m.(panel), "y Keep / n Revert", "Switch canceled")
 }
 
 func TestLibraryAssetLabels(t *testing.T) {
@@ -289,8 +289,8 @@ func TestLibraryAssetLabels(t *testing.T) {
 		}
 		for _, size := range [][2]int{{38, 10}, {73, 18}, {74, 18}, {160, 24}} {
 			p.width, p.height = size[0], size[1]
-			view := checkLibraryView(t, p, "素材候補 "+label)
-			_, body, _ := strings.Cut(view, "素材候補")
+			view := checkLibraryView(t, p, "Candidate "+label)
+			_, body, _ := strings.Cut(view, "Candidate")
 			if strings.Contains(view, dir) || strings.ContainsAny(body, "\x1b\t") {
 				t.Fatal(view)
 			}
@@ -315,7 +315,7 @@ func TestLibraryAssetLabels(t *testing.T) {
 	check(first, `[a\n.nam]`)
 	sendLibrary(&p, 'a')
 	sendLibrary(&p, '7')
-	checkLibraryView(t, p, "機種名", "不明")
+	checkLibraryView(t, p, "Model", "Unknown")
 	sendLibrary(&p, tea.KeyEsc)
 	sendLibrary(&p, tea.KeyTab)
 	sendLibrary(&p, tea.KeyPgDown)
@@ -343,12 +343,12 @@ func TestLibraryAssetLabels(t *testing.T) {
 	check(second, "[b.nam]")
 	sendLibrary(&p, 'a')
 	sendLibrary(&p, '6')
-	checkLibraryView(t, p, "メーカー", `社\t名`, `音🎸\x1b\n`)
+	checkLibraryView(t, p, "Make", `社\t名`, `音🎸\x1b\n`)
 	sendLibrary(&p, tea.KeyRight)
-	checkLibraryView(t, p, "機種名", `JCM800\n`)
+	checkLibraryView(t, p, "Model", `JCM800\n`)
 	sendLibrary(&p, tea.KeyEsc)
 	p.width, p.height = 160, 24
-	checkLibraryView(t, p, "機種名", "メーカー", "SHA256", "配布元", "利用条件")
+	checkLibraryView(t, p, "Model", "Make", "SHA256", "Source", "Terms")
 	if err := os.WriteFile(filepath.Join(dir, first), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +384,7 @@ func TestLibraryLabelRoots(t *testing.T) {
 		label := []string{"[#1]", "[#2]"}[i]
 		for _, size := range [][2]int{{38, 10}, {73, 18}, {74, 18}, {160, 24}} {
 			p.width, p.height = size[0], size[1]
-			view := checkLibraryView(t, p, "素材候補 "+label)
+			view := checkLibraryView(t, p, "Candidate "+label)
 			if strings.Contains(view, root) {
 				t.Fatal(view)
 			}
@@ -409,9 +409,9 @@ func TestLibraryLabelRoots(t *testing.T) {
 		sendLibrary(&p, tea.KeyPgDown)
 	}
 	sendLibrary(&p, tea.KeyLeft)
-	checkLibraryView(t, p, "素材候補 [#2]", "› 1/2")
+	checkLibraryView(t, p, "Candidate [#2]", "› 1/2")
 	sendLibrary(&p, tea.KeyRight)
-	checkLibraryView(t, p, "素材候補 [#2]", "› 2/2")
+	checkLibraryView(t, p, "Candidate [#2]", "› 2/2")
 	if p.browser.entry().Path != filepath.Join(b, "same.nam") {
 		t.Fatal(p.browser.entry())
 	}
@@ -446,8 +446,8 @@ func TestLibraryFullCatalogSelection(t *testing.T) {
 	sendLibrary(&p, tea.KeyEnd)
 	for _, width := range []int{38, 73, 74, 160} {
 		p.width, p.height = width, 10
-		view := checkLibraryView(t, p, "↑↓ 素材候補")
-		_, rest, _ := strings.Cut(view, "↑↓ 素材候補")
+		view := checkLibraryView(t, p, "Candidate")
+		_, rest, _ := strings.Cut(view, "Candidate")
 		line, _, _ := strings.Cut(rest, "\n")
 		left, _, _ := strings.Cut(line, " │ ")
 		for _, want := range []string{"[00004095.nam]", "4096/4096", "★"} {

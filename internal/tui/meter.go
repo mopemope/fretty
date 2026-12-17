@@ -15,16 +15,16 @@ func meterRow(label string, current, held float32, width int) string {
 	if width >= 52 {
 		switch label {
 		case "PRE":
-			prefix += "処理前入力 "
+			prefix += "Input     "
 		case "POST":
-			prefix += "最終出力   "
+			prefix += "Output    "
 		case "MIX":
-			prefix += "出力調整前 "
+			prefix += "Pre-gain  "
 		}
 	}
 	prefix += "NOW "
 	// Reserve the full warning and the widest finite float32 dB value.
-	n := width - ansi.StringWidth(prefix) - len(" MAX -897.1 dBFS CLIP")
+	n := max(0, width-ansi.StringWidth(prefix)-len(" MAX -897.1 dBFS CLIP"))
 	db := 20 * math.Log10(float64(current))
 	filled := int(math.Round(float64(n) * max(0, min(1, (db+60)/60))))
 	color := "\x1b[32m"
@@ -54,17 +54,17 @@ func (p panel) clipHint() string {
 	// MIX can reach full scale after normalization. It must not mask POST.
 	case p.held.Input >= 1 && p.comparison == nil:
 		if p.demoTick != nil {
-			return "PRE デモ入力"
+			return "PRE Demo input"
 		}
 		if p.height == 10 {
-			return "PRE AMS-22 入力ゲイン↓"
+			return "PRE: lower interface gain"
 		}
-		return "PRE AMS-22の入力ゲインを下げる"
+		return "PRE Clip: lower interface input"
 	case p.held.Output >= 1:
 		if !p.heldOutputWithEffects {
-			return "POST 出力ゲインを確認"
+			return "POST: lower output"
 		}
-		return "POST Rig/出力ゲインを確認"
+		return "POST: lower Rig/output"
 	}
 	return ""
 }

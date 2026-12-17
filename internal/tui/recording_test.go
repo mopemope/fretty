@@ -66,7 +66,7 @@ func TestRecordingKeys(t *testing.T) {
 			send(repeat)
 			send(key('r'))
 			view := p.View().Content
-			if !strings.Contains(view, "REC 01:05  [v] 停止") || strings.Count(view, "\n") != 9 {
+			if !strings.Contains(view, "REC 01:05  v Stop") || strings.Count(view, "\n") != 9 {
 				t.Fatal(view)
 			}
 			for _, line := range strings.Split(view, "\n") {
@@ -101,10 +101,10 @@ func TestRecordingDisplay(t *testing.T) {
 	r := &testRecorder{}
 	p.recorder = r
 	for text, event := range map[string]recording.Status{
-		"準備中":   {Generation: 2, Preparing: true},
-		"保存中":   {Generation: 2, Saving: true},
-		"録音エラー": {Generation: 2, Err: errors.New("full")},
-		"10分上限": {Generation: 2, Frames: recording.MaxFrames, Path: "/very/long/path/to/the/directory/fretty/recordings/20261217T000000Z-123456789abc.wav"},
+		"Preparing": {Generation: 2, Preparing: true},
+		"Saving":    {Generation: 2, Saving: true},
+		"WAV error": {Generation: 2, Err: errors.New("full")},
+		"10m max":   {Generation: 2, Frames: recording.MaxFrames, Path: "/very/long/path/to/the/directory/fretty/recordings/20261217T000000Z-123456789abc.wav"},
 	} {
 		r.event = event
 		p.refreshRecording()

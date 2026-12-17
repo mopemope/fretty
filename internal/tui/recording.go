@@ -48,18 +48,18 @@ func (p panel) recordingLines(lines []string, w int) {
 	}
 	reason := ""
 	if s.Frames == recording.MaxFrames {
-		reason = "10分上限 "
+		reason = "10m max "
 	}
 	switch {
 	case s.Preparing:
-		lines[1] = "録音準備中  [v] 停止"
+		lines[1] = "Preparing recording  v Stop"
 	case s.Active:
 		seconds := s.Frames / recording.Rate
-		lines[1] = fmt.Sprintf("● REC %02d:%02d  [v] 停止", seconds/60, seconds%60)
+		lines[1] = fmt.Sprintf("● REC %02d:%02d  v Stop", seconds/60, seconds%60)
 	case s.Saving:
-		lines[1] = reason + "録音保存中…"
+		lines[1] = reason + "Saving recording…"
 	case s.Err != nil:
-		lines[1] = ansi.Truncate(fmt.Sprintf("%s録音エラー %q", reason, s.Err.Error()), w, "…")
+		lines[1] = ansi.Truncate(fmt.Sprintf("%sWAV error %q", reason, s.Err.Error()), w, "…")
 	case s.Path != "":
 		lines[1] = ansi.Truncate(filepath.Base(s.Path), w, "…")
 		dir := filepath.Dir(s.Path)
@@ -70,17 +70,17 @@ func (p panel) recordingLines(lines []string, w int) {
 		}
 	}
 	if !s.Busy() {
-		keys := "[t] チューナー"
+		keys := "[t] Tuner"
 		if p.rig != nil {
-			keys += " [e] 編集"
+			keys += " [e] Edit"
 		}
 		if s.Path != "" {
-			keys = reason + "保存済 [t]"
+			keys = reason + "Saved [t]"
 			if p.rig != nil {
 				keys += " [e]"
 			}
 		}
-		lines[2] = keys + "  [v] 録音"
+		lines[2] = keys + "  v Record"
 	}
 }
 
@@ -89,14 +89,14 @@ func (p panel) recordingNotice(lines []string, w int) {
 	if !p.take.Saving && p.take.Err == nil {
 		return
 	}
-	notice := "録音保存中"
+	notice := "Saving WAV"
 	if p.take.Err != nil {
-		notice = "録音エラー"
+		notice = "WAV error"
 	}
 	// Keep the mute indicator and avoid covering meters or pitch.
-	state := "ON AIR"
+	state := "Live"
 	if p.muted {
-		state = "MUTED"
+		state = "Muted"
 	}
 	title := "Rig"
 	if p.tuning() {

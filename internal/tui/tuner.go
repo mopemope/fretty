@@ -24,9 +24,9 @@ var tunings = [...]struct {
 	name    string
 	strings [6]int // MIDI notes, first to sixth
 }{
-	{"標準", [6]int{64, 59, 55, 50, 45, 40}},
+	{"Standard", [6]int{64, 59, 55, 50, 45, 40}},
 	{"Drop D", [6]int{64, 59, 55, 50, 45, 38}},
-	{"半音下げ", [6]int{63, 58, 54, 49, 44, 39}},
+	{"Half down", [6]int{63, 58, 54, 49, 44, 39}},
 }
 
 type tunerDisplay struct {
@@ -168,24 +168,24 @@ func (p panel) tunerLines(w int, state string) []string {
 	if pitch.Hz == 0 {
 		n = p.stringFor(0, p.tunerA4)
 	}
-	label := "クロマチック 自動"
+	label := "Chromatic Auto"
 	if p.target == chromatic {
 		if pitch.Hz > 0 {
 			label += "  " + pitch.Note
 		}
 	} else {
-		mode := "固定"
+		mode := "Fixed"
 		if p.target == guide {
-			mode = "ガイド"
+			mode = "Guide"
 		}
 		label = set.name + " " + mode
 		if n != 0 {
-			label += fmt.Sprintf("  %d弦  %s", n, tuner.NoteName(set.strings[n-1]))
+			label += fmt.Sprintf("  S%d  %s", n, tuner.NoteName(set.strings[n-1]))
 		}
 	}
 	lines := []string{
-		"\x1b[1m" + header + "\x1b[0m" + strings.Repeat(" ", w-len(header)-ansi.StringWidth(state)) + state,
-		center("\x1b[36m目標  " + label + "\x1b[0m"),
+		"\x1b[1m" + header + "\x1b[0m" + strings.Repeat(" ", max(0, w-ansi.StringWidth(header)-ansi.StringWidth(state))) + state,
+		center("\x1b[36mTarget  " + label + "\x1b[0m"),
 	}
 	if p.height >= 14 {
 		var notes []string
@@ -195,11 +195,11 @@ func (p panel) tunerLines(w int, state string) []string {
 		lines = append(lines, center(strings.Join(notes, " ")), "")
 	}
 
-	value, hint := "検出  音を待っています", "1弦ずつ弾いてください"
+	value, hint := "Pitch  Waiting for input", "Play one string at a time"
 	if pitch.Hz > 0 {
-		value = fmt.Sprintf("検出 \x1b[1m%s\x1b[0m  %.2f Hz", pitch.Note, pitch.Hz)
+		value = fmt.Sprintf("Pitch \x1b[1m%s\x1b[0m  %.2f Hz", pitch.Note, pitch.Hz)
 		if p.target == guide && n == 0 {
-			hint = "弦番号を選んでください（1–6）"
+			hint = "Select a string (1–6)"
 			pitch = tuner.Pitch{}
 		} else {
 			value += fmt.Sprintf("  %+.1f cents", pitch.Cents)
@@ -219,14 +219,14 @@ func (p panel) tunerLines(w int, state string) []string {
 	if p.height >= 12 || (p.height == 11 && clip != "") {
 		lines = append(lines, center(clip))
 	}
-	keys := "m 消音 u 解除 r 消去 [t] 戻る q 終了"
+	keys := p.muteKey() + " r CLR t Back q Quit"
 	if w >= 52 {
-		keys = "m 消音 u 解除 r ピーク消去 [t] 戻る q 終了"
+		keys = p.muteKey() + " r Clear peaks t Back q Quit"
 	}
 	return append(lines,
 		meterRow("PRE", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
-		center("F6 弦ガイド 0 クロマチック 1–6 固定"),
+		center("F6 Guide 0 Chromatic 1–6 Lock"),
 		center("F7− F8+ F9=440 Hz   d Drop D"),
 		center(keys),
 	)
@@ -235,18 +235,18 @@ func (p panel) tunerLines(w int, state string) []string {
 func tunerHint(cents float64) string {
 	switch {
 	case math.Abs(cents) >= 300:
-		return "\x1b[1;33m弦番号と目標音を確認してください\x1b[0m"
+		return "\x1b[1;33mCheck string and target note\x1b[0m"
 	case math.Abs(cents) <= inTuneCents:
-		return "\x1b[1;32mOK  音程が合っています\x1b[0m"
+		return "\x1b[1;32mOK  In tune\x1b[0m"
 	case cents < 0:
-		return "\x1b[1;33m低い  →  音を上げる\x1b[0m"
+		return "\x1b[1;33mFlat  →  Tune up\x1b[0m"
 	default:
-		return "\x1b[1;33m音を下げる  ←  高い\x1b[0m"
+		return "\x1b[1;33mTune down  ←  Sharp\x1b[0m"
 	}
 }
 
 func tunerGauge(pitch tuner.Pitch, w int) string {
-	half := (w - 5) / 2
+	half := max(0, (w-5)/2)
 	bar := []rune(strings.Repeat("─", 2*half+1))
 	bar[half] = '│'
 	if pitch.Hz > 0 {
