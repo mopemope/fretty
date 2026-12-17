@@ -45,7 +45,7 @@ Wave8 の 2 倍単独は 4 サイズすべてで予算内。2 倍切替は 64・
 
 ## 波形と適用範囲
 
-128 フレームの全 8 構成で、予熱後 16 ブロック（各 2,048 フレーム）の左右出力が Go と SIMD でバイト単位で一致した。最大絶対誤差と RMSE はともに 0。切替負荷の比較は重複処理中に限定した。公式 Core の独立した参照波形との比較、実モデル、実機、切替音は未確認。試作は Go の実験機能と依存先の非公開関数を使うため、検証用 overlay に限定する。
+128 フレームの全 8 構成で、予熱後 16 ブロック（各 2,048 フレーム）の左右出力が Go と SIMD でバイト単位で一致した。最大絶対誤差と RMSE はともに 0。別の波形試験では、両モデルの 1 倍・2 倍で 16 ブロック処理後にフェードを開始し、完了通知と切替後の次のブロックまでの左右出力を確認した。1 倍は 8 ブロック目、2 倍は履歴充填 192 標本を含めて 9 ブロック目に切替が完了し、Go と SIMD の出力が一致した。波形試験中は期限を延ばしており、時間の合否は上の測定で判定する。公式 Core の独立した参照波形との比較、実モデル、実機、切替音は未確認。試作は Go の実験機能と依存先の非公開関数を使うため、検証用 overlay に限定する。
 
 ## 再現手順
 
@@ -57,9 +57,9 @@ tmp=$(mktemp -d)
 src=$(go list -f '{{.Dir}}' github.com/meteuix/vst3go/v2/pkg/dsp/nam)
 go run internal/audio/testdata/wave/overlay.go "$src" "$tmp" >"$tmp/wave.json"
 export GOEXPERIMENT=simd
-go test -overlay="$tmp/wave.json" -count=1 -run '^TestWave(Vector|Routes)$' ./internal/audio
+go test -overlay="$tmp/wave.json" -count=1 -run '^TestWave(Vector|Routes|Handoff)$' ./internal/audio
 go test -overlay="$tmp/wave.json" -run '^$' -bench '^BenchmarkWaveBudget$/./^128$' -benchtime=1000x -count=3 -benchmem ./internal/audio
 go test -overlay="$tmp/wave.json" -v -count=1 -run '^TestWaveAdmission$' ./internal/audio
 go test -overlay="$tmp/wave.json" -run '^$' -bench '^BenchmarkWaveBudget$/./^(64|256|512)$/^2(x|dual)$/^simd=true$' -benchtime=1000x -count=3 -benchmem ./internal/audio
-go test -race -overlay="$tmp/wave.json" -count=1 -run '^TestWaveRoutes$' ./internal/audio
+go test -race -overlay="$tmp/wave.json" -count=1 -run '^TestWave(Routes|Handoff)$' ./internal/audio
 ```
