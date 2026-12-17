@@ -36,6 +36,12 @@ func (o *overlap) process(n int) bool {
 		clear(out)
 		return false
 	}
+	o.mix(size)
+	return true
+}
+
+func (o *overlap) mix(size int) {
+	out, temp := o.out, o.temp
 	le := binary.NativeEndian
 	for i := 0; i < size; i += 8 {
 		o.pos = min(overlapSamples, o.pos+1)
@@ -52,7 +58,6 @@ func (o *overlap) process(n int) bool {
 		o.pos = 0
 		o.a, o.b = o.b, o.a
 	}
-	return true
 }
 
 func overlapFixture(t testing.TB, a, b *dsp.Mono, n int) *overlap {
@@ -190,7 +195,10 @@ func BenchmarkSwitchGapless(b *testing.B) {
 }
 
 func benchmarkOverlap(b *testing.B, spec dsp.Rig, n int, dual bool) {
-	samples := measureOverlap(b, spec, n, dual)
+	reportOverlap(b, n, measureOverlap(b, spec, n, dual))
+}
+
+func reportOverlap(b *testing.B, n int, samples []time.Duration) {
 	period := time.Second * time.Duration(n) / 48000
 	p99, peak, over := overlapStats(samples, period)
 	b.ReportMetric(float64(p99), "ns/p99")
@@ -210,6 +218,10 @@ func measureOverlap(b *testing.B, spec dsp.Rig, n int, dual bool) []time.Duratio
 		ok, mute := o.a.process(o.out, o.in, uint32(n))
 		return ok && !mute
 	}
+	return measureBlocks(b, run)
+}
+
+func measureBlocks(b *testing.B, run func() bool) []time.Duration {
 	for range 32 {
 		if !run() {
 			b.Fatal("warmup")
