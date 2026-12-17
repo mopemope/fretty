@@ -471,7 +471,7 @@ func TestLibraryFieldFilter(t *testing.T) {
 	s.Entries = append(s.Entries, library.Entry{Kind: "ir", Name: "sample.nam", Path: "sample.wav"})
 	sendLibrary(&p, 'i')
 	sendLibrary(&p, '/')
-	if view := p.View().Content; !strings.Contains(view, "kind:nam") || !strings.Contains(view, "tag:clean") {
+	if view := p.View().Content; !strings.Contains(view, "kind:NAM") || !strings.Contains(view, "tag:clean") {
 		t.Fatal(view)
 	}
 	for _, r := range "kind:ir sample" {
@@ -485,5 +485,41 @@ func TestLibraryFieldFilter(t *testing.T) {
 	sendLibrary(&p, tea.KeyEnter)
 	if len(p.browser.ids) != 2 || !p.muted {
 		t.Fatal(p.browser.ids, p.muted)
+	}
+}
+
+func TestLibraryLiveFilter(t *testing.T) {
+	p, _ := livePanel(t, true)
+	sendLibrary(&p, '/')
+	if !strings.Contains(p.View().Content, "kind:NAM") {
+		t.Fatal(p.View().Content)
+	}
+	for _, r := range "kind:NAM" {
+		sendLibrary(&p, r)
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	if p.muted || p.controls.Muted() || len(p.browser.ids) != 1 {
+		t.Fatal(p.browser.query, p.muted, p.browser.ids)
+	}
+	sendLibrary(&p, '/')
+	sendLibrary(&p, 'm')
+	if !p.muted || !p.controls.Muted() || p.browser.text != "" {
+		t.Fatal("mute must take priority")
+	}
+}
+
+func TestLibraryLongFilter(t *testing.T) {
+	p, _ := testLibrary(t)
+	sendLibrary(&p, 'i')
+	sendLibrary(&p, '/')
+	for _, r := range "name:春夏秋冬春夏秋冬春夏秋冬 author:aya tag:clean" {
+		sendLibrary(&p, r)
+	}
+	if view := p.View().Content; !strings.Contains(view, "tag:clean▏") {
+		t.Fatal(view)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if p.browser.query != "" {
+		t.Fatal(p.browser.query)
 	}
 }
