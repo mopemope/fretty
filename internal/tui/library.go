@@ -1314,29 +1314,33 @@ func (b *browser) lines(w, height int) []string {
 	blocks := q.Rig.Blocks
 	stage := "空 • + 追加"
 	stageAction := "zSize"
-	selectionHelp := "↑↓ 候補  ←→ 段  Enter 置換  + 追加"
+	selectionHelp := "Enter / + 追加  u Undo"
 	if len(blocks) > 0 {
 		x := blocks[b.draft.Index]
 		detail := x.Size
 		if x.Kind == "ir" {
 			stageAction = "z用途"
+			selectionHelp = "Enter 1段置換 + 追加 z用途 u Undo"
 			detail = "IR " + x.Role
 			if x.Role == "" {
 				detail = "IR 未指定"
 			}
 		} else {
-			selectionHelp = "↑↓候補 ←→段 Enter置換 +追加 n用途"
+			selectionHelp = "Enter 1段置換 + 追加 n用途 u Undo"
 			if detail == "" {
 				detail = "default"
 			}
 			if x.Role != "" {
 				detail += " " + x.Role
 			}
+			if b.showList() {
+				stageAction += " " + detail
+			}
 		}
 		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), detail, x.ID, filepath.Base(x.File))
 	}
 	if e.Kind == "preset" || e.Kind == "rig" {
-		selectionHelp = "↑↓ 候補  Enter / + 全段読込  u 取消"
+		selectionHelp = "Enter / + 全段読込  u Undo"
 	}
 	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, view.Query)
 	if s.Skipped+len(b.loadFailures) > 0 {
@@ -1412,6 +1416,28 @@ func (b *browser) lines(w, height int) []string {
 	if hint := "  Ctrl+P 選択履歴を完全削除"; b.hasRecentData() && ansi.StringWidth(libraryHelp+hint) <= w {
 		libraryHelp += hint
 	}
+	if b.showList() {
+		warning := ""
+		if pairs := q.DoubleCabPairs(); len(pairs) > 0 {
+			pair := pairs[0]
+			for _, candidate := range pairs {
+				if candidate.NAM == b.draft.Index+1 || candidate.IR == b.draft.Index+1 {
+					pair = candidate
+					break
+				}
+			}
+			warning = fmt.Sprintf("警告: amp_cab + cab IR %d→%d %s", pair.NAM, pair.IR, branchLabel(pair.Branch))
+			if len(pairs) > 1 {
+				warning += fmt.Sprintf(" +%d", len(pairs)-1)
+			}
+		}
+
+		if !s.Offline {
+			help = "v 試聴 p 確定 r 名前 s 保存 q 終了"
+		}
+		controls := []string{selectionHelp, help, "cMix w分岐 " + stageAction, libraryHelp, "x削除 d複製 h/l移動"}
+		return b.listLines(title, selection, status, warning, controls, fullWidth, height, w)
+	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		selectionHelp,
 		"x削除 d複製 h/l移動 " + stageAction + " w分岐 cMix",
@@ -1444,32 +1470,7 @@ func (b *browser) lines(w, height int) []string {
 		const actions = " r 名前 s 保存"
 		lines[3] = ansi.Truncate(lines[3], w-ansi.StringWidth(actions), "…") + actions
 	}
-	if b.prompt == "" && b.status == "" && !b.busy {
-		if pairs := q.DoubleCabPairs(); len(pairs) > 0 {
-			pair := pairs[0]
-			for _, candidate := range pairs {
-				if candidate.NAM == b.draft.Index+1 || candidate.IR == b.draft.Index+1 {
-					pair = candidate
-					break
-				}
-			}
-			lines[5] = fmt.Sprintf("警告: amp_cab + cab IR %d→%d %s", pair.NAM, pair.IR, branchLabel(pair.Branch))
-			if len(pairs) > 1 {
-				lines[5] += fmt.Sprintf(" +%d", len(pairs)-1)
-			}
-		}
-	}
 	bar := b.tabBar(fullWidth)
-	if fullWidth != w {
-		rows := b.listRows(fullWidth, height)
-		left := b.fileRows(rows)
-		if len(b.ids) == 0 {
-			left[0] = selection
-		}
-		left = append(left, lines[3:]...)
-		right := b.filePreview(e, len(left))
-		return append([]string{title, bar}, joinPanes(left, right, w, fullWidth-w-3)...)
-	}
 	// In compact mode keep the controls stationary across tabs.
 	if height <= 10 {
 		lines[1], lines[2] = bar, selection

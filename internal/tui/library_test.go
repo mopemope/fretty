@@ -316,7 +316,7 @@ func TestLibrarySplit(t *testing.T) {
 		sendLibrary(&p, key)
 	}
 	branch := func() string { return p.browser.draft.Preset.Rig.Blocks[p.browser.draft.Index].Branch }
-	if branch() != "right" || !strings.Contains(p.browser.lines(60, 10)[4], "2/2 R") {
+	if branch() != "right" || !strings.Contains(p.View().Content, "› 2/2 R") {
 		t.Fatal("branch selection")
 	}
 	sendLibrary(&p, 'u')
@@ -350,7 +350,7 @@ func TestLibraryMerge(t *testing.T) {
 	for _, key := range "wdwdw" {
 		sendLibrary(&p, key)
 	}
-	if !strings.Contains(p.browser.lines(60, 10)[4], "3/3 POST") {
+	if !strings.Contains(p.View().Content, "› 3/3 POST") {
 		t.Fatal("missing POST")
 	}
 	sendLibrary(&p, tea.KeyLeft)

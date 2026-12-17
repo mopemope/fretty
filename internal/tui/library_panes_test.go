@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 )
 
 func TestLibraryPanes(t *testing.T) {
@@ -117,5 +119,61 @@ func TestLibraryReferenceWarnings(t *testing.T) {
 	got := strings.Join(b.filePreview(e, 8), "\n")
 	if !strings.Contains(got, "1段 NAM SHA256 不一致") || !strings.Contains(got, "2段 IR 一覧なし") {
 		t.Fatal(got)
+	}
+}
+
+func TestLibraryDraftRows(t *testing.T) {
+	p, s := testLibrary(t)
+	b := p.browser
+	b.visible = true
+	long := strings.Repeat("長い和名", 25)
+	blocks := []dsp.Block{
+		{Kind: "nam", Role: "pedal", File: "one.nam"},
+		{Kind: "nam", Role: "preamp", File: "two.nam"},
+		{Kind: "nam", Branch: "left", Role: "amp_head", File: "three.nam"},
+		{Kind: "ir", Branch: "left", Role: "cab", Bypass: true, File: long + ".wav"},
+		{Kind: "nam", Branch: "right", Role: "amp_head", File: "five.nam"},
+		{Kind: "ir", Branch: "right", Role: "cab", File: "six.wav"},
+		{Kind: "nam", Branch: "post", Role: "eq", File: "seven.nam"},
+		{Kind: "ir", Branch: "post", Role: "room", File: "eight.wav"},
+	}
+	for _, size := range [][2]int{{38, 10}, {73, 24}, {74, 10}, {74, 24}, {80, 24}} {
+		p.width, p.height = size[0], size[1]
+		b.draft.Preset.Rig = &dsp.Rig{}
+		b.draft.Index = 0
+		checkLibraryView(t, p, "↑↓ 素材候補", "←→ 編集中のRigの段", "空 • + 追加", "*未保存")
+		b.draft.Preset.Rig.Blocks = blocks[:1]
+		checkLibraryView(t, p, "› 1/1 共通 NAM pedal ON", "one.nam", "Enter 1段置換")
+		b.draft.Preset.Rig.Blocks = blocks
+		b.draft.Index = 3
+		view := checkLibraryView(t, p, "3/8 L NAM amp_head", "› 4/8 L IR cab BYP", "長い和名", "5/8 R NAM amp_head", "*未保存")
+		if p.width >= 74 && p.height == 24 {
+			for _, name := range []string{"one.nam", "two.", "three.", "長い和名", "five.", "six.wav", "7/8 POST NAM eq", "8/8 POST IR room"} {
+				_, tail, ok := strings.Cut(view, name)
+				if !ok {
+					t.Fatalf("missing or unordered %s\n%s", name, p.View().Content)
+				}
+				view = tail
+			}
+		} else {
+			checkLibraryView(t, p, "…前2", "…後3")
+			if strings.Contains(view, "one.nam") || strings.Contains(view, "eight.wav") {
+				t.Fatal(view)
+			}
+			b.draft.Index = 7
+			checkLibraryView(t, p, "…前6", "7/8 POST", "› 8/8 POST")
+		}
+	}
+	p.muted = false
+	b.draft.Index = 4
+	blocks[4].Role = "amp_cab"
+	s.Entries[0] = library.Entry{
+		Kind: "rig", Path: filepath.Join(s.Dir, "candidate.json"),
+		Stages: []library.SavedStage{{Kind: "nam", Path: filepath.Join(s.Dir, "missing.nam")}},
+	}
+	b.filter()
+	for _, size := range [][2]int{{38, 10}, {74, 10}, {80, 24}} {
+		p.width, p.height = size[0], size[1]
+		checkLibraryView(t, p, "LIVE   m 消音", "*未保存", "警告: amp_cab + cab IR 5→6 R", "! 1段 NAM 一覧なし", "Enter / + 全段読込")
 	}
 }
