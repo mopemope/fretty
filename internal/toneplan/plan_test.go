@@ -2,6 +2,7 @@ package toneplan
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,5 +214,13 @@ func TestPlanLimits(t *testing.T) {
 	s.Amp.SHA = strings.Repeat("1", 64)
 	if r := Plan(c, []PlanSpec{s}); r.Code != Changed.Error() {
 		t.Fatal(r)
+	}
+}
+
+func TestFailureHidesUnexpectedDetails(t *testing.T) {
+	for _, err := range []error{&os.PathError{Op: "open", Path: "/private_key", Err: os.ErrPermission}, fmt.Errorf("unexpected /private_key: %w", Changed)} {
+		if r := Failure(err); r.Code != "internal_error" || r.Count != 0 {
+			t.Fatal("unexpected error disclosed")
+		}
 	}
 }

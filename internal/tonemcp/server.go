@@ -28,13 +28,21 @@ type call struct {
 
 type executeFunc func(context.Context, string, []byte) toneplan.Result
 
+// Input, shutdown and worker results share one FIFO. A queued cancellation
+// or EOF must not lose a select race to a later result.
+type event struct {
+	line   []byte
+	result *toneplan.Result
+	err    error
+}
+
 type session struct {
 	out                io.Writer
 	list               []tool
 	initialized, ready bool
 	active             any
 	stage              bool
-	done               chan toneplan.Result
+	events             chan event
 	execute            executeFunc
 }
 
@@ -47,48 +55,58 @@ func serve(in io.ReadCloser, out io.Writer, allowStage bool, execute executeFunc
 	ctx, cancel := context.WithCancel(context.Background())
 	defer in.Close()
 	defer cancel()
-	lines := make(chan []byte)
-	scan := bufio.NewScanner(in)
-	scan.Buffer(make([]byte, 4096), maxLine)
-	go func() {
-		defer close(lines)
-		for scan.Scan() {
-			select {
-			case lines <- []byte(scan.Text()):
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	s := session{out: out, list: tools(allowStage), done: make(chan toneplan.Result, 1), execute: execute}
-	// A single writer orders publication and replies with respect to cancellation.
+	s := session{out: out, list: tools(allowStage), events: make(chan event, 1), execute: execute}
+	go s.read(ctx, in)
 	for {
-		select {
-		case line, ok := <-lines:
-			if !ok {
-				return scan.Err()
-			}
-			if err := s.handle(ctx, line); err != nil {
-				if err == io.EOF {
-					return nil
-				}
-				return err
-			}
-		case r := <-s.done:
+		e := <-s.events
+		if e.err != nil {
+			return e.err
+		}
+		if e.result != nil {
 			if s.stage {
-				r.Stage()
+				e.result.Stage()
 			}
-			data, err := json.Marshal(r)
-			if err != nil {
-				return err
-			}
-			result := object{"content": []object{{"type": "text", "text": string(data)}}, "structuredContent": r, "isError": r.Code != "ok"}
-			if err := s.reply(s.active, "result", result); err != nil {
+			if err := s.toolReply(s.active, *e.result); err != nil {
 				return err
 			}
 			s.active = nil
+			continue
+		}
+		if e.line == nil { // Clean EOF.
+			return nil
+		}
+		if err := s.handle(ctx, e.line); err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
 		}
 	}
+}
+
+func (s *session) read(ctx context.Context, in io.Reader) {
+	scan := bufio.NewScanner(in)
+	scan.Buffer(make([]byte, 4096), maxLine)
+	for scan.Scan() {
+		select {
+		case s.events <- event{line: []byte(scan.Text())}:
+		case <-ctx.Done():
+			return
+		}
+	}
+	select {
+	case s.events <- event{err: scan.Err()}:
+	case <-ctx.Done():
+	}
+}
+
+func (s *session) toolReply(id any, r toneplan.Result) error {
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	result := object{"content": []object{{"type": "text", "text": string(data)}}, "structuredContent": r, "isError": r.Code != "ok"}
+	return s.reply(id, "result", result)
 }
 
 func (s *session) reply(id any, field string, value any) error {
@@ -190,7 +208,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 		if p.Args == nil {
 			p.Args = jsontext.Value("{}")
 		}
-		if len(p.Args) > toneplan.MaxJSON || p.Args.Kind() != '{' || p.Meta != nil && p.Meta.Kind() != '{' {
+		if p.Meta != nil && p.Meta.Kind() != '{' {
 			return s.fail(id, -32602, "Invalid params")
 		}
 		for _, t := range s.list {
@@ -200,8 +218,17 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			if s.active != nil {
 				return s.fail(id, -32000, "Busy")
 			}
+			if len(p.Args) > toneplan.MaxJSON || p.Args.Kind() != '{' {
+				return s.toolReply(id, toneplan.Failure(toneplan.Invalid))
+			}
 			s.active, s.stage = id, t.stage
-			go func() { s.done <- s.execute(ctx, t.operation, p.Args) }()
+			go func() {
+				r := s.execute(ctx, t.operation, p.Args)
+				select {
+				case s.events <- event{result: &r}:
+				case <-ctx.Done():
+				}
+			}()
 			return nil
 		}
 		return s.fail(id, -32602, "Unknown tool")

@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mopemope/fretty.go/internal/toneplan"
@@ -79,6 +80,10 @@ func TestBoundary(t *testing.T) {
 					if tool.Name != want[j] || tool.Input["additionalProperties"] != false || tool.Input["type"] != "object" {
 						t.Fatal(tool)
 					}
+				}
+			case 7:
+				if !strings.Contains(line, `"code":"invalid_request"`) || !strings.Contains(line, `"isError":true`) {
+					t.Fatal(line)
 				}
 			case 9:
 				if r.Error != nil {
@@ -187,5 +192,57 @@ func TestNoConfigLeak(t *testing.T) {
 	w.Close()
 	if scan.Scan() || scan.Err() != nil {
 		t.Fatal(scan.Text(), scan.Err())
+	}
+}
+
+// Hold a ping reply until shutdown has been read and the worker has finished.
+// A result queued after shutdown must never be published, even if both events
+// are ready by the time stdout becomes writable.
+func TestShutdownBeforeResult(t *testing.T) {
+	for _, mode := range []string{"cancel", "eof"} {
+		t.Run(mode, func(t *testing.T) {
+			cache := t.TempDir()
+			t.Setenv("XDG_CACHE_HOME", cache)
+			synctest.Test(t, func(t *testing.T) {
+				in, host := io.Pipe()
+				out, server := io.Pipe()
+				defer host.Close()
+				defer out.Close()
+				finish := make(chan struct{})
+				go func() {
+					err := serve(in, server, true, func(context.Context, string, []byte) toneplan.Result {
+						<-finish
+						return toneplan.Result{Version: 1, Code: "ok", Plans: []toneplan.PlanSpec{{Version: 1}}, Measurements: []toneplan.Measurement{{Code: "ok"}}}
+					})
+					server.CloseWithError(err)
+				}()
+				replies := bufio.NewScanner(out)
+				fmt.Fprintln(host, initLine)
+				if !replies.Scan() {
+					t.Fatal(replies.Err())
+				}
+				fmt.Fprintln(host, readyLine)
+				fmt.Fprintln(host, `{"jsonrpc":"2.0","id":"stage","method":"tools/call","params":{"name":"tone_stage","arguments":{}}}`)
+				fmt.Fprintln(host, `{"jsonrpc":"2.0","id":8,"method":"ping"}`)
+				synctest.Wait()
+				if mode == "cancel" {
+					fmt.Fprintln(host, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"stage","reason":"/private_key"}}`)
+				} else {
+					host.Close()
+				}
+				synctest.Wait()
+				close(finish)
+				synctest.Wait()
+				if !replies.Scan() || !strings.Contains(replies.Text(), `"id":8`) {
+					t.Fatal("missing ping reply")
+				}
+				if replies.Scan() || replies.Err() != nil {
+					t.Fatal("reply after shutdown", replies.Err())
+				}
+			})
+			if entries, err := os.ReadDir(cache); err != nil || len(entries) != 0 {
+				t.Fatal("published after shutdown", err)
+			}
+		})
 	}
 }

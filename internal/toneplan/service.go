@@ -43,14 +43,14 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	}
 	cfg, err := config.LoadResolved("")
 	if err != nil {
-		return Failure(errors.New("config_error"))
+		return Failure(ConfigError)
 	}
 	c, err := library.ScanConfig(cfg)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || cfg.ModelDir == "" && cfg.IRDir == "" {
 			return Failure(NoMatch)
 		}
-		return Failure(errors.New("library_error"))
+		return Failure(libraryError)
 	}
 	if ctx.Err() != nil {
 		return Failure(cancelled)

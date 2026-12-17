@@ -73,7 +73,7 @@ func TestMCPParity(t *testing.T) {
 		if json.Unmarshal(r.Data, &got) != nil || json.Unmarshal(buf.Bytes(), &want) != nil || r.IsError != (exit != 0) {
 			t.Fatal(scan.Text(), buf.String())
 		}
-		if op == "stage" {
+		if op == "stage" && exit == 0 {
 			if got.Batch == "" || want.Batch == "" || got.Batch == want.Batch {
 				t.Fatal("expected independent batches")
 			}
@@ -89,6 +89,16 @@ func TestMCPParity(t *testing.T) {
 			t.Fatal(got, want)
 		}
 		return got
+	}
+	// Even a syntactically valid NAM may contain private metadata.
+	model := filepath.Join(dir, "test.nam")
+	raw, err := os.ReadFile(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := []byte(`{"metadata":{"name":"/private_key","modeled_by":"Bearer private_key","license":"https://private_key","source":"https://tone3000.com/tones/x?token=private_key","tags":["/private_key"]},`)
+	if err := os.WriteFile(model, append(meta, raw[1:]...), 0600); err != nil {
+		t.Fatal(err)
 	}
 	a := compare("search", `{"kind":"nam"}`)
 	if a.Count != 1 || a.Assets[0].Role != "要確認" {
@@ -116,8 +126,22 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(files, err)
 	}
 	compare("stage", string(data))
-	for _, bad := range []string{`{"query":null}`, `{"path":"/private_key"}`, `{"url":"https://private_key"}`, `{"command":"private_key"}`, `{"input_device":"private_key"}`, `{"rig":{"blocks":[]}}`, `{"stage":true}`, `{"output":"private_key"}`} {
-		for _, op := range []string{"search", "plan", "evaluate"} {
+	queue := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "fretty-tone")
+	if err := os.Chmod(queue, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("stage", string(data)); r.Code != "handoff_failed" || r.Batch != "" {
+		t.Fatal(r)
+	}
+	if err := os.Chmod(queue, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		"null", "[]", `{"query":"` + strings.Repeat("x", toneplan.MaxJSON) + `"}`, `{"query":null}`,
+		`{"path":"/private_key"}`, `{"url":"https://private_key"}`, `{"command":"private_key"}`,
+		`{"input_device":"private_key"}`, `{"rig":{"blocks":[]}}`, `{"stage":true}`, `{"output":"private_key"}`,
+	} {
+		for _, op := range []string{"search", "plan", "evaluate", "stage"} {
 			if r := compare(op, bad); r.Code != "invalid_request" {
 				t.Fatal(r)
 			}
@@ -139,6 +163,33 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r := compare("evaluate", string(data)); r.Code != "asset_missing_or_changed" {
+		t.Fatal(r)
+	}
+	if r := compare("stage", string(data)); r.Code != "asset_missing_or_changed" {
+		t.Fatal(r)
+	}
+	if batches, err := toneplan.Batches(); err != nil || len(batches) != 2 {
+		t.Fatal("rejected tools wrote to cache", err)
+	}
+	configPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fretty", "config.toml")
+	original, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("invalid = private_key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("search", "{}"); r.Code != "config_error" {
+		t.Fatal(r)
+	}
+	badDir := filepath.Join(t.TempDir(), "private_key")
+	if err := os.WriteFile(badDir, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, bytes.Replace(original, []byte(dir), []byte(badDir), 1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("search", "{}"); r.Code != "library_error" {
 		t.Fatal(r)
 	}
 	w.Close()

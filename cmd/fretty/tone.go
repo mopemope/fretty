@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"io"
 	"os"
 
@@ -31,7 +30,7 @@ func tone(args []string, in io.Reader) toneplan.Result {
 		}
 		cfg, err := config.LoadResolved("")
 		if err != nil {
-			return toneplan.Failure(errors.New("config_error"))
+			return toneplan.Failure(toneplan.ConfigError)
 		}
 		return toneplan.Import(cfg, args[1], toneplan.Credit{Author: args[2], Source: args[3], License: args[4]})
 	}
