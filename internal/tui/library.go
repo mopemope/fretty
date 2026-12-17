@@ -430,6 +430,9 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 			result.next, result.err = prepare(ctx, q)
 			if result.err == nil && key == "v" && ctx.Err() == nil {
 				result.backup, result.err = prepare(ctx, original)
+				if result.err != nil {
+					result.err = fmt.Errorf("復帰元 %w", result.err)
+				}
 			}
 		}
 		if result.err == nil && !p.muted && evaluate != nil && ctx.Err() == nil {

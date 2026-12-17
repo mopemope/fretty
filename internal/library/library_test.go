@@ -91,7 +91,7 @@ func TestSaveAs(t *testing.T) {
 	if err := os.WriteFile(b.File, []byte(model+" "), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.Rig.Prepare(); err == nil || !strings.Contains(err.Error(), "SHA256") {
+	if _, err := q.Rig.Prepare(); err == nil || !strings.HasPrefix(err.Error(), "1段目 NAM 変更") || !strings.Contains(err.Error(), "SHA256") {
 		t.Fatal(err)
 	}
 	if err := os.Remove(b.File); err != nil {
@@ -195,8 +195,14 @@ func TestChangedRig(t *testing.T) {
 	if err := os.WriteFile(e.Path, bytes.Replace(data, []byte(`"test"`), []byte(`"changed"`), 1), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Apply("enter", e); err == nil || d.Preset.Name != "test" {
-		t.Fatal("changed Rig accepted")
+	if err := d.Apply("enter", e); err == nil || !strings.HasPrefix(err.Error(), "Rig 変更") || d.Preset.Name != "test" {
+		t.Fatal("changed Rig", err)
+	}
+	if err := os.Remove(e.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Apply("enter", e); !errors.Is(err, os.ErrNotExist) || !strings.HasPrefix(err.Error(), "Rig 見つかりません") || d.Preset.Name != "test" {
+		t.Fatal("missing Rig", err)
 	}
 }
 

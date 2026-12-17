@@ -523,3 +523,109 @@ func TestLibraryLongFilter(t *testing.T) {
 		t.Fatal(p.browser.query)
 	}
 }
+
+func TestLibraryAssetStatus(t *testing.T) {
+	for _, tc := range []struct{ op, kind, reason string }{
+		{"save", "ir", "変更"},
+		{"load", "nam", "見つかりません"},
+		{"preview", "ir", "見つかりません"},
+		{"size", "nam", "変更"},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			p, s := testLibrary(t)
+			sendLibrary(&p, 'i')
+			b := p.browser
+			path := filepath.Join(s.Dir, "second.nam")
+			data, err := os.ReadFile(s.Entries[0].Path)
+			if tc.kind == "ir" {
+				path = filepath.Join(s.Dir, "second.wav")
+				// One 48 kHz mono PCM16 tap.
+				data = []byte("RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00" +
+					"\x01\x00\x01\x00\x80\xbb\x00\x00\x00\x77\x01\x00\x02\x00\x10\x00" +
+					"data\x02\x00\x00\x00\xff\x7f")
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			q := library.Clone(b.draft.Preset)
+			q.Rig.Blocks = append(q.Rig.Blocks, dsp.Block{ID: strings.Repeat("長いID", 20), Kind: tc.kind, File: path, Mix: 1, EQ: dsp.DefaultEQ()})
+			ready, err := library.Prepare(q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q = ready.Preset
+			if tc.op == "load" {
+				if err := library.SaveAs(s.Dir, "saved.json", q); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.IncludeSaved("saved.json"); err != nil {
+					t.Fatal(err)
+				}
+				b.filter()
+				sendLibrary(&p, tea.KeyDown)
+			} else {
+				b.draft.Change(q)
+			}
+			if tc.reason == "変更" {
+				err = os.WriteFile(path, []byte("changed"), 0600)
+			} else {
+				err = os.Remove(path)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var cmd tea.Cmd
+			switch tc.op {
+			case "save":
+				for _, r := range "snew" {
+					sendLibrary(&p, r)
+				}
+				cmd = sendLibrary(&p, tea.KeyEnter)
+			case "load":
+				cmd = sendLibrary(&p, tea.KeyEnter)
+			case "preview":
+				cmd = sendLibrary(&p, 'v')
+			case "size":
+				sendLibrary(&p, tea.KeyRight)
+				cmd = sendLibrary(&p, 'z')
+			}
+			if cmd == nil {
+				t.Fatal("missing operation")
+			}
+			before := b.draft.Preset.Rig
+			m, next := p.Update(cmd())
+			want := "2段目 " + strings.ToUpper(tc.kind) + " " + tc.reason
+			if view := m.(panel).View().Content; !strings.Contains(view, want) {
+				t.Fatalf("want %s in %s", want, view)
+			}
+			if next != nil || b.busy || s.Next != nil || s.Return != nil || s.Clock != 0 || b.draft.Preset.Rig != before || !m.(panel).muted {
+				t.Fatal("failed operation changed state")
+			}
+			if _, err := os.Stat(filepath.Join(s.Dir, "new.json")); !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestLibraryPreviewMissingOriginal(t *testing.T) {
+	p, s := livePanel(t, true)
+	old := p.controls
+	// The candidate remains readable, but the original cannot be rebuilt.
+	p.browser.draft.Preset.Rig.Blocks[0].File = "../nam/testdata/synthetic.nam"
+	if err := os.Remove(s.Entries[0].Path); err != nil {
+		t.Fatal(err)
+	}
+	cmd := sendLibrary(&p, 'v')
+	if cmd == nil {
+		t.Fatal("missing preview")
+	}
+	m, next := p.Update(cmd())
+	got := m.(panel)
+	if next != nil || s.Next != nil || s.Return != nil || got.controls != old || got.muted || got.browser.busy || !strings.Contains(got.View().Content, "復帰元 1段目 NAM 見つかりません") {
+		t.Fatal(got.View().Content)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -133,11 +134,14 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 		if e.Kind == "rig" {
 			q, err := config.LoadRig(e.Path)
+			if errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("Rig 見つかりません: %w", err)
+			}
 			if err != nil {
-				return err
+				return fmt.Errorf("Rig 読込失敗: %w", err)
 			}
 			if q.RigHash != e.Hash {
-				return fmt.Errorf("一覧の取得後に %q が変更されています", e.Path)
+				return fmt.Errorf("Rig 変更 (一覧取得後): %q", e.Path)
 			}
 			q.Rig.FullScale = p.Rig.FullScale
 			q, err = pin(q, true)
@@ -222,7 +226,7 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 		// Validate the selected stage, independently of the catalog cursor.
 		// The rest of the Rig may still be incomplete during editing.
-		data, hash, err := blocks[i].ReadAsset()
+		data, hash, err := p.Rig.ReadBlockAsset(i)
 		if err != nil {
 			return err
 		}
