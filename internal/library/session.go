@@ -120,6 +120,35 @@ func newID(blocks []dsp.Block) string {
 	}
 }
 
+// SetIRRole validates the selected IR independently of other draft stages.
+func (d *Draft) SetIRRole(role string) error {
+	i := d.Index
+	r := d.Preset.Rig
+	if i < 0 || i >= len(r.Blocks) || r.Blocks[i].Kind != "ir" {
+		return errors.New("IR 段を選択してください")
+	}
+	switch role {
+	case "", "cab", "room", "reverb":
+	default:
+		return fmt.Errorf("不明な IR 用途 %q", role)
+	}
+	if r.Blocks[i].Role == role {
+		return nil
+	}
+	data, hash, err := r.ReadBlockAsset(i)
+	if err != nil {
+		return err
+	}
+	p := Clone(d.Preset)
+	b := &p.Rig.Blocks[i]
+	b.Role, b.SHA256 = role, hash
+	if err := b.ValidateIR(data); err != nil {
+		return fmt.Errorf("%d段目 %w", i+1, err)
+	}
+	d.Change(p)
+	return nil
+}
+
 // Apply edits a copy. The running rig and undo snapshots stay immutable.
 func (d *Draft) Apply(key string, e Entry) error {
 	p := Clone(d.Preset)
@@ -154,8 +183,8 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 		if key == "enter" && len(blocks) > 0 {
 			b := e.Block(blocks[i].ID)
-			// The explicit room role selects the partitioned convolver.
-			if old := blocks[i]; b.Kind == "ir" && old.Kind == "ir" && (old.Role == "room" || old.Role == "reverb") {
+			// Keep the chosen IR use when replacing its WAV.
+			if old := blocks[i]; b.Kind == "ir" && old.Kind == "ir" && (old.Role == "room" || old.Role == "reverb" || old.Role == "cab") {
 				b.Role = old.Role
 			}
 			b.Branch = blocks[i].Branch

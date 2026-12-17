@@ -534,6 +534,7 @@ func TestLibraryAssetStatus(t *testing.T) {
 		{"load", "nam", "見つかりません"},
 		{"preview", "ir", "見つかりません"},
 		{"size", "nam", "変更"},
+		{"role", "ir", "変更"},
 	} {
 		t.Run(tc.op, func(t *testing.T) {
 			p, s := testLibrary(t)
@@ -595,6 +596,10 @@ func TestLibraryAssetStatus(t *testing.T) {
 				cmd = sendLibrary(&p, tea.KeyEnter)
 			case "preview":
 				cmd = sendLibrary(&p, 'v')
+			case "role":
+				sendLibrary(&p, tea.KeyRight)
+				sendLibrary(&p, 'z')
+				cmd = sendLibrary(&p, '1')
 			case "size":
 				sendLibrary(&p, tea.KeyRight)
 				cmd = sendLibrary(&p, 'z')

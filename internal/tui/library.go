@@ -243,6 +243,17 @@ func (b *browser) editPitch(value string) {
 	}
 }
 
+// Keep asset I/O off the event loop. Only the UI owns the undo/redo stacks.
+func (b *browser) validateEdit(loadedRig bool, edit func(*library.Draft) error) tea.Cmd {
+	candidate := &library.Draft{Preset: b.draft.Preset, Index: b.draft.Index}
+	b.busy = true
+	b.validating = candidate
+	return func() tea.Msg {
+		err := edit(candidate)
+		return libraryResult{edited: candidate, loadedRig: loadedRig, err: err}
+	}
+}
+
 func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	b := p.browser
 	s := b.session
@@ -271,11 +282,48 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.openLibrary(key == "g")
 		return p, nil
 	}
-	if b.mixer != nil && key != "q" {
+	if key == "esc" && b.validating != nil {
+		b.validating = nil
+		b.busy, b.visible = false, s.Offline
+		return p, nil
+	}
+	quit := key == "q" && (b.prompt == "" || b.prompt == "Pitch" || b.prompt == "IR")
+	if quit || key == "esc" && s.Offline && b.prompt == "" && b.mixer == nil {
+		p.mute(true)
+		p.quitting = true
+		return p, tea.Quit
+	}
+	if b.mixer != nil {
 		b.mixerKey(key, msg.IsRepeat)
 		return p, nil
 	}
-	if b.prompt != "" && !(b.prompt == "Pitch" && key == "q") {
+	if b.prompt == "IR" {
+		if msg.IsRepeat {
+			return p, nil
+		}
+		var role string
+		switch key {
+		case "esc":
+			b.prompt = ""
+			return p, nil
+		case "0":
+			role = ""
+		case "1":
+			role = "room"
+		case "2":
+			role = "reverb"
+		case "3":
+			role = "cab"
+		default:
+			return p, nil
+		}
+		b.prompt = ""
+		if b.draft.Preset.Rig.Blocks[b.draft.Index].Role == role {
+			return p, nil
+		}
+		return p, b.validateEdit(false, func(d *library.Draft) error { return d.SetIRRole(role) })
+	}
+	if b.prompt != "" {
 		switch key {
 		case "esc":
 			b.prompt = ""
@@ -317,17 +365,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
-	if key == "q" || key == "esc" && s.Offline {
-		p.mute(true)
-		p.quitting = true
-		return p, tea.Quit
-	}
 	if key == "esc" {
-		if b.validating != nil {
-			b.validating = nil
-			b.busy, b.visible = false, false
-			return p, nil
-		}
 		if b.poll != nil {
 			p.mute(true)
 		}
@@ -385,16 +423,13 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "+", "enter", "x", "d", "h", "l", "z", "w":
 		e := b.entry()
 		selectAsset := key == "+" || key == "enter"
+		blocks := b.draft.Preset.Rig.Blocks
+		if key == "z" && len(blocks) > 0 && blocks[b.draft.Index].Kind == "ir" {
+			b.prompt = "IR"
+			return p, nil
+		}
 		if key == "z" || selectAsset && e.Kind == "rig" {
-			// File I/O and NAM construction stay off the event loop. Only the
-			// UI owns the real undo/redo stacks, and busy keeps selection stable.
-			candidate := library.Draft{Preset: b.draft.Preset, Index: b.draft.Index}
-			b.busy = true
-			b.validating = &candidate
-			return p, func() tea.Msg {
-				err := candidate.Apply(key, e)
-				return libraryResult{edited: &candidate, loadedRig: selectAsset, err: err}
-			}
+			return p, b.validateEdit(selectAsset, func(d *library.Draft) error { return d.Apply(key, e) })
 		}
 		if err := b.draft.Apply(key, e); err != nil {
 			b.status = err.Error()
@@ -513,19 +548,28 @@ func (b *browser) lines(w, height int) []string {
 	q := b.draft.Preset
 	blocks := q.Rig.Blocks
 	stage := "空 • + 追加"
+	stageAction := "zSize"
 	if len(blocks) > 0 {
 		x := blocks[b.draft.Index]
-		size := x.Size
-		if size == "" && x.Kind == "nam" {
-			size = "default"
+		detail := x.Size
+		if x.Kind == "ir" {
+			stageAction = "z用途"
+			detail = "IR " + x.Role
+			if x.Role == "" {
+				detail = "IR 未指定"
+			}
+		} else if detail == "" {
+			detail = "default"
 		}
-		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), size, x.ID, filepath.Base(x.File))
+		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), detail, x.ID, filepath.Base(x.File))
 	}
 	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, b.query)
 	if b.status != "" {
 		status = strconv.Quote(b.status)
 	}
-	if b.prompt != "" {
+	if b.prompt == "IR" {
+		status = "IR 用途を選択"
+	} else if b.prompt != "" {
 		prefix := b.prompt + " > "
 		text := b.text + "▏"
 		if b.prompt == "Filter" || b.prompt == "Pitch" {
@@ -549,10 +593,16 @@ func (b *browser) lines(w, height int) []string {
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		"↑↓ 候補  ←→ 段  Enter 置換  + 追加",
-		"x削除 d複製 h/l移動 zSize w分岐 cMix",
+		"x削除 d複製 h/l移動 " + stageAction + " w分岐 cMix",
 		"/ 検索 f★ g絞込 o最近 u Undo ^Y Redo", help}
 	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
 		lines[3] = fmt.Sprintf("RIG %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
+	}
+	if b.prompt == "IR" {
+		lines[6] = "1 Room    2 Reverb"
+		lines[7] = "3 Cab     0 未指定"
+		lines[8] = "Room/Reverb のみ長い IR に対応"
+		lines[9] = "数字で選択  Esc 取消  q 終了"
 	}
 	if b.prompt == "Pitch" {
 		lines[6] = "半音 -24〜24 (整数)  Mix 0〜1"
