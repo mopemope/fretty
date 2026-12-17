@@ -37,6 +37,8 @@ type panel struct {
 	hasEffects               bool
 	name                     string
 	current, held            dsp.Peaks
+	heldOutputWithEffects    bool
+	meterModeChanged         bool
 	width, height            int
 	input, output            int
 	outputSelected           bool
@@ -166,7 +168,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		p.current = p.controls.TakePeaks()
 		p.held.Input = max(p.held.Input, p.current.Input)
-		p.held.Output = max(p.held.Output, p.current.Output)
+		// Keep the hint with the peak, even after a bypass or tuner switch.
+		if p.current.Output > p.held.Output {
+			p.held.Output = p.current.Output
+			// A peak spanning a mode change has no per-sample mode tag.
+			p.heldOutputWithEffects = !p.meterModeChanged && p.hasEffects &&
+				!p.tuning() && !p.controls.Bypassed() && p.comparison == nil
+		}
+		p.meterModeChanged = false
 		return p, nextMeterTick()
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
@@ -250,6 +259,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "r":
 			p.controls.TakePeaks()
 			p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
+			p.heldOutputWithEffects, p.meterModeChanged = false, false
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
 				p.toggleTuner()
@@ -280,6 +290,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "b":
 			if p.hasEffects && !msg.IsRepeat {
 				p.controls.SetBypass(!p.controls.Bypassed())
+				p.meterModeChanged = true
 			}
 		case "m":
 			p.mute(true)
@@ -468,6 +479,25 @@ func (p panel) ampLines(w int, state string) []string {
 	}
 	if p.comparison != nil {
 		lines = p.comparisonLines(w, state)
+	}
+	if p.browser != nil && p.browser.visible {
+		return lines
+	}
+	if hint := p.clipHint(); hint != "" {
+		switch {
+		case p.height > len(lines):
+			lines = append(lines, hint)
+		case ansi.StringWidth(lines[8]+"  "+hint) <= w:
+			lines[8] += "  " + hint
+		case p.comparison != nil:
+			lines[8] = "m 消音 u 再生  " + hint
+		case p.page == 1 || p.page == 3:
+			lines[8] = "j/l ↑↓ ←→  " + hint
+		case p.page != 0:
+			lines[8] = "↑↓ ←→  " + hint
+		default:
+			lines[8] = "↑↓ ←→ 0  " + hint
+		}
 	}
 	return lines
 }

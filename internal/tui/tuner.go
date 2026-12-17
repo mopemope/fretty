@@ -40,6 +40,7 @@ func (p *panel) toggleTuner() {
 	p.editNotice = ""
 	p.clicking = false
 	p.generation = p.controls.ToggleTuner()
+	p.meterModeChanged = true
 	p.tunerDisplay = tunerDisplay{}
 }
 
@@ -209,16 +210,25 @@ func (p panel) tunerLines(w int, state string) []string {
 	if p.height >= 12 {
 		lines = append(lines, center("-50"+strings.Repeat(" ", w/2-5)+"0"+strings.Repeat(" ", w/2-5)+"+50"))
 	}
-	lines = append(lines, center(tunerGauge(pitch, w)), center(hint))
-	if p.height >= 12 {
-		lines = append(lines, "")
+	clip := p.clipHint()
+	gauge := tunerGauge(pitch, w)
+	if p.height == 10 && clip != "" {
+		gauge = tunerGauge(pitch, w-ansi.StringWidth(clip)-2) + "  " + clip
+	}
+	lines = append(lines, center(gauge), center(hint))
+	if p.height >= 12 || (p.height == 11 && clip != "") {
+		lines = append(lines, center(clip))
+	}
+	keys := "m 消音 u 解除 r 消去 [t] 戻る q 終了"
+	if w >= 52 {
+		keys = "m 消音 u 解除 r ピーク消去 [t] 戻る q 終了"
 	}
 	return append(lines,
 		meterRow("PRE", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
 		center("F6 弦ガイド 0 クロマチック 1–6 固定"),
 		center("F7− F8+ F9=440 Hz   d Drop D"),
-		center("m 消音 u 解除 r 消去 [t] 戻る q 終了"),
+		center(keys),
 	)
 }
 
