@@ -107,6 +107,9 @@ func evaluate(ctx context.Context, c *library.Catalog, specs []PlanSpec) Result 
 	if r.Code != "ok" {
 		return r
 	}
+	if !validComparison(r.Plans) {
+		return Failure(Invalid)
+	}
 	dry := riff.Dry()
 	comparable := false
 	for _, p := range presets {

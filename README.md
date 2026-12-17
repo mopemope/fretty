@@ -832,7 +832,7 @@ echo '{"batch":"BATCH_ID","stage_slot":2,"field":"middle_db","deltas_db":[1,2]}'
 
 > 今の 3 番がいい。そこから高域だけを 1 dB 下げた案と比較して。確認後に F4 に渡したい。
 
-次は直前の `plans[2]` を `base` にして、`field` に `treble_db`、`deltas_db` に `[-1]` を渡します。調整した案は PlanSpec version 2 で、最初の設定に `steps` を順に足します。履歴は 1 案につき最大 8 回です。結果全体の version は 1 のままです。CLI と TUI は再調整対応版を揃えてください。
+次は直前の `plans[2]` を `base` にして、`field` に `treble_db`、`deltas_db` に `[-1]` を渡します。調整した案は PlanSpec version 2 で、最初の設定に `steps` を順に足します。履歴は 1 案につき最大 8 回です。評価や一時保存には基準案を先頭にした再調整結果全体を渡します。各変更案の素材・初期設定・それまでの履歴が基準案と一致し、同じ項目への異なる差分が 1 件ずつ追加されていることを検証します。結果全体の version は 1 のままです。CLI と TUI は再調整対応版を揃えてください。
 
 - `invalid_request` は指定方法、項目、差分、履歴数を確認します。
 - `adjustment_out_of_range` は途中で EQ の ±15 dB または NAM 段の −60〜+12 dB を超えています。差分を小さくしてください。

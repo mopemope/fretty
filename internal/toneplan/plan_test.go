@@ -123,6 +123,10 @@ func TestHeadCab(t *testing.T) {
 	if refined.Count != 2 || refined.Plans[1].Cab == nil || *refined.Plans[1].Cab != *s.Cab {
 		t.Fatal(refined)
 	}
+	refined.Plans[1].Cab.Role = "unknown"
+	if s.Cab.Role != "cab" || refined.Plans[0].Cab.Role != "cab" {
+		t.Fatal("variant mutated the original cab")
+	}
 	if err := os.Truncate(src, 1<<20+1); err != nil {
 		t.Fatal(err)
 	}

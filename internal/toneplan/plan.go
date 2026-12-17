@@ -285,6 +285,11 @@ func resolvePlans(c *library.Catalog, specs []PlanSpec) (Result, []config.Preset
 		if err != nil {
 			return Failure(err), nil
 		}
+		// Keep mutable references private to each returned candidate.
+		if s.Cab != nil {
+			s.Cab = new(*s.Cab)
+		}
+		s.Steps = slices.Clone(s.Steps)
 		r.Plans = append(r.Plans, s)
 		presets = append(presets, p)
 	}

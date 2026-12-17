@@ -141,9 +141,35 @@ func TestMCPParity(t *testing.T) {
 	if r := compare("evaluate", string(next)); r.Count != 3 || r.Measurements[0].Left == r.Measurements[1].Left {
 		t.Fatal(r)
 	}
+	// A valid individual plan can still be unrelated to the selected control.
+	for _, bad := range []string{
+		strings.Replace(string(next), `"bass_db":-2`, `"bass_db":-1`, 1),
+		strings.Replace(string(next), `"bass_db":-2`, `"bass_db":-3`, 2),
+	} {
+		for _, op := range []string{"evaluate", "stage"} {
+			if r := compare(op, bad); r.Code != "invalid_request" || r.Batch != "" || r.Count != 0 {
+				t.Fatal("accepted a changed control", op, r.Code)
+			}
+		}
+	}
 	staged := compare("stage", string(next))
 	again := fmt.Sprintf(`{"batch":%q,"stage_slot":2,"field":"treble_db","deltas_db":[-1]}`, staged.Batch)
-	if r := compare("refine", again); r.Count != 2 || !reflect.DeepEqual(r.Plans[0], refined.Plans[1]) {
+	round := compare("refine", again)
+	if round.Count != 2 || !reflect.DeepEqual(round.Plans[0], refined.Plans[1]) {
+		t.Fatal(round)
+	}
+	direct, err := json.Marshal(toneplan.Refinement{Base: &refined.Plans[1], Field: "treble_db", Deltas: []int{-1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("refine", string(direct)); !reflect.DeepEqual(r, round) {
+		t.Fatal("batch and direct refinement differ", r, round)
+	}
+	second, err := json.Marshal(round)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("evaluate", string(second)); r.Code != "ok" || len(r.Measurements) != 2 {
 		t.Fatal(r)
 	}
 	if r := compare("refine", strings.Replace(again, staged.Batch, "/private_key", 1)); r.Code != "invalid_request" {

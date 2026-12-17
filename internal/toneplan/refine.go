@@ -134,3 +134,33 @@ func (s PlanSpec) settings() (dsp.Master, int, string, error) {
 	}
 	return m, gain, reason, nil
 }
+
+// A v2 comparison must have the shape returned by Refine. Individual
+// validation cannot catch a swapped control or an edit to an earlier step.
+// Check before measurement, since Stage later removes ineligible slots.
+func validComparison(plans []PlanSpec) bool {
+	if !slices.ContainsFunc(plans, func(s PlanSpec) bool { return s.Version == 2 }) {
+		return true
+	}
+	if len(plans) < 2 {
+		return false
+	}
+	base := plans[0]
+	n := len(base.Steps)
+	var first Adjustment
+	for i, p := range plans[1:] {
+		if p.Version != 2 || p.Amp != base.Amp || (p.Cab == nil) != (base.Cab == nil) ||
+			p.Cab != nil && *p.Cab != *base.Cab ||
+			p.Bass != base.Bass || p.Treble != base.Treble || p.Gain != base.Gain ||
+			len(p.Steps) != n+1 || !slices.Equal(p.Steps[:n], base.Steps) {
+			return false
+		}
+		edit := p.Steps[n]
+		if i == 0 {
+			first = edit
+		} else if edit.Field != first.Field || edit.Delta == first.Delta {
+			return false
+		}
+	}
+	return true
+}

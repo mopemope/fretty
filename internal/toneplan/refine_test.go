@@ -129,3 +129,45 @@ func TestRefineReadOnly(t *testing.T) {
 		t.Fatal("removed expired batch", err)
 	}
 }
+
+func TestRefineHistoryIsolation(t *testing.T) {
+	_, c, s := fixture(t)
+	s.Version = 2
+	s.Steps = []Adjustment{{"bass_db", -1}}
+	r := Refine(c, Refinement{Base: &s, Field: "middle_db", Deltas: []int{1, 2}})
+	if r.Count != 3 {
+		t.Fatal(r)
+	}
+	r.Plans[0].Steps[0].Delta = 3
+	if s.Steps[0].Delta != -1 || r.Plans[1].Steps[0].Delta != -1 || r.Plans[2].Steps[0].Delta != -1 {
+		t.Fatal("shared refinement history")
+	}
+}
+
+func TestRefineComparison(t *testing.T) {
+	_, c, s := fixture(t)
+	s.Version = 2
+	s.Steps = []Adjustment{{"bass_db", -1}}
+	for _, tc := range []struct {
+		name string
+		edit func([]PlanSpec) []PlanSpec
+	}{
+		{"missing control", func(p []PlanSpec) []PlanSpec { return p[1:] }},
+		{"history", func(p []PlanSpec) []PlanSpec { p[2].Steps[0].Delta = -2; return p }},
+		{"different field", func(p []PlanSpec) []PlanSpec { p[2].Steps[1].Field = "treble_db"; return p }},
+		{"duplicate", func(p []PlanSpec) []PlanSpec { p[2] = p[1]; return p }},
+		{"extra edit", func(p []PlanSpec) []PlanSpec { p[2].Steps = append(p[2].Steps, Adjustment{"bass_db", -1}); return p }},
+		{"different asset", func(p []PlanSpec) []PlanSpec { p[2].Amp.ID = "another"; return p }},
+		{"different IR", func(p []PlanSpec) []PlanSpec { p[2].Cab = &Ref{Role: "cab"}; return p }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := Refine(c, Refinement{Base: &s, Field: "middle_db", Deltas: []int{1, 2}})
+			if r.Count != 3 || !validComparison(r.Plans) {
+				t.Fatal(r)
+			}
+			if validComparison(tc.edit(r.Plans)) {
+				t.Fatal("unrelated variant accepted")
+			}
+		})
+	}
+}
