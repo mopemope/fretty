@@ -19,27 +19,39 @@ type receipt struct {
 }
 
 func (c Credit) valid() bool {
-	return clean(c.Author) != "" && clean(c.License) != "" && page.MatchString(c.Source)
+	return clean(c.Author) != "" && clean(c.License) != "" && publicPage(c.Source)
 }
-func credit(e library.Entry) Credit {
+func publicPage(s string) bool { return page.MatchString(s) && !sensitive.MatchString(s) }
+
+func credit(e library.Entry) (Credit, error) {
 	c := Credit{Author: clean(e.Author), License: clean(e.License)}
-	if page.MatchString(e.Source) {
+	if publicPage(e.Source) {
 		c.Source = e.Source
 	}
 	path := e.Path + ".credit"
-	if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() || st.Size() > MaxJSON {
-		return c
+	st, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return c, nil
+	}
+	if err != nil || !st.Mode().IsRegular() || st.Size() > MaxJSON {
+		return Credit{}, Changed
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return c
+		return Credit{}, Changed
 	}
 	defer f.Close()
 	var r receipt
-	if data, err := io.ReadAll(io.LimitReader(f, MaxJSON+1)); err == nil && Decode(data, &r) == nil && r.SHA == e.Hash && r.valid() {
-		return r.Credit
+	data, err := io.ReadAll(io.LimitReader(f, MaxJSON+1))
+	if err != nil || Decode(data, &r) != nil || r.SHA != e.Hash || !r.valid() {
+		return Credit{}, Changed
 	}
-	return c
+	return r.Credit, nil
+}
+
+func directPath(path string) bool {
+	resolved, err := filepath.EvalSymlinks(path)
+	return err == nil && resolved == filepath.Clean(path)
 }
 
 var importFailed = errors.New("import_failed")
@@ -54,8 +66,11 @@ func Import(cfg config.Config, path string, cr Credit) Result {
 	default:
 		return Failure(Invalid)
 	}
-	if !cr.valid() || dir == "" {
+	if !cr.valid() || dir == "" || mentionsDevice(cr.Author, cfg.Audio) || mentionsDevice(cr.Source, cfg.Audio) || mentionsDevice(cr.License, cfg.Audio) {
 		return Failure(Invalid)
+	}
+	if !directPath(dir) || !directPath(path) {
+		return Failure(importFailed)
 	}
 	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
 		return Failure(importFailed)
@@ -69,7 +84,9 @@ func Import(cfg config.Config, path string, cr Credit) Result {
 		return Failure(importFailed)
 	}
 	if kind == "nam" {
-		_, err = dsp.NewNAM(data)
+		if err = library.CheckMetadata(data); err == nil {
+			err = dsp.CheckNAMBytes(data)
+		}
 	} else {
 		err = b.ValidateIR(data)
 	}

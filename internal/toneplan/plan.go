@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -69,29 +68,44 @@ type Query struct {
 }
 
 var label = regexp.MustCompile(`^[\pL\pN ._()+#&,'-]{1,96}$`)
+var sensitive = regexp.MustCompile(`(?i)(bearer +|password +|token +|gh[pousr]_|github_pat_|sk-[a-z0-9_-]{12,}|[a-f0-9]{32,})`)
 var page = regexp.MustCompile(`^https://(www\.)?tone3000\.com/tones/[a-zA-Z0-9_-]{1,160}$`)
 
 func clean(s string) string {
-	if !label.MatchString(s) {
+	if !label.MatchString(s) || strings.TrimSpace(s) == "" || sensitive.MatchString(s) {
 		return ""
 	}
 	return s
 }
-func id(e library.Entry) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(e.Path))) }
-func Search(c *library.Catalog, q Query) Result {
+func id(e library.Entry) string                 { return fmt.Sprintf("%x", sha256.Sum256([]byte(e.Path))) }
+func Search(c *library.Catalog, q Query) Result { return SearchLocal(c, q, config.Audio{}) }
+
+func mentionsDevice(s string, a config.Audio) bool {
+	return a.InputDevice != "" && strings.Contains(s, a.InputDevice) || a.OutputDevice != "" && strings.Contains(s, a.OutputDevice)
+}
+
+// SearchLocal excludes device names even when copied into model metadata.
+func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
+	field := func(s string) string {
+		if mentionsDevice(s, audio) {
+			return ""
+		}
+		return clean(s)
+	}
 	if q.Kind != "" && q.Kind != "nam" && q.Kind != "ir" || clean(q.Query) != q.Query {
 		return Failure(Invalid)
 	}
 	words := strings.Fields(strings.ToLower(q.Query))
 	r := Result{Version: 1, Code: "ok"}
+	miss := NoMatch
 entries:
 	for _, e := range c.Entries {
 		if e.Kind != "nam" && e.Kind != "ir" || q.Kind != "" && q.Kind != e.Kind {
 			continue
 		}
-		fields := []string{clean(e.Name), clean(e.Make), clean(e.Gear)}
+		fields := []string{field(e.Name), field(e.Make), field(e.Gear), field(e.Model)}
 		for _, tag := range e.Tags {
-			if t := clean(tag); t != "" {
+			if t := field(tag); t != "" {
 				fields = append(fields, t)
 			}
 		}
@@ -101,14 +115,23 @@ entries:
 				continue entries
 			}
 		}
-		r.Assets = append(r.Assets, Asset{Ref: Ref{id(e), e.Hash, "要確認"}, Kind: e.Kind, Name: fields[0], Credit: credit(e)})
+		cr, err := credit(e)
+		if err != nil {
+			miss = Changed
+			continue
+		}
+		cr.Author, cr.License = field(cr.Author), field(cr.License)
+		if mentionsDevice(cr.Source, audio) {
+			cr.Source = ""
+		}
+		r.Assets = append(r.Assets, Asset{Ref: Ref{id(e), e.Hash, "要確認"}, Kind: e.Kind, Name: fields[0], Credit: cr})
 		r.Count++
 		if r.Count == 5 {
 			break
 		}
 	}
 	if r.Count == 0 {
-		return Failure(NoMatch)
+		return Failure(miss)
 	}
 	return r
 }
@@ -133,12 +156,15 @@ func Decode(data []byte, v any) error {
 func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
 	for _, e := range c.Entries {
 		if e.Kind == kind && id(e) == ref.ID && e.Hash == ref.SHA && ref.SHA != "" {
-			if path, err := filepath.EvalSymlinks(e.Path); err != nil || path != e.Path {
+			if !directPath(e.Path) {
 				return dsp.Block{}, Changed
 			}
 			b := e.Block(kind)
 			b.Role = ref.Role
-			cr := credit(e)
+			cr, err := credit(e)
+			if err != nil {
+				return dsp.Block{}, err
+			}
 			b.Author, b.Source, b.License = cr.Author, cr.Source, cr.License
 			return b, nil
 		}

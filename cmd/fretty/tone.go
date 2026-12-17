@@ -44,13 +44,16 @@ func tone(args []string, in io.Reader) toneplan.Result {
 	}
 	c, err := library.ScanConfig(cfg)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || cfg.ModelDir == "" && cfg.IRDir == "" {
+			return toneplan.Failure(toneplan.NoMatch)
+		}
 		return toneplan.Failure(errors.New("library_error"))
 	}
 	switch args[0] {
 	case "search":
 		var q toneplan.Query
 		if toneplan.Decode(data, &q) == nil {
-			return toneplan.Search(c, q)
+			return toneplan.SearchLocal(c, q, cfg.Audio)
 		}
 	case "plan":
 		var req struct {

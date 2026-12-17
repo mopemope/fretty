@@ -75,6 +75,20 @@ func CheckSizedNAM(path, size string) (NAMInfo, error) {
 	if err != nil {
 		return NAMInfo{}, err
 	}
+	return probeNAM(mono)
+}
+
+// CheckNAMBytes probes exactly the bytes about to be imported.
+func CheckNAMBytes(data []byte) error {
+	mono, err := NewNAM(data)
+	if err != nil {
+		return err
+	}
+	_, err = probeNAM(mono)
+	return err
+}
+
+func probeNAM(mono *Mono) (NAMInfo, error) {
 	mono.SetMuted(false)
 	const block = 256
 	var signal [2*block + 17]float32
