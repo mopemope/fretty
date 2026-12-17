@@ -79,3 +79,31 @@ func TestRoomResetMidHop(t *testing.T) {
 		}
 	}
 }
+
+// Output alone cannot detect moving all the work back to the FFT boundary.
+// Put impulses on either side of the midpoint of the longest tail.
+func TestRoomHalfHopSchedule(t *testing.T) {
+	taps := make([]float32, maxRoomTaps)
+	mid := ((len(taps) - 1) / hop) / 2
+	taps[(mid+1)*hop] = .25
+	taps[(mid+2)*hop] = .5
+	f := newRoom(taps)
+	input := make([]float32, (mid+1)*hop)
+	input[0], input[hop] = .5, 1
+	f.process(input)
+
+	var block [hop + 1]float32
+	f.process(block[:hop/2-1])
+	// The preceding hop left a different sum in the scratch buffer.
+	if dc := f.tail.partial[0]; dc != .125 {
+		t.Fatalf("previous partial sum: %v, want .125", dc)
+	}
+	f.process(block[hop/2-1 : hop/2])
+	if dc := f.tail.partial[0]; dc != .25 {
+		t.Fatalf("midpoint sum: %v, want .25", dc)
+	}
+	f.process(block[hop/2:])
+	if block[hop] != .5 {
+		t.Fatalf("merged output: %v, want .5", block[hop])
+	}
+}
