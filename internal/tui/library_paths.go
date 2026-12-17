@@ -10,10 +10,10 @@ import (
 
 // Build from the active catalog, never from a possibly edited configuration file.
 type libraryPaths struct {
-	proposal     *proposalView
-	key, heading string
-	text, rows   []string
-	width, top   int
+	proposal          *proposalView
+	key, heading      string
+	fixed, text, rows []string
+	width, top        int
 }
 
 func newLibraryPaths(c *library.Catalog) *libraryPaths {
@@ -75,7 +75,7 @@ func (v *libraryPaths) layout(w, height int) int {
 			}
 		}
 	}
-	n := min(max(1, height-3), len(v.rows))
+	n := min(max(1, height-3-len(v.fixed)), len(v.rows))
 	v.top = min(v.top, len(v.rows)-n)
 	return n
 }
@@ -89,6 +89,7 @@ func (v *libraryPaths) lines(title string, w, height int) []string {
 	n := v.layout(w, height)
 	heading := fmt.Sprintf("%s  %d–%d/%d", v.heading, v.top+1, v.top+n, len(v.rows))
 	lines := []string{title, heading}
+	lines = append(lines, v.fixed...)
 	lines = append(lines, v.rows[v.top:v.top+n]...)
 	return append(lines, "↑↓ 行  PgUp/Dn  "+strings.ToUpper(v.key)+" / Esc 戻る")
 }

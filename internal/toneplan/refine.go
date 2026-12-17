@@ -72,9 +72,9 @@ func Refine(c *library.Catalog, r Refinement) Result {
 	return Plan(c, specs)
 }
 
-// Replay bounded, single-control edits from a v1 starting point. Validate
+// Settings returns final EQ, NAM input gain and reason without resolving assets. Validate
 // intermediate settings too, including steps supplied via evaluate or F4.
-func (s PlanSpec) settings() (dsp.Master, int, string, error) {
+func (s PlanSpec) Settings() (dsp.Master, int, string, error) {
 	m := dsp.Master{Bass: s.Bass, Treble: s.Treble}
 	gain := s.Gain
 	switch s.Version {

@@ -204,7 +204,7 @@ func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
 // Resolve constructs a fresh serial chain. Caller-supplied prose is never displayed.
 func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset, error) {
 	var zero config.Preset
-	master, gain, _, err := s.settings()
+	master, gain, _, err := s.Settings()
 	if err != nil {
 		return zero, err
 	}
@@ -254,7 +254,7 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 	return p, nil
 }
 func (s PlanSpec) annotated() (PlanSpec, error) {
-	_, _, reason, err := s.settings()
+	_, _, reason, err := s.Settings()
 	if err != nil {
 		return PlanSpec{}, err
 	}
