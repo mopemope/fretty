@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
@@ -113,5 +114,30 @@ func TestRoomProbe(t *testing.T) {
 	m.SetMuted(false)
 	if m.ProbeRig() {
 		t.Fatal("missed delayed overflow on right channel")
+	}
+}
+
+func BenchmarkRoomPhase(b *testing.B) {
+	for _, n := range []int{4096, 96000} {
+		rig := roomRig(b, n, 1)
+		for _, dual := range []bool{false, true} {
+			b.Run(fmt.Sprintf("%d/dual=%t", n, dual), func(b *testing.B) {
+				// The 32 warmup blocks end on a 128-frame hop boundary.
+				samples := measureOverlap(b, rig, 64, dual)
+				for phase, name := range []string{"first", "fft"} {
+					times := make([]time.Duration, 0, (len(samples)+1)/2)
+					for i := phase; i < len(samples); i += 2 {
+						times = append(times, samples[i])
+					}
+					if len(times) == 0 {
+						continue
+					}
+					p99, peak, over := overlapStats(times, time.Second*64/48000)
+					b.ReportMetric(float64(p99), "ns/p99-"+name)
+					b.ReportMetric(float64(peak), "ns/max-"+name)
+					b.ReportMetric(float64(over), "overruns-"+name)
+				}
+			})
+		}
 	}
 }

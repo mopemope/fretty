@@ -190,6 +190,16 @@ func BenchmarkSwitchGapless(b *testing.B) {
 }
 
 func benchmarkOverlap(b *testing.B, spec dsp.Rig, n int, dual bool) {
+	samples := measureOverlap(b, spec, n, dual)
+	period := time.Second * time.Duration(n) / 48000
+	p99, peak, over := overlapStats(samples, period)
+	b.ReportMetric(float64(p99), "ns/p99")
+	b.ReportMetric(float64(peak), "ns/max")
+	b.ReportMetric(100*float64(p99)/float64(period), "pct-period/p99")
+	b.ReportMetric(float64(over), "overruns")
+}
+
+func measureOverlap(b *testing.B, spec dsp.Rig, n int, dual bool) []time.Duration {
 	a, next := prepared(b, spec), prepared(b, spec)
 	next.SetGains(-3, -6)
 	o := overlapFixture(b, a, next, n)
@@ -208,7 +218,6 @@ func benchmarkOverlap(b *testing.B, spec dsp.Rig, n int, dual bool) {
 	// Use b.N so all statistics cover exactly the same blocks even
 	// when the benchmark runner chooses more than 1000 iterations.
 	samples := make([]time.Duration, b.N)
-	period := time.Second * time.Duration(n) / 48000
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range samples {
@@ -219,11 +228,7 @@ func benchmarkOverlap(b *testing.B, spec dsp.Rig, n int, dual bool) {
 		samples[i] = time.Since(start)
 	}
 	b.StopTimer()
-	p99, peak, over := overlapStats(samples, period)
-	b.ReportMetric(float64(p99), "ns/p99")
-	b.ReportMetric(float64(peak), "ns/max")
-	b.ReportMetric(100*float64(p99)/float64(period), "pct-period/p99")
-	b.ReportMetric(float64(over), "overruns")
+	return samples
 }
 
 // Nearest rank p99, with the deadline counted as met at equality.
