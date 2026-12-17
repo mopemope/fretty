@@ -97,6 +97,7 @@ func TestRecordingDisplay(t *testing.T) {
 	var m dsp.Mono
 	p := newPanel(&m.Controls, "test", config.Preset{})
 	p.width, p.height = 38, 10
+	p.held.Input = 1
 	r := &testRecorder{}
 	p.recorder = r
 	for text, event := range map[string]recording.Status{
@@ -110,7 +111,7 @@ func TestRecordingDisplay(t *testing.T) {
 		r.event = recording.Status{Generation: 1, Active: true}
 		p.refreshRecording()
 		view := p.View().Content
-		if !strings.Contains(view, text) {
+		if !strings.Contains(view, text) || !strings.Contains(view, p.clipHint()) || strings.Count(view, "\n") != 9 {
 			t.Fatal(view)
 		}
 		if event.Path != "" && (!strings.Contains(view, "123456789abc.wav") || !strings.Contains(view, "/recordings")) {

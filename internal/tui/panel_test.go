@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -9,6 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/tuner"
 )
 
 func TestPanel(t *testing.T) {
@@ -347,5 +350,147 @@ func TestRigEditor(t *testing.T) {
 	key('m')
 	if !p.muted {
 		t.Fatal("mute")
+	}
+}
+
+func TestMeterViews(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{
+		{Width: 38, Height: 10}, {Width: 38, Height: 11},
+		{Width: 53, Height: 10}, {Width: 54, Height: 10}, {Width: 80, Height: 24},
+	} {
+		for _, mode := range []string{"amp", "demo", "edit", "preview", "tuner", "compare"} {
+			t.Run(fmt.Sprintf("%s/%dx%d", mode, size.Width, size.Height), func(t *testing.T) {
+				p := newPanel(&dsp.Controls{}, "Amp", config.Preset{ModelFile: "amp"})
+				first, marker := "PRE", "FRETTY"
+				switch mode {
+				case "demo":
+					p, marker = newDemo(), "DEMO"
+				case "edit", "preview":
+					rig, session := testLibrary(t)
+					p = rig
+					sendLibrary(&p, 'e')
+					marker = "Rig 1/1段"
+					if mode == "preview" {
+						session.Return = &library.Ready{}
+						marker = "y 確定 / n 元に戻す"
+					}
+				case "tuner":
+					p.latest = func() tuner.Reading { return tuner.Reading{} }
+					marker = "TUNER / DRY"
+				case "compare":
+					p.comparison = &Comparison{}
+					first, marker = "MIX", "RIFF COMPARE"
+				}
+				p.width, p.height = size.Width, size.Height
+				if mode == "tuner" {
+					sendLibrary(&p, 't')
+				}
+				check := func(in, out bool, want string) {
+					t.Helper()
+					view := ansi.Strip(p.View().Content)
+					lines := strings.Split(view, "\n")
+					if len(lines) > p.height || !strings.Contains(view, marker) || !strings.Contains(view, want) || strings.Count(view, "MAX ") != 2 {
+						t.Fatalf("want %q and %q\n%s", marker, want, view)
+					}
+					if !in && !out && (strings.Count(view, "−∞ dBFS") != 2 || strings.Contains(view, "█")) {
+						t.Fatal(view)
+					}
+					seen := 0
+					for _, line := range lines {
+						if ansi.StringWidth(line) >= p.width {
+							t.Fatal(view)
+						}
+						if !strings.Contains(line, "dBFS") {
+							continue
+						}
+						label, clip := first, in
+						if seen == 1 {
+							label, clip = "POST", out
+						}
+						if !strings.HasPrefix(strings.TrimSpace(line), label+" ") || !strings.Contains(line, "NOW ") || !strings.Contains(line, " MAX ") || strings.Contains(line, "CLIP") != clip {
+							t.Fatal(view)
+						}
+						seen++
+					}
+					if seen != 2 {
+						t.Fatal(view)
+					}
+					if size.Width >= 54 && first == "PRE" {
+						for _, text := range []string{"処理前入力", "最終出力", "r ピーク消去"} {
+							if !strings.Contains(view, text) {
+								t.Fatal(view)
+							}
+						}
+					}
+					if strings.Contains(view, "AMS-22") != (in && mode != "demo" && mode != "compare") || strings.Contains(view, "出力ゲインを確認") != (out && (!in || mode == "compare")) {
+						t.Fatal(view)
+					}
+				}
+				check(false, false, "−∞ dBFS")
+				tick := func(peaks dsp.Peaks) {
+					p.controls.PublishPeaks(peaks)
+					next, _ := p.Update(meterTick{})
+					p = next.(panel)
+				}
+				before := p.controls.Settings()
+				tick(dsp.Peaks{Output: 1.25})
+				check(false, true, "1.9 dBFS CLIP")
+				if mode == "amp" || mode == "edit" || mode == "preview" {
+					check(false, true, "Rig/出力ゲインを確認")
+				}
+				tick(dsp.Peaks{Input: 1})
+				check(true, true, "0.0 dBFS CLIP")
+				if mode == "edit" || mode == "preview" {
+					check(true, true, "j/l")
+				}
+				sendLibrary(&p, 'r')
+				check(false, false, "−∞ dBFS")
+				tick(dsp.Peaks{Input: 1})
+				tick(dsp.Peaks{})
+				check(true, false, "0.0 dBFS CLIP")
+				if p.controls.Settings() != before || !p.controls.Muted() {
+					t.Fatal("meter changed controls")
+				}
+			})
+		}
+	}
+}
+
+func TestHeldOutputHintAcrossModes(t *testing.T) {
+	for _, key := range []rune{'b', 't'} {
+		p := newPanel(&dsp.Controls{}, "Amp", config.Preset{ModelFile: "amp"})
+		p.width, p.height = 38, 10
+		p.latest = func() tuner.Reading { return tuner.Reading{} }
+		peak := func(level float32) {
+			p.controls.PublishPeaks(dsp.Peaks{Output: level})
+			next, _ := p.Update(meterTick{})
+			p = next.(panel)
+		}
+		check := func(rig bool) {
+			t.Helper()
+			view := ansi.Strip(p.View().Content)
+			if !strings.Contains(view, "出力ゲインを確認") || strings.Contains(view, "Rig/") != rig {
+				t.Fatalf("key %c, want Rig=%t\n%s", key, rig, view)
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if ansi.StringWidth(line) >= p.width {
+					t.Fatal(view)
+				}
+			}
+		}
+		peak(1.25)
+		sendLibrary(&p, key)
+		peak(1)
+		check(true)
+		peak(1.5)
+		check(false)
+		// A pending dry peak must not be attributed to the newly active Rig.
+		p.controls.PublishPeaks(dsp.Peaks{Output: 2})
+		sendLibrary(&p, key)
+		peak(0)
+		check(false)
+		sendLibrary(&p, 'r')
+		peak(1)
+		check(true)
 	}
 }
