@@ -296,8 +296,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func warnRig(w io.Writer, p config.Preset) {
-	if p.DoubleCab() {
-		fmt.Fprintln(w, "警告: amp_cab の直後に cab IR があります。キャビネットの二重適用を確認してください")
+	for _, pair := range p.DoubleCabPairs() {
+		branch := pair.Branch
+		if branch == "" {
+			branch = "共通"
+		}
+		fmt.Fprintf(w, "警告: %s %d段目 amp_cab の直後に %d段目 cab IR があります。キャビネットの二重適用を確認してください\n", branch, pair.NAM, pair.IR)
 	}
 }
 

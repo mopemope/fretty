@@ -642,8 +642,20 @@ func (b *browser) lines(w, height int) []string {
 		const actions = " r 名前 s 保存"
 		lines[3] = ansi.Truncate(lines[3], w-ansi.StringWidth(actions), "…") + actions
 	}
-	if q.DoubleCab() && b.prompt == "" && b.status == "" && !b.busy {
-		lines[5] = "警告: amp_cab + cab IR"
+	if b.prompt == "" && b.status == "" && !b.busy {
+		if pairs := q.DoubleCabPairs(); len(pairs) > 0 {
+			pair := pairs[0]
+			for _, candidate := range pairs {
+				if candidate.NAM == b.draft.Index+1 || candidate.IR == b.draft.Index+1 {
+					pair = candidate
+					break
+				}
+			}
+			lines[5] = fmt.Sprintf("警告: amp_cab + cab IR %d→%d %s", pair.NAM, pair.IR, branchLabel(pair.Branch))
+			if len(pairs) > 1 {
+				lines[5] += fmt.Sprintf(" +%d", len(pairs)-1)
+			}
+		}
 	}
 	if rows := min(height-10, 10, len(b.ids)); rows > 0 {
 		start := min(max(0, b.cursor-rows/2), len(b.ids)-rows)

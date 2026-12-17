@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 func TestRun(t *testing.T) {
@@ -213,5 +216,19 @@ func TestLibraryFieldFilter(t *testing.T) {
 	var out, stderr bytes.Buffer
 	if run([]string{"library", "list", "--dir", dir, "--filter", "kind:nam author:aya"}, &out, &stderr) != 0 || !strings.Contains(out.String(), "other.nam") || strings.Contains(out.String(), "aya.nam") {
 		t.Fatal(out.String(), stderr.String())
+	}
+}
+
+func TestWarnRigLocations(t *testing.T) {
+	var out bytes.Buffer
+	warnRig(&out, config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{
+		{Kind: "nam", Role: "amp_cab"},
+		{Kind: "ir", Role: "cab", Branch: "left"},
+		{Kind: "ir", Role: "cab", Branch: "right"},
+	}}})
+	if strings.Count(out.String(), "警告:") != 2 ||
+		!strings.Contains(out.String(), "left 1段目 amp_cab の直後に 2段目 cab IR") ||
+		!strings.Contains(out.String(), "right 1段目 amp_cab の直後に 3段目 cab IR") {
+		t.Fatal(out.String())
 	}
 }

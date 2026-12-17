@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 const clean = `{"schema_version":1,"name":"Clean","model_file":"amps/clean.nam","input_db":0,"output_db":-6}`
@@ -158,6 +161,25 @@ func TestMergeConfig(t *testing.T) {
 		p, err := LoadRig(path)
 		if (err == nil) != tc.valid || tc.valid && !p.DoubleCab() {
 			t.Fatal(tc, err)
+		}
+	}
+}
+
+func TestDoubleCabPairs(t *testing.T) {
+	amp := func(branch string) dsp.Block { return dsp.Block{Kind: "nam", Role: "amp_cab", Branch: branch} }
+	cab := func(branch string) dsp.Block { return dsp.Block{Kind: "ir", Role: "cab", Branch: branch} }
+	for _, tc := range []struct {
+		blocks []dsp.Block
+		want   []DoubleCabPair
+	}{
+		{[]dsp.Block{amp(""), cab("left"), cab("right")}, []DoubleCabPair{{1, 2, "left"}, {1, 3, "right"}}},
+		{[]dsp.Block{amp(""), cab(""), amp("left"), amp("right"), cab("post"), amp("post"), cab("post")},
+			[]DoubleCabPair{{1, 2, ""}, {3, 5, "left"}, {4, 5, "right"}, {6, 7, "post"}}},
+		{[]dsp.Block{amp("left"), cab("right"), {Kind: "nam", Branch: "left"}, cab("left")}, nil},
+	} {
+		p := Preset{Rig: &dsp.Rig{Blocks: tc.blocks}}
+		if got := p.DoubleCabPairs(); !slices.Equal(got, tc.want) {
+			t.Fatalf("got %v, want %v", got, tc.want)
 		}
 	}
 }

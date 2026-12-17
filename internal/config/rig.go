@@ -116,23 +116,46 @@ func LoadRig(path string) (Preset, error) {
 }
 
 func (p Preset) HasEffects() bool { return p.ModelFile != "" || p.Rig != nil }
-func (p Preset) DoubleCab() bool {
+
+// DoubleCabPair identifies adjacent stages on one signal path, numbered from 1.
+type DoubleCabPair struct {
+	NAM, IR int
+	Branch  string
+}
+
+func (p Preset) DoubleCab() bool { return len(p.DoubleCabPairs()) != 0 }
+
+func (p Preset) DoubleCabPairs() []DoubleCabPair {
 	if p.Rig == nil {
-		return false
+		return nil
 	}
-	for _, side := range []string{"left", "right"} {
-		prev := ""
-		for _, b := range p.Rig.Blocks {
+	var pairs []DoubleCabPair
+	// Track the immediately preceding amp_cab independently on each path.
+	var prev [2]int
+	for i, b := range p.Rig.Blocks {
+		reported := 0
+		for path, side := range []string{"left", "right"} {
 			if b.Branch != "" && b.Branch != "post" && b.Branch != side {
 				continue
 			}
-			if b.Kind == "ir" && b.Role == "cab" && prev == "amp_cab" {
-				return true
+			n := prev[path]
+			prev[path] = 0
+			if b.Kind == "nam" && b.Role == "amp_cab" {
+				prev[path] = i + 1
 			}
-			prev = b.Role
+			// A shared pair appears on both paths. Report it only once.
+			if n == 0 || n == reported || b.Kind != "ir" || b.Role != "cab" {
+				continue
+			}
+			branch := side
+			if p.Rig.Blocks[n-1].Branch == b.Branch {
+				branch = b.Branch
+			}
+			pairs = append(pairs, DoubleCabPair{n, i + 1, branch})
+			reported = n
 		}
 	}
-	return false
+	return pairs
 }
 
 // JSON array decoding clears elements. Apply partial objects to each band's defaults.
