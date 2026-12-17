@@ -163,6 +163,24 @@ func (d *entryDetails) layout(w, height int) int {
 	return n
 }
 
+func scrollTop(key string, top, n, last int) int {
+	switch key {
+	case "up":
+		top = max(0, top-1)
+	case "down":
+		top = min(top+1, last)
+	case "pgup":
+		top = max(0, top-n)
+	case "pgdown":
+		top = min(top+n, last)
+	case "home":
+		top = 0
+	case "end":
+		top = last
+	}
+	return top
+}
+
 func (d *entryDetails) move(key string, w, height int) {
 	n := d.layout(w, height)
 	last := max(0, len(d.rows)-n)
@@ -184,18 +202,8 @@ func (d *entryDetails) move(key string, w, height int) {
 		field = (field + 1) % count
 	case "1", "2", "3", "4", "5":
 		field = int(key[0] - '1')
-	case "up":
-		d.top = max(0, d.top-1)
-	case "down":
-		d.top = min(d.top+1, last)
-	case "pgup":
-		d.top = max(0, d.top-n)
-	case "pgdown":
-		d.top = min(d.top+n, last)
-	case "home":
-		d.top = 0
-	case "end":
-		d.top = last
+	default:
+		d.top = scrollTop(key, d.top, n, last)
 	}
 	if field != d.field {
 		d.field, d.top, d.rows = field, 0, nil

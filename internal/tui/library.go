@@ -58,6 +58,7 @@ type browser struct {
 	draft                  library.Draft
 	mixer                  *mixerEditor
 	details                *entryDetails
+	paths                  *libraryPaths
 	helpSearch             *keySearch
 	helpPage               int // 1-based, zero when closed.
 	visible, busy          bool
@@ -177,8 +178,9 @@ func (b *browser) entry() library.Entry {
 }
 
 type rescanResult struct {
-	catalog *library.Catalog
-	err     error
+	catalog  *library.Catalog
+	restored *library.Session
+	err      error
 }
 
 func (b *browser) rescan() tea.Cmd {
@@ -186,7 +188,11 @@ func (b *browser) rescan() tea.Cmd {
 	catalog := b.session.Catalog
 	return func() tea.Msg {
 		next, err := catalog.Rescan()
-		return rescanResult{next, err}
+		if err != nil {
+			return rescanResult{err: err}
+		}
+		restored, err := next.PrepareSelection(catalog)
+		return rescanResult{catalog: next, restored: restored, err: err}
 	}
 }
 
@@ -196,7 +202,17 @@ func (b *browser) finishRescan(result rescanResult) {
 		b.status = "再スキャン失敗 " + result.err.Error()
 		return
 	}
-	b.session.ReplaceCatalog(result.catalog)
+	if result.restored == nil {
+		b.session.ReplaceCatalog(result.catalog)
+	} else {
+		if err := b.session.SwitchLibrary(result.restored); err != nil {
+			b.status = "再スキャン中止 履歴の保存失敗 " + err.Error()
+			return
+		}
+		if tab := slices.Index(libraryKinds[:], b.session.ActiveTab()); tab >= 0 {
+			b.tab = tab
+		}
+	}
 	b.filter()
 	b.saveSelection("")
 	if b.prompt == "" {
@@ -492,6 +508,16 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if b.paths != nil && key != "q" {
+		if key == "esc" || key == "f2" {
+			if !msg.IsRepeat {
+				b.paths = nil
+			}
+		} else {
+			b.paths.move(key, p.contentWidth(), p.height)
+		}
+		return p, nil
+	}
 	if b.details != nil && key != "q" {
 		if key == "esc" || key == "a" {
 			if !msg.IsRepeat {
@@ -683,6 +709,10 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if b.helpPage < 1 || b.helpPage > len(libraryKeys) {
 			b.helpPage = 1
 		}
+		return p, nil
+	}
+	if key == "f2" {
+		b.paths = newLibraryPaths(s.Catalog)
 		return p, nil
 	}
 	if key == "a" {
@@ -965,6 +995,9 @@ func (b *browser) lines(w, height int) []string {
 	}
 	if b.helpPage != 0 && b.prompt == "" {
 		return b.helpLines(title, w, height)
+	}
+	if b.paths != nil {
+		return b.paths.lines(title, w, height)
 	}
 	if b.details != nil {
 		return b.detailLines(title, w, height)
