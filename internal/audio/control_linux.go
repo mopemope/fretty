@@ -1,0 +1,391 @@
+//go:build cgo
+
+package audio
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/tui"
+)
+
+// prepare finishes all model I/O and prewarming before PulseAudio is initialized.
+func prepare(preset config.Preset) (*dsp.Mono, error) {
+	if preset.Rig != nil {
+		m, err := preset.Rig.Prepare()
+		if err != nil {
+			return nil, err
+		}
+		m.SetGains(preset.InputDB, preset.OutputDB)
+		return m, nil
+	}
+	if preset.ModelFile == "" {
+		return &dsp.Mono{}, nil
+	}
+	mono, err := dsp.LoadNAM(preset.ModelFile)
+	if err != nil {
+		return nil, err
+	}
+	mono.SetGains(preset.InputDB, preset.OutputDB)
+	return mono, nil
+}
+
+var (
+	errStopped   = errors.New("Audio stream stopped. Check device connections")
+	errBuffer    = errors.New("Invalid audio buffer size. Check the server format")
+	errInference = errors.New("Non-finite DSP result. Output stopped")
+)
+
+func (r *route) faultError() error {
+	switch r.fault.Load() {
+	case faultStopped:
+		return errStopped
+	case faultBuffer:
+		return errBuffer
+	case faultInference:
+		return errInference
+	}
+	return nil
+}
+
+// Run starts a replacement only after runStream has joined all old callbacks.
+func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string) error {
+	return runWith(ctx, cfg, in, w, interactive, path, open)
+}
+
+type openStream func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis, *recorder) (*stream, error)
+
+func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, start openStream) (err error) {
+	if ctx.Err() != nil {
+		return nil
+	}
+	withLibrary := cfg.ConfiguredLibrary || cfg.LibraryDir != ""
+	if cfg.Compare != [2]string{} && (!interactive || !cfg.Riff || withLibrary || cfg.HasEffects() || path != "") {
+		return errors.New("Model comparison requires riff playback")
+	}
+	if withLibrary && (!interactive || cfg.Riff || cfg.Rig == nil) {
+		return errors.New("Library switching requires a live input Rig")
+	}
+	var catalog *library.Catalog
+	if withLibrary {
+		catalog, err = library.ScanConfig(cfg)
+		if err != nil {
+			return err
+		}
+	}
+	var report *libraryReport
+	var d *diagnostics
+	if path != "" {
+		f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return fmt.Errorf("diagnostics: %w", e)
+		}
+		if !withLibrary {
+			d = newDiagnostics(cfg, interactive)
+			defer func() { err = errors.Join(err, d.finish(f, 2*time.Second)) }()
+		} else {
+			report = newLibraryReport(cfg)
+			defer func() { err = errors.Join(err, writeDiagnostics(f, 2*time.Second, report)) }()
+		}
+	}
+	if !withLibrary {
+		return runStream(ctx, cfg, in, w, interactive, d, nil, nil, start)
+	}
+	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
+	session.RestoreSelection()
+	defer func() {
+		if saveErr := session.SaveSelection(); saveErr != nil {
+			_ = writeStartup(ctx, w, fmt.Sprintf("Cannot save library state: %v\n", saveErr))
+		}
+	}()
+	session.PreparePlayback = func(ctx context.Context, p config.Preset) (*library.Ready, error) {
+		if cfg.Oversample {
+			ready, _, err := prepareOversample(ctx, p, cfg.Audio, checkSingle)
+			return ready, err
+		}
+		return library.Prepare(p)
+	}
+	ready, err := session.PreparePlayback(ctx, cfg.Preset)
+	if err != nil {
+		if report != nil {
+			report.SetupError = "model"
+		}
+		return err
+	}
+	for ready != nil && ctx.Err() == nil {
+		cfg.Preset = ready.Preset
+		session.Next = nil
+		if report != nil {
+			d = report.stream(cfg)
+			session.BeginSwitch = report.request(d)
+		}
+		err = runStream(ctx, cfg, in, w, true, d, session, ready.Mono, start)
+		if report != nil {
+			report.finishStream(d, session.Next != nil)
+		}
+		if err != nil {
+			return err
+		}
+		ready = session.Next
+	}
+	return nil
+}
+
+func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream) (err error) {
+	if ctx.Err() != nil {
+		return nil
+	}
+	// Only the replacement stream may deliver the previous UI's notice.
+	// Discard it on any startup failure, including a failed device open.
+	var notice *library.SwitchRequest
+	if session != nil {
+		notice, session.RestartNotice = session.RestartNotice, nil
+	}
+	var source riffSource
+	var comparison *tui.Comparison
+	if cfg.Compare != [2]string{} {
+		if err := writeStartup(ctx, w, "Processing the same riff with both models. Press Ctrl+C to cancel.\n"); err != nil || ctx.Err() != nil {
+			return err
+		}
+		source, comparison, err = prepareComparison(ctx, cfg.Compare)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		cfg.InputDB, cfg.OutputDB = 0, -18
+		mono = &dsp.Mono{}
+		mono.SetGains(cfg.InputDB, cfg.OutputDB)
+	} else if cfg.Riff {
+		source = riffCallback
+	}
+	if mono == nil {
+		mono, err = prepareFixed(ctx, cfg, d, checkSingle)
+	}
+	if err != nil {
+		if d != nil {
+			d.fail("model", d.now())
+		}
+		return err
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	// Collect the device report without blocking device initialization on stdout.
+	var report strings.Builder
+	if cfg.Oversample {
+		if !hasNAM(cfg.Preset) {
+			report.WriteString("No NAM (2x unavailable)\n")
+		} else if n := mono.OversampleDelay(); n > 0 {
+			fmt.Fprintf(&report, "NAM 2x (+%d samples)\n", n)
+		} else {
+			report.WriteString("NAM 1x (2x not applied)\n")
+		}
+	}
+	if cfg.Rig != nil {
+		fmt.Fprintf(&report, "Rig %q\n", cfg.Name)
+		for i, b := range cfg.Rig.Blocks {
+			adj := mono.Correction(i)
+			if b.Calibrate || b.Normalize || b.SendCalibrated {
+				fmt.Fprintf(&report, "%q trim IN %+.2f / OUT %+.2f dB\n", b.ID, adj.Input, adj.Output)
+			}
+		}
+	}
+	if cfg.ModelFile != "" {
+		fmt.Fprintf(&report, "NAM %q\n", filepath.Base(cfg.ModelFile))
+	}
+	var a *analysis
+	if interactive && !cfg.Riff {
+		a = &analysis{}
+		join := a.start()
+		defer join() // registered before s.close so callbacks finish first
+	}
+	if d != nil && d.live != nil {
+		d.live.Delay = mono.OversampleDelay()
+		d.live.Open = d.now()
+	}
+	var rec *recorder
+	if interactive && !cfg.Riff && session == nil && cfg.MIDIDevice == "" && comparison == nil {
+		dirs := []string{cfg.ModelDir, cfg.IRDir, cfg.PresetDir, cfg.RigDir}
+		if cfg.ModelFile != "" {
+			dirs = append(dirs, filepath.Dir(cfg.ModelFile))
+		}
+		if cfg.Rig != nil {
+			for _, block := range cfg.Rig.Blocks {
+				if block.File != "" {
+					dirs = append(dirs, filepath.Dir(block.File))
+				}
+			}
+		}
+		rec = newRecorder(cfg.Audio.BlockFrames, dirs...)
+	}
+	s, err := start(cfg.Audio, mono, &report, d, source, a, rec)
+	if err != nil {
+		if d != nil {
+			d.fail("open", d.now())
+		}
+		return fmt.Errorf("%s%w", report.String(), err)
+	}
+	if d != nil && d.live != nil {
+		d.live.Started = d.now()
+	}
+	defer func() {
+		if d != nil && d.live != nil {
+			d.live.Closing = d.now()
+		}
+		closeErr := s.close()
+		if d != nil && closeErr != nil {
+			d.fail("close", d.now())
+		}
+		err = s.route.finalError(err, closeErr)
+		rec.report(w, 2*time.Second)
+	}()
+	if interactive {
+		if session != nil {
+			session.RestartNotice = notice
+			defer func() {
+				if session.RestartNotice == notice {
+					session.RestartNotice = nil
+				}
+			}()
+		}
+		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison)
+	}
+	return control(ctx, s.route, in, w, report.String())
+}
+
+// A final callback can fail while quit, EOF or cancellation is being handled.
+// Check the latched fault after Uninit has joined the audio thread.
+func (r *route) finalError(err, closeErr error) error {
+	if fault := r.faultError(); fault != nil && !errors.Is(err, fault) {
+		err = errors.Join(err, fault)
+	}
+	return errors.Join(err, closeErr)
+}
+
+const prompt = "Muted. Type unmute to play, mute to silence or quit to exit. Commands have no echo from the app.\n"
+
+// The CLI owns stdout for the lifetime of the process. A blocked Write may
+// outlive shutdown, so the writer must hold no stream or callback resources.
+func writeStartup(ctx context.Context, w io.Writer, message string) error {
+	result := make(chan error, 1)
+	go func() {
+		n, err := io.WriteString(w, message)
+		if err == nil && n != len(message) {
+			err = io.ErrShortWrite
+		}
+		result <- err
+	}()
+	timer := time.NewTimer(2 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-timer.C:
+		return errors.New("Timed out writing startup instructions")
+	case err := <-result:
+		return err
+	}
+}
+
+func control(ctx context.Context, r *route, in io.Reader, w io.Writer, report string) error {
+	defer r.active.Load().SetMuted(true)
+	// Accept unmute only after the entire startup message has been written.
+	if err := writeStartup(ctx, w, report+prompt); err != nil || ctx.Err() != nil {
+		return err
+	}
+	lines := make(chan string)
+	done := make(chan struct{})
+	defer close(done)
+	scanner := bufio.NewScanner(in)
+	go func() {
+		defer close(lines)
+		for scanner.Scan() {
+			select {
+			case lines <- scanner.Text():
+				if scanner.Text() == "quit" {
+					return
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if err := r.streamError(); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		case line, ok := <-lines:
+			if !ok {
+				return scanner.Err()
+			}
+			switch line {
+			case "quit":
+				return nil
+			case "unmute":
+				if ctx.Err() != nil {
+					return nil
+				}
+				r.active.Load().SetMuted(false)
+			default:
+				// Both "mute" and unrecognized input fail closed.
+				r.active.Load().SetMuted(true)
+			}
+		}
+	}
+}
+
+func (r *route) streamError() error {
+	if err := r.faultError(); err != nil {
+		return err
+	}
+	if r.stopped.Load() {
+		return errStopped
+	}
+	return nil
+}
+
+func hasNAM(p config.Preset) bool {
+	if p.Rig == nil {
+		return p.ModelFile != ""
+	}
+	return slices.ContainsFunc(p.Rig.Blocks, func(b dsp.Block) bool { return b.Kind == "nam" })
+}
+
+// prepareFixed captures the decision before the stream can start callbacks.
+func prepareFixed(ctx context.Context, cfg config.Config, d *diagnostics, check singleBudget) (*dsp.Mono, error) {
+	var mono *dsp.Mono
+	var err error
+	var result admission
+	if cfg.Oversample {
+		var ready *library.Ready
+		ready, result, err = prepareOversample(ctx, cfg.Preset, cfg.Audio, check)
+		if err == nil {
+			mono = ready.Mono
+		}
+	} else {
+		mono, err = prepare(cfg.Preset)
+	}
+	if err == nil && d != nil && d.NAM != nil {
+		d.NAM.prepared(cfg, mono.OversampleDelay(), result)
+	}
+	return mono, err
+}

@@ -1,0 +1,148 @@
+//go:build cgo
+
+package audio
+
+import (
+	"context"
+	"time"
+
+	"github.com/mopemope/fretty.go/internal/config"
+)
+
+// All timestamps use one monotonic origin across device restarts.
+// No model, preset or device identifiers are retained.
+type libraryReport struct {
+	Version         int             `json:"version"`
+	Mode            string          `json:"mode"`
+	Started         time.Time       `json:"started_at"`
+	Requested       int             `json:"requested_frames"`
+	Streams         []*streamReport `json:"streams"`
+	Dropped         uint64          `json:"streams_dropped"`
+	SwitchesDropped uint64          `json:"switches_dropped"`
+	SetupError      string          `json:"setup_error,omitempty"`
+	Oversample      bool            `json:"requested_2x"`
+	remaining       int
+	awaitingRestart *streamReport
+}
+
+type streamReport struct {
+	Delay     int             `json:"nam_delay_samples"`
+	Closing   time.Duration   `json:"closing_at_ns,omitempty"`
+	Open      time.Duration   `json:"open_at_ns"`
+	Started   time.Duration   `json:"started_at_ns,omitempty"`
+	Closed    time.Duration   `json:"closed_at_ns"`
+	Input     *uint32         `json:"input_period_frames"`
+	Output    *uint32         `json:"output_period_frames"`
+	Fault     *event          `json:"first_audio_error"`
+	Regular   blockLoad       `json:"non_transition"`
+	Switches  []*switchRecord `json:"switches"`
+	RestartNS time.Duration   `json:"restart_ns,omitempty"`
+	Restart   bool            `json:"restart_requested"`
+	traces    []*switchTrace
+	last      *switchTrace
+}
+
+func newLibraryReport(cfg config.Config) *libraryReport {
+	return &libraryReport{Version: 4, Mode: "library", Oversample: cfg.Oversample, Started: time.Now(), Requested: cfg.Audio.BlockFrames,
+		Streams: make([]*streamReport, 0, 64), remaining: 128}
+}
+
+func (l *libraryReport) stream(cfg config.Config) *diagnostics {
+	d := newDiagnostics(cfg, true)
+	d.now = func() time.Duration { return time.Since(l.Started) }
+	s := &streamReport{Switches: []*switchRecord{}}
+	d.live = s
+	if len(l.Streams) < cap(l.Streams) {
+		l.Streams = append(l.Streams, s)
+	} else {
+		l.Dropped++
+	}
+	return d
+}
+
+func (l *libraryReport) request(d *diagnostics) func(context.Context, bool) context.Context {
+	return func(ctx context.Context, live bool) context.Context {
+		s := d.live
+		s.last = nil
+		if l.remaining == 0 || l.Dropped != 0 {
+			l.SwitchesDropped++
+			return ctx
+		}
+		l.remaining--
+		t := &switchTrace{}
+		t.record.Requested = d.now()
+		t.record.Live = live
+		s.last = t
+		s.traces = append(s.traces, t)
+		return context.WithValue(ctx, switchKey{}, t)
+	}
+}
+
+// Data owns the counters until stream.close joins it. An untracked fade
+// after the detail cap must not contaminate the steady-path sample.
+func (d *diagnostics) recordLibrary(obs fadeObservation, start, end time.Duration, n uint32) {
+	s := d.live
+	if !obs.pending {
+		s.Regular.add(start, end, n, d.previous, d.previousFrames)
+	} else if obs.trace != nil {
+		r := &obs.trace.record
+		r.Load.add(start, end, n, d.previous, d.previousFrames)
+		if obs.fading && r.FadeStart == 0 {
+			r.FadeStart = start
+		}
+		if obs.applied {
+			r.Applied = end
+		}
+		if obs.abort != "" {
+			r.Abort = obs.abort
+		}
+	}
+	d.Count++
+	d.previous, d.previousFrames = start, n
+}
+
+func (l *blockLoad) finish() {
+	l.P99 = percentile99(&l.histogram, l.Count, l.Max)
+}
+
+func (l *libraryReport) finishStream(d *diagnostics, restart bool) {
+	s := d.live
+	// The next stream can start successfully even if it exceeds the log cap.
+	// Consume the pending restart once, including on a failed open.
+	if prev := l.awaitingRestart; prev != nil && s.Started != 0 {
+		prev.RestartNS = s.Started - prev.Closing
+	}
+	l.awaitingRestart = nil
+	if restart && s.Closing != 0 && l.Dropped == 0 {
+		l.awaitingRestart = s
+	}
+	s.Closed = d.now()
+	s.Input, s.Output = d.InputPeriod, d.OutputPeriod
+	if d.fault.Kind != "" {
+		s.Fault = &d.fault
+	}
+	s.Restart = restart
+	s.Regular.finish()
+	for _, t := range s.traces {
+		r := &t.record
+		r.Load.finish()
+		r.Decision = "not_evaluated"
+		if v := t.preflight.Load(); v != nil {
+			r.Decision = v.(string)
+		}
+		switch {
+		case r.Applied != 0:
+			r.Outcome = "gapless"
+		case restart && t == s.last && r.Live:
+			r.Outcome = "fallback"
+			if r.Decision == "admitted" && r.Load.Count == 0 && r.Abort == "" {
+				r.Abort = "not_started"
+			}
+		case restart && t == s.last:
+			r.Outcome = "stopped"
+		default:
+			r.Outcome = "incomplete"
+		}
+		s.Switches = append(s.Switches, r)
+	}
+}

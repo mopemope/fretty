@@ -1,0 +1,11 @@
+{
+ "version":1,"started_at":"2026-12-01T00:00:00Z","ui":"tui","mode":"nam",
+ "requested_frames":256,"input_period_frames":null,"output_period_frames":128,
+ "callbacks":2,"min_frames":128,"max_frames":256,
+ "go_max_ns":6000000,"go_max_at_ns":14000000,"go_p99_ns":6000000,"go_over_budget":1,
+ "interval_max_ns":8000000,"interval_max_at_ns":8000000,"interval_over_budget":1,
+ "mute_changes":[{"at_ns":0,"kind":"mute"},{"at_ns":8000000,"kind":"unmute"}],
+ "mute_changes_dropped":0,"last_block_end_ns":14000000,
+ "events":[{"at_ns":8000000,"kind":"interval_over_budget"},{"at_ns":14000000,"kind":"go_over_budget"}],
+ "events_dropped":0,"first_audio_error":null
+}

@@ -1,0 +1,547 @@
+package dsp
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"strings"
+)
+
+type Block struct {
+	// Preserve proposal path and metadata restrictions across saves and recovery.
+	ToneAsset bool     `json:"tone_asset,omitzero"`
+	SHA256    string   `json:"sha256,omitempty"`
+	Author    string   `json:"author,omitempty"`
+	Source    string   `json:"source,omitempty"`
+	License   string   `json:"license,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
+
+	EQ             EQ      `json:"eq,omitzero"`
+	Normalize      bool    `json:"normalize"`
+	Calibrate      bool    `json:"calibrate,omitzero"`
+	SendCalibrated bool    `json:"send_calibrated,omitzero"`
+	ID             string  `json:"id"`
+	Branch         string  `json:"branch,omitempty"`
+	Kind           string  `json:"kind"`
+	Role           string  `json:"role"`
+	File           string  `json:"file"`
+	Size           string  `json:"size,omitempty"`
+	InDB           int     `json:"in_db"`
+	OutDB          int     `json:"out_db"`
+	Mix            float32 `json:"mix"`
+	Bypass         bool    `json:"bypass"`
+}
+
+type Rig struct {
+	Pitch     Pitch    `json:"pitch,omitzero"`
+	Mixer     *Mixer   `json:"mixer,omitempty"`
+	Gate      Gate     `json:"gate"`
+	Master    Master   `json:"master"`
+	FullScale *float64 `json:"-"`
+	Blocks    []Block  `json:"blocks"`
+}
+
+// SplitIndex returns the shared prefix length. Within each branch the
+// original block order and edit indices are preserved.
+func (r Rig) SplitIndex() (int, error) {
+	split := len(r.Blocks)
+	var left, right, merged bool
+	for i, b := range r.Blocks {
+		switch b.Branch {
+		case "":
+			if left || right {
+				return 0, fmt.Errorf("%q: set branch to post for a shared stage after a split", b.ID)
+			}
+			continue
+		case "left", "right":
+			if merged {
+				return 0, fmt.Errorf("%q: cannot split again after merging", b.ID)
+			}
+			left = left || b.Branch == "left"
+			right = right || b.Branch == "right"
+		case "post":
+			if !left || !right {
+				return 0, fmt.Errorf("%q: both left and right are required before post", b.ID)
+			}
+			merged = true
+		default:
+			return 0, fmt.Errorf("%q: set branch to left, right or post", b.ID)
+		}
+		split = min(split, i)
+	}
+	if left != right {
+		return 0, fmt.Errorf("A split requires both left and right branches")
+	}
+	if r.Mixer != nil {
+		if !left {
+			return 0, fmt.Errorf("Mixer requires a split Rig")
+		}
+		if err := r.Mixer.validate(); err != nil {
+			return 0, err
+		}
+	}
+	return split, nil
+}
+
+// Every output receiving a calibrated send must have a downstream NAM.
+func (r Rig) hasReceiver(index int) bool {
+	branch := r.Blocks[index].Branch
+	var left, right bool
+	for _, later := range r.Blocks[index+1:] {
+		if later.Kind != "nam" {
+			continue
+		}
+		if later.Branch == branch || later.Branch == "post" {
+			return true
+		}
+		left = left || later.Branch == "left"
+		right = right || later.Branch == "right"
+	}
+	return branch == "" && left && right
+}
+
+type stage struct {
+	merged bool
+	second *irChannel
+	right  bool
+	active bool
+
+	model      namProcessor
+	ir         *fir
+	pre, post  equalizer
+	correction float32
+	input      float32
+}
+
+// Each IR after the merge needs independent right-channel history.
+type irChannel struct {
+	ir        *fir
+	pre, post equalizer
+}
+
+type rightChannel struct {
+	master  equalizer
+	scratch [512]float32 // right output for mono-only callers
+}
+
+type chain struct {
+	bypassDelay laneState
+	muted       bool
+	pitch       *shifter
+	mixer       *branchMixer
+	right       *rightChannel
+	stereoIR    bool
+	splitAt     int
+	gate        gateState
+	master      equalizer
+	stages      []stage
+	dry         [512]float32
+}
+
+// DirectAssetPath rejects symbolic links in the file or its parent directories.
+func DirectAssetPath(path string) bool {
+	resolved, err := filepath.EvalSymlinks(path)
+	return err == nil && resolved == filepath.Clean(path)
+}
+
+// ReadAsset checks the same bytes that will be decoded, including bypassed stages.
+func (b Block) ReadAsset() ([]byte, string, error) {
+	if b.ToneAsset && b.SHA256 == "" {
+		return nil, "", errors.New("Missing proposal asset SHA256")
+	}
+	if b.ToneAsset && !DirectAssetPath(b.File) {
+		return nil, "", errors.New("Cannot verify proposal asset path")
+	}
+	var data []byte
+	var err error
+	switch b.Kind {
+	case "nam":
+		data, err = readNAM(b.File)
+	case "ir":
+		data, err = readAsset(b.File, 1<<20, fmt.Errorf("IR exceeds 1 MiB"))
+	default:
+		return nil, "", fmt.Errorf("Set kind to nam or ir")
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	if b.SHA256 != "" && !strings.EqualFold(b.SHA256, digest) {
+		return nil, "", fmt.Errorf("Changed (SHA256 mismatch): %q", b.File)
+	}
+	return data, digest, nil
+}
+
+// ReadBlockAsset uses the same zero-based index as the editor. Put the
+// location and cause before unbounded IDs and paths for narrow displays.
+func (r Rig) ReadBlockAsset(i int) ([]byte, string, error) {
+	if i < 0 || i >= len(r.Blocks) {
+		return nil, "", fmt.Errorf("Stage index out of range: %d", i)
+	}
+	b := r.Blocks[i]
+	data, hash, err := b.ReadAsset()
+	if err != nil {
+		var pathErr *fs.PathError
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			err = fmt.Errorf("Not found %q: %w", filepath.Base(b.File), err)
+		case errors.Is(err, fs.ErrPermission):
+			err = fmt.Errorf("Permission denied: %w", err)
+		case errors.As(err, &pathErr):
+			err = fmt.Errorf("Load failed (%v): %w", pathErr.Err, err)
+		}
+		if b.Kind != "nam" && b.Kind != "ir" {
+			return nil, "", fmt.Errorf("Stage %d %w (ID %q)", i+1, err, b.ID)
+		}
+		return nil, "", fmt.Errorf("Stage %d %s %w (ID %q)", i+1, strings.ToUpper(b.Kind), err, b.ID)
+	}
+	return data, hash, nil
+}
+
+func (r Rig) Prepare() (*Mono, error) { return r.prepare(false) }
+
+// Prepare2x builds a private candidate. Playback requires a separate budget check.
+func (r Rig) Prepare2x() (*Mono, error) { return r.prepare(true) }
+
+func (r Rig) prepare(doubled bool) (*Mono, error) {
+	var left, right int
+	if len(r.Blocks) < 1 || len(r.Blocks) > 8 {
+		return nil, fmt.Errorf("Specify 1 to 8 blocks")
+	}
+	split, err := r.SplitIndex()
+	if err != nil {
+		return nil, err
+	}
+	if err := r.Pitch.Validate(); err != nil {
+		return nil, err
+	}
+	c := &chain{splitAt: split}
+	var probe *chain
+	if r.Mixer != nil && r.Mixer.ShouldAlign() {
+		probe = &chain{right: &rightChannel{}}
+	}
+	if split < len(r.Blocks) {
+		c.right = &rightChannel{}
+	}
+	remaining := roomBudget
+	seen := map[string]bool{}
+	e := Edit{Gate: r.Gate, Master: r.Master}
+	if e.Gate == (Gate{}) {
+		e.Gate = DefaultGate()
+	}
+	c.pitch = r.Pitch.prepare()
+	mono := &Mono{chain: c, dryGain: 1}
+	for index, b := range r.Blocks {
+		if b.ID == "" || seen[b.ID] {
+			return nil, fmt.Errorf("Block ID %q is empty or duplicated", b.ID)
+		}
+		seen[b.ID] = true
+		if b.EQ == (EQ{}) {
+			b.EQ = DefaultEQ()
+		}
+		e.Blocks[index] = BlockEdit{b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
+		s := stage{right: b.Branch == "right", merged: b.Branch == "post"}
+		var info NAMInfo
+		data, _, err := r.ReadBlockAsset(index)
+		if err != nil {
+			return nil, err
+		}
+		size := b.Size
+		switch b.Kind {
+		case "nam":
+			if size == "" {
+				size = "default"
+			}
+			m, err := NewSizedNAM(data, size)
+			if err != nil {
+				return nil, fmt.Errorf("%q: %w", b.ID, err)
+			}
+			s.model = m.model
+			info = m.info
+			if len(r.Blocks) == 1 {
+				mono.info = info
+			}
+		case "ir":
+			if b.Size != "" {
+				return nil, fmt.Errorf("%q: remove size from the IR stage", b.ID)
+			}
+			limit := b.irLimit()
+			build := newFIR
+			taps, err := decodeWave(data, limit)
+			if err != nil {
+				return nil, fmt.Errorf("%q: %w", b.ID, err)
+			}
+			if limit == maxRoomTaps {
+				build = newRoom
+				channels := len(taps)
+				if s.merged {
+					channels = 2
+				}
+				remaining -= channels * roomBytes(len(taps[0]))
+				if remaining < 0 {
+					return nil, fmt.Errorf("%q: Room / Reverb IR exceeds the 8 MiB Rig memory limit", b.ID)
+				}
+			}
+			s.ir = build(taps[0])
+			if s.merged {
+				// One set of mono taps may be shared, never the FIR history.
+				s.second = &irChannel{ir: build(taps[len(taps)-1])}
+			} else if len(taps) == 2 {
+				if split < len(r.Blocks) {
+					return nil, fmt.Errorf("%q: use a mono IR before the merge", b.ID)
+				}
+				if index != len(r.Blocks)-1 {
+					return nil, fmt.Errorf("%q: move the stereo IR to the final stage", b.ID)
+				}
+				c.right = &rightChannel{}
+				s.second = &irChannel{ir: build(taps[1])}
+			}
+			if len(taps) == 2 {
+				c.stereoIR = true
+			}
+		default:
+			return nil, fmt.Errorf("%q: set kind to nam or ir", b.ID)
+		}
+		if b.SendCalibrated && !r.hasReceiver(index) {
+			return nil, fmt.Errorf("%q: each output path needs a downstream NAM", b.ID)
+		}
+		adj, err := b.correction(info, r.FullScale)
+		if err != nil {
+			return nil, fmt.Errorf("%q: %w", b.ID, err)
+		}
+		mono.corrections[index] = adj
+		s.input, s.correction = float32(linear(adj.Input)), float32(linear(adj.Output))
+		if probe != nil && index >= split && !s.merged {
+			if !b.Bypass && b.Kind == "ir" && (b.Role == "room" || b.Role == "reverb") {
+				probe = nil // The bounded probe cannot measure a long reverb tail.
+			} else if err := probe.addProbeStage(s, data, size, b.Bypass); err != nil {
+				return nil, fmt.Errorf("%q: Align: %w", b.ID, err)
+			}
+		}
+		// Align measures asset lag at 1x. Account for the fixed delay separately.
+		if doubled && s.model != nil {
+			odd, err := NewSizedNAM(data, size)
+			if err != nil {
+				return nil, fmt.Errorf("%q: %w", b.ID, err)
+			}
+			s.model = newDoubleNAM(s.model, odd.model, s.merged)
+			if b.Branch != "right" {
+				left += namDelay
+			}
+			if b.Branch != "left" {
+				right += namDelay
+			}
+		}
+		c.stages = append(c.stages, s)
+	}
+	p, err := e.compile(len(r.Blocks))
+	if err != nil {
+		return nil, err
+	}
+	if max(left, right) > 0 {
+		mono.oversampleDelay = max(left, right)
+		c.bypassDelay.delay = make([]float32, mono.oversampleDelay)
+	}
+	if r.Mixer != nil || left != right {
+		mix := DefaultMixer()
+		if r.Mixer != nil {
+			mix = *r.Mixer
+		}
+		mix.Left.DelaySamples += max(0, right-left)
+		mix.Right.DelaySamples += max(0, left-right)
+		lag := 0
+		if probe != nil {
+			lag = probe.measureLag(p, split)
+		}
+		c.mixer = mix.prepare(lag)
+	}
+	mono.effects.Store(p)
+	return mono, nil
+}
+
+func (m *Mono) wet(x, right []float32) bool {
+	if m.chain == nil {
+		m.model.Process(x, x)
+		return true
+	}
+	p := m.effects.Load()
+	for len(x) > 0 {
+		n := min(len(x), 512)
+		var r []float32
+		if right != nil {
+			r, right = right[:n], right[n:]
+		}
+		if !m.chain.process(x[:n], r, p) {
+			return false
+		}
+		x = x[n:]
+	}
+	return true
+}
+
+func (c *chain) process(left, right []float32, p *plan) bool {
+	if p.Gate.Enabled {
+		c.gate.process(left, p.gate)
+	} else {
+		c.gate = gateState{}
+	}
+	if c.pitch != nil && !c.pitch.process(left) {
+		return false
+	}
+	mixer := c.mixer
+	for i := range c.stages {
+		s, b, a := &c.stages[i], &p.Blocks[i], &p.params[i]
+		if mixer != nil && s.merged {
+			if !mixer.process(left, right) {
+				return false
+			}
+			mixer = nil
+		}
+		if i == c.splitAt {
+			copy(right, left)
+		}
+		x := left
+		if s.right {
+			x = right
+		}
+		d, doubled := s.model.(*doubleNAM)
+		if doubled {
+			d.alignDry(x, right, c.dry[:len(x)], b.Bypass)
+		}
+		if b.Bypass {
+			if s.second != nil && !s.merged {
+				copy(right, x)
+			}
+			if !s.bypass(c.dry[:len(x)]) {
+				return false
+			}
+			continue
+		}
+		s.active = true
+		dry := c.dry[:len(x)]
+		if s.merged && s.second != nil {
+			// Finish R before reusing the dry scratch for L.
+			if b.Mix != 1 {
+				copy(dry, right)
+			}
+			if !scale(right, a.in*s.input) || !s.second.pre.process(right, &a.pre) {
+				return false
+			}
+			s.second.ir.process(right)
+			if !finishStage(right, dry, nil, &s.second.post, a, b.Mix, s.correction) {
+				return false
+			}
+		}
+		if !doubled && b.Mix != 1 {
+			copy(dry, x)
+		}
+		var monoRight []float32
+		if s.merged && s.model != nil {
+			// Average once before mono processing. Keep R intact for dry Mix.
+			monoRight = right
+			if !doubled {
+				for j, l := range x {
+					x[j] = float32((float64(l) + float64(right[j])) * .5)
+				}
+			}
+		}
+		if !scale(x, a.in*s.input) || !s.pre.process(x, &a.pre) {
+			return false
+		}
+		if s.second != nil && !s.merged {
+			// Serial stereo cab: pre-EQ and dry signal are shared.
+			copy(right, x)
+			s.second.ir.process(right)
+			if !finishStage(right, dry, nil, &s.second.post, a, b.Mix, s.correction) {
+				return false
+			}
+		}
+		if s.ir != nil {
+			s.ir.process(x)
+		} else {
+			s.model.Process(x, x)
+		}
+		if !finishStage(x, dry, monoRight, &s.post, a, b.Mix, s.correction) {
+			return false
+		}
+	}
+	if mixer != nil && !mixer.process(left, right) {
+		return false
+	}
+	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
+}
+
+func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, mix, correction float32) bool {
+	if !scale(x, correction) || !post.process(x, &a.post) {
+		return false
+	}
+	for j, v := range x {
+		if !finite(v) {
+			return false
+		}
+		if monoRight != nil {
+			r := v
+			if mix != 1 {
+				r = v*mix + monoRight[j]*(1-mix)
+			}
+			monoRight[j] = r * a.out
+			if !finite(monoRight[j]) {
+				return false
+			}
+		}
+		if mix != 1 {
+			v = v*mix + dry[j]*(1-mix)
+		}
+		x[j] = v * a.out
+		if !finite(x[j]) {
+			return false
+		}
+	}
+	return true
+}
+
+func scale(x []float32, gain float32) bool {
+	if gain != 1 {
+		for i := range x {
+			x[i] *= gain
+			if !finite(x[i]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+func (c *Controls) Correction(i int) Correction { return c.corrections[i] }
+
+// Drop pending FIR and EQ tails when a block leaves the signal path.
+// A previously active NAM must keep advancing with silence, even when
+// muted. Rebuilding or resetting it in the callback would allocate.
+func (s *stage) bypass(scratch []float32) bool {
+	if s.active {
+		s.active = false
+		s.pre, s.post = equalizer{}, equalizer{}
+		if d, ok := s.model.(*doubleNAM); ok {
+			// Bypass still needs the continuously delayed dry signal.
+			d.resetFilters()
+		}
+		if s.ir != nil {
+			s.ir.reset()
+			if s.second != nil {
+				s.second.ir.reset()
+				s.second.pre, s.second.post = equalizer{}, equalizer{}
+			}
+		}
+	}
+	if s.model != nil {
+		clear(scratch)
+		s.model.Process(scratch, scratch)
+		for _, v := range scratch {
+			if !finite(v) {
+				return false
+			}
+		}
+	}
+	return true
+}

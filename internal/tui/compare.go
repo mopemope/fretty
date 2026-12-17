@@ -1,0 +1,72 @@
+package tui
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+// Comparison shares only playback commands and progress with the callback.
+// Names and the common peak trim are immutable after preparation.
+type Comparison struct {
+	Names      [2]string
+	TrimDB     float64
+	Second     atomic.Bool
+	Generation atomic.Uint64 // increment before each unmute
+	Frame      atomic.Uint32
+}
+
+func (p panel) comparisonLines(w int, state string) []string {
+	c := p.comparison
+	title := "FRETTY  RIFF COMPARE"
+	lines := []string{
+		title + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state,
+		"", "",
+		fmt.Sprintf("  %4.2f / 4.00 s   TRIM %.1f dB", float64(c.Frame.Load())/48000, c.TrimDB),
+		gainRow("OUTPUT", p.output, true, w),
+		meterRow("MIX", p.current.Input, p.held.Input, w),
+		meterRow("POST", p.current.Output, p.held.Output, w),
+		"c Switch model   ←→ Output",
+		p.muteKey(),
+		"r Reset peaks   q Quit",
+	}
+	second := c.Second.Load()
+	names := comparisonNames(c.Names, w-5)
+	for i, name := range names {
+		mark := " "
+		if second == (i == 1) {
+			mark = "›"
+		}
+		lines[i+1] = fmt.Sprintf("%s %d  %s", mark, i+1, name)
+	}
+	return lines
+}
+
+// If truncation hides the only difference, elide the common prefix first.
+// Quote before truncating so a filename cannot inject terminal commands.
+func comparisonNames(paths [2]string, width int) [2]string {
+	if filepath.Base(paths[0]) != filepath.Base(paths[1]) {
+		for i, path := range paths {
+			paths[i] = filepath.Base(path)
+		}
+	}
+	var names [2]string
+	for i, path := range paths {
+		paths[i] = fmt.Sprintf("%q", path)
+		names[i] = ansi.Truncate(paths[i], width, "…")
+	}
+	if names[0] == names[1] && paths[0] != paths[1] {
+		a, b := []rune(paths[0]), []rune(paths[1])
+		n := 0
+		for n < len(a) && n < len(b) && a[n] == b[n] {
+			n++
+		}
+		for i, path := range [][]rune{a, b} {
+			names[i] = ansi.Truncate("…"+string(path[n:]), width, "…")
+		}
+	}
+	return names
+}

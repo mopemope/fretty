@@ -1,0 +1,342 @@
+package tui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"syscall"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/tuner"
+)
+
+func TestMIDIStream(t *testing.T) {
+	if !ValidMIDIPath("/dev/snd/midiC12D0") || ValidMIDIPath("/dev/snd/midiC0D0/../pcm") || ValidMIDIPath("") {
+		t.Fatal("path")
+	}
+	for _, idle := range []bool{false, true} {
+		var pipe [2]int
+		if err := syscall.Pipe2(pipe[:], syscall.O_NONBLOCK); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		var events []midiEvent
+		go func() {
+			defer close(done)
+			defer syscall.Close(pipe[0])
+			readMIDI(ctx, pipe[0], func(m tea.Msg) { events = append(events, m.(midiEvent)) })
+		}()
+		if idle {
+			cancel()
+		} else {
+			// Running status, interleaved clock, other channels and SysEx.
+			if _, err := syscall.Write(pipe[1], []byte{0xb0, 20, 0xf8, 127, 21, 0, 0xb1, 7, 30, 0xc0, 2, 3, 0xf0, 1, 2, 0xf7, 0xb0, 11, 0x90, 1, 2}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		syscall.Close(pipe[1])
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("reader did not exit")
+		}
+		cancel()
+		if !idle && !slices.Equal(events, []midiEvent{{false, 20, 127}, {false, 21, 0}, {true, 2, 0}, {true, 3, 0}}) {
+			t.Fatal(events)
+		}
+	}
+}
+func TestMIDIControls(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	cc := func(n, v byte) {
+		m, _ := p.Update(midiEvent{number: n, value: v})
+		p = m.(panel)
+		if !p.muted || !p.controls.Muted() {
+			t.Fatal("unmuted")
+		}
+	}
+	cc(7, 0)
+	cc(11, 127)
+	cc(20, 0)
+	if p.output != dsp.MinGainDB || p.input != dsp.MaxGainDB || !p.controls.Settings().Blocks[0].Bypass {
+		t.Fatal("gain/bypass")
+	}
+	cc(20, 64)
+	cc(64, 127)
+	next, _ := p.Update(tea.KeyPressMsg{Code: 'd'})
+	p = next.(panel)
+	cc(64, 127)
+	if !p.tuning() || p.target != dropD || p.controls.Settings().Blocks[0].Bypass {
+		t.Fatal("tuner or block")
+	}
+	cc(64, 0)
+	if p.tuning() {
+		t.Fatal("still tuning")
+	}
+	cc(64, 127)
+	if !p.tuning() || p.target != 0 {
+		t.Fatal("MIDI should reopen in chromatic mode")
+	}
+	cc(64, 0)
+	p.blurred = true
+	cc(7, 127)
+	if p.output != dsp.MinGainDB {
+		t.Fatal("blur")
+	}
+}
+func midiPresets(t *testing.T) (panel, *library.Session) {
+	t.Helper()
+	p, s := testLibrary(t)
+	q := p.currentPreset()
+	for _, name := range []string{"a", "b", "c"} {
+		q.Name = name
+		if err := library.SaveAs(s.Dir, name+".json", q); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.IncludeSaved(name + ".json"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p, s
+}
+
+func TestMIDIPreset(t *testing.T) {
+	p, s := midiPresets(t)
+	for _, step := range []struct {
+		event midiEvent
+		want  string
+	}{
+		{midiEvent{program: true, number: 1}, "b"},
+		{midiEvent{number: 80, value: 127}, "c"},
+		{midiEvent{number: 80, value: 127}, "a"},
+		{midiEvent{number: 81, value: 127}, "c"},
+	} {
+		s.Next = nil
+		m, cmd := p.Update(step.event)
+		if cmd == nil {
+			t.Fatal("missing switch")
+		}
+		if _, again := m.Update(midiEvent{number: 7, value: 127}); again != nil {
+			t.Fatal("busy")
+		}
+		m, _ = m.Update(tea.KeyPressMsg{Code: 'p', Text: "p"})
+		if m.(panel).browser.queued != "" {
+			t.Fatal("stale draft queued")
+		}
+		m, _ = m.Update(cmd())
+		if !m.(panel).muted || s.Next == nil || s.Next.Preset.Name != step.want || !s.Next.Mono.Muted() {
+			t.Fatalf("want %s", step.want)
+		}
+		p = sessionPanel(s.Next, s)
+	}
+}
+
+func TestMIDIDuplicateRig(t *testing.T) {
+	p, s := testLibrary(t)
+	q := p.currentPreset()
+	for _, file := range []string{"a.json", "b.json", "c.json"} {
+		if file == "c.json" {
+			q.Name = "third"
+		}
+		if err := library.SaveAs(s.Dir, file, q); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.IncludeSaved(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A and B contain identical JSON. PC 1 selects B, so next must select C.
+	for _, event := range []midiEvent{{program: true, number: 1}, {number: 80, value: 127}} {
+		s.Next = nil
+		m, cmd := p.Update(event)
+		if cmd == nil {
+			t.Fatal("missing switch")
+		}
+		m.Update(cmd())
+		if s.Next == nil {
+			t.Fatal("no preset")
+		}
+		p = sessionPanel(s.Next, s)
+	}
+	if s.Next.Preset.Name != "third" {
+		t.Fatal("stuck on duplicate Rig")
+	}
+}
+
+func TestMIDILatestPreset(t *testing.T) {
+	p, s := midiPresets(t)
+	pc := func(n byte) midiEvent { return midiEvent{program: true, number: n} }
+	next := midiEvent{number: 80, value: 127}
+	prev := midiEvent{number: 81, value: 64}
+	m, load := p.Update(pc(0))
+	// Even a result already on its way to the UI must not be applied.
+	stale := load()
+	for _, event := range []midiEvent{next, next, pc(0), prev, prev, pc(99), {number: 80, value: 0}, {number: 7, value: 127}} {
+		var cmd tea.Cmd
+		m, cmd = m.Update(event)
+		if cmd != nil || s.Next != nil {
+			t.Fatal("parallel preparation")
+		}
+	}
+	checkLibraryView(t, m.(panel), "Apply preparing", `"b"`)
+	m, last := m.Update(stale)
+	checkLibraryView(t, m.(panel), "Apply preparing", `"b"`)
+	if last == nil || s.Next != nil || m.(panel).output != p.output {
+		t.Fatal("stale result applied or gain changed")
+	}
+	m, _ = m.Update(last())
+	if s.Next == nil || s.Next.Preset.Name != "b" || !s.Next.Mono.Muted() || !m.(panel).muted {
+		t.Fatal("expected muted B")
+	}
+}
+
+func TestMIDICancelInFlight(t *testing.T) {
+	p, s := midiPresets(t)
+	started := make(chan struct{})
+	s.PreparePlayback = func(ctx context.Context, q config.Preset) (*library.Ready, error) {
+		if q.Name == "a" {
+			close(started)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(2 * time.Second):
+				return nil, context.DeadlineExceeded
+			}
+		}
+		return library.Prepare(q)
+	}
+	m, load := p.Update(midiEvent{program: true})
+	result := make(chan tea.Msg, 1)
+	go func() { result <- load() }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker did not start")
+	}
+	m, _ = m.Update(midiEvent{number: 80, value: 127})
+	m, _ = m.Update(midiEvent{number: 80, value: 127})
+	stale := (<-result).(libraryResult)
+	if stale.err != context.Canceled {
+		t.Fatal("worker not canceled", stale.err)
+	}
+	m, cmd := m.Update(stale)
+	if cmd == nil {
+		t.Fatal("missing replacement")
+	}
+	m.Update(cmd())
+	if s.Next == nil || s.Next.Preset.Name != "c" {
+		t.Fatal("next twice must select C")
+	}
+}
+
+func TestMIDICancelPending(t *testing.T) {
+	for _, stop := range []tea.Msg{tea.BlurMsg{}, tea.WindowSizeMsg{Width: 1, Height: 1}, tea.KeyPressMsg{Code: tea.KeyEsc}, tea.KeyPressMsg{Code: 'm', Text: "m"}} {
+		p, s := midiPresets(t)
+		p.mute(false)
+		s.Evaluate = func(context.Context, config.Preset, *library.Ready) (*library.Fade, error) {
+			t.Fatal("evaluated canceled target")
+			return nil, nil
+		}
+		m, load := p.Update(midiEvent{program: true})
+		m, _ = m.Update(midiEvent{program: true, number: 1})
+		m, _ = m.Update(stop)
+		m, _ = m.Update(midiEvent{program: true, number: 2})
+		m, cmd := m.Update(load())
+		if cmd != nil || s.Next != nil || m.(panel).browser.busy {
+			t.Fatalf("switch after %T", stop)
+		}
+		if key, ok := stop.(tea.KeyPressMsg); !ok || key.Code != tea.KeyEsc {
+			if !p.controls.Muted() {
+				t.Fatalf("unmuted after %T", stop)
+			}
+		}
+	}
+}
+
+func TestMIDISupersedeBeforeFade(t *testing.T) {
+	p, s := midiPresets(t)
+	p.mute(false)
+	var started string
+	s.Evaluate = func(ctx context.Context, _ config.Preset, next *library.Ready) (*library.Fade, error) {
+		return &library.Fade{Mono: next.Mono, Start: func() library.PollFade {
+			if ctx.Err() != nil || started != "" {
+				t.Fatal("stale or duplicate fade")
+			}
+			started = next.Preset.Name
+			return func() (bool, bool) { return true, true }
+		}}, nil
+	}
+	pc := func(n byte) midiEvent { return midiEvent{program: true, number: n} }
+	m, first := p.Update(pc(0))
+	stale := first()
+	m, _ = m.Update(pc(1))
+	m, second := m.Update(stale)
+	if second == nil || started != "" {
+		t.Fatal("did not discard prepared fade")
+	}
+	m, cmd := m.Update(second())
+	if cmd != nil || started != "b" {
+		t.Fatal("wrong fade", started)
+	}
+	m, cmd = m.Update(pc(2))
+	if cmd != nil || m.(panel).browser.queued != "" {
+		t.Fatal("replaced a published fade")
+	}
+	m, _ = m.Update(meterTick{})
+	if m.(panel).browser.original.Name != "b" || s.Next != nil {
+		t.Fatal("handoff")
+	}
+}
+
+func BenchmarkMIDIRig(b *testing.B) {
+	entries := make([]library.Entry, library.MaxEntries)
+	for i := range entries {
+		entries[i].Kind = "rig"
+		entries[i].Path = "other"
+	}
+	entries[len(entries)-1].Path = "last"
+	b.ReportAllocs()
+	for b.Loop() {
+		if e := midiRig(entries, "last", midiEvent{number: 80, value: 127}); e == nil || e.Path != "other" {
+			b.Fatal("wrap")
+		}
+	}
+}
+
+func TestMIDIMuteCancelsWhileMuted(t *testing.T) {
+	p, s := midiPresets(t)
+	m, first := p.Update(midiEvent{program: true})
+	m, _ = m.Update(midiEvent{program: true, number: 1})
+	m, _ = m.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	m, cmd := m.Update(first())
+	if cmd != nil || s.Next != nil || m.(panel).browser.busy || !p.controls.Muted() {
+		t.Fatal("mute left a MIDI switch pending")
+	}
+}
+
+func TestMIDILatestInvalidKeepsOriginal(t *testing.T) {
+	p, s := midiPresets(t)
+	m, first := p.Update(midiEvent{program: true})
+	stale := first()
+	m, _ = m.Update(midiEvent{program: true, number: 1})
+	if err := os.Remove(filepath.Join(s.Dir, "b.json")); err != nil {
+		t.Fatal(err)
+	}
+	m, last := m.Update(stale)
+	if last == nil {
+		t.Fatal("missing replacement")
+	}
+	m, cmd := m.Update(last())
+	got := m.(panel)
+	if cmd != nil || s.Next != nil || got.controls != p.controls || got.browser.busy || got.browser.status == "" || got.browser.original.Name != "original" {
+		t.Fatal("failed replacement did not preserve original")
+	}
+}

@@ -1,0 +1,430 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"runtime/debug"
+	"strconv"
+	"strings"
+
+	"github.com/charmbracelet/x/term"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/diagnostics"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/tonemcp"
+	"github.com/mopemope/fretty.go/internal/tui"
+)
+
+const usage = `Usage:
+  fretty help | --help
+  fretty version
+  fretty diagnostics summary FILE
+  fretty diagnostics compare FILE FILE [FILE...]
+  fretty config init
+  fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
+  fretty config paths [--file PATH]  (show config and resolved paths)
+  fretty mcp --stdio [--allow-stage]
+  fretty tone search|plan|refine --json  (read JSON from stdin)
+  fretty tone evaluate --json [--stage]
+  fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
+  fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
+  fretty rig check --file PATH [--full-scale-dbu N]
+  fretty model check --file PATH.nam [--size default|smallest|full]
+  fretty tui [--file PATH] --library [DIR]  (offline editor)
+  fretty tui --demo     (interactive terminal, silent, no audio device)
+  fretty tui [--file PATH] --riff --compare A.nam B.nam  (Linux + cgo, compare models, starts muted)
+  fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
+  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
+  fretty nam [--file PATH] [--oversample 2] [--diagnostics PATH]     (Linux + cgo, requires model_file, starts muted)
+  fretty bypass [--file PATH] [--diagnostics PATH]  (Linux + cgo, starts muted)
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "mcp" {
+		stage := len(args) == 3 && args[2] == "--allow-stage"
+		if (len(args) != 2 && !stage) || args[1] != "--stdio" {
+			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage]")
+			return 2
+		}
+		if err := tonemcp.Serve(os.Stdin, stdout, stage); err != nil {
+			return 1
+		}
+		return 0
+	}
+	if len(args) > 0 && args[0] == "tone" {
+		return runTone(args[1:], os.Stdin, stdout)
+	}
+	switch {
+	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help"):
+		fmt.Fprint(stdout, usage)
+	case len(args) == 3 && args[0] == "diagnostics" && args[1] == "summary":
+		if err := diagnostics.Summary(stdout, args[2]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	case len(args) >= 4 && args[0] == "diagnostics" && args[1] == "compare":
+		if err := diagnostics.Compare(stdout, args[2:]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	case len(args) >= 2 && args[0] == "library" && args[1] == "list":
+		opts := args[2:]
+		var path, dir, query string
+		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
+			path, opts = opts[1], opts[2:]
+		}
+		if len(opts) >= 2 && opts[0] == "--dir" && opts[1] != "" {
+			dir, opts = opts[1], opts[2:]
+		}
+		if len(opts) == 2 && opts[0] == "--filter" {
+			query = opts[1]
+		} else if len(opts) != 0 {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
+		var cfg config.Config
+		if path != "" || dir == "" {
+			var err error
+			cfg, err = config.LoadResolved(path)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+		}
+		cfg.LibraryDir = dir
+		catalog, err := library.ScanConfig(cfg)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		for _, id := range catalog.Filter(query, false, false) {
+			e := catalog.Entries[id]
+			fmt.Fprintf(stdout, "%s  %d B  %q  %q  %q  %q  %q  %q\n", e.Kind, e.Bytes, e.Name, e.Author, e.Make, e.Gear, e.Tags, e.Path)
+		}
+		if catalog.Skipped != 0 {
+			fmt.Fprintf(stderr, "Skipped %d entries\n", catalog.Skipped)
+		}
+	case len(args) == 1 && args[0] == "version":
+		version := "devel"
+		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+			version = info.Main.Version
+		}
+		fmt.Fprintln(stdout, version)
+	case len(args) == 2 && args[0] == "tui" && args[1] == "--demo":
+		out, ok := stdout.(*os.File)
+		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
+			fmt.Fprintln(stderr, "tui --demo requires a terminal on stdin and stdout")
+			return 1
+		}
+		if err := tui.RunDemo(os.Stdin, out); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	case args[0] == "bypass" || args[0] == "nam" || args[0] == "tui":
+		opts := args[1:]
+		var path string
+		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
+			path, opts = opts[1], opts[2:]
+		}
+		if args[0] == "tui" && (len(opts) == 1 || len(opts) == 2 && opts[1] != "") && opts[0] == "--library" {
+			load := config.LoadResolved
+			if len(opts) == 2 {
+				load = optionalConfig
+			}
+			cfg, err := load(path)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			if len(opts) == 2 {
+				cfg.LibraryDir = opts[1]
+			}
+			out, ok := stdout.(*os.File)
+			if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
+				fmt.Fprintln(stderr, "Library editing requires an interactive terminal")
+				return 1
+			}
+			if err := tui.RunLibrary(os.Stdin, out, cfg); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 0
+		}
+		var preset, rig, diagnostics string
+		var scale *float64
+		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--rig" && opts[1] != "" {
+			rig, opts = opts[1], opts[2:]
+			if len(opts) >= 2 && opts[0] == "--full-scale-dbu" {
+				var err error
+				scale, err = fullScale(opts[1])
+				if err != nil {
+					fmt.Fprintln(stderr, err)
+					return 2
+				}
+				opts = opts[2:]
+			}
+		}
+		if rig == "" && args[0] == "tui" && len(opts) >= 2 && opts[0] == "--preset" && opts[1] != "" {
+			preset, opts = opts[1], opts[2:]
+		}
+		var compare [2]string
+		if args[0] == "tui" && len(opts) == 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
+			strings.TrimSpace(opts[2]) != "" && strings.TrimSpace(opts[3]) != "" {
+			compare = [2]string{opts[2], opts[3]}
+		}
+		riff := compare[0] != "" || preset != "" && len(opts) == 1 && opts[0] == "--riff"
+		if riff {
+			opts = nil
+		}
+		var dir string
+		withLibrary := rig != "" && len(opts) > 0 && opts[0] == "--library"
+		if withLibrary {
+			opts = opts[1:]
+			if len(opts) > 0 && opts[0] != "" && !strings.HasPrefix(opts[0], "--") {
+				dir, opts = opts[0], opts[1:]
+			}
+		}
+		var midi string
+		if withLibrary && len(opts) >= 2 && opts[0] == "--midi" {
+			if !tui.ValidMIDIPath(opts[1]) {
+				fmt.Fprintln(stderr, "Set --midi to an ALSA device such as /dev/snd/midiC0D0")
+				return 2
+			}
+			midi, opts = opts[1], opts[2:]
+		}
+		oversample := args[0] != "bypass" && len(opts) >= 2 && opts[0] == "--oversample" && opts[1] == "2"
+		if oversample {
+			opts = opts[2:]
+		}
+		var frames int
+		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--block-frames" {
+			n, err := strconv.Atoi(opts[1])
+			if err != nil || !config.ValidBlockFrames(n) {
+				fmt.Fprintln(stderr, "Set --block-frames to 64, 128, 256 or 512")
+				return 2
+			}
+			frames, opts = n, opts[2:]
+		}
+		if len(opts) == 2 && opts[0] == "--diagnostics" && opts[1] != "" {
+			diagnostics = opts[1]
+		} else if len(opts) != 0 {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
+		cfg, err := config.LoadResolved(path)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if args[0] == "bypass" && cfg.ModelFile != "" {
+			fmt.Fprintln(stderr, "Clear model_file for bypass")
+			return 1
+		}
+		if compare[0] != "" {
+			if cfg.ModelFile != "" {
+				fmt.Fprintln(stderr, "Clear model_file before using --compare")
+				return 1
+			}
+			cfg.Compare = compare
+		} else if rig != "" {
+			if cfg.ModelFile != "" {
+				fmt.Fprintln(stderr, "Clear model_file before using --rig")
+				return 1
+			}
+			cfg.Preset, err = cfg.LoadRig(rig)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			cfg.Rig.FullScale = scale
+			warnRig(stderr, cfg.Preset)
+		} else if preset != "" {
+			if cfg.ModelFile != "" {
+				fmt.Fprintln(stderr, "Clear model_file in the device config before using --preset")
+				return 1
+			}
+			cfg.Preset, err = cfg.LoadPreset(preset)
+			if err != nil {
+				fmt.Fprintln(stderr, "preset:", err)
+				return 1
+			}
+		} else if args[0] == "nam" || cfg.ModelFile != "" {
+			if strings.TrimSpace(cfg.ModelFile) == "" {
+				fmt.Fprintln(stderr, "Set model_file to use nam")
+				return 1
+			}
+		}
+		if frames != 0 {
+			cfg.Audio.BlockFrames = frames
+		}
+		if oversample && !cfg.HasEffects() {
+			fmt.Fprintln(stderr, "--oversample 2 requires a NAM or Rig")
+			return 2
+		}
+		cfg.Oversample = oversample
+		cfg.ConfiguredLibrary = withLibrary && dir == ""
+		cfg.LibraryDir = dir
+		cfg.MIDIDevice = midi
+		cfg.Riff = riff
+		if riff {
+			cfg.Name = "RIFF / " + cfg.Name
+		}
+		if err := playback(cfg, stdout, args[0] == "tui", diagnostics); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+	case (len(args) == 4 || len(args) == 6 && args[4] == "--full-scale-dbu") && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+		cfg, err := optionalConfig("")
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		p, err := cfg.LoadRig(args[3])
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		if len(args) == 6 {
+			p.Rig.FullScale, err = fullScale(args[5])
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 2
+			}
+		}
+		m, err := p.Rig.Prepare()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		m.SetGains(p.InputDB, p.OutputDB)
+		m.SetMuted(false)
+		if !m.ProbeRig() {
+			fmt.Fprintln(stderr, "Non-finite Rig output. Check stage levels")
+			return 1
+		}
+		for i, b := range p.Rig.Blocks {
+			if b.Branch != "" {
+				fmt.Fprintf(stdout, "[%s] ", b.Branch)
+			}
+			c := m.Correction(i)
+			fmt.Fprintf(stdout, "%q trim IN %+.2f / OUT %+.2f dB\n", b.ID, c.Input, c.Output)
+		}
+		warnRig(stderr, p)
+		if p.Rig.Mixer != nil && p.Rig.Mixer.AutoAlign {
+			l, r := m.Alignment()
+			fmt.Fprintf(stdout, "Auto Align added delay L=%d R=%d samples\n", l, r)
+		}
+		if m.HasStereoIR() {
+			if p.Rig.Blocks[len(p.Rig.Blocks)-1].Branch == "post" {
+				fmt.Fprintln(stdout, "Shared post stage: stereo IR (L/R)")
+			} else {
+				fmt.Fprintln(stdout, "Final stage: stereo IR (L/R)")
+			}
+		}
+		fmt.Fprintf(stdout, "Rig %q: %d blocks OK\n", p.Name, len(p.Rig.Blocks))
+	case (len(args) == 4 || len(args) == 6 && args[4] == "--size") && args[0] == "model" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+		size := "default"
+		if len(args) == 6 {
+			size = strings.ToLower(args[5])
+			if size == "lite" {
+				size = "smallest"
+			}
+		}
+		info, err := dsp.CheckSizedNAM(args[3], size)
+		if err != nil {
+			fmt.Fprintln(stderr, "NAM check failed:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "backend: %s\n", info.Backend)
+		fmt.Fprintf(stdout, "size: %s / switch points: %v / gear: %q\n", info.Size, info.Sizes, info.GearType)
+		name := "Unknown"
+		if strings.TrimSpace(info.Name) != "" {
+			name = strconv.Quote(info.Name)
+		}
+		fmt.Fprintf(stdout, "Name: %s\nFormat: %s (NAM %s)\nRate: %g Hz / mono\nLoaded and tested with finite output\n", name, info.Architecture, info.Version, info.SampleRate)
+	case len(args) == 2 && args[0] == "config" && args[1] == "init":
+		path, err := config.Init()
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintln(stdout, path)
+	case (len(args) == 2 || len(args) == 4 && args[2] == "--file" && args[3] != "") && args[0] == "config" && (args[1] == "validate" || args[1] == "paths"):
+		var path string
+		if len(args) == 4 {
+			path = args[3]
+		}
+		if args[1] == "paths" {
+			if err := printConfigPaths(stdout, path); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 0
+		}
+		if _, err := config.LoadResolved(path); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintln(stdout, "Configuration format valid. Devices, models and playback were not tested.")
+	default:
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	return 0
+}
+
+// Show the same bases used by the library without printing audio identifiers.
+func printConfigPaths(out io.Writer, path string) error {
+	cfg, err := config.LoadResolved(path)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "config = %q\n", cfg.SourcePath)
+	printPath := func(key, value string) {
+		if value == "" {
+			fmt.Fprintf(out, "%s = (unset)\n", key)
+		} else {
+			fmt.Fprintf(out, "%s = %q\n", key, value)
+		}
+	}
+	for _, dir := range cfg.LibraryDirectories() {
+		printPath(dir.Key, dir.Path)
+	}
+	printPath("model_file", cfg.ModelFile)
+	return nil
+}
+
+// Offline Rig commands also work without a device configuration.
+func optionalConfig(path string) (config.Config, error) {
+	cfg, err := config.LoadResolved(path)
+	if errors.Is(err, config.ErrNoConfig) {
+		return config.Config{}, nil
+	}
+	return cfg, err
+}
+
+func warnRig(w io.Writer, p config.Preset) {
+	for _, pair := range p.DoubleCabPairs() {
+		branch := pair.Branch
+		if branch == "" {
+			branch = "shared"
+		}
+		fmt.Fprintf(w, "Warning: %s stage %d amp_cab feeds stage %d cab IR. Check for double cabinet filtering.\n", branch, pair.NAM, pair.IR)
+	}
+}
+
+func fullScale(arg string) (*float64, error) {
+	v, err := strconv.ParseFloat(arg, 64)
+	if err != nil || !(v >= -40 && v <= 40) {
+		return nil, fmt.Errorf("Set --full-scale-dbu between -40 and 40")
+	}
+	return &v, nil
+}

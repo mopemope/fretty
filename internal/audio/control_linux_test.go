@@ -1,0 +1,259 @@
+//go:build cgo
+
+package audio
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/mopemope/fretty.go/internal/config"
+)
+
+// A pipe consumer may stop reading after the startup prompt. Simulate audio
+// callbacks independently of the command loop without opening any device.
+func TestControlBlockedOutput(t *testing.T) {
+	for _, stop := range []string{"mute", "quit", "EOF", "cancel", "unknown"} {
+		t.Run(stop, func(t *testing.T) {
+			r, _ := newBypassRoute(1, 0, 64)
+			in, commands := io.Pipe()
+			defer in.Close()
+			defer commands.Close()
+			messages, w := io.Pipe()
+			defer messages.Close()
+			defer w.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- control(ctx, r, in, w, "") }()
+			go func() {
+				// Consume just the first write, then leave the output pipe blocked.
+				messages.Read(make([]byte, 1024))
+				io.WriteString(commands, "unmute\n")
+			}()
+			out := pcm(0, 0)
+			input := pcm(.5)
+			waitFor := func(want []byte) {
+				t.Helper()
+				deadline := time.Now().Add(time.Second)
+				for {
+					r.data(out, input, 1)
+					if bytes.Equal(out, want) {
+						return
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("output still %x, want %x", out, want)
+					}
+					time.Sleep(time.Millisecond)
+				}
+			}
+			waitFor(pcm(.5, .5))
+			switch stop {
+			case "cancel":
+				cancel()
+			case "EOF":
+				commands.Close()
+			default:
+				go io.WriteString(commands, stop+"\n")
+			}
+			waitFor(pcm(0, 0))
+			if stop == "mute" || stop == "unknown" {
+				cancel()
+			}
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("control did not stop")
+			}
+		})
+	}
+}
+
+// The downstream process can stop reading before even the first write finishes.
+func TestBlockedStartup(t *testing.T) {
+	for _, stop := range []string{"cancel", "timeout"} {
+		t.Run(stop, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r, _ := newBypassRoute(1, 0, 64)
+				messages, w := io.Pipe()
+				defer messages.Close()
+				defer w.Close()
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				done := make(chan error, 1)
+				commands := strings.NewReader("unmute\n")
+				go func() { done <- control(ctx, r, commands, w, "device report\n") }()
+				// Consume one byte, leaving the writer blocked on the rest of the report.
+				if _, err := io.ReadFull(messages, make([]byte, 1)); err != nil {
+					t.Fatal(err)
+				}
+				if stop == "cancel" {
+					cancel()
+				}
+				select {
+				case err := <-done:
+					if (err != nil) != (stop == "timeout") {
+						t.Fatalf("unexpected result: %v", err)
+					}
+				case <-time.After(3 * time.Second):
+					t.Fatal("shutdown blocked by startup output")
+				}
+				if commands.Len() != len("unmute\n") {
+					t.Fatal("read command before startup completed")
+				}
+			})
+		})
+	}
+}
+
+func TestControlFaultReason(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"buffer", errBuffer}, {"inference", errInference},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := newNAMRoute(1, 0, 1, []byte(doubleGainModel))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.active.Load().SetMuted(false)
+			out := pcm(1, 1)
+			if tc.want == errBuffer {
+				r.data(out, nil, 1)
+			} else {
+				r.data(out, pcm(math.MaxFloat32), 1)
+			}
+			if !bytes.Equal(out, pcm(0, 0)) {
+				t.Fatal("fault did not silence output")
+			}
+			// Neither a subsequent malformed block nor the stop callback may mask the first fault.
+			r.data(out, nil, 1)
+			r.callbacks(nil).Stop()
+			err = control(context.Background(), r, strings.NewReader("quit\n"), io.Discard, "")
+			if err != tc.want {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestUnexpectedStopDuringExit(t *testing.T) {
+	for _, mode := range []string{"off", "on"} {
+		for _, exit := range []string{"quit", "EOF", "cancel"} {
+			t.Run(mode+"/"+exit, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					r, _ := newBypassRoute(1, 0, 64)
+					var d *diagnostics
+					if mode == "on" {
+						d = newDiagnostics(config.Config{}, false)
+					}
+					cb := r.callbacks(d)
+					in, commands := io.Pipe()
+					defer in.Close()
+					defer commands.Close()
+					ctx, cancel := context.WithCancel(context.Background())
+					defer cancel()
+					done := make(chan error, 1)
+					go func() { done <- control(ctx, r, in, io.Discard, "") }()
+					// Stop after streamError has passed but before the next polling tick.
+					synctest.Wait()
+					cb.Stop()
+					switch exit {
+					case "quit":
+						io.WriteString(commands, "quit\n")
+					case "EOF":
+						commands.Close()
+					case "cancel":
+						cancel()
+					}
+					controlErr := <-done
+					if d != nil {
+						d.afterStop()
+						if d.fault.Kind != "stopped" {
+							t.Fatal(d.fault)
+						}
+					}
+					if err := r.finalError(controlErr, nil); !errors.Is(err, errStopped) {
+						t.Fatalf("unexpected stop lost on exit: %v", err)
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestPresetModelFailure(t *testing.T) {
+	// The example IDs reject device initialization even if preparation regresses.
+	cfg, err := config.Load("../../examples/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Preset = config.Preset{Name: "Clean", ModelFile: filepath.Join(t.TempDir(), "missing.nam"), OutputDB: -6}
+	var out bytes.Buffer
+	if err := Run(context.Background(), cfg, nil, &out, true, ""); !errors.Is(err, os.ErrNotExist) || out.Len() != 0 {
+		t.Fatalf("missing preset model: %v, stdout=%q", err, out.String())
+	}
+	if err := os.WriteFile(cfg.ModelFile, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(context.Background(), cfg, nil, &out, true, ""); err == nil || !strings.Contains(err.Error(), "NAM model") || out.Len() != 0 {
+		t.Fatalf("invalid preset model: %v, stdout=%q", err, out.String())
+	}
+}
+
+func TestPresetBeforeOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.nam")
+	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mono, err := prepare(config.Preset{Name: "Clean", ModelFile: path, InputDB: -20, OutputDB: -6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Check before newRoute or the panel can request mute or change gains.
+	in, out := []float32{.5}, []float32{1}
+	if !mono.Process(out, in) || out[0] != 0 {
+		t.Fatal("not muted after preparation", out)
+	}
+	mono.SetMuted(false)
+	if !mono.Process(out, in) || out[0] != .1*float32(math.Pow(10, -6.0/20)) {
+		t.Fatal("wrong startup gains", out)
+	}
+}
+
+func TestTunerWorkerLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := &analysis{}
+		join := a.start()
+		synctest.Wait()
+		join()
+		// A leaked ticker loop would keep changing lastPoll or race with this read.
+		last := a.lastPoll
+		time.Sleep(30 * time.Millisecond)
+		synctest.Wait()
+		if a.lastPoll != last {
+			t.Fatal("worker survived join")
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		// pulseID rejects the placeholder before any backend is initialized.
+		cfg := config.Config{Audio: config.Audio{InputDevice: "YOUR_INPUT"}}
+		if err := Run(context.Background(), cfg, nil, io.Discard, true, ""); err == nil || !strings.Contains(err.Error(), "input_device") {
+			t.Fatal(err)
+		}
+		// synctest requires all worker goroutines to exit.
+	})
+}

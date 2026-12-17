@@ -1,0 +1,338 @@
+package tui
+
+import (
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/library"
+)
+
+// Scan orders Entries by absolute path. Keep that rank for ambiguous files
+// across roots, but only display components of the relative path.
+func assetLabels(c *library.Catalog) map[string]string {
+	type key struct{ kind, name, gear string }
+	groups := make(map[key][]int)
+	for id, e := range c.Entries {
+		if e.Kind == "nam" || e.Kind == "ir" {
+			k := key{e.Kind, e.Name, e.Gear}
+			groups[k] = append(groups[k], id)
+		}
+	}
+	short := func(text string) string {
+		q := strconv.Quote(text)
+		return ansi.Truncate(q[1:len(q)-1], 12, "…")
+	}
+	labels := make(map[string]string)
+	for _, ids := range groups {
+		if len(ids) < 2 {
+			continue
+		}
+		parents := make(map[string]int)
+		for _, id := range ids {
+			path := c.Entries[id].Path
+			if dir := filepath.Dir(c.RelativePath(path)); dir != "." {
+				parent := short(filepath.Base(dir))
+				labels[path] = parent
+				parents[parent]++
+			}
+		}
+		count := make(map[string]int)
+		for _, id := range ids {
+			path := c.Entries[id].Path
+			if parents[labels[path]] != 1 {
+				labels[path] = short(filepath.Base(path))
+			}
+			count[labels[path]]++
+		}
+		for _, id := range ids {
+			path := c.Entries[id].Path
+			label := labels[path]
+			// Reserve # for ranks, including when a directory looks like a rank.
+			if count[label] > 1 || strings.HasPrefix(label, "#") {
+				label = "#" + strconv.Itoa(id+1)
+			}
+			labels[path] = "[" + label + "] "
+		}
+	}
+	return labels
+}
+
+func (b *browser) fileRows(rows, width int) []string {
+	list := make([]string, rows)
+	n := min(rows, len(b.ids))
+	start := min(max(0, b.cursor-n/2), len(b.ids)-n)
+	for j, id := range b.ids[start : start+n] {
+		e := b.session.Entries[id]
+		mark, fav := "  ", " "
+		if start+j == b.cursor {
+			mark = "› "
+		}
+		if e.Favorite {
+			fav = "★"
+		}
+		name, extra := e.Name, e.Gear
+		if e.Kind == "preset" || e.Kind == "rig" {
+			name, extra = b.session.RelativePath(e.Path), e.Name
+		}
+		prefix := fmt.Sprintf("%s%s %-6s %s", mark, fav, e.Kind, b.labels[e.Path])
+		body := fmt.Sprintf("%q  %q", name, extra)
+		if e.Kind == "nam" && strings.TrimSpace(e.Model) != "" {
+			space := width - ansi.StringWidth(prefix)
+			if space >= 24 {
+				model := ansi.Truncate(strconv.Quote(e.Model), space/2, "…")
+				body = ansi.Truncate(body, space-2-ansi.StringWidth(model), "…") + "  " + model
+			}
+		}
+		list[j] = prefix + body
+	}
+	return list
+}
+
+func joinPanes(left, right []string, lw, rw int) []string {
+	for i, row := range left {
+		row = ansi.Truncate(row, lw, "…")
+		line := row + strings.Repeat(" ", max(0, lw-ansi.StringWidth(row))) + " │ "
+		if i < len(right) {
+			line += ansi.Truncate(right[i], rw, "…")
+		}
+		left[i] = line
+	}
+	return left
+}
+
+// Check the unfiltered scan snapshot, never the filesystem during redraw.
+func (b *browser) referenceWarnings(e library.Entry) []string {
+	var warnings []string
+	for i, stage := range e.Stages {
+		_, path := stagePaths(e.Path, stage.Path)
+		id, ok := b.assets[path]
+		var reason string
+		switch {
+		case path == "":
+			reason = "Unchecked"
+		case !ok || b.session.Entries[id].Kind != stage.Kind:
+			reason = "Missing"
+		case stage.SHA256 != "" && !strings.EqualFold(stage.SHA256, b.session.Entries[id].Hash):
+			reason = "SHA256 mismatch"
+		default:
+			continue
+		}
+		warnings = append(warnings, fmt.Sprintf("! Stage %d %s %s", i+1, strings.ToUpper(stage.Kind), reason))
+	}
+	return warnings
+}
+
+func (b *browser) filePreview(e library.Entry, height int) []string {
+	if e.Path == "" {
+		return []string{"File details", "No selection"}
+	}
+	rows := []string{fmt.Sprintf("Candidate %s %d/%d %d B", strings.ToUpper(e.Kind), b.cursor+1, len(b.ids), e.Bytes)}
+	add := func(label, value string) {
+		if strings.TrimSpace(value) == "" {
+			value = "Unknown"
+		} else {
+			value = strconv.Quote(detailPrefix(value, 68))
+		}
+		rows = append(rows, label+"  "+value)
+	}
+	warnings := b.referenceWarnings(e)
+	if len(warnings) > 1 {
+		warnings = []string{warnings[0], fmt.Sprintf("%d more  a Details", len(warnings)-1)}
+	}
+	rows = append(rows, warnings...)
+	add("Name", e.Name)
+	add("Relative path", b.session.RelativePath(e.Path))
+	add("Author", e.Author)
+	add("Source", e.Source)
+	add("Terms", e.License)
+	if height-len(warnings) >= 10 && len(e.Hash) == 64 && strings.Trim(e.Hash, "0123456789abcdefABCDEF") == "" {
+		rows = append(rows, "SHA256", e.Hash[:32], e.Hash[32:])
+	} else {
+		add("SHA256", e.Hash)
+	}
+	if e.Make != "" {
+		add("Make", e.Make)
+	}
+	if e.Kind == "nam" && e.Model != "" {
+		add("Model", e.Model)
+	}
+	if e.Gear != "" {
+		add("Gear", e.Gear)
+	}
+	if len(e.Tags) > 0 {
+		var tags strings.Builder
+		for i, tag := range e.Tags {
+			if i > 0 {
+				tags.WriteString(", ")
+			}
+			tags.WriteString(detailPrefix(tag, 68))
+			if tags.Len() >= 256 {
+				break
+			}
+		}
+		add("Tags", tags.String())
+	}
+	for i, stage := range e.Stages {
+		if len(rows) >= height-1 {
+			break
+		}
+		add(fmt.Sprintf("%d %s", i+1, strings.ToUpper(stage.Kind)), filepath.Base(stage.Path))
+	}
+	return append(rows[:min(len(rows), height-1)], "a Open details")
+}
+
+// Keep the draft in block order, independent of the selected catalog entry.
+func (b *browser) rigRows(compact bool) []string {
+	q := b.draft.Preset
+	blocks := q.Rig.Blocks
+	first, end := 0, len(blocks)
+	if compact {
+		first = max(0, b.draft.Index-1)
+		end = min(end, b.draft.Index+2)
+	}
+	title := "←→ Draft Rig"
+	if b.unsaved() {
+		title += "*Unsaved"
+	}
+	if first > 0 {
+		title += fmt.Sprintf("…↑%d", first)
+	}
+	if end < len(blocks) {
+		title += fmt.Sprintf("…↓%d", len(blocks)-end)
+	}
+	if pitch := q.Rig.Pitch; pitch.Semitones != 0 || pitch.Mix != 0 {
+		title += fmt.Sprintf(" %+dst %g", pitch.Semitones, pitch.Mix)
+	}
+	rows := []string{title + " " + strconv.Quote(q.Name)}
+	if len(blocks) == 0 {
+		return append(rows, "Empty")
+	}
+	for i := first; i < end; i++ {
+		x := blocks[i]
+		mark, state, role := " ", "ON", x.Role
+		if i == b.draft.Index {
+			mark = "›"
+		}
+		if x.Bypass {
+			state = "BYP"
+		}
+		if role == "" {
+			role = "unset"
+		}
+		name := filepath.Base(x.File)
+		if x.File == "" {
+			name = x.ID
+		}
+		rows = append(rows, fmt.Sprintf("%s %d/%d %s %s %s %s %q", mark, i+1, len(blocks), branchLabel(x.Branch), strings.ToUpper(x.Kind), role, state, name))
+	}
+	return rows
+}
+
+const candidateHeading = "↑↓ Candidate"
+
+func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int, muted bool) []string {
+	e := b.entry()
+	header := []string{title, b.tabBar(width)}
+	rows := b.listRows(width, height)
+	left := []string{candidateHeading}
+	if len(b.ids) > 0 {
+		if ansi.StringWidth(left[0]+" "+selection) > w && b.labels[e.Path] != "" {
+			left[0] = "Candidate"
+		}
+		left[0] += " " + selection
+	}
+	if rows > 0 {
+		files := b.fileRows(rows, w)
+		if len(b.ids) == 0 {
+			files[0] = selection
+		}
+		left = append(left, files...)
+	} else if len(b.ids) == 0 {
+		left = append(left, selection)
+	}
+
+	split := width != w
+	bodyHeight := height - len(header)
+	var right []string
+	if split && bodyHeight >= max(10, 1+len(b.draft.Preset.Rig.Blocks)+4) {
+		right = b.rigRows(false)
+	}
+
+	// Reserve the route, warnings and primary keys before adding neighbors
+	// around the selected draft stage. The page step uses the same listRows.
+	route := "Playing " + strconv.Quote(b.original.Name)
+	switch {
+	case b.session.Offline:
+		route = "Offline"
+	case b.switching || b.session.Return != nil || b.session.Next != nil:
+		route = "Switching"
+		if muted {
+			route += " Muted"
+		}
+	case muted:
+		route = "Muted"
+	}
+	var alerts []string
+	if warning != "" {
+		alerts = append(alerts, warning)
+	}
+	if !split {
+		if warnings := b.referenceWarnings(e); len(warnings) > 0 {
+			ref := warnings[0]
+			if len(warnings) > 1 {
+				ref += fmt.Sprintf(" +%d a Info", len(warnings)-1)
+			}
+			alerts = append(alerts, ref)
+		}
+	}
+	space := bodyHeight - len(left) - len(alerts) - 3 // route and two primary actions
+	important := b.status != "" || b.busy
+	if len(right) == 0 {
+		rig := b.rigRows(true)
+		if len(rig) > space && split && (muted || b.session.Offline) {
+			header[0] += "  " + route
+			route = ""
+			space++
+		}
+		if len(rig) > 2 && (len(rig) > space || len(rig) == space && important) {
+			index := 1 + min(1, b.draft.Index)
+			rig = []string{rig[0], rig[index]}
+		}
+		left = append(left, rig...)
+	}
+	if route != "" {
+		if important && len(left)+len(alerts)+3 == bodyHeight {
+			route = ansi.Truncate(route, 14, "…") + "  " + status
+		} else if muted || b.session.Offline {
+			route += "  " + controls[2]
+			controls = append(controls[:2], controls[3:]...)
+		}
+		left = append(left, route)
+	}
+	left = append(left, alerts...)
+	if len(left)+2 < bodyHeight {
+		left = append(left, status)
+	}
+	left = append(left, controls[:2]...)
+	for _, line := range controls[2:] {
+		if len(left) >= bodyHeight {
+			break
+		}
+		left = append(left, line)
+	}
+	if split {
+		right = append(right, b.filePreview(e, bodyHeight-len(right))...)
+		for len(left) < len(right) {
+			left = append(left, "")
+		}
+		return append(header, joinPanes(left, right, w, width-w-3)...)
+	}
+	lines := append(header, left...)
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, w, "…")
+	}
+	return lines
+}

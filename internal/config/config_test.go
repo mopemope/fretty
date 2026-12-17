@@ -1,0 +1,124 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const audio = `{"input_device":"in","output_device":"out","input_channel":0,"sample_rate_hz":48000,"block_frames":256}`
+const valid = `{"schema_version":1,"audio":` + audio + `}`
+
+func loadText(t *testing.T, body string) (Config, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return Load(path)
+}
+
+func TestLoad(t *testing.T) {
+	for _, frames := range []int{64, 128, 256, 512} {
+		t.Run(fmt.Sprint(frames), func(t *testing.T) {
+			got, err := loadText(t, strings.Replace(valid, "256", fmt.Sprint(frames), 1))
+			want := Config{SchemaVersion: 1, Audio: Audio{InputDevice: "in", OutputDevice: "out", InputChannel: 0, SampleRateHz: 48000, BlockFrames: frames}}
+			if err != nil || got != want {
+				t.Fatalf("got %+v, %v; want %+v", got, err, want)
+			}
+		})
+	}
+}
+
+func TestModelPath(t *testing.T) {
+	const path = "../models/missing.nam"
+	got, err := loadText(t, strings.TrimSuffix(valid, "}")+`,"model_file":"`+path+`"}`)
+	if err != nil || got.ModelFile != path {
+		t.Fatalf("model_file=%q, err=%v", got.ModelFile, err)
+	}
+}
+
+func TestRequired(t *testing.T) {
+	for _, field := range []string{
+		`"schema_version":1`,
+		`"audio":` + audio,
+		`"input_device":"in"`,
+		`"output_device":"out"`,
+		`"input_channel":0`,
+		`"sample_rate_hz":48000`,
+		`"block_frames":256`,
+	} {
+		key, _, _ := strings.Cut(field, ":")
+		missing := strings.Replace(valid, field+",", "", 1)
+		if missing == valid {
+			missing = strings.Replace(valid, ","+field, "", 1)
+		}
+		for name, body := range map[string]string{"missing": missing, "null": strings.Replace(valid, field, key+":null", 1)} {
+			t.Run(key+"/"+name, func(t *testing.T) {
+				if _, err := loadText(t, body); err == nil {
+					t.Fatal("accepted", body)
+				}
+			})
+		}
+	}
+}
+
+func TestInvalid(t *testing.T) {
+	for _, tc := range []struct{ name, old, new string }{
+		{"version", "1", "2"},
+		{"negative", ":0", ":-1"},
+		{"fraction", ":0", ":0.5"},
+		{"string", ":0", `:"0"`},
+		{"rate", "48000", "44100"},
+		{"frames", "256", "32"},
+		{"input", "in\"", "  \""},
+		{"output", "out\"", "　\""},
+		{"unknown", "{", `{"other":0,`},
+		{"nested", "256", `256,"other":1`},
+		{"duplicate", "256", `256,"block_frames":64`},
+		{"case", "audio", "Audio"},
+		{"utf8", "in\"", "\xff\""},
+		{"second", "}}", "}} {}"},
+		{"model null", "}}", `},"model_file":null}`},
+		{"model number", "}}", `},"model_file":1}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.Replace(valid, tc.old, tc.new, 1)
+			if _, err := loadText(t, body); err == nil {
+				t.Fatal("accepted", body)
+			}
+		})
+	}
+}
+
+func TestSize(t *testing.T) {
+	body := valid + strings.Repeat(" ", 65536-len(valid))
+	if _, err := loadText(t, body); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadText(t, body+" "); err == nil {
+		t.Fatal("accepted 64 KiB + 1")
+	}
+}
+
+func TestExample(t *testing.T) {
+	if _, err := Load("../../examples/config.json"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGuitarDefaults(t *testing.T) {
+	cfg, err := Load("../../examples/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	preset, err := LoadPreset("../../presets/demo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Audio.BlockFrames != 128 || preset.InputDB != 0 || preset.OutputDB != 0 {
+		t.Fatalf("frames=%d IN=%d OUT=%d", cfg.Audio.BlockFrames, preset.InputDB, preset.OutputDB)
+	}
+}

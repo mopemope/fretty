@@ -1,0 +1,257 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"reflect"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/toneplan"
+)
+
+type proposalView struct {
+	*libraryPaths
+	batch   toneplan.Batch
+	presets []config.Preset
+	losses  []string
+	confirm int // 1-based slot, zero while browsing
+}
+
+func describePreset(p config.Preset) []string {
+	r := p.Rig
+	lines := []string{fmt.Sprintf("%q  IN %+d / OUT %+d dB", p.Name, p.InputDB, p.OutputDB),
+		fmt.Sprintf("Final EQ %+d / %+d / %+d dB  DC %t", r.Master.Bass, r.Master.Middle, r.Master.Treble, r.Master.DC),
+		fmt.Sprintf("Gate %t  Pitch %+d  Mixer %t", r.Gate.Enabled, r.Pitch.Semitones, r.Mixer != nil)}
+	for _, b := range r.Blocks {
+		lines = append(lines, fmt.Sprintf("%s %q %q  IN %+d OUT %+d Mix %.2f bypass %t", b.Kind, b.Role, filepath.Base(b.File), b.InDB, b.OutDB, b.Mix, b.Bypass),
+			fmt.Sprintf("Author %q Source %q Terms %q", b.Author, b.Source, b.License), "SHA256 "+b.SHA256)
+		if b.Calibrate || b.SendCalibrated || b.Normalize {
+			lines = append(lines, fmt.Sprintf("Input cal %t Send cal %t Normalize %t", b.Calibrate, b.SendCalibrated, b.Normalize))
+		}
+		for _, band := range b.EQ.Bands {
+			if band.Enabled {
+				lines = append(lines, fmt.Sprintf("%q EQ %q %.1f Hz %+.1f dB Q %.2f", b.EQ.Position, band.Kind, band.Hz, band.DB, band.Q))
+			}
+		}
+	}
+	return lines
+}
+
+// Use the same cancellation identity as draft validation, without adding
+// an undo step or retaining a prepared processor while reviewing.
+func (b *browser) reviewProposals(after string) tea.Cmd {
+	c := b.session.Catalog
+	token := &library.Draft{Preset: b.draft.Preset}
+	b.validating, b.busy = token, true
+	b.paths = nil
+	return func() tea.Msg {
+		view, err := readProposals(c, token.Preset, after)
+		return libraryResult{edited: token, review: view, err: err}
+	}
+}
+func readProposals(c *library.Catalog, base config.Preset, after string) (*proposalView, error) {
+	batches, err := toneplan.Batches()
+	if err != nil {
+		return nil, err
+	}
+	index := 0
+	for i, v := range batches {
+		if v.ID == after {
+			index = (i + 1) % len(batches)
+			break
+		}
+	}
+	batch := batches[index]
+	heading := fmt.Sprintf("Set %d/%d Tab Next set", index+1, len(batches))
+	view := &proposalView{libraryPaths: &libraryPaths{key: "f4", heading: heading}, batch: batch}
+	view.fixed = []string{"Slot   NAM Cab  ΔIN ΔEQ L/M/H dB"}
+	view.text = []string{"ID " + batch.ID, "Pick a number. NAM/Cab are proposed roles. First input and EQ show changes in dB.", "Draft Rig (replaces stages, stage EQ, Gate, Pitch and Mixer)"}
+	view.text = append(view.text, describePreset(base)...)
+	for i, s := range batch.Plans {
+		p, err := toneplan.Resolve(c, s, base)
+		view.presets = append(view.presets, p)
+		status := "OK"
+		if err != nil {
+			status = "No"
+		} else if view.losses == nil {
+			view.losses = proposalLosses(base, p)
+		}
+		nam, cab := "N", "None"
+		if s.Amp.ID != "" {
+			nam = "Y"
+		}
+		if s.Cab != nil {
+			cab = "IR  "
+		} else if s.Amp.Role == "amp_cab" {
+			cab = "Full"
+		}
+
+		// Batches already validated the settings, including all refinement steps.
+		next, gain, _, settingsErr := s.Settings()
+		if settingsErr != nil {
+			return nil, settingsErr
+		}
+		delta := "  -"
+		if len(base.Rig.Blocks) > 0 {
+			delta = fmt.Sprintf("%+3d", gain-base.Rig.Blocks[0].InDB)
+		}
+		old := base.Rig.Master
+		low, mid, high := next.Bass-old.Bass, next.Middle-old.Middle, next.Treble-old.Treble
+		view.fixed = append(view.fixed, fmt.Sprintf("%d %s %s  %s %s  %+d/%+d/%+d", i+1, status, nam, cab, delta, low, mid, high))
+		if err != nil {
+			view.text = append(view.text, fmt.Sprintf("%d Check assets and roles, then F5", i+1))
+		}
+		// Keep signed-off machine annotations intact. Derive display text only
+		// after Settings has validated the full sequence of adjustments.
+		reason := "Baseline"
+		switch {
+		case len(s.Steps) > 0:
+			step := s.Steps[len(s.Steps)-1]
+			label, value := "NAM input", gain
+			switch step.Field {
+			case "bass_db":
+				label, value = "Final EQ bass", next.Bass
+			case "middle_db":
+				label, value = "Final EQ middle", next.Middle
+			case "treble_db":
+				label, value = "Final EQ treble", next.Treble
+			}
+			reason = fmt.Sprintf("%s %+d dB (now %+d dB)", label, step.Delta, value)
+		case s.Bass != 0:
+			reason = "Compare bass in the final EQ"
+		case s.Treble != 0:
+			reason = "Compare treble in the final EQ"
+		case s.Gain != 0:
+			reason = "Compare amp drive"
+		}
+		view.text = append(view.text, fmt.Sprintf("%d %s", i+1, reason))
+		if len(s.Warnings) > 0 {
+			view.text = append(view.text, "Warning: roles are self-reported. Check volume and tone separately.")
+		}
+		view.text = append(view.text, fmt.Sprintf("Final EQ change L %+d M %+d H %+d dB", low, mid, high))
+		if err == nil {
+			view.text = append(view.text, describePreset(p)...)
+		}
+	}
+	return view, nil
+}
+
+// All resolved proposals start with the same fresh serial signal chain.
+func proposalLosses(base, next config.Preset) []string {
+	old, fresh := base.Rig, next.Rig
+	lost := []string{}
+	if old.Gate != fresh.Gate {
+		lost = append(lost, "Gate")
+	}
+	if old.Pitch != fresh.Pitch {
+		lost = append(lost, "Pitch")
+	}
+	if old.Mixer != nil {
+		lost = append(lost, "Mixer")
+	}
+	if old.Master.DC != fresh.Master.DC {
+		lost = append(lost, "DC")
+	}
+	// The first input gain is already compared in the summary. All other
+	// stage gains, mix, bypass, normalization and band settings are reset.
+	var eq, normalize, bypass, mix, gain bool
+	for i, block := range old.Blocks {
+		normalize = normalize || block.Normalize
+		bypass = bypass || block.Bypass
+		mix = mix || block.Mix != 1
+		gain = gain || block.OutDB != 0 || (i > 0 && block.InDB != 0)
+		for _, band := range block.EQ.Bands {
+			eq = eq || band.Enabled
+		}
+	}
+	if eq {
+		lost = append(lost, "Stage EQ")
+	}
+	if normalize {
+		lost = append(lost, "Normalize")
+	}
+	if bypass {
+		lost = append(lost, "Bypass")
+	}
+	if mix {
+		lost = append(lost, "Mix")
+	}
+	if gain {
+		lost = append(lost, "Stage gain")
+	}
+	return lost
+}
+
+func (v *proposalView) confirmation(title string, dirty bool, width int) []string {
+	question := "Replace Rig?"
+	if dirty {
+		question = "Lose unsaved changes? " + question
+	}
+	lines := []string{title, fmt.Sprintf("Proposal %d", v.confirm), question, v.fixed[0], v.fixed[v.confirm]}
+	if len(v.losses) > 0 {
+		lines = append(lines, "These settings will be lost")
+		row := v.losses[0]
+		for _, name := range v.losses[1:] {
+			if ansi.StringWidth(row+" / "+name) > width {
+				lines = append(lines, row)
+				row = name
+			} else {
+				row += " / " + name
+			}
+		}
+		lines = append(lines, row)
+	}
+	return append(lines, "y Load all stages  n / Esc Back")
+}
+
+func (b *browser) proposalKey(key string) tea.Cmd {
+	v := b.paths.proposal
+	if v.confirm != 0 {
+		switch key {
+		case "n", "esc":
+			v.confirm = 0
+		case "y":
+			return b.acceptProposal(v, v.confirm-1)
+		}
+		return nil
+	}
+	if key == "tab" {
+		return b.reviewProposals(v.batch.ID)
+	}
+	i := int(key[0] - '1')
+	if i >= len(v.presets) || v.presets[i].Rig == nil {
+		return nil
+	}
+	if b.unsaved() || len(v.losses) > 0 {
+		v.confirm = i + 1
+		return nil
+	}
+	return b.acceptProposal(v, i)
+}
+
+func (b *browser) acceptProposal(v *proposalView, i int) tea.Cmd {
+	b.paths = nil
+	c := b.session.Catalog
+	return b.validateEdit(false, func(d *library.Draft) error {
+		batches, err := toneplan.Batches()
+		if err != nil {
+			return err
+		}
+		for _, batch := range batches {
+			if !reflect.DeepEqual(batch, v.batch) {
+				continue
+			}
+			p, err := toneplan.Resolve(c, batch.Plans[i], d.Preset)
+			if err != nil || !reflect.DeepEqual(p, v.presets[i]) {
+				return toneplan.Changed
+			}
+			d.Preset = p
+			return nil
+		}
+		return errors.New("Proposal changed or expired")
+	})
+}

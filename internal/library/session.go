@@ -1,0 +1,337 @@
+package library
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"slices"
+	"strings"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+// Ready owns a fresh, muted processor. The offline probe is never played.
+type Ready struct {
+	Preset config.Preset
+	Mono   *dsp.Mono
+}
+
+func Prepare(p config.Preset) (*Ready, error) {
+	p, err := Pin(p)
+	if err != nil {
+		return nil, err
+	}
+	if err := probeRig(p); err != nil {
+		return nil, err
+	}
+	m, err := p.Rig.Prepare()
+	if err != nil {
+		return nil, err
+	}
+	m.SetGains(p.InputDB, p.OutputDB)
+	return &Ready{p, m}, nil
+}
+
+func probeRig(p config.Preset) error {
+	probe, err := p.Rig.Prepare()
+	if err != nil {
+		return err
+	}
+	probe.SetGains(p.InputDB, p.OutputDB)
+	probe.SetMuted(false)
+	if !probe.ProbeRig() {
+		return errors.New("Non-finite Rig output. Check stage levels")
+	}
+	return nil
+}
+
+// Performance is transient UI state. Mute and metronome playback never resume.
+type Performance struct {
+	OtherInput, OtherOutput, BPM int
+	MemoryB, OutputSelected      bool
+}
+
+// Evaluate runs on a preparation worker. Only a measured pair returns a
+// Fade. The UI starts it once, then polls until ownership is settled.
+// (nil, nil) permits a muted restart. An error rejects the exchange.
+type Evaluate func(context.Context, config.Preset, *Ready) (*Fade, error)
+type Fade struct {
+	Mono  *dsp.Mono // separate from the unplayed, muted restart candidate
+	Start func() PollFade
+}
+type PollFade func() (done, applied bool)
+
+// SwitchRequest is transient UI state. It never crosses the audio callback.
+type SwitchRequest struct {
+	ID             uint64
+	Action, Target string
+}
+
+// The UI owns Session until its event loop exits. Only then may audio.Run
+// consume Next, after the previous stream and analysis worker have joined.
+type Session struct {
+	backupPath string
+	backupErr  error
+	selection  selection
+	queries    deletionHistory[queryDeletion]
+	files      deletionHistory[recentDeletion]
+	MIDIDevice string
+	*Catalog
+	PreparePlayback func(context.Context, config.Preset) (*Ready, error)
+	Evaluate        Evaluate
+	// BeginSwitch runs on the UI thread before dispatch to the preparation worker.
+	BeginSwitch   func(context.Context, bool) context.Context
+	Offline       bool
+	Next, Return  *Ready
+	SwitchID      uint64
+	RestartNotice *SwitchRequest
+	BeforePreview *Performance
+	Clock         int
+	TunerA4       int `json:"-"` // UI only, carried across Rig switches
+	writer        *selectionWriter
+}
+
+type Draft struct {
+	Preset     config.Preset
+	Index      int
+	undo, redo []config.Preset
+}
+
+const undoLimit = 32
+
+func push[T any](stack []T, p T) []T {
+	if len(stack) >= undoLimit {
+		stack = stack[1:]
+	}
+	return append(stack, p)
+}
+
+func (d *Draft) Change(p config.Preset) {
+	d.undo = push(d.undo, d.Preset)
+	d.Preset = p
+	d.Index = min(d.Index, max(0, len(p.Rig.Blocks)-1))
+	d.redo = nil
+}
+
+func (d *Draft) Undo(redo bool) {
+	from, to := &d.undo, &d.redo
+	if redo {
+		from, to = to, from
+	}
+	n := len(*from)
+	if n == 0 {
+		return
+	}
+	*to = push(*to, d.Preset)
+	d.Preset = (*from)[n-1]
+	*from = (*from)[:n-1]
+	d.Index = min(d.Index, max(0, len(d.Preset.Rig.Blocks)-1))
+}
+
+func newID(blocks []dsp.Block) string {
+	for i := 1; ; i++ {
+		id := fmt.Sprintf("block-%d", i)
+		if !slices.ContainsFunc(blocks, func(b dsp.Block) bool { return b.ID == id }) {
+			return id
+		}
+	}
+}
+
+// SetNAMRole records the user's classification, independent of gear metadata.
+func (d *Draft) SetNAMRole(role string) error {
+	switch role {
+	case "", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq", "unknown":
+		return d.setRole("nam", role)
+	default:
+		return fmt.Errorf("Unknown NAM role %q", role)
+	}
+}
+
+func (d *Draft) SetIRRole(role string) error {
+	switch role {
+	case "", "cab", "room", "reverb":
+		return d.setRole("ir", role)
+	default:
+		return fmt.Errorf("Unknown IR role %q", role)
+	}
+}
+
+// Validate only the selected asset. Other stages may still be incomplete.
+func (d *Draft) setRole(kind, role string) error {
+	i := d.Index
+	r := d.Preset.Rig
+	if r == nil || i < 0 || i >= len(r.Blocks) || r.Blocks[i].Kind != kind {
+		return fmt.Errorf("Select a %s stage", strings.ToUpper(kind))
+	}
+	data, hash, err := r.ReadBlockAsset(i)
+	if err != nil {
+		return err
+	}
+	b := r.Blocks[i]
+	b.Role, b.SHA256 = role, hash
+	if kind == "ir" {
+		if err := b.ValidateIR(data); err != nil {
+			return fmt.Errorf("Stage %d %w", i+1, err)
+		}
+	}
+	if r.Blocks[i].Role != role {
+		p := Clone(d.Preset)
+		p.Rig.Blocks[i] = b
+		d.Change(p)
+	}
+	return nil
+}
+
+// Apply edits a copy. The running rig and undo snapshots stay immutable.
+func (d *Draft) Apply(key string, e Entry) error {
+	p := Clone(d.Preset)
+	blocks, i := p.Rig.Blocks, d.Index
+	if len(blocks) == 0 && key != "+" && key != "enter" {
+		return errors.New("Add a stage first")
+	}
+	switch key {
+	case "enter", "+":
+		if e.Path == "" {
+			return errors.New("No selection")
+		}
+		if e.Kind == "rig" || e.Kind == "preset" {
+			label := "Rig"
+			if e.Kind == "preset" {
+				label = "Preset"
+			}
+			q, err := config.LoadLibraryFile(e.Path, e.dirs)
+			if errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("%s not found: %w", label, err)
+			}
+			if err != nil {
+				return fmt.Errorf("%s load failed: %w", label, err)
+			}
+			if q.RigHash != e.Hash || (q.Rig == nil) != (e.Kind == "preset") {
+				return fmt.Errorf("%s changed since scan: %q", label, e.Path)
+			}
+			if q.Rig == nil {
+				// Keep the preset's input/output gains around a single unity stage.
+				block := Entry{Kind: "nam", Path: q.ModelFile}.Block("amp")
+				q.Rig = &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{block}}
+				q.ModelFile = ""
+			}
+			q.Rig.FullScale = p.Rig.FullScale
+			q, err = pin(q, true)
+			if err != nil {
+				return err
+			}
+			d.Change(q)
+			d.Index = 0
+			return nil
+		}
+		if key == "enter" && len(blocks) > 0 {
+			old := blocks[i]
+			b := e.Block(old.ID)
+			// Reselecting the same pinned NAM must not discard its role or size.
+			if old.Kind == "nam" && b.Kind == "nam" && old.File == b.File &&
+				old.SHA256 != "" && strings.EqualFold(old.SHA256, b.SHA256) {
+				return nil
+			}
+			// Keep the chosen IR use when replacing its WAV.
+			if b.Kind == "ir" && old.Kind == "ir" && (old.Role == "room" || old.Role == "reverb" || old.Role == "cab") {
+				b.Role = old.Role
+			}
+			b.Branch = blocks[i].Branch
+			b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = blocks[i].InDB, blocks[i].OutDB, blocks[i].Mix, blocks[i].Bypass, blocks[i].EQ
+			blocks[i] = b
+		} else {
+			if len(blocks) >= 8 {
+				return errors.New("Maximum of 8 stages")
+			}
+			b := e.Block(newID(blocks))
+			if len(blocks) > 0 {
+				b.Branch = blocks[i].Branch
+			}
+			// Keep additions inside the selected section, even in a draft
+			// where one side of the split is still missing.
+			i = len(blocks)
+			for j, x := range blocks {
+				if (b.Branch == "" && x.Branch != "") || (b.Branch != "post" && x.Branch == "post") {
+					i = j
+					break
+				}
+			}
+			blocks = slices.Insert(blocks, i, b)
+		}
+	case "d":
+		if len(blocks) >= 8 {
+			return errors.New("Maximum of 8 stages")
+		}
+		b := blocks[i]
+		b.ID = newID(blocks)
+		blocks = slices.Insert(blocks, i+1, b)
+		i++
+	case "x":
+		blocks = slices.Delete(blocks, i, i+1)
+		i = max(0, min(i, len(blocks)-1))
+	case "h", "l":
+		j := i + 1
+		if key == "h" {
+			j = i - 1
+		}
+		if j < 0 || j >= len(blocks) {
+			return nil
+		}
+		blocks[i], blocks[j] = blocks[j], blocks[i]
+		i = j
+	case "w":
+		switch blocks[i].Branch {
+		case "":
+			blocks[i].Branch = "left"
+		case "left":
+			blocks[i].Branch = "right"
+		case "right":
+			blocks[i].Branch = "post"
+		case "post":
+			blocks[i].Branch = ""
+		}
+	case "z":
+		if blocks[i].Kind != "nam" {
+			return errors.New("Size applies only to NAM")
+		}
+		switch blocks[i].Size {
+		case "smallest":
+			blocks[i].Size = "full"
+		case "full":
+			blocks[i].Size = "default"
+		default:
+			blocks[i].Size = "smallest"
+		}
+		// Validate the selected stage, independently of the catalog cursor.
+		// The rest of the Rig may still be incomplete during editing.
+		data, hash, err := p.Rig.ReadBlockAsset(i)
+		if err != nil {
+			return err
+		}
+		if _, err := dsp.NewSizedNAM(data, blocks[i].Size); err != nil {
+			return err
+		}
+		blocks[i].SHA256 = hash
+	default:
+		return fmt.Errorf("Unknown action %q", key)
+	}
+	// Keep the mixer through incomplete edits, but a fully serial draft
+	// cannot be prepared or saved with a branch mixer. Undo keeps the original.
+	if p.Rig.Mixer != nil && !slices.ContainsFunc(blocks, func(b dsp.Block) bool { return b.Branch != "" }) {
+		p.Rig.Mixer = nil
+	}
+	p.Rig.Blocks = blocks
+	d.Change(p)
+	d.Index = i
+	return nil
+}
+
+func (d *Draft) Rename(name string) {
+	if strings.TrimSpace(name) != "" {
+		p := d.Preset
+		p.Name = name
+		d.Change(p)
+	}
+}

@@ -1,0 +1,69 @@
+package dsp
+
+import "math"
+
+const beatUnits = 48000 * 60
+
+// A 5 ms cosine burst with a decaying envelope. Index zero is the downbeat.
+var clicks = func() [2][240]float32 {
+	var waves [2][240]float32
+	for k, hz := range []float64{1800, 1200} {
+		for i := range waves[k] {
+			decay := 1 - float64(i)/float64(len(waves[k]))
+			waves[k][i] = float32((.032 - .012*float64(k)) * decay * decay * math.Cos(2*math.Pi*hz*float64(i)/48000))
+		}
+	}
+	return waves
+}()
+
+type metronome struct {
+	session          uint32
+	phase, beat, pos int
+}
+
+// Carry fractional beat overshoot across blocks and tempo changes.
+// Replay a copy of the block's output ramp so the click tracks attenuation.
+func (m *metronome) mix(dst, right []float32, play uint32, gain gainRamp) {
+	session := play / newBeat
+	if session != m.session {
+		*m = metronome{session: session}
+	}
+	bpm := int(play & tempoMask)
+	// Most blocks are entirely between clicks. Advance only the clock;
+	// the output ramp here is a disposable copy of the guitar ramp.
+	if m.pos == len(clicks[0]) && len(dst) <= (beatUnits-m.phase)/bpm {
+		m.phase += len(dst) * bpm
+		return
+	}
+	for i, x := range dst {
+		if m.phase >= beatUnits {
+			m.phase -= beatUnits
+			m.beat = (m.beat + 1) % 4
+			m.pos = 0
+		}
+		m.phase += bpm
+		level := min(float32(1), gain.next())
+		if m.pos >= len(clicks[0]) {
+			continue
+		}
+		wave := 1
+		if m.beat == 0 {
+			wave = 0
+		}
+		click := clicks[wave][m.pos] * level
+		m.pos++
+		dst[i] = addClick(x, click)
+		if right != nil {
+			right[i] = addClick(right[i], click)
+		}
+	}
+}
+
+// Preserve guitar clipping and never create a new full-scale peak.
+func addClick(x, click float32) float32 {
+	const ceiling float32 = 1 - 1.0/(1<<24)
+	if x < -ceiling || x > ceiling {
+		return x
+	}
+	return max(-ceiling, min(ceiling, x+click))
+}

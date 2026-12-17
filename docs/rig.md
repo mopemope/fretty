@@ -1,0 +1,23 @@
+# Rigs and the library
+
+Leave the device config's model_file empty for presets and Rigs. Use [configured folders](../README.md#configuration-paths) or pass a directory to limit scanning and saving.
+
+```sh
+bin/fretty library list --filter 'kind:nam model:jcm800'
+bin/fretty tui --library
+bin/fretty rig check --file ./clean.toml
+```
+
+These commands are offline. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals](tone.md) and F5 refreshes settings and files.
+
+Start with + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename or s to save under a new name. Use .toml or .json. Save As refuses overwrites and writes asset references relative to the saved Rig.
+
+The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`). Deleted entries can remain while undoable. Ctrl+P then y permanently clears selection history including undo. Check unsaved changes before quitting.
+
+## Files and playback
+
+For command-line preset and Rig paths, bare names use preset_dir or rig_dir. Explicit ./ and ../ use the working directory, as do relative paths without a configured folder. Inside presets and Rigs, NAM and IR references use model_dir and ir_dir. Explicit ./ and ../ or absent folder settings use the containing file's directory. There is no second search on a miss.
+
+See a [serial Rig](../examples/rig.toml), [split](../examples/rig-split.json) and [merge](../examples/rig-merge.json). Supply your own files. Explore [pitch](pitch-shift.md), [branch mixing](branch-mixer.md) and [room IRs](room-ir.md).
+
+After [hardware checks](../README.md#play-through-your-own-hardware), run `bin/fretty tui --rig ./clean.toml --library` for real input. Press i to mute and edit or g to keep playing while editing. Use m for immediate mute. Press v to preview, then y to keep or n to revert. Press p to apply directly. Preparation can take longer than the fade. Watch for a muted restart and only unmute on the playing screen. Esc cancels preparation or leaves the editor.

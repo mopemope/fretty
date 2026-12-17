@@ -1,0 +1,188 @@
+package dsp
+
+import (
+	"errors"
+	"fmt"
+	"math"
+)
+
+type Gate struct {
+	Enabled   bool `json:"enabled"`
+	Threshold int  `json:"threshold_db"`
+	Hold      int  `json:"hold_ms"`
+	Release   int  `json:"release_ms"`
+	Range     int  `json:"range_db"`
+}
+
+func DefaultGate() Gate { return Gate{Threshold: -55, Hold: 20, Release: 50, Range: 80} }
+
+type Master struct {
+	DC     bool `json:"dc_block"`
+	Bass   int  `json:"bass_db"`
+	Middle int  `json:"middle_db"`
+	Treble int  `json:"treble_db"`
+}
+type gateParams struct {
+	open, close, floor, release float64
+	hold                        int
+}
+type gateState struct {
+	gain float64
+	hold int
+	open bool
+}
+
+func (g *gateState) process(x []float32, p gateParams) {
+	if p.floor == 1 {
+		g.gain = 1
+		return
+	}
+	for i, v := range x {
+		level := math.Abs(float64(v))
+		if level >= p.open {
+			g.open = true
+		}
+		if g.open {
+			if level >= p.close {
+				g.hold = p.hold
+			} else if g.hold > 0 {
+				g.hold--
+			} else {
+				g.open = false
+			}
+		}
+		if g.open {
+			g.gain = min(1, g.gain+.1)
+		} else {
+			g.gain = max(p.floor, g.gain-p.release)
+		}
+		x[i] *= float32(g.gain)
+	}
+}
+
+type BlockEdit struct {
+	InDB, OutDB int
+	Mix         float32
+	Bypass      bool
+	EQ          EQ
+}
+type Edit struct {
+	Gate   Gate
+	Master Master
+	Blocks [8]BlockEdit
+}
+type blockParams struct {
+	in, out   float32
+	pre, post filters
+}
+type plan struct {
+	Edit
+	gate   gateParams
+	master filters
+	params [8]blockParams
+	count  int
+}
+
+func linear(db float64) float64 { return math.Pow(10, db/20) }
+
+func (e Edit) compile(n int) (*plan, error) {
+	p := &plan{Edit: e, count: n}
+	g := e.Gate
+	if g.Threshold < -100 || g.Threshold > 0 || g.Hold < 0 || g.Hold > 1000 || g.Release < 1 || g.Release > 2000 || g.Range < 0 || g.Range > 100 {
+		return nil, errors.New("Invalid Gate range")
+	}
+	floor := linear(-float64(g.Range))
+	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - 5), floor, (1 - floor) / float64(g.Release*48), g.Hold * 48}
+	m := e.Master
+	if m.DC {
+		// First-order high-pass, 10 Hz.
+		a := math.Exp(-2 * math.Pi * 10 / 48000)
+		p.master.sections[0] = biquad{1, -1, 0, -a, 0}
+		p.master.count++
+	}
+	for i, db := range []int{m.Bass, m.Middle, m.Treble} {
+		if err := p.master.add(Band{[]string{"low_shelf", "bell", "high_shelf"}[i], []float64{150, 425, 1800}[i], float64(db), math.Sqrt(.5), true}); err != nil {
+			return nil, err
+		}
+	}
+	for i := range n {
+		b := &p.Blocks[i]
+		s := &p.params[i]
+		if b.InDB < MinGainDB || b.InDB > MaxGainDB || b.OutDB < MinGainDB || b.OutDB > MaxGainDB || !finite(b.Mix) || b.Mix < 0 || b.Mix > 1 {
+			return nil, fmt.Errorf("Invalid gain or mix in block %d", i)
+		}
+		s.in, s.out = coefficients[b.InDB-MinGainDB], coefficients[b.OutDB-MinGainDB]
+		target := &s.post
+		if b.EQ.Position == "pre" {
+			target = &s.pre
+		} else if b.EQ.Position != "post" {
+			return nil, errors.New("Set EQ position to pre or post")
+		}
+		for _, band := range b.EQ.Bands {
+			if err := target.add(band); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return p, nil
+}
+
+// Settings returns a value copy. Only the control side builds new snapshots.
+func (c *Controls) Settings() Edit {
+	if p := c.effects.Load(); p != nil {
+		return p.Edit
+	}
+	return Edit{}
+}
+func (c *Controls) UpdateEffects(e Edit) error {
+	old := c.effects.Load()
+	if old == nil {
+		return errors.New("Missing Rig")
+	}
+	p, err := e.compile(old.count)
+	if err != nil {
+		return err
+	}
+	c.effects.Store(p)
+	return nil
+}
+
+type Correction struct{ Input, Output float64 }
+
+func (b Block) correction(info NAMInfo, device *float64) (Correction, error) {
+	var c Correction
+	if !b.Normalize && !b.Calibrate && !b.SendCalibrated {
+		return c, nil
+	}
+	if b.Kind != "nam" || b.Normalize && b.SendCalibrated {
+		return c, errors.New("Correction requires NAM. Choose either send calibration or normalization")
+	}
+	valid := func(v *float64) bool { return v != nil && *v >= -40 && *v <= 40 }
+	if b.Calibrate || b.SendCalibrated {
+		if !valid(device) {
+			return c, errors.New("Specify the device level with --full-scale-dbu")
+		}
+		if b.Calibrate {
+			if !valid(info.InputLevelDBu) {
+				return c, errors.New("Missing input_level_dbu")
+			}
+			c.Input = *device - *info.InputLevelDBu
+		}
+		if b.SendCalibrated {
+			if !valid(info.OutputLevelDBu) {
+				return c, errors.New("Missing output_level_dbu")
+			}
+			c.Output = *info.OutputLevelDBu - *device
+		}
+	}
+	if b.Normalize {
+		if info.Loudness == nil || !(*info.Loudness >= -100 && *info.Loudness <= 0) {
+			return c, errors.New("Missing loudness")
+		}
+		c.Output = -18 - *info.Loudness
+	}
+	if max(c.Input, 0)+max(c.Output, 0) > 12 {
+		return c, errors.New("Correction boost exceeds +12 dB")
+	}
+	return c, nil
+}

@@ -1,0 +1,106 @@
+package dsp
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+)
+
+const maxNAMBytes = 16 << 20
+
+// LoadNAM prepares a fresh muted processor for either playback or offline use.
+func LoadNAM(path string) (*Mono, error) {
+	return LoadSizedNAM(path, "default")
+}
+func LoadSizedNAM(path, size string) (*Mono, error) {
+	data, err := readNAM(path)
+	if err != nil {
+		return nil, fmt.Errorf("model_file: %w", err)
+	}
+	mono, err := NewSizedNAM(data, size)
+	if err != nil {
+		return nil, fmt.Errorf("Cannot initialize NAM model: %w", err)
+	}
+	return mono, nil
+}
+
+func readNAM(path string) ([]byte, error) {
+	return readAsset(path, maxNAMBytes, errNAMSize)
+}
+func readAsset(path string, limit int64, tooLarge error) ([]byte, error) {
+	// Reject devices and FIFOs before opening, then check the opened file too.
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("Specify a regular file")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err = f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("Specify a regular file")
+	}
+	if info.Size() > limit {
+		return nil, tooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, tooLarge
+	}
+	return data, nil
+}
+
+var errNAMSize = fmt.Errorf("NAM file exceeds %d MiB", maxNAMBytes>>20)
+
+// CheckNAM runs only on its own offline instance. Never reuse the probe's
+// unmuted state or signal history for playback.
+func CheckNAM(path string) (NAMInfo, error) {
+	return CheckSizedNAM(path, "default")
+}
+func CheckSizedNAM(path, size string) (NAMInfo, error) {
+	mono, err := LoadSizedNAM(path, size)
+	if err != nil {
+		return NAMInfo{}, err
+	}
+	return probeNAM(mono)
+}
+
+// CheckNAMBytes probes exactly the bytes about to be imported.
+func CheckNAMBytes(data []byte) error {
+	mono, err := NewNAM(data)
+	if err != nil {
+		return err
+	}
+	_, err = probeNAM(mono)
+	return err
+}
+
+func probeNAM(mono *Mono) (NAMInfo, error) {
+	mono.SetMuted(false)
+	const block = 256
+	var signal [2*block + 17]float32
+	for i := range signal {
+		signal[i] = float32(0.5 * math.Sin(2*math.Pi*440*float64(i)/48000))
+	}
+	for start := 0; start < len(signal); start += block {
+		samples := signal[start:min(start+block, len(signal))]
+		// Process detects non-finite inference before clearing the failed block.
+		if !mono.Process(samples, samples) {
+			return NAMInfo{}, errors.New("Non-finite output during test inference")
+		}
+	}
+	return mono.info, nil
+}

@@ -1,0 +1,256 @@
+package tonemcp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/mopemope/fretty.go/internal/toneplan"
+)
+
+const initLine = `{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+const readyLine = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+const listLine = `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
+
+func TestBoundary(t *testing.T) {
+	for _, stage := range []bool{false, true} {
+		input := []string{
+			listLine, initLine, listLine, readyLine, listLine,
+			`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"tone_import","arguments":{"path":"/secret"}}}`,
+			`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"tone_search","command":"secret"}}`,
+			`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"tone_search","arguments":{"query":"a","query":"secret"}}}`,
+			`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"tone_search","arguments":{"query":"` + strings.Repeat("x", toneplan.MaxJSON) + `"}}}`,
+			`{"jsonrpc":"2.0","id":7,"method":"play"}`,
+			`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"tone_stage"}}`,
+			`{"jsonrpc":"2.0","id":8,"method":"ping"}`,
+		}
+		if !stage {
+			input = append(input, `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"tone_stage","arguments":{}}}`)
+		}
+		var out bytes.Buffer
+		if err := serve(io.NopCloser(strings.NewReader(strings.Join(input, "\n"))), &out, stage, func(context.Context, string, []byte) toneplan.Result {
+			t.Error("forbidden dispatch")
+			return toneplan.Result{}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "secret") {
+			t.Fatal("private input reflected")
+		}
+		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		if len(lines) != len(input)-2 {
+			t.Fatal(out.String())
+		}
+		for i, line := range lines {
+			var r struct {
+				Version string `json:"jsonrpc"`
+				Error   *struct {
+					Code int `json:"code"`
+				} `json:"error"`
+				Result struct {
+					Tools   []tool `json:"tools"`
+					Version string `json:"protocolVersion"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal([]byte(line), &r); err != nil || r.Version != "2.0" {
+				t.Fatal(line, err)
+			}
+			switch i {
+			case 1:
+				if r.Result.Version != "2025-11-25" {
+					t.Fatal(line)
+				}
+			case 3:
+				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate"}
+				if stage {
+					want = append(want, "tone_stage")
+				}
+				if len(r.Result.Tools) != len(want) {
+					t.Fatal(line)
+				}
+				for j, tool := range r.Result.Tools {
+					if tool.Name != want[j] || tool.Input["additionalProperties"] != false || tool.Input["type"] != "object" {
+						t.Fatal(tool)
+					}
+				}
+			case 7:
+				if !strings.Contains(line, `"code":"invalid_request"`) || !strings.Contains(line, `"isError":true`) {
+					t.Fatal(line)
+				}
+			case 9:
+				if r.Error != nil {
+					t.Fatal(line)
+				}
+			default:
+				if r.Error == nil || r.Error.Code >= 0 {
+					t.Fatal(i, line)
+				}
+			}
+		}
+	}
+}
+func TestLineLimit(t *testing.T) {
+	var out bytes.Buffer
+	if err := Serve(io.NopCloser(strings.NewReader(strings.Repeat("x", maxLine+1))), &out, false); err == nil || out.Len() != 0 {
+		t.Fatal(err, out.String())
+	}
+}
+
+func TestShutdown(t *testing.T) {
+	testShutdown(t, "tone_stage", "evaluate")
+}
+
+func TestShutdownRefine(t *testing.T) {
+	testShutdown(t, "tone_refine", "refine")
+}
+
+func testShutdown(t *testing.T, tool, operation string) {
+	for _, reason := range []string{"cancel", "eof"} {
+		t.Run(reason, func(t *testing.T) {
+			cache := t.TempDir()
+			t.Setenv("XDG_CACHE_HOME", cache)
+			r, w := io.Pipe()
+			defer w.Close()
+			started, stopped := make(chan struct{}), make(chan struct{})
+			var out bytes.Buffer
+			done := make(chan error, 1)
+			go func() {
+				done <- serve(r, &out, tool == "tone_stage", func(ctx context.Context, op string, _ []byte) toneplan.Result {
+					if op != operation {
+						t.Error(op)
+					}
+					close(started)
+					<-ctx.Done()
+					close(stopped)
+					return toneplan.Result{Version: 1, Code: "ok", Plans: []toneplan.PlanSpec{{Version: 1}}, Measurements: []toneplan.Measurement{{Code: "ok"}}}
+				})
+			}()
+			for _, line := range []string{initLine, readyLine, fmt.Sprintf(`{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, tool)} {
+				if _, err := fmt.Fprintln(w, line); err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("no worker")
+			}
+			for _, line := range []string{
+				`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"42"}}`,
+				`{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"tone_search"}}`,
+				`{"jsonrpc":"2.0","id":44,"method":"ping"}`,
+			} {
+				if _, err := fmt.Fprintln(w, line); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if reason == "cancel" {
+				fmt.Fprintln(w, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":42}}`)
+			} else {
+				w.Close()
+			}
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("session hung")
+			}
+			select {
+			case <-stopped:
+			case <-time.After(3 * time.Second):
+				t.Fatal("worker still active")
+			}
+			if strings.Count(out.String(), "\n") != 3 || !strings.Contains(out.String(), "Busy") || !strings.Contains(out.String(), `"id":44`) {
+				t.Fatal(out.String())
+			}
+			if entries, err := os.ReadDir(cache); err != nil || len(entries) != 0 {
+				t.Fatal(entries, err)
+			}
+		})
+	}
+}
+
+func TestNoConfigLeak(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("XDG_CONFIG_DIRS", dir)
+	r, w := io.Pipe()
+	out, reply := io.Pipe()
+	defer out.Close()
+	go func() { reply.CloseWithError(Serve(r, reply, false)) }()
+	go func() {
+		fmt.Fprintln(w, initLine)
+		fmt.Fprintln(w, readyLine)
+		fmt.Fprintln(w, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tone_search","arguments":{}}}`)
+	}()
+	scan := bufio.NewScanner(out)
+	if !scan.Scan() || !scan.Scan() || !strings.Contains(scan.Text(), "config_error") || strings.Contains(scan.Text(), dir) {
+		t.Fatal(scan.Text(), scan.Err())
+	}
+	w.Close()
+	if scan.Scan() || scan.Err() != nil {
+		t.Fatal(scan.Text(), scan.Err())
+	}
+}
+
+// Hold a ping reply until shutdown has been read and the worker has finished.
+// A result queued after shutdown must never be published, even if both events
+// are ready by the time stdout becomes writable.
+func TestShutdownBeforeResult(t *testing.T) {
+	for _, mode := range []string{"cancel", "eof"} {
+		t.Run(mode, func(t *testing.T) {
+			cache := t.TempDir()
+			t.Setenv("XDG_CACHE_HOME", cache)
+			synctest.Test(t, func(t *testing.T) {
+				in, host := io.Pipe()
+				out, server := io.Pipe()
+				defer host.Close()
+				defer out.Close()
+				finish := make(chan struct{})
+				go func() {
+					err := serve(in, server, true, func(context.Context, string, []byte) toneplan.Result {
+						<-finish
+						return toneplan.Result{Version: 1, Code: "ok", Plans: []toneplan.PlanSpec{{Version: 1}}, Measurements: []toneplan.Measurement{{Code: "ok"}}}
+					})
+					server.CloseWithError(err)
+				}()
+				replies := bufio.NewScanner(out)
+				fmt.Fprintln(host, initLine)
+				if !replies.Scan() {
+					t.Fatal(replies.Err())
+				}
+				fmt.Fprintln(host, readyLine)
+				fmt.Fprintln(host, `{"jsonrpc":"2.0","id":"stage","method":"tools/call","params":{"name":"tone_stage","arguments":{}}}`)
+				fmt.Fprintln(host, `{"jsonrpc":"2.0","id":8,"method":"ping"}`)
+				synctest.Wait()
+				if mode == "cancel" {
+					fmt.Fprintln(host, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"stage","reason":"/private_key"}}`)
+				} else {
+					host.Close()
+				}
+				synctest.Wait()
+				close(finish)
+				synctest.Wait()
+				if !replies.Scan() || !strings.Contains(replies.Text(), `"id":8`) {
+					t.Fatal("missing ping reply")
+				}
+				if replies.Scan() || replies.Err() != nil {
+					t.Fatal("reply after shutdown", replies.Err())
+				}
+			})
+			if entries, err := os.ReadDir(cache); err != nil || len(entries) != 0 {
+				t.Fatal("published after shutdown", err)
+			}
+		})
+	}
+}

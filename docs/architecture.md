@@ -1,0 +1,35 @@
+# Architecture
+
+## Configuration
+
+[Configuration](../internal/config) accepts UTF-8 TOML (.toml) or legacy JSON up to 64 KiB. Schema 1 requires explicit source, sink, input index, sample rate and block size. Unknown, duplicate, mis-cased, mistyped and null fields fail. See [lookup rules](../README.md#configuration-paths). Keep hardware configuration separate from portable [Rigs](rig.md).
+
+## Audio contract
+
+Linux+cgo uses malgo with the PulseAudio backend. Validate channel counts and the 48 kHz stream before starting muted. Preserve source channel count and select one channel by index. Require stereo output. Native interleaved float32 buffers belong to the backend for the callback only. Requested blocks of 64, 128, 256 or 512 frames, negotiated periods and observed frames can differ. None measures round-trip latency.
+
+The control side prepares processors and allocates scratch storage. [The route](../internal/audio/route.go) owns processing history. Handle short blocks at actual length. Replace nonfinite input with zero. On processing failure silence both channels for the block and latch the fault. Keep allocation, waiting, locks, logging, file access and device control outside application callbacks. malgo itself uses a mutex for dispatch. On shutdown mute, stop, wait for callbacks, uninitialize the device and context, then free. No automatic reconnect.
+
+PRE observes the selected input even while muted. Mute feeds silence to NAM history and clears output. POST observes final output. The tuner copies PRE to a bounded analysis queue and drops analysis on overflow. Dry tuner monitoring retains gain without the click. [Recording](playing.md) copies final stereo blocks for a separate writer. Neither analysis nor disk writes may stall playback.
+
+## Signal chain
+
+[The chain](../internal/dsp/chain.go) supports input gain, gate, [pitch](pitch-shift.md), serial NAM and FIR stages, EQ and output gain. Stage Mix blends dry and wet before output gain. Stage bypass skips that gain, clears FIR and EQ tails and advances NAM with silence. Global dry monitoring keeps the wet path warm. Output calibration and normalization are mutually exclusive. A mono chain duplicates output to both sides unless a final stereo IR separates them. Split chains share input, process independent branches and can [mix](branch-mixer.md) before shared post stages. A mono post IR still has separate histories per channel.
+
+## Switching
+
+Library selection reloads and checks content against scanned hashes before editing. Draft changes never directly publish processors. [Transitions](../internal/audio/transition.go) use separate probes and playback instances. Keep both generations until acknowledgement. A live 20 ms fade requires compatible latency and sufficient measured dual-processing budget. Warm up delay lines first. Reject faulty candidates. Missing measurements or insufficient budget use a stopped swap. On short blocks or overrun during a fade, mute and fall back to restart. Restart muted. Losing focus never restores sound automatically.
+
+## NAM 2x
+
+Live tui and nam accept `--oversample 2` after any Rig, library and MIDI arguments and before block size or diagnostics. Default is 1×. Check requested and applied factors separately. Processing and latency limits can prevent use. Riff comparison renders two synchronized signals offline and applies common attenuation only if their maximum exceeds unity.
+
+## Reference waveforms
+
+Use unmodified [NeuralAmpModelerCore v0.6.2](https://github.com/sdatkinson/NeuralAmpModelerCore/tree/c52bc01c510fefeb466b674a6f4441719f690177) render with pinned submodules. [Oracle tests](../internal/nam/oracle_test.go) verify hashes. The hand-written Fasttanh WaveNet and synthetic DI are project fixtures. core.wav is the independent render of that pair. No third-party capture or performance is included.
+
+Compare all 9,233 mono float32 samples at 48 kHz, unity gain, reset state, no alignment or trimming. Compare at 64 frames and check identical Go output at 1, 17, 128, 256 and 512 including tails. Reject nonfinite values or length mismatch. Maximum absolute error / RMSE limits are 1e-5 / 1e-6 for Fasttanh, 1e-3 / 3e-4 for the external Core Tanh example and 1e-4 / 1e-5 for the full-size [Princeton comparison](history-architecture.md#キャビネット込みの実モデル). These comparisons do not establish general compatibility.
+
+## Historical evidence
+
+[Original engineering log](history-architecture.md) preserves revision-specific contracts, dependency reviews, measurements and plans in Japanese. [Records index](records.md) separates experiments from current instructions.

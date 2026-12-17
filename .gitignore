@@ -32,3 +32,13 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+/bin/
+
+# Local audio interface and channel selection
+/config.local.json
+/config.nam.local.json
+
+# Local TONE3000 demo model
+/models.local/
+/irs.local/

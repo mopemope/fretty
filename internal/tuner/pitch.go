@@ -1,0 +1,201 @@
+// Package tuner estimates one periodic pitch in a 48 kHz mono signal.
+package tuner
+
+import (
+	"math"
+	"strconv"
+	"time"
+)
+
+const (
+	DefaultA4 = 440
+	MinA4     = 430
+	MaxA4     = 450
+
+	Window     = 3072
+	Hop        = 1920
+	MaxAge     = 250 * time.Millisecond
+	maxLag     = 768 // leave neighbors for the lowest accepted pitch (65 Hz)
+	comparison = Window - maxLag
+	minRMS     = .001 // -60 dBFS after DC removal
+	threshold  = .10  // YIN absolute threshold, reject ambiguous windows
+
+	minPeriod       = 48000.0 / 1400
+	maxPeriod       = 48000.0 / 65
+	octaveTolerance = .01 // fraction of twice the interpolated period
+	minDrop         = .01
+	maxRatio        = .5
+	edgeWindow      = .003 // relative to the cutoff
+)
+
+// A zero Pitch means no reliable fundamental.
+type Pitch struct {
+	Note      string
+	Hz, Cents float64
+}
+
+type Reading struct {
+	Pitch
+	Generation uint64
+	At         time.Time
+}
+
+func midiAt(hz float64, a4 int) float64 {
+	return 69 + 12*math.Log2(hz/float64(a4))
+}
+
+// NoteName returns the chromatic name of a MIDI note.
+func NoteName(midi int) string {
+	if midi < 0 || midi > 127 {
+		return ""
+	}
+	names := [...]string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}
+	return names[midi%12] + strconv.Itoa(midi/12-1)
+}
+
+// PitchAt labels a measured frequency without changing the measurement.
+func PitchAt(hz float64, a4 int) Pitch {
+	midi := midiAt(hz, a4)
+	rounded := math.Round(midi)
+	if !(rounded >= 0 && rounded <= 127) {
+		return Pitch{}
+	}
+	nearest := int(rounded)
+	return Pitch{Note: NoteName(nearest), Hz: hz, Cents: 100 * (midi - float64(nearest))}
+}
+
+// CentsFrom measures deviation from a fixed MIDI target at the same reference.
+func CentsFrom(hz float64, a4, target int) float64 {
+	return 100 * (midiAt(hz, a4) - float64(target))
+}
+
+// Detect uses YIN steps 2–5 (de Cheveigné & Kawahara, 2002).
+// Keep the first deep CMNDF minimum unless a much clearer minimum
+// near twice its period indicates a dominant second harmonic.
+func Detect(x *[Window]float32) Pitch {
+	var sum, power float64
+	for _, v := range x {
+		f := float64(v)
+		sum += f
+		power += f * f
+	}
+	if !(power-sum*sum/Window >= Window*minRMS*minRMS) {
+		return Pitch{}
+	}
+	var total, left, mid float64
+	prev, norm := 1., 1.
+	var firstPeriod, firstNorm float64
+	limit := maxLag
+	for lag := 1; lag <= limit; lag++ {
+		d := difference(x, lag)
+		total += d
+		if total == 0 {
+			return Pitch{}
+		}
+		next := d * float64(lag) / total
+		if norm < threshold && norm < prev && norm <= next {
+			period := interpolate(lag-1, left, mid, d, 1)
+			// Normalization can move the valley one sample earlier than
+			// the raw minimum. Recenter only if the next sample confirms it.
+			if period == 0 && d < mid && lag < maxLag {
+				right := difference(x, lag+1)
+				if d <= right {
+					period = interpolate(lag, mid, d, right, 1)
+				}
+			}
+			if math.Abs(period-minPeriod) <= minPeriod*edgeWindow {
+				// 14 periods at 1400 Hz also align seven periods of a 700 Hz fundamental.
+				period = refinePeriod(x, minPeriod, 14, period)
+			} else if math.Abs(period-maxPeriod) <= maxPeriod*edgeWindow {
+				period = refinePeriod(x, maxPeriod, 1, maxPeriod)
+			}
+			depth := minimum(prev, norm, next)
+			if firstPeriod == 0 {
+				if !inRange(period) {
+					return Pitch{}
+				}
+				firstPeriod, firstNorm = period, depth
+				// CMNDF is nonnegative. Skip impossible corrections.
+				target := 2 * period
+				if depth < minDrop || target*(1-octaveTolerance) > maxPeriod {
+					break
+				}
+				// Allow one sample for interpolation and one for the right neighbor.
+				limit = min(maxLag, int(target*(1+octaveTolerance))+2)
+			} else if firstNorm-depth >= minDrop && depth <= firstNorm*maxRatio &&
+				nearDouble(firstPeriod, period) {
+				return PitchAt(48000/period, DefaultA4)
+			}
+		}
+		left, mid = mid, d
+		prev, norm = norm, next
+	}
+	if firstPeriod != 0 {
+		return PitchAt(48000/firstPeriod, DefaultA4)
+	}
+	return Pitch{}
+}
+
+func difference(x *[Window]float32, lag int) float64 {
+	var d float64
+	for i, v := range x[:comparison] {
+		delta := float64(v) - float64(x[i+lag])
+		d += delta * delta
+	}
+	return d
+}
+
+func nearDouble(first, period float64) bool {
+	target := 2 * first
+	return inRange(period) && math.Abs(period-target) <= target*octaveTolerance
+}
+
+func inRange(period float64) bool {
+	return period >= minPeriod && period <= maxPeriod
+}
+
+func interpolate(lag int, left, mid, right, radius float64) float64 {
+	curvature := left - 2*mid + right
+	if !(curvature > 0) {
+		return 0
+	}
+	offset := (left - right) / (2 * curvature)
+	if math.Abs(offset) > radius {
+		return 0
+	}
+	return float64(lag) + offset
+}
+
+// Compare the vertices of the CMNDF parabolas. Comparing integer samples
+// alone favors a doubled period when the first falls between samples.
+func minimum(left, mid, right float64) float64 {
+	slope := (right - left) / 2
+	curvature := (left - mid) + (right - mid)
+	return max(0, mid-slope*slope/(2*curvature))
+}
+
+// Compare normalized waveforms to remove amplitude decay. Center the
+// multi-cycle fit on the candidate to avoid extrapolating from the cutoff.
+func refinePeriod(x *[Window]float32, edge float64, cycles int, center float64) float64 {
+	target := edge * float64(cycles)
+	lag := int(math.Round(center * float64(cycles)))
+	distance := func(a, b int) float64 {
+		var aa, ab, bb float64
+		for i := range comparison {
+			u, v := float64(x[i+a]), float64(x[i+b])
+			aa += u * u
+			ab += u * v
+			bb += v * v
+		}
+		if aa == 0 || bb == 0 {
+			return math.NaN()
+		}
+		return 1 - ab/math.Sqrt(aa*bb)
+	}
+	mid := (distance(0, lag) + distance(1, lag+1)) / 2
+	p := interpolate(lag, distance(1, lag), mid, distance(0, lag+1), 1+target*edgeWindow) / float64(cycles)
+	if p > 0 && math.Abs(48000/p-48000/edge) < 5e-8 {
+		return edge
+	}
+	return p
+}

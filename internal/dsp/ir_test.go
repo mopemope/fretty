@@ -1,0 +1,170 @@
+package dsp
+
+import (
+	"encoding/binary"
+	"math"
+	"slices"
+	"strconv"
+	"testing"
+)
+
+func TestFIR(t *testing.T) {
+	for _, h := range [][]float32{{1}, {0, 1}, {.5, -.25, .125}} {
+		f := newFIR(h)
+		x := []float32{1, 0, 0, 0, 0}
+		f.process(x[:1])
+		f.process(x[1:3])
+		f.process(x[3:])
+		if !slices.Equal(x[:len(h)], h) || x[3] != 0 || x[4] != 0 {
+			t.Fatal(x)
+		}
+	}
+}
+
+func monoWave(width, frames int) []byte {
+	size := width * frames
+	w := make([]byte, 44+size+size%2)
+	copy(w, "RIFF")
+	copy(w[8:], "WAVEfmt ")
+	copy(w[36:], "data")
+	le := binary.LittleEndian
+	le.PutUint32(w[4:], uint32(len(w)-8))
+	w[16] = 16
+	w[20] = 1
+	w[22] = 1
+	le.PutUint32(w[24:], 48000)
+	le.PutUint32(w[28:], 48000*uint32(width))
+	w[32] = byte(width)
+	w[34] = byte(width * 8)
+	le.PutUint32(w[40:], uint32(size))
+	if width == 4 {
+		w[20] = 3
+	}
+	return w
+}
+
+func TestWaveMaxImpulse(t *testing.T) {
+	const n = 4096
+	w := monoWave(4, n)
+	want := make([]float32, n+17)
+	want[0], want[n/2], want[n-1] = .5, -.25, .125
+	for i, v := range want[:n] {
+		binary.LittleEndian.PutUint32(w[44+4*i:], math.Float32bits(v))
+	}
+	planes, err := decodeIR(w)
+	if err != nil || len(planes) != 1 || len(planes[0]) != n {
+		t.Fatalf("expected %d mono taps, decode error %v", n, err)
+	}
+	x := make([]float32, len(want))
+	x[0] = 1
+	newFIR(planes[0]).process(x)
+	// A unit impulse reproduces these binary fractions exactly, then silence.
+	for i, v := range x {
+		if v != want[i] {
+			t.Fatalf("sample %d: got %g, want %g", i, v, want[i])
+		}
+	}
+}
+
+func TestWaveChunks(t *testing.T) {
+	w := monoWave(3, 1)
+	for name, invalid := range map[string][]byte{
+		"missing pad":    slices.Clone(w[:len(w)-1]),
+		"duplicate fmt":  slices.Concat(w[:36], w[12:]),
+		"duplicate data": slices.Concat(w, w[36:]),
+	} {
+		// Keep the RIFF size valid so only the chunk layout is malformed.
+		binary.LittleEndian.PutUint32(invalid[4:], uint32(len(invalid)-8))
+		if _, err := decodeIR(invalid); err == nil {
+			t.Error(name)
+		}
+	}
+}
+
+func TestWave(t *testing.T) {
+	le := binary.LittleEndian
+	for _, width := range []int{2, 3, 4} {
+		w := monoWave(width, 1)
+		w[43+width] = 128
+		if width == 4 {
+			le.PutUint32(w[44:], math.Float32bits(-1))
+		}
+		x, err := decodeIR(w)
+		if err != nil || len(x) != 1 || len(x[0]) != 1 || x[0][0] != -1 {
+			t.Fatal(width, x, err)
+		}
+		for _, i := range []int{4, 16, 20, 22, 24, 28, 32, 34, 40} {
+			w[i]++
+			if _, err := decodeIR(w); err == nil {
+				t.Fatal(i)
+			}
+			w[i]--
+		}
+		if width == 4 {
+			for _, v := range []float64{math.NaN(), math.Inf(-1)} {
+				le.PutUint32(w[44:], math.Float32bits(float32(v)))
+				if _, err := decodeIR(w); err == nil {
+					t.Fatal(v)
+				}
+			}
+			w = monoWave(4, 4097)
+			if _, err := decodeIR(w); err == nil {
+				t.Fatal("long")
+			}
+		}
+	}
+}
+func BenchmarkIR(b *testing.B) {
+	for _, n := range []int{64, 128, 256, 512} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			f := newFIR(tone(4096))
+			x := make([]float32, n)
+			b.ReportAllocs()
+			for b.Loop() {
+				f.process(x)
+			}
+		})
+	}
+}
+
+func TestStereoWave(t *testing.T) {
+	le := binary.LittleEndian
+	for _, width := range []int{2, 3, 4} {
+		stride := 2 * width
+		w := make([]byte, 44+stride*maxTaps)
+		copy(w, "RIFF")
+		copy(w[8:], "WAVEfmt ")
+		copy(w[36:], "data")
+		w[16], w[20], w[22], w[32], w[34] = 16, 1, 2, byte(stride), byte(width*8)
+		le.PutUint32(w[24:], 48000)
+		le.PutUint32(w[28:], 48000*uint32(stride))
+		lengths := func(w []byte) {
+			le.PutUint32(w[4:], uint32(len(w)-8))
+			le.PutUint32(w[40:], uint32(len(w)-44))
+		}
+		lengths(w)
+		w[44+width-1], w[len(w)-1] = 64, 128
+		if width == 4 {
+			w[20] = 3
+			le.PutUint32(w[44:], math.Float32bits(.5))
+			le.PutUint32(w[len(w)-4:], math.Float32bits(-1))
+		}
+		x, err := decodeIR(w)
+		if err != nil || len(x) != 2 || len(x[0]) != maxTaps || len(x[1]) != maxTaps || x[0][0] != .5 || x[1][0] != 0 || x[0][maxTaps-1] != 0 || x[1][maxTaps-1] != -1 {
+			t.Fatal(width, err)
+		}
+		for _, invalid := range [][]byte{w[:len(w)-2], append(w, make([]byte, stride)...)} {
+			lengths(invalid)
+			if _, err := decodeIR(invalid); err == nil {
+				t.Fatal(width, len(invalid))
+			}
+		}
+		if width == 4 {
+			lengths(w)
+			le.PutUint32(w[len(w)-4:], math.Float32bits(float32(math.Inf(1))))
+			if _, err := decodeIR(w); err == nil {
+				t.Fatal("non-finite right")
+			}
+		}
+	}
+}

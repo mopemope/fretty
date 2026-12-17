@@ -1,0 +1,107 @@
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+func TestComparisonPanel(t *testing.T) {
+	var mono dsp.Mono
+	c := &Comparison{Names: [2]string{"a.nam", "b\n\x1b[2J.nam"}}
+	p := newPanel(&mono.Controls, "", config.Preset{OutputDB: -18})
+	p.comparison, p.outputSelected = c, true
+	send := func(msg tea.Msg) { m, _ := p.Update(msg); p = m.(panel) }
+	key := func(k rune) { send(tea.KeyPressMsg{Code: k}) }
+	size := tea.WindowSizeMsg{Width: 38, Height: 10}
+	send(size)
+	view := p.View().Content
+	if !strings.Contains(view, "Muted") || !strings.Contains(view, "› 1") || strings.Contains(view, "\x1b[2J") || strings.Count(view, "\n") != 9 {
+		t.Fatal(view)
+	}
+	for _, line := range strings.Split(view, "\n") {
+		if ansi.StringWidth(line) > 38 {
+			t.Fatal(line)
+		}
+	}
+	key('c')
+	send(tea.KeyPressMsg{Code: 'c', IsRepeat: true})
+	if !c.Second.Load() || !mono.Muted() || !strings.Contains(p.View().Content, "› 2") {
+		t.Fatal("silent selection")
+	}
+	key('u')
+	if c.Generation.Load() != 1 || mono.Muted() {
+		t.Fatal("start")
+	}
+	key('u')
+	key('c')
+	for _, k := range "abtk" {
+		key(k)
+	}
+	key(tea.KeyUp)
+	key(tea.KeyLeft)
+	if c.Generation.Load() != 1 || c.Second.Load() || p.input != 0 || p.output != -19 || p.memoryB || mono.Bypassed() || p.tuning() || p.clicking {
+		t.Fatal("controls crossed")
+	}
+	send(tea.BlurMsg{})
+	key('u')
+	send(tea.FocusMsg{})
+	if !mono.Muted() {
+		t.Fatal("focus resumed")
+	}
+	key('u')
+	send(tea.WindowSizeMsg{Width: 10, Height: 2})
+	send(size)
+	if !mono.Muted() {
+		t.Fatal("resize resumed")
+	}
+	key('u')
+	key('q')
+	if !mono.Muted() || !p.quitting {
+		t.Fatal("quit")
+	}
+}
+
+func TestComparisonNames(t *testing.T) {
+	prefix := strings.Repeat("ギター", 20)
+	for _, paths := range [][2]string{
+		{prefix + "/clean/amp.nam", prefix + "/drive/amp.nam"},
+		{prefix + "1.nam", prefix + "2.nam"},
+	} {
+		got := comparisonNames(paths, 31)
+		if got[0] == got[1] || ansi.StringWidth(got[0]) > 31 || ansi.StringWidth(got[1]) > 31 {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestComparisonRestartDuringGainRamp(t *testing.T) {
+	var mono dsp.Mono
+	p := newPanel(&mono.Controls, "", config.Preset{OutputDB: -18})
+	p.comparison, p.outputSelected = &Comparison{}, true
+	p.width, p.height = 38, 10
+	key := func(k rune) { m, _ := p.Update(tea.KeyPressMsg{Code: k}); p = m.(panel) }
+	sample := func() float32 {
+		x := []float32{1}
+		if !mono.Process(x, x) {
+			t.Fatal("DSP fault")
+		}
+		return x[0]
+	}
+	key('u')
+	before := sample()
+	key('0')
+	if x := sample(); x <= before || x >= 1 {
+		t.Fatal("expected gain ramp", x)
+	}
+	key('m')
+	key('c')
+	key('u')
+	if x := sample(); x != 1 || p.comparison.Generation.Load() != 2 {
+		t.Fatal("stale gain on restart", x)
+	}
+}
