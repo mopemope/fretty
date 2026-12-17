@@ -272,8 +272,23 @@ func TestTunerGuide(t *testing.T) {
 		key(tea.KeyRight)
 		pitch = tuner.Pitch{Note: "E2", Hz: 440 * math.Exp2(-29.0/12)}
 		check(true, "標準 ガイド  6弦  E2")
+		check(true, "標準 ガイド  6弦  E2")
+		pitch = tuner.Pitch{Note: "A3", Hz: 220}
+		check(false, "弦番号を選んで")
+		pitch = tuner.Pitch{Note: "E2", Hz: 440 * math.Exp2((-29.0+.12)/12)}
+		check(false, "標準 ガイド  6弦  E2", "+12.0 cents", "音を下げる")
 		key('0')
+		pitch = tuner.Pitch{Note: "E2", Hz: 440 * math.Exp2(-29.0/12)}
 		check(true, "クロマチック")
+
+		// Exercise the widest valid numeric fields with both clip flags.
+		m.PublishPeaks(dsp.Peaks{Input: 1, Output: 1})
+		key('d')
+		pitch = tuner.Pitch{Note: "C#6", Hz: 440 * math.Exp2(16.0/12)}
+		check(false, "6弦  D2", "+4700.0 cents", "● +", "CLIP")
+		key('1')
+		pitch = tuner.Pitch{Note: "C2", Hz: 440 * math.Exp2(-33.0/12)}
+		check(false, "1弦  E4", "-2800.0 cents", "− ●")
 	}
 }
 
@@ -352,4 +367,56 @@ func TestTunerHistory(t *testing.T) {
 	check(false, "1弦ずつ")
 	read("B2", 0)
 	check(true, "B2")
+}
+
+func TestTunerTargetRejectsPendingReading(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Amp", config.Preset{})
+	p.width, p.height = 38, 10
+	now := time.Unix(100, 0)
+	p.tunerNow = func() time.Time { return now }
+	var r tuner.Reading
+	p.latest = func() tuner.Reading { return r }
+	send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+	send(tea.KeyPressMsg{Code: 't'})
+	send(tea.KeyPressMsg{Code: tea.KeyF6})
+	r = tuner.Reading{At: now.Add(40 * time.Millisecond), Generation: p.generation,
+		Pitch: tuner.Pitch{Note: "D2", Hz: 440 * math.Exp2(-31.0/12)}}
+	// A result arrived after the last tick, but before switching to Drop D.
+	now = now.Add(70 * time.Millisecond)
+	send(tea.KeyPressMsg{Code: tea.KeyF6})
+	now = now.Add(30 * time.Millisecond)
+	send(meterTick{})
+	if view := ansi.Strip(p.View().Content); strings.Contains(view, "OK") || strings.Contains(view, "検出 D2") {
+		t.Fatalf("pre-selection reading used for the new target\n%s", view)
+	}
+	r.At = now
+	send(meterTick{})
+	if view := ansi.Strip(p.View().Content); !strings.Contains(view, "OK") || !strings.Contains(view, "6弦  D2") {
+		t.Fatal(view)
+	}
+}
+
+func TestTunerGuideCandidates(t *testing.T) {
+	for set, notes := range [][6]int{{64, 59, 55, 50, 45, 40}, {64, 59, 55, 50, 45, 38}, {63, 58, 54, 49, 44, 39}} {
+		d := tunerDisplay{set: set, target: guide}
+		for i, midi := range notes {
+			for _, offset := range []float64{-100.01, -100, 0, 100, 100.01} {
+				hz := 440 * math.Exp2((float64(midi-69)+offset/100)/12)
+				want := i + 1
+				if math.Abs(offset) > 100 {
+					want = 0
+				}
+				if got := d.stringFor(hz); got != want {
+					t.Errorf("set=%d MIDI=%d offset=%g got string %d want %d", set, midi, offset, got, want)
+				}
+			}
+			if i > 0 {
+				mid := float64(notes[i-1]+midi) / 2
+				if got := d.stringFor(440 * math.Exp2((mid-69)/12)); got != 0 {
+					t.Errorf("set=%d midpoint=%g got string %d", set, mid, got)
+				}
+			}
+		}
+	}
 }

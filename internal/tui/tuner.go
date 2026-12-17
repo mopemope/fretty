@@ -47,14 +47,15 @@ func (p *panel) toggleTuner() {
 	p.tunerDisplay = tunerDisplay{}
 }
 
-func (d *tunerDisplay) selectTarget(target int) {
+func (p *panel) selectTarget(target int) {
+	d := &p.tunerDisplay
 	if target == guide && d.target == guide {
 		d.set = (d.set + 1) % len(tunings)
 	} else if target == d.target {
 		return
 	}
-	// Keep the timestamp so a redraw cannot reuse the last measurement.
-	*d = tunerDisplay{set: d.set, target: target, seen: d.seen}
+	// Ignore even measurements not yet polled when the target changed.
+	*d = tunerDisplay{set: d.set, target: target, seen: p.tunerNow()}
 }
 
 func (d *tunerDisplay) tuningSet() int {
