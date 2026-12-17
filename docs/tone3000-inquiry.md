@@ -22,7 +22,7 @@ F3 Details    F2 Browse TONE3000
 
 Could you advise on four points?
 
-1. **Branding and images.** Would you allow the full name in plain text at entry points and in each block in place of graphical logos, marks and tone images? If images are required, could we limit the integration to terminals that support them? What should we show when a tone has no image?
+1. **Branding and images.** Would you accept the introductory wording above and the full TONE3000 name in plain text throughout the terminal, including on loaded blocks, in place of graphical logos, marks and tone images? If images are required, could we limit the integration to terminals that support them? What should we display if a tone has no image or if required images are unavailable offline?
 2. **Browsing and details.** Can we rely on Select for catalog browsing, Favorites, Created, Downloaded, account identity, images and avatars while the terminal shows the selected tone’s details, creator, license, source link and model selector? Browse would remain available throughout. Could we use Load Tone when reopening a known tone ID?
 3. **Offline use.** May we keep a user-requested model, attribution metadata and any required images locally for offline playback after restart? How should we detect revoked access and what must we delete on revocation or a deletion request?
 4. **Independent distribution.** Would a GitHub README with your official full logo, a description of the benefit and a link to your site qualify as our product page? If the project has no dedicated marketing channels, how should we meet the other cross-promotion guidelines?
