@@ -29,13 +29,13 @@ type file interface {
 }
 
 type WAV struct {
-	dir        *os.Root
-	f          file
-	info       os.FileInfo
-	temp, name string
-	frames     int
-	failure    error
-	buf        [512 * 4]byte
+	dir     *os.Root
+	f       file
+	inode   *os.File
+	name    string
+	frames  int
+	failure error
+	buf     [512 * 4]byte
 }
 
 func destination(exclude []string) (string, error) {
@@ -144,16 +144,15 @@ func New(exclude ...string) (*WAV, error) {
 	var id [6]byte
 	rand.Read(id[:])
 	name := time.Now().UTC().Format("20060102T150405Z-") + hex.EncodeToString(id[:]) + ".wav"
-	w := &WAV{dir: dir, name: name, temp: "." + name + ".tmp"}
-	f, err := dir.OpenFile(w.temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := anonymous(dir)
 	if err != nil {
 		dir.Close()
-		return nil, err
+		return nil, fmt.Errorf("録音の匿名一時ファイルを作成できません: %w", err)
 	}
-	w.f = f
-	w.info, err = f.Stat()
-	if err == nil && w.info.Mode().Perm() != 0600 {
-		err = errors.New("録音ファイルの権限が不正です")
+	w := &WAV{dir: dir, name: name, f: f}
+	w.inode, err = pin(f)
+	if err == nil {
+		err = w.verifyInode(0)
 	}
 	if err == nil {
 		err = w.write(make([]byte, 44))
@@ -254,83 +253,61 @@ func (w *WAV) verifyDir() error {
 	return nil
 }
 
-func (w *WAV) ownFile(name string) (os.FileInfo, error) {
-	info, e := w.dir.Lstat(name)
-	if e != nil || w.info == nil || !os.SameFile(info, w.info) {
-		return nil, fmt.Errorf("録音ファイルを確認できません %q", filepath.Join(w.dir.Name(), name))
-	}
-	return info, nil
-}
-
-func (w *WAV) removeOwn(name string) error {
-	if _, err := w.ownFile(name); err != nil {
-		return err
-	}
-	if err := w.dir.Remove(name); err != nil {
-		return fmt.Errorf("録音ファイル残存 %q", filepath.Join(w.dir.Name(), name))
-	}
-	return nil
-}
-
-func (w *WAV) verify(name string, links uint64) error {
-	info, err := w.ownFile(name)
+func (w *WAV) verifyInode(size int64) error {
+	info, err := w.inode.Stat()
 	if err != nil {
 		return err
 	}
-	if owner(info) != uint32(os.Geteuid()) || info.Mode().Perm() != 0600 || uint64(info.Sys().(*syscall.Stat_t).Nlink) != links || info.Size() != int64(44+w.frames*4) {
-		return errors.New("録音ファイルの所有者・権限・リンク数・サイズが変わりました")
+	if !info.Mode().IsRegular() || owner(info) != uint32(os.Geteuid()) || info.Mode().Perm() != 0600 || info.Sys().(*syscall.Stat_t).Nlink != 0 || info.Size() != size {
+		return errors.New("録音ファイルの所有者・権限・リンク数・サイズが不正です")
 	}
 	return nil
 }
 
-// Finish consumes the writer, including on abort. A nonempty path with an
-// error means publication succeeded but temporary name cleanup failed.
-func (w *WAV) Finish(abort error, check func() error) (path string, err error) {
+// Finish consumes the writer. No directory entry exists until linkat
+// succeeds. That operation commits a complete take; never unlink a name
+// that may already have been replaced by someone else.
+func (w *WAV) Finish(abort error, permit func(string) error) (string, error) {
 	defer w.dir.Close()
-	defer func() {
-		if cleanup := w.removeOwn(w.temp); cleanup != nil {
-			err = errors.Join(err, cleanup)
-		}
-	}()
-	err = errors.Join(abort, w.failure)
+	if w.inode != nil {
+		defer w.inode.Close()
+	}
+	err := errors.Join(abort, w.failure)
 	if err == nil {
 		err = w.finalize()
 	}
-	err = errors.Join(err, w.f.Close())
+	if err = errors.Join(err, w.f.Close()); err != nil {
+		return "", err
+	}
+	dir, err := w.dir.Open(".")
 	if err != nil {
 		return "", err
 	}
-	if check != nil {
-		if err = check(); err != nil {
-			return "", err
-		}
-	}
+	defer dir.Close()
 	if err = w.verifyDir(); err != nil {
 		return "", err
 	}
-	if err = w.verify(w.temp, 1); err != nil {
+	if err = w.verifyInode(int64(44 + w.frames*4)); err != nil {
 		return "", err
 	}
-	if check != nil {
-		if err = check(); err != nil {
+	path := filepath.Join(w.dir.Name(), w.name)
+	if permit != nil {
+		if err = permit(path); err != nil {
 			return "", err
 		}
 	}
-	if err = w.dir.Link(w.temp, w.name); err != nil {
-		return "", err
+	if err = linkFile(w.inode, dir, w.name); err != nil {
+		return "", fmt.Errorf("録音を公開できません: %w", err)
 	}
-
-	// Link can itself block past shutdown. Only roll back the link created
-	// above, never a collision or a replacement with a different identity.
-	err = w.verify(w.name, 2)
-	if err == nil {
-		err = w.verifyDir()
+	// A changed directory or destination must not be announced as a
+	// confirmed save. The successful link is never undone by path.
+	if err = w.verifyDir(); err != nil {
+		return "", fmt.Errorf("録音公開後の保存先未確認 %q: %w", path, err)
 	}
-	if err == nil && check != nil {
-		err = check()
+	actual, err := w.dir.Lstat(w.name)
+	source, statErr := w.inode.Stat()
+	if err != nil || statErr != nil || !os.SameFile(source, actual) {
+		return "", fmt.Errorf("録音公開後のファイル未確認 %q", path)
 	}
-	if err != nil {
-		return "", errors.Join(err, w.removeOwn(w.name))
-	}
-	return filepath.Join(w.dir.Name(), w.name), nil
+	return path, nil
 }

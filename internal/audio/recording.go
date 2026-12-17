@@ -31,14 +31,16 @@ type take struct {
 	state    atomic.Uint64
 	read     atomic.Uint32
 	deadline atomic.Pointer[time.Time]
-	finished time.Time // Read only after done.
-	done     chan struct{}
-	result   recording.Status
+	// nil until either timeout (empty) or publication (absolute path) wins.
+	publication atomic.Pointer[string]
+	finished    time.Time // Read only after done.
+	done        chan struct{}
+	result      recording.Status
 }
 
 type sink interface {
 	WriteBlock([]byte) error
-	Finish(error, func() error) (string, error)
+	Finish(error, func(string) error) (string, error)
 }
 
 type recorder struct {
@@ -210,7 +212,15 @@ func (r *recorder) run(t *take) {
 		time.Sleep(time.Millisecond)
 	}
 	t.result.Frames = framesOf(t.state.Load())
-	t.result.Path, t.result.Err = w.Finish(err, check)
+	t.result.Path, t.result.Err = w.Finish(err, func(path string) error {
+		if e := check(); e != nil {
+			return e
+		}
+		if !t.publication.CompareAndSwap(nil, &path) {
+			return errors.New("保存時間超過")
+		}
+		return nil
+	})
 }
 
 // Called after terminal restoration and device teardown. The worker owns
@@ -247,7 +257,15 @@ func (r *recorder) report(out io.Writer, timeout time.Duration) {
 		return
 	case <-time.After(time.Until(deadline)):
 	}
-	fmt.Fprintln(out, "録音保存未確認 (時間超過)")
+	// Never wait for filesystem cleanup. Before the commit decision the inode
+	// is anonymous, and after it the complete WAV may already be visible.
+	var canceled string
+	t.publication.CompareAndSwap(nil, &canceled)
+	if path := *t.publication.Load(); path != "" {
+		fmt.Fprintf(out, "録音公開結果未確認 (時間超過) 確認先 %q\n", path)
+	} else {
+		fmt.Fprintln(out, "録音保存未確認 (時間超過・公開中止)")
+	}
 }
 
 func (r *route) rejectRecording(t *take) {

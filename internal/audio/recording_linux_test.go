@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -383,57 +384,6 @@ func TestRecordingDiagnosticEntry(t *testing.T) {
 	}
 }
 
-// Simulate a filesystem stall while the final name is being published.
-type pausedPublication struct {
-	sink
-	linked, resume chan struct{}
-	dir            string
-}
-
-func (w pausedPublication) Finish(abort error, check func() error) (string, error) {
-	return w.sink.Finish(abort, func() error {
-		files, err := filepath.Glob(filepath.Join(w.dir, "*.wav"))
-		if err != nil {
-			return err
-		}
-		if len(files) != 0 {
-			close(w.linked)
-			<-w.resume
-		}
-		return check()
-	})
-}
-
-func TestRecordingTimeoutDuringPublication(t *testing.T) {
-	base := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", base)
-	dir := filepath.Join(base, "fretty", "recordings")
-	linked, resume := make(chan struct{}), make(chan struct{})
-	r := newRecorder(64)
-	r.open = func() (sink, error) {
-		w, err := recording.New()
-		return pausedPublication{w, linked, resume, dir}, err
-	}
-	r.Start()
-	waitRecording(t, r, true)
-	r.publish(r.begin(), pcm(.25, -.5))
-	r.shutdown()
-	select {
-	case <-linked:
-	case <-time.After(3 * time.Second):
-		close(resume)
-		t.Fatal("no link", r.Status())
-	}
-	var out bytes.Buffer
-	r.report(&out, time.Millisecond)
-	close(resume)
-	s := waitRecording(t, r, false)
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 0 || s.Path != "" || s.Err == nil || !strings.Contains(out.String(), "未確認") {
-		t.Fatal(err, entries, s, out.String())
-	}
-}
-
 func TestRecordingStopDuringDiagnosticCallback(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	route, _ := newBypassRoute(1, 0, 64)
@@ -473,5 +423,147 @@ func TestRecordingStopDuringDiagnosticCallback(t *testing.T) {
 	next := waitRecording(t, r, false)
 	if next.Generation != 2 || next.Frames != 1 || next.Path == s.Path || next.Err != nil {
 		t.Fatal(next)
+	}
+}
+
+// Pause immediately before the publication decision or after the actual
+// filesystem operation but before the worker can acknowledge completion.
+type pausedPublication struct {
+	sink
+	stage           string
+	entered, resume chan struct{}
+}
+
+func (w pausedPublication) Finish(abort error, permit func(string) error) (string, error) {
+	pause := func() { close(w.entered); <-w.resume }
+	path, err := w.sink.Finish(abort, func(path string) error {
+		if w.stage == "before" {
+			pause()
+		}
+		if err := permit(path); err != nil {
+			return err
+		}
+		if w.stage == "authorized" {
+			pause()
+		}
+		return nil
+	})
+	if w.stage == "after" {
+		pause()
+	}
+	return path, err
+}
+
+func pauseRecording(t *testing.T, stage string) (*recorder, chan struct{}) {
+	t.Helper()
+	r := newRecorder(64)
+	entered, resume := make(chan struct{}), make(chan struct{})
+	r.open = func() (sink, error) {
+		w, e := recording.New()
+		if stage == "write" {
+			return stalled{w, resume, false}, e
+		}
+		return pausedPublication{w, stage, entered, resume}, e
+	}
+	r.Start()
+	waitRecording(t, r, true)
+	r.publish(r.begin(), pcm(.25, -.5))
+	r.shutdown()
+	if stage != "write" {
+		select {
+		case <-entered:
+		case <-time.After(3 * time.Second):
+			close(resume)
+			t.Fatal("not paused", r.Status())
+		}
+	}
+	return r, resume
+}
+
+// Exit without resuming the worker. Go does not run its defers on os.Exit.
+func TestRecordingTimeoutExit(t *testing.T) {
+	if stage := os.Getenv("FRETTY_TEST_EXIT_STAGE"); stage != "" {
+		r, _ := pauseRecording(t, stage)
+		r.report(os.Stdout, time.Millisecond)
+		os.Exit(23)
+	}
+	for _, stage := range []string{"write", "before", "authorized", "after"} {
+		t.Run(stage, func(t *testing.T) {
+			base := t.TempDir()
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestRecordingTimeoutExit$")
+			cmd.Env = append(os.Environ(), "FRETTY_TEST_EXIT_STAGE="+stage, "XDG_DATA_HOME="+base)
+			output, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 23 || !bytes.Contains(output, []byte("未確認")) {
+				t.Fatal(err, string(output))
+			}
+			dir := filepath.Join(base, "fretty", "recordings")
+			entries, e := os.ReadDir(dir)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if stage == "authorized" {
+				if len(entries) != 0 || !bytes.Contains(output, []byte("確認先")) {
+					t.Fatal(entries, string(output))
+				}
+				return
+			}
+			if stage != "after" {
+				if len(entries) != 0 || !bytes.Contains(output, []byte("公開中止")) {
+					t.Fatal(entries, string(output))
+				}
+				return
+			}
+			if len(entries) != 1 || !strings.HasSuffix(entries[0].Name(), ".wav") {
+				t.Fatal(entries)
+			}
+			path := filepath.Join(dir, entries[0].Name())
+			b, e := os.ReadFile(path)
+			if e != nil || !bytes.Contains(output, []byte(path)) || len(b) != 48 || binary.LittleEndian.Uint32(b[40:]) != 4 || !bytes.Equal(b[44:], []byte{0, 32, 0, 192}) {
+				t.Fatal(e, string(output), b)
+			}
+		})
+	}
+}
+
+func TestRecordingTimeoutDuringPublication(t *testing.T) {
+	for _, stage := range []string{"before", "after"} {
+		t.Run(stage, func(t *testing.T) {
+			base := t.TempDir()
+			t.Setenv("XDG_DATA_HOME", base)
+			dir := filepath.Join(base, "fretty", "recordings")
+			r, resume := pauseRecording(t, stage)
+			var out bytes.Buffer
+			r.report(&out, time.Millisecond)
+			if stage == "after" {
+				entries, err := os.ReadDir(dir)
+				if err != nil || len(entries) != 1 {
+					close(resume)
+					t.Fatal(err, entries)
+				}
+				target := filepath.Join(dir, entries[0].Name())
+				if err = os.Rename(target, target+".original"); err != nil {
+					close(resume)
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(target, []byte("keep"), 0600); err != nil {
+					close(resume)
+					t.Fatal(err)
+				}
+			}
+			close(resume)
+			s := waitRecording(t, r, false)
+			if stage == "before" {
+				entries, err := os.ReadDir(dir)
+				if err != nil || len(entries) != 0 || s.Err == nil || s.Path != "" {
+					t.Fatal(s, entries, err)
+				}
+			} else {
+				b, err := os.ReadFile(s.Path)
+				if err != nil || string(b) != "keep" || !strings.Contains(out.String(), s.Path) {
+					t.Fatal(err, s, out.String())
+				}
+			}
+		})
 	}
 }

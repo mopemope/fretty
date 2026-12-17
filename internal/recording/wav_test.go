@@ -62,7 +62,7 @@ func TestLimit(t *testing.T) {
 	if e := w.WriteBlock(make([]byte, 8)); e != nil {
 		t.Fatal(e)
 	}
-	info, e := w.dir.Stat(w.temp)
+	info, e := w.inode.Stat()
 	if e != nil || info.Size() != 44+3*4 || w.frames != 28800000 {
 		t.Fatal(e, info, w.frames)
 	}
@@ -131,7 +131,7 @@ func TestFailure(t *testing.T) {
 				}
 				count = 1
 			}
-			path, e := w.Finish(nil, func() error {
+			path, e := w.Finish(nil, func(string) error {
 				if step == "cancel" {
 					return io.ErrClosedPipe
 				}
@@ -206,29 +206,8 @@ func TestDestination(t *testing.T) {
 	}
 }
 
-func TestTempNameChanged(t *testing.T) {
-	w := create(t)
-	if err := w.WriteBlock(make([]byte, 8)); err != nil {
-		t.Fatal(err)
-	}
-	name := filepath.Join(w.dir.Name(), w.temp)
-	if err := os.Rename(name, name+".moved"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(name, []byte("another take"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	path, err := w.Finish(nil, nil)
-	if err == nil || path != "" {
-		t.Fatal(path, err)
-	}
-	if b, e := os.ReadFile(name); e != nil || string(b) != "another take" {
-		t.Fatal(e, string(b))
-	}
-}
-
 func TestPublicationBoundary(t *testing.T) {
-	for _, mode := range []string{"moved", "permission", "late-cancel", "replacement"} {
+	for _, mode := range []string{"moved", "permission"} {
 		t.Run(mode, func(t *testing.T) {
 			w := create(t)
 			if err := w.WriteBlock(make([]byte, 8)); err != nil {
@@ -246,63 +225,75 @@ func TestPublicationBoundary(t *testing.T) {
 					t.Fatal(e)
 				}
 			}
-			tmp := filepath.Join(dir, w.temp)
-			final := filepath.Join(dir, w.name)
-			replaced := false
-			path, err := w.Finish(nil, func() error {
-				if mode == "late-cancel" {
-					if _, e := os.Stat(final); e == nil {
-						return io.ErrClosedPipe
-					}
-				}
-				if mode == "replacement" && !replaced {
-					replaced = true
-					if e := os.Rename(tmp, tmp+".old"); e != nil {
-						t.Fatal(e)
-					}
-					if e := os.WriteFile(tmp, []byte("keep"), 0600); e != nil {
-						t.Fatal(e)
-					}
-				}
-				return nil
-			})
+			path, err := w.Finish(nil, nil)
 			if path != "" || err == nil {
-				t.Errorf("published %q (%v)", path, err)
+				t.Fatalf("published %q (%v)", path, err)
 			}
-			if _, e := os.Lstat(final); !errors.Is(e, os.ErrNotExist) {
-				t.Error("unexpected final name", e)
-			}
-			if mode == "replacement" {
-				if b, e := os.ReadFile(tmp); e != nil || string(b) != "keep" {
-					t.Error("replacement lost", e)
-				}
-			} else if _, e := os.Stat(tmp); !errors.Is(e, os.ErrNotExist) {
-				t.Error("temporary name left", e)
+			entries, e := os.ReadDir(dir)
+			if e != nil || len(entries) != 0 {
+				t.Fatal(e, entries)
 			}
 		})
 	}
 }
 
-func TestRollbackKeepsReplacement(t *testing.T) {
-	w := create(t)
-	if err := w.WriteBlock(make([]byte, 8)); err != nil {
-		t.Fatal(err)
-	}
-	final := filepath.Join(w.dir.Name(), w.name)
-	path, err := w.Finish(nil, func() error {
-		if _, err := os.Stat(final); errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err := os.Remove(final); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(final, []byte("keep"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		return io.ErrClosedPipe
-	})
-	data, e := os.ReadFile(final)
-	if path != "" || err == nil || e != nil || string(data) != "keep" {
-		t.Fatal(path, err, e, string(data))
+// Even a file created under the former temporary name at the last moment
+// must never supply the WAV contents or be removed during cleanup.
+func TestPublicationUsesPinnedFile(t *testing.T) {
+	for _, mode := range []string{"publish", "cancel", "collision", "symlink"} {
+		t.Run(mode, func(t *testing.T) {
+			w := create(t)
+			if err := w.WriteBlock(make([]byte, 8)); err != nil {
+				t.Fatal(err)
+			}
+			dir := w.dir.Name()
+			old := filepath.Join(dir, "."+w.name+".tmp")
+			target := filepath.Join(dir, w.name)
+			path, err := w.Finish(nil, func(candidate string) error {
+				entries, e := os.ReadDir(dir)
+				if e != nil || len(entries) != 0 || candidate != target {
+					t.Fatal(entries, e, candidate)
+				}
+				if e = os.WriteFile(old, []byte("keep"), 0600); e != nil {
+					t.Fatal(e)
+				}
+				switch mode {
+				case "cancel":
+					return io.ErrClosedPipe
+				case "collision":
+					return os.WriteFile(target, []byte("other"), 0600)
+				case "symlink":
+					return os.Symlink(old, target)
+				}
+				return nil
+			})
+			if data, e := os.ReadFile(old); e != nil || string(data) != "keep" {
+				t.Fatal(e, string(data))
+			}
+			if mode == "publish" {
+				data, e := os.ReadFile(path)
+				if e != nil || err != nil || path != target || len(data) != 48 || string(data[:4]) != "RIFF" {
+					t.Fatal(e, err, path, data)
+				}
+				return
+			}
+			if path != "" || err == nil {
+				t.Fatal(path, err)
+			}
+			switch mode {
+			case "cancel":
+				if _, e := os.Lstat(target); !errors.Is(e, os.ErrNotExist) {
+					t.Fatal(e)
+				}
+			case "collision":
+				if data, e := os.ReadFile(target); e != nil || string(data) != "other" {
+					t.Fatal(e, string(data))
+				}
+			case "symlink":
+				if dst, e := os.Readlink(target); e != nil || dst != old {
+					t.Fatal(e, dst)
+				}
+			}
+		})
 	}
 }
