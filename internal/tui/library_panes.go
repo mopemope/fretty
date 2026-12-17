@@ -70,7 +70,7 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 	if e.Path == "" {
 		return []string{"ファイル詳細", "選択なし"}
 	}
-	rows := []string{fmt.Sprintf("詳細  %s  %d/%d  %d B", strings.ToUpper(e.Kind), b.cursor+1, len(b.ids), e.Bytes)}
+	rows := []string{fmt.Sprintf("素材候補の詳細 %s %d/%d %d B", strings.ToUpper(e.Kind), b.cursor+1, len(b.ids), e.Bytes)}
 	add := func(label, value string) {
 		if strings.TrimSpace(value) == "" {
 			value = "不明"
@@ -120,4 +120,107 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 		add(fmt.Sprintf("%d %s", i+1, strings.ToUpper(stage.Kind)), filepath.Base(stage.Path))
 	}
 	return append(rows[:min(len(rows), height-1)], "a  詳細を開く")
+}
+
+// Keep the draft in block order, independent of the selected catalog entry.
+func (b *browser) rigRows(compact bool) []string {
+	q := b.draft.Preset
+	blocks := q.Rig.Blocks
+	first, end := 0, len(blocks)
+	if compact {
+		first = max(0, b.draft.Index-1)
+		end = min(end, b.draft.Index+2)
+	}
+	title := "←→ 編集中のRigの段"
+	if b.unsaved() {
+		title += "*未保存"
+	}
+	if first > 0 {
+		title += fmt.Sprintf("…前%d", first)
+	}
+	if end < len(blocks) {
+		title += fmt.Sprintf("…後%d", len(blocks)-end)
+	}
+	if pitch := q.Rig.Pitch; pitch.Semitones != 0 || pitch.Mix != 0 {
+		title += fmt.Sprintf(" %+dst %g", pitch.Semitones, pitch.Mix)
+	}
+	rows := []string{title + " " + strconv.Quote(q.Name)}
+	if len(blocks) == 0 {
+		return append(rows, "空")
+	}
+	for i := first; i < end; i++ {
+		x := blocks[i]
+		mark, state, role := " ", "ON", x.Role
+		if i == b.draft.Index {
+			mark = "›"
+		}
+		if x.Bypass {
+			state = "BYP"
+		}
+		if role == "" {
+			role = "未指定"
+		}
+		name := filepath.Base(x.File)
+		if x.File == "" {
+			name = x.ID
+		}
+		rows = append(rows, fmt.Sprintf("%s %d/%d %s %s %s %s %q", mark, i+1, len(blocks), branchLabel(x.Branch), strings.ToUpper(x.Kind), role, state, name))
+	}
+	return rows
+}
+
+func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int) []string {
+	e := b.entry()
+	header := []string{title, b.tabBar(width)}
+	rows := b.listRows(width, height)
+	left := []string{"↑↓ 素材候補"}
+	if len(b.ids) > 0 {
+		left[0] += " " + selection
+	}
+	if rows > 0 {
+		files := b.fileRows(rows)
+		if len(b.ids) == 0 {
+			files[0] = selection
+		}
+		left = append(left, files...)
+	} else if len(b.ids) == 0 {
+		left = append(left, selection)
+	}
+
+	// A short split view still needs space for the candidate's reference warnings.
+	split := width != w
+	var right []string
+	const previewMin = 4 // Detail heading, two warning rows and detail key.
+	bodyHeight := height - len(header)
+	rigHeight := 1 + max(1, len(b.draft.Preset.Rig.Blocks))
+	if split && bodyHeight >= max(10, rigHeight+previewMin) {
+		right = b.rigRows(false)
+	} else {
+		left = append(left, b.rigRows(true)...)
+	}
+	if warning != "" {
+		left = append(left, warning)
+	}
+	if !split {
+		if warnings := b.referenceWarnings(e); len(warnings) > 0 {
+			left = append(left, warnings[0])
+		}
+	}
+	if warning == "" || b.status != "" || b.busy || b.rescanning {
+		left = append(left, status)
+	}
+	left = append(left, controls...)
+	left = left[:min(len(left), bodyHeight)]
+	if split {
+		right = append(right, b.filePreview(e, bodyHeight-len(right))...)
+		for len(left) < len(right) {
+			left = append(left, "")
+		}
+		return append(header, joinPanes(left, right, w, width-w-3)...)
+	}
+	lines := append(header, left...)
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, w, "…")
+	}
+	return lines
 }
