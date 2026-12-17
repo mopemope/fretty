@@ -66,22 +66,40 @@ func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, inter
 
 type openStream func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis) (*stream, error)
 
-func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, start openStream) error {
+func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, start openStream) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
 	if cfg.Compare != [2]string{} && (!interactive || !cfg.Riff || cfg.LibraryDir != "" || cfg.HasEffects() || path != "") {
 		return errors.New("モデル比較は専用のリフ再生のみです")
 	}
-	if cfg.LibraryDir == "" {
-		return runStream(ctx, cfg, in, w, interactive, path, nil, nil, start)
-	}
-	if !interactive || cfg.Riff || cfg.Rig == nil || path != "" {
+	if cfg.LibraryDir != "" && (!interactive || cfg.Riff || cfg.Rig == nil) {
 		return errors.New("ライブラリ切替は実入力 Rig のみです")
 	}
-	catalog, err := library.Scan(cfg.LibraryDir)
-	if err != nil {
-		return err
+	var catalog *library.Catalog
+	if cfg.LibraryDir != "" {
+		catalog, err = library.Scan(cfg.LibraryDir)
+		if err != nil {
+			return err
+		}
+	}
+	var report *libraryReport
+	var d *diagnostics
+	if path != "" {
+		f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if e != nil {
+			return fmt.Errorf("diagnostics: %w", e)
+		}
+		if cfg.LibraryDir == "" {
+			d = newDiagnostics(cfg, interactive)
+			defer func() { err = errors.Join(err, d.finish(f, 2*time.Second)) }()
+		} else {
+			report = newLibraryReport(cfg)
+			defer func() { err = errors.Join(err, writeDiagnostics(f, 2*time.Second, report)) }()
+		}
+	}
+	if cfg.LibraryDir == "" {
+		return runStream(ctx, cfg, in, w, interactive, d, nil, nil, start)
 	}
 	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
 	session.PreparePlayback = func(ctx context.Context, p config.Preset) (*library.Ready, error) {
@@ -93,12 +111,23 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	}
 	ready, err := session.PreparePlayback(ctx, cfg.Preset)
 	if err != nil {
+		if report != nil {
+			report.SetupError = "model"
+		}
 		return err
 	}
 	for ready != nil && ctx.Err() == nil {
 		cfg.Preset = ready.Preset
 		session.Next = nil
-		if err := runStream(ctx, cfg, in, w, true, "", session, ready.Mono, start); err != nil {
+		if report != nil {
+			d = report.stream(cfg)
+			session.BeginSwitch = report.request(d)
+		}
+		err = runStream(ctx, cfg, in, w, true, d, session, ready.Mono, start)
+		if report != nil {
+			report.finishStream(d, session.Next != nil)
+		}
+		if err != nil {
 			return err
 		}
 		ready = session.Next
@@ -106,18 +135,9 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	return nil
 }
 
-func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, session *library.Session, mono *dsp.Mono, start openStream) (err error) {
+func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream) (err error) {
 	if ctx.Err() != nil {
 		return nil
-	}
-	var d *diagnostics
-	if path != "" {
-		f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if e != nil {
-			return fmt.Errorf("diagnostics: %w", e)
-		}
-		d = newDiagnostics(cfg, interactive)
-		defer func() { err = errors.Join(err, d.finish(f, 2*time.Second)) }()
 	}
 	var source riffSource
 	var comparison *tui.Comparison
@@ -179,6 +199,10 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		join := a.start()
 		defer join() // registered before s.close so callbacks finish first
 	}
+	if d != nil && d.live != nil {
+		d.live.Delay = mono.OversampleDelay()
+		d.live.Open = d.now()
+	}
 	s, err := start(cfg.Audio, mono, &report, d, source, a)
 	if err != nil {
 		if d != nil {
@@ -186,7 +210,13 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		}
 		return fmt.Errorf("%s%w", report.String(), err)
 	}
+	if d != nil && d.live != nil {
+		d.live.Started = d.now()
+	}
 	defer func() {
+		if d != nil && d.live != nil {
+			d.live.Closing = d.now()
+		}
 		closeErr := s.close()
 		if d != nil && closeErr != nil {
 			d.fail("close", d.now())

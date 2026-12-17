@@ -84,7 +84,9 @@ func TestOversampleTransition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fade, err := r.evaluate(t.Context(), p, next); err != nil || fade != nil || !next.Mono.Muted() {
+	trace := &switchTrace{}
+	ctx := context.WithValue(t.Context(), switchKey{}, trace)
+	if fade, err := r.evaluate(ctx, p, next); err != nil || fade != nil || !next.Mono.Muted() || trace.preflight.Load() != "delay_mismatch" {
 		t.Fatal("2x to 1x must restart", err)
 	}
 	extra := spec.Blocks[0]

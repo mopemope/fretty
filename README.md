@@ -309,7 +309,7 @@ cp -n config.local.json config.nam.local.json
 
 #### JSON の読み方
 
-NAM と Rig は version 3、バイパスは従来の version 1 で保存します。version 3 の `nam_oversampling` は起動時に準備した再生経路の記録です。例えば `--oversample 2` が処理予算を超えた場合、次の値になります。
+固定 NAM と固定 Rig は version 3、バイパスは従来の version 1 で保存します。version 3 の `nam_oversampling` は起動時に準備した再生経路の記録です。例えば `--oversample 2` が処理予算を超えた場合、次の値になります。
 
 ```json
 {"requested": 2, "applied": 1, "fallback_reason": "over_budget"}
@@ -322,6 +322,25 @@ NAM と Rig は version 3、バイパスは従来の version 1 で保存しま�
 - `started_at` は診断開始の壁時計です。各 `at_ns` はそこからの単調時計による経過 ns です。`mute_changes` の初回と変化点は DSP が使った状態です。`unmute` から次の `mute` まで、末尾は `last_block_end_ns` までを目安にします。変化点は先頭 256 件、超過などの `events` は先頭 1024 件を保存します。各 `*_dropped` が正なら以降の時系列は不完全です。最大値の時刻と最初の音声エラーは別に残ります。
 - period の取得不可は `null` です。`callbacks` とフレーム範囲・時間統計はミュート中を含む正常な非ゼロブロックが対象です。0 件なら範囲と時間は 0 です。`go_max_ns` と `go_p99_ns` は Go 側の音声処理区間だけを測ります。p99 は 10 µs 幅のバケット上端を実測最大値で制限し、20.47 ms を超える最終バケットでは最大値を使います。
 - `go_over_budget` はそのブロックの実フレーム数 / 48000 秒を超えた回数です。`interval_over_budget` は連続する正常ブロックの開始間隔が前のブロックの同予算を超えた回数です。わずかな揺れでも増えます。これらから XRUN 件数や往復遅延は求められません。
+
+#### 切替の診断
+
+実入力の `tui --file PATH --rig PATH --library DIR` に `--diagnostics PATH` を追加すると、終了時にセッション全体を 1 件の JSON（version 4、mode `library`）に保存します。実機再生には上記の許可と確認が必要です。ライブラリ外の新しいファイルを指定してください。固定経路用の `diagnostics compare` は v1〜v3 専用です。
+
+まず `streams[].switches[]` の `outcome` を確認します。
+
+| 値 | 意味 |
+|---|---|
+| `gapless` | callback が同じストリーム内で新しい Rig へ切替完了 |
+| `fallback` | 発音中の切替要求から停止式へ移行を要求 |
+| `stopped` | 最初から停止式を要求。ミュート中の交換や復帰を含む |
+| `incomplete` | 取消・差し替え・準備失敗などで適用も再起動要求もなし |
+
+- `preflight` は事前判定です。許可は `admitted`、予算超過は `over_budget`、未評価は `unassessed`、追加遅延の差は `delay_mismatch`。ほかに `bypass`、`inactive`、`probe_error`、判定結果なしの `not_evaluated` があります。許可後の中断は `abort` で短いブロック（`short_block`）、期限超過（`deadline`）、消音（`muted`）、開始前の停止式移行（`not_started`）を区別します。
+- 各要求の `transition` は切替処理中のブロック（履歴の準備・完了・中断を含む）、ストリームの `non_transition` はそれ以外（ミュート中も含む）です。`callbacks` が 0 なら測定値はありません。`go_total_ns`、`go_p99_ns`、`go_max_ns`、`go_over_budget` で処理負荷を比較します。開始間隔は後のブロック側で数え、再起動をまたぎません。短いフェードの p99 はほぼ最大値です。
+- 時刻はセッション開始からの ns です。`requested_at_ns` は準備要求、`transition.first_start_ns` は切替処理の初回、`fade_start_ns` は混合を出力した最初のブロックの開始、`applied_at_ns` は切替完了ブロックの終了です。
+- `restart_requested` が true でも再起動の成功は保証されません。次のストリームの開始に成功した場合、元のストリームの `restart_ns` に停止処理開始から次の起動処理が戻るまでの時間を記録します。再開時はミュートです。聴感上の無音時間や XRUN は別途確認してください。
+- 先頭 64 ストリーム、合計 128 要求まで記録します。`streams_dropped` と `switches_dropped` は記録できなかった件数です。
 
 ### 保存した診断の比較
 
@@ -513,7 +532,7 @@ WAV を追加した直後の用途は未指定です。長い IR は保存・試
 
 実入力の `tui --file PATH --rig PATH` に `--library DIR` を追加すると、
 通常画面からライブラリを開けます。校正値を指定する場合は
-`--full-scale-dbu N` の後に付けます。リフや診断との併用は未対応です。
+`--full-scale-dbu N` の後に付けます。リフとは併用できません。切替を記録するには末尾に `--diagnostics PATH` を付けます（[切替の診断](#切替の診断)）。
 
 - `i` は従来どおり消音して編集し、停止式で交換します。
 - 発音中に `g` で開くと、現在の Rig を鳴らしたまま編集できます。メトロノームは停止します。**音量に注意してください。** 編集中も `m` ですぐに消音できます。

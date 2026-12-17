@@ -57,6 +57,10 @@ func (r *route) halted() bool {
 }
 
 func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
+	return r.processBlock(out, in, frames, nil)
+}
+
+func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation) (ok, muted bool) {
 	if uint64(frames) > uint64(len(r.scratch)) || len(out) != int(frames)*8 || len(in) != int(frames)*r.channels*4 {
 		clear(out)
 		r.fault.CompareAndSwap(0, faultBuffer)
@@ -69,6 +73,10 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 	var start time.Time
 	change := r.pending.Load()
 	if change != nil {
+		if obs != nil {
+			obs.pending = true
+			obs.trace = change.trace
+		}
 		start = time.Now()
 	}
 	mono := r.active.Load()
@@ -125,13 +133,27 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 		return false, true
 	}
 	if change != nil {
-		if muted || mono.Muted() || change.next.Muted() || time.Since(start) > change.deadline {
+		interrupted := muted || mono.Muted() || change.next.Muted()
+		if interrupted || time.Since(start) > change.deadline {
+			if obs != nil {
+				switch {
+				case len(samples) != len(r.scratch):
+					obs.abort = "short_block"
+				case interrupted:
+					obs.abort = "muted"
+				default:
+					obs.abort = "deadline"
+				}
+			}
 			clear(out)
 			outputPeak = 0
 			muted = true
 			mono.SetMuted(true)
 			change.next.SetMuted(true)
 		}
+	}
+	if obs != nil && change != nil && change.pos > 0 && !muted {
+		obs.fading = true
 	}
 	if staged {
 		r.analysis.write.Add(1)
@@ -145,6 +167,9 @@ func (r *route) process(out, in []byte, frames uint32) (ok, muted bool) {
 	}
 	if change != nil && (muted || change.pos == overlapSamples) {
 		if !muted {
+			if obs != nil {
+				obs.applied = true
+			}
 			r.active.Store(change.next)
 		}
 		r.pending.Store(nil)

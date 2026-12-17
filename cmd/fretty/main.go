@@ -199,10 +199,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if frames != 0 {
 			cfg.Audio.BlockFrames = frames
 		}
-		if dir != "" && diagnostics != "" {
-			fmt.Fprintln(stderr, "--library と --diagnostics は併用できません")
-			return 2
-		}
 		if oversample && !cfg.HasEffects() {
 			fmt.Fprintln(stderr, "--oversample 2 には NAM または Rig が必要です")
 			return 2

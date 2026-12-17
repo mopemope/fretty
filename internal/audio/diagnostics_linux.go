@@ -70,11 +70,10 @@ type diagnosticReport struct {
 	FirstError    *event        `json:"first_audio_error"`
 }
 
-const bucketWidth = 10 * time.Microsecond
-
 // Only Data mutates the samples. Stop can arrive independently. The control
 // thread reads the samples only after device teardown.
 type diagnostics struct {
+	live *streamReport
 	diagnosticReport
 	now            func() time.Duration
 	histogram      [2048]uint64
@@ -120,12 +119,20 @@ func periodValue(n uint32) *uint32 {
 func (d *diagnostics) wrap(r *route) malgo.DataProc {
 	return func(out, in []byte, frames uint32) {
 		start := d.now()
-		ok, muted := r.process(out, in, frames)
+		var obs fadeObservation
+		ok, muted := r.processBlock(out, in, frames, &obs)
 		end := d.now()
 		if ok && frames != 0 {
-			d.record(start, end, frames, muted)
+			if d.live != nil {
+				d.recordLibrary(obs, start, end, frames)
+			} else {
+				d.record(start, end, frames, muted)
+			}
 		} else {
 			d.previousFrames = 0
+			if d.live != nil && obs.trace != nil && obs.abort != "" {
+				obs.trace.record.Abort = obs.abort
+			}
 			if d.fault.Kind == "" {
 				switch r.fault.Load() {
 				case faultBuffer:
@@ -149,10 +156,6 @@ func (d *diagnostics) note(at time.Duration, kind string) {
 		return
 	}
 	d.Events = append(d.Events, event{at, kind})
-}
-
-func budget(frames uint32) time.Duration {
-	return time.Duration(frames) * time.Second / 48000
 }
 
 func (d *diagnostics) record(start, end time.Duration, n uint32, muted bool) {
@@ -216,24 +219,17 @@ func (d *diagnostics) summary() diagnosticReport {
 	if d.fault.Kind != "" {
 		report.FirstError = &d.fault
 	}
-	rank := d.Count - d.Count/100
-	for i, count := range d.histogram {
-		if count >= rank {
-			report.GoP99 = d.GoMax
-			if i < len(d.histogram)-1 {
-				report.GoP99 = min(report.GoP99, time.Duration(i+1)*bucketWidth)
-			}
-			break
-		}
-		rank -= count
-	}
+	report.GoP99 = percentile99(&d.histogram, d.Count, d.GoMax)
 	return report
 }
 
 // Transfer only the finished report and file to the writer. Even Close can
 // block on a stalled filesystem.
 func (d *diagnostics) finish(f io.WriteCloser, limit time.Duration) error {
-	report := d.summary()
+	return writeDiagnostics(f, limit, d.summary())
+}
+
+func writeDiagnostics(f io.WriteCloser, limit time.Duration, report any) error {
 	done := make(chan error, 1)
 	go func() {
 		err := json.NewEncoder(f).Encode(report)
