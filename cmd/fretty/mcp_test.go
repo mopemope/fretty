@@ -125,10 +125,74 @@ func TestMCPParity(t *testing.T) {
 	if files, err := os.ReadDir(os.Getenv("XDG_CACHE_HOME")); err != nil || len(files) != 0 {
 		t.Fatal(files, err)
 	}
-	compare("stage", string(data))
+	base, err := json.Marshal(plans.Plans[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := fmt.Sprintf(`{"base":%s,"field":"middle_db","deltas_db":[1,2]}`, base)
+	refined := compare("refine", edit)
+	if refined.Count != 3 || !reflect.DeepEqual(refined.Plans[0], plans.Plans[1]) {
+		t.Fatal(refined)
+	}
+	next, err := json.Marshal(refined)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("evaluate", string(next)); r.Count != 3 || r.Measurements[0].Left == r.Measurements[1].Left {
+		t.Fatal(r)
+	}
+	// A valid individual plan can still be unrelated to the selected control.
+	for _, bad := range []string{
+		strings.Replace(string(next), `"bass_db":-2`, `"bass_db":-1`, 1),
+		strings.Replace(string(next), `"bass_db":-2`, `"bass_db":-3`, 2),
+	} {
+		for _, op := range []string{"evaluate", "stage"} {
+			if r := compare(op, bad); r.Code != "invalid_request" || r.Batch != "" || r.Count != 0 {
+				t.Fatal("accepted a changed control", op, r.Code)
+			}
+		}
+	}
+	staged := compare("stage", string(next))
+	again := fmt.Sprintf(`{"batch":%q,"stage_slot":2,"field":"treble_db","deltas_db":[-1]}`, staged.Batch)
+	round := compare("refine", again)
+	if round.Count != 2 || !reflect.DeepEqual(round.Plans[0], refined.Plans[1]) {
+		t.Fatal(round)
+	}
+	direct, err := json.Marshal(toneplan.Refinement{Base: &refined.Plans[1], Field: "treble_db", Deltas: []int{-1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("refine", string(direct)); !reflect.DeepEqual(r, round) {
+		t.Fatal("batch and direct refinement differ", r, round)
+	}
+	second, err := json.Marshal(round)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("evaluate", string(second)); r.Code != "ok" || len(r.Measurements) != 2 {
+		t.Fatal(r)
+	}
+	if r := compare("refine", strings.Replace(again, staged.Batch, "/private_key", 1)); r.Code != "invalid_request" {
+		t.Fatal(r)
+	}
+	for _, bad := range []string{
+		strings.Replace(edit, "middle_db", "private_key", 1),
+		strings.Replace(edit, "[1,2]", "[1,null]", 1),
+		strings.Replace(edit, "[1,2]", "[1,1]", 1),
+		strings.Replace(edit, `"base":`, `"stage_slot":2,"base":`, 1),
+		strings.Replace(again, `"stage_slot":2`, `"stage_slot":0`, 1),
+		strings.Replace(edit, `"base":{`, `"base":{"file":"/private_key",`, 1),
+	} {
+		if r := compare("refine", bad); r.Code != "invalid_request" {
+			t.Fatal(r)
+		}
+	}
 	queue := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "fretty-tone")
 	if err := os.Chmod(queue, 0755); err != nil {
 		t.Fatal(err)
+	}
+	if r := compare("refine", again); r.Code != "base_unavailable" {
+		t.Fatal(r)
 	}
 	if r := compare("stage", string(data)); r.Code != "handoff_failed" || r.Batch != "" {
 		t.Fatal(r)
@@ -141,7 +205,7 @@ func TestMCPParity(t *testing.T) {
 		`{"path":"/private_key"}`, `{"url":"https://private_key"}`, `{"command":"private_key"}`,
 		`{"input_device":"private_key"}`, `{"rig":{"blocks":[]}}`, `{"stage":true}`, `{"output":"private_key"}`,
 	} {
-		for _, op := range []string{"search", "plan", "evaluate", "stage"} {
+		for _, op := range []string{"search", "plan", "refine", "evaluate", "stage"} {
 			if r := compare(op, bad); r.Code != "invalid_request" {
 				t.Fatal(r)
 			}
@@ -161,6 +225,9 @@ func TestMCPParity(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "test.nam"), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if r := compare("refine", again); r.Code != "asset_missing_or_changed" {
+		t.Fatal(r)
 	}
 	if r := compare("evaluate", string(data)); r.Code != "asset_missing_or_changed" {
 		t.Fatal(r)

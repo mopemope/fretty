@@ -49,7 +49,7 @@ func Failure(err error) Result {
 	case Changed, Unknown, Missing, Unsupported, NoMatch:
 		r.Code = err.Error()
 		r.Hints = []string{"TONE3000: 80s metal high gain full rig amp cab", "TONE3000: tight high gain amp head + closed back 4x12 cab IR"}
-	case Invalid, Double, ConfigError, libraryError, importFailed, cancelled:
+	case baseUnavailable, outOfRange, Invalid, Double, ConfigError, libraryError, importFailed, cancelled:
 		r.Code = err.Error()
 	}
 	return r
@@ -148,14 +148,15 @@ entries:
 }
 
 type PlanSpec struct {
-	Version  int      `json:"version"`
-	Amp      Ref      `json:"amp"`
-	Cab      *Ref     `json:"cab,omitempty"`
-	Bass     int      `json:"bass_db,omitzero"`
-	Treble   int      `json:"treble_db,omitzero"`
-	Gain     int      `json:"amp_gain_db,omitzero"`
-	Reason   string   `json:"reason,omitempty"`
-	Warnings []string `json:"warnings,omitempty"`
+	Version  int          `json:"version"`
+	Amp      Ref          `json:"amp"`
+	Cab      *Ref         `json:"cab,omitempty"`
+	Bass     int          `json:"bass_db,omitzero"`
+	Treble   int          `json:"treble_db,omitzero"`
+	Gain     int          `json:"amp_gain_db,omitzero"`
+	Steps    []Adjustment `json:"steps,omitempty"`
+	Reason   string       `json:"reason,omitempty"`
+	Warnings []string     `json:"warnings,omitempty"`
 }
 
 func Decode(data []byte, v any) error {
@@ -203,8 +204,9 @@ func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
 // Resolve constructs a fresh serial chain. Caller-supplied prose is never displayed.
 func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset, error) {
 	var zero config.Preset
-	if s.Version != 1 || s.Bass != 0 && s.Treble != 0 || s.Gain != 0 && (s.Bass != 0 || s.Treble != 0) {
-		return zero, Invalid
+	master, gain, _, err := s.settings()
+	if err != nil {
+		return zero, err
 	}
 	switch s.Amp.Role {
 	case "amp_cab":
@@ -225,8 +227,8 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 	if err != nil {
 		return zero, err
 	}
-	amp.InDB = s.Gain
-	rig := &dsp.Rig{Blocks: []dsp.Block{amp}, Gate: dsp.DefaultGate(), Master: dsp.Master{Bass: s.Bass, Treble: s.Treble}}
+	amp.InDB = gain
+	rig := &dsp.Rig{Blocks: []dsp.Block{amp}, Gate: dsp.DefaultGate(), Master: master}
 	if base.Rig != nil {
 		rig.FullScale = base.Rig.FullScale
 		for i, old := range base.Rig.Blocks {
@@ -252,14 +254,9 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 	return p, nil
 }
 func (s PlanSpec) annotated() (PlanSpec, error) {
-	reason := "基準"
-	switch {
-	case s.Bass != 0:
-		reason = "最終 EQ で低域の量を比較"
-	case s.Treble != 0:
-		reason = "最終 EQ で高域の刺さりを比較"
-	case s.Gain != 0:
-		reason = "アンプの歪み量を比較"
+	_, _, reason, err := s.settings()
+	if err != nil {
+		return PlanSpec{}, err
 	}
 	warnings := []string{"収録用途は申告値。音量と音質は別に確認してください"}
 	if s.Reason != "" && s.Reason != reason || len(s.Warnings) > 0 && !slices.Equal(s.Warnings, warnings) {
@@ -288,6 +285,11 @@ func resolvePlans(c *library.Catalog, specs []PlanSpec) (Result, []config.Preset
 		if err != nil {
 			return Failure(err), nil
 		}
+		// Keep mutable references private to each returned candidate.
+		if s.Cab != nil {
+			s.Cab = new(*s.Cab)
+		}
+		s.Steps = slices.Clone(s.Steps)
 		r.Plans = append(r.Plans, s)
 		presets = append(presets, p)
 	}

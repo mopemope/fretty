@@ -191,6 +191,10 @@ func TestStageSkipsSilentAndFailed(t *testing.T) {
 	if err != nil || len(batches) != 1 || len(batches[0].Plans) != 1 || batches[0].Plans[0].Amp != specs[2].Amp {
 		t.Fatal(batches, err)
 	}
+	refined := Refine(c, Refinement{Batch: &r.Batch, Slot: &ms[2].Slot, Field: "middle_db", Deltas: []int{1}})
+	if refined.Count != 2 || refined.Plans[0].Amp != specs[2].Amp || refined.Plans[1].Amp != specs[2].Amp {
+		t.Fatal("incorrect stage slot after exclusions", refined)
+	}
 }
 
 func TestQueueRejectsLinkAndOversize(t *testing.T) {

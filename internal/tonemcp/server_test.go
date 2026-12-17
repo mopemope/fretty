@@ -69,7 +69,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 			case 3:
-				want := []string{"tone_search", "tone_plan", "tone_evaluate"}
+				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate"}
 				if stage {
 					want = append(want, "tone_stage")
 				}
@@ -105,6 +105,14 @@ func TestLineLimit(t *testing.T) {
 }
 
 func TestShutdown(t *testing.T) {
+	testShutdown(t, "tone_stage", "evaluate")
+}
+
+func TestShutdownRefine(t *testing.T) {
+	testShutdown(t, "tone_refine", "refine")
+}
+
+func testShutdown(t *testing.T, tool, operation string) {
 	for _, reason := range []string{"cancel", "eof"} {
 		t.Run(reason, func(t *testing.T) {
 			cache := t.TempDir()
@@ -115,8 +123,8 @@ func TestShutdown(t *testing.T) {
 			var out bytes.Buffer
 			done := make(chan error, 1)
 			go func() {
-				done <- serve(r, &out, true, func(ctx context.Context, op string, _ []byte) toneplan.Result {
-					if op != "evaluate" {
+				done <- serve(r, &out, tool == "tone_stage", func(ctx context.Context, op string, _ []byte) toneplan.Result {
+					if op != operation {
 						t.Error(op)
 					}
 					close(started)
@@ -125,7 +133,7 @@ func TestShutdown(t *testing.T) {
 					return toneplan.Result{Version: 1, Code: "ok", Plans: []toneplan.PlanSpec{{Version: 1}}, Measurements: []toneplan.Measurement{{Code: "ok"}}}
 				})
 			}()
-			for _, line := range []string{initLine, readyLine, `{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"tone_stage","arguments":{}}}`} {
+			for _, line := range []string{initLine, readyLine, fmt.Sprintf(`{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":%q,"arguments":{}}}`, tool)} {
 				if _, err := fmt.Fprintln(w, line); err != nil {
 					t.Fatal(err)
 				}
