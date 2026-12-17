@@ -413,6 +413,7 @@ func (s *Session) selectionSnapshot() selectionFile {
 
 // SaveSelection publishes a complete private file after library changes or at shutdown.
 func (s *Session) SaveSelection() error {
+	s.drainSelection()
 	if !s.selection.dirty {
 		return nil
 	}

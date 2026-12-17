@@ -81,6 +81,7 @@ type Session struct {
 	Next, Return  *Ready
 	BeforePreview *Performance
 	Clock         int
+	writer        *selectionWriter
 }
 
 type Draft struct {

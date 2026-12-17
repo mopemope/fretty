@@ -522,7 +522,7 @@ func (b *browser) finishHistoryChange(changed bool) {
 // Retry only the write, without repeating an edit or toggling a favorite again.
 // SaveSelection keeps the session dirty on failure.
 func (b *browser) saveSelection(nextPrompt string) {
-	if err := b.session.SaveSelection(); err != nil {
+	if err := b.session.QueueSelection(); err != nil {
 		b.saveReturnPrompt = nextPrompt
 		b.prompt, b.status = "SelectionSaveError", err.Error()
 		return
