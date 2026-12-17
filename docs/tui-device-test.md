@@ -4,7 +4,7 @@
 
 ## 条件と測定方法
 
-- [TUI の操作手順](../README.md#tui-の操作実機再生の許可後のみ)に従い、Git 管理外の `config.nam.local.json` を使用。ZOOM AMS-22 の左入力（index 0）を [Princeton Deluxe - V10 T9 B2](architecture.md#キャビネット込みの実モデル) に通し、Realtek ALC289 の内蔵スピーカー左右へ送った。モデルの SHA256 は公式 Core との比較時と一致した。
+- [TUI の操作手順](../README.md#play-through-your-own-hardware)に従い、Git 管理外の `config.nam.local.json` を使用。ZOOM AMS-22 の左入力（index 0）を [Princeton Deluxe - V10 T9 B2](history-architecture.md#キャビネット込みの実モデル) に通し、Realtek ALC289 の内蔵スピーカー左右へ送った。モデルの SHA256 は公式 Core との比較時と一致した。
 - [行入力版の試験](nam-device-test.md)後に本体入力ゲインを少し下げ、DIRECT MONITOR と LOOPBACK は OFF。入出力は 48 kHz。希望 256 フレームに対し、起動時の period は入力 256、出力 768 フレームだった。
 - ミュートで起動し、解除前に OUTPUT を −6 dB に設定。疑似端末からキー操作し、`parec` で AMS-22 の入力と fretty の出力ストリーム（`--monitor-stream`）を並行測定した。ルーティング変更や音声の保存は行っていない。測定スクリプトの読み取りエラーで解除前に終了した準備回は集計から除いた。
 
