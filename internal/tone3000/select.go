@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -179,6 +180,9 @@ func parseCallback(raw, state string) callback {
 	return callback{code: q.Get("code"), toneID: id}
 }
 
+// RFC 6750 section 2.1 permits padding only at the end of a bearer token.
+var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
+
 func exchange(ctx context.Context, origin string, form url.Values) (selection, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/api/v1/oauth/token", strings.NewReader(form.Encode()))
 	if err != nil {
@@ -202,12 +206,13 @@ func exchange(ctx context.Context, origin string, form url.Values) (selection, e
 	const limit = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	var token struct {
+		Error   string `json:"error"`
 		Access  string `json:"access_token"`
 		Type    string `json:"token_type"`
 		Seconds int32  `json:"expires_in"`
 	}
-	if err != nil || len(data) > limit || json.Unmarshal(data, &token) != nil ||
-		!strings.EqualFold(token.Type, "bearer") || strings.TrimSpace(token.Access) == "" || token.Seconds <= 0 {
+	if err != nil || len(data) > limit || json.Unmarshal(data, &token) != nil || token.Error != "" ||
+		!strings.EqualFold(token.Type, "bearer") || !bearerToken.MatchString(token.Access) || token.Seconds <= 0 {
 		return selection{}, errExchange
 	}
 	expires := start.Add(time.Duration(token.Seconds) * time.Second)

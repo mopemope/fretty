@@ -263,6 +263,10 @@ func TestExchangeFailure(t *testing.T) {
 		{"redirect", 307, ""},
 		{"truncated", 200, `{"access_token":"mock-access"`},
 		{"missing token", 200, `{"token_type":"bearer","expires_in":10}`},
+		{"error with token", 200, strings.Replace(success, "{", `{"error":"invalid_grant",`, 1)},
+		{"embedded space", 200, strings.Replace(success, "mock-access", "mock access", 1)},
+		{"line break", 200, strings.Replace(success, "mock-access", `mock\naccess`, 1)},
+		{"internal padding", 200, strings.Replace(success, "mock-access", "mock=access", 1)},
 		{"expired", 200, strings.Replace(success, "3600", "0", 1)},
 		{"wrong type", 200, strings.Replace(success, "bearer", "unknown", 1)},
 		{"oversized", 200, success + strings.Repeat(" ", 64<<10)},
@@ -280,7 +284,7 @@ func TestExchangeFailure(t *testing.T) {
 			defer mock.Close()
 			got, err := selectTone(t.Context(), mock.URL, clientID, acceptSelection(mock.Client()))
 			if err != errExchange || got != (selection{}) || calls.Load() != 1 {
-				t.Fatal("failure leaked data, followed redirect or retried")
+				t.Fatalf("expected a rejected response with no result and one request, got err=%v, empty=%t, requests=%d", err, got == (selection{}), calls.Load())
 			}
 		})
 	}
