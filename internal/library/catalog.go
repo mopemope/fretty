@@ -39,12 +39,13 @@ type Entry struct {
 }
 
 type Catalog struct {
-	folders []string // Original scan request, including missing configured directories.
-	roots   []string
-	dirs    config.AssetDirs
-	Dir     string
-	Entries []Entry
-	Skipped int
+	configPath string
+	folders    []string // One explicit root or four configured slots, including missing directories.
+	roots      []string
+	dirs       config.AssetDirs
+	Dir        string
+	Entries    []Entry
+	Skipped    int
 }
 
 func Scan(dir string) (*Catalog, error) {
@@ -58,23 +59,48 @@ func ScanWithDirs(dir string, dirs config.AssetDirs) (*Catalog, error) {
 // ScanConfig combines the configured folders under one traversal budget.
 // An explicit directory keeps the original single-folder behavior.
 func ScanConfig(cfg config.Config) (*Catalog, error) {
+	folders := []string{cfg.RigDir, cfg.ModelDir, cfg.IRDir, cfg.PresetDir}
 	if cfg.LibraryDir != "" {
-		return ScanWithDirs(cfg.LibraryDir, cfg.AssetDirs)
+		folders = []string{cfg.LibraryDir}
 	}
-	return scan([]string{cfg.RigDir, cfg.ModelDir, cfg.IRDir, cfg.PresetDir}, cfg.AssetDirs)
-}
-
-// Rescan builds a separate catalog without reading mutable entry state.
-func (c *Catalog) Rescan() (*Catalog, error) {
-	next, err := scan(c.folders, c.dirs)
+	c, err := scan(folders, cfg.AssetDirs)
 	if err != nil {
 		return nil, err
 	}
-	// A missing root is optional at startup, but publishing a partial
-	// refresh would drop favorites and recent history for that entire root.
-	for _, root := range c.roots {
-		if !slices.Contains(next.roots, root) {
-			return nil, errors.New("フォルダーが見つかりません " + root)
+	c.configPath = cfg.SourcePath
+	return c, nil
+}
+
+// Rescan reads only the library settings from the original device file.
+// The worker never edits the live session or its audio configuration.
+func (c *Catalog) Rescan() (*Catalog, error) {
+	var next *Catalog
+	var err error
+	if c.configPath == "" {
+		next, err = scan(c.folders, c.dirs)
+	} else {
+		cfg, loadErr := config.LoadResolved(c.configPath)
+		if loadErr != nil {
+			// Keep the reason visible before the long absolute path on small screens.
+			if cause := errors.Unwrap(loadErr); cause != nil {
+				return nil, cause
+			}
+			return nil, loadErr
+		}
+		if len(c.folders) == 1 {
+			cfg.LibraryDir = c.folders[0]
+		}
+		next, err = ScanConfig(cfg)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Removing a configured root is intentional. Reject a newly missing
+	// root or an invalid replacement instead of publishing a partial list.
+	for _, dir := range next.folders {
+		if dir != "" && !slices.Contains(next.roots, dir) &&
+			(!slices.Contains(c.folders, dir) || slices.Contains(c.roots, dir)) {
+			return nil, errors.New("フォルダーが見つかりません " + dir)
 		}
 	}
 	return next, nil

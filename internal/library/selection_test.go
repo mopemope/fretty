@@ -500,3 +500,64 @@ func TestIndependentDeletionHistories(t *testing.T) {
 		t.Fatal("lost file redo")
 	}
 }
+
+func TestSwitchLibraryPreservesStateOnFailure(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	old, err := Scan(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, err := Scan(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := &Session{Catalog: old, Offline: true}
+	current.SetView("nam", TabView{Query: "keep"})
+	other := &Session{Catalog: dest}
+	other.SetView("nam", TabView{Query: "different"})
+	if err := other.SaveSelection(); err != nil {
+		t.Fatal(err)
+	}
+	path, err := dest.selectionPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dest.PrepareSelection(old); err == nil {
+		t.Fatal("accepted unreadable destination")
+	}
+	if err := os.WriteFile(path, saved, 0600); err != nil {
+		t.Fatal(err)
+	}
+	next, err := dest.PrepareSelection(old)
+	if err != nil || next == nil {
+		t.Fatal(err)
+	}
+	blocked, err := old.selectionPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(blocked, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := current.SwitchLibrary(next); err == nil || current.Catalog != old || current.View("nam").Query != "keep" {
+		t.Fatal("lost unsaved state")
+	}
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := current.SwitchLibrary(next); err != nil || current.View("nam").Query != "different" || !current.Offline {
+		t.Fatal("failed to switch", err)
+	}
+	previous := &Session{Catalog: old}
+	previous.RestoreSelection()
+	if previous.View("nam").Query != "keep" {
+		t.Fatal("previous search not saved")
+	}
+}

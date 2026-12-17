@@ -265,6 +265,10 @@ func (c *Catalog) selectionPath() (string, error) {
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
+	return filepath.Join(base, "fretty", "library", c.selectionKey()+".json"), nil
+}
+
+func (c *Catalog) selectionKey() string {
 	// A temporarily missing folder must not make a rescan overwrite the
 	// history of a different library containing only the remaining folders.
 	roots := slices.Clone(c.roots)
@@ -274,32 +278,56 @@ func (c *Catalog) selectionPath() (string, error) {
 		}
 	}
 	slices.Sort(roots)
-	return filepath.Join(base, "fretty", "library", fileKey(strings.Join(roots, "\x00"))+".json"), nil
+	return fileKey(strings.Join(roots, "\x00"))
 }
 
 // RestoreSelection runs once before opening a device. Missing or invalid
 // state leaves the normal first-run defaults in place.
 func (s *Session) RestoreSelection() {
+	_ = s.readSelection()
+}
+
+// PrepareSelection runs on the scan worker. A different set of roots owns
+// independent histories. Do not overwrite an unreadable destination.
+func (c *Catalog) PrepareSelection(previous *Catalog) (*Session, error) {
+	if c.selectionKey() == previous.selectionKey() {
+		return nil, nil
+	}
+	next := &Session{Catalog: c}
+	if err := next.readSelection(); err != nil {
+		return nil, fmt.Errorf("移動先の履歴を読めません: %w", err)
+	}
+	return next, nil
+}
+
+func (s *Session) readSelection() error {
 	path, err := s.selectionPath()
 	if err != nil {
-		return
+		return err
 	}
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > selectionLimit {
-		return
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > selectionLimit {
+		return errors.New("状態ファイルが不正です")
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return
+		return err
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, selectionLimit+1))
-	var state selectionFile
-	if err != nil || len(data) > selectionLimit || json.Unmarshal(data, &state) != nil {
-		return
+	if err != nil {
+		return err
 	}
-	if len(state.Favorites) > MaxEntries || len(state.Recent) > MaxEntries {
-		return
+	var state selectionFile
+	if len(data) > selectionLimit || json.Unmarshal(data, &state) != nil ||
+		len(state.Favorites) > MaxEntries || len(state.Recent) > MaxEntries {
+		return errors.New("状態ファイルが不正です")
 	}
 	for tab, view := range state.Views {
 		// Only legacy state lacks the field. An explicit [] means the
@@ -314,6 +342,17 @@ func (s *Session) RestoreSelection() {
 	s.selection = state.selection
 	s.queries.restore(state.QueryUndo, state.QueryRedo, validQueryStep)
 	s.restoreEntries(&state)
+	return nil
+}
+
+// SwitchLibrary preserves the live session and replaces only browser data.
+func (s *Session) SwitchLibrary(next *Session) error {
+	if err := s.SaveSelection(); err != nil {
+		return err
+	}
+	s.Catalog, s.selection, s.Clock = next.Catalog, next.selection, next.Clock
+	s.queries, s.files = next.queries, next.files
+	return nil
 }
 
 // ReplaceCatalog transfers even unsaved state without reloading it from disk.

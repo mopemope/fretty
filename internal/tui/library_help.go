@@ -20,7 +20,7 @@ type keyPage struct {
 var libraryKeys = [...]keyPage{
 	{"キーバインド一覧", [7]string{
 		"Tab / Shift+Tab  次 / 前のタブ",
-		"↑↓ 候補  a 詳細  F5 再スキャン",
+		"↑↓候補 a詳細 F5 設定・再スキャン",
 		"/   検索入力    f  お気に入り切替",
 		"g   お気に入り限定   o  最近順",
 		"2   検索履歴の操作を見る",

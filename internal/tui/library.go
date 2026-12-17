@@ -177,8 +177,9 @@ func (b *browser) entry() library.Entry {
 }
 
 type rescanResult struct {
-	catalog *library.Catalog
-	err     error
+	catalog  *library.Catalog
+	restored *library.Session
+	err      error
 }
 
 func (b *browser) rescan() tea.Cmd {
@@ -186,7 +187,11 @@ func (b *browser) rescan() tea.Cmd {
 	catalog := b.session.Catalog
 	return func() tea.Msg {
 		next, err := catalog.Rescan()
-		return rescanResult{next, err}
+		if err != nil {
+			return rescanResult{err: err}
+		}
+		restored, err := next.PrepareSelection(catalog)
+		return rescanResult{catalog: next, restored: restored, err: err}
 	}
 }
 
@@ -196,7 +201,17 @@ func (b *browser) finishRescan(result rescanResult) {
 		b.status = "再スキャン失敗 " + result.err.Error()
 		return
 	}
-	b.session.ReplaceCatalog(result.catalog)
+	if result.restored == nil {
+		b.session.ReplaceCatalog(result.catalog)
+	} else {
+		if err := b.session.SwitchLibrary(result.restored); err != nil {
+			b.status = "再スキャン中止 履歴の保存失敗 " + err.Error()
+			return
+		}
+		if tab := slices.Index(libraryKinds[:], b.session.ActiveTab()); tab >= 0 {
+			b.tab = tab
+		}
+	}
 	b.filter()
 	b.saveSelection("")
 	if b.prompt == "" {

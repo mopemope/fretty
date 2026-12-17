@@ -23,6 +23,7 @@ type AssetDirs struct {
 }
 
 type Config struct {
+	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
 	Oversample        bool      // CLI-only request, subject to the playback budget.
 	Compare           [2]string // CLI-only NAM files for playback-only riff comparison.
 	ConfiguredLibrary bool      // --library without an explicit folder.
@@ -245,6 +246,14 @@ func LoadResolved(path string) (Config, error) {
 			return Config{}, err
 		}
 	}
+	if !filepath.IsAbs(path) {
+		dir, err := os.Getwd()
+		if err != nil {
+			return Config{}, err
+		}
+		// Keep symlink/.. components intact when pinning the source.
+		path = strings.TrimSuffix(dir, "/") + "/" + path
+	}
 	cfg, err := Load(path)
 	if err != nil {
 		var fileErr *os.PathError
@@ -253,6 +262,7 @@ func LoadResolved(path string) (Config, error) {
 		}
 		return Config{}, fmt.Errorf("%q: %w", path, err)
 	}
+	cfg.SourcePath = path
 	base := filepath.Dir(path)
 	for _, dir := range []*string{&cfg.ModelDir, &cfg.IRDir, &cfg.PresetDir, &cfg.RigDir} {
 		if *dir != "" && !filepath.IsAbs(*dir) {

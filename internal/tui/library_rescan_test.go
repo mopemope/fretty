@@ -137,3 +137,127 @@ func TestRescanConfiguredFolders(t *testing.T) {
 		t.Fatal(p.View().Content)
 	}
 }
+
+func TestRescanReloadsConfig(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	path, err := config.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Dir(path)
+	base, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(file, contents string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := "model_dir = 'old'\n" + string(base)
+	write(path, old)
+	write(filepath.Join(root, "old", "old.nam"), "{}")
+	cfg, err := config.LoadResolved("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.ScanConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := openOfflineLibrary(t, cfg.ModelDir)
+	b := p.browser
+	b.session.ReplaceCatalog(c)
+	sendLibrary(&p, tea.KeyTab)
+	sendLibrary(&p, tea.KeyEnter)
+	sendLibrary(&p, 'f')
+	rig := b.draft.Preset.Rig
+	for _, bad := range []string{"[invalid", "ir_dir='missing'\n" + old, string(base)} {
+		write(path, bad)
+		rescanLibrary(t, &p)
+		if b.session.Catalog != c || !b.entry().Favorite || !strings.Contains(b.status, "再スキャン失敗") {
+			t.Fatal(p.View().Content)
+		}
+	}
+	write(filepath.Join(root, "models", "amp.nam"), "{}")
+	write(filepath.Join(root, "irs", "cab.wav"), "data")
+	const header = "schema_version=1\nname='new'\ninput_db=0\noutput_db=-18\n"
+	write(filepath.Join(root, "presets", "clean.toml"), header+"model_file='amp.nam'\n")
+	write(filepath.Join(root, "rigs", "combo.toml"), header+"[[blocks]]\nid='amp'\nkind='nam'\nfile='amp.nam'\n[[blocks]]\nid='cab'\nkind='ir'\nfile='cab.wav'\n")
+	next := "model_dir='models'\nir_dir='irs'\npreset_dir='presets'\nrig_dir='rigs'\n" + string(base)
+	write(path, next)
+	rescanLibrary(t, &p)
+	if b.session.Dir != filepath.Join(root, "rigs") || b.draft.Preset.Rig != rig || b.entry().Favorite || b.entry().Recent != 0 || !b.session.Offline {
+		t.Fatal(p.View().Content)
+	}
+	for tab := 1; tab <= 4; tab++ {
+		if len(b.tabs[tab].ids) != 1 {
+			t.Fatalf("tab %d: %v", tab, b.session.Entries)
+		}
+	}
+	preset := b.session.Entries[b.tabs[3].ids[0]]
+	combo := b.session.Entries[b.tabs[4].ids[0]]
+	if preset.Stages[0].Path != filepath.Join(root, "models", "amp.nam") || combo.Stages[1].Path != filepath.Join(root, "irs", "cab.wav") {
+		t.Fatal(preset, combo)
+	}
+	sendLibrary(&p, tea.KeyTab)
+	sendLibrary(&p, 'f')
+	write(path, old)
+	rescanLibrary(t, &p)
+	if b.tab != 1 || !b.entry().Favorite || b.entry().Recent == 0 || b.entry().Name != "old.nam" {
+		t.Fatal(p.View().Content)
+	}
+	write(path, next)
+	rescanLibrary(t, &p)
+	if b.tab != 2 || !b.entry().Favorite || b.entry().Name != "cab.wav" {
+		t.Fatal(p.View().Content)
+	}
+}
+
+func TestRescanExplicitDirectoryAndFile(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	root := t.TempDir()
+	t.Chdir(root)
+	const settings = `schema_version = 1
+[audio]
+input_device="in"
+output_device="out"
+input_channel=0
+sample_rate_hz=48000
+block_frames=128
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "tone.toml"), []byte("schema_version=1\nname='tone'\ninput_db=0\noutput_db=-12\nmodel_file='amp.nam'"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("custom.toml", []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadResolved("custom.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.LibraryDir = dir
+	c, err := library.ScanConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := openOfflineLibrary(t, dir)
+	p.browser.session.ReplaceCatalog(c)
+	sendLibrary(&p, 'f')
+	if err := os.WriteFile("custom.toml", []byte("model_dir='models'\nrig_dir='other'\n"+settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	rescanLibrary(t, &p)
+	e := p.browser.entry()
+	if !e.Favorite || p.browser.session.Dir != dir || e.Stages[0].Path != filepath.Join(root, "models", "amp.nam") {
+		t.Fatal(e)
+	}
+}

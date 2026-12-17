@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -365,26 +364,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 // Show the same bases used by the library without printing audio identifiers.
 func printConfigPaths(out io.Writer, path string) error {
-	var err error
-	if path == "" {
-		path, err = config.DefaultPath()
-		if err != nil {
-			return err
-		}
-	}
-	if !filepath.IsAbs(path) {
-		dir, err := os.Getwd()
-		if err != nil {
-			return err
-		}
-		// Open the caller's exact path, including symlink/.. components.
-		path = strings.TrimSuffix(dir, "/") + "/" + path
-	}
 	cfg, err := config.LoadResolved(path)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "config = %q\n", path)
+	fmt.Fprintf(out, "config = %q\n", cfg.SourcePath)
 	for _, entry := range []struct{ name, path string }{
 		{"model_dir", cfg.ModelDir}, {"ir_dir", cfg.IRDir},
 		{"preset_dir", cfg.PresetDir}, {"rig_dir", cfg.RigDir},
