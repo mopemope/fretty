@@ -6,10 +6,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,8 +36,9 @@ func (s libraryScreen) Write(data []byte) (int, error) {
 
 // Drive the actual terminal supervisor through preview, cancellation and quit.
 // The only device factory used by this test is malgo's Null backend.
-func TestNullLibraryRestart(t *testing.T) { nullLibrary(t, "restart") }
-func TestNullLibraryLive(t *testing.T)    { nullLibrary(t, "live") }
+func TestNullLibraryRestart(t *testing.T)        { nullLibrary(t, "restart") }
+func TestNullLibraryRestartFailure(t *testing.T) { nullLibrary(t, "failure") }
+func TestNullLibraryLive(t *testing.T)           { nullLibrary(t, "live") }
 
 func TestNullLibraryOversample(t *testing.T) { nullLibrary(t, "oversample") }
 
@@ -44,7 +47,8 @@ func TestNullLibraryWithoutDiagnostics(t *testing.T) { nullLibrary(t, "off") }
 
 func nullLibrary(t *testing.T, mode string) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	live := mode != "restart" && mode != "off"
+	live := mode != "restart" && mode != "off" && mode != "failure"
+	openErr := errors.New("replacement open failed")
 	oversample := mode == "oversample"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "amp.nam")
@@ -65,6 +69,9 @@ func nullLibrary(t *testing.T, mode string) {
 		x := []float32{.1}
 		if !m.Process(x, x) || x[0] != 0 {
 			return nil, fmt.Errorf("unmuted restart")
+		}
+		if mode == "failure" && starts == 1 {
+			return nil, openErr
 		}
 		r, err := newRoute(2, 0, 128, m)
 		if err != nil {
@@ -117,9 +124,22 @@ func nullLibrary(t *testing.T, mode string) {
 			sequence = []string{"ugv", "q"}
 		} // Keep the same resampling latency.
 	}
-	for _, key := range sequence {
+	if mode == "failure" {
+		sequence = sequence[:1]
+	}
+	const notice = "切替済み・消音中 / u で発音"
+	for i, key := range sequence {
 		select {
 		case frame := <-screen:
+			if !live && strings.Contains(frame, notice) != (i > 0) {
+				t.Fatalf("stream %d notice: %q", i, frame)
+			}
+			if !live && i > 0 {
+				action := []string{"", "試聴", "復帰"}[i]
+				if !strings.Contains(frame, "MUTED") || !strings.Contains(frame, "停止式で切替  "+action) {
+					t.Fatal(frame)
+				}
+			}
 			if live && key == "q" && !bytes.Contains([]byte(frame), []byte("PREVIEW")) {
 				t.Fatalf("not preview %q", frame)
 			}
@@ -133,6 +153,19 @@ func nullLibrary(t *testing.T, mode string) {
 		}
 	}
 	err = <-done
+	if mode == "failure" {
+		if !errors.Is(err, openErr) || starts != 1 || !last.stopped.Load() {
+			t.Fatal(err, starts)
+		}
+		select {
+		case frame := <-screen:
+			if strings.Contains(frame, notice) {
+				t.Fatal(frame)
+			}
+		default:
+		}
+		return
+	}
 	valid := starts == 3
 	if live {
 		// A loaded host may legitimately miss the budget.

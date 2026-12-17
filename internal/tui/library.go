@@ -57,6 +57,8 @@ type browser struct {
 	livePreview            bool
 	poll                   library.PollFade
 	pending                libraryResult
+	request                library.SwitchRequest
+	notice, restartLabel   string
 	original               config.Preset
 	draft                  library.Draft
 	mixer                  *mixerEditor
@@ -288,6 +290,7 @@ func (b *browser) finishRescan(result rescanResult) {
 }
 
 type libraryResult struct {
+	request      library.SwitchRequest
 	review       *proposalView
 	edited       *library.Draft
 	loadedRig    bool
@@ -299,6 +302,14 @@ type libraryResult struct {
 
 func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	b := p.browser
+	// Ignore a delayed or duplicate worker before touching a newer cancel
+	// function, queued target, or a fade that is already owned by the poll.
+	if msg.request.ID != 0 {
+		if msg.request.ID != b.request.ID {
+			return p, nil
+		}
+		b.request = library.SwitchRequest{}
+	}
 	if msg.edited != nil || msg.saved != "" {
 		defer b.trackDraft(b.draft.Preset, b.savedPreset)
 	}
@@ -324,7 +335,8 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	if b.interrupted {
 		b.interrupted = false
 		b.visible = b.session.Return == nil
-		b.status = "切替を取り消しました"
+		b.notice = "切替を取り消しました"
+		b.status = ""
 		return p, nil
 	}
 	if msg.loadedRig {
@@ -341,6 +353,9 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		if b.session.Return != nil {
 			b.visible = false
+		}
+		if msg.request.ID != 0 {
+			b.notice = "切替失敗・元のRigを維持"
 		}
 		b.status = msg.err.Error()
 		return p, nil
@@ -376,7 +391,8 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	}
 	if p.blurred || p.small() {
 		b.visible = b.session.Return == nil
-		b.status = "切替を取り消しました"
+		b.notice = "切替を取り消しました"
+		b.status = ""
 		return p, nil
 	}
 	if msg.fade != nil && !p.muted {
@@ -394,7 +410,8 @@ func (p panel) finishCanceledFade() (tea.Model, tea.Cmd) {
 	b := p.browser
 	b.busy, b.switching, b.interrupted = false, false, false
 	b.visible = b.session.Return == nil
-	b.status = "切替を取り消しました"
+	b.notice = "切替を取り消しました"
+	b.status = ""
 	return p, nextMeterTick()
 }
 
@@ -404,6 +421,10 @@ func (p panel) adopt(msg libraryResult) panel {
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
 	next.attachLibrary(p.browser.session, msg.next.Preset)
 	next.browser.livePreview = msg.backup != nil
+	next.browser.notice = msg.request.Action + "完了"
+	if next.muted {
+		next.browser.notice += "・消音中"
+	}
 	return next
 }
 
@@ -423,6 +444,9 @@ func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
 	p.savePreview(msg)
 	msg.next.Mono.SetMuted(true)
 	p.browser.session.Next = msg.next
+	notice := msg.request
+	p.browser.session.RestartNotice = &notice
+	p.browser.notice = "停止式で切替"
 	p.mute(true)
 	p.quitting = true
 	return p, tea.Quit
@@ -611,7 +635,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				if s.BeginSwitch != nil {
 					s.BeginSwitch(context.Background(), false)
 				}
-				return p.finishLibrary(libraryResult{next: s.Return})
+				req := b.beginRequest("n", nil)
+				return p.finishLibrary(libraryResult{request: req, next: s.Return})
 			}
 			return p, nil
 		}
@@ -1053,6 +1078,7 @@ func (p panel) prepareSwitch(key string) (tea.Model, tea.Cmd) {
 
 func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.Cmd) {
 	b := p.browser
+	request := b.beginRequest(key, target)
 	q, original := b.draft.Preset, b.original
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
@@ -1067,22 +1093,22 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 		prepare = func(_ context.Context, p config.Preset) (*library.Ready, error) { return library.Prepare(p) }
 	}
 	return p, func() tea.Msg {
-		var result libraryResult
+		result := libraryResult{request: request}
 		if key == "n" {
 			result.next = restore
 		} else {
 			if ctx.Err() != nil {
-				return libraryResult{err: ctx.Err()}
+				return libraryResult{request: request, err: ctx.Err()}
 			}
 			if target != nil {
 				// Load, check the catalog hash and pin assets off the event loop.
 				d := library.Draft{Preset: q}
 				if err := d.Apply("enter", *target); err != nil {
-					return libraryResult{err: err}
+					return libraryResult{request: request, err: err}
 				}
 				q = d.Preset
 				if ctx.Err() != nil {
-					return libraryResult{err: ctx.Err()}
+					return libraryResult{request: request, err: ctx.Err()}
 				}
 			}
 			result.next, result.err = prepare(ctx, q)

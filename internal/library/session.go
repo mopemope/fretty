@@ -63,6 +63,12 @@ type Fade struct {
 }
 type PollFade func() (done, applied bool)
 
+// SwitchRequest is transient UI state. It never crosses the audio callback.
+type SwitchRequest struct {
+	ID             uint64
+	Action, Target string
+}
+
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
@@ -79,6 +85,8 @@ type Session struct {
 	BeginSwitch   func(context.Context, bool) context.Context
 	Offline       bool
 	Next, Return  *Ready
+	SwitchID      uint64
+	RestartNotice *SwitchRequest
 	BeforePreview *Performance
 	Clock         int
 	TunerA4       int `json:"-"` // UI only, carried across Rig switches

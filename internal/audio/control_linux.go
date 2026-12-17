@@ -146,6 +146,12 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	if ctx.Err() != nil {
 		return nil
 	}
+	// Only the replacement stream may deliver the previous UI's notice.
+	// Discard it on any startup failure, including a failed device open.
+	var notice *library.SwitchRequest
+	if session != nil {
+		notice, session.RestartNotice = session.RestartNotice, nil
+	}
 	var source riffSource
 	var comparison *tui.Comparison
 	if cfg.Compare != [2]string{} {
@@ -247,6 +253,14 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		rec.report(w, 2*time.Second)
 	}()
 	if interactive {
+		if session != nil {
+			session.RestartNotice = notice
+			defer func() {
+				if session.RestartNotice == notice {
+					session.RestartNotice = nil
+				}
+			}()
+		}
 		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison)
 	}
 	return control(ctx, s.route, in, w, report.String())
