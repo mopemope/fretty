@@ -97,7 +97,12 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 
 type meterTick struct{}
 
-func (p panel) Init() tea.Cmd { return nextMeterTick() }
+func (p panel) Init() tea.Cmd {
+	if p.browser != nil {
+		p.browser.session.EnableAsyncSelection()
+	}
+	return nextMeterTick()
+}
 
 func nextMeterTick() tea.Cmd {
 	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return meterTick{} })
@@ -129,6 +134,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case meterTick:
+		if b := p.browser; b != nil && b.visible && !b.busy && b.exitAction == "" && (b.showList() || b.prompt == "Filter") {
+			if err := b.session.SelectionError(); err != nil {
+				b.saveReturnPrompt = b.prompt
+				b.prompt, b.status = "SelectionSaveError", err.Error()
+			}
+		}
 		if b := p.browser; b != nil && b.poll != nil {
 			if done, applied := b.poll(); done {
 				result := b.pending
