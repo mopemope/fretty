@@ -153,3 +153,65 @@ file = "amp.nam"`},
 		}
 	}
 }
+
+func TestConfigDiagnostics(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	for _, tc := range []struct{ from, to, want string }{
+		{"128", "[broken", "行"},
+		{"128", "'private-value'", "audio.block_frames"},
+		{"128", "128\nir_dir = 'private-value'", "[audio] より前"},
+		{"input_channel", "input_chanel", "audio.input_chanel"},
+		{`model_file = ""`, `model_file = "   "`, "model_file"},
+		{`model_file = ""`, `model_file = "\u0000"`, "model_file"},
+		{"[audio]", "preset_dir = \"a\\u0000b\"\n[audio]", "preset_dir"},
+	} {
+		body := strings.Replace(string(example), tc.from, tc.to, 1)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := LoadResolved(path)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "private-value") {
+			t.Errorf("want %q and config path, got %v", tc.want, err)
+		}
+	}
+	if _, err := loadText(t, strings.Replace(valid, "256", `"private-value"`, 1)); err == nil || !strings.Contains(err.Error(), "audio.block_frames") || strings.Contains(err.Error(), "private-value") {
+		t.Fatal(err)
+	}
+}
+
+func TestBrokenUserConfigDoesNotFallBack(t *testing.T) {
+	user, system := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", system)
+	if _, err := Init(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CONFIG_DIRS", system)
+	t.Setenv("XDG_CONFIG_HOME", user)
+	if err := os.Mkdir(filepath.Join(user, "fretty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", filepath.Join(user, "fretty/config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadResolved(""); !errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrNoConfig) {
+		t.Fatal(err)
+	}
+}
+
+func TestDeviceModelPathKeepsSymlinkParent(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "models/set"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("models/set", filepath.Join(root, "amps")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "config.toml")
+	if err := os.WriteFile(path, []byte(strings.Replace(string(example), `model_file = ""`, `model_file = "amps/../a.nam"`, 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadResolved(path)
+	if err != nil || cfg.ModelFile != root+"/amps/../a.nam" {
+		t.Fatal(cfg.ModelFile, err)
+	}
+}

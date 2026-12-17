@@ -265,7 +265,14 @@ func (c *Catalog) selectionPath() (string, error) {
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
+	// A temporarily missing folder must not make a rescan overwrite the
+	// history of a different library containing only the remaining folders.
 	roots := slices.Clone(c.roots)
+	for _, folder := range c.folders {
+		if folder != "" && !slices.Contains(roots, folder) {
+			roots = append(roots, folder)
+		}
+	}
 	slices.Sort(roots)
 	return filepath.Join(base, "fretty", "library", fileKey(strings.Join(roots, "\x00"))+".json"), nil
 }
@@ -304,6 +311,21 @@ func (s *Session) RestoreSelection() {
 		}
 		state.Views[tab] = view
 	}
+	s.selection = state.selection
+	s.queries.restore(state.QueryUndo, state.QueryRedo, validQueryStep)
+	s.restoreEntries(&state)
+}
+
+// ReplaceCatalog transfers even unsaved state without reloading it from disk.
+// Only the UI thread may replace the catalog and resolve new entry indices.
+func (s *Session) ReplaceCatalog(next *Catalog) {
+	state := s.selectionSnapshot()
+	s.Catalog = next
+	s.restoreEntries(&state)
+	s.selection.dirty = true
+}
+
+func (s *Session) restoreEntries(state *selectionFile) {
 	ids := make(map[string]int, len(s.Entries))
 	for i, e := range s.Entries {
 		ids[fileKey(e.Path)] = i
@@ -321,20 +343,12 @@ func (s *Session) RestoreSelection() {
 			s.Entries[id].Favorite = true
 		}
 	}
-	s.restoreRecent(&state, ids)
-	s.selection = state.selection
-	s.queries.restore(state.QueryUndo, state.QueryRedo, validQueryStep)
+	s.Clock = 0
+	s.files = deletionHistory[recentDeletion]{}
+	s.restoreRecent(state, ids)
 }
 
-// SaveSelection publishes a complete private file after library changes or at shutdown.
-func (s *Session) SaveSelection() error {
-	if !s.selection.dirty {
-		return nil
-	}
-	path, err := s.selectionPath()
-	if err != nil {
-		return err
-	}
+func (s *Session) selectionSnapshot() selectionFile {
 	state := selectionFile{selection: s.selection,
 		QueryUndo: s.queries.undo, QueryRedo: s.queries.redo,
 		RecentUndo: s.files.undo, RecentRedo: s.files.redo,
@@ -355,6 +369,19 @@ func (s *Session) SaveSelection() error {
 			}
 		}
 	}
+	return state
+}
+
+// SaveSelection publishes a complete private file after library changes or at shutdown.
+func (s *Session) SaveSelection() error {
+	if !s.selection.dirty {
+		return nil
+	}
+	path, err := s.selectionPath()
+	if err != nil {
+		return err
+	}
+	state := s.selectionSnapshot()
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err

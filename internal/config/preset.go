@@ -40,7 +40,7 @@ func decodePreset(path, modelDir string, value jsontext.Value) (Preset, error) {
 		OutputDB      *int    `json:"output_db"`
 	}
 	if err := json.Unmarshal(value, &raw, json.RejectUnknownMembers(true)); err != nil {
-		return Preset{}, errors.New("設定の形式、キー名または型が不正です")
+		return Preset{}, fieldError(err)
 	}
 	if raw.SchemaVersion == nil || *raw.SchemaVersion != 1 {
 		return Preset{}, errors.New("schema_version は 1 が必要です")
@@ -48,7 +48,7 @@ func decodePreset(path, modelDir string, value jsontext.Value) (Preset, error) {
 	if raw.Name == nil || strings.TrimSpace(*raw.Name) == "" {
 		return Preset{}, errors.New("name が必要です")
 	}
-	if raw.ModelFile == nil || strings.TrimSpace(*raw.ModelFile) == "" {
+	if raw.ModelFile == nil || !validNonemptyString(*raw.ModelFile) {
 		return Preset{}, errors.New("model_file が必要です")
 	}
 	valid := func(db *int) bool { return db != nil && *db >= dsp.MinGainDB && *db <= dsp.MaxGainDB }

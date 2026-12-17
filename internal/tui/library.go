@@ -61,6 +61,7 @@ type browser struct {
 	helpSearch             *keySearch
 	helpPage               int // 1-based, zero when closed.
 	visible, busy          bool
+	rescanning             bool
 	switching, interrupted bool
 	tabs                   [len(libraryKinds)]libraryTab
 	tab                    int
@@ -173,6 +174,34 @@ func (b *browser) entry() library.Entry {
 		return library.Entry{}
 	}
 	return b.session.Entries[b.ids[b.cursor]]
+}
+
+type rescanResult struct {
+	catalog *library.Catalog
+	err     error
+}
+
+func (b *browser) rescan() tea.Cmd {
+	b.busy, b.rescanning = true, true
+	catalog := b.session.Catalog
+	return func() tea.Msg {
+		next, err := catalog.Rescan()
+		return rescanResult{next, err}
+	}
+}
+
+func (b *browser) finishRescan(result rescanResult) {
+	b.busy, b.rescanning = false, false
+	if result.err != nil {
+		b.status = "再スキャン失敗 " + result.err.Error()
+		return
+	}
+	b.session.ReplaceCatalog(result.catalog)
+	b.filter()
+	b.saveSelection("")
+	if b.prompt == "" {
+		b.status = fmt.Sprintf("再スキャン %d 件 除外 %d 件", len(result.catalog.Entries), result.catalog.Skipped)
+	}
 }
 
 type libraryResult struct {
@@ -664,6 +693,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	b.status = ""
 	switch key {
+	case "f5":
+		return p, b.rescan()
 	case "esc", "i":
 		if !s.Offline {
 			b.visible = false
@@ -1075,7 +1106,9 @@ func (b *browser) lines(w, height int) []string {
 	if b.prompt == "Filter" {
 		return b.searchLines(title, status, w, height)
 	}
-	if b.busy {
+	if b.rescanning {
+		status = "再スキャン中…"
+	} else if b.busy {
 		status = "処理中…"
 	}
 	help := "j Pitch v 試聴 p 確定 Esc戻る q終了"

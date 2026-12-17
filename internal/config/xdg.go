@@ -60,7 +60,8 @@ func DefaultPath() (string, error) {
 		}
 	}
 	for _, candidate := range candidates {
-		if _, err := os.Stat(candidate); !errors.Is(err, os.ErrNotExist) {
+		// A dangling user symlink must not silently select system devices.
+		if _, err := os.Lstat(candidate); !errors.Is(err, os.ErrNotExist) {
 			return candidate, err
 		}
 	}
