@@ -183,3 +183,31 @@ func TestLibraryDetailsResize(t *testing.T) {
 		t.Fatal("quit")
 	}
 }
+
+func TestLibraryDetailsGraphemeWidth(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Entries[0].License = strings.Repeat("1️⃣", 40)
+	s.Entries[0].Name = s.Entries[0].License
+	sendLibrary(&p, 'i')
+	sendLibrary(&p, 'a')
+	sendLibrary(&p, '4')
+	detailScreen(t, p)
+	if got := strings.Join(p.browser.details.rows, ""); got != strconv.Quote(s.Entries[0].License) {
+		t.Fatal("lost characters", got)
+	}
+}
+
+func TestLibraryDetailsEscapeRepeat(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Offline = true
+	p.browser.visible = true
+	sendLibrary(&p, 'a')
+	sendLibrary(&p, tea.KeyEsc)
+	m, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEsc, IsRepeat: true})
+	if cmd != nil || m.(panel).quitting {
+		t.Fatal("holding Esc closed the offline editor")
+	}
+	if sendLibrary(&p, tea.KeyEsc) == nil || !p.quitting {
+		t.Fatal("a new Esc should exit")
+	}
+}

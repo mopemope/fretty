@@ -36,6 +36,21 @@ func newEntryDetails(dir string, e library.Entry) *entryDetails {
 	}}
 }
 
+// Input has already been quoted. Measure the whole grapheme even when it
+// starts with ASCII (for example a digit followed by a keycap mark).
+func detailPrefix(s string, width int) string {
+	i := 0
+	for i < len(s) {
+		cluster, cells := ansi.FirstGraphemeCluster(s[i:], ansi.GraphemeWidth)
+		if cells > width && i > 0 {
+			break
+		}
+		width -= cells
+		i += len(cluster)
+	}
+	return s[:i]
+}
+
 // Wrap once per field and width, not on every meter tick. Quote before
 // wrapping so metadata cannot introduce terminal commands or extra rows.
 func (d *entryDetails) layout(w, height int) int {
@@ -47,12 +62,17 @@ func (d *entryDetails) layout(w, height int) int {
 			value = "不明"
 		case d.field == 4 && len(value) == 64 && strings.Trim(value, "0123456789abcdefABCDEF") == "":
 			if w < 64 {
-				value = value[:32] + "\n" + value[32:]
+				w = 32
 			}
 		default:
 			value = strconv.Quote(value)
 		}
-		d.rows = strings.Split(ansi.Hardwrap(value, w, true), "\n")
+		d.rows = nil
+		for len(value) > 0 {
+			line := detailPrefix(value, w)
+			d.rows = append(d.rows, line)
+			value = value[len(line):]
+		}
 	}
 	n := min(height-5, 15)
 	d.top = min(d.top, max(0, len(d.rows)-n))
@@ -95,7 +115,11 @@ func (b *browser) detailLines(title string, w, height int) []string {
 	end := min(d.top+n, len(d.rows))
 	lines := make([]string, n+5)
 	lines[0] = title
-	lines[1] = ansi.Truncate(fmt.Sprintf("詳細 %d/%d %s %q", b.cursor+1, len(b.ids), e.Kind, e.Name), w, "…")
+	name := fmt.Sprintf("詳細 %d/%d %s %q", b.cursor+1, len(b.ids), e.Kind, e.Name)
+	lines[1] = detailPrefix(name, w)
+	if len(lines[1]) < len(name) {
+		lines[1] = detailPrefix(lines[1], w-1) + "…"
+	}
 	lines[2] = fmt.Sprintf("%d/5 %s", d.field+1, d.fields[d.field].label)
 	if len(d.rows) > n {
 		lines[2] += fmt.Sprintf("  %d/%d 行", d.top+1, len(d.rows))
