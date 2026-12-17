@@ -528,3 +528,7 @@ CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkDraftSize$' -benchtime=1000x -
 [位相別の FIR](../internal/dsp/oversample.go) で補間と間引きに必要な積和だけを計算する。
 1倍の処理、48 kHz のモデルと IR、各 NAM の追加遅延、切替の予算判定は維持する。
 [直接畳み込みとの比較と CPU 測定](nam-2x-fir.md) に結果と再現手順を記録した。
+
+### 拡張 PR 7r — 4倍・8倍の処理予算
+
+[位相別 NAM と変換 FIR を含む比較](nam-high-budget.md)はテスト専用。各位相を 48 kHz で進め、単独と同倍率の切替を分けて測定した。本番は既存の 1 倍と任意の 2 倍を維持する。
