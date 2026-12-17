@@ -11,6 +11,7 @@ type mixerEditor struct {
 	mix   dsp.Mixer
 	row   int
 	right bool
+	reset bool
 }
 
 const (
@@ -47,7 +48,13 @@ func (b *browser) mixerKey(key string, repeat bool) {
 	case "enter":
 		b.mixer = nil
 		old := b.draft.Preset.Rig.Mixer
-		if old == nil && e.mix == dsp.DefaultMixer() || old != nil && *old == e.mix {
+		// Preserve an explicitly configured default mixer on an unchanged
+		// Enter, but allow 0 to remove it just like any other mixer.
+		if e.mix == dsp.DefaultMixer() {
+			if old == nil || (*old == e.mix && !e.reset) {
+				return
+			}
+		} else if old != nil && *old == e.mix {
 			return
 		}
 		q := library.Clone(b.draft.Preset)
@@ -57,6 +64,7 @@ func (b *browser) mixerKey(key string, repeat bool) {
 		}
 		b.draft.Change(q)
 	case "0":
+		e.reset = true
 		e.mix = dsp.DefaultMixer()
 	case "tab":
 		e.right = !e.right

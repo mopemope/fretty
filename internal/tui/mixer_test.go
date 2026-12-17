@@ -127,3 +127,39 @@ func TestLibraryLiveMixer(t *testing.T) {
 		t.Fatal("quit blocked")
 	}
 }
+
+func TestLibraryMixerExplicitDefaults(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Offline = true
+	b := p.browser
+	b.visible = true
+	for _, k := range "wdw" {
+		sendLibrary(&p, k)
+	}
+	// A Rig loaded with "mixer": {} has explicit default routing.
+	q := library.Clone(b.draft.Preset)
+	q.Rig.Mixer = new(dsp.DefaultMixer())
+	b.draft = library.Draft{Preset: q}
+	keys := func(seq ...rune) {
+		for _, k := range seq {
+			sendLibrary(&p, k)
+		}
+	}
+	keys('c', tea.KeyEnter, 'c', '0', tea.KeyEsc)
+	if p.quitting || b.draft.Preset.Rig.Mixer == nil {
+		t.Fatal("unchanged or canceled edit removed explicit mixer")
+	}
+	keys('c', '0', tea.KeyEnter)
+	if b.draft.Preset.Rig.Mixer != nil {
+		t.Fatal("explicit reset kept the default mixer")
+	}
+	keys('u')
+	if m := b.draft.Preset.Rig.Mixer; m == nil || *m != dsp.DefaultMixer() {
+		t.Fatal("undo did not restore explicit mixer")
+	}
+	b.draft.Undo(true)
+	keys('c', '0', tea.KeyEnter, 'u')
+	if b.draft.Preset.Rig.Mixer == nil {
+		t.Fatal("reset of absent mixer polluted history")
+	}
+}
