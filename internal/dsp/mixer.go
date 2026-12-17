@@ -2,7 +2,8 @@ package dsp
 
 import "fmt"
 
-const maxDelay = 4800
+// MaxLaneDelay limits the manual delay on each branch, in samples.
+const MaxLaneDelay = 4800
 
 // Mixer is fixed when the Rig is prepared. Pan and Balance are percentages.
 type Mixer struct {
@@ -20,6 +21,11 @@ type Lane struct {
 	DelaySamples int  `json:"delay_samples"`
 }
 
+// DefaultMixer routes each branch to its own channel at unity gain.
+func DefaultMixer() Mixer {
+	return Mixer{Left: Lane{Pan: -100}, Right: Lane{Pan: 100}}
+}
+
 func (m Mixer) validate() error {
 	if m.Spread < -100 || m.Spread > 100 {
 		return fmt.Errorf("spread は -100〜100 です")
@@ -28,7 +34,7 @@ func (m Mixer) validate() error {
 		return fmt.Errorf("balance は -100〜100 です")
 	}
 	for _, b := range []Lane{m.Left, m.Right} {
-		if b.Pan < -100 || b.Pan > 100 || b.DelaySamples < 0 || b.DelaySamples > maxDelay {
+		if b.Pan < -100 || b.Pan > 100 || b.DelaySamples < 0 || b.DelaySamples > MaxLaneDelay {
 			return fmt.Errorf("pan は -100〜100、delay_samples は 0〜4800 です")
 		}
 	}

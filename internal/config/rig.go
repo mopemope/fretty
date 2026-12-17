@@ -65,7 +65,7 @@ func LoadRig(path string) (Preset, error) {
 	}
 	r := &dsp.Rig{Pitch: raw.Pitch, Gate: raw.Gate, Master: raw.Master}
 	if raw.Mixer != nil {
-		r.Mixer = &dsp.Mixer{Left: dsp.Lane{Pan: -100}, Right: dsp.Lane{Pan: 100}}
+		r.Mixer = new(dsp.DefaultMixer())
 		if err := json.Unmarshal(raw.Mixer, r.Mixer, json.RejectUnknownMembers(true)); err != nil {
 			return Preset{}, fmt.Errorf("mixer: %w", err)
 		}
