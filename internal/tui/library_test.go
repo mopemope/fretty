@@ -718,3 +718,35 @@ func TestLibraryLivePitch(t *testing.T) {
 		t.Fatal("pitch prompt blocked quit")
 	}
 }
+
+func TestLibraryDoubleCabLocations(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Offline = true
+	b := p.browser
+	b.visible = true
+	b.draft.Preset.Rig.Blocks = []dsp.Block{
+		{Kind: "nam", Role: "amp_cab", Branch: "left"},
+		{Kind: "nam", Role: "amp_cab", Branch: "right"},
+		{Kind: "ir", Role: "cab", Branch: "post"},
+		{Kind: "nam", Role: "amp_cab", Branch: "post"},
+		{Kind: "ir", Role: "cab", Branch: "post"},
+	}
+	for i, want := range []string{"1→3 L +2", "2→3 R +2", "1→3 L +2", "4→5 POST +2", "4→5 POST +2"} {
+		if i > 0 {
+			sendLibrary(&p, tea.KeyRight)
+		}
+		view := p.View().Content
+		if !strings.Contains(view, "警告: amp_cab + cab IR "+want) || strings.Count(view, "\n") >= 10 {
+			t.Fatal(view)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if ansi.StringWidth(line) > 38 {
+				t.Fatal(line)
+			}
+		}
+	}
+	sendLibrary(&p, '/')
+	if strings.Contains(p.View().Content, "警告:") {
+		t.Fatal("warning obscures prompt")
+	}
+}
