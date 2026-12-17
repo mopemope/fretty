@@ -112,27 +112,27 @@ func (b *browser) referenceWarnings(e library.Entry) []string {
 		var reason string
 		switch {
 		case path == "":
-			reason = "未照合"
+			reason = "Unchecked"
 		case !ok || b.session.Entries[id].Kind != stage.Kind:
-			reason = "一覧なし"
+			reason = "Missing"
 		case stage.SHA256 != "" && !strings.EqualFold(stage.SHA256, b.session.Entries[id].Hash):
-			reason = "SHA256 不一致"
+			reason = "SHA256 mismatch"
 		default:
 			continue
 		}
-		warnings = append(warnings, fmt.Sprintf("! %d段 %s %s", i+1, strings.ToUpper(stage.Kind), reason))
+		warnings = append(warnings, fmt.Sprintf("! Stage %d %s %s", i+1, strings.ToUpper(stage.Kind), reason))
 	}
 	return warnings
 }
 
 func (b *browser) filePreview(e library.Entry, height int) []string {
 	if e.Path == "" {
-		return []string{"ファイル詳細", "選択なし"}
+		return []string{"File details", "No selection"}
 	}
-	rows := []string{fmt.Sprintf("素材候補の詳細 %s %d/%d %d B", strings.ToUpper(e.Kind), b.cursor+1, len(b.ids), e.Bytes)}
+	rows := []string{fmt.Sprintf("Candidate %s %d/%d %d B", strings.ToUpper(e.Kind), b.cursor+1, len(b.ids), e.Bytes)}
 	add := func(label, value string) {
 		if strings.TrimSpace(value) == "" {
-			value = "不明"
+			value = "Unknown"
 		} else {
 			value = strconv.Quote(detailPrefix(value, 68))
 		}
@@ -140,27 +140,27 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 	}
 	warnings := b.referenceWarnings(e)
 	if len(warnings) > 1 {
-		warnings = []string{warnings[0], fmt.Sprintf("ほか %d 件の警告  a 詳細", len(warnings)-1)}
+		warnings = []string{warnings[0], fmt.Sprintf("%d more  a Details", len(warnings)-1)}
 	}
 	rows = append(rows, warnings...)
-	add("名前", e.Name)
-	add("相対パス", b.session.RelativePath(e.Path))
-	add("作者", e.Author)
-	add("配布元", e.Source)
-	add("利用条件", e.License)
+	add("Name", e.Name)
+	add("Relative path", b.session.RelativePath(e.Path))
+	add("Author", e.Author)
+	add("Source", e.Source)
+	add("Terms", e.License)
 	if height-len(warnings) >= 10 && len(e.Hash) == 64 && strings.Trim(e.Hash, "0123456789abcdefABCDEF") == "" {
 		rows = append(rows, "SHA256", e.Hash[:32], e.Hash[32:])
 	} else {
 		add("SHA256", e.Hash)
 	}
 	if e.Make != "" {
-		add("メーカー", e.Make)
+		add("Make", e.Make)
 	}
 	if e.Kind == "nam" && e.Model != "" {
-		add("機種名", e.Model)
+		add("Model", e.Model)
 	}
 	if e.Gear != "" {
-		add("機材", e.Gear)
+		add("Gear", e.Gear)
 	}
 	if len(e.Tags) > 0 {
 		var tags strings.Builder
@@ -173,7 +173,7 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 				break
 			}
 		}
-		add("タグ", tags.String())
+		add("Tags", tags.String())
 	}
 	for i, stage := range e.Stages {
 		if len(rows) >= height-1 {
@@ -181,7 +181,7 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 		}
 		add(fmt.Sprintf("%d %s", i+1, strings.ToUpper(stage.Kind)), filepath.Base(stage.Path))
 	}
-	return append(rows[:min(len(rows), height-1)], "a  詳細を開く")
+	return append(rows[:min(len(rows), height-1)], "a Open details")
 }
 
 // Keep the draft in block order, independent of the selected catalog entry.
@@ -193,22 +193,22 @@ func (b *browser) rigRows(compact bool) []string {
 		first = max(0, b.draft.Index-1)
 		end = min(end, b.draft.Index+2)
 	}
-	title := "←→ 編集中のRigの段"
+	title := "←→ Draft Rig"
 	if b.unsaved() {
-		title += "*未保存"
+		title += "*Unsaved"
 	}
 	if first > 0 {
-		title += fmt.Sprintf("…前%d", first)
+		title += fmt.Sprintf("…↑%d", first)
 	}
 	if end < len(blocks) {
-		title += fmt.Sprintf("…後%d", len(blocks)-end)
+		title += fmt.Sprintf("…↓%d", len(blocks)-end)
 	}
 	if pitch := q.Rig.Pitch; pitch.Semitones != 0 || pitch.Mix != 0 {
 		title += fmt.Sprintf(" %+dst %g", pitch.Semitones, pitch.Mix)
 	}
 	rows := []string{title + " " + strconv.Quote(q.Name)}
 	if len(blocks) == 0 {
-		return append(rows, "空")
+		return append(rows, "Empty")
 	}
 	for i := first; i < end; i++ {
 		x := blocks[i]
@@ -220,7 +220,7 @@ func (b *browser) rigRows(compact bool) []string {
 			state = "BYP"
 		}
 		if role == "" {
-			role = "未指定"
+			role = "unset"
 		}
 		name := filepath.Base(x.File)
 		if x.File == "" {
@@ -231,7 +231,7 @@ func (b *browser) rigRows(compact bool) []string {
 	return rows
 }
 
-const candidateHeading = "↑↓ 素材候補"
+const candidateHeading = "↑↓ Candidate"
 
 func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int, muted bool) []string {
 	e := b.entry()
@@ -239,6 +239,9 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 	rows := b.listRows(width, height)
 	left := []string{candidateHeading}
 	if len(b.ids) > 0 {
+		if ansi.StringWidth(left[0]+" "+selection) > w && b.labels[e.Path] != "" {
+			left[0] = "Candidate"
+		}
 		left[0] += " " + selection
 	}
 	if rows > 0 {
@@ -260,17 +263,17 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 
 	// Reserve the route, warnings and primary keys before adding neighbors
 	// around the selected draft stage. The page step uses the same listRows.
-	route := "発音中 " + strconv.Quote(b.original.Name)
+	route := "Playing " + strconv.Quote(b.original.Name)
 	switch {
 	case b.session.Offline:
-		route = "音声なし"
+		route = "Offline"
 	case b.switching || b.session.Return != nil || b.session.Next != nil:
-		route = "切替中"
+		route = "Switching"
 		if muted {
-			route += " 消音中"
+			route += " Muted"
 		}
 	case muted:
-		route = "消音中"
+		route = "Muted"
 	}
 	var alerts []string
 	if warning != "" {
@@ -280,7 +283,7 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		if warnings := b.referenceWarnings(e); len(warnings) > 0 {
 			ref := warnings[0]
 			if len(warnings) > 1 {
-				ref += fmt.Sprintf(" +%d a詳細", len(warnings)-1)
+				ref += fmt.Sprintf(" +%d a Info", len(warnings)-1)
 			}
 			alerts = append(alerts, ref)
 		}

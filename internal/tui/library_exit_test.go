@@ -11,11 +11,11 @@ func TestLibraryOfflineDiscard(t *testing.T) {
 	p, s := testLibrary(t)
 	s.Offline, p.browser.visible = true, true
 	sendLibrary(&p, 'd')
-	if !strings.Contains(p.View().Content, "*未保存") {
+	if !strings.Contains(p.View().Content, "*Unsaved") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyEsc)
-	if p.quitting || !strings.Contains(p.View().Content, "破棄") {
+	if p.quitting || !strings.Contains(p.View().Content, "Discard") {
 		t.Fatal(p.View().Content)
 	}
 	m, cmd := p.Update(tea.KeyPressMsg{Code: 'y', IsRepeat: true})
@@ -36,7 +36,7 @@ func TestLibraryLiveDiscard(t *testing.T) {
 	p, _ := livePanel(t, true)
 	sendLibrary(&p, 'd')
 	sendLibrary(&p, 'i')
-	if !p.muted || !p.controls.Muted() || !strings.Contains(p.View().Content, "閉じますか") {
+	if !p.muted || !p.controls.Muted() || !strings.Contains(p.View().Content, "Close library") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, 'n')

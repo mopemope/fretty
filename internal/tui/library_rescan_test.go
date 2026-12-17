@@ -14,7 +14,7 @@ import (
 func rescanLibrary(t *testing.T, p *panel) {
 	t.Helper()
 	cmd := sendLibrary(p, tea.KeyF5)
-	if cmd == nil || !strings.Contains(p.View().Content, "再スキャン中") || sendLibrary(p, tea.KeyF5) != nil {
+	if cmd == nil || !strings.Contains(p.View().Content, "Rescanning") || sendLibrary(p, tea.KeyF5) != nil {
 		t.Fatal(p.View().Content)
 	}
 	before := p.browser.session.Catalog
@@ -52,11 +52,11 @@ func TestLibraryRescan(t *testing.T) {
 	write("c.nam", `{"metadata":{"name":"changed"}}`)
 	write("cab.wav", "data")
 	rescanLibrary(t, &p)
-	if !strings.Contains(p.View().Content, "追加2 変更1 削除0 除外0") {
+	if !strings.Contains(p.View().Content, "+2 Edit1 Del0 Skip0") {
 		t.Fatal(p.View().Content)
 	}
 	rescanLibrary(t, &p)
-	if !strings.Contains(p.View().Content, "追加0 変更0 削除0 除外0") {
+	if !strings.Contains(p.View().Content, "+0 Edit0 Del0 Skip0") {
 		t.Fatal(p.View().Content)
 	}
 	e := b.entry()
@@ -76,7 +76,7 @@ func TestLibraryRescan(t *testing.T) {
 	}
 	write("invalid.nam", "not JSON")
 	rescanLibrary(t, &p)
-	if !strings.Contains(p.View().Content, "追加0 変更0 削除1 除外1") {
+	if !strings.Contains(p.View().Content, "+0 Edit0 Del1 Skip1") {
 		t.Fatal(p.View().Content)
 	}
 	if len(b.ids) != 2 || b.entry().Favorite || b.entry().Path == old.Path || !b.session.RedoRecentDeletion() || b.session.Entries[1].Recent != 0 {
@@ -126,7 +126,7 @@ func TestRescanConfiguredFolders(t *testing.T) {
 	}
 	// A configured root can disappear while other roots still exist.
 	rescanLibrary(t, &p)
-	if b.session.Catalog != before || !b.entry().Favorite || !strings.Contains(p.View().Content, "再スキャン失敗") {
+	if b.session.Catalog != before || !b.entry().Favorite || !strings.Contains(p.View().Content, "Rescan failed") {
 		t.Fatal(p.View().Content)
 	}
 	if err := os.Rename(late+"-moved", late); err != nil {
@@ -144,7 +144,7 @@ func TestRescanConfiguredFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	rescanLibrary(t, &p)
-	if before != b.session.Catalog || !strings.Contains(p.View().Content, "再スキャン失敗") {
+	if before != b.session.Catalog || !strings.Contains(p.View().Content, "Rescan failed") {
 		t.Fatal(p.View().Content)
 	}
 }
@@ -191,7 +191,7 @@ func TestRescanReloadsConfig(t *testing.T) {
 	for _, bad := range []string{"[invalid", "ir_dir='missing'\n" + old, string(base)} {
 		write(path, bad)
 		rescanLibrary(t, &p)
-		if b.session.Catalog != c || !b.entry().Favorite || !strings.Contains(b.status, "再スキャン失敗") {
+		if b.session.Catalog != c || !b.entry().Favorite || !strings.Contains(b.status, "Rescan failed") {
 			t.Fatal(p.View().Content)
 		}
 	}
@@ -276,7 +276,7 @@ block_frames=128
 func TestRescanSummary(t *testing.T) {
 	before := &library.Catalog{Entries: []library.Entry{{Path: "z", Hash: "old"}, {Path: "a", Hash: "keep", Favorite: true}, {Path: "b", Hash: "gone"}}}
 	after := &library.Catalog{Entries: []library.Entry{{Path: "a", Hash: "keep", Recent: 3}, {Path: "c", Hash: "gone"}, {Path: "z", Hash: "new"}}}
-	if got := rescanSummary(before, after); got != "3 件  追加1 変更1 削除1 除外0" {
+	if got := rescanSummary(before, after); got != "3 files  +1 Edit1 Del1 Skip0" {
 		t.Fatal(got)
 	}
 }

@@ -27,7 +27,7 @@ const (
 func (b *browser) openMixer() {
 	r := b.draft.Preset.Rig
 	if split, err := r.SplitIndex(); err != nil || split == len(r.Blocks) {
-		b.status = "分岐を確認してください (L/R)"
+		b.status = "Check L/R branches"
 		return
 	}
 	m := dsp.DefaultMixer()
@@ -127,7 +127,7 @@ func (e *mixerEditor) lines(title string) []string {
 	l, r := e.mix.Left, e.mix.Right
 	align := on(e.mix.AutoAlign)
 	if e.mix.AutoAlign && !e.mix.ShouldAlign() {
-		align += " (Delay/Solo 優先)"
+		align += " (Delay/Solo first)"
 	}
 	lines := []string{title,
 		pair("Pan", l.Pan, r.Pan),
@@ -137,8 +137,8 @@ func (e *mixerEditor) lines(title string) []string {
 		fmt.Sprintf("Balance   %d", e.mix.Balance),
 		fmt.Sprintf("Spread    %d", e.mix.Spread),
 		"Auto Align " + align,
-		"↑↓ 項目 Tab 左右 ←→ 値 +/- 粗調整",
-		"0 初期化 Enter 確定 Esc 取消 q 終了",
+		"↑↓ Row Tab L/R ←→ Value +/- Coarse",
+		"0 Reset Enter OK Esc Back q Quit",
 	}
 	for i := 1; i <= mixAlign+1; i++ {
 		if i == e.row+1 {

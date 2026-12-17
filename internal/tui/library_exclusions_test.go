@@ -69,10 +69,10 @@ func TestLibraryFailedSelection(t *testing.T) {
 	}
 	sendLibrary(&p, tea.KeyF3)
 	sendLibrary(&p, tea.KeyTab) // The failed preset is still listed, but there are no NAM files.
-	checkLibraryView(t, p, "候補なし 素材なし F2 設定 F5 更新")
+	checkLibraryView(t, p, "None: No files F2 Paths F5 Refresh")
 	rescanLibrary(t, &p)
 	sendLibrary(&p, tea.KeyF3)
-	if !strings.Contains(p.View().Content, "除外・読込失敗なし") {
+	if !strings.Contains(p.View().Content, "No skipped or failed files") {
 		t.Fatal(p.View().Content)
 	}
 }

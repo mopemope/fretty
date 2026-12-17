@@ -8,12 +8,12 @@ import (
 )
 
 func (b *browser) switchTarget(key string, target *library.Entry) library.SwitchRequest {
-	req := library.SwitchRequest{Action: "適用", Target: b.draft.Preset.Name}
+	req := library.SwitchRequest{Action: "Apply", Target: b.draft.Preset.Name}
 	switch key {
 	case "v":
-		req.Action = "試聴"
+		req.Action = "Preview"
 	case "n":
-		req.Action, req.Target = "復帰", b.session.Return.Preset.Name
+		req.Action, req.Target = "Revert", b.session.Return.Preset.Name
 	}
 	if target != nil {
 		req.Target = target.Name
@@ -36,8 +36,8 @@ func (b *browser) consumeRestartNotice() {
 	notice := s.RestartNotice
 	s.RestartNotice = nil
 	if notice != nil && notice.ID == s.SwitchID {
-		b.notice = "切替済み・消音中 / u で発音"
-		b.restartLabel = "停止式で切替  " + notice.Action + " " + strconv.Quote(notice.Target)
+		b.notice = "Switched, Muted / u Unmute"
+		b.restartLabel = "Restarted  " + notice.Action + " " + strconv.Quote(notice.Target)
 	}
 }
 
@@ -49,26 +49,26 @@ func (p panel) switchLines(w int) []string {
 	} else if b.queued != "" {
 		req = b.switchTarget(b.queued, b.midiTarget)
 	}
-	state := "LIBRARY   LIVE"
+	state := "Library Live"
 	muted := p.muted || p.controls.Muted()
 	if muted {
-		state = "LIBRARY   MUTED 消音中"
+		state = "Library Muted"
 	}
-	phase := req.Action + "を準備中"
+	phase := req.Action + " preparing"
 	if b.poll != nil {
-		phase = req.Action + " 切替中"
+		phase = req.Action + " Switching"
 	}
 	keys := ""
 	if !b.interrupted {
-		keys = "Esc 取消"
+		keys = "Esc Back"
 	} else {
-		phase = "切替結果を確認中"
+		phase = "Checking switch result"
 	}
 	if !muted && !p.blurred {
 		if keys != "" {
 			keys += "  "
 		}
-		keys += "m 消音"
+		keys += "m Mute"
 	}
 	return []string{state, phase, ansi.Truncate(strconv.Quote(req.Target), w, "…"), keys}
 }

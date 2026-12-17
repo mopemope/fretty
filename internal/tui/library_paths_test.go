@@ -124,7 +124,7 @@ func TestLibraryPathsNoConfig(t *testing.T) {
 	}
 	sendLibrary(&p, tea.KeyF2)
 	got := p.View().Content
-	if !strings.Contains(got, "設定ファイルなし") || strings.Count(got, "未設定") != 4 {
+	if !strings.Contains(got, "No config file") || strings.Count(got, "Unset") != 4 {
 		t.Fatal(got)
 	}
 	for _, key := range []rune{tea.KeyTab, 'f', '/', tea.KeyF5, tea.KeyF2} {

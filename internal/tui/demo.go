@@ -17,7 +17,7 @@ func RunDemo(in io.Reader, out io.Writer) error {
 
 func newDemo() panel {
 	var mono dsp.Mono
-	p := newPanel(&mono.Controls, "DEMO (無音) / BYPASS", config.Preset{})
+	p := newPanel(&mono.Controls, "DEMO (silent) / BYPASS", config.Preset{})
 	// One positive sample per meter interval follows a repeating pick decay.
 	level := float32(0.5)
 	p.demoTick = func() {

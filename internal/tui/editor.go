@@ -30,7 +30,7 @@ func (e *editor) editKey(key string, repeat bool, c *dsp.Controls) bool {
 	}
 	switch key {
 	case "0":
-		e.editNotice = "ゲインを戻すには通常画面へ"
+		e.editNotice = "Reset gain in Playing"
 		return true
 	case "j", "l":
 		n := len(e.rig.Blocks)
@@ -51,7 +51,7 @@ func (e *editor) editKey(key string, repeat bool, c *dsp.Controls) bool {
 		e.parameter(&v, d)
 		// Out-of-range steps leave the currently published snapshot unchanged.
 		if err := c.UpdateEffects(v); err != nil {
-			e.editNotice = "範囲外・未反映"
+			e.editNotice = "Out of range, unchanged"
 			return true
 		}
 	default:
@@ -157,7 +157,7 @@ func branchLabel(branch string) string {
 	case "post":
 		return "POST"
 	default:
-		return "共通"
+		return "All"
 	}
 }
 
@@ -166,23 +166,23 @@ func (e editor) renderEdit(lines []string, w int, c *dsp.Controls) {
 	page := [5]string{"", "Rig", "Gate", "EQ", "Master"}[e.page]
 	// Preview reserves rows 2 and 7 for confirmation and status.
 	lines[3] = "› " + e.parameter(&v, 0)
-	lines[7] = "[e] Rig / Gate / EQ / Master / 戻る"
-	lines[8] = "↑↓ 項目   ←→ 変更"
+	lines[7] = "[e] Rig / Gate / EQ / Master / Back"
+	lines[8] = "↑↓ Select   ←→ Change"
 	if e.page == 1 || e.page == 3 {
 		block := e.rig.Blocks[e.block]
 		b := v.Blocks[e.block]
-		lines[1] = ansi.Truncate(fmt.Sprintf("%s %d/%d段 %s %s %s", page, e.block+1, len(e.rig.Blocks), branchLabel(block.Branch), on(!b.Bypass), strconv.Quote(block.ID)), w, "…")
+		lines[1] = ansi.Truncate(fmt.Sprintf("%s Stage %d/%d %s %s %s", page, e.block+1, len(e.rig.Blocks), branchLabel(block.Branch), on(!b.Bypass), strconv.Quote(block.ID)), w, "…")
 		lines[2] = fmt.Sprintf("IN %+d OUT %+d Mix %.0f%% %s", b.InDB, b.OutDB, 100*b.Mix, strings.ToUpper(b.EQ.Position))
-		lines[8] = "j/l 段   " + lines[8]
+		lines[8] = "j/l Stage   " + lines[8]
 		if e.page == 3 {
 			band := b.EQ.Bands[e.band]
 			lines[5] = fmt.Sprintf("Band %d %s %s", e.band+1, band.Kind, on(band.Enabled))
 		} else {
 			adj := c.Correction(e.block)
-			lines[5] = fmt.Sprintf("補正 IN %+.1f OUT %+.1f dB", adj.Input, adj.Output)
+			lines[5] = fmt.Sprintf("Trim IN %+.1f OUT %+.1f dB", adj.Input, adj.Output)
 		}
 	} else {
-		lines[1] = page + " 全体"
+		lines[1] = page + " All"
 		lines[2], lines[5] = "", ""
 	}
 	if e.editNotice != "" {

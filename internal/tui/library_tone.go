@@ -24,13 +24,13 @@ type proposalView struct {
 func describePreset(p config.Preset) []string {
 	r := p.Rig
 	lines := []string{fmt.Sprintf("%q  IN %+d / OUT %+d dB", p.Name, p.InputDB, p.OutputDB),
-		fmt.Sprintf("最終 EQ %+d / %+d / %+d dB  DC %t", r.Master.Bass, r.Master.Middle, r.Master.Treble, r.Master.DC),
+		fmt.Sprintf("Final EQ %+d / %+d / %+d dB  DC %t", r.Master.Bass, r.Master.Middle, r.Master.Treble, r.Master.DC),
 		fmt.Sprintf("Gate %t  Pitch %+d  Mixer %t", r.Gate.Enabled, r.Pitch.Semitones, r.Mixer != nil)}
 	for _, b := range r.Blocks {
 		lines = append(lines, fmt.Sprintf("%s %q %q  IN %+d OUT %+d Mix %.2f bypass %t", b.Kind, b.Role, filepath.Base(b.File), b.InDB, b.OutDB, b.Mix, b.Bypass),
-			fmt.Sprintf("作者 %q 配布 %q 条件 %q", b.Author, b.Source, b.License), "SHA256 "+b.SHA256)
+			fmt.Sprintf("Author %q Source %q Terms %q", b.Author, b.Source, b.License), "SHA256 "+b.SHA256)
 		if b.Calibrate || b.SendCalibrated || b.Normalize {
-			lines = append(lines, fmt.Sprintf("入力校正 %t 送出校正 %t 正規化 %t", b.Calibrate, b.SendCalibrated, b.Normalize))
+			lines = append(lines, fmt.Sprintf("Input cal %t Send cal %t Normalize %t", b.Calibrate, b.SendCalibrated, b.Normalize))
 		}
 		for _, band := range b.EQ.Bands {
 			if band.Enabled {
@@ -66,28 +66,28 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 		}
 	}
 	batch := batches[index]
-	heading := fmt.Sprintf("提案 %d/%d組 Tab 次組", index+1, len(batches))
+	heading := fmt.Sprintf("Set %d/%d Tab Next set", index+1, len(batches))
 	view := &proposalView{libraryPaths: &libraryPaths{key: "f4", heading: heading}, batch: batch}
-	view.fixed = []string{"枠     NAM Cab  ΔIN ΔEQ低/中/高 dB"}
-	view.text = []string{"ID " + batch.ID, "番号で採用。NAM/Cabは提案の指定。先頭段IN・EQは差分(dB)", "現在の下書き（全段・各段 EQ・Gate・Pitch・Mixer を置換）"}
+	view.fixed = []string{"Slot   NAM Cab  ΔIN ΔEQ L/M/H dB"}
+	view.text = []string{"ID " + batch.ID, "Pick a number. NAM/Cab are proposed roles. First input and EQ show changes in dB.", "Draft Rig (replaces stages, stage EQ, Gate, Pitch and Mixer)"}
 	view.text = append(view.text, describePreset(base)...)
 	for i, s := range batch.Plans {
 		p, err := toneplan.Resolve(c, s, base)
 		view.presets = append(view.presets, p)
-		status := "可  "
+		status := "OK"
 		if err != nil {
-			status = "不可"
+			status = "No"
 		} else if view.losses == nil {
 			view.losses = proposalLosses(base, p)
 		}
-		nam, cab := "無", "無  "
+		nam, cab := "N", "None"
 		if s.Amp.ID != "" {
-			nam = "有"
+			nam = "Y"
 		}
 		if s.Cab != nil {
 			cab = "IR  "
 		} else if s.Amp.Role == "amp_cab" {
-			cab = "内蔵"
+			cab = "Full"
 		}
 
 		// Batches already validated the settings, including all refinement steps.
@@ -103,13 +103,36 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 		low, mid, high := next.Bass-old.Bass, next.Middle-old.Middle, next.Treble-old.Treble
 		view.fixed = append(view.fixed, fmt.Sprintf("%d %s %s  %s %s  %+d/%+d/%+d", i+1, status, nam, cab, delta, low, mid, high))
 		if err != nil {
-			view.text = append(view.text, fmt.Sprintf("%d 利用不可。素材・用途を確認して F5", i+1))
+			view.text = append(view.text, fmt.Sprintf("%d Check assets and roles, then F5", i+1))
 		}
-		view.text = append(view.text, fmt.Sprintf("%d %q", i+1, s.Reason))
-		for _, w := range s.Warnings {
-			view.text = append(view.text, fmt.Sprintf("注意 %q", w))
+		// Keep signed-off machine annotations intact. Derive display text only
+		// after Settings has validated the full sequence of adjustments.
+		reason := "Baseline"
+		switch {
+		case len(s.Steps) > 0:
+			step := s.Steps[len(s.Steps)-1]
+			label, value := "NAM input", gain
+			switch step.Field {
+			case "bass_db":
+				label, value = "Final EQ bass", next.Bass
+			case "middle_db":
+				label, value = "Final EQ middle", next.Middle
+			case "treble_db":
+				label, value = "Final EQ treble", next.Treble
+			}
+			reason = fmt.Sprintf("%s %+d dB (now %+d dB)", label, step.Delta, value)
+		case s.Bass != 0:
+			reason = "Compare bass in the final EQ"
+		case s.Treble != 0:
+			reason = "Compare treble in the final EQ"
+		case s.Gain != 0:
+			reason = "Compare amp drive"
 		}
-		view.text = append(view.text, fmt.Sprintf("最終 EQ 差分 低 %+d 中 %+d 高 %+d dB", low, mid, high))
+		view.text = append(view.text, fmt.Sprintf("%d %s", i+1, reason))
+		if len(s.Warnings) > 0 {
+			view.text = append(view.text, "Warning: roles are self-reported. Check volume and tone separately.")
+		}
+		view.text = append(view.text, fmt.Sprintf("Final EQ change L %+d M %+d H %+d dB", low, mid, high))
 		if err == nil {
 			view.text = append(view.text, describePreset(p)...)
 		}
@@ -146,10 +169,10 @@ func proposalLosses(base, next config.Preset) []string {
 		}
 	}
 	if eq {
-		lost = append(lost, "段EQ")
+		lost = append(lost, "Stage EQ")
 	}
 	if normalize {
-		lost = append(lost, "正規化")
+		lost = append(lost, "Normalize")
 	}
 	if bypass {
 		lost = append(lost, "Bypass")
@@ -158,19 +181,19 @@ func proposalLosses(base, next config.Preset) []string {
 		lost = append(lost, "Mix")
 	}
 	if gain {
-		lost = append(lost, "段ゲイン")
+		lost = append(lost, "Stage gain")
 	}
 	return lost
 }
 
 func (v *proposalView) confirmation(title string, dirty bool, width int) []string {
-	question := "Rig を置き換えますか？"
+	question := "Replace Rig?"
 	if dirty {
-		question = "未保存の " + question
+		question = "Lose unsaved changes? " + question
 	}
-	lines := []string{title, fmt.Sprintf("提案 %d", v.confirm), question, v.fixed[0], v.fixed[v.confirm]}
+	lines := []string{title, fmt.Sprintf("Proposal %d", v.confirm), question, v.fixed[0], v.fixed[v.confirm]}
 	if len(v.losses) > 0 {
-		lines = append(lines, "次の設定は引き継がれません")
+		lines = append(lines, "These settings will be lost")
 		row := v.losses[0]
 		for _, name := range v.losses[1:] {
 			if ansi.StringWidth(row+" / "+name) > width {
@@ -182,7 +205,7 @@ func (v *proposalView) confirmation(title string, dirty bool, width int) []strin
 		}
 		lines = append(lines, row)
 	}
-	return append(lines, "y 全段読込  n / Esc 取消")
+	return append(lines, "y Load all stages  n / Esc Back")
 }
 
 func (b *browser) proposalKey(key string) tea.Cmd {
@@ -229,6 +252,6 @@ func (b *browser) acceptProposal(v *proposalView, i int) tea.Cmd {
 			d.Preset = p
 			return nil
 		}
-		return errors.New("提案が変更されたか期限切れです")
+		return errors.New("Proposal changed or expired")
 	})
 }

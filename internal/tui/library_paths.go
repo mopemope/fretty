@@ -18,16 +18,16 @@ type libraryPaths struct {
 
 func newLibraryPaths(c *library.Catalog) *libraryPaths {
 	source, dirs, override := c.Paths()
-	view := &libraryPaths{key: "f2", heading: "ライブラリ設定"}
+	view := &libraryPaths{key: "f2", heading: "Library paths"}
 	add := func(key, value string) {
-		label := "未設定"
+		label := "Unset"
 		if value != "" {
 			label = strconv.Quote(value)
 		}
 		view.text = append(view.text, key+" = "+label)
 	}
 	if source == "" {
-		view.text = append(view.text, "設定ファイルなし")
+		view.text = append(view.text, "No config file")
 	} else {
 		add("config", source)
 	}
@@ -39,13 +39,13 @@ func newLibraryPaths(c *library.Catalog) *libraryPaths {
 	}
 	if override != "" {
 		add("--library", override)
-		view.text = append(view.text, "  走査と保存はこの指定を優先")
+		view.text = append(view.text, "  Scan and save here first")
 	}
 	return view
 }
 
 func (b *browser) exclusions() *libraryPaths {
-	v := &libraryPaths{key: "f3", heading: "除外・読込失敗"}
+	v := &libraryPaths{key: "f3", heading: "Skipped and failed files"}
 	add := func(path, reason string) {
 		v.text = append(v.text, fmt.Sprintf("%d. %q", len(v.text)/2+1, reason), strconv.Quote(path))
 	}
@@ -58,7 +58,7 @@ func (b *browser) exclusions() *libraryPaths {
 		add(e.Path, e.Reason)
 	}
 	if len(v.text) == 0 {
-		v.text = []string{"除外・読込失敗なし"}
+		v.text = []string{"No skipped or failed files"}
 	}
 	return v
 }
@@ -91,5 +91,5 @@ func (v *libraryPaths) lines(title string, w, height int) []string {
 	lines := []string{title, heading}
 	lines = append(lines, v.fixed...)
 	lines = append(lines, v.rows[v.top:v.top+n]...)
-	return append(lines, "↑↓ 行  PgUp/Dn  "+strings.ToUpper(v.key)+" / Esc 戻る")
+	return append(lines, "↑↓ Scroll PgUp/Dn  "+strings.ToUpper(v.key)+" / Esc Back")
 }

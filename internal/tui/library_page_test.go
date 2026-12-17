@@ -79,9 +79,9 @@ func TestLibraryPageAfterEmptyAll(t *testing.T) {
 	for _, key := range []rune{'/', 'x', tea.KeyEnter} {
 		sendLibrary(&p, key)
 	}
-	for _, tc := range [][3]int{{60, 20, 9}, {38, 10, 1}, {73, 20, 9}, {74, 20, 11}, {74, 10, 1}} {
+	for _, tc := range [][3]int{{38, 11, 1}, {53, 12, 1}, {54, 13, 2}, {80, 24, 15}, {60, 20, 9}, {38, 10, 1}, {73, 20, 9}, {74, 20, 11}, {74, 10, 1}} {
 		p.width, p.height = tc[0], tc[1]
-		empty := checkLibraryView(t, p, "候補なし", "検索解除")
+		empty := checkLibraryView(t, p, "None", "clear")
 		sendLibrary(&p, tea.KeyTab)
 		sendLibrary(&p, tea.KeyHome)
 		got := checkLibraryView(t, p, "00.nam")
@@ -114,25 +114,25 @@ func TestLibraryEmptyHintsAndModes(t *testing.T) {
 	sendLibrary(&p, 'f')
 	sendLibrary(&p, 'o')
 	sendLibrary(&p, 'g')
-	checkLibraryView(t, p, "LIVE", "m 消音  ★  RECENT", "sample.nam")
+	checkLibraryView(t, p, "Live", "m Mute  ★  RECENT", "sample.nam")
 	sendLibrary(&p, 'f')
-	checkLibraryView(t, p, "LIVE", "m 消音  ★  RECENT", "g ★解除")
+	checkLibraryView(t, p, "Live", "m Mute  ★  RECENT", "g clear ★")
 	for _, key := range []rune{'/', 'x', tea.KeyEnter} {
 		sendLibrary(&p, key)
 	}
-	checkLibraryView(t, p, "検索解除", "g ★解除")
+	checkLibraryView(t, p, "clear", "g clear ★")
 	sendLibrary(&p, 'm')
-	checkLibraryView(t, p, "MUTED  ★  RECENT", "g ★解除")
+	checkLibraryView(t, p, "Muted  ★  RECENT", "g clear ★")
 	p = openOfflineLibrary(t, t.TempDir())
 	p.width, p.height = 38, 10
 	sendLibrary(&p, 'o')
 	sendLibrary(&p, 'g')
-	checkLibraryView(t, p, "OFFLINE  ★  RECENT", "素材なし", "F2", "F5")
+	checkLibraryView(t, p, "Offline  ★  RECENT", "No files", "F2", "F5")
 	p.browser.session.Skipped = 1
-	checkLibraryView(t, p, "F3", "除外", "F5")
+	checkLibraryView(t, p, "F3", "Skipped", "F5")
 	p.browser.session.Skipped = 0
 	p.browser.loadFailures = map[string]string{"bad": "error"}
-	checkLibraryView(t, p, "F3", "読込失敗", "F5")
+	checkLibraryView(t, p, "F3", "Errors", "F5")
 }
 
 func TestLibraryEmptyHintsByTab(t *testing.T) {
@@ -152,12 +152,12 @@ func TestLibraryEmptyHintsByTab(t *testing.T) {
 			p := openOfflineLibrary(t, root)
 			p.width, p.height = 38, 10
 			for _, kind := range libraryKinds {
-				want := "候補なし 素材なし F2 設定 F5 更新"
+				want := "None: No files F2 Paths F5 Refresh"
 				switch {
 				case kind == "all", kind == "nam" && name == "broken.NAM", kind == "ir" && name == "large.wav":
-					want = "候補なし F3 除外・読込失敗 F5 更新"
+					want = "None: F3 Skipped/errors F5 Refresh"
 				case name == "broken.toml" && (kind == "preset" || kind == "rig"):
-					want = "候補なし F2 設定 F3 除外 F5 更新"
+					want = "None: F2 Paths F3 Skipped F5 Refresh"
 				}
 				checkLibraryView(t, p, want)
 				sendLibrary(&p, tea.KeyTab)
@@ -167,7 +167,7 @@ func TestLibraryEmptyHintsByTab(t *testing.T) {
 			}
 			rescanLibrary(t, &p)
 			for range libraryKinds {
-				checkLibraryView(t, p, "候補なし 素材なし F2 設定 F5 更新")
+				checkLibraryView(t, p, "None: No files F2 Paths F5 Refresh")
 				sendLibrary(&p, tea.KeyTab)
 			}
 		})
@@ -183,7 +183,7 @@ func TestLibraryPageHelpBothModes(t *testing.T) {
 		}
 		p.width, p.height = 38, 10
 		sendLibrary(&p, '?')
-		mode := "v 試聴"
+		mode := "v Preview"
 		if offline {
 			mode = "Esc / q"
 		}
@@ -197,11 +197,47 @@ func TestLibraryPageHelpBothModes(t *testing.T) {
 			if len(hits) == 0 || hits[0].page != 1 {
 				t.Fatalf("%q: %s", query, p.View().Content)
 			}
-			view := checkLibraryView(t, p, "キーバインド一覧")
-			if query != mode && !strings.Contains(view, "Home/End 先頭/末尾") {
+			view := checkLibraryView(t, p, "Key bindings")
+			if query != mode && !strings.Contains(view, "Home/End First/Last") {
 				t.Fatal(view)
 			}
 			sendLibrary(&p, tea.KeyEsc)
 		}
+	}
+}
+
+func TestEnglishLibraryLayouts(t *testing.T) {
+	p, _ := livePanel(t, true)
+	b := p.browser
+	b.original.Name = "Muted 音🎸"
+	for _, size := range [][2]int{{38, 10}, {38, 11}, {53, 10}, {54, 10}, {73, 11}, {74, 11}, {80, 24}} {
+		p.width, p.height = size[0], size[1]
+		b.prompt = ""
+		view := checkLibraryView(t, p, "Live", "m Mute", "Playing", "Muted 音🎸", "Candidate", "Draft Rig", "Enter Replace stage", "+ Add stage", "v Preview", "p Apply", "Esc Back")
+		if strings.Contains(view, "u Unmute") {
+			t.Fatal(view)
+		}
+		if size == [2]int{38, 10} || size == [2]int{80, 24} {
+			t.Logf("%dx%d\n%s", p.width, p.height, ansi.Strip(view))
+		}
+		for _, prompt := range []string{"Filter", "Name", "Save As", "Pitch"} {
+			b.prompt = prompt
+			b.text = strings.Repeat("音色🎸", 50)
+			checkLibraryView(t, p, "m Mute", "▏", "Enter", "Esc Back")
+		}
+		for _, prompt := range []string{"PurgeRecent", "PurgeHistory"} {
+			b.prompt = prompt
+			checkLibraryView(t, p, "all tabs", "Cannot undo", "y Purge", "n / Esc Back")
+		}
+	}
+	b.prompt = ""
+	for _, msg := range []tea.Msg{tea.BlurMsg{}, tea.WindowSizeMsg{Width: 37, Height: 10}, tea.WindowSizeMsg{Width: 38, Height: 9}} {
+		p.mute(false)
+		m, _ := p.Update(msg)
+		q := m.(panel)
+		if !q.muted || !q.controls.Muted() {
+			t.Fatal("expected mute")
+		}
+		checkLibraryView(t, q, "Muted")
 	}
 }

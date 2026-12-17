@@ -29,17 +29,17 @@ type entryDetails struct {
 
 func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 	rel := c.RelativePath(e.Path)
-	author := "作者"
+	author := "Author"
 	if e.Kind == "rig" {
-		author = "各段の作者"
+		author = "Stage authors"
 	}
 	d := &entryDetails{pages: make([]detailPage, 1, 1+len(e.Stages))}
 	d.pages[0].fields = []detailField{
-		{"相対パス", rel}, {author, e.Author}, {"配布元", e.Source},
-		{"利用条件", e.License}, {"SHA256", e.Hash},
+		{"Relative path", rel}, {author, e.Author}, {"Source", e.Source},
+		{"Terms", e.License}, {"SHA256", e.Hash},
 	}
 	if e.Kind == "nam" {
-		d.pages[0].fields = append(d.pages[0].fields, detailField{"メーカー", e.Make}, detailField{"機種名", e.Model})
+		d.pages[0].fields = append(d.pages[0].fields, detailField{"Make", e.Make}, detailField{"Model", e.Model})
 	}
 	for i, stage := range e.Stages {
 		path, lookup := stagePaths(e.Path, stage.Path)
@@ -50,16 +50,16 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 		}
 		if e.Kind == "preset" {
 			d.pages = append(d.pages, detailPage{
-				heading: "プリセット NAM",
-				fields:  []detailField{{"パス (プリセット基準)", path}, {"作者", ""}, {"配布元", ""}, {"利用条件", ""}, {"保存 SHA256", ""}},
+				heading: "Preset NAM",
+				fields:  []detailField{{"Path from preset", path}, {"Author", ""}, {"Source", ""}, {"Terms", ""}, {"Saved SHA256", ""}},
 			})
 			continue
 		}
 		d.pages = append(d.pages, detailPage{
-			heading: fmt.Sprintf("Rig %d/%d段 %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, stageHashStatus(c, stage, lookup)),
+			heading: fmt.Sprintf("Stage %d/%d %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, stageHashStatus(c, stage, lookup)),
 			fields: []detailField{
-				{"パス (Rig 基準)", path}, {"作者", stage.Author}, {"配布元", stage.Source},
-				{"利用条件", stage.License}, {"保存 SHA256", stage.SHA256},
+				{"Path from Rig", path}, {"Author", stage.Author}, {"Source", stage.Source},
+				{"Terms", stage.License}, {"Saved SHA256", stage.SHA256},
 			},
 		})
 	}
@@ -106,21 +106,21 @@ func stagePaths(rig, asset string) (display, lookup string) {
 // scan root or skipped, so do not report the file as deleted.
 func stageHashStatus(c *library.Catalog, stage library.SavedStage, path string) string {
 	if stage.SHA256 == "" {
-		return "SHA 未記録"
+		return "No SHA"
 	}
 	if path == "" {
-		return "未照合"
+		return "Unchecked"
 	}
 	for i := range c.Entries {
 		e := &c.Entries[i]
 		if e.Path == path && e.Kind == stage.Kind && e.Kind != "rig" && e.Hash != "" {
 			if strings.EqualFold(stage.SHA256, e.Hash) {
-				return "SHA 一覧と一致"
+				return "SHA OK"
 			}
-			return "SHA 一覧と不一致"
+			return "SHA mismatch"
 		}
 	}
-	return "一覧なし"
+	return "Missing"
 }
 
 // Input has already been quoted. Measure the whole grapheme even when it
@@ -146,7 +146,7 @@ func (d *entryDetails) layout(w, height int) int {
 		value := d.pages[d.page].fields[d.field].value
 		switch {
 		case strings.TrimSpace(value) == "":
-			value = "不明"
+			value = "Unknown"
 		case d.field == 4 && len(value) == 64 && strings.Trim(value, "0123456789abcdefABCDEF") == "":
 			if w < 64 {
 				w = 32
@@ -225,7 +225,7 @@ func (b *browser) detailLines(title string, w, height int) []string {
 	name := d.pages[d.page].heading
 	if d.page == 0 {
 		e := b.entry()
-		name = fmt.Sprintf("詳細 %d/%d %s %q", b.cursor+1, len(b.ids), e.Kind, e.Name)
+		name = fmt.Sprintf("Details %d/%d %s %q", b.cursor+1, len(b.ids), e.Kind, e.Name)
 	}
 	lines[1] = detailPrefix(name, w)
 	if len(lines[1]) < len(name) {
@@ -234,16 +234,16 @@ func (b *browser) detailLines(title string, w, height int) []string {
 	fields := d.pages[d.page].fields
 	lines[2] = fmt.Sprintf("%d/%d %s", d.field+1, len(fields), fields[d.field].label)
 	if len(d.rows) > n {
-		lines[2] += fmt.Sprintf("  %d/%d 行", d.top+1, len(d.rows))
+		lines[2] += fmt.Sprintf("  %d/%d lines", d.top+1, len(d.rows))
 	}
 	copy(lines[3:], d.rows[d.top:end])
-	lines[n+3] = "1パス 2作者 3配布元 4条件 5SHA256"
+	lines[n+3] = "1 Path 2 By 3 Source 4 Terms 5 SHA"
 	if len(fields) == 7 {
-		lines[n+3] = "1〜5 基本情報 6メーカー 7機種名"
+		lines[n+3] = "1–5 Details 6 Make 7 Model"
 	}
-	lines[n+4] = "←→項目 ↑↓行 PgUp/Dn  Esc 戻る"
+	lines[n+4] = "←→ Field ↑↓ Scroll PgUp/Dn Esc Back"
 	if len(d.pages) > 1 {
-		lines[n+4] = "[ ]段 ←→項目 ↑↓行 Esc戻る"
+		lines[n+4] = "[] Stage ←→ Field ↑↓ Scroll Esc Back"
 	}
 	return lines
 }

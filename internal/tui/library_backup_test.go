@@ -47,7 +47,7 @@ func TestDraftRecovery(t *testing.T) {
 	if err := os.WriteFile(files[0], []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := open(); got.browser.prompt != "" || !strings.Contains(got.browser.status, "失敗") {
+	if got := open(); got.browser.prompt != "" || !strings.Contains(got.browser.status, "failed") {
 		t.Fatal(got.View().Content)
 	}
 }

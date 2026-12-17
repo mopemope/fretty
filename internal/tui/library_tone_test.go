@@ -353,17 +353,17 @@ func TestToneSummaryScrollAndSlots(t *testing.T) {
 	base.Blocks[0].InDB = -4
 	base.Master.Middle = 2
 	finishTone(t, &p, tea.KeyF4)
-	if !strings.Contains(p.View().Content, "提案 1/2組") {
+	if !strings.Contains(p.View().Content, "Set 1/2") {
 		t.Fatal(p.View().Content)
 	}
 	if p.browser.paths.proposal.batch.ID != staged.Batch {
 		finishTone(t, &p, tea.KeyTab)
-		if !strings.Contains(p.View().Content, "提案 2/2組") {
+		if !strings.Contains(p.View().Content, "Set 2/2") {
 			t.Fatal(p.View().Content)
 		}
 	}
 	v := p.browser.paths
-	if len(v.fixed) != 4 || !strings.HasPrefix(v.fixed[1], "1 可") || !strings.HasPrefix(v.fixed[2], "2 不可") || !strings.Contains(v.fixed[2], "+0/-2/-2") || strings.Join(strings.Fields(v.fixed[3]), " ") != "3 可 有 内蔵 +7 +0/-2/+0" {
+	if len(v.fixed) != 4 || !strings.HasPrefix(v.fixed[1], "1 OK") || !strings.HasPrefix(v.fixed[2], "2 No") || !strings.Contains(v.fixed[2], "+0/-2/-2") || strings.Join(strings.Fields(v.fixed[3]), " ") != "3 OK Y Full +7 +0/-2/+0" {
 		t.Fatal(v.fixed)
 	}
 	if sendLibrary(&p, '2') != nil || p.browser.paths != v || v.proposal.confirm != 0 {
@@ -396,8 +396,8 @@ func TestToneSummaryScrollAndSlots(t *testing.T) {
 		}
 	}
 	got := strings.ReplaceAll(detail.String(), " ", "")
-	for _, want := range []string{staged.Batch, author, "アンプの歪み量を比較", "収録用途は申告値", one.Amp.SHA} {
-		if !strings.Contains(got, want) {
+	for _, want := range []string{staged.Batch, author, "Compare amp drive", "roles are self-reported", one.Amp.SHA} {
+		if !strings.Contains(got, strings.ReplaceAll(want, " ", "")) {
 			t.Fatal(want, got)
 		}
 	}
@@ -438,7 +438,7 @@ func TestToneLossConfirmation(t *testing.T) {
 				t.Fatal(line)
 			}
 		}
-		if strings.Count(screen, "\n") >= 10 || !strings.Contains(screen, "正規化 / Bypass / Mix / 段ゲイン") || !strings.Contains(screen, "Gate / Pitch / Mixer / DC / 段EQ") || strings.Contains(screen, "未保存") {
+		if strings.Count(screen, "\n") >= 10 || !strings.Contains(screen, "Normalize / Bypass / Mix") || !strings.Contains(screen, "Stage gain") || !strings.Contains(screen, "y Load all stages  n / Esc Back") || !strings.Contains(screen, "Gate / Pitch / Mixer / DC / Stage EQ") || strings.Contains(screen, "unsaved") {
 			t.Fatal(screen)
 		}
 		sendLibrary(&p, key)

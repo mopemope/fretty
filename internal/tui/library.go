@@ -33,7 +33,7 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 	model.browser = newBrowser(session, p)
 	_, err = tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out)).Run()
 	if saveErr := session.SaveSelection(); saveErr != nil {
-		fmt.Fprintln(out, "ライブラリの状態を保存できません:", saveErr)
+		fmt.Fprintln(out, "Cannot save library state:", saveErr)
 	}
 	return err
 }
@@ -185,8 +185,9 @@ func (b *browser) tabBar(width int) string {
 	}
 	// Reserve two cells per label for the active brackets at every width.
 	const shortHint = "  Tab"
-	const fullHint = "  Tab / Shift+Tab"
-	if len(strings.Join(labels[:], " "))+2*len(labels)+len(shortHint) > width {
+	const fullHint = "  Tab Next tab / Shift+Tab"
+	compact := ansi.StringWidth(strings.Join(labels[:], " "))+2*len(labels)+len(shortHint) > width
+	if compact {
 		for i, kind := range libraryKinds {
 			labels[i] = strings.ToUpper(kind)
 		}
@@ -194,13 +195,16 @@ func (b *browser) tabBar(width int) string {
 	for i, label := range labels {
 		if i == b.tab {
 			labels[i] = "\x1b[1;7m[" + label + "]\x1b[0m"
-		} else {
+		} else if !compact {
 			labels[i] = " " + label + " "
 		}
 	}
 	bar := strings.Join(labels[:], " ")
 	if ansi.StringWidth(bar)+len(fullHint) <= width {
 		return bar + fullHint
+	}
+	if compact {
+		return bar + " Tab / Search"
 	}
 	return bar + shortHint
 }
@@ -233,9 +237,9 @@ func rescanSummary(before, after *library.Catalog) string {
 		}
 		delete(previous, e.Path)
 	}
-	summary := fmt.Sprintf("追加%d 変更%d 削除%d 除外%d", added, changed, len(previous), after.Skipped)
+	summary := fmt.Sprintf("+%d Edit%d Del%d Skip%d", added, changed, len(previous), after.Skipped)
 	// Keep all four counts visible even with a 36-cell status line and quotes.
-	if full := fmt.Sprintf("%d 件  %s", len(after.Entries), summary); ansi.StringWidth(full) <= 34 {
+	if full := fmt.Sprintf("%d files  %s", len(after.Entries), summary); ansi.StringWidth(full) <= 34 {
 		return full
 	}
 	if ansi.StringWidth(summary) > 34 {
@@ -267,14 +271,14 @@ func (b *browser) rescan() tea.Cmd {
 func (b *browser) finishRescan(result rescanResult) {
 	b.busy, b.rescanning = false, false
 	if result.err != nil {
-		b.status = "再スキャン失敗 " + result.err.Error()
+		b.status = "Rescan failed " + result.err.Error()
 		return
 	}
 	if result.restored == nil {
 		b.session.ReplaceCatalog(result.catalog)
 	} else {
 		if err := b.session.SwitchLibrary(result.restored); err != nil {
-			b.status = "再スキャン中止 履歴の保存失敗 " + err.Error()
+			b.status = "Rescan canceled, history not saved " + err.Error()
 			return
 		}
 		if tab := slices.Index(libraryKinds[:], b.session.ActiveTab()); tab >= 0 {
@@ -335,7 +339,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	if b.interrupted {
 		b.interrupted = false
 		b.visible = b.session.Return == nil
-		b.notice = "切替を取り消しました"
+		b.notice = "Switch canceled"
 		b.status = ""
 		return p, nil
 	}
@@ -355,7 +359,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 			b.visible = false
 		}
 		if msg.request.ID != 0 {
-			b.notice = "切替失敗・元のRigを維持"
+			b.notice = "Switch failed, kept previous Rig"
 		}
 		b.status = msg.err.Error()
 		return p, nil
@@ -381,7 +385,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	if msg.saved != "" {
 		b.exitAction = "" // A pending discard question no longer applies.
 		b.savedPreset = b.draft.Preset
-		b.status = "保存しました " + msg.saved
+		b.status = "Saved " + msg.saved
 		if err := b.session.IncludeSaved(msg.saved); err != nil {
 			b.status += " / " + err.Error()
 		} else {
@@ -391,7 +395,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	}
 	if p.blurred || p.small() {
 		b.visible = b.session.Return == nil
-		b.notice = "切替を取り消しました"
+		b.notice = "Switch canceled"
 		b.status = ""
 		return p, nil
 	}
@@ -410,7 +414,7 @@ func (p panel) finishCanceledFade() (tea.Model, tea.Cmd) {
 	b := p.browser
 	b.busy, b.switching, b.interrupted = false, false, false
 	b.visible = b.session.Return == nil
-	b.notice = "切替を取り消しました"
+	b.notice = "Switch canceled"
 	b.status = ""
 	return p, nextMeterTick()
 }
@@ -421,9 +425,9 @@ func (p panel) adopt(msg libraryResult) panel {
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
 	next.attachLibrary(p.browser.session, msg.next.Preset)
 	next.browser.livePreview = msg.backup != nil
-	next.browser.notice = msg.request.Action + "完了"
+	next.browser.notice = msg.request.Action + " done"
 	if next.muted {
-		next.browser.notice += "・消音中"
+		next.browser.notice += ", muted"
 	}
 	return next
 }
@@ -446,7 +450,7 @@ func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
 	p.browser.session.Next = msg.next
 	notice := msg.request
 	p.browser.session.RestartNotice = &notice
-	p.browser.notice = "停止式で切替"
+	p.browser.notice = "Restart"
 	p.mute(true)
 	p.quitting = true
 	return p, tea.Quit
@@ -478,14 +482,14 @@ func parsePitchMix(text string) (float32, bool) {
 func (b *browser) editPitch(value string) {
 	fields := strings.Fields(value)
 	if len(fields) != 2 {
-		b.status = "Pitch 入力例: -7 0.75"
+		b.status = "Pitch example: -7 0.75"
 		return
 	}
 	semi, semiErr := strconv.Atoi(fields[0])
 	mix, ok := parsePitchMix(fields[1])
 	pitch := dsp.Pitch{Semitones: semi, Mix: mix}
 	if semiErr != nil || !ok || pitch.Validate() != nil {
-		b.status = "Pitch 半音 -24〜24 / Mix 0〜1"
+		b.status = "Pitch -24 to 24 / Mix 0 to 1"
 		return
 	}
 	if pitch != b.draft.Preset.Rig.Pitch {
@@ -598,7 +602,7 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 	if dirty {
 		if err := b.session.ClearBackup(); err != nil {
 			b.exitAction = ""
-			b.status = "下書き削除失敗 " + err.Error()
+			b.status = "Cannot delete draft " + err.Error()
 			return p, nil
 		}
 	}
@@ -963,7 +967,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "n":
 		blocks := b.draft.Preset.Rig.Blocks
 		if len(blocks) == 0 || blocks[b.draft.Index].Kind != "nam" {
-			b.status = "NAM 段を選択してください"
+			b.status = "Select a NAM stage"
 			return p, nil
 		}
 		b.prompt = "NAM"
@@ -1038,7 +1042,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "v", "p":
 		if s.Offline {
-			b.status = "オフライン編集 • s 保存"
+			b.status = "Offline edit • s Save"
 			return p, nil
 		}
 		return p.prepareSwitch(key)
@@ -1115,7 +1119,7 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 			if result.err == nil && key == "v" && ctx.Err() == nil {
 				result.backup, result.err = prepare(ctx, original)
 				if result.err != nil {
-					result.err = fmt.Errorf("復帰元 %w", result.err)
+					result.err = fmt.Errorf("Revert %w", result.err)
 				}
 			}
 		}
@@ -1129,46 +1133,46 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 func (b *browser) searchLines(title, prompt string, w, height int) []string {
 	history := b.historyMatches
 	total := len(b.view().QueryHistory)
-	heading := fmt.Sprintf("検索履歴  %d 件", len(history))
+	heading := fmt.Sprintf("Search history  %d", len(history))
 	if total == 0 {
-		heading = "検索履歴なし"
+		heading = "No search history"
 	} else if len(history) == 0 {
-		heading = "一致する履歴なし"
+		heading = "No matching history"
 	} else if b.historyPos > 0 {
-		heading = fmt.Sprintf("検索履歴  %d/%d  Del 削除", b.historyPos, len(history))
+		heading = fmt.Sprintf("Search history %d/%d  Del Delete", b.historyPos, len(history))
 	}
 	actions := ""
 	if total > 0 {
-		actions = "全削除 Ctrl+D このタブ Ctrl+X 全タブ"
+		actions = "Clear Ctrl+D tab Ctrl+X all tabs"
 	} else if b.historyCount(libraryKinds[:]) > 0 {
-		actions = "全削除 Ctrl+X 全タブ"
+		actions = "Clear Ctrl+X all tabs"
 	}
 	lines := []string{title, b.tabBar(w), heading}
 	help := []string{
 		prompt,
-		"↑↓ 履歴  Enter 確定  Esc 取消",
+		"↑↓ History Enter Confirm Esc Back",
 	}
 	if b.session.HasQueryData() {
-		help = append(help, "Ctrl+P 全タブの検索履歴を完全削除")
+		help = append(help, "Ctrl+P Purge all search history")
 	}
 	if actions != "" {
 		help = append(help, actions)
 	}
 	var hints []string
 	if b.session.CanUndoQueryDeletion() {
-		hints = append(hints, "Ctrl+Z 取消")
+		hints = append(hints, "Ctrl+Z Undo")
 	}
 	if b.session.CanRedoQueryDeletion() {
-		hints = append(hints, "Ctrl+Y やり直し")
+		hints = append(hints, "Ctrl+Y Redo")
 	}
 	if len(hints) > 0 {
-		help = append(help, "削除  "+strings.Join(hints, "  "))
+		help = append(help, "Delete  "+strings.Join(hints, "  "))
 	}
 	// Reserve room for two results before showing additional search tips.
 	for _, tip := range []string{
-		"例  kind:NAM tag:clean  空欄で解除",
+		"kind:NAM tag:clean  Blank to clear",
 		"NAME: PATH: AUTHOR: MAKE: GEAR: TAG:",
-		"kind: bytes: 空白でAND 履歴:部分一致",
+		"kind: bytes: Space=AND Match=part",
 	} {
 		if height-len(lines)-len(help) <= 2 {
 			break
@@ -1219,19 +1223,19 @@ func (b *browser) emptySelection(view library.TabView) string {
 	kind := libraryKinds[b.tab]
 	switch {
 	case b.total > 0 && view.Query != "" && view.FavoritesOnly:
-		return "候補なし / Enter 検索解除 g ★解除"
+		return "None: / Enter clear, g clear ★"
 	case b.total > 0 && view.Query != "":
-		return "候補なし  / 空欄でEnter 検索解除"
+		return "None: / then Enter clears search"
 	case b.total > 0 && view.FavoritesOnly:
-		return "候補なし  g ★解除"
+		return "None: g clear ★"
 	// Failed selections remain in their original tab. Only ALL reports global failures.
 	case kind == "all" && (b.session.Skipped > 0 || len(b.loadFailures) > 0),
 		(kind == "nam" || kind == "ir") && b.excludedKinds[kind]:
-		return "候補なし F3 除外・読込失敗 F5 更新"
+		return "None: F3 Skipped/errors F5 Refresh"
 	case b.excludedKinds[""], (kind == "preset" || kind == "rig") && b.excludedKinds["rig"]:
-		return "候補なし F2 設定 F3 除外 F5 更新"
+		return "None: F2 Paths F3 Skipped F5 Refresh"
 	default:
-		return "候補なし 素材なし F2 設定 F5 更新"
+		return "None: No files F2 Paths F5 Refresh"
 	}
 }
 
@@ -1241,20 +1245,23 @@ func (b *browser) showList() bool {
 
 func (b *browser) lines(w, height int, muted bool) []string {
 	s := b.session
-	title := "LIBRARY   MUTED"
+	title := "Library Muted"
+	if !muted {
+		title = "Library Live m Mute"
+	}
 	if s.Offline {
-		title = "LIBRARY   OFFLINE"
+		title = "Library Offline"
 	}
 	view := b.view()
 	if b.exitAction != "" {
-		action := "ライブラリを閉じますか？"
+		action := "Close library?"
 		if b.exitAction == "quit" {
-			action = "終了しますか？"
+			action = "Quit?"
 		}
-		return []string{title, "未保存の Rig の変更を破棄して", action, "y 破棄  n / Esc 編集に戻る"}
+		return []string{title, "Discard unsaved Rig changes forever?", action, "y Discard  n / Esc Back"}
 	}
 	if b.prompt == "Recover" {
-		lines := []string{title, "下書きを復元しますか？", ansi.Truncate(strconv.Quote(b.recovery.Name), w, "…"), "y 復元   d 下書きを破棄", "Ctrl+C 下書きを残して終了"}
+		lines := []string{title, "Restore draft?", ansi.Truncate(strconv.Quote(b.recovery.Name), w, "…"), "y Restore  d Delete permanently", "Ctrl+C Quit and keep draft"}
 		if b.status != "" {
 			lines = append(lines, ansi.Truncate(strconv.Quote(b.status), w, "…"))
 		}
@@ -1283,51 +1290,51 @@ func (b *browser) lines(w, height int, muted bool) []string {
 	}
 	if b.prompt == "SelectionSaveError" {
 		return []string{title, b.tabBar(w),
-			"ライブラリの状態の保存に失敗",
-			"状態ファイルは未更新です",
+			"Library state save failed",
+			"State file unchanged",
 			ansi.Truncate(strconv.Quote(b.status), w, "…"),
-			"終了時にも再試行します",
-			"r 再試行  Esc 戻る",
+			"Will retry on exit",
+			"r Retry  Esc Back",
 		}
 	}
 	if b.prompt == "ReplaceRig" {
-		return []string{title, "未保存の Rig を置き換えますか？", ansi.Truncate(strconv.Quote(b.entry().Name), w, "…"), ansi.Truncate(strconv.Quote(s.RelativePath(b.entry().Path)), w, "…"), "y 全段読込  n / Esc 取消"}
+		return []string{title, "Replace unsaved Rig and lose edits?", ansi.Truncate(strconv.Quote(b.entry().Name), w, "…"), ansi.Truncate(strconv.Quote(s.RelativePath(b.entry().Path)), w, "…"), "y Load all stages  n / Esc Back"}
 	}
 	if b.prompt == "ClearRecent" {
 		target := b.clearRecentTab
 		scope := strings.ToUpper(libraryKinds[target])
 		if target == 0 {
-			scope = "ALL（全種類）"
+			scope = "ALL (all types)"
 		}
 		return []string{title, b.tabBar(w),
-			fmt.Sprintf("%s の選択履歴 %d 件", scope, len(b.tabs[target].recentIDs)),
-			"最近の選択履歴を一括削除しますか？",
-			"絞り込みで隠れた履歴も含みます",
-			"ファイルとお気に入りは残ります",
-			"y 削除  n / Esc 取消",
+			fmt.Sprintf("%s recent selections: %d", scope, len(b.tabs[target].recentIDs)),
+			"Clear recent selections?",
+			"Includes filtered entries",
+			"Files and favorites stay",
+			"y Delete  n / Esc Back",
 		}
 	}
 	if b.prompt == "PurgeHistory" || b.prompt == "PurgeRecent" {
-		question, detail := "全タブの検索履歴を完全削除？", "検索文字列と削除の Undo・Redo も"
+		question, detail := "Purge search history for all tabs?", "Includes queries and Undo/Redo"
 		if b.prompt == "PurgeRecent" {
-			question, detail = "全タブの選択履歴を完全削除？", "選択履歴の削除の Undo・Redo も"
+			question, detail = "Purge selections for all tabs?", "Includes selection Undo/Redo"
 		}
 		return []string{title, b.tabBar(w),
 			question, detail,
-			"すべて消去します。元に戻せません",
-			"確定後すぐにファイルを更新します",
-			"y 完全削除  n / Esc 取消",
+			"Permanent. Cannot undo.",
+			"Updates the file immediately",
+			"y Purge  n / Esc Back",
 		}
 	}
 	if tabs := b.clearHistoryTabs; tabs != nil {
-		scope := "全タブ"
+		scope := "All tabs"
 		if len(tabs) == 1 {
-			scope = strings.ToUpper(tabs[0]) + " "
+			scope = strings.ToUpper(tabs[0])
 		}
 		return []string{title, b.tabBar(w),
-			fmt.Sprintf("%sの検索履歴 %d 件を全削除？", scope, b.historyCount(tabs)),
-			"絞り込みで隠れた履歴も含みます",
-			"y 削除  n / Esc 取消",
+			fmt.Sprintf("%s clear %d searches?", scope, b.historyCount(tabs)),
+			"Includes filtered entries",
+			"y Delete  n / Esc Back",
 		}
 	}
 	fullWidth := w
@@ -1364,21 +1371,21 @@ func (b *browser) lines(w, height int, muted bool) []string {
 	}
 	q := b.draft.Preset
 	blocks := q.Rig.Blocks
-	stage := "空 • + 追加"
-	stageAction := "zSize"
-	selectionHelp := "Enter/+ 追加"
+	stage := "Empty • + Add stage"
+	stageAction := ""
+	selectionHelp := "Enter/+ Add stage"
 	if len(blocks) > 0 {
 		x := blocks[b.draft.Index]
 		detail := x.Size
 		if x.Kind == "ir" {
-			stageAction = "z用途"
-			selectionHelp = "Enter 1段置換 + 追加 z用途"
+			stageAction = "z Role"
+			selectionHelp = "Enter Replace stage + Add stage"
 			detail = "IR " + x.Role
 			if x.Role == "" {
-				detail = "IR 未指定"
+				detail = "IR unset"
 			}
 		} else {
-			selectionHelp = "Enter 1段置換 + 追加 n用途"
+			selectionHelp = "Enter Replace stage + Add stage"
 			if detail == "" {
 				detail = "default"
 			}
@@ -1386,25 +1393,25 @@ func (b *browser) lines(w, height int, muted bool) []string {
 				detail += " " + x.Role
 			}
 			if b.showList() {
-				stageAction += " " + detail
+				stageAction = "n Role z " + detail
 			}
 		}
 		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), detail, x.ID, filepath.Base(x.File))
 	}
 	if e.Kind == "preset" || e.Kind == "rig" {
-		selectionHelp = "Enter/+ 全段読込"
+		selectionHelp = "Enter/+ Load all stages"
 	}
-	status := fmt.Sprintf("除外 %d  / 検索 %q", s.Skipped, view.Query)
+	status := fmt.Sprintf("Skipped %d  / Search %q", s.Skipped, view.Query)
 	if s.Skipped+len(b.loadFailures) > 0 {
-		status = fmt.Sprintf("F3 全体 読込失敗%d 除外%d / 検索 %q", len(b.loadFailures), s.Skipped, view.Query)
+		status = fmt.Sprintf("F3 Errors%d Skipped%d / Search %q", len(b.loadFailures), s.Skipped, view.Query)
 	}
 	hint := ""
 	if len(b.tabs[0].recentIDs) > 0 {
-		hint = "  Ctrl+X 全タブ履歴削除"
+		hint = "  Ctrl+X Clear all recent"
 		if len(b.recentIDs) > 0 {
-			hint = "  履歴削除 Ctrl+D 現在 Ctrl+X 全タブ"
+			hint = "  Clear Ctrl+D tab Ctrl+X all"
 			if ansi.StringWidth(status+hint) > w {
-				hint = "  Ctrl+D/Ctrl+X 履歴削除"
+				hint = "  Ctrl+D/Ctrl+X Clear"
 			}
 		}
 	}
@@ -1415,32 +1422,30 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			hint = "  ^X"
 		}
 		if s.CanUndoRecentDeletion() {
-			hint += " Ctrl+U 復元"
+			hint += " Ctrl+U Undo"
 		}
 		if s.CanRedoRecentDeletion() {
-			hint += " Ctrl+R 再削除"
+			hint += " Ctrl+R Redo"
 		}
 	}
-	status = ansi.Truncate(status, w-ansi.StringWidth(hint), "…") + hint
+	status = ansi.Truncate(status, max(0, w-ansi.StringWidth(hint)), "…") + hint
 	if b.status != "" {
 		status = strconv.Quote(b.status)
 	}
 	if b.prompt == "NAM" {
-		status = "NAM 用途を選択  Esc 取消  q 終了"
+		status = "NAM role  Esc Back  q Quit"
 	} else if b.prompt == "IR" {
-		status = "IR 用途を選択"
+		status = "IR role"
 	} else if b.prompt != "" {
 		prefix := b.prompt + " > "
 		text := b.text + "▏"
-		if b.prompt == "Filter" || b.prompt == "Pitch" {
-			// Keep the cursor visible when the cut falls inside a wide glyph.
-			if excess := ansi.StringWidth(prefix+text) - w; excess > 0 {
-				tail := ansi.TruncateLeft(text, excess+1, "…")
-				if ansi.StringWidth(prefix+tail) > w {
-					tail = ansi.TruncateLeft(text, excess+2, "…")
-				}
-				text = tail
+		// Keep the cursor visible when the cut falls inside a wide glyph.
+		if excess := ansi.StringWidth(prefix+text) - w; excess > 0 {
+			tail := ansi.TruncateLeft(text, excess+1, "…")
+			if ansi.StringWidth(prefix+tail) > w {
+				tail = ansi.TruncateLeft(text, excess+2, "…")
 			}
+			text = tail
 		}
 		status = prefix + text
 	}
@@ -1448,24 +1453,24 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		return b.searchLines(title, status, w, height)
 	}
 	if b.rescanning {
-		status = "再スキャン中…"
+		status = "Rescanning…"
 	} else if b.busy {
-		status = "処理中…"
+		status = "Working…"
 	}
-	help := "j Pitch v 試聴 p 適用 Esc戻る q終了"
+	help := "j Pitch v Preview p Apply Esc Back"
 	if s.Offline {
-		help = "j Pitch r 名前 s 別名保存 q 終了"
+		help = "j Pitch r Rename s Save As q Quit"
 	}
-	libraryHelp := "/ 検索 f★ g絞込 o最近 u Undo ^Y Redo"
+	libraryHelp := "/ Search f★ g Filter o Recent u Undo"
 	if e.Recent > 0 {
-		const hint = "  Del 選択履歴削除"
+		const hint = "  Del Remove recent"
 		if ansi.StringWidth(libraryHelp+hint) <= w {
 			libraryHelp += hint
 		} else {
-			libraryHelp = "/検索 f★ g絞込 o最近 Del 履歴削除"
+			libraryHelp = "/ Search f★ g Filter o Recent Del"
 		}
 	}
-	if hint := "  Ctrl+P 選択履歴を完全削除"; b.hasRecentData() && ansi.StringWidth(libraryHelp+hint) <= w {
+	if hint := "  Ctrl+P Purge selections"; b.hasRecentData() && ansi.StringWidth(libraryHelp+hint) <= w {
 		libraryHelp += hint
 	}
 	if b.showList() {
@@ -1478,56 +1483,57 @@ func (b *browser) lines(w, height int, muted bool) []string {
 					break
 				}
 			}
-			warning = fmt.Sprintf("警告: amp_cab + cab IR %d→%d %s", pair.NAM, pair.IR, branchLabel(pair.Branch))
+			warning = fmt.Sprintf("Warn: amp_cab + cab IR %d→%d %s", pair.NAM, pair.IR, branchLabel(pair.Branch))
 			if len(pairs) > 1 {
 				warning += fmt.Sprintf(" +%d", len(pairs)-1)
 			}
 		}
 
 		if !s.Offline {
-			help = "v 試聴 p 適用 s 保存 Esc戻る a詳細 ?"
+			help = "v Preview p Apply s Save Esc Back ?"
 		} else {
-			help = "s 別名保存 Esc終了 a詳細 ?"
+			help = "s Save As Esc Quit a Info ?"
 		}
-		if len(b.ids) > 0 {
-			selectionHelp = "下書き " + selectionHelp
-		} else {
-			selectionHelp = "Tab 切替  / 検索  F5 更新"
-			help = strings.Replace(help, " a詳細", "", 1)
+		if len(b.ids) == 0 {
+			selectionHelp = "Tab Next tab  / Search  F5 Refresh"
+			help = strings.Replace(help, " a Info", "", 1)
 		}
-		controls := []string{selectionHelp, help, stageAction + " cMix w分岐", libraryHelp, "x削除 d複製 h/l移動 r名前 j Pitch"}
+		controls := []string{selectionHelp, help, strings.TrimSpace(stageAction + " c Mix w Branch"), libraryHelp, "x Del d Copy h/l Move r Name j Pitch"}
 		return b.listLines(title, selection, status, warning, controls, fullWidth, height, w, muted)
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
 		selectionHelp,
-		"x削除 d複製 h/l移動 " + stageAction + " w分岐 cMix",
+		"x Remove d Copy h/l Move " + stageAction + " w Branch c Mix",
 		libraryHelp, help}
 	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
 		lines[3] = fmt.Sprintf("RIG %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
 	}
 	if b.unsaved() {
-		lines[3] = "*未保存 " + lines[3]
+		lines[3] = "*Unsaved " + lines[3]
 	}
 	if b.prompt == "NAM" {
 		lines[6] = "1 amp_head   2 amp_cab"
 		lines[7] = "3 cab        4 pedal"
 		lines[8] = "5 preamp     6 power_amp"
-		lines[9] = "7 eq         8 unknown   0 未指定"
+		lines[9] = "7 eq         8 unknown   0 unset"
 	}
 	if b.prompt == "IR" {
 		lines[6] = "1 Room    2 Reverb"
-		lines[7] = "3 Cab     0 未指定"
-		lines[8] = "Room/Reverb のみ長い IR に対応"
-		lines[9] = "数字で選択  Esc 取消  q 終了"
+		lines[7] = "3 Cab     0 unset"
+		lines[8] = "Long IRs require Room or Reverb"
+		lines[9] = "Number Select  Esc Back  q Quit"
+	}
+	if b.prompt == "Name" || b.prompt == "Save As" {
+		lines[9] = "Enter Confirm  Esc Back"
 	}
 	if b.prompt == "Pitch" {
-		lines[6] = "半音 -24〜24 (整数)  Mix 0〜1"
-		lines[7] = "例  -7 0.75  (変換音 75%)"
-		lines[8] = "どちらかが 0 なら無効"
-		lines[9] = "Enter 確定  Esc 取消"
+		lines[6] = "Semitones -24 to 24 (int) Mix 0–1"
+		lines[7] = "Example: -7 0.75 (75% wet)"
+		lines[8] = "Either zero disables pitch"
+		lines[9] = "Enter Confirm  Esc Back"
 	}
 	if !s.Offline {
-		const actions = " r 名前 s 保存"
+		const actions = " r Rename s Save"
 		lines[3] = ansi.Truncate(lines[3], w-ansi.StringWidth(actions), "…") + actions
 	}
 	bar := b.tabBar(fullWidth)
