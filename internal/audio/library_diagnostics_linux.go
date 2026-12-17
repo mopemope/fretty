@@ -22,6 +22,7 @@ type libraryReport struct {
 	SetupError      string          `json:"setup_error,omitempty"`
 	Oversample      bool            `json:"requested_2x"`
 	remaining       int
+	awaitingRestart *streamReport
 }
 
 type streamReport struct {
@@ -105,13 +106,16 @@ func (l *blockLoad) finish() {
 }
 
 func (l *libraryReport) finishStream(d *diagnostics, restart bool) {
-	if n := len(l.Streams); n > 1 && l.Dropped == 0 && d.live.Started != 0 {
-		previous := l.Streams[n-2]
-		if previous.Restart && previous.Closing != 0 {
-			previous.RestartNS = d.live.Started - previous.Closing
-		}
-	}
 	s := d.live
+	// The next stream can start successfully even if it exceeds the log cap.
+	// Consume the pending restart once, including on a failed open.
+	if prev := l.awaitingRestart; prev != nil && s.Started != 0 {
+		prev.RestartNS = s.Started - prev.Closing
+	}
+	l.awaitingRestart = nil
+	if restart && s.Closing != 0 && l.Dropped == 0 {
+		l.awaitingRestart = s
+	}
 	s.Closed = d.now()
 	s.Input, s.Output = d.InputPeriod, d.OutputPeriod
 	if d.fault.Kind != "" {

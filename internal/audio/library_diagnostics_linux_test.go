@@ -116,3 +116,36 @@ func TestDiagnosticsTransitionAllocs(t *testing.T) {
 		t.Fatalf("allocs %v", n)
 	}
 }
+
+func TestDiagnosticsRestartAtStreamLimit(t *testing.T) {
+	var cfg config.Config
+	l := newLibraryReport(cfg)
+	for i := range cap(l.Streams) {
+		d := l.stream(cfg)
+		d.live.Closing = time.Duration(i+1) * time.Second
+		l.finishStream(d, true)
+	}
+	last := l.Streams[len(l.Streams)-1]
+	for _, elapsed := range []time.Duration{5 * time.Millisecond, 2 * time.Second} {
+		d := l.stream(cfg)
+		d.live.Started = last.Closing + elapsed
+		l.finishStream(d, true)
+		if last.RestartNS != 5*time.Millisecond {
+			t.Fatalf("last retained restart = %v after %d dropped streams", last.RestartNS, l.Dropped)
+		}
+	}
+}
+
+func TestDiagnosticsFailedRestart(t *testing.T) {
+	var cfg config.Config
+	l := newLibraryReport(cfg)
+	first := l.stream(cfg)
+	first.live.Closing = time.Second
+	l.finishStream(first, true)
+	failed := l.stream(cfg)
+	failed.fail("open", 2*time.Second)
+	l.finishStream(failed, false)
+	if first.live.RestartNS != 0 || l.awaitingRestart != nil || failed.live.Fault == nil || failed.live.Fault.Kind != "open" {
+		t.Fatal("failed open recorded as a restart")
+	}
+}
