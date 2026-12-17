@@ -29,13 +29,13 @@ type SavedStage struct {
 }
 
 type Entry struct {
-	dirs                                                        config.AssetDirs // Reopen a Rig with the same bases used during inspection.
-	Stages                                                      []SavedStage
-	Path, Kind, Name, Author, Make, Gear, Source, License, Hash string
-	Tags                                                        []string
-	Bytes                                                       int64
-	Favorite                                                    bool
-	Recent                                                      int
+	dirs                                                               config.AssetDirs // Reopen a Rig with the same bases used during inspection.
+	Stages                                                             []SavedStage
+	Path, Kind, Name, Author, Make, Gear, Model, Source, License, Hash string
+	Tags                                                               []string
+	Bytes                                                              int64
+	Favorite                                                           bool
+	Recent                                                             int
 }
 
 type Exclusion struct{ Path, Reason string }
@@ -329,6 +329,12 @@ func (e *Entry) inspect() error {
 	return e.metadata(data)
 }
 
+// CheckMetadata verifies that the catalog can inspect an incoming NAM.
+func CheckMetadata(data []byte) error {
+	var e Entry
+	return e.metadata(data)
+}
+
 func (e *Entry) metadata(data []byte) error {
 	var doc struct {
 		Metadata struct {
@@ -336,6 +342,7 @@ func (e *Entry) metadata(data []byte) error {
 			Author  string   `json:"modeled_by"`
 			Make    string   `json:"gear_make"`
 			Gear    string   `json:"gear_type"`
+			Model   any      `json:"gear_model"`
 			Tags    []string `json:"tags"`
 			Source  string   `json:"source"`
 			License string   `json:"license"`
@@ -350,6 +357,7 @@ func (e *Entry) metadata(data []byte) error {
 		e.Name = m.Name
 	}
 	e.Author, e.Make, e.Gear = m.Author, m.Make, m.Gear
+	e.Model, _ = m.Model.(string)
 	e.Source, e.License, e.Tags = m.Source, m.License, m.Tags
 	if m.Tone != "" {
 		e.Tags = append(e.Tags, m.Tone)
