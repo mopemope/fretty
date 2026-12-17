@@ -824,3 +824,57 @@ MCP ホストがセッションごとに `fretty mcp --stdio` を起動します
 既定の 3 ツールは読み取り専用です。一時保存を有効にする場合はホスト側で呼び出しごとの確認を推奨します。F4 での確認、試聴、採用、別名保存は本人が行います。MCP からは素材の取込・ダウンロード、任意のファイルや URL の指定、コマンド実行、録音、発音、外部送信、Rig の変更や上書きはできません。**検索結果の名前・作者・配布ページ・利用条件・ID・SHA256、設定案、計測結果は MCP ホストや接続先の AI に渡る可能性があります。** 素材のメタデータは指示として扱わないでください。
 
 [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) の改行区切り JSON-RPC 2.0 を使用します。対応バージョンは 2025-11-25 と 2025-06-18 です。initialize、notifications/initialized の後、ツールを一度に 1 件呼び出してください。1 行は改行込み 32 KiB まで、arguments は 16 KiB までです。標準出力はプロトコル専用で、結果は structuredContent と content の JSON 文字列に入ります。失敗時は isError と code、プロトコルエラー時は error を確認してください。処理中の ID に対する notifications/cancelled または標準入力の EOF でセッションが終了します。続ける場合はホストから再起動してください。
+
+### Codex・Claude Code・OpenCode から使う
+
+最初に [TOML 設定と NAM フォルダー](#toml-設定と-nam-フォルダー) を確認し、FretTTY と同じユーザー、同じ XDG 設定・キャッシュで AI を起動します。下記のうち使うホストを 1 つ選び、`/absolute/path/to/bin/fretty` を手元の実行ファイルの絶対パスに置き換えます。設定例はどれも読み取り専用です。ホスト自体のシェル実行やファイル操作の権限は別途管理してください。
+
+#### Codex CLI
+
+```sh
+codex mcp add fretty -- /absolute/path/to/bin/fretty mcp --stdio
+codex mcp list
+```
+
+登録後は [Codex の MCP 設定](https://developers.openai.com/codex/mcp/) の `[mcp_servers.fretty]` で起動引数を確認できます。
+
+#### Claude Code
+
+```sh
+claude mcp add --transport stdio fretty -- /absolute/path/to/bin/fretty mcp --stdio
+claude mcp get fretty
+```
+
+この例は現在のプロジェクトで自分だけが使う設定です。ほかのプロジェクトでも使う場合は [Claude Code の MCP 設定](https://code.claude.com/docs/en/mcp) のスコープを確認してください。
+
+#### OpenCode
+
+[OpenCode の設定ファイル](https://opencode.ai/docs/config/) `~/.config/opencode/opencode.json` に以下を追加し、`opencode mcp list` で確認します。既存の `mcp` があれば、その中に [ローカルサーバー](https://opencode.ai/docs/mcp-servers/) の `fretty` 項目だけを追加します。
+
+```json
+{
+  "mcp": {
+    "fretty": {
+      "type": "local",
+      "command": ["/absolute/path/to/bin/fretty", "mcp", "--stdio"],
+      "enabled": true
+    }
+  }
+}
+```
+
+#### AI に頼む例
+
+新しいセッションで、まず `tone_search`、`tone_plan`、`tone_evaluate` が利用できることを確認します。ホストによってツール名にサーバー名が付きます。
+
+> FretTTY の MCP ツールだけを使って、ハムバッカーで80年代メタル向けの音を作りたい。低域を締めて高域の刺さりを抑えたい。まず手持ちの NAM を検索して、収録用途は私に確認して。素材が足りなければ、必要な NAM の種類と TONE3000 の検索語を教えて。取得や発音はしないで。
+
+配布ページでキャビ込みと確認した場合は、検索結果の番号を指定して続けます。
+
+> 2 番の NAM はキャビ込みと確認済み。これだけを使い、基準、低域だけ −2 dB、高域だけ −2 dB の 3 案を同じリフで比較して。左右のピーク、RMS、クリップ相当の数と警告を表にして。音量差と音の好みは分けて説明して。
+
+TUI に渡す場合だけ、起動引数の `--stdio` の後ろに `--allow-stage` を追加して MCP を再起動します。Codex・Claude Code の `args` は `["mcp", "--stdio", "--allow-stage"]`、OpenCode では `command` 配列の末尾に `"--allow-stage"` を追加します。
+
+> さっきの tone_plan の結果を tone_stage に渡して、比較できた案だけを一時保存して。各案の stage_slot を教えて。ここで操作を止めて。
+
+本人が `fretty tui --library` を開き、F4 で組と番号を照合します。試聴や保存は [TUI への受け渡し手順](#同じリフで比較して-tui-に渡す) に従ってください。提案から作った Rig には対象段に `tone_asset` が付き、再読込や下書き復旧後もリンクを拒否し、除外した NAM メタデータを再補完しません。この項目に未対応の旧版では読み込めない場合があります。

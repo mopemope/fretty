@@ -49,11 +49,6 @@ func credit(e library.Entry) (Credit, error) {
 	return r.Credit, nil
 }
 
-func directPath(path string) bool {
-	resolved, err := filepath.EvalSymlinks(path)
-	return err == nil && resolved == filepath.Clean(path)
-}
-
 var importFailed = errors.New("import_failed")
 
 // Import is a human-only operation. Publish the asset last, with no replacement.
@@ -69,7 +64,7 @@ func Import(cfg config.Config, path string, cr Credit) Result {
 	if !cr.valid() || dir == "" || mentionsDevice(cr.Author, cfg.Audio) || mentionsDevice(cr.Source, cfg.Audio) || mentionsDevice(cr.License, cfg.Audio) {
 		return Failure(Invalid)
 	}
-	if !directPath(dir) || !directPath(path) {
+	if !dsp.DirectAssetPath(dir) || !dsp.DirectAssetPath(path) {
 		return Failure(importFailed)
 	}
 	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {

@@ -134,7 +134,28 @@ func TestReviewedMetadataSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := saved.Rig.Blocks[0]
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	session := &library.Session{Catalog: c}
+	session.EnableBackup()
+	if err := session.BackupDraft(&library.Draft{Preset: saved}); err != nil {
+		t.Fatal(err)
+	}
+	recovered, _, err := session.ReadBackup()
+	if err != nil || recovered.Rig == nil {
+		t.Fatal("backup", err)
+	}
+	if err := library.SaveAs(dir, "again.toml", recovered); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := config.LoadRig(filepath.Join(dir, "again.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := library.Pin(reloaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := pinned.Rig.Blocks[0]
 	if b.Author != "" || b.Source != "" || len(b.Tags) != 0 {
 		t.Fatal("unreviewed metadata restored")
 	}
