@@ -49,3 +49,9 @@ For command-line preset and Rig paths, bare names use preset_dir or rig_dir. Exp
 See a [serial Rig](../examples/rig.toml), [split](../examples/rig-split.json) and [merge](../examples/rig-merge.json). Supply your own files. Explore [pitch](pitch-shift.md), [branch mixing](branch-mixer.md) and [room IRs](room-ir.md).
 
 After [hardware checks](../README.md#play-through-your-own-hardware), run `bin/fretty tui --rig ./clean.toml --library` for real input. Press i to mute and edit or g to keep playing while editing. Use m for immediate mute. Press v to preview, then y to keep or n to revert. Press p to apply directly. Preparation can take longer than the fade. Watch for a muted restart and only unmute on the playing screen. Esc cancels preparation or leaves the editor.
+
+### Credits in saved Rigs
+
+When you add a NAM or IR from Library or F6, Save As keeps its SHA256 and the author, public source and terms from a matching `tone import` receipt. Press **a** to check the scan result and **F5** in Library to refresh it. Without a verified receipt, embedded NAM metadata remains available and IRs can still be selected. **Credit could not be verified** means the receipt was ignored.
+
+Reference backups and restores preserve the saved fields. They contain no models or IR audio. Recording credits grants no permission to redistribute the files.

@@ -289,8 +289,8 @@ func (d *Draft) Apply(key string, e Entry) error {
 		if key == "enter" && len(blocks) > 0 {
 			old := blocks[i]
 			b := e.Block(old.ID)
-			// Reselecting the same pinned NAM must not discard its role or size.
-			if old.Kind == "nam" && b.Kind == "nam" && old.File == b.File &&
+			// Keep the existing credit, role and size on a pinned stage.
+			if old.Kind == b.Kind && old.File == b.File &&
 				old.SHA256 != "" && strings.EqualFold(old.SHA256, b.SHA256) {
 				return nil
 			}

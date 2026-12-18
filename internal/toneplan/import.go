@@ -3,50 +3,29 @@ package toneplan
 import (
 	"encoding/json/v2"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
-type receipt struct {
-	Credit
-	SHA string `json:"sha256"`
-}
-
-func (c Credit) valid() bool {
-	return clean(c.Author) != "" && clean(c.License) != "" && publicPage(c.Source)
-}
-func publicPage(s string) bool { return page.MatchString(s) && !sensitive.MatchString(s) }
-
 func credit(e library.Entry) (Credit, error) {
+	r, state := assetcredit.Read(e.Path, e.Hash)
+	if state == assetcredit.Invalid || state != e.CreditState {
+		return Credit{}, Changed
+	}
+	if state == assetcredit.Verified {
+		return Credit(r), nil
+	}
 	c := Credit{Author: clean(e.Author), License: clean(e.License)}
-	if publicPage(e.Source) {
+	if assetcredit.PublicPage(e.Source) {
 		c.Source = e.Source
 	}
-	path := e.Path + ".credit"
-	st, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return c, nil
-	}
-	if err != nil || !st.Mode().IsRegular() || st.Size() > MaxJSON {
-		return Credit{}, Changed
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return Credit{}, Changed
-	}
-	defer f.Close()
-	var r receipt
-	data, err := io.ReadAll(io.LimitReader(f, MaxJSON+1))
-	if err != nil || Decode(data, &r) != nil || r.SHA != e.Hash || !r.valid() {
-		return Credit{}, Changed
-	}
-	return r.Credit, nil
+	return c, nil
 }
 
 var importFailed = errors.New("import_failed")
@@ -61,7 +40,7 @@ func Import(cfg config.Config, path string, cr Credit) Result {
 	default:
 		return Failure(Invalid)
 	}
-	if !cr.valid() || dir == "" || mentionsDevice(cr.Author, cfg.Audio) || mentionsDevice(cr.Source, cfg.Audio) || mentionsDevice(cr.License, cfg.Audio) {
+	if !assetcredit.Credit(cr).Valid() || dir == "" || mentionsDevice(cr.Author, cfg.Audio) || mentionsDevice(cr.Source, cfg.Audio) || mentionsDevice(cr.License, cfg.Audio) {
 		return Failure(Invalid)
 	}
 	if !dsp.DirectAssetPath(dir) || !dsp.DirectAssetPath(path) {
@@ -92,7 +71,7 @@ func Import(cfg config.Config, path string, cr Credit) Result {
 	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
 		return Failure(importFailed)
 	}
-	meta, err := json.Marshal(receipt{cr, hash})
+	meta, err := json.Marshal(assetcredit.Receipt{Credit: assetcredit.Credit(cr), SHA: hash})
 	if err != nil {
 		return Failure(importFailed)
 	}
