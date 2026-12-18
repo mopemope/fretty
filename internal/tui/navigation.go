@@ -103,9 +103,12 @@ func (p panel) helpLines(w int, state string) []string {
 				lines = append(lines, "c Cab IR · Load or remove muted")
 			}
 		}
+		if p.demoTick != nil || p.amp != nil && p.amp.Disabled == "" && (p.rig != nil || len(p.amp.Blocks) > 0) {
+			lines = append(lines, "p Pedal NAM · Before amp")
+		}
 		if p.hasSavedRig() && (p.amp != nil || p.demoTick != nil) {
 			lines = append(lines, "c Cab IR  s Overwrite  S Save As")
-		} else if p.demoNAM {
+		} else if p.demoTick != nil || p.amp != nil && p.rig != nil {
 			lines = append(lines, "c Cab IR  s Save Rig")
 		} else if p.amp != nil && len(p.amp.Blocks) > 0 {
 			lines = append(lines, "s Save Rig · Mutes before naming")

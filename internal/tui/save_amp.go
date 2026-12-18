@@ -28,7 +28,7 @@ func (p panel) canSaveRig() bool {
 	if p.demoTick != nil {
 		return p.canNavigate() && !p.menuOpen
 	}
-	return p.canChooseCab() && (p.hasSavedRig() || len(p.amp.Blocks) > 0)
+	return p.canEditAmp() && (p.rig != nil || len(p.amp.Blocks) > 0)
 }
 
 func (p panel) rigDestination() string {
@@ -160,12 +160,8 @@ func (p panel) saveRigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.saveDemo(name, c.overwrite)
 		return p, nil
 	}
-	base := p.rigSource
-	if p.rig == nil {
-		base = config.Preset{Rig: &dsp.Rig{Blocks: p.amp.Blocks}}
-	}
-	base.Name = name
-	preset := p.snapshotRig(base)
+	preset := p.ampSnapshot()
+	preset.Name = name
 	dir, overwrite := p.rigDestination(), c.overwrite
 	c.loading, c.editing = true, ""
 	return p, func() tea.Msg {
@@ -196,4 +192,11 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 	p.saveNotice = "Saved " + cleanLabel(msg.file)
 	p.closeChooser()
 	return p, nil
+}
+
+func (p panel) ampSnapshot() config.Preset {
+	if p.rig != nil {
+		return p.snapshotRig(p.rigSource)
+	}
+	return p.snapshotRig(config.Preset{Name: filepath.Base(p.amp.ModelFile), Rig: &dsp.Rig{Blocks: p.amp.Blocks}})
 }

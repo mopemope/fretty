@@ -74,11 +74,13 @@ func (p panel) signalRack(w, room int) []string {
 		}
 	} else if p.demoTick != nil {
 		d := demoRigs[p.demoIndex]
-		stages[0] = rackStage{"PEDAL", d.pedal, "● ON"}
 		stages[1] = rackStage{"AMP  /  NAM", d.amp, "● ON"}
 		if p.demoCab != "" {
 			stages[2] = rackStage{"CAB  /  IR", p.demoCab, "● ON"}
 		}
+	}
+	if p.demoPedal != "" {
+		stages[0] = rackStage{"PEDAL", p.demoPedal, "● ON"}
 	}
 	if w < 54 || room < 5 {
 		if p.demoTick == nil {
@@ -118,6 +120,9 @@ func (p panel) rigRack(w, room int) []string {
 			s := v.Blocks[i]
 			title, name := fmt.Sprintf("%02d  %s", i+1, strings.ToUpper(b.Kind)), cleanLabel(b.ID)
 			if p.amp != nil {
+				if b.Role == "pedal" {
+					title = fmt.Sprintf("%02d  PEDAL", i+1)
+				}
 				title += " · " + name
 				name = cleanLabel(filepath.Base(b.File))
 			}

@@ -20,8 +20,9 @@ func newDemo() panel {
 	var mono dsp.Mono
 	p := newPanel(&mono.Controls, "DEMO (silent) / BYPASS", config.Preset{})
 	for i, d := range demoRigs {
-		p.demoSaved = append(p.demoSaved, demoSnapshot{name: d.name, index: i, cab: d.cab + ".wav", knobs: d.knobs(), pedal: true})
+		p.demoSaved = append(p.demoSaved, demoSnapshot{name: d.name, index: i, cab: d.cab + ".wav", knobs: d.knobs(), pedal: d.pedal})
 	}
+	p.demoPedal = demoRigs[0].pedal
 	p.demoSource, p.demoCab, p.demoKnobs = p.demoSaved[0].name, p.demoSaved[0].cab, p.demoSaved[0].knobs
 	// One positive sample per meter interval follows a repeating pick decay.
 	level := float32(0.5)
@@ -54,26 +55,34 @@ func (d demoRig) knobs() knobSettings {
 }
 
 type demoSnapshot struct {
-	pedal, hasGains bool
-	name            string
-	index           int
-	cab             string
-	knobs           knobSettings
-	input, output   int
+	pedal         string
+	hasGains      bool
+	name          string
+	index         int
+	cab           string
+	knobs         knobSettings
+	input, output int
 }
 
 // Keep the demo list in memory. Nothing here goes through the file scanner
 // or the stopped audio switch.
-func (p *panel) openDemoChoices(cab bool) {
-	c := &chooser{cab: cab}
+func (p *panel) openDemoChoices(key string) {
+	cab := key == "c"
+	c := &chooser{cab: cab, pedal: key == "p"}
 	for _, d := range demoRigs {
-		if cab {
+		if c.pedal {
+			c.visible = append(c.visible, namChoice{path: d.pedal + ".nam"})
+		} else if cab {
 			c.visible = append(c.visible, namChoice{path: d.cab + ".wav"})
 		} else {
 			c.visible = append(c.visible, namChoice{path: "NAM   " + d.amp + ".nam"})
 		}
 	}
-	if !cab {
+	if c.pedal {
+		if p.demoPedal != "" {
+			c.visible = append(c.visible, removePedal)
+		}
+	} else if !cab {
 		for i, saved := range p.demoSaved {
 			prefix := "SAVED "
 			if i < len(demoRigs) {
@@ -85,7 +94,9 @@ func (p *panel) openDemoChoices(cab bool) {
 		c.visible = append(c.visible, removeCab)
 	}
 	c.selected = c.visible[0]
-	if cab && p.demoCab != "" {
+	if c.pedal && p.demoPedal != "" {
+		c.selected = namChoice{path: p.demoPedal + ".nam"}
+	} else if cab && p.demoCab != "" {
 		c.selected = namChoice{path: p.demoCab}
 	}
 	c.list.reset(c.visible)
@@ -109,19 +120,23 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 func (p *panel) applyDemoChoice(i int) {
 	c := p.chooser
 	switch {
+	case c.selected == removePedal:
+		p.demoPedal = ""
+	case c.pedal:
+		p.demoNAM, p.demoPedal = false, demoRigs[i].pedal
 	case c.selected == removeCab:
 		p.demoCab = ""
 	case c.cab:
 		p.demoCab = c.selected.path
 	case i >= len(demoRigs):
 		d := p.demoSaved[i-len(demoRigs)]
-		p.demoSource = d.name
-		p.demoNAM, p.demoIndex, p.demoCab, p.demoKnobs = !d.pedal, d.index, d.cab, d.knobs
+		p.demoSource, p.demoPedal = d.name, d.pedal
+		p.demoNAM, p.demoIndex, p.demoCab, p.demoKnobs = false, d.index, d.cab, d.knobs
 		if d.hasGains {
 			p.input, p.output = d.input, d.output
 		}
 	default:
-		p.demoSource, p.demoCab = "", ""
+		p.demoSource, p.demoCab, p.demoPedal = "", "", ""
 		p.demoNAM, p.demoIndex = true, i
 		p.demoKnobs = knobSettings{db: [4]int{-55}}
 	}
@@ -140,7 +155,17 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 			action = "Remove muted"
 		}
 	}
-	if !c.cab && len(p.demoSaved) > len(demoRigs) {
+	if c.pedal {
+		title, hint = "PEDAL NAM", "Add before "+demoRigs[p.demoIndex].amp+".nam"
+		if p.demoPedal != "" {
+			hint = p.demoPedal + ".nam → " + demoRigs[p.demoIndex].amp + ".nam"
+			action = "Replace muted"
+		}
+		if c.selected == removePedal {
+			action = "Remove muted"
+		}
+	}
+	if !c.cab && !c.pedal && len(p.demoSaved) > len(demoRigs) {
 		hint = "End · Newest Rig"
 	}
 	lines := []string{accent.Render(title) + "  DEMO (silent)  " + state, hint}
@@ -161,7 +186,7 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 }
 
 func (p *panel) saveDemo(name string, overwrite bool) {
-	d := demoSnapshot{pedal: !p.demoNAM, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
+	d := demoSnapshot{pedal: p.demoPedal, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
 	i := slices.IndexFunc(p.demoSaved, func(s demoSnapshot) bool { return s.name == name })
 	if overwrite && i >= 0 {
 		p.demoSaved[i] = d
@@ -171,7 +196,7 @@ func (p *panel) saveDemo(name string, overwrite bool) {
 	} else {
 		p.demoSaved = append(p.demoSaved, d)
 	}
-	if p.demoSource != "" {
+	if !p.demoNAM {
 		p.demoSource = name
 	}
 	p.saveNotice = "Saved · o Tones → " + name

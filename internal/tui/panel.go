@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -47,6 +48,7 @@ type panel struct {
 	demoTick                 func()
 	demoIndex                int
 	demoNAM                  bool
+	demoPedal                string
 	demoCab                  string
 	demoKnobs                knobSettings
 	demoSaved                []demoSnapshot
@@ -328,6 +330,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		}
+		if key == "p" && !msg.IsRepeat && p.canChoosePedal() {
+			_, targets := p.pedalTargets()
+			p.chooser = &chooser{pedal: true, pedalTargets: targets, wait: spinner.New()}
+			cmd := p.scanChoices()
+			return p, cmd
+		}
 		if key == "c" && !msg.IsRepeat && p.canChooseCab() {
 			cmd := p.openChooser(true)
 			return p, cmd
@@ -481,9 +489,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.latest != nil && !msg.IsRepeat {
 				p.switchTuner()
 			}
-		case "o", "c":
+		case "o", "c", "p":
 			if p.demoTick != nil && !msg.IsRepeat {
-				p.openDemoChoices(key == "c")
+				p.openDemoChoices(key)
 			}
 		case "v":
 			if !msg.IsRepeat {

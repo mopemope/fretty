@@ -47,6 +47,7 @@ type namChoice struct{ path, hash string }
 
 var localNAM = namChoice{path: "Open local .nam…"}
 var localCab = namChoice{path: "Open local .wav…"}
+var removePedal = namChoice{path: "Remove Pedal NAM"}
 var removeCab = namChoice{path: "Remove Cab IR"}
 var dryNAM = namChoice{path: "Use dry input"}
 
@@ -61,6 +62,9 @@ func newSearchableNAM(path, hash string) searchableNAM {
 }
 
 type chooser struct {
+	pedal                                bool
+	pedalTargets                         []int
+	pedalRow                             int
 	saveRig, overwrite                   bool
 	cabIndex                             int
 	get                                  *tone3000View
@@ -150,7 +154,7 @@ func (p panel) scanChoices() tea.Cmd {
 	c.id++
 	id := c.id
 	cab := c.cab
-	includeRigs := !cab && !c.rig
+	includeRigs := !cab && !c.rig && !c.pedal
 	var rigDir string
 	var dirs config.AssetDirs
 	if includeRigs {
@@ -236,6 +240,11 @@ func (c *chooser) filter() {
 		c.visible = append(c.visible, localCab)
 		if c.hasCab {
 			c.visible = append(c.visible, removeCab)
+		}
+	} else if c.pedal {
+		c.visible = append(c.visible, localNAM)
+		if len(c.pedalTargets) > 0 {
+			c.visible = append(c.visible, removePedal)
 		}
 	} else if !c.rig {
 		c.visible = append(c.visible, localNAM, dryNAM)
@@ -365,20 +374,21 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.editing == "" {
 		switch key {
 		case "tab", "right", "shift+tab", "left":
-			if c.cab && p.rig != nil {
-				step := 1
-				if key == "left" || key == "shift+tab" {
-					step = -1
+			step := 1
+			if key == "left" || key == "shift+tab" {
+				step = -1
+			}
+			if c.pedal {
+				if n := len(c.pedalTargets); n > 1 {
+					c.pedalRow = (c.pedalRow + n + step) % n
 				}
-				c.cabIndex = p.nextCab(c.cabIndex, step)
 				return p, nil
 			}
 			if c.cab {
+				if p.rig != nil {
+					c.cabIndex = p.nextCab(c.cabIndex, step)
+				}
 				return p, nil
-			}
-			step := 1
-			if key == "shift+tab" || key == "left" {
-				step = -1
 			}
 			c.tab = (c.tab + step + len(toneTabs)) % len(toneTabs)
 			return p, nil
@@ -476,7 +486,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.details.pages[0].fields[0] = detailField{"Path", e.Path}
 		}
 	case "k":
-		if c.cab || c.rig || p.amp.Audition.Hash == "" || msg.IsRepeat || p.take.Busy() {
+		if c.cab || c.pedal || c.rig || p.amp.Audition.Hash == "" || msg.IsRepeat || p.take.Busy() {
 			return p, nil
 		}
 		if !p.muted {
@@ -506,7 +516,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.rig {
 		return p.openRigTone(choice)
 	}
-	if choice == dryNAM || choice == removeCab {
+	if choice == dryNAM || choice == removeCab || choice == removePedal {
 		return p.loadCapture("", "")
 	}
 	return p.loadCapture(choice.path, choice.hash)
@@ -531,10 +541,18 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 			return result
 		}
 	}
-	if c.cab {
-		if p.rig != nil {
-			q := p.snapshotRig(p.rigSource)
+	if c.cab || c.pedal {
+		if p.rig != nil || c.pedal {
+			q := p.ampSnapshot()
+			prepare := library.PrepareCabEdit
+			kind := "ir"
 			bypass, index := p.controls.Bypassed(), c.cabIndex
+			if c.pedal {
+				prepare, kind, index = library.PreparePedalEdit, "nam", -1
+				if len(c.pedalTargets) > 0 {
+					index = c.pedalTargets[c.pedalRow]
+				}
+			}
 			entry := c.info[namChoice{path, hash}]
 			return p, func() tea.Msg {
 				if path != "" && hash == "" {
@@ -542,9 +560,9 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 					if result.err != nil {
 						return result
 					}
-					entry.Kind = "ir"
+					entry.Kind = kind
 				}
-				ready, err := library.PrepareCabEdit(q, index, entry)
+				ready, err := prepare(q, index, entry)
 				if err != nil {
 					result.err = err
 					return result
@@ -648,12 +666,14 @@ func (p panel) chooserLines(w int, state string) []string {
 	title := "Tones  " + state
 	if c.cab {
 		title = "CAB IR  " + state
+	} else if c.pedal {
+		title = "PEDAL NAM  " + state
 	}
 	if c.editing == "" && p.pendingInput == nil {
 		title += "  m Mute"
 	}
 	lines := []string{title, "Playing: " + current}
-	if c.hasCab && !c.cab && p.height >= 11 {
+	if c.hasCab && !c.cab && !c.pedal && p.height >= 11 {
 		lines = append(lines, "Replaces current Cab: "+p.cabName())
 	}
 	if p.amp != nil && p.amp.Disabled != "" {
@@ -681,7 +701,17 @@ func (p panel) chooserLines(w int, state string) []string {
 	}
 	tabs := toneTabs
 	tabs[c.tab] = accent.Render("[" + tabs[c.tab] + "]")
-	if c.cab {
+	if c.pedal {
+		target := "Add before amp"
+		if len(c.pedalTargets) > 0 {
+			i := c.pedalTargets[c.pedalRow]
+			target = fmt.Sprintf("Pedal #%d · %s", i+1, cleanLabel(filepath.Base(p.rig.Blocks[i].File)))
+			if len(c.pedalTargets) > 1 {
+				target = "Tab · " + target
+			}
+		}
+		lines = append(lines, target)
+	} else if c.cab {
 		lines = append(lines, "Cab: "+p.cabName(), "Check NAM for a built-in cabinet")
 	} else {
 		lines = append(lines, strings.Join(tabs[:], " ")+"  Tab")
@@ -715,7 +745,9 @@ func (p panel) chooserLines(w int, state string) []string {
 		action := "Enter Search  Esc Cancel"
 		if c.editing == "Path" {
 			action = "Enter Load muted  Esc Cancel"
-			if !c.cab {
+			if c.pedal {
+				lines = append(lines, "Choose a pedal .nam")
+			} else if !c.cab {
 				lines = append(lines, "Cabinet unknown · no IR added")
 			} else {
 				lines = append(lines, "48 kHz WAV · up to 4096 samples")
@@ -724,7 +756,9 @@ func (p panel) chooserLines(w int, state string) []string {
 		return append(lines, c.editing, c.input.view(c.text, w), action)
 	}
 	status := "Cabinet unknown · no IR added"
-	if c.cab {
+	if c.pedal {
+		status = "Select a pedal capture · all NAMs shown"
+	} else if c.cab {
 		status = "48 kHz WAV · up to 4096 samples"
 	} else if e := c.info[c.selected]; e.Kind == "rig" {
 		status = fmt.Sprintf("Rig · saved gains IN %+d OUT %+d dB", e.InputDB, e.OutputDB)
@@ -744,7 +778,7 @@ func (p panel) chooserLines(w int, state string) []string {
 			status = "No matches · / Search"
 		}
 	}
-	if !c.cab && !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
+	if !c.cab && !c.pedal && !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
 		lines = append(lines, "k Keep in My Tones · current NAM")
 	}
 	lines = append(lines, status)
@@ -781,7 +815,7 @@ func (p panel) chooserLines(w int, state string) []string {
 	switch {
 	case c.rig:
 		action = "Choose stage"
-	case c.selected == removeCab:
+	case c.selected == removeCab || c.selected == removePedal:
 		action = "Remove muted"
 	case (c.selected == localNAM || c.selected == localCab) && !p.muted:
 		action = ""
@@ -810,8 +844,12 @@ func (p panel) chooserLines(w int, state string) []string {
 	return append(lines, strong.Render(footer))
 }
 
+func (p panel) canEditAmp() bool {
+	return p.amp != nil && p.amp.Disabled == "" && p.page == 0 && !p.menuOpen && p.canNavigate()
+}
+
 func (p panel) canChooseCab() bool {
-	return p.amp != nil && p.amp.Disabled == "" && p.page == 0 && !p.menuOpen && p.canNavigate() && (p.rig != nil || p.amp.PrepareCab != nil && p.amp.ModelFile != "")
+	return p.canEditAmp() && (p.rig != nil || p.amp.PrepareCab != nil && p.amp.ModelFile != "")
 }
 
 func (p panel) nextCab(after, step int) int {
@@ -845,4 +883,19 @@ func (p panel) cabName() string {
 		return "None"
 	}
 	return cleanLabel(filepath.Base(p.amp.CabFile))
+}
+
+func (p panel) pedalTargets() (int, []int) {
+	if p.rig != nil {
+		return library.PedalTargets(p.rig.Blocks)
+	}
+	return library.PedalTargets(p.amp.Blocks)
+}
+
+func (p panel) canChoosePedal() bool {
+	if !p.canEditAmp() {
+		return false
+	}
+	amp, _ := p.pedalTargets()
+	return amp >= 0
 }

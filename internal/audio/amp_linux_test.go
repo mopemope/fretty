@@ -32,7 +32,7 @@ func (f ampFrames) Write(b []byte) (int, error) {
 }
 
 func TestAmpRestart(t *testing.T) {
-	for _, mode := range []string{"load", "cab", "rig", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
+	for _, mode := range []string{"load", "cab", "pedal", "rig", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			file := filepath.Join(dir, "Clean amp.nam")
@@ -53,6 +53,11 @@ func TestAmpRestart(t *testing.T) {
 				cfg.ModelFile = file
 				cfg.RigDir = t.TempDir()
 				cfg.IRDir = filepath.Dir(stereoRig(t, .5, -.25).Blocks[0].File)
+			}
+			if mode == "pedal" {
+				cfg.ModelFile = filepath.Join(t.TempDir(), "Head.nam")
+				write(cfg.ModelFile, doubleGainModel)
+				cfg.RigDir = t.TempDir()
 			}
 			if mode == "rig" {
 				cfg.RigDir = t.TempDir()
@@ -197,6 +202,9 @@ func TestAmpRestart(t *testing.T) {
 			if mode == "cab" {
 				send("c")
 				wait("cab.wav")
+			} else if mode == "pedal" {
+				send("p")
+				wait("Clean amp.nam")
 			} else {
 				send("o")
 				wait("Clean amp.nam")
@@ -227,7 +235,21 @@ func TestAmpRestart(t *testing.T) {
 						t.Fatal(frame)
 					}
 				} else {
-					if !strings.Contains(frame, "Clean amp.nam") {
+					if mode == "pedal" {
+						send("s")
+						wait("Enter Save")
+						send("Drive\r")
+						wait("Saved Drive.json")
+						saved, err := config.LoadRig(filepath.Join(cfg.RigDir, "Drive.json"))
+						if err != nil || len(saved.Rig.Blocks) != 2 || saved.Rig.Blocks[0].Role != "pedal" || filepath.Clean(saved.Rig.Blocks[1].File) != cfg.ModelFile {
+							t.Fatal(saved, err)
+						}
+						send("p")
+						wait("Remove Pedal NAM")
+						send("\x1b[F\r")
+						wait("o Tones")
+						want = 4
+					} else if !strings.Contains(frame, "Clean amp.nam") {
 						t.Fatal(frame)
 					}
 					if mode == "cab" {

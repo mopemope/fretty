@@ -113,15 +113,19 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		d := demoRigs[p.demoIndex]
 		load = "o Tones  c Cab IR"
 		model = "DEMO (silent)  " + d.amp + " / " + p.demoSource
-		if p.demoNAM {
+		if p.demoSource == "" {
 			if p.demoCab != "" {
 				load += " · " + p.demoCab
 			}
 			model = "DEMO (silent)  " + d.amp + ".nam"
-			if p.demoSource != "" {
-				model = "DEMO (silent)  " + p.demoSource + " / RIG"
+			if !p.demoNAM {
+				model += " / RIG"
 			}
 		}
+	}
+	pedal := p.demoTick != nil || p.canChoosePedal()
+	if pedal {
+		load += "  p Pedal"
 	}
 	if p.canSaveRig() {
 		save := "  s Save Rig"
@@ -130,6 +134,12 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		}
 		if ansi.StringWidth(load+save) > w {
 			load = "o Tones  c Cab IR"
+			if pedal {
+				load += "  p Pedal"
+			}
+			if ansi.StringWidth(load+save) > w {
+				save = "  s Save"
+			}
 		}
 		load += save
 	}
