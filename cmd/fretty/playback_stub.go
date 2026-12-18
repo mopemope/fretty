@@ -15,3 +15,7 @@ const setupCGO = false
 func playback(config.Config, io.Writer, bool, string, *dsp.Mono) error {
 	return errors.New("Audio unavailable. On Linux with cgo and a C compiler, run make build-audio")
 }
+
+func playRecording(string, string, io.Writer) error {
+	return errors.New("Audio unavailable. On Linux with cgo and a C compiler, run make build-audio")
+}

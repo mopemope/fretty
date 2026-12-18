@@ -26,6 +26,7 @@ import (
 const usage = `Usage:
   fretty help | --help
   fretty version
+  fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
   fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
@@ -61,6 +62,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io.Writer, bool, string, *dsp.Mono) error) int {
+	if len(args) > 0 && args[0] == "recording" {
+		path := ""
+		if len(args) == 6 && args[4] == "--config" && strings.TrimSpace(args[5]) != "" {
+			path = args[5]
+			args = args[:4]
+		}
+		if len(args) != 4 || args[1] != "play" || args[2] != "--file" || strings.TrimSpace(args[3]) == "" {
+			fmt.Fprintln(stderr, "fretty recording play --file PATH [--config PATH]")
+			return 2
+		}
+		if err := playRecording(args[3], path, stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "mcp" {
 		stage := len(args) == 3 && args[2] == "--allow-stage"
 		if (len(args) != 2 && !stage) || args[1] != "--stdio" {
