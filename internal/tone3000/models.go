@@ -18,8 +18,8 @@ var (
 	errRequest      = errors.New("invalid tone or model request")
 	errResponse     = errors.New("invalid mock API response")
 	errUnauthorized = errors.New("authorization required")
-	errForbidden    = errors.New("tone access denied")
-	errNotFound     = errors.New("tone not found")
+	errForbidden    = errors.New("private tone or access denied")
+	errNotFound     = errors.New("tone or model not found or removed")
 	errRateLimit    = errors.New("rate limited")
 	errReplacement  = errors.New("confirm replacement tone first")
 )
@@ -39,8 +39,15 @@ func (s selection) get(ctx context.Context, path string, dst any) error {
 
 // Only caller-built paths on the original mock origin are requested.
 func (s selection) read(ctx context.Context, path string, limit int64) ([]byte, error) {
-	if !localOrigin(s.origin) || !strings.HasPrefix(path, "/") {
+	if !strings.HasPrefix(path, "/") {
 		return nil, errOrigin
+	}
+	client, err := mockClient(s.origin)
+	if err != nil {
+		return nil, err
+	}
+	if s.retryUntil != nil && time.Now().Before(*s.retryUntil) {
+		return nil, &RateLimitError{Until: *s.retryUntil}
 	}
 	if !bearerToken.MatchString(s.accessToken) || !time.Now().Before(s.expiresAt) {
 		return nil, errUnauthorized
@@ -56,7 +63,7 @@ func (s selection) read(ctx context.Context, path string, limit int64) ([]byte, 
 		return nil, errRequest
 	}
 	req.Header.Set("Authorization", "Bearer "+s.accessToken)
-	resp, err := mockClient().Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -73,7 +80,14 @@ func (s selection) read(ctx context.Context, path string, limit int64) ([]byte, 
 	case http.StatusNotFound:
 		return nil, errNotFound
 	case http.StatusTooManyRequests:
-		return nil, errRateLimit
+		until := retryAfter(resp.Header.Get("Retry-After"), time.Now())
+		if until.IsZero() {
+			return nil, errRateLimit
+		}
+		if s.retryUntil != nil {
+			*s.retryUntil = until
+		}
+		return nil, &RateLimitError{Until: until}
 	default:
 		return nil, errResponse
 	}

@@ -101,3 +101,11 @@ CGO_ENABLED=1 go test -race -count=5 ./internal/tone3000
 5. 部分受信、容量超過、取消、形式不正、ハッシュ不一致では結果を返さず自動再試行もしない。ファイルや Rig に書き込む処理がなく、失敗時に一時ファイルの削除も不要。再選択時には先頭から取得する。
 
 モック専用 URL と信頼できる期待値は試験上の前提。実サービスでの配信先、初回取得時にファイル SHA256 を独立して入手できるか、利用者端末での保持条件は未確認。初回に自分で計算した値だけでは配布元との一致を証明できない。公式の表示要件とこれらの条件を確認するまで実サービス接続は保留する。
+
+## Library integration under test
+
+F7 in Library identifies the public TONE3000 source. The release entry reports that integration is unavailable. The test harness injects a browser stand-in and a loopback service, with no credential or download origin in the release configuration.
+
+The mock workflow opens Browse or Load Tone explicitly, confirms a changed Tone ID, and displays public provenance before requesting any models. It requests one page at a time and checks the selected model again on confirmation. The initial fixture workflow requests A1 for NAM and checks the actual downloaded file against the decoder and an independently pinned SHA256. The test fixture enters the Local Tone Pack preview only after a separate staging action. Keep is unavailable for the temporary fixture.
+
+The production enablement decision still depends on a FretTTY publishable client ID and registered redirect, approved origins for authenticated downloads, independent file digests, attribution and distribution requirements, and conditions for retaining and deleting a requested model. A fixed HTTPS transport for API traffic remains behind that gate. Public API documentation and design requirements do not establish approval for a text-only integration or local asset retention.

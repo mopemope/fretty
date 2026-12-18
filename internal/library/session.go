@@ -96,6 +96,7 @@ type Session struct {
 
 // PackRestart transfers editor ownership only after the old stream has joined.
 type PackRestart struct {
+	Fixture                   *Entry
 	Draft                     Draft
 	Saved, Base               config.Preset
 	Candidate                 *config.Preset

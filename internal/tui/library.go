@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -64,6 +65,9 @@ type browser struct {
 	mixer                  *mixerEditor
 	details                *entryDetails
 	pack                   *tonePackView
+	tone3000               *tone3000View
+	tone3000Fixture        *tone3000Fixture
+	tone3000Retry          time.Time
 	paths                  *libraryPaths
 	loadFailures           map[string]string
 	excludedKinds          map[string]bool
@@ -725,6 +729,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if b.tone3000 != nil {
+		return p.tone3000Key(msg)
+	}
 	if b.pack != nil && b.details == nil {
 		return p.packKey(msg)
 	}
@@ -938,6 +945,10 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if b.helpPage < 1 || b.helpPage > len(libraryKeys) {
 			b.helpPage = 1
 		}
+		return p, nil
+	}
+	if key == "f7" {
+		b.tone3000 = &tone3000View{source: b.tone3000Fixture, selected: -1, retry: b.tone3000Retry}
 		return p, nil
 	}
 	if key == "f6" {
@@ -1311,7 +1322,7 @@ func (b *browser) emptySelection(view library.TabView) string {
 }
 
 func (b *browser) showList() bool {
-	return b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
+	return b.tone3000 == nil && b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
 }
 
 func (b *browser) lines(w, height int, muted bool) []string {
