@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ type AmpPort struct {
 	IRDir, ModelFile, CabFile string
 	RigDir                    string
 	Blocks                    []dsp.Block
+	FullScale                 *float64
 	PrepareCab                func(string, string) (*dsp.Mono, error)
 	BPM                       int
 	Prepare                   func(config.Preset, string) (*dsp.Mono, error)
@@ -72,7 +74,7 @@ type chooser struct {
 	list                                 rows[namChoice]
 	wait                                 spinner.Model
 	tab                                  int
-	rig, scanned, cab, hasCab            bool
+	rig, scanned, cab, hasCab, hasRigs   bool
 	cache                                library.NAMCache
 	scanning, loading                    bool
 	id                                   uint64
@@ -135,6 +137,13 @@ func (p panel) scanChoices() tea.Cmd {
 	c.id++
 	id := c.id
 	cab := c.cab
+	includeRigs := !cab && !c.rig
+	var rigDir string
+	var dirs config.AssetDirs
+	if includeRigs {
+		rigDir = p.amp.RigDir
+		dirs = config.AssetDirs{ModelDir: dir, IRDir: p.amp.IRDir}
+	}
 	setting, empty := "model_dir", "No usable NAM files"
 	if cab {
 		setting, empty = "ir_dir", "No compatible Cab WAVs"
@@ -146,15 +155,14 @@ func (p panel) scanChoices() tea.Cmd {
 			return nil
 		}
 		result := scanResult{info: make(map[namChoice]library.Entry), owner: c, id: id, cache: cache}
-		if dir == "" {
-			result.folder = setting + " unset"
-			return result
-		}
 		var catalog *library.Catalog
 		var err error
-		if cab {
+		switch {
+		case dir == "":
+			result.folder = setting + " unset"
+		case cab:
 			catalog, err = library.ScanCabIR(ctx, dir)
-		} else {
+		default:
 			catalog, result.cache, err = cache.Scan(ctx, dir)
 		}
 		if ctx.Err() != nil {
@@ -162,23 +170,45 @@ func (p panel) scanChoices() tea.Cmd {
 		}
 		if err != nil {
 			result.folder = setting + " unavailable: " + cleanLabel(err.Error())
-			return result
+		} else if catalog != nil {
+			for _, e := range catalog.Entries {
+				if ctx.Err() != nil {
+					return nil
+				}
+				e.ReadCredit()
+				result.add(e)
+			}
+			if len(result.entries) == 0 {
+				result.folder = empty
+			}
 		}
-		result.entries = make([]searchableNAM, 0, len(catalog.Entries))
-		for _, e := range catalog.Entries {
+		if includeRigs {
+			rigs, err := library.ScanSavedRigs(ctx, rigDir, dirs)
 			if ctx.Err() != nil {
 				return nil
 			}
-			item := newSearchableNAM(e.Path, e.Hash)
-			e.ReadCredit()
-			result.info[item.choice] = e
-			result.entries = append(result.entries, item)
-		}
-		if len(result.entries) == 0 {
-			result.folder = empty
+			if err != nil {
+				result.folder = "Rig folder unavailable: " + cleanLabel(err.Error())
+			} else if len(rigs.Entries) > 0 {
+				if dir == "" || result.folder == empty {
+					result.folder = ""
+				}
+				for _, e := range rigs.Entries {
+					result.add(e)
+				}
+			}
 		}
 		return result
 	}
+}
+
+func (r *scanResult) add(e library.Entry) {
+	item := newSearchableNAM(e.Path, e.Hash)
+	if e.Kind == "rig" {
+		item.label += " " + strings.ToLower(e.Name)
+	}
+	r.info[item.choice] = e
+	r.entries = append(r.entries, item)
 }
 
 func (c *chooser) filter() {
@@ -215,6 +245,7 @@ func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 			p.amp.cache = msg.cache
 		}
 		c.info = msg.info
+		c.hasRigs = slices.ContainsFunc(msg.entries, func(item searchableNAM) bool { return msg.info[item.choice].Kind == "rig" })
 		c.visible = nil
 		c.entries, c.folder, c.status = msg.entries, msg.folder, ""
 		c.filter()
@@ -393,6 +424,15 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch key {
+	case "r":
+		if c.hasRigs {
+			for _, choice := range c.visible {
+				if c.info[choice].Kind == "rig" {
+					c.selected, c.status = choice, ""
+					break
+				}
+			}
+		}
 	case "up", "down", "home", "end":
 		if len(c.visible) > 0 {
 			i := c.list.move(msg, slices.Index(c.visible, c.selected), max(1, p.height-6))
@@ -402,7 +442,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "a":
 		if e, ok := c.info[choice]; ok && !p.take.Busy() {
 			c.details = newEntryDetails(&library.Catalog{Dir: filepath.Dir(e.Path)}, e)
-			if c.cab {
+			if e.Kind == "rig" {
+				c.details.pages[0].heading = "Selected Rig"
+			} else if c.cab {
 				c.details.pages[0].heading = "Selected Cab IR"
 			} else {
 				c.details.pages[0].heading = "Selected NAM Capture · " + assetRole(e)
@@ -453,6 +495,18 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 	c.loading, c.status = true, "Preparing…  Esc Cancel"
 	in, out := p.controls.GainTargets()
 	result := captureResult{owner: c, id: c.id, next: AmpRestart{BPM: p.bpm, Preset: config.Preset{InputDB: in, OutputDB: out}}}
+	if e := c.info[namChoice{path, hash}]; e.Kind == "rig" {
+		fullScale := p.amp.FullScale
+		return p, func() tea.Msg {
+			ready, err := e.PrepareRig(fullScale)
+			if err != nil {
+				result.err = err
+				return result
+			}
+			result.next.Preset, result.next.Mono = ready.Preset, ready.Mono
+			return result
+		}
+	}
 	if c.cab {
 		result.next.Preset.ModelFile = p.amp.ModelFile
 		result.next.Audition = p.amp.Audition
@@ -523,6 +577,16 @@ func toneLabel(e namChoice, w int) string {
 	return ansi.Truncate(label, w-3-min(w/3, ansi.StringWidth(parent)), "…") + " · " + parent
 }
 
+func (c *chooser) toneLabel(choice namChoice, w int) string {
+	if !c.hasRigs || choice.hash == "" {
+		return toneLabel(choice, w)
+	}
+	if e := c.info[choice]; e.Kind == "rig" {
+		return "RIG   " + cleanLabel(e.Name) + " · " + cleanLabel(filepath.Base(filepath.Dir(e.Path)))
+	}
+	return "NAM   " + toneLabel(choice, w-6)
+}
+
 func (p panel) chooserLines(w int, state string) []string {
 	c := p.chooser
 	if c.saveRig {
@@ -544,7 +608,7 @@ func (p panel) chooserLines(w int, state string) []string {
 	}
 	lines := []string{title, "Playing: " + current}
 	if c.hasCab && !c.cab && p.height >= 11 {
-		lines = append(lines, "New NAM clears Cab: "+p.cabName())
+		lines = append(lines, "Replaces current Cab: "+p.cabName())
 	}
 	if p.amp != nil && p.amp.Disabled != "" {
 		return append(lines, "Switching unavailable", p.amp.Disabled, "Restart with fretty tui", "without these options", "Esc Back")
@@ -616,6 +680,8 @@ func (p panel) chooserLines(w int, state string) []string {
 	status := "Cabinet unknown · no IR added"
 	if c.cab {
 		status = "48 kHz WAV · up to 4096 samples"
+	} else if e := c.info[c.selected]; e.Kind == "rig" {
+		status = fmt.Sprintf("Rig · saved gains IN %+d OUT %+d dB", e.InputDB, e.OutputDB)
 	} else if e, ok := c.info[c.selected]; ok {
 		status = "NAM Capture · " + assetRole(e) + " · no IR added"
 	}
@@ -642,16 +708,21 @@ func (p panel) chooserLines(w int, state string) []string {
 		if w >= minPaneWidth {
 			width = (w - 3) / 2
 		}
-		left := c.list.lines(slices.Index(c.visible, c.selected), width, n, toneLabel)
+		left := c.list.lines(slices.Index(c.visible, c.selected), width, n, c.toneLabel)
 		if width < w && len(c.selected.hash) == 64 {
 			e := c.info[c.selected]
 			right := []string{"Selected NAM Capture", cleanLabel(filepath.Base(c.selected.path)), cleanLabel(filepath.Dir(c.selected.path)), "SHA256", c.selected.hash[:32], c.selected.hash[32:], "Role " + assetRole(e), "Author " + known(e.Author), "Source " + known(e.Source), "Terms " + known(e.License)}
-			if c.cab {
+			if e.Kind == "rig" {
+				right = []string{"Selected Rig", cleanLabel(e.Name), cleanLabel(filepath.Base(e.Path)), cleanLabel(filepath.Dir(e.Path)), "Stages"}
+				for i, b := range e.Stages {
+					right = append(right, fmt.Sprintf("%d %-4s %s %s", i+1, branchLabel(b.Branch), strings.ToUpper(b.Kind), cleanLabel(filepath.Base(b.Path))))
+				}
+			} else if c.cab {
 				right[0] = "Selected Cab IR"
 				right[6] = "48 kHz WAV · mono or stereo"
 			}
-			if p.height-len(lines)-2 >= len(right) && len(left) < len(right) {
-				left = append(left, make([]string, len(right)-len(left))...)
+			if rows := min(p.height-len(lines)-2, len(right)); len(left) < rows {
+				left = append(left, make([]string, rows-len(left))...)
 			}
 			left = joinPanes(left, right, width, w-width-3)
 		}
@@ -682,7 +753,14 @@ func (p panel) chooserLines(w int, state string) []string {
 		lines = append(lines, make([]string, room-1)...)
 		lines = append(lines, section("KEYS", w))
 	}
-	lines = append(lines, shortHelp(binding("↑↓", "Select"), binding("/", "Search"), binding("F5", "Rescan"), binding("a", "Info")))
+	help := shortHelp(binding("↑↓", "Select"), binding("/", "Search"), binding("F5", "Rescan"), binding("a", "Info"))
+	if c.hasRigs {
+		help = "↑↓ Select  r Rigs  / Search  F5 Rescan  a Info"
+		if w < ansi.StringWidth(help) {
+			help = "↑↓ r Rigs  / Search  F5 Scan  a Info"
+		}
+	}
+	lines = append(lines, help)
 	return append(lines, strong.Render(footer))
 }
 

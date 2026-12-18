@@ -358,7 +358,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "f1" && p.canNavigate() {
 			if !msg.IsRepeat {
 				p.menuOpen, p.menuIndex = true, p.page
-				if p.amp != nil {
+				if p.amp != nil && p.rig == nil {
 					p.menuIndex = menuNAM
 				}
 			}

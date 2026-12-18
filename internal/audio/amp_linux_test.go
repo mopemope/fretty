@@ -32,7 +32,7 @@ func (f ampFrames) Write(b []byte) (int, error) {
 }
 
 func TestAmpRestart(t *testing.T) {
-	for _, mode := range []string{"load", "cab", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
+	for _, mode := range []string{"load", "cab", "rig", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			file := filepath.Join(dir, "Clean amp.nam")
@@ -53,6 +53,16 @@ func TestAmpRestart(t *testing.T) {
 				cfg.ModelFile = file
 				cfg.RigDir = t.TempDir()
 				cfg.IRDir = filepath.Dir(stereoRig(t, .5, -.25).Blocks[0].File)
+			}
+			if mode == "rig" {
+				cfg.RigDir = t.TempDir()
+				f := filepath.Join(cfg.RigDir, "first.json")
+				write(f, `{"schema_version":1,"name":"First","input_db":0,"output_db":0,"blocks":[{"id":"a","kind":"nam","file":"Clean amp.nam"}]}`)
+				var err error
+				cfg.Preset, err = cfg.LoadRig("first.json")
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			if rollback || mode == "replace" {
 				cfg.ModelFile = filepath.Join(t.TempDir(), "previous.nam")
@@ -80,11 +90,33 @@ func TestAmpRestart(t *testing.T) {
 				if attempts == 1 {
 					first = weak.Make(m)
 				} else {
-					if i, o := m.GainTargets(); i != 3 || o != -18 || m == first.Value() {
+					input := 3
+					if mode == "cab" && attempts == 4 {
+						input = 2
+					}
+					if i, o := m.GainTargets(); i != input || o != -18 || m == first.Value() {
 						return nil, fmt.Errorf("gains %d/%d or reused processor", i, o)
 					}
 					if mode == "cab" && attempts == 2 && (!m.HasStereoIR() || filepath.Base(m.SessionCabFile()) != "cab.wav") {
 						return nil, errors.New("missing stereo Cab IR")
+					}
+					if mode == "cab" {
+						switch attempts {
+						case 3, 6:
+							return nil, candidateErr
+						case 4, 7:
+							if !m.HasStereoIR() || m.Settings().Master.Bass != 2 {
+								return nil, errors.New("lost edits on rollback")
+							}
+						case 5:
+							if !m.HasStereoIR() || m.Settings().Master.Bass != 1 {
+								return nil, errors.New("lost Rig edits")
+							}
+						case 8:
+							if m.HasStereoIR() || m.Settings().Master.Bass != 0 {
+								return nil, errors.New("Rig leaked into NAM")
+							}
+						}
 					}
 					if attempts == 2 && rollback {
 						return nil, candidateErr
@@ -207,6 +239,26 @@ func TestAmpRestart(t *testing.T) {
 						if err != nil || saved.InputDB != 3 || saved.OutputDB != -18 || len(saved.Rig.Blocks) != 2 || saved.Rig.Master.Bass != 1 {
 							t.Fatal(saved, err)
 						}
+						// Change both the EQ and the gain before loading the saved Rig.
+						// The first failed open must restore these unsaved edits.
+						send("2\x1b[C\x1b[A\x1b[Do")
+						wait("RIG   Club")
+						send("\x1b[B\r")
+						wait("restored muted")
+						send("o")
+						wait("RIG   Club")
+						send("\x1b[B\r")
+						wait("Club / RIG")
+						// Switching back to NAM also restores the current Rig on failure.
+						send("2\x1b[Co")
+						wait("RIG   Club")
+						send("\r")
+						wait("restored muted")
+						send("o")
+						wait("RIG   Club")
+						send("\r")
+						wait("c Cab IR")
+						want = 9
 					}
 					// The replacement is running and the previous stream has
 					// joined. No rollback reference should pin the old model.
@@ -222,7 +274,7 @@ func TestAmpRestart(t *testing.T) {
 					}
 					send("o")
 					wait("Rescan")
-					send("\x1b[B\x1b[B\r")
+					send("\x1b[F\r")
 					if f := wait("o Tones"); !strings.Contains(f, "Dry") {
 						t.Fatal(f)
 					}

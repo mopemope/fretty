@@ -123,7 +123,7 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 
 With your devices [set up](#play-through-your-own-hardware), run `fretty tui`. You can start dry or with a configured capture. No Rig or Library setup is required.
 
-1. Open **Tones** as above or via **F1 → Tones → Enter**. **Playing** identifies the current sound. **Selected** follows the arrow. Press **a** for details and credits. The list scans only `model_dir`. Press F5 to refresh it. A changed or missing selection needs a new choice.
+1. Open **Tones** as above or via **F1 → Tones → Enter**. **Playing** identifies the current sound. **Selected** follows the arrow. Press **a** for details and credits. My Tones lists standalone NAM captures from `model_dir` and saved Rigs from `rig_dir`. If `rig_dir` is unset, it looks for Rigs directly in the working directory. Press F5 to refresh both. A changed or missing selection needs a new choice.
 2. While muted, use `/` to search the list or select **Open local .nam…** and enter a path relative to the working directory or an absolute path. If you request a text field while live, press `m` to mute and open it or Enter or Esc to cancel. In the search field, Enter confirms the filter without loading. Inside the field, `m` and `q` are text. Esc cancels the field.
 3. Stop recording with `v` on Amp and wait for saving to finish. **Enter** on a capture or completed path mutes playback, stops the click and checks the file. Esc during preparation leaves the old sound muted. A successful load restarts Amp muted with the same devices, block size, gain targets and tempo. Verify silence and PRE at low volume before pressing **u**. Levels can change substantially.
 4. Press `b` for temporary dry monitoring or choose **Use dry input** to unload the model. Choose again at any time. The choice leaves `model_file`, Rigs and slots untouched. Gain memories reset on restart. A failed replacement open can return to the previous sound muted.
@@ -133,6 +133,12 @@ For a download, use Tab to reach **Get NAM**. Visit the displayed [TONE3000](htt
 **Edit Rig** opens an existing Rig Library session. In that session, choosing a NAM opens the F6 stage picker muted. Confirm the target stage there. If the Library snapshot is stale, close Tones and press `i` then F5 to refresh it.
 
 For switching, start without `--diagnostics` or `--oversample 2`. The chooser is also available when starting with `--model`.
+
+### Load a saved Rig from Amp
+
+In a standard `fretty tui` session (including `--model` or `--rig`), press **o Tones**. Press **r** to jump to the first **RIG** row or use ↑/↓. Search by Rig name or filename with `/` while muted. Check the saved input and output gains and press `a` for stage details. Press Enter to load the entire Rig muted, including its Gate, EQ and stage settings. Check silence and levels before unmuting.
+
+Open **o Tones** again to switch back to a **NAM** row. A standalone NAM inherits the current gain targets and starts without a separate Cab IR. Switching discards unsaved edits. In a `--library` session Tones retains its stage selection workflow. Use the Library to load complete Rigs there.
 
 ### Add a cabinet to a standalone NAM
 

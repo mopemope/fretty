@@ -97,7 +97,9 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 	}
 	if !withLibrary {
-		if interactive && !cfg.Riff && cfg.Rig == nil && cfg.Name == "" && cfg.MIDIDevice == "" {
+		standalone := cfg.Rig == nil && cfg.Name == ""
+		savedRig := cfg.Rig != nil && cfg.RigPath != "" && d == nil && !cfg.Oversample
+		if interactive && !cfg.Riff && (standalone || savedRig) && cfg.MIDIDevice == "" {
 			return runAmp(ctx, cfg, in, w, d, prepared, start)
 		}
 		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil)

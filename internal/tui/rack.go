@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -22,7 +23,7 @@ func (stage rackStage) view(w int, color lipgloss.Style) string {
 	center := steel.Width(w - 2).Align(lipgloss.Center)
 	badge := color.Width(w - 2).Align(lipgloss.Center).Bold(true).Foreground(lipgloss.Color("#151a24"))
 	body := strings.Join([]string{
-		badge.Render(stage.title),
+		badge.Render(ansi.Truncate(stage.title, w-2, "…")),
 		center.Bold(true).Render(ansi.Truncate(stage.name, w-4, "…")),
 		center.Render(stage.detail),
 	}, "\n")
@@ -111,7 +112,12 @@ func (p panel) rigRack(w, room int) []string {
 		var stages []rackStage
 		for i, b := range blocks {
 			s := v.Blocks[i]
-			stages = append(stages, rackStage{fmt.Sprintf("%02d  %s", i+1, strings.ToUpper(b.Kind)), cleanLabel(b.ID), fmt.Sprintf("%s  Mix %.0f%%", on(!s.Bypass), 100*s.Mix)})
+			title, name := fmt.Sprintf("%02d  %s", i+1, strings.ToUpper(b.Kind)), cleanLabel(b.ID)
+			if p.amp != nil {
+				title += " · " + name
+				name = cleanLabel(filepath.Base(b.File))
+			}
+			stages = append(stages, rackStage{title, name, fmt.Sprintf("%s  Mix %.0f%%", on(!s.Bypass), 100*s.Mix)})
 		}
 		lines = append(lines, section(fmt.Sprintf("RIG  %d of %d", len(blocks), len(blocks)), w))
 		lines = append(lines, stageRow(w, stages)...)
