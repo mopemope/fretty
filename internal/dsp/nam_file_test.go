@@ -86,3 +86,30 @@ func TestCheckNAMNonFiniteTail(t *testing.T) {
 		t.Fatalf("tail fault: %v", err)
 	}
 }
+
+func TestReadNAMInto(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "model.nam")
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	scratch := make([]byte, 8)
+	data, err := ReadNAMInto(path, 2, scratch)
+	if err != nil || string(data) != "{}" || &data[0] != &scratch[0] {
+		t.Fatal(data, err)
+	}
+	for _, size := range []int64{1, 3, maxNAMBytes + 1} {
+		if _, err := ReadNAMInto(path, size, scratch); err == nil {
+			t.Fatal("accepted wrong size", size)
+		}
+	}
+	if _, err := ReadNAMInto(dir, 2, scratch); err == nil {
+		t.Fatal("accepted directory")
+	}
+	if err := os.Truncate(path, maxNAMBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadNAMInto(path, 2, scratch); !errors.Is(err, errNAMSize) {
+		t.Fatal(err)
+	}
+}

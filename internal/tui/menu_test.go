@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -340,5 +341,42 @@ func TestChooseLocalNAM(t *testing.T) {
 		if p.amp.Next == nil || !filepath.IsAbs(p.amp.Next.Preset.ModelFile) {
 			t.Fatal(p.View().Content)
 		}
+	}
+}
+
+func TestChooseNAMScanLifetime(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "Clean.NAM")
+	if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range []tea.Msg{tea.KeyPressMsg{Code: tea.KeyEsc}, tea.BlurMsg{}, tea.WindowSizeMsg{Width: 37, Height: 10}, tea.KeyPressMsg{Code: 'q'}, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}} {
+		p := ampPanel(root)
+		cmd := sendLibrary(&p, 'o')
+		next, _ := p.Update(msg)
+		if next.(panel).chooser != nil || cmd() != nil {
+			t.Fatal("scan not canceled", msg)
+		}
+	}
+	p := ampPanel(root)
+	ctx, cancel := context.WithCancel(t.Context())
+	p.scanCtx = ctx
+	cmd := sendLibrary(&p, 'o')
+	cancel()
+	if cmd() != nil {
+		t.Fatal("scan survived session")
+	}
+	p = ampPanel(root)
+	late := sendLibrary(&p, 'o')()
+	sendLibrary(&p, tea.KeyEsc)
+	if err := os.WriteFile(path, []byte("{} "), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	current := p.chooser.selected
+	next, _ := p.Update(late)
+	p = next.(panel)
+	if current.hash == "" || current == late.(scanResult).entries[0].choice || p.chooser.selected != current {
+		t.Fatal("stale scan published")
 	}
 }

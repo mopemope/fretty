@@ -2,6 +2,7 @@
 package library
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -172,16 +173,11 @@ func (c *Catalog) Rescan() (*Catalog, error) {
 	return next, nil
 }
 
-// ScanNAM shares the traversal limits but never inspects other assets or sidecars.
-func ScanNAM(dir string) (*Catalog, error) {
-	return scanAssets([]string{dir}, config.AssetDirs{}, false, true)
-}
-
 func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error) {
-	return scanAssets(folders, dirs, editor, false)
+	return scanAssets(context.Background(), folders, dirs, editor, nil)
 }
 
-func scanAssets(folders []string, dirs config.AssetDirs, editor, namOnly bool) (*Catalog, error) {
+func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, inspectNAM func(*Entry) error) (*Catalog, error) {
 	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
 		if *base != "" {
 			abs, err := filepath.Abs(*base)
@@ -257,6 +253,9 @@ func scanAssets(folders []string, dirs config.AssetDirs, editor, namOnly bool) (
 				return err
 			}
 			for _, d := range entries {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 				left--
 				if left < 0 {
 					return errors.New("Scan exceeds 4096 entries")
@@ -294,7 +293,7 @@ func scanAssets(folders []string, dirs config.AssetDirs, editor, namOnly bool) (
 				default:
 					continue
 				}
-				if namOnly && kind != "nam" {
+				if inspectNAM != nil && kind != "nam" {
 					continue
 				}
 				info, err := d.Info()
@@ -314,7 +313,12 @@ func scanAssets(folders []string, dirs config.AssetDirs, editor, namOnly bool) (
 					return errors.New("Scan exceeds 512 MiB")
 				}
 				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
-				if err := e.inspectAsset(!namOnly); err != nil {
+				if inspectNAM != nil {
+					err = inspectNAM(&e)
+				} else {
+					err = e.inspect()
+				}
+				if err != nil {
 					c.skip(name, kind, err.Error())
 					continue
 				}
@@ -349,9 +353,7 @@ func (c *Catalog) RelativePath(path string) string {
 	return rel
 }
 
-func (e *Entry) inspect() error { return e.inspectAsset(true) }
-
-func (e *Entry) inspectAsset(credits bool) error {
+func (e *Entry) inspect() error {
 	if e.Kind == "rig" {
 		p, err := config.LoadLibraryFile(e.Path, e.dirs)
 		if err != nil {
@@ -385,9 +387,6 @@ func (e *Entry) inspectAsset(credits bool) error {
 		if err := e.metadata(data); err != nil {
 			return err
 		}
-	}
-	if !credits {
-		return nil
 	}
 	cr, state := assetcredit.Read(e.Path, hash)
 	e.CreditState = state

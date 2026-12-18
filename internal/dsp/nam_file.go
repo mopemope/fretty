@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 )
 
 const maxNAMBytes = 16 << 20
@@ -72,7 +73,8 @@ func prepareBytes(data []byte, size string, check bool) (*Mono, error) {
 func readNAM(path string) ([]byte, error) {
 	return readAsset(path, maxNAMBytes, errNAMSize)
 }
-func readAsset(path string, limit int64, tooLarge error) ([]byte, error) {
+
+func openAsset(path string, limit int64, tooLarge error) (*os.File, error) {
 	// Reject devices and FIFOs before opening, then check the opened file too.
 	info, err := os.Stat(path)
 	if err != nil {
@@ -85,17 +87,49 @@ func readAsset(path string, limit int64, tooLarge error) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+
 	info, err = f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New("Specify a regular file")
+	}
+	if err == nil && info.Size() > limit {
+		err = tooLarge
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// ReadNAMInto reuses scan-local storage. The extra byte detects growth beyond
+// the size charged to the traversal budget. Never retain the result for playback.
+func ReadNAMInto(path string, size int64, scratch []byte) ([]byte, error) {
+	if size < 0 || size > maxNAMBytes {
+		return nil, errNAMSize
+	}
+	f, err := openAsset(path, maxNAMBytes, errNAMSize)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("Specify a regular file")
+	defer f.Close()
+	buf := slices.Grow(scratch[:0], int(size)+1)[:size+1]
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return nil, err
 	}
-	if info.Size() > limit {
-		return nil, tooLarge
+	if int64(n) != size {
+		return nil, errors.New("File size changed during scan")
 	}
+	return buf[:n], nil
+}
+
+func readAsset(path string, limit int64, tooLarge error) ([]byte, error) {
+	f, err := openAsset(path, limit, tooLarge)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, err
