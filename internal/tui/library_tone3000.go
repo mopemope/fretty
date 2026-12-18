@@ -61,6 +61,10 @@ func (v *tone3000View) work(action string, f func(context.Context) tone3000Resul
 	v.active, v.cancel, v.status = req, cancel, ""
 	return func() tea.Msg {
 		defer cancel()
+		// Bubble Tea may start this command after its view was closed.
+		if err := ctx.Err(); err != nil {
+			return tone3000Result{request: req, err: err}
+		}
 		result := f(ctx)
 		result.request = req
 		return result
@@ -68,6 +72,9 @@ func (v *tone3000View) work(action string, f func(context.Context) tone3000Resul
 }
 
 func (b *browser) closeTone3000() {
+	if b == nil {
+		return
+	}
 	if v := b.tone3000; v != nil {
 		if v.cancel != nil {
 			v.cancel()
@@ -205,6 +212,14 @@ func (p panel) finishTone3000(msg tone3000Result) (tea.Model, tea.Cmd) {
 	if v == nil || msg.request == nil || v.active != msg.request {
 		return p, nil
 	}
+	if v.parent != nil && v.parent.Err() != nil {
+		if p.chooser != nil {
+			p.chooser.closeGet()
+		} else {
+			b.closeTone3000()
+		}
+		return p, nil
+	}
 	v.cancel()
 	v.active, v.cancel = nil, nil
 	if msg.err != nil {
@@ -238,9 +253,6 @@ func (p panel) finishTone3000(msg tone3000Result) (tea.Model, tea.Cmd) {
 			// the active request check above. The release binary has no publisher.
 			asset, stage := *msg.artifact, v.source.stage
 			return p, v.work("Adding selected fixture", func(ctx context.Context) tone3000Result {
-				if err := ctx.Err(); err != nil {
-					return tone3000Result{err: err}
-				}
 				entry, err := stage(ctx, asset)
 				return tone3000Result{entry: entry, err: err}
 			})

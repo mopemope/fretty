@@ -193,3 +193,51 @@ func TestLibraryTone3000LateBrowserReplyDoesNotAffectMuteOrQuit(t *testing.T) {
 		t.Fatal("applied a canceled browser reply")
 	}
 }
+
+func TestTone3000InterruptedStage(t *testing.T) {
+	for _, reason := range []string{"escape", "blur", "shrink", "mute", "shutdown"} {
+		t.Run(reason, func(t *testing.T) {
+			p, _ := testLibrary(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			p.scanCtx = ctx
+			defer cancel()
+			sendLibrary(&p, 'i')
+			called := false
+			p.browser.tone3000Fixture = &tone3000Fixture{stage: func(context.Context, tone3000.Artifact) (library.Entry, error) {
+				called = true
+				return library.Entry{Path: "late.nam"}, nil
+			}}
+			sendLibrary(&p, tea.KeyF7)
+			v := p.browser.tone3000
+			v.artifact = &tone3000.Artifact{Kind: "nam"}
+			cmd := sendLibrary(&p, tea.KeyEnter)
+			if cmd == nil {
+				t.Fatal("missing stage request")
+			}
+			req := v.active
+			switch reason {
+			case "escape":
+				sendLibrary(&p, tea.KeyEsc)
+			case "mute":
+				sendLibrary(&p, 'm')
+			case "blur":
+				applyPackMessage(&p, tea.BlurMsg{})
+				applyPackMessage(&p, tea.FocusMsg{})
+			case "shrink":
+				applyPackMessage(&p, tea.WindowSizeMsg{Width: 37, Height: 10})
+				applyPackMessage(&p, tea.WindowSizeMsg{Width: 38, Height: 10})
+			case "shutdown":
+				cancel()
+			}
+			// Simulate a successful result queued just before interruption.
+			applyPackMessage(&p, tone3000Result{request: req, entry: library.Entry{Path: "late.nam", Kind: "nam"}})
+			if p.browser.pack != nil || p.browser.tone3000 != nil || !p.muted {
+				t.Fatal("late result reached stage picker")
+			}
+			applyPackMessage(&p, cmd())
+			if called {
+				t.Fatal("started a canceled stage")
+			}
+		})
+	}
+}

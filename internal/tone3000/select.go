@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -233,13 +234,14 @@ func exchange(ctx context.Context, origin string, form url.Values) (selection, e
 	}
 	const limit = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	// A success response must omit the error member, even if empty or null.
 	var token struct {
-		Error   string `json:"error"`
-		Access  string `json:"access_token"`
-		Type    string `json:"token_type"`
-		Seconds int32  `json:"expires_in"`
+		Error   jsontext.Value `json:"error"`
+		Access  string         `json:"access_token"`
+		Type    string         `json:"token_type"`
+		Seconds int32          `json:"expires_in"`
 	}
-	if err != nil || len(data) > limit || json.Unmarshal(data, &token) != nil || token.Error != "" ||
+	if err != nil || len(data) > limit || json.Unmarshal(data, &token) != nil || token.Error != nil ||
 		!strings.EqualFold(token.Type, "bearer") || !bearerToken.MatchString(token.Access) || token.Seconds <= 0 {
 		return selection{}, errExchange
 	}

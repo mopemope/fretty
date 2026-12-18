@@ -34,12 +34,30 @@ func fixturePublisher(dir, scratch string) func(context.Context, tone3000.Artifa
 		if a.ToneID != 42 || a.ModelID != 9 || a.Kind != "nam" || a.SHA256 != fixtureDigest {
 			return library.Entry{}, errors.New("unexpected fixture")
 		}
-		path := filepath.Join(scratch, "42-9.nam")
+		if err := ctx.Err(); err != nil {
+			return library.Entry{}, err
+		}
+		// A canceled attempt can still be cleaning up when the next starts.
+		work, err := os.MkdirTemp(scratch, "attempt-*")
+		if err != nil {
+			return library.Entry{}, err
+		}
+		defer os.Remove(work)
+		path := filepath.Join(work, "42-9.nam")
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			return library.Entry{}, err
 		}
-		defer os.Remove(path)
+		info, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return library.Entry{}, err
+		}
+		defer func() {
+			if current, err := os.Lstat(path); err == nil && os.SameFile(info, current) {
+				os.Remove(path)
+			}
+		}()
 		_, err = f.Write(a.Data)
 		if err = errors.Join(err, f.Close()); err != nil {
 			return library.Entry{}, err
@@ -53,7 +71,7 @@ func TestGetNAMFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"ok", "unknown", "cancel", "denied", "state", "private", "missing credit", "changed", "changed weights", "missing weights", "changed tags", "foreign", "limit", "bad digest", "collision", "before save", "late", "quit", "blur", "shrink"} {
+	for _, mode := range []string{"ok", "unknown", "cancel", "denied", "state", "private", "missing credit", "changed", "changed weights", "missing weights", "changed tags", "foreign", "limit", "bad digest", "collision", "before save", "saving", "late", "reopened", "quit", "blur", "shrink"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			p := ampPanel(dir)
@@ -159,12 +177,13 @@ func TestGetNAMFixture(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			scratch := t.TempDir()
 			p.amp.tone3000Fixture = &tone3000Fixture{mock: mock, pin: func(tone, model int64) string {
 				if tone != 42 || model != 9 {
 					t.Fatal("wrong pin")
 				}
 				return fixtureDigest
-			}, stage: fixturePublisher(dir, t.TempDir())}
+			}, stage: fixturePublisher(dir, scratch)}
 			dest := filepath.Join(dir, "42-9.nam")
 			if mode == "collision" {
 				if err := os.WriteFile(dest, []byte("original"), 0600); err != nil {
@@ -174,6 +193,9 @@ func TestGetNAMFixture(t *testing.T) {
 			defer func() {
 				if p.controls != controls || p.amp.Next != nil || !p.muted || foreign.Load() != 0 || files.Load() > 1 || pages.Load() > 1 {
 					t.Error("side effect or repeated request")
+				}
+				if tmp, err := os.ReadDir(scratch); err != nil || len(tmp) != 0 {
+					t.Error("left temporary files", tmp, err)
 				}
 				entries, err := os.ReadDir(dir)
 				want := 0
@@ -243,6 +265,11 @@ func TestGetNAMFixture(t *testing.T) {
 			}
 			result := cmd()
 			switch mode {
+			case "reopened":
+				sendLibrary(&p, tea.KeyEsc)
+				if sendLibrary(&p, '1') == nil {
+					t.Fatal("new request missing")
+				}
 			case "late":
 				sendLibrary(&p, tea.KeyEsc)
 			case "quit":
@@ -252,6 +279,16 @@ func TestGetNAMFixture(t *testing.T) {
 			case "shrink":
 				applyPackMessage(&p, tea.WindowSizeMsg{Width: 37, Height: 10})
 			}
+			started := make(chan struct{})
+			resume := make(chan struct{})
+			if mode == "saving" {
+				publish := p.amp.tone3000Fixture.stage
+				p.amp.tone3000Fixture.stage = func(ctx context.Context, asset tone3000.Artifact) (library.Entry, error) {
+					close(started)
+					<-resume
+					return publish(ctx, asset)
+				}
+			}
 			stage := applyPackMessage(&p, result)
 			switch mode {
 			case "ok", "unknown":
@@ -260,6 +297,28 @@ func TestGetNAMFixture(t *testing.T) {
 				e := p.chooser.info[p.chooser.selected]
 				if e.CreditState != assetcredit.Verified || e.Author != "Maker" || e.Hash != fixtureDigest || e.Path != dest || files.Load() != 1 {
 					t.Fatal(e)
+				}
+			case "reopened":
+				if stage != nil || p.chooser.get.active == nil || p.chooser.get.preference != "Clean" {
+					t.Fatal("old result replaced new request")
+				}
+				sendLibrary(&p, tea.KeyEsc)
+			case "saving":
+				if stage == nil {
+					t.Fatal("missing save worker")
+				}
+				done := make(chan tea.Msg, 1)
+				go func() { done <- stage() }()
+				select {
+				case <-started:
+				case <-done:
+					t.Fatal("save worker did not start")
+				}
+				sendLibrary(&p, 'm')
+				close(resume)
+				applyPackMessage(&p, <-done)
+				if p.chooser.get != nil || p.chooser.tab != 1 {
+					t.Fatal("applied canceled save")
 				}
 			case "before save":
 				sendLibrary(&p, tea.KeyEsc)

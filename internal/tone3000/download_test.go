@@ -156,6 +156,7 @@ func TestDownloadRevalidation(t *testing.T) {
 		{"source", replaceValue("tone/42", "tone/changed"), nil, errChanged},
 		{"model", nil, replaceValue(`"id":13`, `"id":12`), errChanged},
 		{"tone", nil, replaceValue("42", "41"), errChanged},
+		{"empty error with model", nil, replaceValue("{", `{"error":"",`), errChanged},
 		{"renamed", nil, replaceValue("Two", "Three"), errChanged},
 		{"architecture", nil, replaceValue(`"1"`, `"2"`), errChanged},
 		{"destination", nil, replaceValue("/files/13", "/files/12"), errResponse},

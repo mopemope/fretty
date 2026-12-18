@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -65,14 +66,14 @@ func (v *toneView) downloadChosen(ctx context.Context, id int64, expected string
 	}
 	var fresh struct {
 		model
-		Error string `json:"error"`
-		URL   string `json:"model_url"`
+		Error jsontext.Value `json:"error"`
+		URL   string         `json:"model_url"`
 	}
 	key := strconv.FormatInt(id, 10)
 	if err := v.session.get(ctx, "models/"+key, &fresh); err != nil {
 		return nil, err
 	}
-	if fresh.Error != "" || fresh.ID != id || fresh.ToneID != chosen.ToneID ||
+	if fresh.Error != nil || fresh.ID != id || fresh.ToneID != chosen.ToneID ||
 		fresh.Name != chosen.Name || !fresh.matchesArchitecture(v.architecture) ||
 		(chosen.ContentHash != "" && fresh.ContentHash != chosen.ContentHash) {
 		return nil, errChanged

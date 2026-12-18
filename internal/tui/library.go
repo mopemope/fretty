@@ -998,7 +998,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if key == "f7" {
-		b.tone3000 = &tone3000View{source: b.tone3000Fixture, selected: -1, retry: b.tone3000Retry}
+		b.tone3000 = &tone3000View{parent: p.scanCtx, source: b.tone3000Fixture, selected: -1, retry: b.tone3000Retry}
 		return p, nil
 	}
 	if key == "f6" {

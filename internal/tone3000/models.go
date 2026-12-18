@@ -110,17 +110,17 @@ type tag struct {
 }
 
 type tone struct {
-	Tags        []tag  `json:"tags"`
-	Error       string `json:"error"`
-	ID          int64  `json:"id"`
-	Public      bool   `json:"is_public"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Gear        string `json:"gear"`
-	Format      string `json:"format"`
-	License     string `json:"license"`
-	URL         string `json:"url"`
-	UserID      int64  `json:"user_id"`
+	Tags        []tag          `json:"tags"`
+	Error       jsontext.Value `json:"error"`
+	ID          int64          `json:"id"`
+	Public      bool           `json:"is_public"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Gear        string         `json:"gear"`
+	Format      string         `json:"format"`
+	License     string         `json:"license"`
+	URL         string         `json:"url"`
+	UserID      int64          `json:"user_id"`
 	User        struct {
 		ID       int64  `json:"id"`
 		Username string `json:"username"`
@@ -148,7 +148,7 @@ func (s selection) details(ctx context.Context) (*toneView, error) {
 	if err := s.get(ctx, "tones/"+strconv.FormatInt(s.toneID, 10), &t); err != nil {
 		return nil, err
 	}
-	if t.Error != "" || t.ID != s.toneID {
+	if t.Error != nil || t.ID != s.toneID {
 		return nil, errResponse
 	}
 	if !t.Public {
@@ -210,16 +210,16 @@ type modelPage struct {
 
 // A missing or null count must not turn a malformed response into an empty page.
 type pageResponse struct {
-	Error string  `json:"error"`
-	Data  []model `json:"data"`
-	Page  int     `json:"page"`
-	Size  int     `json:"page_size"`
-	Total *int    `json:"total"`
-	Pages *int    `json:"total_pages"`
+	Error jsontext.Value `json:"error"`
+	Data  []model        `json:"data"`
+	Page  int            `json:"page"`
+	Size  int            `json:"page_size"`
+	Total *int           `json:"total"`
+	Pages *int           `json:"total_pages"`
 }
 
 func (p pageResponse) valid(id int64, page int, architecture string) bool {
-	if p.Error != "" || p.Page != page || p.Size != pageSize || p.Data == nil || p.Total == nil || p.Pages == nil {
+	if p.Error != nil || p.Page != page || p.Size != pageSize || p.Data == nil || p.Total == nil || p.Pages == nil {
 		return false
 	}
 	total, pages := *p.Total, *p.Pages

@@ -242,6 +242,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.rigSlots = nil
 			p.pendingInput = nil
 			p.closeChooser()
+			p.browser.closeTone3000()
 			p.browser.interruptSwitch()
 			p.editNotice = ""
 			p.mute(true)
@@ -254,10 +255,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.browser.interruptSwitch()
 		p.pendingInput = nil
 		p.closeChooser()
+		p.browser.closeTone3000()
 		p.blurred = true
 		p.mute(true)
 	case tea.KeyPressMsg:
 		key := msg.Keystroke()
+		if key == "m" && p.browser != nil && p.browser.tone3000 != nil {
+			p.mute(true)
+			p.browser.closeTone3000()
+			return p, nil
+		}
 		if key == "ctrl+c" && p.browser != nil {
 			p.browser.closeTone3000()
 		}
