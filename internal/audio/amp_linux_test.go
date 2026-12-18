@@ -244,11 +244,23 @@ func TestAmpRestart(t *testing.T) {
 						if err != nil || len(saved.Rig.Blocks) != 2 || saved.Rig.Blocks[0].Role != "pedal" || filepath.Clean(saved.Rig.Blocks[1].File) != cfg.ModelFile {
 							t.Fatal(saved, err)
 						}
+						send("n")
+						wait("Enter Replace muted")
+						send("\r")
+						wait("o Tones")
+						send("s")
+						wait("Overwrite Rig?")
+						send("y")
+						wait("Saved Drive.json")
+						swapped, err := cfg.LoadRig("Drive.json")
+						if err != nil || len(swapped.Rig.Blocks) != 2 || swapped.Rig.Blocks[0].Role != "pedal" || filepath.Clean(swapped.Rig.Blocks[1].File) != file {
+							t.Fatal(swapped, err)
+						}
 						send("p")
 						wait("Remove Pedal NAM")
 						send("\x1b[F\r")
 						wait("o Tones")
-						want = 4
+						want = 5
 					} else if !strings.Contains(frame, "Clean amp.nam") {
 						t.Fatal(frame)
 					}

@@ -67,6 +67,7 @@ Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devi
 
 Press **o Tones** and use ↑/↓ and Enter to choose a fictional standalone NAM or a complete Rig. At 80×24 you can see the signal chain and [Amp knobs](#panel-keys) together.
 
+- On **Sunset Crunch**, press **n Amp** → ↓ → Enter to replace Ember 45 with **Pearl 22**. Gold Drive, the cabinet and the knob settings stay in place. Press `s` → `y` to overwrite the demo Rig or Shift+S to name a copy.
 - Try `o` → Enter for **Ember 45.nam**, then `c` → Enter to add a Cab IR. Press `c` → ↓ → Enter to replace it, or `c` → End → Enter to remove it. Esc cancels. Cab changes keep your knob settings.
 - Press **p Pedal** → ↓ → Enter to add **Silk Comp** before Ember 45. Repeat to replace it with **Red Boost**. Use `p` → End → Enter to remove it. The preview follows the selection.
 - With a standalone NAM selected, adjust the knobs and press **s Save Rig**. Type a name and press Enter. Switch tones, then press `o` → End → Enter to recall the latest **SAVED** Rig. Demo saves stay in memory until you quit.
@@ -143,8 +144,9 @@ Open **o Tones** again to switch back to a **NAM** row. A standalone NAM inherit
 
 ### Edit and save a loaded Rig
 
-On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with `1`–`4` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing pedals, switching cabinets or saving a Rig.
+On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with `1`–`4` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
 
+- **n Amp** replaces just the amp NAM. Choose a capture from `model_dir` or **Open local .nam…**. The list includes all usable NAMs. Use Tab to select the target if the Rig has multiple amp stages. Unclassified NAMs are eligible too. Press Enter to apply muted or Esc to cancel. The pedal, Cab IR, Gate, EQ, gains and stage settings stay in place. Check whether the new capture already includes a cabinet and check levels before unmuting. Use **o Tones** to switch the entire sound.
 - **c Cab IR** opens the WAV list. If the Rig has multiple cabinets, Tab selects the target stage. Choose a WAV to replace it or **Remove Cab IR** to remove that stage. Press Enter to apply muted. Other stages and current knob settings are kept. The Rig file stays unchanged until you save.
 - **s Save** mutes and shows the loaded file. Press **y** to replace it, **a** for Save As or Esc to cancel. The file is rewritten from the Rig settings, so comments and formatting are lost. A changed, missing or symlinked file cannot be overwritten.
 - **Shift+S Save As** creates a new file under the same rules as a standalone NAM save. After saving, the new copy becomes the active Rig and subsequent overwrites target it.

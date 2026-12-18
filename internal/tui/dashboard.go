@@ -123,8 +123,11 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			}
 		}
 	}
+	swap := p.canSwapAmp()
 	pedal := p.demoTick != nil || p.canChoosePedal()
-	if pedal {
+	if swap {
+		load = "o Tones  p Pedal  n Amp  c Cab IR"
+	} else if pedal {
 		load += "  p Pedal"
 	}
 	if p.canSaveRig() {
@@ -132,14 +135,18 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		if p.hasSavedRig() {
 			save = "  s Save  S Save As"
 		}
-		if ansi.StringWidth(load+save) > w {
+		if !swap && ansi.StringWidth(load+save) > w {
 			load = "o Tones  c Cab IR"
 			if pedal {
 				load += "  p Pedal"
 			}
-			if ansi.StringWidth(load+save) > w {
-				save = "  s Save"
-			}
+		}
+		if ansi.StringWidth(load+save) > w {
+			save = "  s Save"
+		}
+		if swap && ansi.StringWidth(load+save) > w {
+			load = "o Tones p Pedal n Amp c Cab"
+			save = " s Save"
 		}
 		load += save
 	}

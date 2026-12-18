@@ -16,7 +16,9 @@ PRE observes the selected input even while muted. Mute feeds silence to NAM hist
 
 [Standalone NAM sessions](../internal/dsp/nam_file.go) use one unity-gain stage with 100% Mix, Gate disabled and flat master EQ. An optional terminal Cab IR reuses the existing mono or stereo FIR processing before master EQ. A separate probe checks the tail before the stopped switch. Amp retains the NAM and IR bytes for rollback and uses the same settings snapshot as a Rig. When a device open fails during model switching, rollback restores the settings with fresh processing history from the retained model bytes.
 
-[Pedal edits](../internal/library/pedal_edit.go) use the stopped Rig switch. The first pedal on a standalone NAM converts the current settings and pinned amp and optional cabinet references to an unsaved Rig. Preparation rechecks the assets and probes the chain before restarting muted. Removing the pedal leaves the session in Rig mode. The first save establishes the file identity for subsequent overwrites.
+[Amp and pedal edits](../internal/library/nam_edit.go) use the stopped Rig switch. Amp replacement preserves the stage ID, routing, gain, EQ, Mix, bypass and correction flags. The replacement supplies its own hash and credits and uses its default model size. Its role resets to unknown because the previous capture’s classification may no longer apply.
+
+The first pedal on a standalone NAM converts the current settings and pinned amp and optional cabinet references to an unsaved Rig. Preparation rechecks the assets and probes the chain before restarting muted. Removing the pedal leaves the session in Rig mode. The first save establishes the file identity for subsequent overwrites.
 
 Amp Tones reads Rig metadata on the scan worker, then rechecks the selected file hash and uses Library preparation for a muted restart. Saved gains belong to the candidate. Rollback uses the previous gain targets and edits. A previous Rig is rebuilt from its pinned files, so missing or changed assets can prevent rollback. The standalone NAM and Cab IR use retained bytes.
 

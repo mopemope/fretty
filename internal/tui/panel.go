@@ -330,9 +330,18 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		}
+		if key == "n" && !msg.IsRepeat && p.canSwapAmp() {
+			if p.demoTick != nil {
+				p.openDemoChoices(key)
+				return p, nil
+			}
+			p.chooser = &chooser{stage: ampStage, namTargets: library.AmpTargets(p.rig.Blocks), wait: spinner.New()}
+			cmd := p.scanChoices()
+			return p, cmd
+		}
 		if key == "p" && !msg.IsRepeat && p.canChoosePedal() {
 			_, targets := p.pedalTargets()
-			p.chooser = &chooser{pedal: true, pedalTargets: targets, wait: spinner.New()}
+			p.chooser = &chooser{stage: pedalStage, namTargets: targets, wait: spinner.New()}
 			cmd := p.scanChoices()
 			return p, cmd
 		}

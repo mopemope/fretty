@@ -61,10 +61,17 @@ func newSearchableNAM(path, hash string) searchableNAM {
 	return searchableNAM{namChoice{path, hash}, strings.ToLower(label)}
 }
 
+type namStage string
+
+const (
+	pedalStage namStage = "Pedal"
+	ampStage   namStage = "Amp"
+)
+
 type chooser struct {
-	pedal                                bool
-	pedalTargets                         []int
-	pedalRow                             int
+	stage                                namStage
+	namTargets                           []int
+	namRow                               int
 	saveRig, overwrite                   bool
 	cabIndex                             int
 	get                                  *tone3000View
@@ -154,7 +161,7 @@ func (p panel) scanChoices() tea.Cmd {
 	c.id++
 	id := c.id
 	cab := c.cab
-	includeRigs := !cab && !c.rig && !c.pedal
+	includeRigs := !cab && !c.rig && c.stage == ""
 	var rigDir string
 	var dirs config.AssetDirs
 	if includeRigs {
@@ -241,9 +248,9 @@ func (c *chooser) filter() {
 		if c.hasCab {
 			c.visible = append(c.visible, removeCab)
 		}
-	} else if c.pedal {
+	} else if c.stage != "" {
 		c.visible = append(c.visible, localNAM)
-		if len(c.pedalTargets) > 0 {
+		if c.stage == pedalStage && len(c.namTargets) > 0 {
 			c.visible = append(c.visible, removePedal)
 		}
 	} else if !c.rig {
@@ -378,9 +385,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if key == "left" || key == "shift+tab" {
 				step = -1
 			}
-			if c.pedal {
-				if n := len(c.pedalTargets); n > 1 {
-					c.pedalRow = (c.pedalRow + n + step) % n
+			if c.stage != "" {
+				if n := len(c.namTargets); n > 1 {
+					c.namRow = (c.namRow + n + step) % n
 				}
 				return p, nil
 			}
@@ -486,7 +493,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.details.pages[0].fields[0] = detailField{"Path", e.Path}
 		}
 	case "k":
-		if c.cab || c.pedal || c.rig || p.amp.Audition.Hash == "" || msg.IsRepeat || p.take.Busy() {
+		if c.cab || c.stage != "" || c.rig || p.amp.Audition.Hash == "" || msg.IsRepeat || p.take.Busy() {
 			return p, nil
 		}
 		if !p.muted {
@@ -541,16 +548,19 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 			return result
 		}
 	}
-	if c.cab || c.pedal {
-		if p.rig != nil || c.pedal {
+	if c.cab || c.stage != "" {
+		if p.rig != nil || c.stage != "" {
 			q := p.ampSnapshot()
 			prepare := library.PrepareCabEdit
 			kind := "ir"
 			bypass, index := p.controls.Bypassed(), c.cabIndex
-			if c.pedal {
+			if c.stage != "" {
 				prepare, kind, index = library.PreparePedalEdit, "nam", -1
-				if len(c.pedalTargets) > 0 {
-					index = c.pedalTargets[c.pedalRow]
+				if c.stage == ampStage {
+					prepare = library.PrepareAmpEdit
+				}
+				if len(c.namTargets) > 0 {
+					index = c.namTargets[c.namRow]
 				}
 			}
 			entry := c.info[namChoice{path, hash}]
@@ -666,14 +676,14 @@ func (p panel) chooserLines(w int, state string) []string {
 	title := "Tones  " + state
 	if c.cab {
 		title = "CAB IR  " + state
-	} else if c.pedal {
-		title = "PEDAL NAM  " + state
+	} else if c.stage != "" {
+		title = strings.ToUpper(string(c.stage)) + " NAM  " + state
 	}
 	if c.editing == "" && p.pendingInput == nil {
 		title += "  m Mute"
 	}
 	lines := []string{title, "Playing: " + current}
-	if c.hasCab && !c.cab && !c.pedal && p.height >= 11 {
+	if c.hasCab && !c.cab && c.stage == "" && p.height >= 11 {
 		lines = append(lines, "Replaces current Cab: "+p.cabName())
 	}
 	if p.amp != nil && p.amp.Disabled != "" {
@@ -701,12 +711,12 @@ func (p panel) chooserLines(w int, state string) []string {
 	}
 	tabs := toneTabs
 	tabs[c.tab] = accent.Render("[" + tabs[c.tab] + "]")
-	if c.pedal {
+	if c.stage != "" {
 		target := "Add before amp"
-		if len(c.pedalTargets) > 0 {
-			i := c.pedalTargets[c.pedalRow]
-			target = fmt.Sprintf("Pedal #%d · %s", i+1, cleanLabel(filepath.Base(p.rig.Blocks[i].File)))
-			if len(c.pedalTargets) > 1 {
+		if len(c.namTargets) > 0 {
+			i := c.namTargets[c.namRow]
+			target = fmt.Sprintf("%s #%d · %s", c.stage, i+1, cleanLabel(filepath.Base(p.rig.Blocks[i].File)))
+			if len(c.namTargets) > 1 {
 				target = "Tab · " + target
 			}
 		}
@@ -745,7 +755,9 @@ func (p panel) chooserLines(w int, state string) []string {
 		action := "Enter Search  Esc Cancel"
 		if c.editing == "Path" {
 			action = "Enter Load muted  Esc Cancel"
-			if c.pedal {
+			if c.stage == ampStage {
+				lines = append(lines, "Choose an amp .nam")
+			} else if c.stage == pedalStage {
 				lines = append(lines, "Choose a pedal .nam")
 			} else if !c.cab {
 				lines = append(lines, "Cabinet unknown · no IR added")
@@ -756,7 +768,9 @@ func (p panel) chooserLines(w int, state string) []string {
 		return append(lines, c.editing, c.input.view(c.text, w), action)
 	}
 	status := "Cabinet unknown · no IR added"
-	if c.pedal {
+	if c.stage == ampStage {
+		status = "Keep pedal, Cab and settings · check built-in cab"
+	} else if c.stage == pedalStage {
 		status = "Select a pedal capture · all NAMs shown"
 	} else if c.cab {
 		status = "48 kHz WAV · up to 4096 samples"
@@ -778,7 +792,7 @@ func (p panel) chooserLines(w int, state string) []string {
 			status = "No matches · / Search"
 		}
 	}
-	if !c.cab && !c.pedal && !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
+	if !c.cab && c.stage == "" && !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
 		lines = append(lines, "k Keep in My Tones · current NAM")
 	}
 	lines = append(lines, status)
@@ -821,6 +835,8 @@ func (p panel) chooserLines(w int, state string) []string {
 		action = ""
 	case c.selected == localNAM || c.selected == localCab:
 		action = "Type path"
+	case c.stage == ampStage:
+		action = "Replace muted"
 	}
 	back := binding("Esc", "Back")
 	footer := shortHelp(back)
@@ -898,4 +914,15 @@ func (p panel) canChoosePedal() bool {
 	}
 	amp, _ := p.pedalTargets()
 	return amp >= 0
+}
+
+func (p panel) hasRigAmp() bool {
+	if p.demoTick != nil {
+		return !p.demoNAM
+	}
+	return p.amp != nil && p.amp.Disabled == "" && p.rig != nil && len(library.AmpTargets(p.rig.Blocks)) > 0
+}
+
+func (p panel) canSwapAmp() bool {
+	return p.page == 0 && !p.menuOpen && p.canNavigate() && p.hasRigAmp()
 }

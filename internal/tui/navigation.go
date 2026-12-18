@@ -106,6 +106,9 @@ func (p panel) helpLines(w int, state string) []string {
 		if p.demoTick != nil || p.amp != nil && p.amp.Disabled == "" && (p.rig != nil || len(p.amp.Blocks) > 0) {
 			lines = append(lines, "p Pedal NAM · Before amp")
 		}
+		if p.hasRigAmp() {
+			lines = append(lines, "n Amp · Replace amp NAM only")
+		}
 		if p.hasSavedRig() && (p.amp != nil || p.demoTick != nil) {
 			lines = append(lines, "c Cab IR  s Overwrite  S Save As")
 		} else if p.demoTick != nil || p.amp != nil && p.rig != nil {

@@ -68,21 +68,29 @@ type demoSnapshot struct {
 // or the stopped audio switch.
 func (p *panel) openDemoChoices(key string) {
 	cab := key == "c"
-	c := &chooser{cab: cab, pedal: key == "p"}
+	c := &chooser{cab: cab}
+	switch key {
+	case "p":
+		c.stage = pedalStage
+	case "n":
+		c.stage = ampStage
+	}
 	for _, d := range demoRigs {
-		if c.pedal {
+		if c.stage == pedalStage {
 			c.visible = append(c.visible, namChoice{path: d.pedal + ".nam"})
+		} else if c.stage == ampStage {
+			c.visible = append(c.visible, namChoice{path: d.amp + ".nam"})
 		} else if cab {
 			c.visible = append(c.visible, namChoice{path: d.cab + ".wav"})
 		} else {
 			c.visible = append(c.visible, namChoice{path: "NAM   " + d.amp + ".nam"})
 		}
 	}
-	if c.pedal {
+	if c.stage == pedalStage {
 		if p.demoPedal != "" {
 			c.visible = append(c.visible, removePedal)
 		}
-	} else if !cab {
+	} else if !cab && c.stage == "" {
 		for i, saved := range p.demoSaved {
 			prefix := "SAVED "
 			if i < len(demoRigs) {
@@ -90,11 +98,13 @@ func (p *panel) openDemoChoices(key string) {
 			}
 			c.visible = append(c.visible, namChoice{path: prefix + saved.name})
 		}
-	} else if p.demoCab != "" {
+	} else if cab && p.demoCab != "" {
 		c.visible = append(c.visible, removeCab)
 	}
 	c.selected = c.visible[0]
-	if c.pedal && p.demoPedal != "" {
+	if c.stage == ampStage {
+		c.selected = c.visible[p.demoIndex]
+	} else if c.stage == pedalStage && p.demoPedal != "" {
 		c.selected = namChoice{path: p.demoPedal + ".nam"}
 	} else if cab && p.demoCab != "" {
 		c.selected = namChoice{path: p.demoCab}
@@ -120,9 +130,11 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 func (p *panel) applyDemoChoice(i int) {
 	c := p.chooser
 	switch {
+	case c.stage == ampStage:
+		p.demoIndex = i
 	case c.selected == removePedal:
 		p.demoPedal = ""
-	case c.pedal:
+	case c.stage == pedalStage:
 		p.demoNAM, p.demoPedal = false, demoRigs[i].pedal
 	case c.selected == removeCab:
 		p.demoCab = ""
@@ -155,7 +167,7 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 			action = "Remove muted"
 		}
 	}
-	if c.pedal {
+	if c.stage == pedalStage {
 		title, hint = "PEDAL NAM", "Add before "+demoRigs[p.demoIndex].amp+".nam"
 		if p.demoPedal != "" {
 			hint = p.demoPedal + ".nam → " + demoRigs[p.demoIndex].amp + ".nam"
@@ -165,7 +177,10 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 			action = "Remove muted"
 		}
 	}
-	if !c.cab && !c.pedal && len(p.demoSaved) > len(demoRigs) {
+	if c.stage == ampStage {
+		title, hint, action = "AMP NAM", "Replace "+demoRigs[p.demoIndex].amp+".nam · Keep other stages", "Replace muted"
+	}
+	if !c.cab && c.stage == "" && len(p.demoSaved) > len(demoRigs) {
 		hint = "End · Newest Rig"
 	}
 	lines := []string{accent.Render(title) + "  DEMO (silent)  " + state, hint}
