@@ -26,6 +26,7 @@ type panel struct {
 	recorder   Recorder
 	take       recording.Status
 	browser    *browser
+	rigSlots   *rigSlotMenu
 	comparison *Comparison
 	editor
 	tunerDisplay
@@ -210,6 +211,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.width, p.height = msg.Width, msg.Height
 		if p.small() {
 			p.help, p.menuOpen = false, false
+			p.rigSlots = nil
 			p.browser.interruptSwitch()
 			p.editNotice = ""
 			p.mute(true)
@@ -218,6 +220,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.blurred = false
 	case tea.BlurMsg:
 		p.help, p.menuOpen = false, false
+		p.rigSlots = nil
 		p.browser.interruptSwitch()
 		p.blurred = true
 		p.mute(true)
@@ -233,6 +236,24 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Library owns its own repeat and cancellation rules.
 		if key == "esc" && msg.IsRepeat && (p.browser == nil || !p.browser.visible) {
 			return p, nil
+		}
+		if p.browser.recallingRigSlot() {
+			switch key {
+			case "m", "esc", "q", "ctrl+c":
+				p.browser.interruptSwitch()
+				p.mute(true)
+				if key == "m" || key == "esc" {
+					return p, nil
+				}
+			default:
+				return p, nil
+			}
+		}
+		if p.rigSlots != nil {
+			if key != "q" && key != "ctrl+c" {
+				return p.rigSlotKey(msg)
+			}
+			p.rigSlots = nil
 		}
 		if p.menuOpen && key != "ctrl+c" && key != "m" && key != "q" {
 			p.menuKey(key, msg.IsRepeat)
@@ -263,6 +284,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		p.clearSwitchNotice()
+		if key == rigSlotsKey && !msg.IsRepeat && p.canOpenRigSlots() {
+			p.openRigSlots()
+			return p, nil
+		}
 		if p.comparison != nil {
 			switch key {
 			case "c":
@@ -305,7 +330,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 		} else {
-			if p.browser != nil && key != "ctrl+c" {
+			if p.browser != nil && key != "ctrl+c" && !p.browser.recallingRigSlot() {
 				if key == "m" && p.browser.visible && (!p.muted || p.browser.midiTarget != nil || p.browser.pack != nil) {
 					p.browser.interruptSwitch()
 					p.mute(true)
@@ -438,7 +463,7 @@ func gainRow(label string, db int, selected bool, width int) string {
 }
 
 func (p panel) contentWidth() int {
-	if b := p.browser; b != nil && b.visible && b.showList() && p.width-2 >= minPaneWidth && !p.tuning() && p.comparison == nil {
+	if b := p.browser; p.rigSlots == nil && b != nil && b.visible && b.showList() && p.width-2 >= minPaneWidth && !p.tuning() && p.comparison == nil {
 		return min(139, p.width-2)
 	}
 	return max(0, min(68, p.width-2))
@@ -481,6 +506,10 @@ func (p panel) View() tea.View {
 		v.SetContent(p.layout(lines))
 		return v
 	}
+	if p.rigSlots != nil {
+		v.SetContent(p.layout(p.rigSlotLines(state)))
+		return v
+	}
 	v.SetContent(p.layout(p.ampLines(w, state)))
 	return v
 }
@@ -499,7 +528,7 @@ func (p panel) ampLines(w int, state string) []string {
 	if b := p.browser; b != nil && b.visible && b.pack != nil && b.details == nil {
 		return p.packLines()
 	}
-	if b := p.browser; b != nil && b.visible && b.switching && !p.quitting {
+	if b := p.browser; b != nil && (b.visible || b.recallingRigSlot()) && b.switching && !p.quitting {
 		return p.switchLines(w)
 	}
 	if p.comparison != nil {

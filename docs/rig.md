@@ -14,6 +14,14 @@ Start with + to add a NAM or IR. Select a stage with ←/→. Enter replaces tha
 
 The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`). Deleted entries can remain while undoable. Ctrl+P then y permanently clears selection history including undo. Check unsaved changes before quitting.
 
+## Rig slots
+
+In Library, highlight a saved Rig and press F11 to open **Assign to 1–3**. Pick one of the three numbered slots and press Enter. Confirm with y to replace an occupied slot. Delete followed by y clears only the selected slot. Esc backs out. Library Help (?) lists the slot keys.
+
+On the Amp screen, press F11, pick a slot, then press Enter to recall it. Opening the menu leaves the current sound alone. Recall mutes before preparation and leaves Amp muted after the switch. Check the loaded Rig and the PRE meter before pressing u. Use m to mute or Esc to cancel during preparation. In the offline Library, use F11 and r to recall into the editable draft. Use u in the Library to undo a draft change.
+
+Slots belong to the active Library and keep their numbers across restarts and rescans. A renamed or removed Rig shows **Missing** after a rescan. A modified Rig shows **Changed**. Press F5 in Library to rescan, then select the intended Rig and assign it again.
+
 ## Audition a Local Tone Pack
 
 In Library, press F6 to open Local Tone Pack. Tab switches NAM and IR, Page Up and Page Down choose one folder, and ↑/↓ pick a file. The folders come from the configured model and IR directories. Press a to inspect the selected file and check compatibility, then Esc to return. Use j/l to choose the target stage before Enter to try a replacement, or use + to add a stage.

@@ -306,6 +306,7 @@ type libraryResult struct {
 	request          library.SwitchRequest
 	review           *proposalView
 	edited           *library.Draft
+	slotDraft        *config.Preset
 	loadedRig        bool
 	next, backup     *library.Ready
 	fade             *library.Fade
@@ -323,7 +324,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		}
 		b.request = library.SwitchRequest{}
 	}
-	if msg.edited != nil || msg.saved != "" {
+	if msg.edited != nil || msg.slotDraft != nil || msg.saved != "" {
 		defer b.trackDraft(b.draft.Preset, b.savedPreset)
 	}
 	if msg.edited != nil {
@@ -352,7 +353,9 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	}
 	if b.interrupted {
 		b.interrupted = false
-		b.visible = b.session.Return == nil
+		if msg.request.Action != recallRigSlot {
+			b.visible = b.session.Return == nil
+		}
 		b.notice = "Switch canceled"
 		b.status = ""
 		return p, nil
@@ -376,6 +379,12 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 			b.notice = "Switch failed, kept previous Rig"
 		}
 		b.status = msg.err.Error()
+		return p, nil
+	}
+	if msg.slotDraft != nil {
+		b.draft.Change(*msg.slotDraft)
+		b.draft.Index = 0
+		b.status = "Rig recalled to draft"
 		return p, nil
 	}
 	if msg.edited != nil {
@@ -1142,7 +1151,9 @@ func (p panel) switchWorker(key string, target *library.Entry, request library.S
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
 	b.switching, b.busy = true, true
-	b.midiTarget = target
+	if key != recallRigSlot {
+		b.midiTarget = target
+	}
 	evaluate, restore := b.session.Evaluate, b.session.Return
 	if begin := b.session.BeginSwitch; begin != nil {
 		ctx = begin(ctx, !p.muted && evaluate != nil)
@@ -1171,11 +1182,19 @@ func (p panel) switchWorker(key string, target *library.Entry, request library.S
 				// Load, check the catalog hash and pin assets off the event loop.
 				d := library.Draft{Preset: q}
 				if err := d.Apply("enter", *target); err != nil {
-					return libraryResult{request: request, err: err}
+					if key == recallRigSlot {
+						err = fmt.Errorf("F5 Scan / reassign slot: %w", err)
+					}
+					result.err = err
+					return result
 				}
 				q = d.Preset
 				if ctx.Err() != nil {
 					result.err = ctx.Err()
+					return result
+				}
+				if offline && key == recallRigSlot {
+					result.slotDraft = &q
 					return result
 				}
 			}

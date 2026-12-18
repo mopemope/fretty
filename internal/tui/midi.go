@@ -43,7 +43,7 @@ func (d *midiParser) feed(v byte) (midiEvent, bool) {
 
 func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 	b := p.browser
-	if b == nil || b.session.Offline || b.session.Return != nil || p.blurred || p.small() || p.comparison != nil || p.rig == nil {
+	if b == nil || b.session.Offline || b.session.Return != nil || p.rigSlots != nil || p.blurred || p.small() || p.comparison != nil || p.rig == nil {
 		return p, nil
 	}
 	on := e.value >= 64

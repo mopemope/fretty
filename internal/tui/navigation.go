@@ -88,6 +88,9 @@ func (p panel) helpLines(w int, state string) []string {
 			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
+		if p.page == 0 && p.browser != nil {
+			lines = append(lines, "F11 Recall a Rig slot from Amp")
+		}
 		lines = append(lines, p.actions(w)...)
 		lines = append(lines, "u Unmute  r Clear peaks")
 		if p.hasEffects {
@@ -203,6 +206,9 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 		if b.notice != "" {
 			required = append(required, b.notice)
+			if b.status != "" {
+				switchDetail = fmt.Sprintf("%q", b.status)
+			}
 		}
 		if b.restartLabel != "" {
 			switchDetail = b.restartLabel
