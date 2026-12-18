@@ -32,6 +32,7 @@ var (
 )
 
 type Result struct {
+	*GuideResult `json:",inline"`
 	Measurements []Measurement `json:"measurements,omitempty"`
 	Batch        string        `json:"batch,omitempty"`
 	Version      int           `json:"version"`
@@ -48,7 +49,13 @@ func Failure(err error) Result {
 	switch err {
 	case Changed, Unknown, Missing, Unsupported, NoMatch:
 		r.Code = err.Error()
-		r.Hints = []string{"TONE3000: 80s metal high gain full rig amp cab", "TONE3000: tight high gain amp head + closed back 4x12 cab IR"}
+		r.Hints = []string{map[error]string{
+			Changed:     "Search again and reselect the current file.",
+			Unknown:     "Confirm whether the capture includes a cabinet.",
+			Missing:     "Select a confirmed cabinet IR for this Head.",
+			Unsupported: "Check model compatibility and Rig settings.",
+			NoMatch:     "Try fewer search terms or check your local folders.",
+		}[err]}
 	case baseUnavailable, outOfRange, Invalid, Double, ConfigError, libraryError, importFailed, cancelled:
 		r.Code = err.Error()
 	}
@@ -95,14 +102,38 @@ func mentionsDevice(s string, a config.Audio) bool {
 	return a.InputDevice != "" && strings.Contains(s, a.InputDevice) || a.OutputDevice != "" && strings.Contains(s, a.OutputDevice)
 }
 
+func safeField(s string, audio config.Audio) string {
+	if mentionsDevice(s, audio) {
+		return ""
+	}
+	return clean(s)
+}
+
+func searchFields(e library.Entry, audio config.Audio) []string {
+	field := func(s string) string { return safeField(s, audio) }
+	fields := []string{field(e.Name), field(e.Make), field(e.Gear), field(e.Model)}
+	for _, tag := range e.Tags {
+		if t := field(tag); t != "" {
+			fields = append(fields, t)
+		}
+	}
+	return fields
+}
+
+func candidate(e library.Entry, name string, audio config.Audio) (Asset, error) {
+	cr, err := credit(e)
+	if err != nil {
+		return Asset{}, err
+	}
+	cr.Author, cr.License = safeField(cr.Author, audio), safeField(cr.License, audio)
+	if mentionsDevice(cr.Source, audio) {
+		cr.Source = ""
+	}
+	return Asset{Ref: Ref{id(e), e.Hash, "要確認"}, Kind: e.Kind, Name: name, Credit: cr}, nil
+}
+
 // SearchLocal excludes device names even when copied into model metadata.
 func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
-	field := func(s string) string {
-		if mentionsDevice(s, audio) {
-			return ""
-		}
-		return clean(s)
-	}
 	if q.Kind != "" && q.Kind != "nam" && q.Kind != "ir" || clean(q.Query) != q.Query {
 		return Failure(Invalid)
 	}
@@ -114,28 +145,19 @@ entries:
 		if e.Kind != "nam" && e.Kind != "ir" || q.Kind != "" && q.Kind != e.Kind {
 			continue
 		}
-		fields := []string{field(e.Name), field(e.Make), field(e.Gear), field(e.Model)}
-		for _, tag := range e.Tags {
-			if t := field(tag); t != "" {
-				fields = append(fields, t)
-			}
-		}
+		fields := searchFields(e, audio)
 		text := strings.ToLower(strings.Join(fields, " "))
 		for _, w := range words {
 			if !strings.Contains(text, w) {
 				continue entries
 			}
 		}
-		cr, err := credit(e)
+		a, err := candidate(e, fields[0], audio)
 		if err != nil {
 			miss = Changed
 			continue
 		}
-		cr.Author, cr.License = field(cr.Author), field(cr.License)
-		if mentionsDevice(cr.Source, audio) {
-			cr.Source = ""
-		}
-		r.Assets = append(r.Assets, Asset{Ref: Ref{id(e), e.Hash, "要確認"}, Kind: e.Kind, Name: fields[0], Credit: cr})
+		r.Assets = append(r.Assets, a)
 		r.Count++
 		if r.Count == 5 {
 			break
@@ -179,26 +201,29 @@ func Decode(data []byte, v any) error {
 	}
 	return nil
 }
-func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
+
+func referencedEntry(c *library.Catalog, ref Ref, kind string) (library.Entry, Credit, error) {
 	for _, e := range c.Entries {
-		if e.Kind == kind && id(e) == ref.ID && e.Hash == ref.SHA && ref.SHA != "" {
-			if !dsp.DirectAssetPath(e.Path) {
-				return dsp.Block{}, Changed
-			}
-			b := e.Block(kind)
-			b.Role = ref.Role
-			b.ToneAsset = true
-			// Search tags are not part of the reviewed proposal.
-			b.Tags = nil
+		if e.Kind == kind && e.Hash == ref.SHA && ref.SHA != "" && id(e) == ref.ID && dsp.DirectAssetPath(e.Path) {
 			cr, err := credit(e)
-			if err != nil {
-				return dsp.Block{}, err
-			}
-			b.Author, b.Source, b.License = cr.Author, cr.Source, cr.License
-			return b, nil
+			return e, cr, err
 		}
 	}
-	return dsp.Block{}, Changed
+	return library.Entry{}, Credit{}, Changed
+}
+
+func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
+	e, cr, err := referencedEntry(c, ref, kind)
+	if err != nil {
+		return dsp.Block{}, err
+	}
+	b := e.Block(kind)
+	b.Role = ref.Role
+	b.ToneAsset = true
+	// Search tags are not part of the reviewed proposal.
+	b.Tags = nil
+	b.Author, b.Source, b.License = cr.Author, cr.Source, cr.License
+	return b, nil
 }
 
 // Resolve constructs a fresh serial chain. Caller-supplied prose is never displayed.

@@ -8,7 +8,7 @@ bin/fretty tui --library
 bin/fretty rig check --file ./clean.toml
 ```
 
-These commands run offline. The standalone editor opens without starting an audio stream. For your first capture, follow [the NAM quickstart](../README.md#choose-a-nam-model). With no model folder configured, create a directory named `models` beside your config file, set `model_dir = "models"` above `[audio]`, then press F5 to reload. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals](tone.md) and F5 refreshes settings and files.
+These commands run offline. The standalone editor opens without starting an audio stream. For your first capture, follow [the NAM quickstart](../README.md#choose-a-nam-model). With no model folder configured, create a directory named `models` beside your config file, set `model_dir = "models"` above `[audio]`, then press F5 to reload. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
 
 Start with + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename or s to save under a new name. Use .toml or .json. Save As refuses overwrites and writes asset references relative to the saved Rig.
 

@@ -2,7 +2,7 @@
 
 **Experimental guitar amp for Linux.** Play through a local Neural Amp Modeler (NAM) capture, build a Rig in the terminal and watch input and output peaks. Supply your own NAM files and any impulse responses (IRs) you want to use. The silent demo and dry input need neither.
 
-[Install on Linux](#install-on-linux) · [Play through your own hardware](#play-through-your-own-hardware) · [Try without audio](#try-without-audio) · [Choose a NAM model](#choose-a-nam-model) · [Troubleshooting](#troubleshooting)
+[Install on Linux](#install-on-linux) · [Play through your own hardware](#play-through-your-own-hardware) · [Try without audio](#try-without-audio) · [Choose a NAM model](#choose-a-nam-model) · [Create your first tone with AI](#create-your-first-tone-with-ai) · [Troubleshooting](#troubleshooting)
 
 ## Install on Linux
 
@@ -120,11 +120,11 @@ Open the silent editor with `./bin/fretty tui --library`. Use F5 to rescan, sele
 - **PipeWire dropouts** have been heard in [hardware tests](docs/tui-meter-device-test.md). Try `./bin/fretty tui --block-frames 256` for one comparison with the same setup. This leaves the template at 128 frames. The server may negotiate different periods. The problem remains open.
 - **Tested example** — ZOOM AMS-22 left input to Realtek ALC289 stereo speakers worked for [dry input](docs/pr1-5-device-test.md) and [NAM](docs/nam-device-test.md). Other hardware is unverified.
 
-## AI and local tone planning
+## Create your first tone with AI
 
-With a configured `model_dir`, an AI host can search local assets, propose up to three options and compare them offline using the built-in synthetic riff. Set the host command to the absolute path of your local `fretty` binary and arguments `["mcp","--stdio"]` for read-only `tone_search`, `tone_plan`, `tone_evaluate` and `tone_refine`. A temporary `fretty tui --library DIR` folder stays in that TUI session.
+Tell your AI host “I want a bright clean tone with a little warmth.” FretTTY can find local captures or tell you what's missing. Confirm the cabinet, compare three settings on the same synthetic riff, then try your favorite yourself. The default tools are read-only and silent. Model metadata may reach the host.
 
-The default tools cannot select devices, change configuration, download or import captures, play audio, apply changes or save Rigs. Model metadata may reach the AI host. Keep device IDs, absolute paths and recordings out of prompts. Staging for Library F4 is a separate, opt-in action after approval. Use `make tone-search` and the other read-only Make targets from the source checkout, or point the host directly at the installed binary. See the [copyable prompt and three worked examples](docs/tone.md#copy-a-prompt).
+[Set up the host, copy a prompt or check your Library from the CLI](docs/tone.md).
 
 ## Guides
 
