@@ -104,7 +104,13 @@ func (s selection) read(ctx context.Context, path string, limit int64) ([]byte, 
 	return data, nil
 }
 
+type tag struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 type tone struct {
+	Tags        []tag  `json:"tags"`
 	Error       string `json:"error"`
 	ID          int64  `json:"id"`
 	Public      bool   `json:"is_public"`

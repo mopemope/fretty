@@ -112,6 +112,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	defer cancel()
 	final, err := p.Run()
 	if last, ok := final.(panel); ok {
+		last.closeChooser()
 		last.browser.interruptSwitch()
 		if last.browser != nil {
 			last.browser.closeTone3000()

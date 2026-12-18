@@ -197,6 +197,16 @@ func TestDownloadFailure(t *testing.T) {
 			w.Header().Set("Content-Length", fmt.Sprint((16<<20)+1))
 			w.WriteHeader(200)
 		}, errResponse},
+		{"chunked NAM oversize", namPin, false, func(w http.ResponseWriter, r *http.Request) {
+			http.NewResponseController(w).Flush()
+			block := make([]byte, 64<<10)
+			for range 256 {
+				if _, err := w.Write(block); err != nil {
+					return
+				}
+			}
+			w.Write([]byte{1})
+		}, errResponse},
 		{"chunked oversize", namPin, true, func(w http.ResponseWriter, r *http.Request) {
 			http.NewResponseController(w).Flush()
 			w.Write(make([]byte, (1<<20)+1))

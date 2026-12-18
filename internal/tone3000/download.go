@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -59,7 +60,7 @@ func (v *toneView) downloadChosen(ctx context.Context, id int64, expected string
 	if err != nil {
 		return nil, err
 	}
-	if current.detail != v.detail {
+	if !reflect.DeepEqual(current.detail, v.detail) {
 		return nil, errChanged
 	}
 	var fresh struct {

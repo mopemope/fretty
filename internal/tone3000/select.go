@@ -30,6 +30,7 @@ var (
 
 // A zero toneID opens Select. A positive ID requests Load Tone.
 type toneRequest struct {
+	ampCab       bool
 	toneID       int64
 	architecture string // optional browser filter for NAMs
 }
@@ -87,6 +88,10 @@ func selectTone(ctx context.Context, origin, clientID string, request toneReques
 	if request.toneID > 0 {
 		params.Set("prompt", "load_tone")
 		params.Set("tone_id", strconv.FormatInt(request.toneID, 10))
+	}
+	if request.ampCab {
+		params.Set("format", "nam")
+		params.Set("gears", "amp-cab")
 	}
 	if request.architecture != "" {
 		params.Set("architecture", request.architecture)
