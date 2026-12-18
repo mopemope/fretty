@@ -6,6 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 func TestAmpKnobEdits(t *testing.T) {
@@ -90,4 +92,34 @@ func TestDialRotation(t *testing.T) {
 	if dial(0) == dial(.5) || dial(.5) == dial(1) || dial(0) == dial(1) {
 		t.Fatal("dial pointer did not move")
 	}
+}
+
+func TestSingleNAMKnobs(t *testing.T) {
+	const path = "../nam/testdata/synthetic.nam"
+	m, err := dsp.LoadSessionNAM(path, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPanel(&m.Controls, "synthetic.nam", config.Preset{ModelFile: path})
+	p.width, p.height = 80, 24
+	p.amp = &AmpPort{}
+	panelView(t, p, "o Tones", "Input → NAM → Output", "1 GATE", "OFF -55 dB", "2 BASS", "3 MIDDLE", "4 TREBLE")
+	want := m.Settings()
+	for _, key := range []rune{'1', tea.KeyEnter, tea.KeyRight, '2', tea.KeyLeft, '3', tea.KeyRight, '4', tea.KeyLeft, 'e'} {
+		sendLibrary(&p, key)
+	}
+	want.Gate.Enabled = true
+	want.Gate.Threshold++
+	want.Master.Bass--
+	want.Master.Middle++
+	want.Master.Treble--
+	if m.Settings() != want || p.page != 0 || p.rig != nil || !m.Muted() {
+		t.Fatal(p.View().Content)
+	}
+	sendLibrary(&p, 'b')
+	if strings.Contains(panelView(t, p, "Dry BYPASS"), "1 GATE") {
+		t.Fatal("bypassed controls")
+	}
+	sendLibrary(&p, 'b')
+	panelView(t, p, "-54 dB", "1 GATE")
 }

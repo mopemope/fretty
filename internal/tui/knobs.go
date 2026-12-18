@@ -16,7 +16,7 @@ type knobSettings struct {
 }
 
 func (p panel) hasKnobs() bool {
-	return p.page == 0 && (p.demoTick != nil || p.rig != nil && !p.controls.Bypassed())
+	return p.page == 0 && (p.demoTick != nil || p.hasEffects && !p.controls.Bypassed())
 }
 
 func (p panel) knobs() knobSettings {

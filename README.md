@@ -89,7 +89,9 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
 | **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
 
-**Amp knobs** work in the silent demo and on an active Rig. Press `1` for Gate threshold, `2` for Bass, `3` for Middle or `4` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Rig changes take effect immediately. Standalone NAM and global bypass have no active Rig knobs.
+**Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for Bass, `3` for Middle or `4` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
+
+Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model and the three EQ bands follow it. These settings last for the current sound. Loading a new capture resets them. Gain A/B switches only the input and output gains.
 
 An 80×24 terminal fits the main sections. Compact layouts down to 38×10 prioritize mute status, warnings, meters and controls over section headings and extra hints.
 

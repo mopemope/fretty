@@ -14,6 +14,8 @@ PRE observes the selected input even while muted. Mute feeds silence to NAM hist
 
 ## Signal chain
 
+[Standalone NAM sessions](../internal/dsp/nam_file.go) use one unity-gain stage with 100% Mix, Gate disabled and flat master EQ. Amp uses the same settings snapshot as a Rig. When a device open fails during model switching, rollback restores the settings with fresh processing history from the retained model bytes.
+
 [The chain](../internal/dsp/chain.go) supports input gain, gate, [pitch](pitch-shift.md), serial NAM and FIR stages, EQ and output gain. Stage Mix blends dry and wet before output gain. Stage bypass skips that gain, clears FIR and EQ tails and advances NAM with silence. Global dry monitoring keeps the wet path warm. Output calibration and normalization are mutually exclusive. A mono chain duplicates output to both sides unless a final stereo IR separates them. Split chains share input, process independent branches and can [mix](branch-mixer.md) before shared post stages. A mono post IR still has separate histories per channel.
 
 ## Switching

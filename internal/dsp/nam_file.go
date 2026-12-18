@@ -42,10 +42,26 @@ func LoadSessionNAM(path, hash string, check bool) (*Mono, error) {
 		return nil, fmt.Errorf("model_file: %w", err)
 	}
 	m, err := prepareBytes(data, "default", check)
-	if err == nil {
-		m.sessionNAM = data
+	if err != nil {
+		return nil, err
 	}
-	return m, err
+	edit := Edit{Gate: DefaultGate()}
+	edit.Blocks[0] = BlockEdit{Mix: 1, EQ: DefaultEQ()}
+	return m.attachSession(data, edit)
+}
+
+// Reuse the prepared capture as one unity stage. The existing chain owns
+// Gate and master EQ history without a second load or a new callback path.
+func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
+	p, err := edit.compile(1)
+	if err != nil {
+		return nil, err
+	}
+	m.chain = &chain{splitAt: 1, stages: []stage{{model: m.model, input: 1, correction: 1}}}
+	m.model = nil
+	m.effects.Store(p)
+	m.sessionNAM = data
+	return m, nil
 }
 
 // SessionNAMHash identifies the prepared bytes before starting the stream.
@@ -59,10 +75,10 @@ func (m *Mono) SessionNAMHash() string {
 // RestartNAM builds independent history without reopening the previous file.
 func (m *Mono) RestartNAM() (*Mono, error) {
 	next, err := NewNAM(m.sessionNAM)
-	if err == nil {
-		next.sessionNAM = m.sessionNAM
+	if err != nil {
+		return nil, err
 	}
-	return next, err
+	return next.attachSession(m.sessionNAM, m.Settings())
 }
 
 func prepareBytes(data []byte, size string, check bool) (*Mono, error) {
