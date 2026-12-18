@@ -159,10 +159,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case captureResult:
 		return p.finishCapture(msg)
 	case tea.PasteMsg:
-		if c := p.chooser; c != nil && c.editing != "" && len(c.text)+len(msg.Content) <= 4096 {
-			c.text += msg.Content
+		if c := p.chooser; c != nil && c.editing != "" && p.muted && !p.blurred && !p.small() {
+			c.text = c.input.edit(c.text, msg, 4096)
 		}
 	case midiEvent:
+		if p.chooser != nil {
+			return p, nil
+		}
 		return p.midi(msg)
 	case rescanResult:
 		p.browser.finishRescan(msg)
@@ -178,6 +181,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case meterTick:
+		if c := p.chooser; c != nil && (c.scanning || c.loading) {
+			c.wait, _ = c.wait.Update(c.wait.Tick())
+		}
 		p.refreshRecording()
 		if b := p.browser; b != nil && b.visible && !b.busy && b.exitAction == "" && (b.showList() || b.prompt == "Filter") {
 			if err := b.session.SelectionError(); err != nil {
@@ -258,7 +264,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.chooser != nil {
 			return p.chooserKey(msg)
 		}
-		if p.amp != nil && !msg.IsRepeat && p.canNavigate() {
+		if p.hasTones() && p.rigSlots == nil && !msg.IsRepeat && p.canNavigate() {
 			if key == "o" && !p.menuOpen || p.menuOpen && p.menuIndex == menuNAM && key == "enter" {
 				cmd := p.openChooser()
 				return p, cmd
@@ -364,7 +370,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			if p.browser != nil && key != "ctrl+c" && !p.browser.recallingRigSlot() {
-				if key == "m" && p.browser.visible && (!p.muted || p.browser.midiTarget != nil || p.browser.pack != nil) {
+				if key == "m" && p.browser.visible && (!p.muted || p.browser.switching || p.browser.pack != nil && !p.browser.pack.editing) {
 					p.browser.interruptSwitch()
 					p.mute(true)
 					return p, nil
@@ -496,6 +502,9 @@ func gainRow(label string, db int, selected bool, width int) string {
 }
 
 func (p panel) contentWidth() int {
+	if p.chooser != nil || p.browser != nil && p.browser.pack != nil && p.browser.details == nil {
+		return min(139, p.width-2)
+	}
 	if b := p.browser; p.rigSlots == nil && b != nil && b.visible && b.showList() && p.width-2 >= minPaneWidth && !p.tuning() && p.comparison == nil {
 		return min(139, p.width-2)
 	}

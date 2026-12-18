@@ -64,6 +64,9 @@ func TestLibraryRescan(t *testing.T) {
 		e.Path != old.Path || e.Hash == old.Hash || !e.Favorite || e.Recent == 0 || b.draft.Preset.Rig != rig {
 		t.Fatal(p.View().Content, e)
 	}
+	if sendLibrary(&p, tea.KeyEnter) != nil || b.draft.Preset.Rig != rig {
+		t.Fatal("rescan silently selected a changed file")
+	}
 	reopened := openOfflineLibrary(t, root).browser
 	if reopened.entry().Path != e.Path || !reopened.session.UndoRecentDeletion() || reopened.session.Entries[1].Recent == 0 {
 		t.Fatal(reopened.session.Entries)

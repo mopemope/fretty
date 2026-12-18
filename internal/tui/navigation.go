@@ -88,11 +88,11 @@ func (p panel) helpLines(w int, state string) []string {
 			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
 		}
 		if p.amp != nil {
-			lines = append(lines, "o Choose NAM · No Rig needed")
+			lines = append(lines, "o Tones · No Rig needed")
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
 		if p.page == 0 && p.browser != nil {
-			lines = append(lines, "F11 Recall a Rig slot from Amp")
+			lines = append(lines, "o Tones  F11 Recall a Rig slot")
 		}
 		lines = append(lines, p.actions(w)...)
 		lines = append(lines, "u Unmute  r Clear peaks")
@@ -197,7 +197,7 @@ func (p panel) playingLines(w int, state string) []string {
 				title = p.name
 			}
 			header = strings.TrimSuffix(state, " u Unmute") + " · " + title
-			model = "o Choose NAM"
+			model = "o Tones"
 			if p.hasEffects {
 				memory := "A"
 				if p.memoryB {
@@ -212,7 +212,7 @@ func (p panel) playingLines(w int, state string) []string {
 				footer = "m Mute u Unmute q Quit F1 Go to ?"
 			}
 		} else if p.canOpenRigSlots() {
-			required = append(required, "F11 Rigs")
+			required = append(required, "F11 Rigs  o Tones")
 		}
 		if p.rig != nil && p.controls.Bypassed() {
 			model = "Dry · BYPASS"

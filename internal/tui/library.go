@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -42,6 +41,8 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 var libraryKinds = [...]string{"all", "nam", "ir", "preset", "rig"}
 
 type libraryTab struct {
+	list      rows[int]
+	reselect  bool
 	total     int   // Before search and favorite filtering.
 	recentIDs []int // Includes files hidden by search or favorites.
 	ids       []int
@@ -83,6 +84,7 @@ type browser struct {
 	tab                    int
 	*libraryTab            // Active list and cursor. Switching tabs leaves the draft untouched.
 	prompt, text, status   string
+	input                  fieldInput
 	savedPreset            config.Preset
 	exitAction             string
 	saveReturnPrompt       string // Return to the list after Enter, or the search prompt after history edits.
@@ -172,6 +174,7 @@ func (b *browser) filter() {
 		tab.total = len(tab.ids)
 		tab.ids = b.session.ApplyView(tab.ids, b.session.View(kind))
 		tab.cursor = b.session.Cursor(kind, tab.ids)
+		tab.list.reset(tab.ids)
 	}
 	initial := b.libraryTab == nil
 	b.libraryTab = &b.tabs[b.tab]
@@ -280,6 +283,13 @@ func (b *browser) finishRescan(result rescanResult) {
 		b.status = "Rescan failed " + result.err.Error()
 		return
 	}
+	var previous [len(libraryKinds)]namChoice
+	for i, tab := range b.tabs {
+		if len(tab.ids) > 0 {
+			e := b.session.Entries[tab.ids[tab.cursor]]
+			previous[i] = namChoice{e.Path, e.Hash}
+		}
+	}
 	if result.restored == nil {
 		b.session.ReplaceCatalog(result.catalog)
 	} else {
@@ -293,6 +303,13 @@ func (b *browser) finishRescan(result rescanResult) {
 	}
 	b.loadFailures = nil
 	b.filter()
+	for i, old := range previous {
+		tab := &b.tabs[i]
+		if old.path != "" && len(tab.ids) > 0 {
+			next := b.session.Entries[tab.ids[tab.cursor]]
+			tab.reselect = tab.reselect || next.Path != old.path || next.Hash != old.hash
+		}
+	}
 	b.saveSelection("")
 	if b.prompt == "" {
 		b.status = result.summary
@@ -709,12 +726,15 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if b.helpSearch != nil {
 		if !msg.IsRepeat || (key != "esc" && key != "enter") {
-			b.searchHelp(key, msg.Text)
+			b.searchHelp(msg)
 		}
 		return p, nil
 	}
 	if b.helpPage != 0 && b.prompt == "" && key != "q" {
 		if !msg.IsRepeat || (key != "?" && key != "esc") {
+			if key == "/" && !p.muted && !s.Offline {
+				return p, nil
+			}
 			b.moveHelp(key)
 		}
 		return p, nil
@@ -851,6 +871,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if b.prompt != "" {
+		if msg.IsRepeat && (key == "enter" || key == "esc") {
+			return p, nil
+		}
 		before := b.text
 		switch key {
 		case "up", "down":
@@ -891,11 +914,6 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				b.finishHistoryChange(s.DeleteQueries(libraryKinds[b.tab:b.tab+1], b.historyMatches[b.historyPos-1]))
 			}
 			return p, nil
-		case "backspace":
-			r := []rune(b.text)
-			if len(r) > 0 {
-				b.text = string(r[:len(r)-1])
-			}
 		case "enter":
 			action, value := b.prompt, strings.TrimSpace(b.text)
 			b.prompt = ""
@@ -922,14 +940,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return p, func() tea.Msg { return libraryResult{saved: value, err: library.SaveAs(dir, value, q)} }
 			}
 		default:
-			for _, r := range msg.Text {
-				if len(b.text) >= library.QueryInputLimit {
-					break
-				}
-				if unicode.IsPrint(r) {
-					b.text += string(r)
-				}
-			}
+			b.text = b.input.edit(b.text, msg, library.QueryInputLimit)
 		}
 		if b.prompt == "Filter" && before != b.text {
 			b.filterQueryHistory()
@@ -982,6 +993,14 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	b.status = ""
+	if !p.muted && !s.Offline && (key == "/" || key == "j" || key == "r" || key == "s") {
+		b.status = "m Mute before typing"
+		return p, nil
+	}
+	if b.reselect && (key == "enter" || key == "+") {
+		b.status = "Changed · ↑↓ to select"
+		return p, nil
+	}
 	switch key {
 	case "f5":
 		return p, b.rescan()
@@ -1003,7 +1022,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		page := max(1, b.listRows(p.contentWidth(), p.height))
-		if row := scrollTop(key, b.cursor, page, len(b.ids)-1); row != b.cursor {
+		b.reselect = false
+		row := b.list.move(msg, b.cursor, page)
+		if row != b.cursor {
 			b.cursor = row
 			b.remember()
 			b.saveSelection("")
@@ -1529,6 +1550,9 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		}
 	}
 	status = ansi.Truncate(status, max(0, w-ansi.StringWidth(hint)), "…") + hint
+	if b.reselect && b.status == "" {
+		status = "Changed · ↑↓ to select"
+	}
 	if b.status != "" {
 		status = strconv.Quote(b.status)
 	}
@@ -1538,16 +1562,7 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		status = "IR role"
 	} else if b.prompt != "" {
 		prefix := b.prompt + " > "
-		text := b.text + "▏"
-		// Keep the cursor visible when the cut falls inside a wide glyph.
-		if excess := ansi.StringWidth(prefix+text) - w; excess > 0 {
-			tail := ansi.TruncateLeft(text, excess+1, "…")
-			if ansi.StringWidth(prefix+tail) > w {
-				tail = ansi.TruncateLeft(text, excess+2, "…")
-			}
-			text = tail
-		}
-		status = prefix + text
+		status = prefix + b.input.view(b.text, w-ansi.StringWidth(prefix))
 	}
 	if b.prompt == "Filter" {
 		return b.searchLines(title, status, w, height)

@@ -9,6 +9,10 @@ const (
 	menuLibrary = menuTuner + 1
 )
 
+func (p panel) hasTones() bool {
+	return p.amp != nil || p.browser != nil && p.browser.original.Rig != nil && !p.browser.session.Offline
+}
+
 func (p panel) canNavigate() bool {
 	return !p.help && p.canHelp() && !p.tuning() && p.comparison == nil
 }
@@ -16,7 +20,7 @@ func (p panel) canNavigate() bool {
 func (p panel) destination(index int) (label string, enabled bool) {
 	switch index {
 	case menuNAM:
-		return "Choose NAM", true
+		return "Tones", true
 	case 0:
 		return "Amp", true
 	case menuTuner:
@@ -49,7 +53,7 @@ func (p *panel) menuKey(key string, repeat bool) {
 	switch key {
 	case "up":
 		first := 0
-		if p.amp != nil {
+		if p.hasTones() {
 			first = menuNAM
 		}
 		p.menuIndex = max(first, p.menuIndex-1)
@@ -84,7 +88,7 @@ func (p *panel) menuKey(key string, repeat bool) {
 
 func (p panel) menuLines(w int, state string) []string {
 	offset := 0
-	if p.amp != nil {
+	if p.hasTones() {
 		offset = 1
 	}
 	lines := []string{fmt.Sprintf("Go to  %d/%d  %s  m Mute", p.menuIndex+1+offset, menuLibrary+1+offset, state)}

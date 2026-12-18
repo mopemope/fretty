@@ -61,15 +61,9 @@ func assetLabels(c *library.Catalog) map[string]string {
 }
 
 func (b *browser) fileRows(rows, width int) []string {
-	list := make([]string, rows)
-	n := min(rows, len(b.ids))
-	start := min(max(0, b.cursor-n/2), len(b.ids)-n)
-	for j, id := range b.ids[start : start+n] {
+	return b.list.lines(b.cursor, width, rows, func(id, width int) string {
 		e := b.session.Entries[id]
-		mark, fav := "  ", " "
-		if start+j == b.cursor {
-			mark = "› "
-		}
+		fav := " "
 		if e.Favorite {
 			fav = "★"
 		}
@@ -77,7 +71,7 @@ func (b *browser) fileRows(rows, width int) []string {
 		if e.Kind == "preset" || e.Kind == "rig" {
 			name, extra = b.session.RelativePath(e.Path), e.Name
 		}
-		prefix := fmt.Sprintf("%s%s %-6s %s", mark, fav, e.Kind, b.labels[e.Path])
+		prefix := fmt.Sprintf("%s %-6s %s", fav, e.Kind, b.labels[e.Path])
 		body := fmt.Sprintf("%q  %q", name, extra)
 		if e.Kind == "nam" && strings.TrimSpace(e.Model) != "" {
 			space := width - ansi.StringWidth(prefix)
@@ -86,9 +80,8 @@ func (b *browser) fileRows(rows, width int) []string {
 				body = ansi.Truncate(body, space-2-ansi.StringWidth(model), "…") + "  " + model
 			}
 		}
-		list[j] = prefix + body
-	}
-	return list
+		return prefix + body
+	})
 }
 
 func joinPanes(left, right []string, lw, rw int) []string {

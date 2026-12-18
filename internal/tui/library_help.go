@@ -3,9 +3,8 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/library"
 )
@@ -101,7 +100,7 @@ func (b *browser) helpLines(title string, w, height int) []string {
 	page := b.keyPage(b.helpPage)
 	lines := []string{title, fmt.Sprintf("%d/%d  %s", b.helpPage, len(libraryKeys), page.title)}
 	lines = append(lines, page.rows...)
-	return append(lines, "Arrows Page  / Search  ? Esc Back")
+	return append(lines, shortHelp(binding("Arrows", "Page"), binding("/", "Search"), binding("? Esc", "Back")))
 }
 
 func (b *browser) moveHelp(key string) {
@@ -140,6 +139,8 @@ func (b *browser) showHelpPage(page int) {
 
 // Help searches are transient and never enter the asset search history.
 type keySearch struct {
+	input  fieldInput
+	list   rows[keyHit]
 	query  string
 	cursor int
 	hits   []keyHit
@@ -170,9 +171,11 @@ func (b *browser) filterHelp() {
 			}
 		}
 	}
+	s.list.reset(s.hits)
 }
 
-func (b *browser) searchHelp(key, text string) {
+func (b *browser) searchHelp(msg tea.KeyPressMsg) {
+	key := msg.Keystroke()
 	s := b.helpSearch
 	switch key {
 	case "esc":
@@ -182,31 +185,16 @@ func (b *browser) searchHelp(key, text string) {
 			b.helpSearch = nil
 			b.showHelpPage(s.hits[s.cursor].page)
 		}
-	case "up":
-		s.cursor = max(0, s.cursor-1)
-	case "down":
-		s.cursor = min(s.cursor+1, max(0, len(s.hits)-1))
-	case "backspace":
-		_, size := utf8.DecodeLastRuneInString(s.query)
-		s.query = s.query[:len(s.query)-size]
-		b.filterHelp()
+	case "up", "down":
+		s.cursor = s.list.move(msg, s.cursor, 1)
 	default:
-		for _, r := range text {
-			if len(s.query) < library.QueryInputLimit && unicode.IsPrint(r) {
-				s.query += string(r)
-			}
-		}
+		s.query = s.input.edit(s.query, msg, library.QueryInputLimit)
 		b.filterHelp()
 	}
 }
 
 func (s *keySearch) lines(title string, w, height int) []string {
-	query := s.query + "▏"
-	for ansi.StringWidth(query) > w-ansi.StringWidth("Search / ") {
-		_, size := utf8.DecodeRuneInString(query)
-		query = query[size:]
-	}
-	lines := []string{title, "Search / " + query}
+	lines := []string{title, "Search / " + s.input.view(s.query, w-9)}
 	if len(s.hits) == 0 {
 		lines = append(lines, "No matching keys")
 	} else {
@@ -214,15 +202,9 @@ func (s *keySearch) lines(title string, w, height int) []string {
 		heading := fmt.Sprintf("%d/%d  %s", s.cursor+1, len(s.hits), libraryKeys[page-1].title)
 		lines = append(lines, ansi.Truncate(heading, w, "…"))
 		n := min(max(1, height-4), len(s.hits))
-		first := min(max(0, s.cursor-n/2), len(s.hits)-n)
-		for i, hit := range s.hits[first : first+n] {
-			marker := " "
-			if first+i == s.cursor {
-				marker = "›"
-			}
-			row := strings.Join(strings.Fields(hit.row), " ")
-			lines = append(lines, ansi.Truncate(marker+fmt.Sprint(hit.page)+" "+row, w, "…"))
-		}
+		lines = append(lines, s.list.lines(s.cursor, w, n, func(hit keyHit, _ int) string {
+			return fmt.Sprint(hit.page) + " " + strings.Join(strings.Fields(hit.row), " ")
+		})...)
 	}
-	return append(lines, "↑↓ Select  Enter Open  Esc Back")
+	return append(lines, shortHelp(binding("↑↓", "Select"), binding("Enter", "Open"), binding("Esc", "Back")))
 }

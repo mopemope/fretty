@@ -521,21 +521,19 @@ func TestLibraryFieldFilter(t *testing.T) {
 
 func TestLibraryLiveFilter(t *testing.T) {
 	p, _ := livePanel(t, true)
-	sendLibrary(&p, '/')
-	if !strings.Contains(p.View().Content, "kind:NAM") {
-		t.Fatal(p.View().Content)
+	for _, key := range "/jrs" {
+		sendLibrary(&p, key)
+		if p.muted || p.browser.prompt != "" || p.browser.status != "m Mute before typing" {
+			t.Fatal(p.View().Content)
+		}
 	}
-	for _, r := range "kind:NAM" {
+	sendLibrary(&p, 'm')
+	for _, r := range "/kind:NAM" {
 		sendLibrary(&p, r)
 	}
 	sendLibrary(&p, tea.KeyEnter)
-	if p.muted || p.controls.Muted() || len(p.browser.ids) != 1 {
-		t.Fatal(p.browser.view().Query, p.muted, p.browser.ids)
-	}
-	sendLibrary(&p, '/')
-	sendLibrary(&p, 'm')
-	if !p.muted || !p.controls.Muted() || p.browser.text != "" {
-		t.Fatal("mute must take priority")
+	if !p.muted || !p.controls.Muted() || p.browser.view().Query != "kind:NAM" || len(p.browser.ids) != 1 {
+		t.Fatal(p.View().Content)
 	}
 }
 
@@ -729,11 +727,12 @@ func TestLibraryPitch(t *testing.T) {
 func TestLibraryLivePitch(t *testing.T) {
 	p, s := livePanel(t, true)
 	old := p.controls
+	sendLibrary(&p, 'm')
 	for _, k := range "j-24 1" {
 		sendLibrary(&p, k)
 	}
 	sendLibrary(&p, tea.KeyEnter)
-	if p.muted || p.controls != old || p.currentPreset().Rig.Pitch != (dsp.Pitch{}) || s.Next != nil || p.browser.draft.Preset.Rig.Pitch.Semitones != -24 {
+	if !p.muted || p.controls != old || p.currentPreset().Rig.Pitch != (dsp.Pitch{}) || s.Next != nil || p.browser.draft.Preset.Rig.Pitch.Semitones != -24 {
 		t.Fatal("live pitch edit must only change the draft")
 	}
 	sendLibrary(&p, 'j')

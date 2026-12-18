@@ -20,6 +20,9 @@ type TonePack struct {
 
 func (c *Catalog) TonePacks(kind string) []TonePack {
 	root := c.assetRoot(kind)
+	if kind == "nam" {
+		root, _ = c.NAMFolder()
+	}
 	if root == "" {
 		return nil
 	}

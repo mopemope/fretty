@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
@@ -33,7 +33,7 @@ type AmpRestart struct {
 type namChoice struct{ path, hash string }
 
 var localNAM = namChoice{path: "Open local .nam…"}
-var dryNAM = namChoice{path: "BYPASS"}
+var dryNAM = namChoice{path: "Use dry input"}
 
 type searchableNAM struct {
 	choice namChoice
@@ -51,6 +51,12 @@ type chooser struct {
 	visible                              []namChoice
 	selected                             namChoice
 	query, editing, text, status, folder string
+	input                                fieldInput
+	list                                 rows[namChoice]
+	wait                                 spinner.Model
+	tab                                  int
+	rig, scanned                         bool
+	cache                                library.NAMCache
 	scanning, loading                    bool
 	id                                   uint64
 }
@@ -69,8 +75,8 @@ type captureResult struct {
 
 func (p *panel) openChooser() tea.Cmd {
 	p.menuOpen = false
-	p.chooser = &chooser{}
-	if p.amp.Disabled != "" {
+	p.chooser = &chooser{rig: p.browser != nil, wait: spinner.New()}
+	if p.amp != nil && p.amp.Disabled != "" {
 		return nil
 	}
 	return p.scanNAM()
@@ -85,7 +91,13 @@ func (p *panel) closeChooser() {
 
 func (p panel) scanNAM() tea.Cmd {
 	c := p.chooser
-	dir, cache := p.amp.Dir, p.amp.cache
+	var dir string
+	cache := c.cache
+	if c.rig {
+		dir, _ = p.browser.session.NAMFolder()
+	} else {
+		dir, cache = p.amp.Dir, p.amp.cache
+	}
 	if c.scanning {
 		return nil
 	}
@@ -135,7 +147,9 @@ func (c *chooser) filter() {
 			c.visible = append(c.visible, e.choice)
 		}
 	}
-	c.visible = append(c.visible, localNAM, dryNAM)
+	if !c.rig {
+		c.visible = append(c.visible, localNAM, dryNAM)
+	}
 	if !slices.Contains(c.visible, c.selected) {
 		c.selected = namChoice{}
 	}
@@ -144,16 +158,22 @@ func (c *chooser) filter() {
 func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 	c := p.chooser
 	if c != nil && c == msg.owner {
-		initial := c.visible == nil
+		initial := !c.scanned
+		c.scanned = true
 		c.scanning = false
 		c.cancel = nil
-		p.amp.cache = msg.cache
+		if c.rig {
+			c.cache = msg.cache
+		} else {
+			p.amp.cache = msg.cache
+		}
 		c.visible = nil
 		c.entries, c.folder, c.status = msg.entries, msg.folder, ""
 		c.filter()
-		if initial {
+		c.list.reset(c.visible)
+		if initial && len(c.visible) > 0 {
 			c.selected = c.visible[0]
-		} else if c.selected.path == "" {
+		} else if !initial && c.selected.path == "" {
 			c.status = "Selection changed · ↑↓ to select"
 		}
 	}
@@ -166,6 +186,11 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	c.loading = false
+	p.refreshRecording()
+	if p.take.Busy() {
+		c.status = "Stop recording and wait for save"
+		return p, nil
+	}
 	if msg.err != nil {
 		c.status = cleanLabel(msg.err.Error())
 		if c.selected.hash != "" {
@@ -203,7 +228,24 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
-	if c.loading || c.scanning || p.amp.Disabled != "" || msg.IsRepeat && key == "enter" {
+	if c.loading || p.amp != nil && p.amp.Disabled != "" || msg.IsRepeat && key == "enter" {
+		return p, nil
+	}
+	if c.editing == "" {
+		switch key {
+		case "tab", "right", "shift+tab", "left":
+			step := 1
+			if key == "shift+tab" || key == "left" {
+				step = -1
+			}
+			c.tab = (c.tab + step + len(toneTabs)) % len(toneTabs)
+			return p, nil
+		case "f5":
+			c.tab = 0
+			return p, p.scanNAM()
+		}
+	}
+	if c.scanning && c.tab == 0 {
 		return p, nil
 	}
 	if key == "enter" && c.editing != "Search" {
@@ -213,17 +255,25 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 	}
+	if c.tab != 0 {
+		if c.tab == 2 && key == "enter" && c.rig {
+			p.closeChooser()
+			p.openLibrary(false)
+		}
+		return p, nil
+	}
 	choice := c.selected
 	if c.editing != "" {
 		switch key {
-		case "backspace":
-			_, size := utf8.DecodeLastRuneInString(c.text)
-			c.text = c.text[:len(c.text)-size]
 		case "enter":
 			if c.editing == "Search" {
 				c.query = c.text
 				c.filter()
-				c.selected = c.visible[0]
+				c.list.reset(c.visible)
+				c.selected = namChoice{}
+				if len(c.visible) > 0 && c.visible[0].hash != "" {
+					c.selected = c.visible[0]
+				}
 				c.editing = ""
 				return p, nil
 			}
@@ -233,24 +283,17 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.editing = ""
 			return p.loadCapture(c.text, "")
 		default:
-			if len(c.text)+len(msg.Text) <= 4096 {
-				c.text += msg.Text
-			}
+			c.text = c.input.edit(c.text, msg, 4096)
 		}
 		return p, nil
 	}
 	switch key {
-	case "up", "down":
-		i := slices.Index(c.visible, c.selected)
-		if key == "down" {
-			i++
-		} else {
-			i--
+	case "up", "down", "home", "end":
+		if len(c.visible) > 0 {
+			i := c.list.move(msg, slices.Index(c.visible, c.selected), max(1, p.height-6))
+			c.selected = c.visible[i]
+			c.status = ""
 		}
-		c.selected = c.visible[max(0, min(i, len(c.visible)-1))]
-		c.status = ""
-	case "f5":
-		return p, p.scanNAM()
 	case "/":
 		if !p.muted {
 			c.status = "m Mute before typing"
@@ -269,6 +312,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if key != "enter" || choice.path == "" {
 		return p, nil
+	}
+	if c.rig {
+		return p.openRigTone(choice)
 	}
 	if choice == dryNAM {
 		return p.loadCapture("", "")
@@ -296,76 +342,129 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 	}
 }
 
+// Hand off to the existing stage picker without applying a draft or replacing
+// the running chain. Its credits and target IDs belong to the Library snapshot.
+func (p panel) openRigTone(choice namChoice) (tea.Model, tea.Cmd) {
+	b := p.browser
+	packs := b.session.TonePacks("nam")
+	for folder, pack := range packs {
+		for row, e := range pack.Entries {
+			if e.Path == choice.path && e.Hash == choice.hash {
+				p.closeChooser()
+				p.openLibrary(false)
+				if b.prompt == "" {
+					b.openPack(p.currentPreset())
+					b.pack.kind, b.pack.packs, b.pack.folder, b.pack.row = "nam", packs, folder, row
+					b.pack.filter("")
+				}
+				return p, nil
+			}
+		}
+	}
+	p.chooser.status = "Refresh Library first · i then F5"
+	return p, nil
+}
+
+var toneTabs = [...]string{"My Tones", "Get NAM", "Edit Rig"}
+
+func toneLabel(e namChoice, w int) string {
+	if e.hash == "" {
+		return e.path
+	}
+	parent := cleanLabel(filepath.Base(filepath.Dir(e.path)))
+	label := cleanLabel(filepath.Base(e.path))
+	return ansi.Truncate(label, w-3-min(w/3, ansi.StringWidth(parent)), "…") + " · " + parent
+}
+
 func (p panel) chooserLines(w int, state string) []string {
 	c := p.chooser
 	current := p.name
 	if !p.hasEffects || p.controls.Bypassed() {
-		current = "BYPASS"
+		current = "Dry"
 	}
-	title := "Choose NAM  " + state
+	title := "Tones  " + state
 	if c.editing == "" {
 		title += "  m Mute"
 	}
-	lines := []string{title, "Current: " + current}
-	if p.amp.Disabled != "" {
+	lines := []string{title, "Playing: " + current}
+	if p.amp != nil && p.amp.Disabled != "" {
 		return append(lines, "Switching unavailable", p.amp.Disabled, "Restart with fretty tui", "without these options", "Esc Back")
 	}
+	if p.take.Busy() || p.take.Err != nil {
+		if rec := p.recordingLines(w); len(rec) > 0 {
+			lines = append(lines, strings.TrimSuffix(rec[0], "  v Stop"))
+		}
+	}
+	tabs := toneTabs
+	tabs[c.tab] = "[" + tabs[c.tab] + "]"
+	lines = append(lines, strings.Join(tabs[:], " ")+"  Tab")
+	switch c.tab {
+	case 1:
+		return append(lines, "Download a .nam yourself from", "www.tone3000.com · Check terms", "Save in your NAM folder (model_dir)", "F5 Rescan  Esc Back")
+	case 2:
+		if !c.rig {
+			return append(lines, "No Rig Library in this session", "fretty tui --library", "Esc Back")
+		}
+		return append(lines, "Edit stages in Rig Library", "Enter Open muted  Esc Back")
+	}
 	if c.editing != "" {
-		text := cleanLabel(c.text)
 		action := "Enter Search  Esc Cancel"
 		if c.editing == "Path" {
 			action = "Enter Load muted  Esc Cancel"
 			lines = append(lines, "Cabinet unknown · no IR added")
 		}
-		return append(lines, c.editing, ansi.TruncateLeft(text, max(0, ansi.StringWidth(text)-w+1), "…"), action)
+		return append(lines, c.editing, c.input.view(c.text, w), action)
 	}
-	name := func(e namChoice) string { return cleanLabel(filepath.Base(e.path)) }
-	selected := "—"
-	if c.selected.path != "" {
-		selected = name(c.selected)
-	}
-	lines = append(lines, "Selected: "+selected)
-	if c.status != "" {
-		lines = append(lines, c.status)
-	} else if c.folder != "" {
-		lines = append(lines, c.folder)
-	} else if c.query != "" {
-		lines = append(lines, "Search: "+cleanLabel(c.query))
-	} else {
-		lines = append(lines, "Cabinet unknown · no IR added")
-	}
-	if p.take.Busy() || p.take.Err != nil {
-		rec := p.recordingLines(w)
-		if len(rec) > 0 {
-			lines = append(lines, strings.TrimSuffix(rec[0], "  v Stop"))
+	status := "Cabinet unknown · no IR added"
+	switch {
+	case c.scanning || c.loading:
+		status = c.wait.View() + " " + c.status
+	case c.status != "":
+		status = c.status
+	case c.folder != "":
+		status = c.folder
+	case c.query != "":
+		status = "Search: " + cleanLabel(c.query)
+		if len(c.visible) == 0 || c.visible[0].hash == "" {
+			status = "No matches · / Search"
 		}
 	}
-	rows := p.height - len(lines) - 2
-	first := max(0, slices.Index(c.visible, c.selected)-rows+1)
-	for _, e := range c.visible[first:min(first+rows, len(c.visible))] {
-		mark := "  "
-		if e == c.selected {
-			mark = "› "
+	lines = append(lines, status)
+	n := min(p.height-len(lines)-2, len(c.visible))
+	if n > 0 {
+		width := w
+		if w >= minPaneWidth {
+			width = (w - 3) / 2
 		}
-		label := name(e)
-		if e.hash != "" {
-			parent := cleanLabel(filepath.Base(filepath.Dir(e.path)))
-			label = ansi.Truncate(label, w-5-min(w/3, ansi.StringWidth(parent)), "…") + " · " + parent
+		left := c.list.lines(slices.Index(c.visible, c.selected), width, n, toneLabel)
+		if width < w && len(c.selected.hash) == 64 {
+			right := []string{"Candidate", cleanLabel(filepath.Base(c.selected.path)), cleanLabel(filepath.Dir(c.selected.path)), "SHA256", c.selected.hash[:32], c.selected.hash[32:]}
+			if p.height-len(lines)-2 >= len(right) && len(left) < len(right) {
+				left = append(left, make([]string, len(right)-len(left))...)
+			}
+			left = joinPanes(left, right, width, w-width-3)
 		}
-		lines = append(lines, mark+label)
-	}
-	action := "Enter Load muted  Esc Back"
-	if c.selected == localNAM {
-		action = "Enter Type path  Esc Back"
+		lines = append(lines, left...)
 	}
 	if c.loading || c.scanning {
 		return append(lines, "Esc Cancel")
 	}
-	if c.selected.path == "" {
-		action = "Esc Back"
+	action := "Load muted"
+	switch {
+	case c.rig:
+		action = "Choose stage"
+	case c.selected == localNAM && !p.muted:
+		action = ""
+	case c.selected == localNAM:
+		action = "Type path"
 	}
-	if !p.muted && c.selected == localNAM {
-		action = "m Mute before typing  Esc Back"
+	back := binding("Esc", "Back")
+	footer := shortHelp(back)
+	if action == "" {
+		footer = shortHelp(binding("m", "Mute before typing"), back)
+	} else if c.selected.path != "" {
+		footer = shortHelp(binding("Enter", action), back)
 	}
-	return append(lines, "↑↓ Select  / Search  F5 Rescan", action)
+	lines = append(lines, shortHelp(binding("↑↓", "Select"), binding("/", "Search"), binding("F5", "Rescan")))
+	return append(lines, footer)
 }
