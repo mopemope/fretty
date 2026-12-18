@@ -187,3 +187,45 @@ func TestTunerRecordingResult(t *testing.T) {
 		panelView(t, p, "/保存", "音.wav", "CLIP", "m Mute", "? Help")
 	}
 }
+
+func TestHelpRecordingActions(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.browser = nil
+	rec := &testRecorder{}
+	p.recorder = rec
+	for _, key := range "uv" {
+		sendLibrary(&p, key)
+	}
+	rec.event.Preparing, rec.event.Active = false, true
+	p.refreshRecording()
+	panelView(t, p, "REC", "v Stop")
+	sendLibrary(&p, '?')
+	if strings.Contains(panelView(t, p, "Help / Amp", "REC", "m Mute"), "v Stop") {
+		t.Fatal(p.View().Content)
+	}
+	sendLibrary(&p, 'v')
+	if !rec.event.Active {
+		t.Fatal("Help handled the recording shortcut")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	panelView(t, p, "v Stop")
+	sendLibrary(&p, 'v')
+	if !rec.event.Saving {
+		t.Fatal("recording could not be stopped after Help")
+	}
+}
+
+func TestEditKeepsStageWithSavedRecordingAndClip(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.browser = nil
+	p.recorder = &testRecorder{event: recording.Status{Path: "/保存/音.wav"}}
+	p.refreshRecording()
+	p.held.Input = 1
+	for _, page := range []int{1, 3} {
+		p.goPage(page)
+		for h := 10; h <= 11; h++ {
+			p.height = h
+			panelView(t, p, pageNames[page]+" Stage 1/1", "音.wav", "/保存", "CLIP", "m Mute")
+		}
+	}
+}

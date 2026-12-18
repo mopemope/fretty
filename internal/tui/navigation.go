@@ -161,12 +161,24 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	model := label + ansi.Truncate(p.name, w-len(label), "…")
+	clip := p.clipHint()
+	switchDetail := ""
 	var required, optional []string
 	if p.page != 0 {
 		var stage, summary, keys string
 		stage, summary, input, output, keys = p.renderEdit(w, p.controls)
 		model = stage
-		required = append(required, p.recordingLines(w)...)
+		recording := p.recordingLines(w)
+		if p.page == 1 || p.page == 3 {
+			required = append(required, stage)
+			model = ""
+			if p.height == 10 && clip != "" && len(recording) == 3 {
+				// The file and directory identify the saved take. Drop its
+				// separate status line to keep the selected stage and warning.
+				recording = recording[1:]
+			}
+		}
+		required = append(required, recording...)
 		optional = append(optional, keys, summary)
 	} else {
 		required = p.recordingLines(w)
@@ -185,25 +197,29 @@ func (p panel) playingLines(w int, state string) []string {
 	if b := p.browser; b != nil {
 		if b.session.Return != nil {
 			required = append(required, "Preview   y Keep / n Revert")
-			if b.status != "" && b.restartLabel == "" {
-				required = append(required, fmt.Sprintf("%q", b.status))
+			if b.status != "" {
+				switchDetail = fmt.Sprintf("%q", b.status)
 			}
 		}
 		if b.notice != "" {
 			required = append(required, b.notice)
 		}
 		if b.restartLabel != "" {
-			required = append(required, b.restartLabel)
+			switchDetail = b.restartLabel
 		}
 	}
-	if hint := p.clipHint(); hint != "" {
+	if clip != "" {
 		if p.page == 1 || p.page == 3 {
-			hint = "j/l  " + hint
+			clip = "j/l  " + clip
 		}
-		required = append(required, hint)
+		required = append(required, clip)
 	}
 	// Reserve both meters and controls, the header and the safety footer.
 	room := p.height - 6 - len(required)
+	if switchDetail != "" && room > 0 {
+		required = append(required, switchDetail)
+		room--
+	}
 	if model != "" && room > 0 {
 		required = append([]string{model}, required...)
 		room--

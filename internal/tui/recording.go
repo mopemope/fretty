@@ -47,7 +47,7 @@ func (p panel) recordingLines(w int) []string {
 		return nil
 	}
 	stop := "  v Stop"
-	if p.menuOpen {
+	if p.menuOpen || p.help {
 		stop = ""
 	}
 	reason := ""
