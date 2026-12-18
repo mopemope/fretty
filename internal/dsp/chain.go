@@ -225,7 +225,7 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 	if split < len(r.Blocks) {
 		c.right = &rightChannel{}
 	}
-	remaining := roomBudget
+	remaining := partitionBudget
 	seen := map[string]bool{}
 	e := Edit{Gate: r.Gate, Master: r.Master}
 	if e.Gate == (Gate{}) {
@@ -274,12 +274,12 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
 			if limit == maxRoomTaps {
-				build = newRoom
+				build = newPartitioned
 				channels := len(taps)
 				if s.merged {
 					channels = 2
 				}
-				remaining -= channels * roomBytes(len(taps[0]))
+				remaining -= channels * partitionBytes(len(taps[0]))
 				if remaining < 0 {
 					return nil, fmt.Errorf("%q: Room / Reverb IR exceeds the 8 MiB Rig memory limit", b.ID)
 				}
@@ -357,6 +357,7 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 		}
 		c.mixer = mix.prepare(lag)
 	}
+	c.partitionCabs(remaining)
 	mono.effects.Store(p)
 	return mono, nil
 }

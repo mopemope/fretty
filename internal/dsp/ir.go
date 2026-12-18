@@ -98,7 +98,7 @@ func decodeWave(w []byte, limit int) ([][]float32, error) {
 }
 
 type fir struct {
-	tail          *roomTail
+	tail          *fftTail
 	length        int
 	taps, history []float32
 	pos           int
