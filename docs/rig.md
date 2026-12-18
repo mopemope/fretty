@@ -20,6 +20,20 @@ In Library, press F6 to open Local Tone Pack. Tab switches NAM and IR, Page Up a
 
 The preview starts from the current playing Rig. Esc or n restores it. Press y to keep the single stage edit in the draft, then use Library Undo or Save As as usual. If the draft has no matching target stage, return from the preview and select a different stage. Offline, the same controls review and edit the draft. Check the displayed stage, output level, and cabinet roles when comparing. If the new file cannot use the original NAM correction, Esc cancels or c explicitly tries the candidate with the listed correction disabled. When a switch requires a muted restart, press u to hear the preview.
 
+## Move Rigs to another machine
+
+Set `rig_dir`, `model_dir` and `ir_dir` in your FretTTY config. Back up the Rigs in `rig_dir` or add `--rig FILE` with a path relative to that directory to select one.
+
+```sh
+fretty rig backup --out my-rigs.fretty.json
+fretty rig restore --file my-rigs.fretty.json --check
+fretty rig restore --file my-rigs.fretty.json --out-dir restored-rigs
+```
+
+Use `--config PATH` to select a different FretTTY config. On the destination machine, place the NAM and IR files under the configured asset folders. Restore first checks the saved relative path and SHA256. A missing path can match a single file with the same SHA256 under the same kind of asset root. If there are several matches, put the intended file at the saved path. A changed file at that path needs the original bytes. The check reports issues by Rig and stage and shows a public source URL when one was recorded.
+
+The versioned FretTTY reference format carries the signal chain, provenance and asset hashes. Transfer the assets separately. Set up device calibration for the destination machine. Restore validates the complete set offline, then publishes it together in a new directory. It can be checked without writing files or opening an audio device.
+
 ## Files and playback
 
 For command-line preset and Rig paths, bare names use preset_dir or rig_dir. Explicit ./ and ../ use the working directory, as do relative paths without a configured folder. Inside presets and Rigs, NAM and IR references use model_dir and ir_dir. Explicit ./ and ../ or absent folder settings use the containing file's directory. There is no second search on a miss.

@@ -87,6 +87,10 @@ func isTemporaryRig(name string) bool {
 // SaveAs publishes a fully written file by creating a new hard link. An
 // existing destination, including a symlink, makes Link fail atomically.
 func SaveAs(dir, filename string, p config.Preset) error {
+	return saveAs(dir, filename, p, true)
+}
+
+func saveAs(dir, filename string, p config.Preset, importMetadata bool) error {
 	ext := strings.ToLower(filepath.Ext(filename))
 	if isTemporaryRig(filename) || !filepath.IsLocal(filename) || filename != filepath.Base(filename) || (ext != ".json" && ext != ".toml") {
 		return errors.New("Save a .json or .toml file directly in the destination directory")
@@ -102,9 +106,15 @@ func SaveAs(dir, filename string, p config.Preset) error {
 	if !info.IsDir() {
 		return errors.New("Choose a regular Rig directory (F2 Paths)")
 	}
-	p, err = Pin(p)
-	if err != nil {
-		return err
+	if importMetadata {
+		p, err = Pin(p)
+		if err != nil {
+			return err
+		}
+	} else {
+		// A reference backup already pins every asset. The offline probe
+		// below checks those pins while preserving its recorded provenance.
+		p = Clone(p)
 	}
 	for i := range p.Rig.Blocks {
 		b := &p.Rig.Blocks[i]

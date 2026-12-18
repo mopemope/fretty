@@ -499,3 +499,52 @@ func TestExplicitTUIModel(t *testing.T) {
 		t.Fatal("device configuration changed", err)
 	}
 }
+
+func TestRigReferenceCommandsAreOffline(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	cfg, err := config.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append([]byte("rig_dir = 'rigs'\nmodel_dir = 'models'\n"), data...)
+	if err := os.WriteFile(cfg, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(cfg)
+	for _, name := range []string{"rigs", "models"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asset, err := os.ReadFile("../../internal/nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "models", "head.nam"), asset, 0600); err != nil {
+		t.Fatal(err)
+	}
+	const rig = `{"schema_version":1,"name":"portable","input_db":0,"output_db":-18,"blocks":[{"id":"amp","kind":"nam","file":"head.nam"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "rigs", "rig.json"), []byte(rig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(root, "backup.json")
+	dst := filepath.Join(root, "restored")
+	for _, args := range [][]string{
+		{"rig", "backup", "--out", backup},
+		{"rig", "restore", "--config", cfg, "--file", backup, "--check"},
+		{"rig", "restore", "--file", backup, "--out-dir", dst},
+	} {
+		var out, errs bytes.Buffer
+		if code := run(args, &out, &errs); code != 0 || errs.Len() != 0 || out.Len() == 0 {
+			t.Fatal(args, code, out.String(), errs.String())
+		}
+	}
+	if _, err := config.LoadRig(filepath.Join(dst, "rig.json")); err != nil {
+		t.Fatal(err)
+	}
+}
