@@ -103,6 +103,9 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	final, err := p.Run()
 	if last, ok := final.(panel); ok {
 		last.browser.interruptSwitch()
+		if last.browser != nil {
+			last.browser.closeTone3000()
+		}
 		last.mute(true)
 	} else {
 		controls.SetMuted(true)
@@ -153,6 +156,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			msg.details.width = 0
 		}
 		return p, nil
+	case tone3000Result:
+		return p.finishTone3000(msg)
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case meterTick:
@@ -218,6 +223,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.mute(true)
 	case tea.KeyPressMsg:
 		key := msg.Keystroke()
+		if key == "ctrl+c" && p.browser != nil {
+			p.browser.closeTone3000()
+		}
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
 			return p, nil
 		}
@@ -485,6 +493,9 @@ func (p panel) muteKey() string {
 }
 
 func (p panel) ampLines(w int, state string) []string {
+	if b := p.browser; b != nil && b.tone3000 != nil {
+		return b.tone3000.lines()
+	}
 	if b := p.browser; b != nil && b.visible && b.pack != nil && b.details == nil {
 		return p.packLines()
 	}

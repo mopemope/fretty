@@ -18,6 +18,7 @@ import (
 )
 
 type tonePackView struct {
+	fixture                      *library.Entry
 	packs                        []library.TonePack
 	base                         config.Preset
 	candidate                    *config.Preset
@@ -118,6 +119,9 @@ func (p panel) packKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.pack = nil
 		b.notice = ""
 	case "tab", "shift+tab":
+		if v.fixture != nil {
+			return p, nil
+		}
 		if v.kind == "nam" {
 			v.kind = "ir"
 		} else {
@@ -200,7 +204,7 @@ func (p panel) tryPack(add, kindChange, withoutCorrection bool) (tea.Model, tea.
 	edit := library.PackEdit{Entry: entry, StageID: target.ID, Add: add, AllowKindChange: kindChange, WithoutCorrection: withoutCorrection}
 	v.add, v.confirmKind, v.correction = add, false, false
 	v.status = ""
-	base, draft := v.base, b.draft
+	base, draft, testOnly := v.base, b.draft, v.fixture != nil
 	req := b.beginRequest("v", &entry)
 	req.Action = "Pack preview"
 	if b.session.Offline {
@@ -214,7 +218,7 @@ func (p panel) tryPack(add, kindChange, withoutCorrection bool) (tea.Model, tea.
 		}
 		result.packDraftVersion = draft.Preset.Rig
 		hasStage := slices.ContainsFunc(draft.Preset.Rig.Blocks, func(b dsp.Block) bool { return b.ID == edit.StageID })
-		if hasStage || (edit.StageID == "" && len(draft.Preset.Rig.Blocks) == 0) {
+		if !testOnly && (hasStage || (edit.StageID == "" && len(draft.Preset.Rig.Blocks) == 0)) {
 			keep, err := draft.PackCandidate(edit)
 			if err != nil {
 				return config.Preset{}, fmt.Errorf("Draft: %w", err)
@@ -265,7 +269,7 @@ func (b *browser) completePack(msg libraryResult, restart bool) {
 	}
 	if restart {
 		b.session.PackRestart = &library.PackRestart{
-			Draft: b.draft, Saved: b.savedPreset, Base: v.base, Candidate: v.candidate,
+			Draft: b.draft, Saved: b.savedPreset, Base: v.base, Candidate: v.candidate, Fixture: v.fixture,
 			Kind: v.kind, Folder: v.folder, Row: v.row, Stage: v.stage, Active: v.active, Returning: returning,
 		}
 	}
@@ -284,6 +288,9 @@ func (p *panel) resumePack() {
 	b.pack = &tonePackView{
 		base: h.Base, candidate: h.Candidate, kind: h.Kind, packs: s.TonePacks(h.Kind),
 		folder: h.Folder, row: h.Row, stage: h.Stage, active: h.Active, restarted: true,
+	}
+	if h.Fixture != nil {
+		b.pack.setFixture(*h.Fixture)
 	}
 	if h.Returning {
 		b.pack.status = "Original Rig restored"
@@ -311,6 +318,9 @@ func (p panel) packLines() []string {
 		}
 	} else {
 		footer = "+ Add  Esc Back"
+	}
+	if v.fixture != nil {
+		move = "j/l Stage • a Fixture details"
 	}
 	if b.session.Offline {
 		footer = strings.Replace(footer, "Try", "Edit", 1)
@@ -347,6 +357,9 @@ func (p panel) packLines() []string {
 		}
 		if v.candidate == nil {
 			status = "Draft has no matching target stage"
+			if v.fixture != nil {
+				status = "TONE3000 fixture • Preview only"
+			}
 			footer = "Keep unavailable • Esc / n Revert"
 		}
 		if p.rig != nil && !b.session.Offline && (config.Preset{Rig: p.rig}).DoubleCab() {
@@ -397,4 +410,10 @@ func cleanLabel(s string) string {
 		}
 		return r
 	}, s)
+}
+
+func (v *tonePackView) setFixture(entry library.Entry) {
+	v.kind = entry.Kind
+	v.packs = []library.TonePack{{Folder: "TONE3000 test fixture", Entries: []library.Entry{entry}}}
+	v.fixture = &entry
 }

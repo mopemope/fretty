@@ -56,7 +56,7 @@ var libraryKeys = [...]keyPage{
 	{"Details and mixer", []string{
 		"a Info ←→ Field 6 Make 7 Model []",
 		"↑↓ Scroll  PgUp/PgDn Page",
-		"Home / End First / Last  Esc Back",
+		"Home/End  Esc Back  F7 TONE3000",
 		"c Mixer  Tab Switch sides",
 		"↑↓ Field  ←→ Value  + / - Coarse",
 		"0 Reset  Enter Confirm  Esc Back",
