@@ -42,6 +42,7 @@ func (p *panel) switchTuner() {
 }
 
 func (p *panel) toggleTuner() {
+	p.menuOpen = false
 	p.editNotice = ""
 	p.clicking = false
 	p.generation = p.controls.ToggleTuner()

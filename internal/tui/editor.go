@@ -16,15 +16,18 @@ type editor struct {
 	page, block, field, band int
 }
 
-func (e *editor) editKey(key string, repeat bool, c *dsp.Controls) bool {
-	if key == "e" {
-		if !repeat {
-			e.page = (e.page + 1) % 5
-			e.field = 0
-			e.editNotice = ""
-		}
-		return true
+func (p *panel) goPage(page int) {
+	if page == p.page {
+		return
 	}
+	if p.page == 0 {
+		p.stopRecording()
+	}
+	p.page, p.field = page, 0
+	p.editNotice = ""
+}
+
+func (e *editor) editKey(key string, c *dsp.Controls) bool {
 	if e.page == 0 {
 		return false
 	}

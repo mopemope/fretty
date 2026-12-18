@@ -46,16 +46,20 @@ func (p panel) recordingLines(w int) []string {
 	if p.recorder == nil {
 		return nil
 	}
+	stop := "  v Stop"
+	if p.menuOpen {
+		stop = ""
+	}
 	reason := ""
 	if s.Frames == recording.MaxFrames {
 		reason = "10m max "
 	}
 	switch {
 	case s.Preparing:
-		return []string{"Preparing recording  v Stop"}
+		return []string{"Preparing recording" + stop}
 	case s.Active:
 		seconds := s.Frames / recording.Rate
-		return []string{fmt.Sprintf("● REC %02d:%02d  v Stop", seconds/60, seconds%60)}
+		return []string{fmt.Sprintf("● REC %02d:%02d", seconds/60, seconds%60) + stop}
 	case s.Saving:
 		return []string{reason + "Saving recording…"}
 	case s.Err != nil:

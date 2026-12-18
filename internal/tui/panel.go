@@ -20,6 +20,8 @@ import (
 )
 
 type panel struct {
+	menuOpen   bool
+	menuIndex  int
 	help       bool
 	recorder   Recorder
 	take       recording.Status
@@ -190,7 +192,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		if p.small() {
-			p.help = false
+			p.help, p.menuOpen = false, false
 			p.browser.interruptSwitch()
 			p.editNotice = ""
 			p.mute(true)
@@ -198,7 +200,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
-		p.help = false
+		p.help, p.menuOpen = false, false
 		p.browser.interruptSwitch()
 		p.blurred = true
 		p.mute(true)
@@ -210,6 +212,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A held Esc must not quit after closing Help or leaving a child.
 		// Library owns its own repeat and cancellation rules.
 		if key == "esc" && msg.IsRepeat && (p.browser == nil || !p.browser.visible) {
+			return p, nil
+		}
+		if p.menuOpen && key != "ctrl+c" && key != "m" && key != "q" {
+			p.menuKey(key, msg.IsRepeat)
+			return p, nil
+		}
+		if key == "f1" && p.canNavigate() {
+			if !msg.IsRepeat {
+				p.menuOpen, p.menuIndex = true, p.page
+			}
 			return p, nil
 		}
 		if p.canHelp() && (key == "?" || msg.Text == "?") {
@@ -230,9 +242,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 		}
-		if b := p.browser; b != nil && !b.switching {
-			b.notice, b.restartLabel = "", ""
-		}
+		p.clearSwitchNotice()
 		if p.comparison != nil {
 			switch key {
 			case "c":
@@ -285,10 +295,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return p.libraryKey(msg)
 				}
 			}
-			if p.rig != nil && key == "e" && !msg.IsRepeat && p.page == 0 {
-				p.stopRecording()
+			if p.rig != nil && key == "e" {
+				if !msg.IsRepeat {
+					p.goPage((p.page + 1) % len(pageNames))
+				}
+				return p, nil
 			}
-			if p.rig != nil && p.editKey(key, msg.IsRepeat, p.controls) {
+			if p.rig != nil && p.editKey(key, p.controls) {
 				return p, nil
 			}
 		}
@@ -296,8 +309,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.tuning() {
 				p.switchTuner()
 			} else {
-				p.page = 0
-				p.editNotice = ""
+				p.goPage(0)
 			}
 			return p, nil
 		}
@@ -434,6 +446,10 @@ func (p panel) View() tea.View {
 	}
 	if p.muted {
 		state = "\x1b[1;33m■  Muted\x1b[0m"
+	}
+	if p.menuOpen && p.canNavigate() {
+		v.SetContent(p.layout(p.menuLines(w, state)))
+		return v
 	}
 	if p.help && p.canHelp() {
 		v.SetContent(p.layout(p.helpLines(w, state)))
