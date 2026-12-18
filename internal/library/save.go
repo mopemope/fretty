@@ -95,6 +95,13 @@ func SaveAs(dir, filename string, p config.Preset) error {
 	if err != nil {
 		return err
 	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("Choose a regular Rig directory (F2 Paths)")
+	}
 	p, err = Pin(p)
 	if err != nil {
 		return err

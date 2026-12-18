@@ -38,7 +38,7 @@ var (
 
 type setupDevice struct {
 	Name, Label string
-	Channels    []string
+	Channels    int
 }
 
 func terminalLabel(value string) string {
@@ -140,7 +140,7 @@ func parseSetupDevices(data []byte, kind string) ([]setupDevice, error) {
 		if kind == "sinks" && entry.ChannelMap != "front-left,front-right" {
 			continue
 		}
-		devices = append(devices, setupDevice{entry.Name, terminalLabel(entry.Description), channels})
+		devices = append(devices, setupDevice{entry.Name, terminalLabel(entry.Description), n})
 	}
 	if len(devices) == 0 {
 		if kind == "sources" {
@@ -259,15 +259,17 @@ func (out setupTerminalOutput) Write(p []byte) (int, error) {
 }
 
 func setupWizard(in io.Reader, out io.Writer, path string, inputs, outputs []setupDevice) (config.Audio, error) {
-	keys := bufio.NewReader(in)
+	keys := &setupInput{reader: bufio.NewReader(in)}
 	inputLabels, outputLabels := deviceLabels(inputs), deviceLabels(outputs)
 	input, err := setupSelect(keys, out, "Audio input", inputLabels)
 	if err != nil {
 		return config.Audio{}, err
 	}
-	channels := make([]string, len(inputs[input].Channels))
-	for i, position := range inputs[input].Channels {
-		channels[i] = fmt.Sprintf("Channel %d (%s)", i+1, position)
+	// PulseAudio can remap source positions for the capture stream, so list
+	// the stream channel indices without borrowing names from the source map.
+	channels := make([]string, inputs[input].Channels)
+	for i := range channels {
+		channels[i] = fmt.Sprintf("Channel %d", i+1)
 	}
 	channel, err := setupSelect(keys, out, "Input channel", channels)
 	if err != nil {
@@ -291,7 +293,7 @@ func setupWizard(in io.Reader, out io.Writer, path string, inputs, outputs []set
 		if _, err := fmt.Fprint(out, "Press Enter to save or Esc to cancel: "); err != nil {
 			return config.Audio{}, err
 		}
-		line, err := setupLine(keys, out)
+		line, err := keys.line(out)
 		if err != nil {
 			return config.Audio{}, err
 		}
@@ -314,7 +316,7 @@ func deviceLabels(devices []setupDevice) []string {
 	return labels
 }
 
-func setupSelect(keys *bufio.Reader, out io.Writer, title string, labels []string) (int, error) {
+func setupSelect(keys *setupInput, out io.Writer, title string, labels []string) (int, error) {
 	var menu strings.Builder
 	fmt.Fprintf(&menu, "\n%s\n", title)
 	for i, label := range labels {
@@ -327,7 +329,7 @@ func setupSelect(keys *bufio.Reader, out io.Writer, title string, labels []strin
 		if _, err := fmt.Fprintf(out, "Enter a number (1–%d), then Enter. Esc cancels: ", len(labels)); err != nil {
 			return 0, err
 		}
-		value, err := setupLine(keys, out)
+		value, err := keys.line(out)
 		if err != nil {
 			return 0, err
 		}
@@ -337,17 +339,29 @@ func setupSelect(keys *bufio.Reader, out io.Writer, title string, labels []strin
 	}
 }
 
-func setupLine(keys *bufio.Reader, out io.Writer) (string, error) {
+type setupInput struct {
+	reader     *bufio.Reader
+	previousCR bool
+}
+
+func (keys *setupInput) line(out io.Writer) (string, error) {
 	var line []byte
 	invalid := false
 	for {
-		key, err := keys.ReadByte()
+		key, err := keys.reader.ReadByte()
 		if errors.Is(err, io.EOF) || err == nil && (key == 27 || key == 3 || key == 4) {
 			return "", errSetupCanceled
 		}
 		if err != nil {
 			return "", err
 		}
+		// A CRLF from a terminal client confirms a single prompt.
+		// After returning for CR, swallow its LF in the next prompt.
+		if keys.previousCR && key == '\n' {
+			keys.previousCR = false
+			continue
+		}
+		keys.previousCR = key == '\r'
 		var echo string
 		switch {
 		case key == '\r' || key == '\n':

@@ -16,7 +16,7 @@ import (
 // See https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/utils/pactl.c
 const setupSources = `[
   {"index":1,"name":"alsa_input.usb-one","description":"Audio Interface","sample_specification":"s32le 2ch 48000Hz","channel_map":"front-left,front-right","monitor_source":""},
-  {"index":2,"name":"alsa_input.usb-two","description":"Audio Interface","sample_specification":"s32le 2ch 48000Hz","channel_map":"front-left,front-right","monitor_source":""},
+  {"index":2,"name":"alsa_input.usb-two","description":"Audio Interface","sample_specification":"s32le 2ch 48000Hz","channel_map":"front-right,front-left","monitor_source":""},
   {"index":3,"name":"alsa_input.pci-mic","description":"Built-in \u001bMicrophone\n\u202e","sample_specification":"s16le 1ch 48000Hz","channel_map":"mono","monitor_source":""},
   {"index":4,"name":"custom_loop","description":"Monitor","sample_specification":"s16le 2ch 48000Hz","channel_map":"front-left,front-right","monitor_source":"alsa_output.pci-speakers"},
   {"index":5,"name":"unclassified","description":"Unknown","sample_specification":"s16le 1ch 48000Hz","channel_map":"mono"},
@@ -52,7 +52,7 @@ esac
 `)
 	inputs, err := setupDevices("sources")
 	if err != nil || len(inputs) != 3 || inputs[2].Label != "Built-in Microphone" ||
-		len(inputs[0].Channels) != 2 || len(inputs[2].Channels) != 1 {
+		inputs[0].Channels != 2 || inputs[1].Channels != 2 || inputs[2].Channels != 1 {
 		t.Fatal(inputs, err)
 	}
 	labels := deviceLabels(inputs)
@@ -94,7 +94,7 @@ func TestSetupWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "fretty", "config.toml")
-	for _, keys := range []string{"", "\x1b", "1\n\x03", "1\n1\n\x04", "1\n1\n1\n", "1\n1\n1\n\x1b"} {
+	for _, keys := range []string{"", "\x1b", "1\n\x03", "1\n1\n\x04", "1\n1\n1\n", "1\n1\n1\n\x1b", "2\r\n2\r\n1\r\n"} {
 		var out bytes.Buffer
 		if _, err := setupWizard(strings.NewReader(keys), &out, path, inputs, outputs); !errors.Is(err, errSetupCanceled) {
 			t.Fatalf("keys %q: %v", keys, err)
@@ -132,9 +132,13 @@ func TestSetupWizard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	audio, err = setupWizard(strings.NewReader("2\n2\n1\n\n"), &out, path, inputs, outputs)
+	out.Reset()
+	audio, err = setupWizard(strings.NewReader("2\r\n2\r\n1\r\n\r\n"), &out, path, inputs, outputs)
 	if err != nil || audio.InputChannel != 1 {
 		t.Fatal(audio, err)
+	}
+	if menu := out.String(); !strings.Contains(menu, "2. Channel 2\n") || strings.Contains(menu, "front-right") || strings.Contains(menu, "front-left") {
+		t.Fatal(menu)
 	}
 	if err := config.SaveSetup(path, audio); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("destination conflict: %v", err)
