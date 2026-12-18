@@ -46,6 +46,8 @@ type panel struct {
 	controls                 *dsp.Controls
 	demoTick                 func()
 	demoIndex                int
+	demoNAM                  bool
+	demoCab                  string
 	demoKnobs                knobSettings
 	knob                     int
 	hasEffects               bool
@@ -454,10 +456,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.latest != nil && !msg.IsRepeat {
 				p.switchTuner()
 			}
-		case "o":
-			if p.demoTick != nil && !msg.IsRepeat {
-				p.demoIndex = (p.demoIndex + 1) % len(demoRigs)
-				p.demoKnobs = demoRigs[p.demoIndex].knobs()
+		case "o", "c":
+			if p.demoTick != nil && !msg.IsRepeat && (key == "o" || p.demoNAM) {
+				p.openDemoChoices(key == "c")
 			}
 		case "v":
 			if !msg.IsRepeat {

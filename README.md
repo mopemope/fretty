@@ -65,7 +65,12 @@ make demo
 
 Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devices or needs configuration. PRE shows synthetic input. Press `u` to see POST move too. Use Tab to select a gain, ←/→ to adjust it, `r` to reset peaks, `m` to mute and `q` to quit.
 
-At 80×24, press `o` to cycle through three fictional Rigs. Follow the pedal → NAM amp → cabinet IR blocks and compare their Gate and EQ settings. Use the [Amp knobs](#panel-keys) to adjust the displayed settings. Switching demo Rigs restores the new Rig’s example values. These previews are visual only. No captures or impulse responses are loaded, and the meters keep using the same synthetic signal.
+Press **o Tones** and use ↑/↓ and Enter to choose a fictional standalone NAM or a complete Rig. At 80×24 you can see the signal chain and [Amp knobs](#panel-keys) together.
+
+- Try `o` → Enter for **Ember 45.nam**, then `c` → Enter to add a Cab IR. Press `c` → ↓ → Enter to replace it, or `c` → End → Enter to remove it. Esc cancels. Cab changes keep your knob settings.
+- Press `o` and select a **RIG** row to preview a pedal, amp and cabinet together. Loading a tone resets the knobs to that tone’s defaults and clears any standalone Cab IR.
+
+Each load or removal mutes the demo. Press `u` to resume the POST meter. These previews are visual only. No captures or impulse responses are loaded, and the meters keep using the same synthetic signal.
 
 ### Guitar demo
 

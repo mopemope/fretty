@@ -2,6 +2,7 @@ package tui
 
 import (
 	"io"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -47,4 +48,93 @@ var demoRigs = [...]demoRig{
 
 func (d demoRig) knobs() knobSettings {
 	return knobSettings{true, [4]int{d.gate, d.bass, d.middle, d.treble}}
+}
+
+// Keep the demo list in memory. Nothing here goes through the file scanner
+// or the stopped audio switch.
+func (p *panel) openDemoChoices(cab bool) {
+	c := &chooser{cab: cab}
+	for _, d := range demoRigs {
+		if cab {
+			c.visible = append(c.visible, namChoice{path: d.cab + ".wav"})
+		} else {
+			c.visible = append(c.visible, namChoice{path: "NAM   " + d.amp + ".nam"})
+		}
+	}
+	if !cab {
+		for _, d := range demoRigs {
+			c.visible = append(c.visible, namChoice{path: "RIG   " + d.name})
+		}
+	} else if p.demoCab != "" {
+		c.visible = append(c.visible, removeCab)
+	}
+	c.selected = c.visible[0]
+	if cab && p.demoCab != "" {
+		c.selected = namChoice{path: p.demoCab}
+	}
+	c.list.reset(c.visible)
+	p.chooser = c
+}
+
+func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
+	c := p.chooser
+	i := slices.Index(c.visible, c.selected)
+	switch msg.Keystroke() {
+	case "up", "down", "home", "end":
+		c.selected = c.visible[c.list.move(msg, i, p.height-4)]
+	case "enter":
+		p.mute(true)
+		p.applyDemoChoice(i)
+		p.closeChooser()
+	}
+}
+
+func (p *panel) applyDemoChoice(i int) {
+	c := p.chooser
+	switch {
+	case c.selected == removeCab:
+		p.demoCab = ""
+	case c.cab:
+		p.demoCab = c.selected.path
+	default:
+		p.demoCab = ""
+		p.demoNAM = i < len(demoRigs)
+		p.demoIndex = i % len(demoRigs)
+		p.demoKnobs = demoRigs[p.demoIndex].knobs()
+		if p.demoNAM {
+			p.demoKnobs = knobSettings{db: [4]int{-55}}
+		}
+	}
+}
+
+func (p panel) demoChoiceLines(w int, state string) []string {
+	c := p.chooser
+	title, hint, action := "Tones", "Choose a NAM to try c Cab IR", "Load muted"
+	if c.cab {
+		title, hint = "CAB IR", demoRigs[p.demoIndex].amp+".nam · Cab: None"
+		if p.demoCab != "" {
+			hint = demoRigs[p.demoIndex].amp + ".nam · " + p.demoCab
+			action = "Replace muted"
+		}
+		if c.selected == removeCab {
+			action = "Remove muted"
+		}
+	} else if p.demoCab != "" {
+		hint = "Loading a tone clears the Cab IR"
+	}
+	lines := []string{accent.Render(title) + "  DEMO (silent)  " + state, hint}
+	i := slices.Index(c.visible, c.selected)
+	lines = append(lines, c.list.lines(i, w, min(p.height-4, len(c.visible)), toneLabel)...)
+	// Preview the same selection on a copy without changing the live panel.
+	if w >= 54 && p.height-len(lines) >= 9 {
+		p.applyDemoChoice(i)
+		lines = append(lines, "", section("PREVIEW", w))
+		lines = append(lines, p.signalRack(w, 5)...)
+	}
+	lines = append(lines, make([]string, p.height-len(lines)-2)...)
+	selectKey := binding("↑↓", "Select")
+	if w < 40 {
+		selectKey = binding("↑↓", "")
+	}
+	return append(lines, section("KEYS", w), strong.Render(shortHelp(selectKey, binding("Enter", action), binding("Esc", "Back"))))
 }

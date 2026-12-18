@@ -305,6 +305,10 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.loading || p.amp != nil && p.amp.Disabled != "" || msg.IsRepeat && key == "enter" {
 		return p, nil
 	}
+	if p.demoTick != nil {
+		p.demoChoiceKey(msg)
+		return p, nil
+	}
 	if c.editing == "" {
 		switch key {
 		case "tab", "right", "shift+tab", "left":
@@ -515,6 +519,9 @@ func toneLabel(e namChoice, w int) string {
 
 func (p panel) chooserLines(w int, state string) []string {
 	c := p.chooser
+	if p.demoTick != nil {
+		return p.demoChoiceLines(w, state)
+	}
 	current := p.name
 	if !p.hasEffects || p.controls.Bypassed() {
 		current = "Dry"

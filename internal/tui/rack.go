@@ -66,7 +66,12 @@ func (p panel) signalRack(w, room int) []string {
 	}
 	stages := []rackStage{in, center, out}
 
-	if p.demoTick != nil {
+	if p.demoNAM {
+		stages[1] = rackStage{"NAM", demoRigs[p.demoIndex].amp + ".nam", "● ACTIVE"}
+		if p.demoCab != "" {
+			stages[2] = rackStage{"CAB / IR", p.demoCab, "● ON"}
+		}
+	} else if p.demoTick != nil {
 		d := demoRigs[p.demoIndex]
 		stages = []rackStage{{"PEDAL", d.pedal, "● ON"}, {"AMP  /  NAM", d.amp, "● ON"}, {"CAB  /  IR", d.cab, "● ON"}}
 	}
@@ -74,7 +79,11 @@ func (p panel) signalRack(w, room int) []string {
 		if p.demoTick == nil {
 			return nil
 		}
-		lines := []string{section("DEMO RIG", w)}
+		title := "DEMO RIG"
+		if p.demoNAM {
+			title = "DEMO NAM"
+		}
+		lines := []string{section(title, w)}
 		for _, stage := range stages {
 			lines = append(lines, fmt.Sprintf("  %-12s %s", stage.title, stage.name))
 		}

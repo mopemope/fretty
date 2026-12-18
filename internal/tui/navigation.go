@@ -95,7 +95,7 @@ func (p panel) helpLines(w int, state string) []string {
 			lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate")
 		}
 		if p.demoTick != nil {
-			lines = append(lines, "o Next demo Rig (visual only)")
+			lines = append(lines, "o Tones · Demo NAM or Rig", "c Cab IR · Standalone NAM only")
 		}
 		if p.amp != nil {
 			lines = append(lines, "o Tones · No Rig needed")

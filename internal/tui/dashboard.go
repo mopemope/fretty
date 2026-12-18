@@ -111,8 +111,15 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	}
 	if p.demoTick != nil {
 		d := demoRigs[p.demoIndex]
-		load = fmt.Sprintf("o Next demo Rig  %02d/%02d", p.demoIndex+1, len(demoRigs))
+		load = "o Tones · NAM / Rig"
 		model = "DEMO (silent)  " + d.amp + " / " + d.name
+		if p.demoNAM {
+			load = "o Tones  c Cab IR"
+			if p.demoCab != "" {
+				load += " · " + p.demoCab
+			}
+			model = "DEMO (silent)  " + d.amp + ".nam"
+		}
 	}
 	if load != "" && w >= 52 {
 		load = "LOAD    " + load
