@@ -26,7 +26,7 @@ func assetRole(e library.Entry) string {
 	switch strings.ToLower(strings.TrimSpace(e.Gear)) {
 	case "amp_head", "amp head", "head":
 		return "Head"
-	case "amp_cab", "amp+cab", "full rig":
+	case "amp_cab", "amp-cab", "amp+cab", "amp + cab", "full rig", "full-rig":
 		return "Amp+Cab"
 	case "pedal", "preamp", "power_amp", "cab", "eq":
 		return strings.ToLower(strings.TrimSpace(e.Gear))
@@ -75,7 +75,14 @@ func (s *rigStarter) lines(b *browser, w, h int) []string {
 	} else if len(t.ids) > 0 {
 		lines = append(lines, "Role "+assetRole(b.session.Entries[t.ids[s.cursor]])+" · confirm intended use")
 	}
-	return append(lines, s.status, "Enter Add to draft  Esc Back")
+	action := "Enter Add to draft  Esc Back"
+	if !s.full && s.head.Path == "" {
+		action = "Enter Choose Head  Esc Back"
+	}
+	if len(t.ids) == 0 {
+		action = "Esc Back"
+	}
+	return append(lines, s.status, action)
 }
 func (b *browser) starterKey(msg tea.KeyPressMsg, height int) tea.Cmd {
 	s := b.starter
@@ -236,20 +243,19 @@ func (p panel) rigMap() *libraryPaths {
 	b := p.browser
 	v := &libraryPaths{key: "f8", heading: "Rig signal flow"}
 	if !b.session.Offline {
-		v.text = append(v.text, "Playing")
+		v.text = append(v.text, fmt.Sprintf("Playing %q", b.original.Name))
 		if p.controls.Bypassed() {
 			v.text = append(v.text, "Input → Dry → Output · Rig BYP")
 		} else {
 			v.text = append(v.text, rigRoute(p.currentPreset())...)
 		}
 	}
-	if b.unsaved() || b.session.Offline {
-		title := "Draft Rig"
-		if b.unsaved() {
-			title = "Unsaved draft"
-		}
-		v.text = append(v.text, title)
-		v.text = append(v.text, rigRoute(b.draft.Preset)...)
+	// A saved Rig can be in the editor without having been applied.
+	title := "Draft Rig"
+	if b.unsaved() {
+		title = "Unsaved draft"
 	}
+	v.text = append(v.text, fmt.Sprintf("%s %q", title, b.draft.Preset.Name))
+	v.text = append(v.text, rigRoute(b.draft.Preset)...)
 	return v
 }

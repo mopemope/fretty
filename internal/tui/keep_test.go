@@ -201,3 +201,36 @@ func TestKeepAfterCanceledFirstScan(t *testing.T) {
 		t.Fatal(p.View().Content)
 	}
 }
+
+func TestRigMapShowsSavedDraftBeforeApply(t *testing.T) {
+	p, _ := testLibrary(t)
+	sendLibrary(&p, 'i')
+	b := p.browser
+	q := library.Clone(b.original)
+	q.Name = "Another"
+	q.Rig.Blocks[0].File = "different.nam"
+	b.draft.Change(q)
+	b.savedPreset = q
+	sendLibrary(&p, tea.KeyF8)
+	text := strings.Join(b.paths.text, "\n")
+	if !strings.Contains(text, "Playing \"original\"") || !strings.Contains(text, "Draft Rig \"Another\"") || !strings.Contains(text, "different.nam") || strings.Contains(text, "Unsaved") {
+		t.Fatal(text)
+	}
+}
+
+func TestHeadGuideRejectsExplicitCombinedCapture(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	dir := t.TempDir()
+	testCapture(t, dir)
+	p := openOfflineLibrary(t, dir)
+	for _, gear := range []string{"amp-cab", "Full-Rig", "Amp + Cab"} {
+		p.browser.session.Entries[0].Gear = gear
+		sendLibrary(&p, '2')
+		sendLibrary(&p, tea.KeyEnter)
+		checkLibraryView(t, p, "Role conflict", "Choose Head")
+		sendLibrary(&p, tea.KeyEsc)
+		if p.browser.unsaved() {
+			t.Fatal("added second cabinet")
+		}
+	}
+}

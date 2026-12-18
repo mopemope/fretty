@@ -121,3 +121,13 @@ func TestKeepNAM(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepSameDirectoryRelativeSpelling(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "test.nam"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := KeepDestination(dir, dir+"/./test.nam"); err == nil {
+		t.Fatal("offered duplicate copy")
+	}
+}

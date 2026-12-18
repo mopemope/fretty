@@ -55,7 +55,7 @@ func KeepDestination(dir, path string) (string, error) {
 	}
 	base := filepath.Base(path)
 	dest := filepath.Join(dir, base)
-	if dest == path {
+	if dest == filepath.Clean(path) && dsp.DirectAssetPath(path) {
 		return "", errors.New("Already in My Tones")
 	}
 	for i := 2; i <= 1001; i++ {
