@@ -30,6 +30,13 @@ type entryDetails struct {
 	rows       []string
 }
 
+func knownRole(value string) string {
+	if value == "unknown" {
+		return "Unknown"
+	}
+	return known(value)
+}
+
 func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 	rel := c.RelativePath(e.Path)
 	author := "Author"
@@ -57,6 +64,9 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 	if e.Kind == "nam" {
 		d.pages[0].fields = append(d.pages[0].fields, detailField{"Make", e.Make}, detailField{"Model", e.Model})
 	}
+	if e.Kind == "nam" || e.Kind == "ir" {
+		d.pages[0].fields = append(d.pages[0].fields, detailField{"Role", assetRole(e)})
+	}
 	for i, stage := range e.Stages {
 		path, lookup := stagePaths(e.Path, stage.Path)
 		kind := "?"
@@ -75,7 +85,7 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 			heading: fmt.Sprintf("Stage %d/%d %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, stageHashStatus(c, stage, lookup)),
 			fields: []detailField{
 				{"Path from Rig", path}, {"Author", stage.Author}, {"Source", stage.Source},
-				{"Terms", stage.License}, {"Saved SHA256", stage.SHA256},
+				{"Terms", stage.License}, {"Saved SHA256", stage.SHA256}, {"Role", knownRole(stage.Role)},
 			},
 		})
 	}
@@ -219,7 +229,7 @@ func (d *entryDetails) move(key string, w, height int) {
 		field = (field + count - 1) % count
 	case "right":
 		field = (field + 1) % count
-	case "1", "2", "3", "4", "5", "6", "7":
+	case "1", "2", "3", "4", "5", "6", "7", "8":
 		if index := int(key[0] - '1'); index < count {
 			field = index
 		}
@@ -271,8 +281,8 @@ func (b *browser) detailLines(title string, w, height int) []string {
 	}
 	copy(lines[3:], d.rows[d.top:end])
 	lines[n+3] = "1 Path 2 By 3 Source 4 Terms 5 SHA"
-	if len(fields) == 7 {
-		lines[n+3] = "1–5 Details 6 Make 7 Model"
+	if len(fields) == 8 {
+		lines[n+3] = "1–5 Details 6 Make 7 Model 8 Role"
 	}
 	if d.page == 0 && d.credit != "" && (d.field == 0 || b.pack != nil) {
 		lines[n+3] = d.credit

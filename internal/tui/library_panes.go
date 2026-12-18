@@ -122,7 +122,7 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 	if e.Path == "" {
 		return []string{"File details", "No selection"}
 	}
-	rows := []string{fmt.Sprintf("Candidate %s %d/%d %d B", strings.ToUpper(e.Kind), b.cursor+1, len(b.ids), e.Bytes)}
+	rows := []string{fmt.Sprintf("Selected %s %d/%d %d B", strings.ToUpper(e.Kind), b.cursor+1, len(b.ids), e.Bytes)}
 	add := func(label, value string) {
 		if strings.TrimSpace(value) == "" {
 			value = "Unknown"
@@ -136,6 +136,9 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 		warnings = []string{warnings[0], fmt.Sprintf("%d more  a Details", len(warnings)-1)}
 	}
 	rows = append(rows, warnings...)
+	if e.Kind == "nam" || e.Kind == "ir" {
+		rows[0] += " · " + assetRole(e)
+	}
 	add("Name", e.Name)
 	add("Relative path", b.session.RelativePath(e.Path))
 	add("Author", e.Author)
@@ -188,7 +191,7 @@ func (b *browser) rigRows(compact bool) []string {
 	}
 	title := "←→ Draft Rig"
 	if b.unsaved() {
-		title = "←→ Draft · Unsaved"
+		title = "←→ Unsaved draft"
 	}
 	if first > 0 {
 		title += fmt.Sprintf("…↑%d", first)
@@ -201,6 +204,9 @@ func (b *browser) rigRows(compact bool) []string {
 	}
 	rows := []string{title + " " + strconv.Quote(q.Name)}
 	if len(blocks) == 0 {
+		if b.newRig() {
+			return []string{"Empty Rig · Advanced editor", "1 Full Rig  2 Head + Cab"}
+		}
 		return append(rows, "Empty")
 	}
 	for i := first; i < end; i++ {
@@ -212,8 +218,15 @@ func (b *browser) rigRows(compact bool) []string {
 		if x.Bypass {
 			state = "BYP"
 		}
-		if role == "" {
-			role = "unset"
+		if role == "" || role == "unknown" {
+			role = "Unknown"
+		}
+		if len(blocks) == 1 && role == "amp_head" {
+			role = "Head"
+			state += " · Cab IR missing"
+			if !x.Bypass {
+				state = "Cab IR missing"
+			}
 		}
 		name := filepath.Base(x.File)
 		if x.File == "" {
@@ -224,7 +237,7 @@ func (b *browser) rigRows(compact bool) []string {
 	return rows
 }
 
-const candidateHeading = "↑↓ Candidate"
+const candidateHeading = "↑↓ Selected"
 
 func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int, muted bool) []string {
 	e := b.entry()
@@ -233,7 +246,7 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 	left := []string{candidateHeading}
 	if len(b.ids) > 0 {
 		if ansi.StringWidth(left[0]+" "+selection) > w && b.labels[e.Path] != "" {
-			left[0] = "Candidate"
+			left[0] = "Selected"
 		}
 		left[0] += " " + selection
 	}

@@ -17,6 +17,8 @@ import (
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
+	Audio                 config.Audio
+	Audition              Audition
 	Dir, Disabled, Notice string
 	BPM                   int
 	Prepare               func(config.Preset, string) (*dsp.Mono, error)
@@ -25,9 +27,10 @@ type AmpPort struct {
 }
 
 type AmpRestart struct {
-	Preset config.Preset
-	Mono   *dsp.Mono
-	BPM    int
+	Audition Audition
+	Preset   config.Preset
+	Mono     *dsp.Mono
+	BPM      int
 }
 
 type namChoice struct{ path, hash string }
@@ -46,6 +49,9 @@ func newSearchableNAM(path, hash string) searchableNAM {
 }
 
 type chooser struct {
+	keep                                 *keepForm
+	details                              *entryDetails
+	info                                 map[namChoice]library.Entry
 	cancel                               context.CancelFunc
 	entries                              []searchableNAM
 	visible                              []namChoice
@@ -61,6 +67,7 @@ type chooser struct {
 	id                                   uint64
 }
 type scanResult struct {
+	info    map[namChoice]library.Entry
 	id      uint64
 	owner   *chooser
 	entries []searchableNAM
@@ -117,7 +124,7 @@ func (p panel) scanNAM() tea.Cmd {
 		if ctx.Err() != nil {
 			return nil
 		}
-		result := scanResult{owner: c, id: id, cache: cache}
+		result := scanResult{info: make(map[namChoice]library.Entry), owner: c, id: id, cache: cache}
 		if dir == "" {
 			result.folder = "model_dir unset"
 			return result
@@ -133,7 +140,13 @@ func (p panel) scanNAM() tea.Cmd {
 		result.cache = next
 		result.entries = make([]searchableNAM, 0, len(catalog.Entries))
 		for _, e := range catalog.Entries {
-			result.entries = append(result.entries, newSearchableNAM(e.Path, e.Hash))
+			if ctx.Err() != nil {
+				return nil
+			}
+			item := newSearchableNAM(e.Path, e.Hash)
+			e.ReadCredit()
+			result.info[item.choice] = e
+			result.entries = append(result.entries, item)
 		}
 		if len(result.entries) == 0 {
 			result.folder = "No usable NAM files"
@@ -170,6 +183,7 @@ func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 		} else {
 			p.amp.cache = msg.cache
 		}
+		c.info = msg.info
 		c.visible = nil
 		c.entries, c.folder, c.status = msg.entries, msg.folder, ""
 		c.filter()
@@ -214,6 +228,26 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.closeChooser()
 		p.quitting = true
 		return p, tea.Quit
+	}
+	if c.details != nil {
+		if key == "esc" {
+			c.details = nil
+		} else if key == "m" {
+			p.mute(true)
+		} else {
+			c.details.move(key, p.contentWidth(), p.height)
+		}
+		return p, nil
+	}
+	if c.keep != nil {
+		if key == "esc" || key == "m" && c.editing == "" {
+			if c.cancel != nil {
+				c.cancel()
+			}
+			c.editing, c.text, c.status, c.keep = "", "", "", nil
+			return p, nil
+		}
+		return p.keepKey(msg)
 	}
 	if key == "esc" {
 		if c.editing != "" {
@@ -264,6 +298,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 	}
+	if c.tab == 1 && key == "enter" && !c.rig && !c.scanning {
+		c.tab, c.selected = 0, localNAM
+	}
 	if c.tab != 0 {
 		if c.tab == 2 && key == "enter" && c.rig {
 			p.closeChooser()
@@ -303,6 +340,21 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.selected = c.visible[i]
 			c.status = ""
 		}
+	case "a":
+		if e, ok := c.info[choice]; ok && !p.take.Busy() {
+			c.details = newEntryDetails(&library.Catalog{Dir: filepath.Dir(e.Path)}, e)
+			c.details.pages[0].heading = "Selected NAM Capture · " + assetRole(e)
+			c.details.pages[0].fields[0] = detailField{"Path", e.Path}
+		}
+	case "k":
+		if c.rig || p.amp.Audition.Hash == "" || msg.IsRepeat || p.take.Busy() {
+			return p, nil
+		}
+		if !p.muted {
+			p.pendingInput = &msg
+			return p, nil
+		}
+		return p, p.beginKeep()
 	case "/":
 		if !p.muted {
 			p.pendingInput = &msg
@@ -347,6 +399,9 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 			}
 		}
 		result.next.Mono, result.err = prepare(result.next.Preset, hash)
+		if result.err == nil && path != "" && hash == "" {
+			result.next.Audition = Audition{result.next.Preset.ModelFile, result.next.Mono.SessionNAMHash()}
+		}
 		return result
 	}
 }
@@ -407,17 +462,36 @@ func (p panel) chooserLines(w int, state string) []string {
 	if p.pendingInput != nil {
 		return append(lines, "m Mute before typing", "Enter / Esc Cancel")
 	}
+	if c.keep != nil {
+		return c.keepLines(w, p.height)
+	}
+	if c.details != nil {
+		return (&browser{details: c.details}).detailLines(title, w, p.height)
+	}
 	tabs := toneTabs
 	tabs[c.tab] = "[" + tabs[c.tab] + "]"
 	lines = append(lines, strings.Join(tabs[:], " ")+"  Tab")
 	switch c.tab {
 	case 1:
-		return append(lines, "Download a .nam yourself from", "www.tone3000.com · Check terms", "Save in your NAM folder (model_dir)", "F5 Rescan  Esc Back")
+		if p.take.Busy() {
+			return append(lines, "https://www.tone3000.com", "Stop recording and wait for save", "Esc Back")
+		}
+		lines = append(lines, "https://www.tone3000.com", "Download one .nam · Check terms", "Try muted without copying")
+		if c.rig {
+			return append(lines, "Use fretty tui for local trials", "Esc Back")
+		}
+		if c.scanning {
+			return append(lines, "Scanning…", "Esc Back")
+		}
+		return append(lines, "Enter Open local .nam…", "After trial: o then k to keep", "Esc Back")
 	case 2:
+		if !p.take.Busy() && p.take.Err == nil {
+			lines = append(lines, "Example · Input → Gate → Head NAM", "→ Cab IR → EQ → Output")
+		}
 		if !c.rig {
 			return append(lines, "No Rig Library in this session", "fretty tui --library", "Esc Back")
 		}
-		return append(lines, "Edit stages in Rig Library", "Enter Open muted  Esc Back")
+		return append(lines, "Edit stages in Rig Library", "F8 Signal flow · Advanced editing", "Enter Open muted  Esc Back")
 	}
 	if c.editing != "" {
 		action := "Enter Search  Esc Cancel"
@@ -428,6 +502,9 @@ func (p panel) chooserLines(w int, state string) []string {
 		return append(lines, c.editing, c.input.view(c.text, w), action)
 	}
 	status := "Cabinet unknown · no IR added"
+	if e, ok := c.info[c.selected]; ok {
+		status = "NAM Capture · " + assetRole(e) + " · no IR added"
+	}
 	switch {
 	case c.scanning || c.loading:
 		status = c.wait.View() + " " + c.status
@@ -441,6 +518,9 @@ func (p panel) chooserLines(w int, state string) []string {
 			status = "No matches · / Search"
 		}
 	}
+	if !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
+		lines = append(lines, "k Keep in My Tones · current NAM")
+	}
 	lines = append(lines, status)
 	n := min(p.height-len(lines)-2, len(c.visible))
 	if n > 0 {
@@ -450,7 +530,8 @@ func (p panel) chooserLines(w int, state string) []string {
 		}
 		left := c.list.lines(slices.Index(c.visible, c.selected), width, n, toneLabel)
 		if width < w && len(c.selected.hash) == 64 {
-			right := []string{"Candidate", cleanLabel(filepath.Base(c.selected.path)), cleanLabel(filepath.Dir(c.selected.path)), "SHA256", c.selected.hash[:32], c.selected.hash[32:]}
+			e := c.info[c.selected]
+			right := []string{"Selected NAM Capture", cleanLabel(filepath.Base(c.selected.path)), cleanLabel(filepath.Dir(c.selected.path)), "SHA256", c.selected.hash[:32], c.selected.hash[32:], "Role " + assetRole(e), "Author " + known(e.Author), "Source " + known(e.Source), "Terms " + known(e.License)}
 			if p.height-len(lines)-2 >= len(right) && len(left) < len(right) {
 				left = append(left, make([]string, len(right)-len(left))...)
 			}
@@ -477,6 +558,6 @@ func (p panel) chooserLines(w int, state string) []string {
 	} else if c.selected.path != "" {
 		footer = shortHelp(binding("Enter", action), back)
 	}
-	lines = append(lines, shortHelp(binding("↑↓", "Select"), binding("/", "Search"), binding("F5", "Rescan")))
+	lines = append(lines, shortHelp(binding("↑↓", "Select"), binding("/", "Search"), binding("F5", "Rescan"), binding("a", "Info")))
 	return append(lines, footer)
 }

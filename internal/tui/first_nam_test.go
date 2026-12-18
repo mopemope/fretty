@@ -74,7 +74,7 @@ func TestFirstNAMHelpAndLibrary(t *testing.T) {
 			t.Fatal(err)
 		}
 		rescanLibrary(t, &p)
-		checkLibraryView(t, p, "sample.nam", "Add stage")
+		checkLibraryView(t, p, "sample.nam", "Add to draft")
 		for _, key := range []rune{'/', 'x', tea.KeyEnter} {
 			sendLibrary(&p, key)
 		}

@@ -198,6 +198,9 @@ func (p panel) playingLines(w int, state string) []string {
 			}
 			header = strings.TrimSuffix(state, " u Unmute") + " · " + title
 			model = "o Tones"
+			if p.amp.Audition.Hash != "" {
+				model += " → k Keep in My Tones"
+			}
 			if p.hasEffects {
 				memory := "A"
 				if p.memoryB {

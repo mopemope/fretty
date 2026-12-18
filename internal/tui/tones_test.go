@@ -22,10 +22,10 @@ func TestTonesTabsAndSearch(t *testing.T) {
 		deliverAmp(t, &p, sendLibrary(&p, 'o'))
 		panelView(t, p, "[My Tones]", "Get NAM", "Edit Rig", "Playing: Dry", "Muted", "› Clean.nam", "Enter Load muted", "Esc Back")
 		if p.width == 80 {
-			panelView(t, p, "Candidate", "SHA256", " │ ")
+			panelView(t, p, "Selected", "SHA256", " │ ")
 		}
 		sendLibrary(&p, tea.KeyTab)
-		panelView(t, p, "[Get NAM]", "tone3000.com", "F5 Rescan")
+		panelView(t, p, "[Get NAM]", "tone3000.com", "Open local .nam")
 		sendLibrary(&p, tea.KeyTab)
 		sendLibrary(&p, tea.KeyEnter)
 		panelView(t, p, "[Edit Rig]", "No Rig Library", "fretty tui --library")
@@ -103,7 +103,7 @@ func TestRigTonesChooseStage(t *testing.T) {
 	if sendLibrary(&p, tea.KeyEnter) != nil || p.browser.pack == nil || s.Next != nil || p.rig != original || !p.muted {
 		t.Fatal(p.View().Content)
 	}
-	panelView(t, p, "Local Tone Pack", "Target 1 amp", "sample.nam", "/ Search")
+	panelView(t, p, "Folder Variants", "Target 1 amp", "sample.nam", "/ Search")
 	for _, k := range "/missing" {
 		sendLibrary(&p, k)
 	}

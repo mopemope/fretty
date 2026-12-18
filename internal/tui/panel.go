@@ -155,6 +155,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case keepResult:
+		return p.finishKeep(msg)
 	case scanResult:
 		return p.finishScan(msg)
 	case captureResult:
@@ -622,7 +624,7 @@ func (p panel) ampLines(w int, state string) []string {
 			if ansi.StringWidth(lines[0]+hint) > w {
 				hint = " ?"
 			}
-			for _, extra := range []string{"  F2 Paths  F6 Pack  F5 Rescan", "  F2 Paths  F6 Pack", "  F2 Paths F5 Scan", "  F2 Paths"} {
+			for _, extra := range []string{"  F2 Paths  F8 Flow  F6 Folder Variants", "  F2 Paths F8 Flow", "  F2 Paths", " F8 Flow"} {
 				if ansi.StringWidth(lines[0]+hint+extra) <= w {
 					hint += extra
 					break

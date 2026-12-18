@@ -143,12 +143,12 @@ func TestLibraryDraftRows(t *testing.T) {
 		p.width, p.height = size[0], size[1]
 		b.draft.Preset.Rig = &dsp.Rig{}
 		b.draft.Index = 0
-		checkLibraryView(t, p, "↑↓ Candidate", "←→ Draft", "Empty", "Enter/+ Add stage", "Draft · Unsaved")
+		checkLibraryView(t, p, "↑↓ Selected", "←→ Unsaved draft", "Empty", "Enter Add to draft", "Unsaved draft")
 		b.draft.Preset.Rig.Blocks = blocks[:1]
 		checkLibraryView(t, p, "› 1/1 All NAM pedal ON", "one.nam", "Enter Replace stage")
 		b.draft.Preset.Rig.Blocks = blocks
 		b.draft.Index = 3
-		view := checkLibraryView(t, p, "3/8 L NAM amp_head", "› 4/8 L IR cab BYP", "長い和名", "5/8 R NAM amp_head", "Draft · Unsaved")
+		view := checkLibraryView(t, p, "3/8 L NAM amp_head", "› 4/8 L IR cab BYP", "長い和名", "5/8 R NAM amp_head", "Unsaved draft")
 		if p.width >= 74 && p.height == 24 {
 			for _, name := range []string{"one.nam", "two.", "three.", "長い和名", "five.", "six.wav", "7/8 POST NAM eq", "8/8 POST IR room"} {
 				_, tail, ok := strings.Cut(view, name)
@@ -176,7 +176,7 @@ func TestLibraryDraftRows(t *testing.T) {
 	b.filter()
 	for _, size := range [][2]int{{38, 10}, {74, 10}, {80, 24}} {
 		p.width, p.height = size[0], size[1]
-		checkLibraryView(t, p, "Live m Mute", "Draft · Unsaved", "Warn: amp_cab + cab IR 5→6 R", "! Stage 1 NAM Missing", "Enter Load stages into draft")
+		checkLibraryView(t, p, "Live m Mute", "Unsaved draft", "Warn: amp_cab + cab IR 5→6 R", "! Stage 1 NAM Missing", "Enter Load stages into draft")
 	}
 }
 
@@ -224,7 +224,7 @@ func TestLibraryRouteAndPriority(t *testing.T) {
 	b.filter()
 	for _, size := range [][2]int{{38, 10}, {73, 10}, {74, 10}, {74, 24}, {160, 32}} {
 		p.width, p.height = size[0], size[1]
-		checkLibraryView(t, p, "Candidate", "Draft", "› 5/8", "Playing", "m Mute", "Warn: amp_cab", " +3", "Stage 1 NAM Missing", "Info", "?", "Enter Load stages into draft", "v Preview", "p Apply", "Esc Back")
+		checkLibraryView(t, p, "Selected", "Unsaved draft", "› 5/8", "Playing", "m Mute", "Warn: amp_cab", " +3", "Stage 1 NAM Missing", "Info", "?", "Enter Load stages into draft", "v Preview", "p Apply", "Esc Back")
 		sendLibrary(&p, 'g')
 		view := checkLibraryView(t, p, "None", "g clear ★", "› 5/8", "Playing", "Esc Back")
 		if strings.Contains(view, "Load stages into draft") {
@@ -289,8 +289,8 @@ func TestLibraryAssetLabels(t *testing.T) {
 		}
 		for _, size := range [][2]int{{38, 10}, {73, 18}, {74, 18}, {160, 24}} {
 			p.width, p.height = size[0], size[1]
-			view := checkLibraryView(t, p, "Candidate "+label)
-			_, body, _ := strings.Cut(view, "Candidate")
+			view := checkLibraryView(t, p, "Selected "+label)
+			_, body, _ := strings.Cut(view, "Selected")
 			if strings.Contains(view, dir) || strings.ContainsAny(body, "\x1b\t") {
 				t.Fatal(view)
 			}
@@ -384,7 +384,7 @@ func TestLibraryLabelRoots(t *testing.T) {
 		label := []string{"[#1]", "[#2]"}[i]
 		for _, size := range [][2]int{{38, 10}, {73, 18}, {74, 18}, {160, 24}} {
 			p.width, p.height = size[0], size[1]
-			view := checkLibraryView(t, p, "Candidate "+label)
+			view := checkLibraryView(t, p, "Selected "+label)
 			if strings.Contains(view, root) {
 				t.Fatal(view)
 			}
@@ -409,9 +409,9 @@ func TestLibraryLabelRoots(t *testing.T) {
 		sendLibrary(&p, tea.KeyPgDown)
 	}
 	sendLibrary(&p, tea.KeyLeft)
-	checkLibraryView(t, p, "Candidate [#2]", "› 1/2")
+	checkLibraryView(t, p, "Selected [#2]", "› 1/2")
 	sendLibrary(&p, tea.KeyRight)
-	checkLibraryView(t, p, "Candidate [#2]", "› 2/2")
+	checkLibraryView(t, p, "Selected [#2]", "› 2/2")
 	if p.browser.entry().Path != filepath.Join(b, "same.nam") {
 		t.Fatal(p.browser.entry())
 	}
@@ -446,8 +446,8 @@ func TestLibraryFullCatalogSelection(t *testing.T) {
 	sendLibrary(&p, tea.KeyEnd)
 	for _, width := range []int{38, 73, 74, 160} {
 		p.width, p.height = width, 10
-		view := checkLibraryView(t, p, "Candidate")
-		_, rest, _ := strings.Cut(view, "Candidate")
+		view := checkLibraryView(t, p, "Selected")
+		_, rest, _ := strings.Cut(view, "Selected")
 		line, _, _ := strings.Cut(rest, "\n")
 		left, _, _ := strings.Cut(line, " │ ")
 		for _, want := range []string{"[00004095.nam]", "4096/4096", "★"} {
@@ -467,7 +467,7 @@ func TestLibraryPlayingAndDraftSameName(t *testing.T) {
 		sendLibrary(&p, 'i')
 	}
 	sendLibrary(&p, 'd')
-	checkLibraryView(t, p, "Playing \"original\"", "Draft · Unsaved", "Candidate", "Enter Replace stage in draft")
+	checkLibraryView(t, p, "Playing \"original\"", "Unsaved draft", "Selected", "Enter Replace stage in draft")
 	sendLibrary(&p, 'u')
 	if p.browser.unsaved() {
 		t.Fatal("undo")

@@ -177,7 +177,7 @@ func TestLibraryDetailsResize(t *testing.T) {
 		}
 	}
 	sendLibrary(&p, tea.KeyLeft)
-	if !strings.Contains(p.View().Content, "2/7 Author") {
+	if !strings.Contains(p.View().Content, "2/8 Author") {
 		t.Fatal(p.View().Content)
 	}
 	if cmd := sendLibrary(&p, 'q'); cmd == nil || !p.quitting {

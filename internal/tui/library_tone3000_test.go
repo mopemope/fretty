@@ -142,7 +142,7 @@ func TestLibraryTone3000FetchAndAuditionAreSeparate(t *testing.T) {
 	}
 
 	press(tea.KeyEnter)
-	checkLibraryView(t, p, "Local Tone Pack", "Target 2 middle")
+	checkLibraryView(t, p, "TONE3000 fixture", "Target 2 middle")
 	press(tea.KeyEnter)
 	if s.Next == nil || !s.Next.Mono.Muted() || s.Next.Preset.Rig.Blocks[1].File != scratch ||
 		!reflect.DeepEqual(original.Rig.Blocks[0], s.Next.Preset.Rig.Blocks[0]) {
