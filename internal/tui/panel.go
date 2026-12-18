@@ -20,6 +20,7 @@ import (
 )
 
 type panel struct {
+	help       bool
 	recorder   Recorder
 	take       recording.Status
 	browser    *browser
@@ -189,6 +190,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
 		if p.small() {
+			p.help = false
 			p.browser.interruptSwitch()
 			p.editNotice = ""
 			p.mute(true)
@@ -196,6 +198,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		p.help = false
 		p.browser.interruptSwitch()
 		p.blurred = true
 		p.mute(true)
@@ -203,6 +206,24 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		key := msg.Keystroke()
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
 			return p, nil
+		}
+		if p.canHelp() && (key == "?" || msg.Text == "?") {
+			if !msg.IsRepeat {
+				p.help = !p.help
+			}
+			return p, nil
+		}
+		if p.help {
+			switch key {
+			case "esc":
+				if !msg.IsRepeat {
+					p.help = false
+				}
+				return p, nil
+			case "m", "q", "ctrl+c":
+			default:
+				return p, nil
+			}
 		}
 		if b := p.browser; b != nil && !b.switching {
 			b.notice, b.restartLabel = "", ""
@@ -401,6 +422,10 @@ func (p panel) View() tea.View {
 	if p.muted {
 		state = "\x1b[1;33m■  Muted\x1b[0m"
 	}
+	if p.help && p.canHelp() {
+		v.SetContent(p.layout(p.helpLines(w, state)))
+		return v
+	}
 	if p.tuning() {
 		lines := p.tunerLines(w, state)
 		p.recordingNotice(lines, w)
@@ -422,142 +447,38 @@ func (p panel) ampLines(w int, state string) []string {
 	if b := p.browser; b != nil && b.visible && b.switching && !p.quitting {
 		return p.switchLines(w)
 	}
-	header := "\x1b[1mFRETTY\x1b[0m"
-	rule := "\x1b[2m" + strings.Repeat("─", w) + "\x1b[0m"
-	upper, lower := rule, rule
-	if p.latest != nil {
-		upper = "[t] Tuner"
-	}
-	if p.hasEffects {
-		mode := "\x1b[1;36mNAM\x1b[0m"
-		if p.rig != nil {
-			mode = "RIG"
-		}
-		if p.controls.Bypassed() {
-			mode = "\x1b[1;33mBYPASS\x1b[0m"
-		}
-		header += "  " + mode + "  [b] Switch"
-	}
-	label := "MODEL   "
-	if p.hasEffects {
-		label = "GAIN A  MODEL "
-		if p.memoryB {
-			label = "GAIN B  MODEL "
-		}
-		lower = "[a] Gain A/B"
-	}
-	if p.latest != nil {
-		status := "OFF"
-		if p.clicking {
-			status = "ON"
-		}
-		lower = fmt.Sprintf("[k] %s %3d BPM [ ]", status, p.bpm)
-		if p.hasEffects {
-			lower += "  [a] Gain A/B"
-		}
-	}
-	lines := []string{
-		header + strings.Repeat(" ", max(0, w-ansi.StringWidth(header)-ansi.StringWidth(state))) + state,
-		label + ansi.Truncate(p.name, w-len(label), "…"),
-		upper,
-		gainRow("INPUT", p.input, !p.outputSelected, w),
-		meterRow("PRE", p.current.Input, p.held.Input, w),
-		gainRow("OUTPUT", p.output, p.outputSelected, w),
-		meterRow("POST", p.current.Output, p.held.Output, w),
-		lower,
-		"↑↓ / Tab Select   ←→ 1 dB   0 Reset",
-		p.muteKey() + " r Clear peaks q Quit",
-	}
-	if p.rig != nil {
-		lines[2] = "[t] Tuner  [e] Edit Rig"
-		if p.page != 0 {
-			p.renderEdit(lines, w, p.controls)
-		}
-	}
-	if p.browser != nil {
-		if p.browser.visible {
-			lines = p.browser.lines(w, p.height, p.muted)
-			b := p.browser
-			if b.showList() && !b.busy {
-				hint := "  ? Keys"
-				if len(b.ids) > 0 {
-					hint = "  a Info" + hint
-					if ansi.StringWidth(lines[0]+hint) > w {
-						hint = " a Info ?"
-					}
-				}
-				if ansi.StringWidth(lines[0]+hint) > w {
-					hint = " ?"
-				}
-				for _, extra := range []string{"  F2 Paths  F5 Rescan", "  F2 Paths F5 Scan", "  F2 Paths"} {
-					if ansi.StringWidth(lines[0]+hint+extra) <= w {
-						hint += extra
-						break
-					}
-				}
-				lines[0] += hint
-			}
-		} else if p.browser.session.Return != nil {
-			lines[2] = "Preview   y Keep / n Revert"
-			if p.browser.status != "" {
-				lines[7] = ansi.Truncate(fmt.Sprintf("%q", p.browser.status), w, "…")
-			}
-		} else if p.page == 0 {
-			lines[2] = "[t] Tune  [e] Rig  [i] Library"
-			if !p.muted && p.browser.session.Evaluate != nil {
-				lines[2] = "[t]Tune [e]Rig [i]Library [g]Live"
-			}
-		}
-	}
-	if b := p.browser; b != nil && b.notice != "" {
-		if b.visible {
-			// Use the tab row for a transient result. Leave the selected
-			// file, draft and the full preparation error in their own rows.
-			lines[1] = b.notice
-		} else {
-			lines[7] = b.notice
-			if b.restartLabel != "" {
-				lines[1] = ansi.Truncate(b.restartLabel, w, "…")
-			}
-		}
-	}
 	if p.comparison != nil {
-		lines = p.comparisonLines(w, state)
-	}
-	if p.page == 0 {
-		p.recordingLines(lines, w)
-	} else {
-		p.recordingNotice(lines, w)
+		return p.comparisonLines(w, state)
 	}
 	if p.browser != nil && p.browser.visible {
+		lines := p.browser.lines(w, p.height, p.muted)
+		b := p.browser
+		if b.showList() && !b.busy {
+			hint := "  ? Keys"
+			if len(b.ids) > 0 {
+				hint = "  a Info" + hint
+				if ansi.StringWidth(lines[0]+hint) > w {
+					hint = " a Info ?"
+				}
+			}
+			if ansi.StringWidth(lines[0]+hint) > w {
+				hint = " ?"
+			}
+			for _, extra := range []string{"  F2 Paths  F5 Rescan", "  F2 Paths F5 Scan", "  F2 Paths"} {
+				if ansi.StringWidth(lines[0]+hint+extra) <= w {
+					hint += extra
+					break
+				}
+			}
+			lines[0] += hint
+		}
+
+		if b.notice != "" {
+			lines[1] = b.notice
+		}
 		return lines
 	}
-	if hint := p.clipHint(); hint != "" {
-		switch {
-		case p.height > len(lines):
-			lines = append(lines, hint)
-		case ansi.StringWidth(lines[8]+"  "+hint) <= w:
-			lines[8] += "  " + hint
-		case p.page == 0 && p.take.Path != "" && p.take.Err == nil:
-			// Keep the save location and the clip warning on a ten-row screen.
-			label := "Saved [v]"
-			if p.take.Frames == recording.MaxFrames {
-				label = "10m max " + label
-			}
-			lines[0] = label + "  " + state
-			lines[2] = lines[8]
-			lines[8] = "↑↓ ←→ 0  " + hint
-		case p.comparison != nil:
-			lines[8] = p.muteKey() + " " + hint
-		case p.page == 1 || p.page == 3:
-			lines[8] = "j/l ↑↓ ←→  " + hint
-		case p.page != 0:
-			lines[8] = "↑↓ ←→  " + hint
-		default:
-			lines[8] = "↑↓ ←→ 0  " + hint
-		}
-	}
-	return lines
+	return p.playingLines(w, state)
 }
 
 func (p panel) layout(lines []string) string {

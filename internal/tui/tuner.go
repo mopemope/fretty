@@ -219,17 +219,32 @@ func (p panel) tunerLines(w int, state string) []string {
 	if p.height >= 12 || (p.height == 11 && clip != "") {
 		lines = append(lines, center(clip))
 	}
-	keys := p.muteKey() + " r CLR t Back q Quit"
+	keys := p.muteKey()
 	if w >= 52 {
-		keys = p.muteKey() + " r Clear peaks t Back q Quit"
+		keys += " r Clear peaks"
 	}
-	return append(lines,
+	keys += " t Back"
+	if p.canHelp() {
+		keys += " ? Help"
+	}
+	keys += " q Quit"
+	lines = append(lines,
 		meterRow("PRE", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
-		center("F6 Guide 0 Chromatic 1–6 Lock"),
-		center("F7− F8+ F9=440 Hz   d Drop D"),
-		center(keys),
 	)
+	hints := []string{center("F6 Guide 0 Chromatic 1–6 Lock"), center("F7− F8+ F9=440 Hz   d Drop D")}
+	if p.take.Path != "" && p.take.Err == nil && !p.take.Busy() && p.recorder != nil {
+		saved := p.recordingLines(w)
+		lines = append(lines, saved[1:]...)
+		if len(lines)+2 <= p.height {
+			lines = append(lines, saved[0])
+		}
+	}
+	if b := p.browser; b != nil && b.session.Return != nil {
+		lines = append(lines, "Preview y Keep / n Revert after t")
+	}
+	lines = append(lines, hints[:min(len(hints), max(0, p.height-len(lines)-1))]...)
+	return append(lines, center(keys))
 }
 
 func tunerHint(cents float64) string {

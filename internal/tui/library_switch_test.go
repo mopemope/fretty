@@ -16,6 +16,10 @@ func TestSwitchFeedbackRequest(t *testing.T) {
 	old := p.controls
 	p.browser.draft.Preset.Name = "新規\n🎸" + strings.Repeat("音", 100)
 	first := sendLibrary(&p, 'p')
+	sendLibrary(&p, '?')
+	if p.help || p.browser.helpPage != 0 {
+		t.Fatal("help during preparation")
+	}
 	checkLibraryView(t, p, "Apply preparing", `新規\n🎸`, "Esc Back", "m Mute")
 	stale := first().(libraryResult)
 	sendLibrary(&p, 'v')
@@ -34,6 +38,10 @@ func TestSwitchFeedbackRequest(t *testing.T) {
 	m, _ = m.Update(result)
 	m, _ = m.Update(result)
 	p = m.(panel)
+	sendLibrary(&p, '?')
+	if p.help || p.browser.helpPage != 0 {
+		t.Fatal("help during fade")
+	}
 	if view := checkLibraryView(t, p, "Preview Switching", "Esc Back", "m Mute"); strings.Contains(view, " done") || p.controls != old || s.Return != nil {
 		t.Fatal(view)
 	}
@@ -106,12 +114,21 @@ func TestSwitchRestartNoticeOnce(t *testing.T) {
 	if s.RestartNotice != nil || p.browser.notice != "" {
 		t.Fatal("stale restart notice")
 	}
-	s.RestartNotice = &library.SwitchRequest{ID: 3}
+	s.RestartNotice = &library.SwitchRequest{ID: 3, Target: "音色"}
 	p.browser.consumeRestartNotice()
 	if s.RestartNotice != nil {
 		t.Fatal("notice not consumed")
 	}
-	checkLibraryView(t, p, "Switched, Muted / u Unmute", "Muted")
+	for _, closeKey := range []rune{'?', tea.KeyEsc} {
+		sendLibrary(&p, '?')
+		checkLibraryView(t, p, "Help / Amp")
+		sendLibrary(&p, 'u')
+		sendLibrary(&p, closeKey)
+		if p.quitting || !p.controls.Muted() {
+			t.Fatal("help leaked a key")
+		}
+		checkLibraryView(t, p, "Switched, Muted / u Unmute", "音色")
+	}
 	sendLibrary(&p, 'u')
 	p.browser.consumeRestartNotice()
 	if p.browser.notice != "" || p.muted {

@@ -1058,6 +1058,7 @@ func (b *browser) markRecent() {
 }
 
 func (p *panel) openLibrary(live bool) {
+	p.help = false
 	p.editNotice = ""
 	b := p.browser
 	s := b.session
