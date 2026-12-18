@@ -87,10 +87,22 @@ type Session struct {
 	Next, Return  *Ready
 	SwitchID      uint64
 	RestartNotice *SwitchRequest
+	PackRestart   *PackRestart
 	BeforePreview *Performance
 	Clock         int
 	TunerA4       int `json:"-"` // UI only, carried across Rig switches
 	writer        *selectionWriter
+}
+
+// PackRestart transfers editor ownership only after the old stream has joined.
+type PackRestart struct {
+	Draft                     Draft
+	Saved, Base               config.Preset
+	Candidate                 *config.Preset
+	Kind                      string
+	Folder, Row, Stage        int
+	Page, Block, Field, Band  int
+	Active, Returning, Failed bool
 }
 
 type Draft struct {

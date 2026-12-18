@@ -103,6 +103,18 @@ func scanConfig(cfg config.Config, editor bool) (*Catalog, error) {
 	return c, nil
 }
 
+// assetRoot returns the configured root for the specified file kind.
+func (c *Catalog) assetRoot(kind string) string {
+	switch kind {
+	case "nam":
+		return c.dirs.ModelDir
+	case "ir":
+		return c.dirs.IRDir
+	default:
+		return ""
+	}
+}
+
 // NAMFolder reports the active NAM root as seen at the last scan.
 func (c *Catalog) NAMFolder() (path string, available bool) {
 	path = c.dirs.ModelDir

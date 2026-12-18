@@ -147,6 +147,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case rescanResult:
 		p.browser.finishRescan(msg)
 		return p, nil
+	case packInfo:
+		if p.browser != nil && p.browser.details == msg.details {
+			msg.details.pages[0].fields[2].value = msg.status
+			msg.details.width = 0
+		}
+		return p, nil
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case meterTick:
@@ -163,7 +169,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				b.poll = nil
 				b.pending = libraryResult{}
 				if applied {
+					canceledPack := b.interrupted && result.packAction == "preview"
 					p = p.adopt(result)
+					if canceledPack {
+						p.mute(true)
+						model, cmd := p.returnPack()
+						return model, tea.Batch(cmd, nextMeterTick())
+					}
 				} else if b.interrupted {
 					p.mute(true)
 					return p.finishCanceledFade()
@@ -286,7 +298,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			if p.browser != nil && key != "ctrl+c" {
-				if key == "m" && p.browser.visible && (!p.muted || p.browser.midiTarget != nil) {
+				if key == "m" && p.browser.visible && (!p.muted || p.browser.midiTarget != nil || p.browser.pack != nil) {
 					p.browser.interruptSwitch()
 					p.mute(true)
 					return p, nil
@@ -473,6 +485,9 @@ func (p panel) muteKey() string {
 }
 
 func (p panel) ampLines(w int, state string) []string {
+	if b := p.browser; b != nil && b.visible && b.pack != nil && b.details == nil {
+		return p.packLines()
+	}
 	if b := p.browser; b != nil && b.visible && b.switching && !p.quitting {
 		return p.switchLines(w)
 	}
@@ -493,7 +508,7 @@ func (p panel) ampLines(w int, state string) []string {
 			if ansi.StringWidth(lines[0]+hint) > w {
 				hint = " ?"
 			}
-			for _, extra := range []string{"  F2 Paths  F5 Rescan", "  F2 Paths F5 Scan", "  F2 Paths"} {
+			for _, extra := range []string{"  F2 Paths  F6 Pack  F5 Rescan", "  F2 Paths  F6 Pack", "  F2 Paths F5 Scan", "  F2 Paths"} {
 				if ansi.StringWidth(lines[0]+hint+extra) <= w {
 					hint += extra
 					break

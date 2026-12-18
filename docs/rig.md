@@ -14,6 +14,12 @@ Start with + to add a NAM or IR. Select a stage with ←/→. Enter replaces tha
 
 The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`). Deleted entries can remain while undoable. Ctrl+P then y permanently clears selection history including undo. Check unsaved changes before quitting.
 
+## Audition a Local Tone Pack
+
+In Library, press F6 to open Local Tone Pack. Tab switches NAM and IR, Page Up and Page Down choose one folder, and ↑/↓ pick a file. The folders come from the configured model and IR directories. Press a to inspect the selected file and check compatibility, then Esc to return. Use j/l to choose the target stage before Enter to try a replacement, or use + to add a stage.
+
+The preview starts from the current playing Rig. Esc or n restores it. Press y to keep the single stage edit in the draft, then use Library Undo or Save As as usual. If the draft has no matching target stage, return from the preview and select a different stage. Offline, the same controls review and edit the draft. Check the displayed stage, output level, and cabinet roles when comparing. If the new file cannot use the original NAM correction, Esc cancels or c explicitly tries the candidate with the listed correction disabled. When a switch requires a muted restart, press u to hear the preview.
+
 ## Files and playback
 
 For command-line preset and Rig paths, bare names use preset_dir or rig_dir. Explicit ./ and ../ use the working directory, as do relative paths without a configured folder. Inside presets and Rigs, NAM and IR references use model_dir and ir_dir. Explicit ./ and ../ or absent folder settings use the containing file's directory. There is no second search on a miss.

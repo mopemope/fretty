@@ -24,7 +24,7 @@ var libraryKeys = [...]keyPage{
 		"/ Search  f Favorite  a Details",
 		"g Favorites o Recent F4 Proposals",
 		"2 Searches 3 Recent F2 Paths",
-		"F3 Skipped/errors  F5 Rescan",
+		"F3 Skipped  F5 Scan  F6 Local Pack",
 	}},
 	{"Search history (while typing /)", []string{
 		"↑↓ Select  Enter Confirm  Esc Back",

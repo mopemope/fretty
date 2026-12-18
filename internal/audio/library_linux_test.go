@@ -25,7 +25,8 @@ import (
 type libraryScreen chan string
 
 func (s libraryScreen) Write(data []byte) (int, error) {
-	if bytes.Contains(data, []byte("Muted")) && bytes.Contains(data, []byte("FRETTY")) || bytes.Contains(data, []byte("y Keep / n Revert")) {
+	if bytes.Contains(data, []byte("Muted")) && bytes.Contains(data, []byte("FRETTY")) || bytes.Contains(data, []byte("y Keep / n Revert")) ||
+		bytes.Contains(data, []byte("Muted restart")) || bytes.Contains(data, []byte("Original Rig restored")) {
 		select {
 		case s <- string(data):
 		default:
@@ -45,9 +46,13 @@ func TestNullLibraryOversample(t *testing.T) { nullLibrary(t, "oversample") }
 func TestNullLibraryFallback(t *testing.T)           { nullLibrary(t, "bypass") }
 func TestNullLibraryWithoutDiagnostics(t *testing.T) { nullLibrary(t, "off") }
 
+func TestNullTonePackRestart(t *testing.T)        { nullLibrary(t, "pack") }
+func TestNullTonePackRestartFailure(t *testing.T) { nullLibrary(t, "pack-failure") }
+
 func nullLibrary(t *testing.T, mode string) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	live := mode != "restart" && mode != "off" && mode != "failure"
+	pack := mode == "pack" || mode == "pack-failure"
+	live := !pack && mode != "restart" && mode != "off" && mode != "failure"
 	openErr := errors.New("replacement open failed")
 	oversample := mode == "oversample"
 	dir := t.TempDir()
@@ -57,8 +62,15 @@ func nullLibrary(t *testing.T, mode string) {
 	}
 	cfg := config.Config{Oversample: oversample, LibraryDir: dir, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128},
 		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
+	if pack {
+		cfg.LibraryDir, cfg.ConfiguredLibrary = "", true
+		cfg.RigDir, cfg.ModelDir = t.TempDir(), dir
+		if err := os.WriteFile(filepath.Join(dir, "alternate.nam"), []byte(doubleGainModel+" "), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	var last *route
-	starts := 0
+	starts, attempts := 0, 0
 	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, d *diagnostics, _ riffSource, an *analysis, rec *recorder) (*stream, error) {
 		if rec != nil {
 			return nil, fmt.Errorf("library stream has a recorder")
@@ -70,7 +82,8 @@ func nullLibrary(t *testing.T, mode string) {
 		if !m.Process(x, x) || x[0] != 0 {
 			return nil, fmt.Errorf("unmuted restart")
 		}
-		if mode == "failure" && starts == 1 {
+		attempts++
+		if (mode == "failure" || mode == "pack-failure") && attempts == 2 {
 			return nil, openErr
 		}
 		r, err := newRoute(2, 0, 128, m)
@@ -107,6 +120,9 @@ func nullLibrary(t *testing.T, mode string) {
 	screen := make(libraryScreen, 1)
 	done := make(chan error, 1)
 	report := filepath.Join(t.TempDir(), "switch.json")
+	if pack {
+		report = ""
+	}
 	if mode == "off" {
 		cfg.LibraryDir = ""
 		cfg.ConfiguredLibrary = true
@@ -114,6 +130,38 @@ func nullLibrary(t *testing.T, mode string) {
 		report = ""
 	}
 	go func() { done <- runWith(ctx, cfg, in, screen, true, report, nil, start) }()
+	if pack {
+		steps := []struct{ want, send string }{
+			{"FRETTY", "i\x1b[17~\r"},
+			{"Muted restart", "n"},
+			{"Original Rig restored", "q"},
+		}
+		if mode == "pack-failure" {
+			steps = append(steps[:1], struct{ want, send string }{"Original Rig restored", "q"})
+		}
+		for _, step := range steps {
+			for {
+				select {
+				case frame := <-screen:
+					if !strings.Contains(frame, step.want) {
+						continue
+					}
+				case err := <-done:
+					t.Fatalf("before %s: %v", step.want, err)
+				case <-ctx.Done():
+					t.Fatalf("timeout waiting for %s", step.want)
+				}
+				break
+			}
+			if _, err := keys.WriteString(step.send); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := <-done; err != nil || ctx.Err() != nil || attempts != 3 || !last.stopped.Load() {
+			t.Fatalf("opens %d, err %v", attempts, err)
+		}
+		return
+	}
 	sequence := []string{"i\tf\rdv", "n", "q"}
 	if live {
 		sequence = []string{"ug\tf\rdv", "q"}
