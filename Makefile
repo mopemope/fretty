@@ -15,18 +15,26 @@ check-skills:
 
 demo: demo-silent
 
-demo-riff demo-guitar: check-demo-files
+DEMO_FILES := config.local.json models.local/jcm800-sc20.nam
+MISSING_DEMO_FILES := $(filter-out $(wildcard $(DEMO_FILES)),$(DEMO_FILES))
 
 .PHONY: check-demo-files
 check-demo-files:
-	@test -f config.local.json && test -r config.local.json || { echo 'Missing config.local.json. See README hardware setup or run make demo for a silent demo.' >&2; exit 1; }
-	@test -f models.local/jcm800-sc20.nam && test -r models.local/jcm800-sc20.nam || { echo 'Missing models.local/jcm800-sc20.nam. Supply your own capture or run make demo for a silent demo.' >&2; exit 1; }
+	@for file in $(DEMO_FILES); do \
+		test -f "$$file" && test -r "$$file" || { echo "Missing or unreadable $$file. See README for setup." >&2; exit 1; }; \
+	done
 
-demo-riff:
+demo-riff: check-demo-files
 	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset presets/demo-riff.json --riff
 
-demo-guitar:
+ifeq ($(MISSING_DEMO_FILES),)
+demo-guitar: check-demo-files
 	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset presets/demo.json --block-frames 128
+else
+demo-guitar:
+	@echo 'Starting silent demo. Missing $(MISSING_DEMO_FILES). See README for guitar setup.' >&2
+	@$(MAKE) --no-print-directory demo-silent
+endif
 
 demo-silent:
 	CGO_ENABLED=0 go run -mod=readonly ./cmd/fretty tui --demo
