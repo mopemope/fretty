@@ -45,9 +45,9 @@ var libraryKeys = [...]keyPage{
 		"Files and ★ stay",
 	}},
 	{"Draft Rig", []string{
-		"←→ Stage Enter Replace/insert + Add",
-		"Rig/Preset Enter/+ Load all stages",
-		"x Remove  d Copy  h / l Move",
+		"←→ Stage  Enter Replace in draft",
+		"Rig: Enter Load stages into draft",
+		"+ Add  x Remove  d Copy  h / l Move",
 		"n NAM role  z NAM size / IR role",
 		"w Branch  c Mixer  j Pitch",
 		"u / Ctrl+Z Undo  Ctrl+Y Redo",

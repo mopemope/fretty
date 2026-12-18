@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"io"
 	"strings"
 	"testing"
 
@@ -117,7 +118,7 @@ func TestActionAvailability(t *testing.T) {
 			p.take = status
 			for _, p.help = range []bool{false, true} {
 				view := panelView(t, p, "CLIP", "m Mute")
-				if status.Busy() && strings.Contains(view, "v Record") || status.Path != "" && (!strings.Contains(view, "保存先") || !strings.Contains(view, "録音.wav")) {
+				if status.Busy() && strings.Contains(view, "v Record") || status.Path != "" && (p.help != strings.Contains(view, "保存先") || !strings.Contains(view, "録音.wav")) {
 					t.Fatal(view)
 				}
 			}
@@ -227,5 +228,29 @@ func TestEditKeepsStageWithSavedRecordingAndClip(t *testing.T) {
 			p.height = h
 			panelView(t, p, pageNames[page]+" Stage 1/1", "音.wav", "/保存", "CLIP", "m Mute")
 		}
+	}
+}
+
+func TestAmpPriority(t *testing.T) {
+	p := ampPanel("")
+	p.hasEffects, p.name = true, strings.Repeat("音", 100)
+	p.recorder = &testRecorder{}
+	p.held.Output = 1
+	p.take.Err = io.ErrShortWrite
+	panelView(t, p, "Muted", "音", "WAV error", "CLIP", "o Choose NAM", "u Unmute")
+	sendLibrary(&p, 'b')
+	panelView(t, p, "Dry", "BYPASS", "u Unmute")
+	p.amp.Disabled = "--diagnostics --oversample 2"
+	sendLibrary(&p, 'o')
+	panelView(t, p, "--diagnostics", "--oversample 2", "fretty tui")
+	sendLibrary(&p, tea.KeyEnter)
+	if p.amp.Next != nil {
+		t.Fatal("disabled load")
+	}
+	p, _ = testLibrary(t)
+	panelView(t, p, "F11 Rigs", "original")
+	p.browser = nil
+	if strings.Contains(panelView(t, p), "F11 Rigs") {
+		t.Fatal("no library")
 	}
 }

@@ -143,12 +143,12 @@ func TestLibraryDraftRows(t *testing.T) {
 		p.width, p.height = size[0], size[1]
 		b.draft.Preset.Rig = &dsp.Rig{}
 		b.draft.Index = 0
-		checkLibraryView(t, p, "↑↓ Candidate", "←→ Draft Rig", "Empty", "Enter/+ Add stage", "*Unsaved")
+		checkLibraryView(t, p, "↑↓ Candidate", "←→ Draft", "Empty", "Enter/+ Add stage", "Draft · Unsaved")
 		b.draft.Preset.Rig.Blocks = blocks[:1]
 		checkLibraryView(t, p, "› 1/1 All NAM pedal ON", "one.nam", "Enter Replace stage")
 		b.draft.Preset.Rig.Blocks = blocks
 		b.draft.Index = 3
-		view := checkLibraryView(t, p, "3/8 L NAM amp_head", "› 4/8 L IR cab BYP", "長い和名", "5/8 R NAM amp_head", "*Unsaved")
+		view := checkLibraryView(t, p, "3/8 L NAM amp_head", "› 4/8 L IR cab BYP", "長い和名", "5/8 R NAM amp_head", "Draft · Unsaved")
 		if p.width >= 74 && p.height == 24 {
 			for _, name := range []string{"one.nam", "two.", "three.", "長い和名", "five.", "six.wav", "7/8 POST NAM eq", "8/8 POST IR room"} {
 				_, tail, ok := strings.Cut(view, name)
@@ -176,7 +176,7 @@ func TestLibraryDraftRows(t *testing.T) {
 	b.filter()
 	for _, size := range [][2]int{{38, 10}, {74, 10}, {80, 24}} {
 		p.width, p.height = size[0], size[1]
-		checkLibraryView(t, p, "Live m Mute", "*Unsaved", "Warn: amp_cab + cab IR 5→6 R", "! Stage 1 NAM Missing", "Enter/+ Load all stages")
+		checkLibraryView(t, p, "Live m Mute", "Draft · Unsaved", "Warn: amp_cab + cab IR 5→6 R", "! Stage 1 NAM Missing", "Enter Load stages into draft")
 	}
 }
 
@@ -192,7 +192,7 @@ func TestLibraryNoCandidateActions(t *testing.T) {
 		}
 	}
 	sendLibrary(&p, 'g')
-	checkLibraryView(t, p, "Enter Replace stage", "+ Add stage")
+	checkLibraryView(t, p, "Enter Replace stage in draft", "+ Add")
 	empty := openOfflineLibrary(t, t.TempDir())
 	empty.width, empty.height = 38, 10
 	if view := checkLibraryView(t, empty, "No usable NAM files", "Empty", "Tab Next tab"); strings.Contains(view, "+ Add stage") {
@@ -224,10 +224,10 @@ func TestLibraryRouteAndPriority(t *testing.T) {
 	b.filter()
 	for _, size := range [][2]int{{38, 10}, {73, 10}, {74, 10}, {74, 24}, {160, 32}} {
 		p.width, p.height = size[0], size[1]
-		checkLibraryView(t, p, "Candidate", "Draft", "› 5/8", "Playing", "m Mute", "Warn: amp_cab", " +3", "Stage 1 NAM Missing", "Info", "?", "Enter/+ Load all stages", "v Preview", "p Apply", "Esc Back")
+		checkLibraryView(t, p, "Candidate", "Draft", "› 5/8", "Playing", "m Mute", "Warn: amp_cab", " +3", "Stage 1 NAM Missing", "Info", "?", "Enter Load stages into draft", "v Preview", "p Apply", "Esc Back")
 		sendLibrary(&p, 'g')
 		view := checkLibraryView(t, p, "None", "g clear ★", "› 5/8", "Playing", "Esc Back")
-		if strings.Contains(view, "Load all stages") {
+		if strings.Contains(view, "Load stages into draft") {
 			t.Fatal(view)
 		}
 		sendLibrary(&p, 'g')
@@ -456,4 +456,30 @@ func TestLibraryFullCatalogSelection(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestLibraryPlayingAndDraftSameName(t *testing.T) {
+	p, s := testLibrary(t)
+	p.width, p.height = 80, 24
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'g')
+	if !p.browser.visible {
+		sendLibrary(&p, 'i')
+	}
+	sendLibrary(&p, 'd')
+	checkLibraryView(t, p, "Playing \"original\"", "Draft · Unsaved", "Candidate", "Enter Replace stage in draft")
+	sendLibrary(&p, 'u')
+	if p.browser.unsaved() {
+		t.Fatal("undo")
+	}
+	s.Offline = true
+	for _, k := range "snew.toml" {
+		sendLibrary(&p, k)
+	}
+	cmd := sendLibrary(&p, tea.KeyEnter)
+	if cmd == nil {
+		t.Fatal(p.View().Content)
+	}
+	m, _ := p.Update(cmd())
+	checkLibraryView(t, m.(panel), "Saved new.toml")
 }

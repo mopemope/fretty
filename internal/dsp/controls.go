@@ -114,3 +114,9 @@ func (c *Controls) Muted() bool { return c.playback.Load()&audible == 0 }
 func (c *Controls) ContinueTuner(previous uint64) {
 	c.generation.Store((previous &^ 1) + 2)
 }
+
+// GainTargets snapshots both requested gains independently of ramp progress.
+func (c *Controls) GainTargets() (inputDB, outputDB int) {
+	pair := c.gains.Load()
+	return int(int8(pair)), int(int8(pair >> 8))
+}

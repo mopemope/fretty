@@ -1,5 +1,13 @@
 # Rigs and the library
 
+## Try one file first
+
+A single NAM needs no Rig. After [device setup](../README.md#play-through-your-own-hardware), open `fretty tui` and press **o** or **F1 → Choose NAM**. Select a file from `model_dir` or use **Open local .nam…** while muted. Enter loads it muted for this session. Check silence and PRE before pressing `u`. Choose BYPASS to return to dry input. See the [NAM quickstart](../README.md#choose-a-nam-model) for recording and switching limits.
+
+## Build a Rig
+
+Use `fretty tui --library` to edit offline or `fretty tui --rig PATH --library` with real input. In the latter, F11 opens Rigs from Amp when slot recall is available. **Playing** identifies the current sound. **Candidate** is a file under the cursor. **Draft** is a separate editable Rig even when its name matches the playing Rig. **Draft · Unsaved** marks edits. With live input, `v` previews the draft, `n` reverts and `y` keeps the preview. Use `p` to apply directly. Check the save result after `s` (Save As).
+
 Leave the device config's model_file empty for presets and Rigs. Use [configured folders](../README.md#configuration-paths) or pass a directory to limit scanning and saving.
 
 ```sh

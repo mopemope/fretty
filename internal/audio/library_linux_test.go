@@ -129,7 +129,9 @@ func nullLibrary(t *testing.T, mode string) {
 		cfg.ModelDir, cfg.RigDir = dir, t.TempDir()
 		report = ""
 	}
-	go func() { done <- runWith(ctx, cfg, in, screen, true, report, nil, start) }()
+	go func() { defer close(done); done <- runWith(ctx, cfg, in, screen, true, report, nil, start) }()
+	// On timeout, join the terminal reader before closing its input pipe.
+	defer func() { cancel(); <-done }()
 	if pack {
 		steps := []struct{ want, send string }{
 			{"FRETTY", "i\x1b[17~\r"},

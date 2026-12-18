@@ -36,7 +36,7 @@ func (in terminalInput) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report string, preset config.Preset, session *library.Session, comparison *tui.Comparison) error {
+func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report string, preset config.Preset, session *library.Session, comparison *tui.Comparison, amp *tui.AmpPort) error {
 	defer func() {
 		r.recording.shutdown()
 		if c := r.pending.Load(); c != nil {
@@ -78,7 +78,7 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 		port = r.recording
 	}
 	go func() {
-		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, latest, session, comparison, port)
+		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, latest, session, comparison, port, amp)
 	}()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -86,6 +86,11 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 		var err error
 		select {
 		case err := <-done:
+			select {
+			case lost := <-disconnected:
+				return lost
+			default:
+			}
 			if fault := r.streamError(); fault != nil {
 				return fault
 			}

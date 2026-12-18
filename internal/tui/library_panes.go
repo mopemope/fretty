@@ -195,7 +195,7 @@ func (b *browser) rigRows(compact bool) []string {
 	}
 	title := "←→ Draft Rig"
 	if b.unsaved() {
-		title += "*Unsaved"
+		title = "←→ Draft · Unsaved"
 	}
 	if first > 0 {
 		title += fmt.Sprintf("…↑%d", first)
@@ -267,13 +267,18 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 	switch {
 	case b.session.Offline:
 		route = "Offline"
-	case b.switching || b.session.Return != nil || b.session.Next != nil:
+	case b.session.Return != nil && !b.switching && b.session.Next == nil:
+		route = "Preview · y Keep / n Revert"
+	case b.switching || b.session.Next != nil:
 		route = "Switching"
 		if muted {
 			route += " Muted"
 		}
 	case muted:
 		route = "Muted"
+		if bodyHeight >= 12 {
+			route += " · Playing " + strconv.Quote(b.original.Name)
+		}
 	}
 	var alerts []string
 	if warning != "" {

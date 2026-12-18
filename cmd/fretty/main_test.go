@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -546,5 +547,43 @@ func TestRigReferenceCommandsAreOffline(t *testing.T) {
 	}
 	if _, err := config.LoadRig(filepath.Join(dst, "rig.json")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAmpCLISelection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	const body = "model_file = 'configured.nam'\nmodel_dir = 'models'\nschema_version = 1\n[audio]\ninput_device = 'in'\noutput_device = 'out'\n"
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := []string{"tui", "--file", path}
+	model := "../../internal/nam/testdata/synthetic.nam"
+	for _, tc := range []struct {
+		args     []string
+		code     int
+		prepared bool
+	}{
+		{nil, 0, false}, {[]string{"--model", model}, 0, true}, {[]string{"--library"}, 1, false},
+		{[]string{"--library", "--model", model}, 2, false}, {[]string{"--model", model, "--library"}, 2, false},
+	} {
+		var stderr bytes.Buffer
+		invoked := false
+		code := runCLI(append(base, tc.args...), io.Discard, &stderr, func(cfg config.Config, _ io.Writer, interactive bool, diagnostics string, m *dsp.Mono) error {
+			invoked = true
+			if !interactive || diagnostics != "" || cfg.ConfiguredLibrary || cfg.LibraryDir != "" || cfg.Rig != nil || (m != nil) != tc.prepared {
+				t.Fatal(tc.args, cfg)
+			}
+			if m != nil {
+				if !m.Muted() || !strings.HasSuffix(cfg.ModelFile, "/"+model) {
+					t.Fatal(cfg.ModelFile)
+				}
+			} else if cfg.ModelFile != filepath.Join(filepath.Dir(path), "models", "configured.nam") {
+				t.Fatal(cfg.ModelFile)
+			}
+			return nil
+		})
+		if code != tc.code || invoked != (code == 0) || code == 1 && !strings.Contains(stderr.String(), "Library editing") {
+			t.Fatal(tc.args, code, stderr.String())
+		}
 	}
 }

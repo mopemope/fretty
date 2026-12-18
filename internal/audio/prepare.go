@@ -8,11 +8,11 @@ import (
 // PrepareNAM loads a standalone capture and applies its session gains before
 // any device is opened. The caller passes this fresh processor to playback.
 func PrepareNAM(preset config.Preset, check bool) (*dsp.Mono, error) {
-	load := dsp.LoadNAM
-	if check {
-		load = dsp.LoadCheckedNAM
-	}
-	mono, err := load(preset.ModelFile)
+	return prepareCapture(preset, "", check)
+}
+
+func prepareCapture(preset config.Preset, hash string, check bool) (*dsp.Mono, error) {
+	mono, err := dsp.LoadSessionNAM(preset.ModelFile, hash, check)
 	if err != nil {
 		return nil, err
 	}
