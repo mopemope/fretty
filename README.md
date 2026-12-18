@@ -65,7 +65,7 @@ make demo
 
 Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devices or needs configuration. PRE shows synthetic input. Press `u` to see POST move too. Use Tab to select a gain, ←/→ to adjust it, `r` to reset peaks, `m` to mute and `q` to quit.
 
-At 80×24, press `o` to cycle through three fictional Rigs. Follow the pedal → NAM amp → cabinet IR blocks and compare their Gate and EQ settings. These previews are visual only. No captures or impulse responses are loaded, and the meters keep using the same synthetic signal.
+At 80×24, press `o` to cycle through three fictional Rigs. Follow the pedal → NAM amp → cabinet IR blocks and compare their Gate and EQ settings. Use the [Amp knobs](#panel-keys) to adjust the displayed settings. Switching demo Rigs restores the new Rig’s example values. These previews are visual only. No captures or impulse responses are loaded, and the meters keep using the same synthetic signal.
 
 ### Guitar demo
 
@@ -88,6 +88,8 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | **RIG** | Follow up to three serial stages from left to right. Longer chains and parallel branches use a list with branch labels. Check on/off state, Mix and, when space allows, Gate and master EQ. Use `e` to edit. |
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
 | **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
+
+**Amp knobs** work in the silent demo and on an active Rig. Press `1` for Gate threshold, `2` for Bass, `3` for Middle or `4` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Rig changes take effect immediately. Standalone NAM and global bypass have no active Rig knobs.
 
 An 80×24 terminal fits the main sections. Compact layouts down to 38×10 prioritize mute status, warnings, meters and controls over section headings and extra hints.
 

@@ -46,6 +46,8 @@ type panel struct {
 	controls                 *dsp.Controls
 	demoTick                 func()
 	demoIndex                int
+	demoKnobs                knobSettings
+	knob                     int
 	hasEffects               bool
 	name                     string
 	current, held            dsp.Peaks
@@ -414,6 +416,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return p.libraryKey(msg)
 				}
 			}
+			if p.knobKey(key, msg.IsRepeat) {
+				return p, nil
+			}
 			if p.rig != nil && key == "e" {
 				if !msg.IsRepeat {
 					p.goPage((p.page + 1) % len(pageNames))
@@ -448,6 +453,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "o":
 			if p.demoTick != nil && !msg.IsRepeat {
 				p.demoIndex = (p.demoIndex + 1) % len(demoRigs)
+				p.demoKnobs = demoRigs[p.demoIndex].knobs()
 			}
 		case "v":
 			if !msg.IsRepeat {
@@ -478,6 +484,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "b":
 			if p.hasEffects && !msg.IsRepeat {
+				p.knob = 0
 				p.controls.SetBypass(!p.controls.Bypassed())
 				p.meterModeChanged = true
 			}

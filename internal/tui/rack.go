@@ -62,13 +62,10 @@ func (p panel) signalRack(w, room int) []string {
 		center = rackStage{"NAM", p.name, "● ACTIVE"}
 	}
 	stages := []rackStage{in, center, out}
-	var strip []string
+
 	if p.demoTick != nil {
 		d := demoRigs[p.demoIndex]
 		stages = []rackStage{{"PEDAL", d.pedal, "● ON"}, {"AMP  /  NAM", d.amp, "● ON"}, {"CAB  /  IR", d.cab, "● ON"}}
-		if room >= 8 && w >= 54 {
-			strip = masterStrip(w, fmt.Sprintf("%d dB", d.gate), d.bass, d.middle, d.treble)
-		}
 	}
 	if w < 54 || room < 5 {
 		if p.demoTick == nil {
@@ -80,7 +77,7 @@ func (p panel) signalRack(w, room int) []string {
 		}
 		return lines
 	}
-	lines := append(stageRow(w, stages), strip...)
+	lines := stageRow(w, stages)
 	if room > len(lines) {
 		lines = append([]string{""}, lines...)
 	}
@@ -115,26 +112,5 @@ func (p panel) rigRack(w, room int) []string {
 			lines = append(lines, ansi.Truncate(row, w, "…"))
 		}
 	}
-	if w >= 54 && room-len(lines) >= 3 {
-		gate := "OFF"
-		if v.Gate.Enabled {
-			gate = fmt.Sprintf("%d dB", v.Gate.Threshold)
-		}
-		lines = append(lines, masterStrip(w, gate, v.Master.Bass, v.Master.Middle, v.Master.Treble)...)
-	}
 	return lines
-}
-
-func masterStrip(w int, gate string, bass, mid, treble int) []string {
-	cell := steel.Width(w / 4).Align(lipgloss.Center)
-	var labels, values string
-	readings := []string{gate, fmt.Sprintf("%+d dB", bass), fmt.Sprintf("%+d dB", mid), fmt.Sprintf("%+d dB", treble)}
-	for i, label := range []string{"GATE", "BASS", "MIDDLE", "TREBLE"} {
-		if i == 3 {
-			cell = cell.Width(w - 3*(w/4))
-		}
-		labels += cell.Foreground(brass).Bold(true).Render(label)
-		values += cell.Render("◉ " + readings[i])
-	}
-	return []string{"", labels, values}
 }

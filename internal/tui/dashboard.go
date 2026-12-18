@@ -128,6 +128,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if p.hasEffects {
 		keys = append(keys, shortHelp(binding("b", "Bypass"), binding("a", "Gain A/B")))
 	}
+	if p.hasKnobs() {
+		keys = append(keys, "1–4 Knobs", "1→Enter Gate on/off")
+	}
 	keys = packKeys(w, keys...)
 	summary = "Input → Dry → Output"
 	if p.demoTick != nil {
@@ -144,7 +147,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 
 func (p panel) playingLines(w int, state string) []string {
 	header, footer, reset := p.playingFrame(w, state)
-	input, output := gainRow("INPUT", p.input, !p.outputSelected, w), gainRow("OUTPUT", p.output, p.outputSelected, w)
+	input, output := gainRow("INPUT", p.input, !p.outputSelected && p.knob == 0, w), gainRow("OUTPUT", p.output, p.outputSelected && p.knob == 0, w)
 	clip := p.clipHint()
 	required := p.recordingLines(w)
 	var model, summary, switchDetail string
@@ -164,6 +167,9 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	} else {
 		model, summary, loads, keys = p.ampControls(w, reset)
+		if p.knob != 0 && p.editNotice != "" {
+			required = append(required, p.editNotice)
+		}
 		if p.amp != nil && p.amp.Notice != "" {
 			required = append(required, p.amp.Notice)
 		}
@@ -197,6 +203,13 @@ func (p panel) playingLines(w int, state string) []string {
 
 	// Reserve the header, both gain/meter pairs and transport before hints.
 	room := p.height - 6 - len(required)
+	// Reserve a visible focus indicator even when the terminal shrinks.
+	focused := p.hasKnobs() && p.knob != 0
+	reserve := 0
+	if focused {
+		reserve = 1
+		room--
+	}
 	take := func(row string) string {
 		if row == "" || room <= 0 {
 			return ""
@@ -224,13 +237,27 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	summary = take(summary)
-	lines := []string{header}
-	if room >= 4 {
-		lines = append(lines, section("SOUND", w))
-		shortcuts = append(shortcuts, "")
-		room -= 2
+	room += reserve
+	// Fit the dials and signal path before spending spare rows on headings.
+	if p.hasKnobs() && w >= 54 && room >= 5 {
+		reserve = 5
+		if room >= 10 {
+			reserve = 10
+		}
+		if p.rig != nil && room >= 11 {
+			reserve = 11
+		}
 	}
-
+	spare := room - reserve
+	lines := []string{header}
+	if spare >= 3 {
+		lines = append(lines, section("SOUND", w))
+		room--
+	}
+	if spare >= 4 {
+		shortcuts = append(shortcuts, "")
+		room--
+	}
 	lines = append(lines, top...)
 	if model != "" {
 		lines = append(lines, strong.Render(ansi.Truncate(model, w, "…")))
@@ -238,11 +265,11 @@ func (p panel) playingLines(w int, state string) []string {
 	if summary != "" {
 		lines = append(lines, summary)
 	}
-	if room >= 2 {
+	if spare >= 2 {
 		shortcuts = append([]string{section("KEYS", w)}, shortcuts...)
 		room--
 	}
-	if room >= 1 {
+	if spare >= 1 {
 		label := "LEVELS"
 		if p.page != 0 {
 			label = "EDIT"
@@ -252,12 +279,26 @@ func (p panel) playingLines(w int, state string) []string {
 		required = append(required, section(label, w))
 		room--
 	}
+	var strip []string
+	if p.hasKnobs() {
+		switch {
+		case w >= 54 && room >= 5:
+			strip = p.knobStrip(w, true)
+		case w >= 44 && room >= 2:
+			strip = p.knobStrip(w, false)
+		case focused:
+			i := p.knob - 1
+			strip = []string{accent.Render(fmt.Sprintf("› %d %s  %s  ←→ 1 dB", p.knob, knobNames[i], p.knobs().value(i)))}
+		}
+	}
+	room -= len(strip)
 	if p.page == 0 && room >= 4 {
 		rack := p.signalRack(w, room)
 		lines = append(lines, rack...)
 		room -= len(rack)
 	}
-	if room >= 3 && p.page == 0 {
+	lines = append(lines, strip...)
+	if room >= 3 && p.page == 0 && !focused {
 		hint := "←→ Adjust input before effects"
 		if p.outputSelected {
 			hint = "←→ Adjust final output level"

@@ -1,0 +1,162 @@
+package tui
+
+import (
+	"fmt"
+	"math"
+
+	"charm.land/lipgloss/v2"
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+var knobNames = [...]string{"GATE", "BASS", "MIDDLE", "TREBLE"}
+
+type knobSettings struct {
+	enabled bool
+	db      [4]int
+}
+
+func (p panel) hasKnobs() bool {
+	return p.page == 0 && (p.demoTick != nil || p.rig != nil && !p.controls.Bypassed())
+}
+
+func (p panel) knobs() knobSettings {
+	if p.demoTick != nil {
+		return p.demoKnobs
+	}
+	v := p.controls.Settings()
+	return knobSettings{v.Gate.Enabled, [4]int{v.Gate.Threshold, v.Master.Bass, v.Master.Middle, v.Master.Treble}}
+}
+
+func (p *panel) knobKey(key string, repeat bool) bool {
+	if !p.hasKnobs() {
+		return false
+	}
+	switch key {
+	case "1", "2", "3", "4":
+		if !repeat {
+			p.editNotice = ""
+			p.knob = int(key[0] - '0')
+		}
+		return true
+	case "up", "down", "tab", "shift+tab":
+		p.knob = 0
+		return false
+	case "left", "right", "0", "enter":
+		if p.knob == 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	if repeat && (key == "0" || key == "enter") {
+		return true
+	}
+	before := p.knobs()
+	k := before
+	i := p.knob - 1
+	low, high, reset := -15, 15, 0
+	if i == 0 {
+		low, high, reset = -100, 0, dsp.DefaultGate().Threshold
+	}
+	switch key {
+	case "enter":
+		if i != 0 {
+			return true
+		}
+		k.enabled = !k.enabled
+	case "0":
+		k.db[i] = reset
+	case "left":
+		k.db[i] = max(low, k.db[i]-1)
+	case "right":
+		k.db[i] = min(high, k.db[i]+1)
+	}
+	if k == before {
+		return true
+	}
+	if p.demoTick != nil {
+		p.demoKnobs = k
+		return true
+	}
+	p.editNotice = ""
+	v := p.controls.Settings()
+	v.Gate.Enabled, v.Gate.Threshold = k.enabled, k.db[0]
+	v.Master.Bass, v.Master.Middle, v.Master.Treble = k.db[1], k.db[2], k.db[3]
+	if err := p.controls.UpdateEffects(v); err != nil {
+		p.editNotice = "Knob unchanged"
+	}
+	return true
+}
+
+func (k knobSettings) value(i int) string {
+	if i == 0 {
+		if !k.enabled {
+			return fmt.Sprintf("OFF %d dB", k.db[i])
+		}
+		return fmt.Sprintf("%d dB", k.db[i])
+	}
+	return fmt.Sprintf("%+d dB", k.db[i])
+}
+
+// Each braille cell supplies two by four dots. Draw a 270° scale and a
+// rotating pointer in nine columns, keeping the exact dB value below it.
+func dial(fraction float64) [3]string {
+	var pixels [3][9]rune
+	dots := [4][2]rune{{1, 8}, {2, 16}, {4, 32}, {64, 128}}
+	const sweep = 1.5 * math.Pi
+	sin, cos := math.Sincos((fraction - .5) * sweep)
+	for y := range 12 {
+		for x := range 18 {
+			dx, dy := (float64(x)-8.5)*.85, 5.5-float64(y)
+			r := dx*dx + dy*dy
+			// Cut a radial line out of the face.
+			if r <= 22 && !(dx*sin+dy*cos > 0 && math.Abs(dx*cos-dy*sin) < .85) {
+				pixels[y/4][x/2] |= dots[y%4][x%2]
+			}
+		}
+	}
+	for i := range 13 {
+		a := (float64(i)/12 - .5) * sweep
+		x := int(math.Round(8.5 + 7.5*math.Sin(a)))
+		y := int(math.Round(5.5 - 5.5*math.Cos(a)))
+		pixels[y/4][x/2] |= dots[y%4][x%2]
+	}
+	var lines [3]string
+	for y, row := range pixels {
+		for x := range row {
+			row[x] += 0x2800
+		}
+		lines[y] = string(row[:])
+	}
+	return lines
+}
+
+func (p panel) knobStrip(w int, full bool) []string {
+	k := p.knobs()
+	rows := make([]string, 2)
+	if full {
+		rows = make([]string, 5)
+	}
+	for i, label := range knobNames {
+		cell := steel.Width((i+1)*w/4 - i*w/4).Align(lipgloss.Center)
+		title := fmt.Sprintf("%d %s", i+1, label)
+		color := brass
+		if p.knob == i+1 {
+			cell = cell.Background(lipgloss.Color("#12474b")).Bold(true)
+			color = mint
+			title = "› " + title
+		}
+		rows[0] += cell.Foreground(color).Bold(true).Render(title)
+		if full {
+			position := float64(k.db[i]+15) / 30
+			if i == 0 {
+				position = float64(k.db[i]+100) / 100
+			}
+			for y, s := range dial(position) {
+				rows[y+1] += cell.Foreground(color).Render(s)
+			}
+		}
+		rows[len(rows)-1] += cell.Render(k.value(i))
+	}
+	return rows
+}
