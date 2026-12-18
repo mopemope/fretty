@@ -3,16 +3,16 @@ package dsp
 import "math"
 
 const (
-	maxRoomTaps = 2 * 48000
-	roomBudget  = 8 << 20
-	hop         = 128
-	fftSize     = 2 * hop
+	maxRoomTaps     = 2 * 48000
+	partitionBudget = 8 << 20
+	hop             = 128
+	fftSize         = 2 * hop
 )
 
 // The direct first hop buys time to compute each next hop of the tail.
 // Real inputs and kernels only require storing the nonnegative bins.
 type spectrum [hop + 1]complex128
-type roomTail struct {
+type fftTail struct {
 	kernels, history     []spectrum
 	work                 [fftSize]complex128
 	partial              spectrum
@@ -20,13 +20,13 @@ type roomTail struct {
 	offset, write, valid int
 }
 
-func roomBytes(n int) int {
+func partitionBytes(n int) int {
 	// Per channel, including the direct FIR and retained taps. 16 KiB
 	// covers scratch, direct history, slice headers and control fields.
 	return 16<<10 + 4*n + ((n-1)/hop)*2*(hop+1)*16
 }
 
-func newRoom(taps []float32) *fir {
+func newPartitioned(taps []float32) *fir {
 	if len(taps) <= hop {
 		return newFIR(taps)
 	}
@@ -34,7 +34,7 @@ func newRoom(taps []float32) *fir {
 	n := (len(taps) - 1) / hop
 	// New history is all zeros. Include every partition from the start so
 	// transition admission measures steady-state cost during its short trial.
-	tail := &roomTail{valid: n, kernels: make([]spectrum, n), history: make([]spectrum, n)}
+	tail := &fftTail{valid: n, kernels: make([]spectrum, n), history: make([]spectrum, n)}
 	for i := range tail.kernels {
 		clear(tail.work[:])
 		start := (i + 1) * hop
@@ -49,7 +49,7 @@ func newRoom(taps []float32) *fir {
 	return f
 }
 
-func (r *roomTail) step(input float32) float64 {
+func (r *fftTail) step(input float32) float64 {
 	y := r.output[r.offset]
 	r.work[r.offset] = complex(float64(input), 0)
 	r.offset++
@@ -66,12 +66,12 @@ func (r *roomTail) step(input float32) float64 {
 	return y
 }
 
-func (r *roomTail) nextValid() int {
+func (r *fftTail) nextValid() int {
 	return min(r.valid+1, len(r.history))
 }
 
 // Partition k uses the input k hops before the pending write.
-func (r *roomTail) accumulate(start, end int) {
+func (r *fftTail) accumulate(start, end int) {
 	slot := r.write - start
 	if slot < 0 {
 		slot += len(r.history)
@@ -88,7 +88,7 @@ func (r *roomTail) accumulate(start, end int) {
 	}
 }
 
-func (r *roomTail) advance() {
+func (r *fftTail) advance() {
 	r.valid = r.nextValid()
 	r.accumulate(1+r.valid/2, r.valid)
 	clear(r.work[hop:])
@@ -153,4 +153,51 @@ func transform(x *[fftSize]complex128, inverse bool) {
 			}
 		}
 	}
+}
+
+// Reserve Room/Reverb first, regardless of stage order. Auto alignment has
+// already copied the complete direct taps into its own probe. Upgrading a
+// Cab is optional, so a tight budget never invalidates a working Rig.
+func (c *chain) partitionCabs(remaining int) {
+	for i := range c.stages {
+		s := &c.stages[i]
+		if s.ir == nil || s.ir.tail != nil || s.ir.length < 512 {
+			continue
+		}
+		first := !s.ir.pureDelay()
+		second := s.second != nil && !s.second.ir.pureDelay()
+		cost := partitionBytes(s.ir.length)
+		if first && second {
+			cost *= 2
+		}
+		if (!first && !second) || cost > remaining {
+			continue
+		}
+		remaining -= cost
+		if first {
+			s.ir = newPartitioned(s.ir.taps)
+		}
+		if second {
+			s.second.ir = newPartitioned(s.second.ir.taps)
+		}
+	}
+}
+
+// A single delayed tap must produce exact zeros around its impulse.
+// A gain at sample zero is already exact in the direct head.
+func (f *fir) pureDelay() bool {
+	if f.taps[0] != 0 {
+		return false
+	}
+	seen := false
+	for _, v := range f.taps {
+		if v == 0 {
+			continue
+		}
+		if seen {
+			return false
+		}
+		seen = true
+	}
+	return true
 }
