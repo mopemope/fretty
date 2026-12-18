@@ -31,3 +31,15 @@ func newDemo() panel {
 	}
 	return p
 }
+
+// These presets are display data only. The silent meter source stays dry.
+type demoRig struct {
+	name, pedal, amp, cab      string
+	gate, bass, middle, treble int
+}
+
+var demoRigs = [...]demoRig{
+	{"Sunset Crunch", "Gold Drive", "Ember 45", "2×12 Open", -52, 2, 3, -1},
+	{"Glass Clean", "Silk Comp", "Pearl 22", "1×12 Alnico", -60, 1, -2, 3},
+	{"Midnight Lead", "Red Boost", "Onyx 100", "4×12 Closed", -44, 3, -1, 2},
+}

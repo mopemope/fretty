@@ -100,6 +100,11 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if p.canOpenRigSlots() {
 		load = strings.TrimSpace("F11 Rigs  " + load)
 	}
+	if p.demoTick != nil {
+		d := demoRigs[p.demoIndex]
+		load = fmt.Sprintf("o Next demo Rig  %02d/%02d", p.demoIndex+1, len(demoRigs))
+		model = "DEMO (silent)  " + d.amp + " / " + d.name
+	}
 	if load != "" && w >= 52 {
 		load = "LOAD    " + load
 	}
@@ -125,6 +130,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	}
 	keys = packKeys(w, keys...)
 	summary = "Input → Dry → Output"
+	if p.demoTick != nil {
+		summary = "Preview only · Meters use dry signal"
+	}
 	if p.hasEffects && !p.controls.Bypassed() {
 		summary = "Input → NAM → Output"
 		if p.rig != nil {
@@ -222,25 +230,12 @@ func (p panel) playingLines(w int, state string) []string {
 		shortcuts = append(shortcuts, "")
 		room -= 2
 	}
-	spaced := room >= 6 && p.page == 0 && p.rig == nil
-	if spaced {
-		lines = append(lines, "")
-		room--
-	}
+
 	lines = append(lines, top...)
 	if model != "" {
-		if spaced && len(top) > 0 {
-			lines = append(lines, "")
-			room--
-		}
 		lines = append(lines, strong.Render(ansi.Truncate(model, w, "…")))
 	}
 	if summary != "" {
-		if spaced {
-			lines = append(lines, "")
-			summary = "PATH    " + summary
-			room--
-		}
 		lines = append(lines, summary)
 	}
 	if room >= 2 {
@@ -257,19 +252,10 @@ func (p panel) playingLines(w int, state string) []string {
 		required = append(required, section(label, w))
 		room--
 	}
-	if room >= 4 && p.rig != nil && p.page == 0 && !p.controls.Bypassed() {
-		v := p.controls.Settings()
-		lines = append(lines, "", section(fmt.Sprintf("RIG  %d of %d", min(room-3, len(p.rig.Blocks)), len(p.rig.Blocks)), w))
-		room -= 2
-		for i, b := range p.rig.Blocks {
-			if room == 1 {
-				break
-			}
-			setting := v.Blocks[i]
-			row := fmt.Sprintf("%2d  %-4s  %-3s  Mix %3.0f%%  %s", i+1, branchLabel(b.Branch), on(!setting.Bypass), 100*setting.Mix, cleanLabel(b.ID))
-			lines = append(lines, ansi.Truncate(row, w, "…"))
-			room--
-		}
+	if p.page == 0 && room >= 4 {
+		rack := p.signalRack(w, room)
+		lines = append(lines, rack...)
+		room -= len(rack)
 	}
 	if room >= 3 && p.page == 0 {
 		hint := "←→ Adjust input before effects"

@@ -56,3 +56,43 @@ func TestTonesFooter(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestDemoRigPreview(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	sendLibrary(&p, tea.KeyDown)
+	sendLibrary(&p, tea.KeyLeft)
+	for i, d := range demoRigs {
+		panelView(t, p, "DEMO (silent)", d.name, d.amp, d.pedal, d.cab, "GATE", "BASS", "TREBLE", "Muted", "o Next demo Rig")
+		if p.demoIndex != i || p.output != -1 || !p.controls.Muted() || p.rig != nil || p.chooser != nil || p.hasEffects {
+			t.Fatal("preview changed playback")
+		}
+		sendLibrary(&p, 'o')
+	}
+	sendLibrary(&p, '?')
+	sendLibrary(&p, 'o')
+	sendLibrary(&p, tea.KeyEsc)
+	m, _ := p.Update(tea.KeyPressMsg{Code: 'o', IsRepeat: true})
+	if m.(panel).demoIndex != 0 {
+		t.Fatal("wrap, help or repeat")
+	}
+	for _, p.width = range []int{38, 55, 56, 57, 80} {
+		for p.height = 10; p.height <= 26; p.height++ {
+			panelView(t, p, "Muted", "DEMO (silent)", "INPUT", "OUTPUT", "m Mute", "q Quit")
+		}
+	}
+}
+
+func TestRigRackBranches(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.width, p.height = 56, 26
+	block := p.rig.Blocks[0]
+	block.ID = strings.Repeat("音", 50)
+	p.rig.Blocks = append(p.rig.Blocks, block, block)
+	panelView(t, p, "01  NAM", "──▶", "Mix 100%", "音", "GATE")
+	p.rig.Blocks[1].Branch = "left"
+	p.rig.Blocks[2].Branch = "right"
+	if strings.Contains(panelView(t, p, "L    ", "R    ", "Mix 100%"), "──▶") {
+		t.Fatal("parallel branches drawn in series")
+	}
+}

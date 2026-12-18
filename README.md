@@ -65,6 +65,8 @@ make demo
 
 Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devices or needs configuration. PRE shows synthetic input. Press `u` to see POST move too. Use Tab to select a gain, ←/→ to adjust it, `r` to reset peaks, `m` to mute and `q` to quit.
 
+At 80×24, press `o` to cycle through three fictional Rigs. Follow the pedal → NAM amp → cabinet IR blocks and compare their Gate and EQ settings. These previews are visual only. No captures or impulse responses are loaded, and the meters keep using the same synthetic signal.
+
 ### Guitar demo
 
 Run `make demo-guitar` directly after cloning. If either local file below is missing, it lists the missing files and starts the **silent demo** with synthetic input. In this mode `u` moves the POST meter only. The target never fetches a model or writes an audio configuration.
@@ -83,7 +85,7 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | Area | What to look for |
 |---|---|
 | **SOUND** | Open **o Tones** to select a model. In a Rig Library session, **F11 Rigs** recalls a slot and **i** opens Library muted. The model name stays visible during bypass. **Dry BYPASS** means you hear the dry signal when live. |
-| **RIG** | When space allows, check the visible stage count, branch, on/off state and Mix. Use `e` to edit. |
+| **RIG** | Follow up to three serial stages from left to right. Longer chains and parallel branches use a list with branch labels. Check on/off state, Mix and, when space allows, Gate and master EQ. Use `e` to edit. |
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
 | **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
 

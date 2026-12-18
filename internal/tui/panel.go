@@ -45,6 +45,7 @@ type panel struct {
 	tunerA4                  int
 	controls                 *dsp.Controls
 	demoTick                 func()
+	demoIndex                int
 	hasEffects               bool
 	name                     string
 	current, held            dsp.Peaks
@@ -443,6 +444,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
 				p.switchTuner()
+			}
+		case "o":
+			if p.demoTick != nil && !msg.IsRepeat {
+				p.demoIndex = (p.demoIndex + 1) % len(demoRigs)
 			}
 		case "v":
 			if !msg.IsRepeat {
