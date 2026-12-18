@@ -63,6 +63,7 @@ type browser struct {
 	draft                  library.Draft
 	mixer                  *mixerEditor
 	details                *entryDetails
+	pack                   *tonePackView
 	paths                  *libraryPaths
 	loadFailures           map[string]string
 	excludedKinds          map[string]bool
@@ -92,6 +93,7 @@ type browser struct {
 
 func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	p.browser = newBrowser(s, q)
+	p.resumePack()
 	if s.TunerA4 != 0 {
 		p.tunerA4 = s.TunerA4
 	}
@@ -103,7 +105,7 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 }
 
 func (b *browser) interruptSwitch() {
-	if b != nil && b.switching {
+	if b != nil && b.switching && b.request.Action != "Pack return" && b.pending.packAction != "return" {
 		b.interrupted = true
 		b.queued = ""
 		if b.cancel != nil {
@@ -294,14 +296,17 @@ func (b *browser) finishRescan(result rescanResult) {
 }
 
 type libraryResult struct {
-	request      library.SwitchRequest
-	review       *proposalView
-	edited       *library.Draft
-	loadedRig    bool
-	next, backup *library.Ready
-	fade         *library.Fade
-	saved        string
-	err          error
+	packAction       string
+	packDraft        *config.Preset
+	packDraftVersion *dsp.Rig
+	request          library.SwitchRequest
+	review           *proposalView
+	edited           *library.Draft
+	loadedRig        bool
+	next, backup     *library.Ready
+	fade             *library.Fade
+	saved            string
+	err              error
 }
 
 func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
@@ -336,6 +341,11 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	b.midiTarget = nil
 	b.busy = false
 	b.switching = false
+	if msg.packAction != "" {
+		if handled := p.finishPackPreparation(msg); handled {
+			return p, nil
+		}
+	}
 	if b.interrupted {
 		b.interrupted = false
 		b.visible = b.session.Return == nil
@@ -393,7 +403,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
-	if p.blurred || p.small() {
+	if msg.packAction != "return" && (p.blurred || p.small()) {
 		b.visible = b.session.Return == nil
 		b.notice = "Switch canceled"
 		b.status = ""
@@ -416,6 +426,10 @@ func (p panel) finishCanceledFade() (tea.Model, tea.Cmd) {
 	b.visible = b.session.Return == nil
 	b.notice = "Switch canceled"
 	b.status = ""
+	if b.pack != nil {
+		b.visible = true
+		b.pack.status = b.notice
+	}
 	return p, nextMeterTick()
 }
 
@@ -424,6 +438,13 @@ func (p panel) adopt(msg libraryResult) panel {
 	next := panelFor(&msg.fade.Mono.Controls, "RIG", msg.next.Preset, p.muted)
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
 	next.attachLibrary(p.browser.session, msg.next.Preset)
+	if msg.packAction != "" {
+		next.page, next.block, next.field, next.band = p.page, p.block, p.field, p.band
+		next.browser = p.browser
+		next.browser.original = msg.next.Preset
+		next.browser.busy, next.browser.switching, next.browser.interrupted = false, false, false
+		next.browser.completePack(msg, false)
+	}
 	next.browser.livePreview = msg.backup != nil
 	next.browser.notice = msg.request.Action + " done"
 	if next.muted {
@@ -448,6 +469,11 @@ func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
 	p.savePreview(msg)
 	msg.next.Mono.SetMuted(true)
 	p.browser.session.Next = msg.next
+	if msg.packAction != "" {
+		p.browser.completePack(msg, true)
+		h := p.browser.session.PackRestart
+		h.Page, h.Block, h.Field, h.Band = p.page, p.block, p.field, p.band
+	}
 	notice := msg.request
 	p.browser.session.RestartNotice = &notice
 	p.browser.notice = "Restart"
@@ -699,7 +725,10 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
-	if b.details != nil && key != "q" {
+	if b.pack != nil && b.details == nil {
+		return p.packKey(msg)
+	}
+	if b.details != nil && (key != "q" || b.pack != nil) {
 		if key == "esc" || key == "a" {
 			if !msg.IsRepeat {
 				b.details = nil
@@ -911,6 +940,10 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if key == "f6" {
+		b.openPack(p.currentPreset())
+		return p, nil
+	}
 	if key == "f4" {
 		return p, b.reviewProposals("")
 	}
@@ -1086,9 +1119,15 @@ func (p panel) prepareSwitch(key string) (tea.Model, tea.Cmd) {
 }
 
 func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.Cmd) {
+	request := p.browser.beginRequest(key, target)
+	return p.switchWorker(key, target, request, p.browser.original, nil, "")
+}
+
+// switchWorker owns preparation, pinning, fade admission and the stopped
+// candidate for both ordinary Rig switches and a Pack stage audition.
+func (p panel) switchWorker(key string, target *library.Entry, request library.SwitchRequest, original config.Preset, build func(*libraryResult) (config.Preset, error), packAction string) (tea.Model, tea.Cmd) {
 	b := p.browser
-	request := b.beginRequest(key, target)
-	q, original := b.draft.Preset, b.original
+	q := b.draft.Preset
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
 	b.switching, b.busy = true, true
@@ -1101,13 +1140,21 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 	if prepare == nil {
 		prepare = func(_ context.Context, p config.Preset) (*library.Ready, error) { return library.Prepare(p) }
 	}
+	offline := b.session.Offline
 	return p, func() tea.Msg {
-		result := libraryResult{request: request}
+		result := libraryResult{request: request, packAction: packAction}
 		if key == "n" {
 			result.next = restore
 		} else {
 			if ctx.Err() != nil {
-				return libraryResult{request: request, err: ctx.Err()}
+				result.err = ctx.Err()
+				return result
+			}
+			if build != nil {
+				q, result.err = build(&result)
+				if result.err != nil || offline {
+					return result
+				}
 			}
 			if target != nil {
 				// Load, check the catalog hash and pin assets off the event loop.
@@ -1117,7 +1164,8 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 				}
 				q = d.Preset
 				if ctx.Err() != nil {
-					return libraryResult{request: request, err: ctx.Err()}
+					result.err = ctx.Err()
+					return result
 				}
 			}
 			result.next, result.err = prepare(ctx, q)
@@ -1130,6 +1178,11 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 		}
 		if result.err == nil && !p.muted && evaluate != nil && ctx.Err() == nil {
 			result.fade, result.err = evaluate(ctx, original, result.next)
+			if packAction == "return" && result.err != nil {
+				// The pinned return processor is already prepared. It can
+				// restart muted even if a fresh admission probe fails.
+				result.fade, result.err = nil, nil
+			}
 		}
 		return result
 	}
@@ -1258,7 +1311,7 @@ func (b *browser) emptySelection(view library.TabView) string {
 }
 
 func (b *browser) showList() bool {
-	return b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
+	return b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
 }
 
 func (b *browser) lines(w, height int, muted bool) []string {

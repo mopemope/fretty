@@ -130,6 +130,17 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 			report.finishStream(d, session.Next != nil)
 		}
 		if err != nil {
+			// If a Pack candidate could not open its stream, retry the
+			// still-unplayed return Rig once, with the editor handoff intact.
+			if h := session.PackRestart; h != nil && !h.Returning && session.Return != nil && ctx.Err() == nil {
+				if writeErr := writeStartup(ctx, w, fmt.Sprintf("Pack preview restart failed: %v\n", err)); writeErr != nil {
+					return errors.Join(err, writeErr)
+				}
+				h.Active, h.Returning, h.Failed, h.Candidate = false, true, true, nil
+				ready, session.Return = session.Return, nil
+				ready.Mono.SetMuted(true)
+				continue
+			}
 			return err
 		}
 		ready = session.Next
