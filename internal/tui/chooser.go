@@ -61,6 +61,7 @@ type chooser struct {
 	id                                   uint64
 }
 type scanResult struct {
+	id      uint64
 	owner   *chooser
 	entries []searchableNAM
 	cache   library.NAMCache
@@ -108,13 +109,15 @@ func (p panel) scanNAM() tea.Cmd {
 	ctx, cancel := context.WithCancel(parent)
 	c.cancel = cancel
 	c.scanning = true
+	c.id++
+	id := c.id
 	c.status = "Scanning…"
 	return func() tea.Msg {
 		defer cancel()
 		if ctx.Err() != nil {
 			return nil
 		}
-		result := scanResult{owner: c, cache: cache}
+		result := scanResult{owner: c, id: id, cache: cache}
 		if dir == "" {
 			result.folder = "model_dir unset"
 			return result
@@ -157,7 +160,7 @@ func (c *chooser) filter() {
 
 func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 	c := p.chooser
-	if c != nil && c == msg.owner {
+	if c != nil && c == msg.owner && c.scanning && c.id == msg.id {
 		initial := !c.scanned
 		c.scanned = true
 		c.scanning = false
@@ -222,6 +225,12 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if key == "m" && c.editing == "" {
 		p.mute(true)
+		if c.scanning {
+			c.cancel()
+			c.cancel = nil
+			c.scanning = false
+			c.status = "Scan canceled · F5 Rescan"
+		}
 		if c.loading {
 			c.loading = false
 			c.status = "Canceled"
@@ -296,14 +305,14 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "/":
 		if !p.muted {
-			c.status = "m Mute before typing"
+			p.pendingInput = &msg
 			return p, nil
 		}
 		c.editing, c.text, c.status = "Search", c.query, ""
 	case "enter":
 		if choice == localNAM {
 			if !p.muted {
-				c.status = "m Mute before typing"
+				p.pendingInput = &msg
 				return p, nil
 			}
 			c.editing, c.text, c.status = "Path", "", ""
@@ -383,7 +392,7 @@ func (p panel) chooserLines(w int, state string) []string {
 		current = "Dry"
 	}
 	title := "Tones  " + state
-	if c.editing == "" {
+	if c.editing == "" && p.pendingInput == nil {
 		title += "  m Mute"
 	}
 	lines := []string{title, "Playing: " + current}
@@ -394,6 +403,9 @@ func (p panel) chooserLines(w int, state string) []string {
 		if rec := p.recordingLines(w); len(rec) > 0 {
 			lines = append(lines, strings.TrimSuffix(rec[0], "  v Stop"))
 		}
+	}
+	if p.pendingInput != nil {
+		return append(lines, "m Mute before typing", "Enter / Esc Cancel")
 	}
 	tabs := toneTabs
 	tabs[c.tab] = "[" + tabs[c.tab] + "]"

@@ -523,12 +523,14 @@ func TestLibraryLiveFilter(t *testing.T) {
 	p, _ := livePanel(t, true)
 	for _, key := range "/jrs" {
 		sendLibrary(&p, key)
-		if p.muted || p.browser.prompt != "" || p.browser.status != "m Mute before typing" {
+		if p.muted || p.browser.prompt != "" || p.pendingInput == nil || p.pendingInput.Code != key {
 			t.Fatal(p.View().Content)
 		}
+		sendLibrary(&p, tea.KeyEsc)
 	}
+	sendLibrary(&p, '/')
 	sendLibrary(&p, 'm')
-	for _, r := range "/kind:NAM" {
+	for _, r := range "kind:NAM" {
 		sendLibrary(&p, r)
 	}
 	sendLibrary(&p, tea.KeyEnter)

@@ -283,3 +283,29 @@ func TestRescanSummary(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestLibraryRescanThroughEmptyList(t *testing.T) {
+	p, s := testLibrary(t)
+	sendLibrary(&p, 'i')
+	file := s.Entries[0].Path
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	rescanLibrary(t, &p)
+	if len(p.browser.ids) != 0 {
+		t.Fatal("expected an empty catalog")
+	}
+	if err := os.WriteFile(file, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rescanLibrary(t, &p)
+	draft := p.browser.draft.Preset.Rig
+	if sendLibrary(&p, tea.KeyEnter) != nil || p.browser.draft.Preset.Rig != draft {
+		t.Fatal("selected a replacement without explicit navigation")
+	}
+	panelView(t, p, "Changed")
+	sendLibrary(&p, tea.KeyHome)
+	if p.browser.reselect {
+		t.Fatal("explicit selection was ignored")
+	}
+}

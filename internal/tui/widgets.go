@@ -85,6 +85,10 @@ func (r rows[T]) move(msg tea.KeyPressMsg, cursor, page int) int {
 	if cursor < 0 || r.base == nil {
 		return 0
 	}
+	// Library pages move by a full window, including partial first/last steps.
+	if k := msg.Keystroke(); k == "pgup" || k == "pgdown" {
+		return scrollTop(k, cursor, page, len(r.base.Items())-1)
+	}
 	m := r.model(cursor, 36, page, nil)
 	msg.Text = "" // Bubbles matches String(), while the parent uses Keystroke().
 	m, _ = m.Update(msg)
@@ -118,7 +122,7 @@ func (f *fieldInput) edit(value string, msg tea.Msg, limit int) string {
 	}
 	switch e := msg.(type) {
 	case tea.KeyPressMsg:
-		if !unicode.IsPrint(e.Code) && e.Code != 0 {
+		if !unicode.IsPrint(e.Code) && e.Code != 0 && e.Code != tea.KeyExtended {
 			e.Text = ""
 			msg = e
 		}

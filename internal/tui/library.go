@@ -79,6 +79,8 @@ type browser struct {
 	helpPage               int // 1-based, zero when closed.
 	visible, busy          bool
 	rescanning             bool
+	discardRescan          bool
+	scanID                 uint64
 	switching, interrupted bool
 	tabs                   [len(libraryKinds)]libraryTab
 	tab                    int
@@ -111,6 +113,10 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 }
 
 func (b *browser) interruptSwitch() {
+	if b != nil && b.rescanning {
+		// The worker still reads the old catalog. Keep edits blocked until it returns.
+		b.discardRescan = true
+	}
 	if b != nil && b.switching && b.request.Action != "Pack return" && b.pending.packAction != "return" {
 		b.interrupted = true
 		b.queued = ""
@@ -258,6 +264,8 @@ func rescanSummary(before, after *library.Catalog) string {
 }
 
 type rescanResult struct {
+	owner    *browser
+	id       uint64
 	summary  string
 	catalog  *library.Catalog
 	restored *library.Session
@@ -267,18 +275,25 @@ type rescanResult struct {
 func (b *browser) rescan() tea.Cmd {
 	b.busy, b.rescanning = true, true
 	catalog := b.session.Catalog
+	b.scanID++
+	id := b.scanID
 	return func() tea.Msg {
 		next, err := catalog.Rescan()
 		if err != nil {
-			return rescanResult{err: err}
+			return rescanResult{owner: b, id: id, err: err}
 		}
 		restored, err := next.PrepareSelection(catalog)
-		return rescanResult{catalog: next, restored: restored, summary: rescanSummary(catalog, next), err: err}
+		return rescanResult{owner: b, id: id, catalog: next, restored: restored, summary: rescanSummary(catalog, next), err: err}
 	}
 }
 
 func (b *browser) finishRescan(result rescanResult) {
 	b.busy, b.rescanning = false, false
+	if b.discardRescan {
+		b.discardRescan = false
+		b.status = "Rescan canceled"
+		return
+	}
 	if result.err != nil {
 		b.status = "Rescan failed " + result.err.Error()
 		return
@@ -305,7 +320,9 @@ func (b *browser) finishRescan(result rescanResult) {
 	b.filter()
 	for i, old := range previous {
 		tab := &b.tabs[i]
-		if old.path != "" && len(tab.ids) > 0 {
+		if old.path != "" && len(tab.ids) == 0 {
+			tab.reselect = true
+		} else if old.path != "" {
 			next := b.session.Entries[tab.ids[tab.cursor]]
 			tab.reselect = tab.reselect || next.Path != old.path || next.Hash != old.hash
 		}
@@ -733,6 +750,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if b.helpPage != 0 && b.prompt == "" && key != "q" {
 		if !msg.IsRepeat || (key != "?" && key != "esc") {
 			if key == "/" && !p.muted && !s.Offline {
+				p.pendingInput = &msg
 				return p, nil
 			}
 			b.moveHelp(key)
@@ -994,7 +1012,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	b.status = ""
 	if !p.muted && !s.Offline && (key == "/" || key == "j" || key == "r" || key == "s") {
-		b.status = "m Mute before typing"
+		p.pendingInput = &msg
 		return p, nil
 	}
 	if b.reselect && (key == "enter" || key == "+") {

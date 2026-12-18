@@ -257,6 +257,9 @@ func TestChooseNAM(t *testing.T) {
 			t.Fatal("browse affected audio")
 		}
 		panelView(t, p, "m Mute before typing")
+		if sendLibrary(&p, tea.KeyEnter) != nil || p.muted {
+			t.Fatal("Enter after rejected search loaded a NAM")
+		}
 		cmd := sendLibrary(&p, tea.KeyEnter)
 		if !p.muted || p.clicking || p.amp.Next != nil || sendLibrary(&p, tea.KeyEnter) != nil {
 			t.Fatal("early or duplicate restart")

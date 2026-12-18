@@ -152,7 +152,7 @@ func (p panel) packKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "/":
 		if !p.muted && !b.session.Offline {
-			v.status = "m Mute before typing"
+			p.pendingInput = &msg
 			return p, nil
 		}
 		v.editing, v.text = true, v.query

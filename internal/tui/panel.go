@@ -34,6 +34,7 @@ type panel struct {
 	editor
 	tunerDisplay
 
+	pendingInput             *tea.KeyPressMsg
 	bpm                      int
 	clicking                 bool
 	otherInput, otherOutput  int
@@ -168,7 +169,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return p.midi(msg)
 	case rescanResult:
-		p.browser.finishRescan(msg)
+		if b := p.browser; b != nil && b == msg.owner && b.rescanning && b.scanID == msg.id {
+			b.finishRescan(msg)
+		}
 		return p, nil
 	case packInfo:
 		if p.browser != nil && p.browser.details == msg.details {
@@ -234,6 +237,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.small() {
 			p.help, p.menuOpen = false, false
 			p.rigSlots = nil
+			p.pendingInput = nil
 			p.closeChooser()
 			p.browser.interruptSwitch()
 			p.editNotice = ""
@@ -245,6 +249,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.help, p.menuOpen = false, false
 		p.rigSlots = nil
 		p.browser.interruptSwitch()
+		p.pendingInput = nil
 		p.closeChooser()
 		p.blurred = true
 		p.mute(true)
@@ -260,6 +265,25 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Library owns its own repeat and cancellation rules.
 		if key == "esc" && msg.IsRepeat && (p.browser == nil || !p.browser.visible) {
 			return p, nil
+		}
+		// A rejected live search must not turn the following text or Enter
+		// into an apply, preview, or load request.
+		if pending := p.pendingInput; pending != nil {
+			switch key {
+			case "q", "ctrl+c":
+				p.pendingInput = nil
+			case "esc", "enter":
+				if !msg.IsRepeat {
+					p.pendingInput = nil
+				}
+				return p, nil
+			case "m":
+				p.pendingInput = nil
+				p.mute(true)
+				return p.Update(*pending)
+			default:
+				return p, nil
+			}
 		}
 		if p.chooser != nil {
 			return p.chooserKey(msg)
@@ -370,7 +394,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			if p.browser != nil && key != "ctrl+c" && !p.browser.recallingRigSlot() {
-				if key == "m" && p.browser.visible && (!p.muted || p.browser.switching || p.browser.pack != nil && !p.browser.pack.editing) {
+				if key == "m" && p.browser.visible && (!p.muted || p.browser.switching || p.browser.rescanning || p.browser.pack != nil && !p.browser.pack.editing) {
 					p.browser.interruptSwitch()
 					p.mute(true)
 					return p, nil
@@ -533,6 +557,10 @@ func (p panel) View() tea.View {
 	}
 	if p.muted {
 		state = "\x1b[1;33m■  Muted\x1b[0m"
+	}
+	if p.pendingInput != nil && p.chooser == nil {
+		v.SetContent(p.layout([]string{"Library  " + state, "m Mute before typing", "Enter / Esc Cancel"}))
+		return v
 	}
 	if p.chooser != nil {
 		v.SetContent(p.layout(p.chooserLines(w, state)))
