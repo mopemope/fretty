@@ -60,6 +60,9 @@ func (p panel) signalRack(w, room int) []string {
 	center := rackStage{"DRY", "Direct", "BYPASS"}
 	if p.hasEffects && !p.controls.Bypassed() {
 		center = rackStage{"NAM", p.name, "● ACTIVE"}
+		if p.amp != nil && p.amp.CabFile != "" {
+			out = rackStage{"CAB / IR", p.cabName(), "● ON"}
+		}
 	}
 	stages := []rackStage{in, center, out}
 

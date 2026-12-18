@@ -7,6 +7,7 @@ import "math"
 // A Mono must not be copied after first use.
 type Mono struct {
 	Controls
+	sessionCab            sessionCab
 	sessionNAM            []byte // immutable standalone capture for a stopped restart
 	chain                 *chain
 	click                 metronome

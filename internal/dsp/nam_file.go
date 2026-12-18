@@ -53,11 +53,29 @@ func LoadSessionNAM(path, hash string, check bool) (*Mono, error) {
 // Reuse the prepared capture as one unity stage. The existing chain owns
 // Gate and master EQ history without a second load or a new callback path.
 func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
-	p, err := edit.compile(1)
+	c := &chain{stages: []stage{{model: m.model, input: 1, correction: 1}}}
+	if m.sessionCab.data != nil {
+		taps, err := decodeIR(m.sessionCab.data)
+		if err != nil {
+			return nil, err
+		}
+		cab := stage{ir: newFIR(taps[0]), input: 1, correction: 1}
+		if len(taps) == 2 {
+			c.right, c.stereoIR = &rightChannel{}, true
+			cab.second = &irChannel{ir: newFIR(taps[1])}
+		}
+		c.stages = append(c.stages, cab)
+		c.partitionCabs(partitionBudget)
+		edit.Blocks[1] = BlockEdit{Mix: 1, EQ: DefaultEQ()}
+	} else {
+		edit.Blocks[1] = BlockEdit{}
+	}
+	c.splitAt = len(c.stages)
+	p, err := edit.compile(c.splitAt)
 	if err != nil {
 		return nil, err
 	}
-	m.chain = &chain{splitAt: 1, stages: []stage{{model: m.model, input: 1, correction: 1}}}
+	m.chain = c
 	m.model = nil
 	m.effects.Store(p)
 	m.sessionNAM = data
@@ -72,12 +90,48 @@ func (m *Mono) SessionNAMHash() string {
 	return fmt.Sprintf("%x", sha256.Sum256(m.sessionNAM))
 }
 
+type sessionCab struct {
+	path string
+	data []byte
+}
+
+func (m *Mono) SessionCabFile() string { return m.sessionCab.path }
+
+// WithCabIR prepares a separate muted processor. An empty path removes
+// the cabinet. Neither this nor rollback reopens the active capture.
+func (m *Mono) WithCabIR(path, hash string) (*Mono, error) {
+	cab := sessionCab{path: path}
+	if path != "" {
+		data, _, err := (Block{Kind: "ir", File: path, SHA256: hash}).ReadAsset()
+		if err != nil {
+			return nil, err
+		}
+		cab.data = data
+		// Exercise both the capture and the full IR tail on private history.
+		probe, err := m.restartSession(cab)
+		if err != nil {
+			return nil, err
+		}
+		probe.SetGains(m.GainTargets())
+		probe.SetMuted(false)
+		if !probe.ProbeRig() {
+			return nil, errors.New("Non-finite Cab IR output")
+		}
+	}
+	return m.restartSession(cab)
+}
+
 // RestartNAM builds independent history without reopening the previous file.
 func (m *Mono) RestartNAM() (*Mono, error) {
+	return m.restartSession(m.sessionCab)
+}
+
+func (m *Mono) restartSession(cab sessionCab) (*Mono, error) {
 	next, err := NewNAM(m.sessionNAM)
 	if err != nil {
 		return nil, err
 	}
+	next.sessionCab = cab
 	return next.attachSession(m.sessionNAM, m.Settings())
 }
 

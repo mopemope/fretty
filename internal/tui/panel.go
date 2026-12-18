@@ -301,9 +301,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.chooser != nil {
 			return p.chooserKey(msg)
 		}
+		if key == "c" && !msg.IsRepeat && p.canChooseCab() {
+			cmd := p.openChooser(true)
+			return p, cmd
+		}
 		if p.hasTones() && p.rigSlots == nil && !msg.IsRepeat && p.canNavigate() {
 			if key == "o" && !p.menuOpen || p.menuOpen && p.menuIndex == menuNAM && key == "enter" {
-				cmd := p.openChooser()
+				cmd := p.openChooser(false)
 				return p, cmd
 			}
 		}

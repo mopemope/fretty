@@ -18,15 +18,17 @@ import (
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
-	tone3000Fixture       *tone3000Fixture
-	tone3000Retry         time.Time
-	Audio                 config.Audio
-	Audition              Audition
-	Dir, Disabled, Notice string
-	BPM                   int
-	Prepare               func(config.Preset, string) (*dsp.Mono, error)
-	Next                  *AmpRestart
-	cache                 library.NAMCache
+	tone3000Fixture           *tone3000Fixture
+	tone3000Retry             time.Time
+	Audio                     config.Audio
+	Audition                  Audition
+	Dir, Disabled, Notice     string
+	IRDir, ModelFile, CabFile string
+	PrepareCab                func(string, string) (*dsp.Mono, error)
+	BPM                       int
+	Prepare                   func(config.Preset, string) (*dsp.Mono, error)
+	Next                      *AmpRestart
+	cache                     library.NAMCache
 }
 
 type AmpRestart struct {
@@ -39,6 +41,8 @@ type AmpRestart struct {
 type namChoice struct{ path, hash string }
 
 var localNAM = namChoice{path: "Open local .nam…"}
+var localCab = namChoice{path: "Open local .wav…"}
+var removeCab = namChoice{path: "Remove Cab IR"}
 var dryNAM = namChoice{path: "Use dry input"}
 
 type searchableNAM struct {
@@ -65,7 +69,7 @@ type chooser struct {
 	list                                 rows[namChoice]
 	wait                                 spinner.Model
 	tab                                  int
-	rig, scanned                         bool
+	rig, scanned, cab, hasCab            bool
 	cache                                library.NAMCache
 	scanning, loading                    bool
 	id                                   uint64
@@ -85,13 +89,13 @@ type captureResult struct {
 	err   error
 }
 
-func (p *panel) openChooser() tea.Cmd {
+func (p *panel) openChooser(cab bool) tea.Cmd {
 	p.menuOpen = false
-	p.chooser = &chooser{rig: p.browser != nil, wait: spinner.New()}
+	p.chooser = &chooser{cab: cab, hasCab: p.amp != nil && p.amp.CabFile != "", rig: p.browser != nil, wait: spinner.New()}
 	if p.amp != nil && p.amp.Disabled != "" {
 		return nil
 	}
-	return p.scanNAM()
+	return p.scanChoices()
 }
 
 func (p *panel) closeChooser() {
@@ -104,11 +108,13 @@ func (p *panel) closeChooser() {
 	p.chooser = nil
 }
 
-func (p panel) scanNAM() tea.Cmd {
+func (p panel) scanChoices() tea.Cmd {
 	c := p.chooser
 	var dir string
 	cache := c.cache
-	if c.rig {
+	if c.cab {
+		dir = p.amp.IRDir
+	} else if c.rig {
 		dir, _ = p.browser.session.NAMFolder()
 	} else {
 		dir, cache = p.amp.Dir, p.amp.cache
@@ -125,6 +131,11 @@ func (p panel) scanNAM() tea.Cmd {
 	c.scanning = true
 	c.id++
 	id := c.id
+	cab := c.cab
+	setting, empty := "model_dir", "No usable NAM files"
+	if cab {
+		setting, empty = "ir_dir", "No compatible Cab WAVs"
+	}
 	c.status = "Scanning…"
 	return func() tea.Msg {
 		defer cancel()
@@ -133,18 +144,23 @@ func (p panel) scanNAM() tea.Cmd {
 		}
 		result := scanResult{info: make(map[namChoice]library.Entry), owner: c, id: id, cache: cache}
 		if dir == "" {
-			result.folder = "model_dir unset"
+			result.folder = setting + " unset"
 			return result
 		}
-		catalog, next, err := cache.Scan(ctx, dir)
+		var catalog *library.Catalog
+		var err error
+		if cab {
+			catalog, err = library.ScanCabIR(ctx, dir)
+		} else {
+			catalog, result.cache, err = cache.Scan(ctx, dir)
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
 		if err != nil {
-			result.folder = "model_dir unavailable: " + cleanLabel(err.Error())
+			result.folder = setting + " unavailable: " + cleanLabel(err.Error())
 			return result
 		}
-		result.cache = next
 		result.entries = make([]searchableNAM, 0, len(catalog.Entries))
 		for _, e := range catalog.Entries {
 			if ctx.Err() != nil {
@@ -156,7 +172,7 @@ func (p panel) scanNAM() tea.Cmd {
 			result.entries = append(result.entries, item)
 		}
 		if len(result.entries) == 0 {
-			result.folder = "No usable NAM files"
+			result.folder = empty
 		}
 		return result
 	}
@@ -170,7 +186,12 @@ func (c *chooser) filter() {
 			c.visible = append(c.visible, e.choice)
 		}
 	}
-	if !c.rig {
+	if c.cab {
+		c.visible = append(c.visible, localCab)
+		if c.hasCab {
+			c.visible = append(c.visible, removeCab)
+		}
+	} else if !c.rig {
 		c.visible = append(c.visible, localNAM, dryNAM)
 	}
 	if !slices.Contains(c.visible, c.selected) {
@@ -187,7 +208,7 @@ func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 		c.cancel = nil
 		if c.rig {
 			c.cache = msg.cache
-		} else {
+		} else if !c.cab {
 			p.amp.cache = msg.cache
 		}
 		c.info = msg.info
@@ -287,6 +308,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.editing == "" {
 		switch key {
 		case "tab", "right", "shift+tab", "left":
+			if c.cab {
+				return p, nil
+			}
 			step := 1
 			if key == "shift+tab" || key == "left" {
 				step = -1
@@ -295,7 +319,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		case "f5":
 			c.tab = 0
-			return p, p.scanNAM()
+			return p, p.scanChoices()
 		}
 	}
 	if c.scanning && c.tab == 0 {
@@ -368,11 +392,15 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "a":
 		if e, ok := c.info[choice]; ok && !p.take.Busy() {
 			c.details = newEntryDetails(&library.Catalog{Dir: filepath.Dir(e.Path)}, e)
-			c.details.pages[0].heading = "Selected NAM Capture · " + assetRole(e)
+			if c.cab {
+				c.details.pages[0].heading = "Selected Cab IR"
+			} else {
+				c.details.pages[0].heading = "Selected NAM Capture · " + assetRole(e)
+			}
 			c.details.pages[0].fields[0] = detailField{"Path", e.Path}
 		}
 	case "k":
-		if c.rig || p.amp.Audition.Hash == "" || msg.IsRepeat || p.take.Busy() {
+		if c.cab || c.rig || p.amp.Audition.Hash == "" || msg.IsRepeat || p.take.Busy() {
 			return p, nil
 		}
 		if !p.muted {
@@ -387,7 +415,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		c.editing, c.text, c.status = "Search", c.query, ""
 	case "enter":
-		if choice == localNAM {
+		if choice == localNAM || choice == localCab {
 			if !p.muted {
 				p.pendingInput = &msg
 				return p, nil
@@ -402,7 +430,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.rig {
 		return p.openRigTone(choice)
 	}
-	if choice == dryNAM {
+	if choice == dryNAM || choice == removeCab {
 		return p.loadCapture("", "")
 	}
 	return p.loadCapture(choice.path, choice.hash)
@@ -415,6 +443,26 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 	c.loading, c.status = true, "Preparing…  Esc Cancel"
 	in, out := p.controls.GainTargets()
 	result := captureResult{owner: c, id: c.id, next: AmpRestart{BPM: p.bpm, Preset: config.Preset{InputDB: in, OutputDB: out}}}
+	if c.cab {
+		result.next.Preset.ModelFile = p.amp.ModelFile
+		result.next.Audition = p.amp.Audition
+		prepare := p.amp.PrepareCab
+		bypass := p.controls.Bypassed()
+		return p, func() tea.Msg {
+			if path != "" {
+				path, result.err = config.ExplicitModelPath(path)
+				if result.err != nil {
+					return result
+				}
+			}
+			result.next.Mono, result.err = prepare(path, hash)
+			if result.err == nil {
+				result.next.Mono.SetGains(in, out)
+				result.next.Mono.SetBypass(bypass)
+			}
+			return result
+		}
+	}
 	prepare := p.amp.Prepare
 	return p, func() tea.Msg {
 		if path != "" {
@@ -472,10 +520,16 @@ func (p panel) chooserLines(w int, state string) []string {
 		current = "Dry"
 	}
 	title := "Tones  " + state
+	if c.cab {
+		title = "CAB IR  " + state
+	}
 	if c.editing == "" && p.pendingInput == nil {
 		title += "  m Mute"
 	}
 	lines := []string{title, "Playing: " + current}
+	if c.hasCab && !c.cab && p.height >= 11 {
+		lines = append(lines, "New NAM clears Cab: "+p.cabName())
+	}
 	if p.amp != nil && p.amp.Disabled != "" {
 		return append(lines, "Switching unavailable", p.amp.Disabled, "Restart with fretty tui", "without these options", "Esc Back")
 	}
@@ -501,7 +555,11 @@ func (p panel) chooserLines(w int, state string) []string {
 	}
 	tabs := toneTabs
 	tabs[c.tab] = accent.Render("[" + tabs[c.tab] + "]")
-	lines = append(lines, strings.Join(tabs[:], " ")+"  Tab")
+	if c.cab {
+		lines = append(lines, "Cab: "+p.cabName(), "Check NAM for a built-in cabinet")
+	} else {
+		lines = append(lines, strings.Join(tabs[:], " ")+"  Tab")
+	}
 	switch c.tab {
 	case 1:
 		if p.take.Busy() {
@@ -531,12 +589,18 @@ func (p panel) chooserLines(w int, state string) []string {
 		action := "Enter Search  Esc Cancel"
 		if c.editing == "Path" {
 			action = "Enter Load muted  Esc Cancel"
-			lines = append(lines, "Cabinet unknown · no IR added")
+			if !c.cab {
+				lines = append(lines, "Cabinet unknown · no IR added")
+			} else {
+				lines = append(lines, "48 kHz WAV · up to 4096 samples")
+			}
 		}
 		return append(lines, c.editing, c.input.view(c.text, w), action)
 	}
 	status := "Cabinet unknown · no IR added"
-	if e, ok := c.info[c.selected]; ok {
+	if c.cab {
+		status = "48 kHz WAV · up to 4096 samples"
+	} else if e, ok := c.info[c.selected]; ok {
 		status = "NAM Capture · " + assetRole(e) + " · no IR added"
 	}
 	switch {
@@ -552,7 +616,7 @@ func (p panel) chooserLines(w int, state string) []string {
 			status = "No matches · / Search"
 		}
 	}
-	if !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
+	if !c.cab && !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
 		lines = append(lines, "k Keep in My Tones · current NAM")
 	}
 	lines = append(lines, status)
@@ -566,6 +630,10 @@ func (p panel) chooserLines(w int, state string) []string {
 		if width < w && len(c.selected.hash) == 64 {
 			e := c.info[c.selected]
 			right := []string{"Selected NAM Capture", cleanLabel(filepath.Base(c.selected.path)), cleanLabel(filepath.Dir(c.selected.path)), "SHA256", c.selected.hash[:32], c.selected.hash[32:], "Role " + assetRole(e), "Author " + known(e.Author), "Source " + known(e.Source), "Terms " + known(e.License)}
+			if c.cab {
+				right[0] = "Selected Cab IR"
+				right[6] = "48 kHz WAV · mono or stereo"
+			}
 			if p.height-len(lines)-2 >= len(right) && len(left) < len(right) {
 				left = append(left, make([]string, len(right)-len(left))...)
 			}
@@ -580,9 +648,11 @@ func (p panel) chooserLines(w int, state string) []string {
 	switch {
 	case c.rig:
 		action = "Choose stage"
-	case c.selected == localNAM && !p.muted:
+	case c.selected == removeCab:
+		action = "Remove muted"
+	case (c.selected == localNAM || c.selected == localCab) && !p.muted:
 		action = ""
-	case c.selected == localNAM:
+	case c.selected == localNAM || c.selected == localCab:
 		action = "Type path"
 	}
 	back := binding("Esc", "Back")
@@ -598,4 +668,15 @@ func (p panel) chooserLines(w int, state string) []string {
 	}
 	lines = append(lines, shortHelp(binding("↑↓", "Select"), binding("/", "Search"), binding("F5", "Rescan"), binding("a", "Info")))
 	return append(lines, strong.Render(footer))
+}
+
+func (p panel) canChooseCab() bool {
+	return p.amp != nil && p.amp.PrepareCab != nil && p.amp.ModelFile != "" && p.amp.Disabled == "" && p.page == 0 && p.rig == nil && !p.menuOpen && p.canNavigate()
+}
+
+func (p panel) cabName() string {
+	if p.amp.CabFile == "" {
+		return "None"
+	}
+	return cleanLabel(filepath.Base(p.amp.CabFile))
 }

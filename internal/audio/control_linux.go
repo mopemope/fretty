@@ -230,6 +230,9 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	var rec *recorder
 	if interactive && !cfg.Riff && session == nil && cfg.MIDIDevice == "" && comparison == nil {
 		dirs := []string{cfg.ModelDir, cfg.IRDir, cfg.PresetDir, cfg.RigDir}
+		if cab := mono.SessionCabFile(); cab != "" {
+			dirs = append(dirs, filepath.Dir(cab))
+		}
 		if cfg.ModelFile != "" {
 			dirs = append(dirs, filepath.Dir(cfg.ModelFile))
 		}

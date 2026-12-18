@@ -32,7 +32,7 @@ func (f ampFrames) Write(b []byte) (int, error) {
 }
 
 func TestAmpRestart(t *testing.T) {
-	for _, mode := range []string{"load", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
+	for _, mode := range []string{"load", "cab", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			file := filepath.Join(dir, "Clean amp.nam")
@@ -49,6 +49,10 @@ func TestAmpRestart(t *testing.T) {
 			cfg := config.Config{Audio: config.Audio{InputDevice: "input", OutputDevice: "output", BlockFrames: 128, SampleRateHz: 48000}}
 			cfg.ModelDir = dir
 			rollback := mode == "restore" || mode == "both fail"
+			if mode == "cab" {
+				cfg.ModelFile = file
+				cfg.IRDir = filepath.Dir(stereoRig(t, .5, -.25).Blocks[0].File)
+			}
 			if rollback || mode == "replace" {
 				cfg.ModelFile = filepath.Join(t.TempDir(), "previous.nam")
 				write(cfg.ModelFile, doubleGainModel)
@@ -77,6 +81,9 @@ func TestAmpRestart(t *testing.T) {
 				} else {
 					if i, o := m.GainTargets(); i != 3 || o != -18 || m == first.Value() {
 						return nil, fmt.Errorf("gains %d/%d or reused processor", i, o)
+					}
+					if mode == "cab" && attempts == 2 && (!m.HasStereoIR() || filepath.Base(m.SessionCabFile()) != "cab.wav") {
+						return nil, errors.New("missing stereo Cab IR")
 					}
 					if attempts == 2 && rollback {
 						return nil, candidateErr
@@ -153,8 +160,14 @@ func TestAmpRestart(t *testing.T) {
 				write(cfg.ModelFile, "broken")
 				send("b")
 			}
-			send("uk]" + strings.Repeat("\x1b[C", 3) + "\t" + strings.Repeat("\x1b[D", 18) + "o")
-			wait("Clean amp.nam")
+			send("uk]" + strings.Repeat("\x1b[C", 3) + "\t" + strings.Repeat("\x1b[D", 18))
+			if mode == "cab" {
+				send("c")
+				wait("cab.wav")
+			} else {
+				send("o")
+				wait("Clean amp.nam")
+			}
 			if mode == "changed" {
 				write(file, doubleGainModel+" ")
 			}

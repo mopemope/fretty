@@ -126,7 +126,17 @@ For a download, use Tab to reach **Get NAM**. Visit the displayed [TONE3000](htt
 
 **Edit Rig** opens an existing Rig Library session. In that session, choosing a NAM opens the F6 stage picker muted. Confirm the target stage there. If the Library snapshot is stale, close Tones and press `i` then F5 to refresh it.
 
-Check cabinet coverage with the author. Amp adds no IR. For switching, start without `--diagnostics` or `--oversample 2`. The chooser is also available when starting with `--model`.
+For switching, start without `--diagnostics` or `--oversample 2`. The chooser is also available when starting with `--model`.
+
+### Add a cabinet to a standalone NAM
+
+In a standard `fretty tui` session, load a NAM with **o Tones** or start with `--model`. Check whether the capture already includes a cabinet before adding another. Amp starts without an IR.
+
+1. Press **c Cab IR** on Amp. Select a WAV from `ir_dir` with ↑/↓ or choose **Open local .wav…** to enter an absolute path or a path relative to the working directory. Use `/` to search, `a` for details and F5 to rescan. Mute before typing.
+2. Stop recording and wait for saving to finish. Press Enter to load or replace the cabinet. Amp mutes and prepares the NAM → Cab IR chain. Esc cancels preparation. Check silence and PRE at low volume before unmuting.
+3. To return to the NAM alone, press `c`, choose **Remove Cab IR** and press Enter. Changes keep the loaded NAM, gain targets, Gate, EQ, bypass and tempo. Choosing another NAM or dry input clears the cabinet. No config is written.
+
+Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096 samples per channel and 1 MiB. The chooser uses the same session restrictions as Tones. For saved chains, use a [Rig](docs/rig.md).
 
 ### Start directly with a capture
 

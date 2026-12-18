@@ -178,6 +178,28 @@ func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error
 }
 
 func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, inspectNAM func(*Entry) error) (*Catalog, error) {
+	kind := ""
+	if inspectNAM != nil {
+		kind = "nam"
+	}
+	return scanKind(ctx, folders, dirs, editor, kind, inspectNAM)
+}
+
+// ScanCabIR uses the same bounded traversal as Library, but only reads
+// cabinet-compatible WAVs. The selected bytes are verified again at load.
+func ScanCabIR(ctx context.Context, dir string) (*Catalog, error) {
+	return scanKind(ctx, []string{dir}, config.AssetDirs{}, false, "ir", func(e *Entry) error {
+		block := dsp.Block{Kind: "ir", File: e.Path}
+		data, hash, err := block.ReadAsset()
+		if err != nil {
+			return err
+		}
+		e.Hash = hash
+		return block.ValidateIR(data)
+	})
+}
+
+func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, only string, inspect func(*Entry) error) (*Catalog, error) {
 	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
 		if *base != "" {
 			abs, err := filepath.Abs(*base)
@@ -293,7 +315,7 @@ func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, ed
 				default:
 					continue
 				}
-				if inspectNAM != nil && kind != "nam" {
+				if only != "" && kind != only {
 					continue
 				}
 				info, err := d.Info()
@@ -313,8 +335,8 @@ func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, ed
 					return errors.New("Scan exceeds 512 MiB")
 				}
 				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
-				if inspectNAM != nil {
-					err = inspectNAM(&e)
+				if inspect != nil {
+					err = inspect(&e)
 				} else {
 					err = e.inspect()
 				}

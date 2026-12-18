@@ -96,6 +96,15 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		if p.amp != nil && p.amp.Audition.Hash != "" {
 			load += " → k Keep in My Tones"
 		}
+		if p.canChooseCab() {
+			if ansi.StringWidth(load+"  c Cab IR") > w {
+				load = "o Tones → k Keep"
+			}
+			load += "  c Cab IR"
+			if p.amp.CabFile != "" && w < 54 {
+				load += " ●"
+			}
+		}
 	}
 	if p.canOpenRigSlots() {
 		load = strings.TrimSpace("F11 Rigs  " + load)
@@ -138,6 +147,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	}
 	if p.hasEffects && !p.controls.Bypassed() {
 		summary = "Input → NAM → Output"
+		if p.amp != nil && p.amp.CabFile != "" {
+			summary = "Input → NAM → Cab IR → Output"
+		}
 		if p.rig != nil {
 			summary = "Input → Rig → Output"
 		}

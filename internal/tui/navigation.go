@@ -99,6 +99,9 @@ func (p panel) helpLines(w int, state string) []string {
 		}
 		if p.amp != nil {
 			lines = append(lines, "o Tones · No Rig needed")
+			if p.amp.PrepareCab != nil && p.amp.ModelFile != "" {
+				lines = append(lines, "c Cab IR · Load or remove muted")
+			}
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
 		if p.page == 0 && p.browser != nil {
