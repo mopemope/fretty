@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -38,6 +39,8 @@ const usage = `Usage:
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N]
+  fretty rig backup [--config PATH] [--rig RELATIVE_PATH] --out FILE
+  fretty rig restore [--config PATH] --file FILE (--check | --out-dir NEW_DIR)
   fretty model check --file PATH.nam [--size default|smallest|full]
   fretty tui [--file PATH] --library [DIR]  (offline editor)
   fretty tui --demo     (interactive terminal, silent, no audio device)
@@ -67,6 +70,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(args) > 0 && args[0] == "tone" {
 		return runTone(args[1:], os.Stdin, stdout)
+	}
+	if len(args) >= 2 && args[0] == "rig" && (args[1] == "backup" || args[1] == "restore") {
+		return runRigReferences(args[1], args[2:], stdout, stderr)
 	}
 	switch {
 	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help"):
@@ -442,6 +448,60 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // Show the same bases used by the library without printing audio identifiers.
+func runRigReferences(command string, args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("fretty rig "+command, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	path := flags.String("config", "", "FretTTY config path")
+	var file, rig, outDir string
+	var check bool
+	if command == "backup" {
+		flags.StringVar(&file, "out", "", "New reference backup file")
+		flags.StringVar(&rig, "rig", "", "Select one Rig relative to rig_dir")
+	} else {
+		flags.StringVar(&file, "file", "", "Reference backup file")
+		flags.StringVar(&outDir, "out-dir", "", "New restored Rig directory")
+		flags.BoolVar(&check, "check", false, "Report references offline")
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 || file == "" || command == "restore" && check == (outDir != "") {
+		flags.Usage()
+		return 2
+	}
+	cfg, err := config.LoadResolved(*path)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if command == "backup" {
+		if err := library.BackupRigs(cfg, rig, file); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Saved Rig reference backup %q\n", file)
+		return 0
+	}
+	results, err := library.RestoreRigs(cfg.AssetDirs, file, outDir)
+	for _, r := range results {
+		fmt.Fprintf(stdout, "%s  %q stage %q  %q\n", r.Status, r.Rig, r.Stage, r.Path)
+		if r.Status != "OK" && r.Source != "" {
+			fmt.Fprintf(stdout, "  Obtain the asset manually from %s\n", r.Source)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if outDir != "" {
+		fmt.Fprintf(stdout, "Saved restored Rigs in %q\n", outDir)
+	}
+	return 0
+}
+
 func printConfigPaths(out io.Writer, path string) error {
 	cfg, err := config.LoadResolved(path)
 	if err != nil {
