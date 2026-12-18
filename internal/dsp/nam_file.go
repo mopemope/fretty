@@ -1,6 +1,7 @@
 package dsp
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -45,6 +46,14 @@ func LoadSessionNAM(path, hash string, check bool) (*Mono, error) {
 		m.sessionNAM = data
 	}
 	return m, err
+}
+
+// SessionNAMHash identifies the prepared bytes before starting the stream.
+func (m *Mono) SessionNAMHash() string {
+	if m == nil || len(m.sessionNAM) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(m.sessionNAM))
 }
 
 // RestartNAM builds independent history without reopening the previous file.

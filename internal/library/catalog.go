@@ -26,7 +26,7 @@ const (
 // SavedStage contains only the reference and provenance stored in the Rig.
 // Path is resolved at scan time, even if the asset is absent.
 type SavedStage struct {
-	Path, Kind, Branch              string
+	Path, Kind, Branch, Role        string
 	Author, Source, License, SHA256 string
 }
 
@@ -368,7 +368,7 @@ func (e *Entry) inspect() error {
 		e.Stages = make([]SavedStage, 0, len(p.Rig.Blocks))
 		for _, b := range p.Rig.Blocks {
 			e.Stages = append(e.Stages, SavedStage{
-				Path: b.File, Kind: b.Kind, Branch: b.Branch,
+				Path: b.File, Kind: b.Kind, Branch: b.Branch, Role: b.Role,
 				Author: b.Author, Source: b.Source, License: b.License, SHA256: b.SHA256,
 			})
 			if b.Author != "" {
@@ -388,12 +388,28 @@ func (e *Entry) inspect() error {
 			return err
 		}
 	}
-	cr, state := assetcredit.Read(e.Path, hash)
+	e.ReadCredit()
+	return nil
+}
+
+// ReadCredit overlays only receipts bound to this snapshot.
+func (e *Entry) ReadCredit() {
+	cr, state := assetcredit.Read(e.Path, e.Hash)
 	e.CreditState = state
 	if state == assetcredit.Verified {
 		e.Author, e.Source, e.License = cr.Author, cr.Source, cr.License
 	}
-	return nil
+}
+
+// InspectKeptNAM indexes only the newly published asset.
+func InspectKeptNAM(path, hash string) (Entry, error) {
+	e := Entry{Kind: "nam", Path: path, Name: filepath.Base(path)}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || e.inspect() != nil || e.Hash != hash || e.CreditState != assetcredit.Verified {
+		return Entry{}, errors.New("Saved · F5 to check file")
+	}
+	e.Bytes = info.Size()
+	return e, nil
 }
 
 // CheckMetadata verifies that the catalog can inspect an incoming NAM.

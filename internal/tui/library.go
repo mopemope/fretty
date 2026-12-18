@@ -50,6 +50,7 @@ type libraryTab struct {
 }
 
 type browser struct {
+	starter *rigStarter
 	// Only compare identity until the worker returns its private draft.
 	validating             *library.Draft
 	midiTarget             *library.Entry // latest requested Rig while a MIDI switch is pending
@@ -757,6 +758,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if b.starter != nil && key != "q" {
+		return p, b.starterKey(msg, p.height)
+	}
 	if b.paths != nil && key != "q" {
 		if v := b.paths.proposal; v != nil && v.confirm != 0 {
 			if msg.IsRepeat {
@@ -983,6 +987,14 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if b.helpPage < 1 || b.helpPage > len(libraryKeys) {
 			b.helpPage = 1
 		}
+		return p, nil
+	}
+	if key == "f8" {
+		b.paths = p.rigMap()
+		return p, nil
+	}
+	if b.newRig() && (key == "1" || key == "2") {
+		b.starter = &rigStarter{full: key == "1"}
 		return p, nil
 	}
 	if key == "f7" {
@@ -1380,7 +1392,7 @@ func (b *browser) emptySelection(view library.TabView) string {
 }
 
 func (b *browser) showList() bool {
-	return b.tone3000 == nil && b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
+	return b.starter == nil && b.tone3000 == nil && b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
 }
 
 func (b *browser) lines(w, height int, muted bool) []string {
@@ -1399,6 +1411,9 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			action = "Quit?"
 		}
 		return []string{title, "Discard unsaved Rig changes forever?", action, "y Discard  n / Esc Back"}
+	}
+	if b.starter != nil {
+		return b.starter.lines(b, w, height)
 	}
 	if b.prompt == "Recover" {
 		lines := []string{title, "Restore draft?", ansi.Truncate(strconv.Quote(b.recovery.Name), w, "…"), "y Restore  d Delete permanently", "Ctrl+C Quit and keep draft"}
@@ -1513,7 +1528,7 @@ func (b *browser) lines(w, height int, muted bool) []string {
 	blocks := q.Rig.Blocks
 	stage := "Empty • + Add stage"
 	stageAction := ""
-	selectionHelp := "Enter/+ Add stage"
+	selectionHelp := "Enter Add to draft"
 	if len(blocks) > 0 {
 		x := blocks[b.draft.Index]
 		detail := x.Size

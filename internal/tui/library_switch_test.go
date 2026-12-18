@@ -197,7 +197,7 @@ func packPanel(t *testing.T, applied bool) (panel, *library.Session) {
 	p.browser.draft.Rename("Redo")
 	p.browser.draft.Undo(false)
 	sendLibrary(&p, tea.KeyF6)
-	checkLibraryView(t, p, "Local Tone Pack", "Target 2 middle", "Esc Back")
+	checkLibraryView(t, p, "Folder Variants", "Target 2 middle", "Esc Back")
 	return p, s
 }
 

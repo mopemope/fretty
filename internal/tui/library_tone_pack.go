@@ -130,7 +130,7 @@ func (p panel) packKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if v.confirmKind || v.correction {
 		if key == "esc" || key == "n" {
-			v.confirmKind, v.correction, v.status = false, false, "Candidate canceled"
+			v.confirmKind, v.correction, v.status = false, false, "Selection canceled"
 		} else if v.confirmKind && key == "y" || v.correction && key == "c" {
 			return p.tryPack(v.add, true, v.correction)
 		}
@@ -351,10 +351,10 @@ func (p panel) packLines() []string {
 	// The outgoing panel may render one last frame before tea.Quit.
 	// Only resumePack can confirm the replacement actually opened.
 	if p.quitting && b.session.Next != nil {
-		return []string{"Local Tone Pack", "Muted · Switching"}
+		return []string{"Folder Variants", "Muted · Switching"}
 	}
-	state := "Choose a file"
-	footer := shortHelp(binding("Enter", "Try"), binding("+", "Add"), binding("Esc", "Back"))
+	state := "Selected file · / Search"
+	footer := "+ Add  Esc Back"
 	move := "Tab Kind  PgUp/Dn Folder  j/l Stage"
 	target, exists := v.target()
 	stage := "Target: add first stage"
@@ -367,14 +367,20 @@ func (p panel) packLines() []string {
 		if v.add && (v.active || b.switching) {
 			stage = fmt.Sprintf("Add in section of %d %s", v.stage+1, cleanLabel(name))
 		}
-	} else {
-		footer = "+ Add  Esc Back"
 	}
 	if v.fixture != nil {
 		move = "j/l Stage • a Fixture details"
 	}
-	if b.session.Offline {
-		footer = strings.Replace(footer, "Try", "Edit", 1)
+	if exists {
+		switch {
+		case b.session.Offline:
+			footer = "Enter Replace stage in draft  + Add"
+			state = "Selected · / Search  Esc Back"
+		case p.muted:
+			footer = "Enter Load muted  + Add  Esc Back"
+		default:
+			footer = "Enter Try live  + Add  Esc Back"
+		}
 	}
 	folder, file, author := "Folder: none configured", "No candidates", ""
 	if len(v.packs) > 0 {
@@ -435,7 +441,15 @@ func (p panel) packLines() []string {
 	if !b.session.Offline && p.muted && !strings.Contains(state, "Muted") {
 		state = "Muted • " + state
 	}
-	lines := []string{"Local Tone Pack • " + strings.ToUpper(v.kind), stage, state, folder}
+	heading := "Folder Variants"
+	if v.fixture != nil {
+		heading = "TONE3000 fixture"
+	}
+	format := "NAM Capture"
+	if v.kind == "ir" {
+		format = "WAV IR"
+	}
+	lines := []string{heading + " • " + format, stage, state, folder}
 	if v.editing {
 		return append(lines, "Search / "+v.input.view(v.text, p.contentWidth()-9), "Enter Search  Esc Back")
 	}
@@ -455,14 +469,14 @@ func (p panel) packLines() []string {
 		})
 		if lw != width {
 			e := v.entry()
-			details := []string{"Candidate", cleanLabel(filepath.Base(e.Path)), cleanLabel(e.Author), cleanLabel(e.Gear), cleanLabel(e.License)}
+			details := []string{"Selected", cleanLabel(filepath.Base(e.Path)), "Role " + assetRole(e), "Author " + known(e.Author), "Source " + known(e.Source), "Terms " + known(e.License)}
 			if extra := min(len(details), p.height-8) - len(labels); extra > 0 {
 				labels = append(labels, make([]string, extra)...)
 			}
 			labels = joinPanes(labels, details, lw, width-lw-3)
 		}
 		lines = append(lines, labels...)
-		footer += "  / Search"
+
 	} else {
 		if v.query != "" && len(v.matches) == 0 {
 			file = "No matches · / Search"
@@ -480,7 +494,7 @@ type packInfo struct {
 func packDetails(c *library.Catalog, e library.Entry) *entryDetails {
 	d := newEntryDetails(c, e)
 	d.pages[0].fields = append([]detailField{
-		{"Candidate file", filepath.Base(e.Path)}, {"Parent folder", filepath.Dir(c.RelativePath(e.Path))},
+		{"Selected file", filepath.Base(e.Path)}, {"Parent folder", filepath.Dir(c.RelativePath(e.Path))},
 		{"Compatibility", "Checking file"}, {"Inference size", "Default for a different NAM"},
 	}, d.pages[0].fields...)
 	d.pages[0].heading = "F6 " + e.Kind + " " + strconv.Quote(e.Name)

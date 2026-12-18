@@ -1,4 +1,6 @@
-# Create a tone with your local Library
+# Find tone candidates with AI
+
+In a [configured MCP host](#i-have-local-models), choose **first-tone** and ask “Give me a warm clean sound for fingerpicking.” Pick a local match, confirm the cabinet with the maker’s description and [compare the options](#pick-and-compare) offline.
 
 [Use my models](#i-have-local-models) · [Get a first model](#i-need-a-model) · [Adjust a tone](#i-want-a-small-change)
 
@@ -12,7 +14,7 @@ Install [FretTTY](../README.md#install-on-linux). The offline build works for pl
 
 Use the same account and [XDG configuration](../README.md#configuration-paths) as the Library. A temporary `fretty tui --library DIR` applies only to that TUI session. MCP reads the configured folders. The host interprets your words and may share model metadata. Keep device IDs, paths, secrets and recordings out of chat. FretTTY needs no AI key.
 
-Choose **first-tone** in your host and say “Give me a warm clean sound for fingerpicking.” The default server offers `tone_guide`, `tone_search`, `tone_plan`, `tone_evaluate` and `tone_refine`. These read-only tools never open devices, download or import files, stage proposals or save changes.
+The default server offers `tone_guide`, `tone_search`, `tone_plan`, `tone_evaluate` and `tone_refine`. These read-only tools never open devices, download or import files, stage proposals or save changes.
 
 ### Copy a prompt
 
@@ -30,10 +32,7 @@ Open `fretty tui --library` to [build the draft](rig.md) yourself or use the [op
 
 ## I need a model
 
-1. Use `fretty config paths` to locate the device configuration. If none exists, `fretty config init` creates an offline template. Create a folder named `models` beside the config and set `model_dir = "models"` above `[audio]`. Set `ir_dir` for a separate IR folder if needed.
-2. Review the author, description and terms on the original capture page, for example on [TONE3000](https://www.tone3000.com/). A Full Rig is simplest to start with. Download the file yourself.
-3. Run `fretty model check --file "$HOME/Downloads/clean.nam"` with your filename. For TONE3000, run `fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE` in an interactive terminal, replacing each argument and quoting spaces. Alternatively place the checked file in your configured folder.
-4. Press **F5** in Library to reload, then ask again. If the model is missing, check **F2** for active paths and **F3** for exclusions. A folder with only IRs still needs a NAM.
+Follow the [model folder and manual import guide](../README.md#keep-a-model-in-the-library). A Full Rig is simplest to start with. A folder with only IRs still needs a NAM. Check [Library paths and exclusions](rig.md#build-a-rig), then ask again.
 
 ## I want a small change
 

@@ -1,6 +1,6 @@
 # FretTTY
 
-**Already set up?** After the [hardware checks](#play-through-your-own-hardware), keep the volume low and run `fretty tui` → **o** (Tones) → **↑/↓** to pick a NAM → **Enter** to load muted. Check silence and PRE, then press **u** to play. You only need a local capture in `model_dir`. No `--library`, Rig or save step is required.
+**Play now.** After the [hardware checks](#play-through-your-own-hardware), keep the volume low and run `fretty tui` → **o** (Tones) → **↑/↓** to pick a NAM → **Enter** to load muted. Check silence and PRE, then press **u** to play. Pick from `model_dir` or [try a download](#play-one-local-file) without copying it. You can play without a Rig, credits or a save step.
 
 **Experimental guitar amp for Linux.** Play through a local Neural Amp Modeler (NAM) capture, build a Rig in the terminal and watch input and output peaks. Supply your own NAM files and any impulse responses (IRs) you want to use. The silent demo and dry input need neither.
 
@@ -100,12 +100,14 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 
 With your devices [set up](#play-through-your-own-hardware), run `fretty tui`. You can start dry or with a configured capture. No Rig or Library setup is required.
 
-1. From Amp press **o** or **F1 → Tones → Enter**. Browse **My Tones** with ↑/↓ while the current sound continues. **Playing** identifies the current sound. The arrow marks the candidate. The list scans only `model_dir`. Press F5 to refresh it. A changed or missing selection needs a new choice.
+1. Open **Tones** as above or via **F1 → Tones → Enter**. **Playing** identifies the current sound. **Selected** follows the arrow. Press **a** for details and credits. The list scans only `model_dir`. Press F5 to refresh it. A changed or missing selection needs a new choice.
 2. While muted, use `/` to search the list or select **Open local .nam…** and enter a path relative to the working directory or an absolute path. If you request a text field while live, press `m` to mute and open it or Enter or Esc to cancel. In the search field, Enter confirms the filter without loading. Inside the field, `m` and `q` are text. Esc cancels the field.
 3. Stop recording with `v` on Amp and wait for saving to finish. **Enter** on a capture or completed path mutes playback, stops the click and checks the file. Esc during preparation leaves the old sound muted. A successful load restarts Amp muted with the same devices, block size, gain targets and tempo. Verify silence and PRE at low volume before pressing **u**. Levels can change substantially.
 4. Press `b` for temporary dry monitoring or choose **Use dry input** to unload the model. Choose again at any time. The choice leaves `model_file`, Rigs and slots untouched. Gain memories reset on restart. A failed replacement open can return to the previous sound muted.
 
-Use Tab to reach **Get NAM** for manual download instructions or **Edit Rig** to open an existing Rig Library session. In that session, choosing a NAM opens the F6 stage picker muted. Confirm the target stage there. If the Library snapshot is stale, close Tones and press `i` then F5 to refresh it.
+For a download, use Tab to reach **Get NAM**. Visit the displayed [TONE3000](https://www.tone3000.com/) URL, check the terms and download one NAM Capture yourself. Enter opens the local path field. Only the specified file is tried. [Keeping a copy](#keep-a-model-in-the-library) is optional.
+
+**Edit Rig** opens an existing Rig Library session. In that session, choosing a NAM opens the F6 stage picker muted. Confirm the target stage there. If the Library snapshot is stale, close Tones and press `i` then F5 to refresh it.
 
 Check cabinet coverage with the author. Amp adds no IR. For switching, start without `--diagnostics` or `--oversample 2`. The chooser is also available when starting with `--model`.
 
@@ -127,10 +129,12 @@ Add `--file PATH` immediately after `tui` if you use an explicit device configur
 
 If `model_dir` is unset, use `./bin/fretty config paths` to find your device config. Create a `models` directory beside that file and set `model_dir = "models"` above `[audio]` in TOML. Press F5 in Library after editing the config to reload its paths and scan for files.
 
-- For TONE3000, keep the download in its original folder until import. In an interactive terminal, run `./bin/fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE` with the downloaded file, author, capture page and license as separate arguments. Import checks compatibility, records the SHA256 and provenance, and refuses to overwrite an existing file.
+After trying **Open local .nam…**, mute and reopen Tones. Press **k** for **Keep in My Tones**. Check the author, public TONE3000 tone page and terms against the original listing. Review the destination and confirm. Keep requires an existing `model_dir` and all three fields. A name conflict gets a numbered filename. A changed file needs another trial. The saved copy becomes the selection and playback stays muted. The original file stays in place.
+
+- For manual TONE3000 import, keep the download in its original folder until import. In an interactive terminal, run `./bin/fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE` with the downloaded file, author, capture page and license as separate arguments. Import checks compatibility, records the SHA256 and provenance, and refuses to overwrite an existing file.
 - For other sources, confirm that the distribution terms permit local use, keep the author, page, license and SHA256, then place the checked `.nam` in `models`.
 
-Open the silent editor with `./bin/fretty tui --library`. Use F5 to rescan, select the NAM, press `+` to add it to the draft and `s` to save a new Rig. For real input, run `./bin/fretty tui --rig /absolute/path/to/saved-rig.toml --library` with the absolute path to your saved Rig and repeat the muted startup checks. See the [Rig and Library guide](docs/rig.md) for roles and controls.
+To keep a chain of stages and settings, [create a saved Rig](docs/rig.md#make-a-saved-tone). For real input, run `./bin/fretty tui --rig /absolute/path/to/saved-rig.toml --library` with the absolute path to your saved Rig and repeat the muted startup checks. See the [Rig and Library guide](docs/rig.md) for roles and controls.
 
 ## Troubleshooting
 
@@ -141,7 +145,7 @@ Open the silent editor with `./bin/fretty tui --library`. Use F5 to rescan, sele
 
 ## Create your first tone with AI
 
-Tell your AI host “I want a bright clean tone with a little warmth.” FretTTY can find local captures or tell you what's missing. Confirm the cabinet, compare three settings on the same synthetic riff, then try your favorite yourself. The default tools are read-only and silent. Model metadata may reach the host.
+[Find tone candidates with AI](docs/tone.md) and compare settings on a synthetic riff. The default tools are read-only and silent. Model metadata may reach the host.
 
 [Set up the host, copy a prompt or check your Library from the CLI](docs/tone.md).
 

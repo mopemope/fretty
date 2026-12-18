@@ -11,7 +11,7 @@ func TestLibraryOfflineDiscard(t *testing.T) {
 	p, s := testLibrary(t)
 	s.Offline, p.browser.visible = true, true
 	sendLibrary(&p, 'd')
-	if !strings.Contains(p.View().Content, "Draft · Unsaved") {
+	if !strings.Contains(p.View().Content, "Unsaved draft") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyEsc)

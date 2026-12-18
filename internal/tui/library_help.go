@@ -23,7 +23,7 @@ var libraryKeys = [...]keyPage{
 		"/ Search  f Favorite  a Details",
 		"g Favorites o Recent F4 Proposals",
 		"2 Searches 3 Recent F2 Paths",
-		"F3 Skipped  F5 Scan  F6 Local Pack",
+		"F3 Skips F5 Scan F6 Folder Variants",
 	}},
 	{"Search history (while typing /)", []string{
 		"↑↓ Select  Enter Confirm  Esc Back",
@@ -50,7 +50,7 @@ var libraryKeys = [...]keyPage{
 		"n NAM role  z NAM size / IR role",
 		"w Branch  c Mixer  j Pitch",
 		"u / Ctrl+Z Undo  Ctrl+Y Redo",
-		"r Rename  s Save As",
+		"r Rename  s Save As  F8 Signal flow",
 	}},
 	{"Details and mixer", []string{
 		"a Info ←→ Field 6 Make 7 Model []",

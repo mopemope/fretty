@@ -25,7 +25,7 @@ type ampSession struct {
 }
 
 func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d *diagnostics, mono *dsp.Mono, start openStream) error {
-	port := &tui.AmpPort{Dir: cfg.ModelDir, BPM: 120}
+	port := &tui.AmpPort{Dir: cfg.ModelDir, Audio: cfg.Audio, BPM: 120}
 	amp := &ampSession{port: port}
 	if d != nil || cfg.Oversample {
 		if d != nil {
@@ -50,6 +50,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		return prepareCapture(p, hash, true)
 	}
 	var old config.Preset
+	var previous tui.Audition
 	var failed error
 	for ctx.Err() == nil {
 		port.Next = nil
@@ -63,6 +64,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 			}
 			failed = err
 			cfg.Preset = old
+			port.Audition = previous
 			if old.ModelFile == "" {
 				mono, err = prepare(old)
 			} else {
@@ -83,6 +85,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		// runStream has joined the callback. Preserve the targets captured by
 		// the panel, even if a gain ramp had not reached them yet.
 		amp.previous, old = mono, cfg.Preset
+		previous, port.Audition = port.Audition, port.Next.Audition
 		old.InputDB, old.OutputDB = port.Next.Preset.InputDB, port.Next.Preset.OutputDB
 		cfg.Preset, mono = port.Next.Preset, port.Next.Mono
 		port.BPM, port.Notice, failed = port.Next.BPM, "", nil
