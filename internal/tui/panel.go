@@ -207,6 +207,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
 			return p, nil
 		}
+		// A held Esc must not quit after closing Help or leaving a child.
+		// Library owns its own repeat and cancellation rules.
+		if key == "esc" && msg.IsRepeat && (p.browser == nil || !p.browser.visible) {
+			return p, nil
+		}
 		if p.canHelp() && (key == "?" || msg.Text == "?") {
 			if !msg.IsRepeat {
 				p.help = !p.help
@@ -287,6 +292,15 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 		}
+		if key == "esc" && p.canGoBack() {
+			if p.tuning() {
+				p.switchTuner()
+			} else {
+				p.page = 0
+				p.editNotice = ""
+			}
+			return p, nil
+		}
 		switch key {
 		case "q", "ctrl+c", "esc":
 			p.mute(true)
@@ -298,8 +312,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.heldOutputWithEffects, p.meterModeChanged = false, false
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
-				p.stopRecording()
-				p.toggleTuner()
+				p.switchTuner()
 			}
 		case "v":
 			if !msg.IsRepeat {
