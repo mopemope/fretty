@@ -178,6 +178,19 @@ func TestImportDrift(t *testing.T) {
 	if r := Search(c, Query{}); r.Code != Changed.Error() || len(r.Hints) == 0 {
 		t.Fatal(r)
 	}
+	if r := rankedGuide(t.Context(), c, "", config.Audio{}); r.Status != Changed.Error() || r.NextAction != "check_import" || len(r.Candidates) != 0 || r.PlanResult != nil {
+		t.Fatalf("changed import mistaken for an empty library: %+v", r.GuideResult)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "other.nam"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	mixed, err := library.Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := rankedGuide(t.Context(), mixed, "", config.Audio{}); len(r.Candidates) != 1 || r.Candidates[0].ID == s.Amp.ID || r.HasMore {
+		t.Fatalf("valid match hidden by changed import: %+v", r.GuideResult)
+	}
 	s.Amp.SHA = c.Entries[0].Hash
 	if _, err := Resolve(c, s, config.Preset{}); err != Changed {
 		t.Fatal(err)

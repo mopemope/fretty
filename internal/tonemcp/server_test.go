@@ -81,6 +81,16 @@ func TestBoundary(t *testing.T) {
 					if tool.Name == "tone_guide" && (tool.Annotations["readOnlyHint"] != true || tool.Annotations["openWorldHint"] != false) {
 						t.Fatal(tool)
 					}
+					if tool.Name == "tone_guide" {
+						condition := object{"required": []any{"cab"}}
+						head := tool.Input["then"].(object)
+						amp := head["properties"].(object)["amp"].(object)
+						roles := amp["properties"].(object)["role"].(object)["enum"]
+						if !reflect.DeepEqual(tool.Input["if"], condition) || !reflect.DeepEqual(head["required"], []any{"amp"}) ||
+							!reflect.DeepEqual(amp["required"], []any{"id", "sha256", "role"}) || !reflect.DeepEqual(roles, []any{"amp_head"}) {
+							t.Fatal(tool)
+						}
+					}
 					if tool.Name == "tone_refine" {
 						wantChoices := []any{
 							object{"required": []any{"base"}, "properties": object{"batch": false, "stage_slot": false}},

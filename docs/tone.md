@@ -23,7 +23,7 @@ If your host has no prompt menu, paste this with your request.
 ### Pick and compare
 
 1. Pick from up to three metadata matches. A match does not establish that a model will play. If more matches exist, narrow the terms. For zero matches, try fewer words.
-2. Check the capture description. **Full Rig** includes the cabinet. **Head** needs a separate cabinet IR. If unsure, stop here until you can confirm. Reselect changed or missing files.
+2. Check the capture description. **Full Rig** includes the cabinet. **Head** needs a separate cabinet IR. If unsure, stop here until you can confirm. Reselect changed or missing files. If the guide returns `check_import`, verify the file against its original source and import record first.
 3. Compare the original, bass −2 dB and treble −2 dB on the same synthetic riff. Peaks, clipped samples and silence can flag problems. Only you can decide which sound you prefer.
 
 Open `fretty tui --library` to [build the draft](rig.md) yourself or use the [optional handoff](#optional-f4-handoff). The offline Library is silent. To hear a saved Rig with real input, follow the [saved Rig instructions](../README.md#keep-a-model-in-the-library) and [low-volume muted startup checks](../README.md#play-through-your-own-hardware).
@@ -90,7 +90,7 @@ These targets pass stdin and machine-readable stdout through to the existing CLI
 
 ## Optional F4 handoff
 
-Only after explicit approval, enable `["mcp","--stdio","--allow-stage"]` and call `tone_stage` with the same input as `tone_evaluate`. For the CLI example above, use the same shell after approval.
+Only after explicit approval, enable `["mcp","--stdio","--allow-stage"]` and call `tone_stage` with the same input as `tone_evaluate`. For the CLI, use the shell where you set `planned` in [Build a plan by hand](#build-a-plan-by-hand) after approval.
 
 ```sh
 printf '%s\n' "$planned" | bin/fretty tone evaluate --json --stage

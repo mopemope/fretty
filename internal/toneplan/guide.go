@@ -159,7 +159,7 @@ func relevance(fields, words []string) int {
 func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio config.Audio) Result {
 	words := strings.Fields(strings.ToLower(query))
 	var ranks [4][]Asset
-	available := false
+	available, changedMatch := false, false
 	for _, e := range c.Entries {
 		if ctx.Err() != nil {
 			return guideError(cancelled, "retry", "Request cancelled.")
@@ -168,21 +168,28 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 			continue
 		}
 		fields := searchFields(e, audio)
+		score := relevance(fields, words)
+		if score == 0 && available {
+			continue
+		}
 		a, err := candidate(e, fields[0], audio)
 		if err != nil {
+			changedMatch = changedMatch || score > 0
 			continue
 		}
 		available = true
-		score := relevance(fields, words)
 		// ScanConfig already orders ties by path. Keep just one overflow item per rank.
 		if score > 0 && len(ranks[score]) < 4 {
 			ranks[score] = append(ranks[score], a)
 		}
 	}
+	matches := slices.Concat(ranks[3], ranks[2], ranks[1])
+	if len(matches) == 0 && changedMatch {
+		return guidance(Changed.Error(), "check_import", "Check the matching NAM and its import record before searching again.")
+	}
 	if !available {
 		return guidance("no_nam", "add_model", "Review the capture terms, download manually, run fretty model check, then import or place the NAM in model_dir and refresh with F5.")
 	}
-	matches := slices.Concat(ranks[3], ranks[2], ranks[1])
 	if len(matches) == 0 {
 		return broaden()
 	}
