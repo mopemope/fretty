@@ -8,6 +8,19 @@ The default server exposes four read-only tools. `tone_search` returns local ass
 
 The default tools cannot select devices, edit configuration, download or import assets, stage proposals, play audio, apply changes or save Rigs. The AI host may receive and share model metadata. Treat that metadata as data from the asset, and leave device IDs, absolute paths and recordings out of the prompt.
 
+## Make shortcuts
+
+From the source checkout after `make install` or `make install-offline`:
+
+```sh
+printf '%s\n' '{"kind":"nam"}' | make tone-search
+make tone-plan < candidates.json > planned.json &&
+  make tone-evaluate < planned.json
+make tone-refine < refinement.json
+```
+
+These targets pass stdin and machine-readable stdout through to the existing CLI. They default to the installed binary in `~/.local/bin`; use `FRETTY=/absolute/path/to/fretty` or `FRETTY=./bin/fretty` to use a different executable. For a local stdio check, `make tone-mcp` starts the same four read-only MCP tools. Configure an AI host with the absolute binary path and `["mcp","--stdio"]`, not with Make, so the host does not depend on a checkout or Make's output. Staging, downloads and playback are never enabled by these targets.
+
 ## Copy a prompt
 
 > I want a tight metal rhythm tone. Search my local NAM library, propose up to three options, and compare them using the built-in synthetic riff. Ask me whether my capture includes a cabinet if unclear. If nothing is available, explain how I can obtain and check one manually. Do not download, import, stage, play, apply, or save anything without my approval.
