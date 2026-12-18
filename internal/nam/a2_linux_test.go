@@ -5,6 +5,7 @@ package nam
 import (
 	"encoding/json/v2"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"runtime"
 	"slices"
@@ -101,18 +102,24 @@ func TestA2(t *testing.T) {
 			if slices.Max(ref)-slices.Min(ref) < 1e-6 {
 				t.Fatal("degenerate fixture")
 			}
-			// A second instance processes a different stream interleaved
-			// with this one, including in-place use and the 64+1 boundary.
+			// Keep the old 64-frame partition as the reference. Vary the
+			// in-place calls across both the old and new chunk boundaries
+			// while a different stream advances the first instance.
 			isolated := s.engine(t, true)
 			interleaved := slices.Clone(input)
 			noise := make([]float32, 65)
-			for i := 0; i < len(input); i += 65 {
+			sizes := [...]int{65, 255, 256, 257, 512, 513, 1}
+			for i, call := 0, 0; i < len(input); call++ {
 				m.Process(input[2500:2565], noise)
-				block := interleaved[i:min(i+65, len(input))]
+				end := min(i+sizes[call%len(sizes)], len(input))
+				block := interleaved[i:end]
 				isolated(block, block)
+				i = end
 			}
-			if !slices.Equal(ref, interleaved) {
-				t.Fatal("SIMD histories not independent or in-place mismatch")
+			for i, want := range ref {
+				if math.Float32bits(interleaved[i]) != math.Float32bits(want) {
+					t.Fatalf("in-place sample %d: got %g, want %g", i, interleaved[i], want)
+				}
 			}
 
 			// Cross-engine agreement, not a replacement for a Core oracle.
@@ -126,7 +133,7 @@ func TestA2(t *testing.T) {
 				if allocs := testing.AllocsPerRun(10, func() { process(input[:128], noiseOut) }); allocs != 0 {
 					t.Fatalf("SIMD=%t allocs/op=%g", simd, allocs)
 				}
-				for _, n := range []int{1, 17, 63, 64, 65, 128, 256, 512} {
+				for _, n := range []int{1, 17, 63, 64, 65, 128, 255, 256, 257, 512, 513} {
 					run := s.engine(t, simd)
 					// Check each call before the next block can overwrite a stray write.
 					buf := make([]float32, n+2)

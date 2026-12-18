@@ -3,14 +3,16 @@
 package a2
 
 /*
-#cgo CFLAGS: -O3
+// These limits size the engine and its history. Set both for every C
+// translation unit, including the two upstream implementations.
+#cgo CFLAGS: -O3 -DNAM_A2LITE_MAX_BUFFER_SIZE=256 -DNAM_A2FULL_MAX_BUFFER_SIZE=256
 #include <stdlib.h>
 #include <time.h>
 #include <a2lite/nam_a2lite.h>
 #include <a2full/nam_a2full.h>
 
-_Static_assert(NAM_A2LITE_MAX_BUFFER_SIZE == 64 && NAM_A2FULL_MAX_BUFFER_SIZE == 64,
-               "A2 requires the default 64-frame ABI");
+_Static_assert(NAM_A2LITE_MAX_BUFFER_SIZE == 256 && NAM_A2FULL_MAX_BUFFER_SIZE == 256,
+               "unexpected A2 buffer size");
 
 static long long cpu_ns(void) {
     struct timespec t;
@@ -58,8 +60,9 @@ static void *create_a2(int channels, const float *weights, int count) {
 
 // One cgo crossing per host block. Neither Go slice escapes this call.
 static void run_a2(void *p, int channels, const float *in, float *out, size_t len) {
+    enum { limit = NAM_A2LITE_MAX_BUFFER_SIZE };
     while (len) {
-        int n = len > 64 ? 64 : (int)len;
+        int n = len > limit ? limit : (int)len;
         if (channels == 3)
             nam_a2lite_process(&((lite_instance *)p)->engine, &in, &out, n);
         else
