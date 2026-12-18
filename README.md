@@ -17,6 +17,8 @@ This installs the audio-capable binary to `~/.local/bin/fretty` without sudo. If
 
 Use `make install-offline` for the silent demo and local tone tools without a C compiler. It installs to the same path and replaces the previous binary, so use a separate `PREFIX` if you want both builds. Set `PREFIX=/absolute/path` or `BINDIR=/absolute/path` to choose a different destination, and `DESTDIR=/absolute/staging/path` for packaging. Existing configuration and library contents are unaffected.
 
+The [optional A2 SIMD build](docs/bench.md#optional-a2-simd-build) uses a pinned Git submodule. Standard builds and CI work without initializing it.
+
 ## Play through your own hardware
 
 Start with **BYPASS** to hear your dry guitar. This uses local audio and needs no NAM model, network connection or AI. Build with a C compiler on Linux and use an interactive terminal, `pactl` from PulseAudio 16 or newer with JSON support and a running PulseAudio server or PipeWire with PulseAudio compatibility. The first build may need to download Go modules. Both source-checkout builds write to `bin/fretty`. If you already installed and ran setup above, skip the next block and use the installed binary in place of `./bin/fretty` throughout this guide.

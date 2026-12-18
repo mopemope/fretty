@@ -97,6 +97,8 @@ check-nam-rig:
 	@test -n "$(NAM_RENDER)" && test -n "$(NAM_RIG)" || { echo "Set NAM_RENDER and NAM_RIG to absolute paths" >&2; exit 1; }
 	CGO_ENABLED=0 go test -count=1 -v ./internal/nam -run '^TestFullRig$$' -args -render "$(NAM_RENDER)" -rig "$(NAM_RIG)"
 
+NAM_A2 ?= $(CURDIR)/third_party/nam-a2-engine
+
 .PHONY: bench-a2 check-a2 build-a2 verify-a2
 bench-a2 check-a2 build-a2: verify-a2
 bench-a2 check-a2 build-a2: override export CGO_ENABLED = 1
@@ -104,6 +106,7 @@ bench-a2 check-a2 build-a2: override export CGO_CPPFLAGS = -I "$(NAM_A2)/engines
 verify-a2:
 	@test "$$(go env GOOS)" = linux && test "$$(go env CGO_ENABLED)" = 1 || { echo "A2 requires Linux and CGO_ENABLED=1"; exit 1; }
 	@case "$(NAM_A2)" in /*) ;; *) echo "Set NAM_A2 to the absolute path of the pinned nam-a2-engine directory"; exit 1;; esac
+	@test -f "$(NAM_A2)/engines/simd/a2lite/nam_a2lite.h" || { echo "A2 engine missing. See docs/bench.md for submodule setup or set NAM_A2 to an absolute path." >&2; exit 1; }
 	cd "$(NAM_A2)" && sha256sum -c "$(CURDIR)/internal/nam/testdata/a2-simd.sha256"
 
 bench-a2:

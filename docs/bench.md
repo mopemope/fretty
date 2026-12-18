@@ -27,4 +27,28 @@ make check-nam-core NAM_RENDER="$render" NAM_CORE="$core"
 make check-nam-rig NAM_RENDER="$render" NAM_RIG="$rig"
 ```
 
-For optional Linux+cgo A2 use `make bench-a2 NAM_A2="$engine"` with a local nam-a2-engine directory matching [these hashes](../internal/nam/testdata/a2-simd.sha256). Use check-a2 before build-a2. The latter writes a separate fretty-a2 binary and copies upstream LICENSE and NOTICE. SIMD comparison is distinct from independent Core verification.
+## Optional A2 SIMD build
+
+The Linux+cgo A2 targets use [nam-a2-engine 2.1.0](https://github.com/tone-3000/nam-a2-engine/tree/69e58b70d9c1bbc76befe88be1ecf23bf3603db3) under `third_party/nam-a2-engine`. Normal builds and CI leave the submodule uninitialized. No Make target downloads the engine.
+
+A full upstream checkout includes example captures and reference audio. To fetch only the SIMD sources and licensing files in a fresh checkout, use Git with `clone --revision` support from the FretTTY root.
+
+```sh
+engine=third_party/nam-a2-engine
+git submodule init -- "$engine"
+git clone --no-checkout --filter=blob:none --depth=1 --revision="$(git rev-parse ":$engine")" \
+  "$(git config --get "submodule.$engine.url")" "$engine"
+git -C "$engine" sparse-checkout set --no-cone /LICENSE /NOTICE /VERSION /engines/simd/
+git -C "$engine" checkout --detach HEAD
+git submodule absorbgitdirs -- "$engine"
+```
+
+For a full checkout including the upstream fixtures, use `git submodule update --init -- third_party/nam-a2-engine` instead. To use an existing local checkout, set `NAM_A2` to its absolute root path.
+
+```sh
+make check-a2
+make bench-a2
+make build-a2
+```
+
+Each target checks [the pinned hashes](../internal/nam/testdata/a2-simd.sha256) before compilation. The benchmark compares Go and SIMD using synthetic models. It requires a supported SIMD instruction set. Independent Core verification is separate. The build writes `bin/fretty-a2` with the upstream LICENSE and NOTICE alongside it and leaves `bin/fretty` unchanged.
