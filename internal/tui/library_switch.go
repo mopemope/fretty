@@ -72,3 +72,9 @@ func (p panel) switchLines(w int) []string {
 	}
 	return []string{state, phase, ansi.Truncate(strconv.Quote(req.Target), w, "…"), keys}
 }
+
+func (p panel) clearSwitchNotice() {
+	if b := p.browser; b != nil && !b.switching {
+		b.notice, b.restartLabel = "", ""
+	}
+}

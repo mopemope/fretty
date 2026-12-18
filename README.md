@@ -16,6 +16,10 @@ Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devi
 
 ## Panel keys
 
+**Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. The menu starts on the current panel. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
+
+**For Help**, press `?` to read the current panel’s keys. Close Help with `?` or Esc before navigating.
+
 Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. Applied changes stay in effect. From Amp or standalone Compare, Esc quits. Use `q` to quit directly outside text entry. Library and Preview keep their own controls.
 
 | Screen | Keys |

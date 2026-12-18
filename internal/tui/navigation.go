@@ -87,6 +87,7 @@ func (p panel) helpLines(w int, state string) []string {
 		} else {
 			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
 		}
+		lines = append(lines, "F1 Go to a panel after closing Help")
 		lines = append(lines, p.actions(w)...)
 		lines = append(lines, "u Unmute  r Clear peaks")
 		if p.hasEffects {
@@ -117,12 +118,13 @@ func (p panel) playingLines(w int, state string) []string {
 			title += " [b] Switch"
 		}
 	}
-	header := title + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state
-	footer := p.muteKey()
+	footer := "m Mute q Quit"
 	if p.canGoBack() {
 		footer += " Esc Back"
 	}
-	footer += " q Quit"
+	if p.canNavigate() {
+		footer += " F1 Go to"
+	}
 	if p.canHelp() {
 		if ansi.StringWidth(footer+" ? Help") <= w {
 			footer += " ? Help"
@@ -135,6 +137,17 @@ func (p panel) playingLines(w int, state string) []string {
 		footer += " " + reset
 		reset = ""
 	}
+	if p.muted {
+		if ansi.StringWidth(footer+" u Unmute") <= w {
+			footer = strings.Replace(footer, "m Mute", "m Mute u Unmute", 1)
+		} else {
+			title = strings.TrimSuffix(title, " [b] Switch")
+			if ansi.StringWidth(title+" "+state+" u Unmute") <= w {
+				state += " u Unmute"
+			}
+		}
+	}
+	header := title + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state
 
 	input, output := gainRow("INPUT", p.input, !p.outputSelected, w), gainRow("OUTPUT", p.output, p.outputSelected, w)
 	label := "MODEL   "
