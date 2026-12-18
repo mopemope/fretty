@@ -52,3 +52,15 @@ make build-a2
 ```
 
 Each target checks [the pinned hashes](../internal/nam/testdata/a2-simd.sha256) before compilation. The benchmark compares Go and SIMD using synthetic models. It requires a supported SIMD instruction set. Independent Core verification is separate. The build writes `bin/fretty-a2` with the upstream LICENSE and NOTICE alongside it and leaves `bin/fretty` unchanged.
+
+Both A2 variants process up to 256 frames per C kernel call. Short blocks run immediately, and larger blocks split inside the same cgo call. This does not change the device period or add buffering latency. Compared with the upstream 64-frame setting, each instance reserves an extra 55.5 KiB (Lite) or 145.5 KiB (Full) for history and scratch space.
+
+To compare A2 revisions, run the following from each checkout with the same engine, CPU and toolchain. Compare the SIMD rows across revisions. The Go rows in `make bench-a2` measure a separate backend.
+
+```sh
+export GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=1
+make verify-a2
+CGO_CPPFLAGS="-I$PWD/third_party/nam-a2-engine/engines/simd" \
+  go test -tags a2simd -run '^$' -bench '^BenchmarkA2$/././^SIMD$' \
+  -benchmem -benchtime=4000x -cpu=1 -count=8 ./internal/nam
+```
