@@ -186,3 +186,18 @@ func TestRigSignalFlow(t *testing.T) {
 		}
 	}
 }
+
+func TestKeepAfterCanceledFirstScan(t *testing.T) {
+	p := ampPanel(t.TempDir())
+	scan := sendLibrary(&p, 'o')
+	sendLibrary(&p, 'm')
+	deliverAmp(t, &p, scan)
+	c := p.chooser
+	form := &keepForm{saving: true}
+	c.keep = form
+	entry := library.Entry{Path: filepath.Join(p.amp.Dir, "kept.nam"), Hash: strings.Repeat("a", 64), Kind: "nam"}
+	applyPackMessage(&p, keepResult{form: form, saved: entry})
+	if c.info[c.selected].Path != entry.Path || p.amp.Next != nil || !p.muted {
+		t.Fatal(p.View().Content)
+	}
+}

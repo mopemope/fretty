@@ -60,16 +60,23 @@ func (p panel) finishKeep(r keepResult) (tea.Model, tea.Cmd) {
 	}
 	c.keep = nil
 	p.amp.Audition = Audition{}
-	e := r.saved
+	c.selectSaved(r.saved)
+	return p, nil
+}
+
+func (c *chooser) selectSaved(e library.Entry) {
+	c.tab = 0
 	item := newSearchableNAM(e.Path, e.Hash)
 	c.entries = slices.DeleteFunc(c.entries, func(i searchableNAM) bool { return i.choice.path == e.Path })
 	c.entries = append(c.entries, item)
+	if c.info == nil {
+		c.info = make(map[namChoice]library.Entry)
+	}
 	c.info[item.choice] = e
 	c.query, c.folder, c.status = "", "", "Saved · playback unchanged"
 	c.selected = item.choice
 	c.filter()
 	c.list.reset(c.visible)
-	return p, nil
 }
 
 func (p panel) keepKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
