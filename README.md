@@ -78,6 +78,17 @@ With both files present, `make demo-guitar` opens the configured devices muted w
 
 ## Panel keys
 
+On **Amp**, start at the top to choose a sound. Use the lower controls while playing. Try the layout with `make demo` for a silent session. Model loading needs a Tones-enabled session such as `fretty tui`.
+
+| Area | What to look for |
+|---|---|
+| **SOUND** | Open **o Tones** to select a model. In a Rig Library session, **F11 Rigs** recalls a slot and **i** opens Library muted. The model name stays visible during bypass. **Dry BYPASS** means you hear the dry signal when live. |
+| **RIG** | When space allows, check the visible stage count, branch, on/off state and Mix. Use `e` to edit. |
+| **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
+| **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
+
+An 80×24 terminal fits the main sections. Compact layouts down to 38×10 prioritize mute status, warnings, meters and controls over section headings and extra hints.
+
 **Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. On a Rig the menu starts on the current panel. On a standalone input Amp it starts on **Tones**. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
 
 **For Help**, press `?` to read the current panel’s keys. Close Help with `?` or Esc before navigating.

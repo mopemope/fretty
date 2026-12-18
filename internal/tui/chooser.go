@@ -500,7 +500,7 @@ func (p panel) chooserLines(w int, state string) []string {
 		return (&browser{details: c.details}).detailLines(title, w, p.height)
 	}
 	tabs := toneTabs
-	tabs[c.tab] = "[" + tabs[c.tab] + "]"
+	tabs[c.tab] = accent.Render("[" + tabs[c.tab] + "]")
 	lines = append(lines, strings.Join(tabs[:], " ")+"  Tab")
 	switch c.tab {
 	case 1:
@@ -592,6 +592,10 @@ func (p panel) chooserLines(w int, state string) []string {
 	} else if c.selected.path != "" {
 		footer = shortHelp(binding("Enter", action), back)
 	}
+	if room := p.height - len(lines) - 2; room > 0 {
+		lines = append(lines, make([]string, room-1)...)
+		lines = append(lines, section("KEYS", w))
+	}
 	lines = append(lines, shortHelp(binding("↑↓", "Select"), binding("/", "Search"), binding("F5", "Rescan"), binding("a", "Info")))
-	return append(lines, footer)
+	return append(lines, strong.Render(footer))
 }
