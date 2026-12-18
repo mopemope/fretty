@@ -15,7 +15,7 @@ make build-audio
 
 1. Select **Audio input**, **Input channel** and **Stereo output**. For the first input channel, choose **Channel 1**, which is saved as `input_channel = 0`. Check the device labels and names against your guitar input and speaker or headphone connection.
 2. In **Review & save**, check the selected devices and XDG path. Press Enter to create a private config for 48 kHz / 128 frames in BYPASS. Esc or Ctrl+C cancels. Setup asks PulseAudio for device names and channel maps.
-3. Turn the physical volume down, check the connections and turn **DIRECT MONITOR** and **LOOPBACK** off. Run `./bin/fretty tui`. Check that the screen shows **MUTE** and that you hear silence. Pluck softly and check PRE. Lower the interface input gain if PRE clips.
+3. Turn the physical volume down, check the connections and turn **DIRECT MONITOR** and **LOOPBACK** off. Run `./bin/fretty tui`. Check that the screen shows **Muted** and that you hear silence. Pluck softly and check PRE. Lower the interface input gain if PRE clips.
 4. Press `u` to hear the dry guitar. Press `m` to mute again, confirm silence and quit with `q`. Mute before changing connections.
 
 ### Manual configuration
@@ -79,14 +79,26 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 
 ## Choose a NAM model
 
-Obtain a compatible 48 kHz capture manually under its own terms. Keep its author, page, license and SHA256. Prefer a full rig with cabinet for a first listen. Adding a cab IR to that capture can filter it twice.
+1. Hear your dry input in [BYPASS](#play-through-your-own-hardware) first. Review the capture's distribution terms and save a compatible 48 kHz `.nam` locally yourself. Prefer one Full Rig with the cabinet included for your first listen. Use a cabinet IR later if you choose an amp-only capture.
+2. Check the saved file offline, then start a muted session with that capture.
 
-```sh
-./bin/fretty model check --file "$HOME/Music/NAM/clean.nam"
-./bin/fretty tui --library "$HOME/Music/NAM"
-```
+   ```sh
+   ./bin/fretty model check --file "$HOME/Downloads/clean.nam"
+   ./bin/fretty tui --model "$HOME/Downloads/clean.nam"
+   ```
 
-Substitute your file and directory. Both commands work offline. To play, set `model_file` to the checked path, repeat the muted startup checks above and try `b` to compare dry and processed sound at low volume. Levels can jump.
+3. Follow the hardware checks above. Verify **Muted**, silence and PRE before pressing `u`. Press `m` to mute again. Dry and processed levels can differ.
+
+Add `--file PATH` immediately after `tui` if you use an explicit device configuration. Relative `--model` paths start at your current working directory. The capture selection lasts for this session. To return to dry input, run `tui` with `model_file` unset or empty.
+
+### Keep a model in the Library
+
+If `model_dir` is unset, use `./bin/fretty config paths` to find your device config. Create a `models` directory beside that file and set `model_dir = "models"` above `[audio]` in TOML. Press F5 in Library after editing the config to reload its paths and scan for files.
+
+- For TONE3000, keep the download in its original folder until import. In an interactive terminal, run `./bin/fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE` with the downloaded file, author, capture page and license as separate arguments. Import checks compatibility, records the SHA256 and provenance, and refuses to overwrite an existing file.
+- For other sources, confirm that the distribution terms permit local use, keep the author, page, license and SHA256, then place the checked `.nam` in `models`.
+
+Open the silent editor with `./bin/fretty tui --library`. Use F5 to rescan, select the NAM, press `+` to add it to the draft and `s` to save a new Rig. For real input, run `./bin/fretty tui --rig /absolute/path/to/saved-rig.toml --library` with the absolute path to your saved Rig and repeat the muted startup checks. See the [Rig and Library guide](docs/rig.md) for roles and controls.
 
 ## Troubleshooting
 

@@ -195,7 +195,7 @@ func TestLibraryNoCandidateActions(t *testing.T) {
 	checkLibraryView(t, p, "Enter Replace stage", "+ Add stage")
 	empty := openOfflineLibrary(t, t.TempDir())
 	empty.width, empty.height = 38, 10
-	if view := checkLibraryView(t, empty, "No files", "Empty", "Tab Next tab"); strings.Contains(view, "+ Add stage") {
+	if view := checkLibraryView(t, empty, "No usable NAM files", "Empty", "Tab Next tab"); strings.Contains(view, "+ Add stage") {
 		t.Fatal(view)
 	}
 }

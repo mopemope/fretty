@@ -21,7 +21,7 @@ import (
 )
 
 func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
-	c, err := library.ScanConfig(cfg)
+	c, err := library.ScanEditor(cfg)
 	if err != nil {
 		return err
 	}
@@ -976,6 +976,10 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		b.prompt, b.text = "Name", ""
 	case "s":
+		if b.session.Dir == "" {
+			b.status = "Set rig_dir or model_dir (F2 Paths)"
+			return p, nil
+		}
 		b.prompt, b.text = "Save As", ""
 	case "ctrl+p":
 		if b.hasRecentData() {
@@ -1222,6 +1226,7 @@ func (b *browser) listRows(w, height int) int {
 
 func (b *browser) emptySelection(view library.TabView) string {
 	kind := libraryKinds[b.tab]
+	path, available := b.session.NAMFolder()
 	switch {
 	case b.total > 0 && view.Query != "" && view.FavoritesOnly:
 		return "None: / Enter clear, g clear ★"
@@ -1229,6 +1234,18 @@ func (b *browser) emptySelection(view library.TabView) string {
 		return "None: / then Enter clears search"
 	case b.total > 0 && view.FavoritesOnly:
 		return "None: g clear ★"
+	case kind == "nam" || kind == "all" && b.total == 0 && (b.session.Skipped+len(b.loadFailures) == 0 || path != "" && !available):
+		if b.excludedKinds["nam"] {
+			return "NAM files skipped · F3 details"
+		}
+		switch {
+		case path == "":
+			return "model_dir unset · ? then 6"
+		case !available:
+			return "NAM folder unavailable · F2 Paths"
+		default:
+			return "No usable NAM files · F2 Paths"
+		}
 	// Failed selections remain in their original tab. Only ALL reports global failures.
 	case kind == "all" && (b.session.Skipped > 0 || len(b.loadFailures) > 0),
 		(kind == "nam" || kind == "ir") && b.excludedKinds[kind]:
@@ -1236,7 +1253,7 @@ func (b *browser) emptySelection(view library.TabView) string {
 	case b.excludedKinds[""], (kind == "preset" || kind == "rig") && b.excludedKinds["rig"]:
 		return "None: F2 Paths F3 Skipped F5 Refresh"
 	default:
-		return "None: No files F2 Paths F5 Refresh"
+		return "None: No files in this tab"
 	}
 }
 
@@ -1488,6 +1505,9 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			if len(pairs) > 1 {
 				warning += fmt.Sprintf(" +%d", len(pairs)-1)
 			}
+		}
+		if b.loadFailures[e.Path] != "" && warning == "" {
+			warning = "Cannot load candidate · F3 details"
 		}
 
 		if !s.Offline {

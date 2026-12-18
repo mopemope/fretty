@@ -14,7 +14,18 @@ const maxNAMBytes = 16 << 20
 func LoadNAM(path string) (*Mono, error) {
 	return LoadSizedNAM(path, "default")
 }
+
+// LoadCheckedNAM probes the explicit capture before returning a fresh, muted
+// playback processor from the same bytes.
+func LoadCheckedNAM(path string) (*Mono, error) {
+	return loadSizedNAM(path, "default", true)
+}
+
 func LoadSizedNAM(path, size string) (*Mono, error) {
+	return loadSizedNAM(path, size, false)
+}
+
+func loadSizedNAM(path, size string, check bool) (*Mono, error) {
 	data, err := readNAM(path)
 	if err != nil {
 		return nil, fmt.Errorf("model_file: %w", err)
@@ -22,6 +33,12 @@ func LoadSizedNAM(path, size string) (*Mono, error) {
 	mono, err := NewSizedNAM(data, size)
 	if err != nil {
 		return nil, fmt.Errorf("Cannot initialize NAM model: %w", err)
+	}
+	if check {
+		if _, err := probeNAM(mono); err != nil {
+			return nil, err
+		}
+		return NewSizedNAM(data, size)
 	}
 	return mono, nil
 }

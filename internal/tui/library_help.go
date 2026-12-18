@@ -62,6 +62,15 @@ var libraryKeys = [...]keyPage{
 		"0 Reset  Enter Confirm  Esc Back",
 		"r Retry saving library state",
 	}},
+	{"First NAM", []string{
+		"No NAM needed for dry play",
+		"Add your first NAM",
+		"F2 Find the config file",
+		"Set model_dir = \"models\" above [audio]",
+		"Create models beside the config",
+		"See README for capture and import",
+		"F5 Rescan after setup",
+	}},
 }
 
 func (b *browser) keyPage(number int) keyPage {

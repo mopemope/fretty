@@ -96,6 +96,9 @@ func (p panel) helpLines(w int, state string) []string {
 		if p.latest != nil {
 			lines = append(lines, "k Click (live)  [ ] Tempo")
 		}
+		if p.page == 0 && (!p.hasEffects || p.controls.Bypassed()) {
+			lines = append(lines, "No NAM needed for dry play", "Add your first NAM (README)")
+		}
 	}
 	return lines[:min(len(lines), p.height)]
 }

@@ -131,7 +131,7 @@ func TestComparisonRejectBeforeOpen(t *testing.T) {
 	if err := os.Remove(cfg.Compare[1]); err != nil {
 		t.Fatal(err)
 	}
-	if err := runWith(t.Context(), cfg, nil, io.Discard, true, "", start); !errors.Is(err, os.ErrNotExist) {
+	if err := runWith(t.Context(), cfg, nil, io.Discard, true, "", nil, start); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	// A finite but extreme convolution overflows on the sustained riff.
@@ -139,11 +139,11 @@ func TestComparisonRejectBeforeOpen(t *testing.T) {
 	if err := os.WriteFile(cfg.Compare[1], []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runWith(t.Context(), cfg, nil, io.Discard, true, "", start); !errors.Is(err, errInference) {
+	if err := runWith(t.Context(), cfg, nil, io.Discard, true, "", nil, start); !errors.Is(err, errInference) {
 		t.Fatal(err)
 	}
 	cfg.Riff = false
-	if err := runWith(t.Context(), cfg, nil, io.Discard, true, "", start); err == nil {
+	if err := runWith(t.Context(), cfg, nil, io.Discard, true, "", nil, start); err == nil {
 		t.Fatal("capture allowed")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -241,7 +241,7 @@ func TestNullComparison(t *testing.T) {
 	screen := &screenProbe{name: "RIFF COMPARE", ready: make(chan struct{})}
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	done := make(chan error, 1)
-	go func() { defer close(done); done <- runWith(ctx, cfg, in, screen, true, "", start) }()
+	go func() { defer close(done); done <- runWith(ctx, cfg, in, screen, true, "", nil, start) }()
 	defer func() { cancel(); <-done }()
 	select {
 	case <-screen.ready:
