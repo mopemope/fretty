@@ -7,3 +7,13 @@ Press t for the tuner. When live, you hear dry sound with gains. F6 cycles stand
 On the normal live screen with fixed bypass, NAM or Rig, tap v and wait for REC. Tap again to stop. The final stereo signal includes any click and is saved as 48 kHz 16-bit PCM under `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support O_TMPFILE and hard links. Mute, focus loss, a terminal below minimum size, tuner, editing, exit or ten minutes stop recording. Check the save result. In the library v previews a Rig.
 
 For a repeated synthetic phrase, `bin/fretty tui --riff --compare first.nam second.nam` opens **real output** and starts muted. Use the same volume precautions. The comparison renders both models before playback and cannot log diagnostics.
+
+## Listen to a saved take
+
+Turn down the physical output volume first. In a Linux terminal with the cgo build, replace the filename with the one shown after saving.
+
+```sh
+fretty recording play --file "${XDG_DATA_HOME:-$HOME/.local/share}/fretty/recordings/TAKE.wav" --config config.local.json
+```
+
+Omit `--config PATH` to use normal config discovery. Check the displayed stereo sink before pressing **u** to play once at −18 dB. Playback starts muted and never opens the guitar input. Only explicitly requested FretTTY WAV files (48 kHz stereo PCM16, up to ten minutes) are supported. **m** stops and **q** quits. Terminal focus loss (when reported), input loss or an underrun ends playback. Run the command again to start over.
