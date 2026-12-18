@@ -20,6 +20,8 @@ import (
 )
 
 type panel struct {
+	amp        *AmpPort
+	chooser    *chooser
 	menuOpen   bool
 	menuIndex  int
 	help       bool
@@ -80,9 +82,13 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	}
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison, rec Recorder) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort) error {
 	model := newPanel(controls, name, preset)
 	model.latest = latest
+	model.amp = amp
+	if amp != nil {
+		model.bpm = amp.BPM
+	}
 	if session == nil && comparison == nil {
 		model.recorder = rec
 	}
@@ -146,6 +152,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case scanResult:
+		return p.finishScan(msg)
+	case captureResult:
+		return p.finishCapture(msg)
+	case tea.PasteMsg:
+		if c := p.chooser; c != nil && c.editing != "" && len(c.text)+len(msg.Content) <= 4096 {
+			c.text += msg.Content
+		}
 	case midiEvent:
 		return p.midi(msg)
 	case rescanResult:
@@ -212,6 +226,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.small() {
 			p.help, p.menuOpen = false, false
 			p.rigSlots = nil
+			p.chooser = nil
 			p.browser.interruptSwitch()
 			p.editNotice = ""
 			p.mute(true)
@@ -222,6 +237,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.help, p.menuOpen = false, false
 		p.rigSlots = nil
 		p.browser.interruptSwitch()
+		p.chooser = nil
 		p.blurred = true
 		p.mute(true)
 	case tea.KeyPressMsg:
@@ -236,6 +252,15 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Library owns its own repeat and cancellation rules.
 		if key == "esc" && msg.IsRepeat && (p.browser == nil || !p.browser.visible) {
 			return p, nil
+		}
+		if p.chooser != nil {
+			return p.chooserKey(msg)
+		}
+		if p.amp != nil && !msg.IsRepeat && p.canNavigate() {
+			if key == "o" && !p.menuOpen || p.menuOpen && p.menuIndex == menuNAM && key == "enter" {
+				cmd := p.openChooser()
+				return p, cmd
+			}
 		}
 		if p.browser.recallingRigSlot() {
 			switch key {
@@ -262,6 +287,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "f1" && p.canNavigate() {
 			if !msg.IsRepeat {
 				p.menuOpen, p.menuIndex = true, p.page
+				if p.amp != nil {
+					p.menuIndex = menuNAM
+				}
 			}
 			return p, nil
 		}
@@ -284,6 +312,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		p.clearSwitchNotice()
+		if p.amp != nil {
+			p.amp.Notice = ""
+		}
 		if key == rigSlotsKey && !msg.IsRepeat && p.canOpenRigSlots() {
 			p.openRigSlots()
 			return p, nil
@@ -491,6 +522,10 @@ func (p panel) View() tea.View {
 	}
 	if p.muted {
 		state = "\x1b[1;33m■  Muted\x1b[0m"
+	}
+	if p.chooser != nil {
+		v.SetContent(p.layout(p.chooserLines(w, state)))
+		return v
 	}
 	if p.menuOpen && p.canNavigate() {
 		v.SetContent(p.layout(p.menuLines(w, state)))

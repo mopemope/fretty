@@ -30,6 +30,32 @@ func loadSizedNAM(path, size string, check bool) (*Mono, error) {
 	if err != nil {
 		return nil, fmt.Errorf("model_file: %w", err)
 	}
+	return prepareBytes(data, size, check)
+}
+
+// LoadSessionNAM verifies and retains exactly the bytes used for playback.
+func LoadSessionNAM(path, hash string, check bool) (*Mono, error) {
+	data, _, err := (Block{Kind: "nam", File: path, SHA256: hash}).ReadAsset()
+	if err != nil {
+		return nil, fmt.Errorf("model_file: %w", err)
+	}
+	m, err := prepareBytes(data, "default", check)
+	if err == nil {
+		m.sessionNAM = data
+	}
+	return m, err
+}
+
+// RestartNAM builds independent history without reopening the previous file.
+func (m *Mono) RestartNAM() (*Mono, error) {
+	next, err := NewNAM(m.sessionNAM)
+	if err == nil {
+		next.sessionNAM = m.sessionNAM
+	}
+	return next, err
+}
+
+func prepareBytes(data []byte, size string, check bool) (*Mono, error) {
 	mono, err := NewSizedNAM(data, size)
 	if err != nil {
 		return nil, fmt.Errorf("Cannot initialize NAM model: %w", err)

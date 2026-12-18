@@ -302,6 +302,11 @@ func (p *panel) resumePack() {
 
 func (p panel) packLines() []string {
 	b, v := p.browser, p.browser.pack
+	// The outgoing panel may render one last frame before tea.Quit.
+	// Only resumePack can confirm the replacement actually opened.
+	if p.quitting && b.session.Next != nil {
+		return []string{"Local Tone Pack", "Muted · Switching"}
+	}
 	state := "Choose a file"
 	footer := "Enter Try  + Add  Esc Back"
 	move := "Tab Kind  PgUp/Dn Folder  j/l Stage"

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -327,14 +326,10 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		}
 		var prepared *dsp.Mono
 		if model != "" {
-			if !filepath.IsAbs(model) {
-				dir, err := os.Getwd()
-				if err != nil {
-					fmt.Fprintln(stderr, err)
-					return 1
-				}
-				// Preserve symlink/.. components for the OS to resolve.
-				model = strings.TrimSuffix(dir, "/") + "/" + model
+			model, err = config.ExplicitModelPath(model)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
 			}
 			cfg.Preset.ModelFile = model
 			prepared, err = audio.PrepareNAM(cfg.Preset, true)

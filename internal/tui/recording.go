@@ -65,8 +65,13 @@ func (p panel) recordingLines(w int) []string {
 	case s.Err != nil:
 		return []string{ansi.Truncate(fmt.Sprintf("%sWAV error %q", reason, s.Err.Error()), w, "…")}
 	case s.Path != "":
-		file := ansi.Truncate(filepath.Base(s.Path), w, "…")
-		dir := filepath.Dir(s.Path)
+		file := cleanLabel(filepath.Base(s.Path))
+		if !p.help && !p.menuOpen && !p.tuning() && p.page == 0 {
+			prefix := reason + "Saved "
+			return []string{prefix + ansi.TruncateLeft(file, max(0, ansi.StringWidth(file)+len(prefix)-w+1), "…")}
+		}
+		file = ansi.Truncate(file, w, "…")
+		dir := cleanLabel(filepath.Dir(s.Path))
 		if ansi.StringWidth(dir) > w {
 			dir = ansi.TruncateLeft(dir, ansi.StringWidth(dir)-w+1, "…")
 		}

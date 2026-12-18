@@ -1,10 +1,14 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/recording"
 	"github.com/mopemope/fretty.go/internal/tuner"
@@ -192,5 +196,149 @@ func TestMenuRecordingChanges(t *testing.T) {
 	sendLibrary(&p, tea.KeyEnter)
 	if !p.take.Saving || p.page != 3 || p.menuOpen || p.controls.Muted() {
 		t.Fatal(p.View().Content)
+	}
+}
+
+func ampPanel(dir string) panel {
+	p := newPanel(&dsp.Controls{}, "BYPASS", config.Preset{})
+	p.width, p.height = 38, 10
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	p.amp = &AmpPort{Dir: dir, BPM: 120, Prepare: func(q config.Preset, hash string) (*dsp.Mono, error) {
+		if q.ModelFile == "" {
+			return &dsp.Mono{}, nil
+		}
+		return dsp.LoadSessionNAM(q.ModelFile, hash, true)
+	}}
+	return p
+}
+
+func deliverAmp(t *testing.T, p *panel, cmd tea.Cmd) {
+	t.Helper()
+	if cmd == nil {
+		t.Fatal(p.View().Content)
+	}
+	next, _ := p.Update(cmd())
+	*p = next.(panel)
+}
+
+func TestChooseNAM(t *testing.T) {
+	root := t.TempDir()
+	data, err := os.ReadFile("../nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"one", "two", "zz"} {
+		folder := filepath.Join(root, dir)
+		if err := os.Mkdir(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+		name := "Clean amp.nam"
+		if dir == "zz" {
+			name = strings.Repeat("長", 45) + "\x1b.nam"
+		}
+		if err := os.WriteFile(filepath.Join(folder, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, size := range [][2]int{{38, 10}, {38, 11}, {80, 24}} {
+		p := ampPanel(root)
+		p.width, p.height = size[0], size[1]
+		panelView(t, p, "Muted", "Dry", "o Choose NAM", "u Unmute")
+		sendLibrary(&p, 'u')
+		sendLibrary(&p, 'k')
+		sendLibrary(&p, tea.KeyF1)
+		panelView(t, p, "› Choose NAM")
+		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+		panelView(t, p, "Current: BYPASS", "Selected: Clean amp.nam", "one", "two", "Enter Load muted", "Esc Back")
+		sendLibrary(&p, tea.KeyDown)
+		sendLibrary(&p, '/')
+		if p.muted || !p.clicking || p.browser != nil {
+			t.Fatal("browse affected audio")
+		}
+		panelView(t, p, "m Mute before typing")
+		cmd := sendLibrary(&p, tea.KeyEnter)
+		if !p.muted || p.clicking || p.amp.Next != nil || sendLibrary(&p, tea.KeyEnter) != nil {
+			t.Fatal("early or duplicate restart")
+		}
+		panelView(t, p, "Preparing", "Current: BYPASS")
+		deliverAmp(t, &p, cmd)
+		if !p.quitting || p.amp.Next == nil || p.amp.Next.Preset.ModelFile != filepath.Join(root, "two", "Clean amp.nam") || !p.amp.Next.Mono.Muted() {
+			t.Fatal(p.View().Content)
+		}
+	}
+	p := ampPanel(root)
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	target := p.chooser.selected.path
+	if err := os.WriteFile(target, append(data, ' '), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	panelView(t, p, "Muted", "F5 Rescan", "Changed")
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyF5))
+	if p.chooser.selected.path != "" || sendLibrary(&p, tea.KeyEnter) != nil {
+		t.Fatal("replaced selection")
+	}
+	sendLibrary(&p, tea.KeyDown)
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyF5))
+	panelView(t, p, "Selection changed")
+	sendLibrary(&p, '/')
+	for _, key := range "two" {
+		sendLibrary(&p, key)
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	if len(p.chooser.visible) != 3 || !strings.Contains(p.chooser.selected.path, "/two/") {
+		t.Fatal(p.View().Content)
+	}
+}
+
+func TestChooseNAMCancel(t *testing.T) {
+	for _, msg := range []tea.Msg{tea.KeyPressMsg{Code: 'm'}, tea.BlurMsg{}, tea.WindowSizeMsg{Width: 37, Height: 10}, tea.KeyPressMsg{Code: tea.KeyEsc}, tea.KeyPressMsg{Code: 'q'}, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}} {
+		p := ampPanel("")
+		deliverAmp(t, &p, sendLibrary(&p, 'o'))
+		sendLibrary(&p, tea.KeyDown)
+		late := sendLibrary(&p, tea.KeyEnter)
+		m, _ := p.Update(msg)
+		p = m.(panel)
+		if p.chooser != nil {
+			sendLibrary(&p, tea.KeyEnter)
+		}
+		deliverAmp(t, &p, late)
+		if !p.muted || p.amp.Next != nil {
+			t.Fatal(msg)
+		}
+	}
+}
+
+func TestChooseLocalNAM(t *testing.T) {
+	empty := t.TempDir()
+	for dir, want := range map[string]string{"": "model_dir unset", empty: "No usable NAM files", filepath.Join(empty, "missing"): "model_dir unavailable"} {
+		p := ampPanel(dir)
+		deliverAmp(t, &p, sendLibrary(&p, 'o'))
+		panelView(t, p, want, "Open local .nam…", "BYPASS")
+		for _, event := range []recording.Status{{Preparing: true}, {Active: true}, {Saving: true}} {
+			p.recorder = &testRecorder{event}
+			sendLibrary(&p, tea.KeyEnter)
+			panelView(t, p, "Stop recording and wait for save")
+			if p.recorder.Status() != event {
+				t.Fatal("recording interrupted")
+			}
+		}
+		p.recorder = &testRecorder{}
+		sendLibrary(&p, tea.KeyEnter)
+		for _, key := range "qm.nam" {
+			sendLibrary(&p, key)
+		}
+		panelView(t, p, "qm.nam")
+		sendLibrary(&p, tea.KeyEsc)
+		sendLibrary(&p, tea.KeyEnter)
+		m, _ := p.Update(tea.PasteMsg{Content: "../nam/testdata/synthetic.nam"})
+		p = m.(panel)
+		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+		if p.amp.Next == nil || !filepath.IsAbs(p.amp.Next.Preset.ModelFile) {
+			t.Fatal(p.View().Content)
+		}
 	}
 }

@@ -289,6 +289,7 @@ func TestLibraryPackRestartPreservesMuteAndDraft(t *testing.T) {
 	if !p.quitting || s.Next == nil || s.PackRestart == nil || !s.Next.Mono.Muted() {
 		t.Fatal("missing muted restart")
 	}
+	checkLibraryView(t, p, "Muted · Switching")
 	p = sessionPanel(s.Next, s)
 	s.Next = nil
 	checkLibraryView(t, p, "Muted restart", "Target 2 middle", "Esc / n Revert")
@@ -302,6 +303,7 @@ func TestLibraryPackRestartPreservesMuteAndDraft(t *testing.T) {
 	if s.Next == nil || !s.Next.Mono.Muted() {
 		t.Fatal("return failed")
 	}
+	checkLibraryView(t, p, "Muted · Switching")
 	p = sessionPanel(s.Next, s)
 	checkLibraryView(t, p, "Muted restart", "Original Rig restored")
 	if !p.muted || p.browser.draft.Preset.Rig != draft.Rig || p.browser.draft.Index != 1 {

@@ -31,7 +31,9 @@ func prepare(preset config.Preset) (*dsp.Mono, error) {
 		return m, nil
 	}
 	if preset.ModelFile == "" {
-		return &dsp.Mono{}, nil
+		m := &dsp.Mono{}
+		m.SetGains(preset.InputDB, preset.OutputDB)
+		return m, nil
 	}
 	return PrepareNAM(preset, false)
 }
@@ -95,7 +97,10 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 	}
 	if !withLibrary {
-		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start)
+		if interactive && !cfg.Riff && cfg.Rig == nil && cfg.Name == "" && cfg.MIDIDevice == "" {
+			return runAmp(ctx, cfg, in, w, d, prepared, start)
+		}
+		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil)
 	}
 	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
 	session.RestoreSelection()
@@ -125,7 +130,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 			d = report.stream(cfg)
 			session.BeginSwitch = report.request(d)
 		}
-		err = runStream(ctx, cfg, in, w, true, d, session, ready.Mono, start)
+		err = runStream(ctx, cfg, in, w, true, d, session, ready.Mono, start, nil)
 		if report != nil {
 			report.finishStream(d, session.Next != nil)
 		}
@@ -148,7 +153,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	return nil
 }
 
-func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream) (err error) {
+func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream, amp *tui.AmpPort) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -242,6 +247,9 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		if d != nil {
 			d.fail("open", d.now())
 		}
+		if amp != nil {
+			return &ampOpenError{fmt.Errorf("%s%w", report.String(), err)}
+		}
 		return fmt.Errorf("%s%w", report.String(), err)
 	}
 	if d != nil && d.live != nil {
@@ -267,7 +275,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 				}
 			}()
 		}
-		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison)
+		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison, amp)
 	}
 	return control(ctx, s.route, in, w, report.String())
 }

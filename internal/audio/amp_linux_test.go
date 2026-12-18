@@ -1,0 +1,208 @@
+//go:build cgo
+
+package audio
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gen2brain/malgo"
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+type ampFrames chan string
+
+func (f ampFrames) Write(b []byte) (int, error) {
+	select {
+	case f <- string(b):
+	default:
+	}
+	return len(b), nil
+}
+
+func TestAmpRestart(t *testing.T) {
+	for _, mode := range []string{"load", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "Clean amp.nam")
+			write := func(path, data string) {
+				t.Helper()
+				if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(file, doubleGainModel)
+			if mode == "invalid" {
+				write(file, "{}")
+			}
+			cfg := config.Config{Audio: config.Audio{InputDevice: "input", OutputDevice: "output", BlockFrames: 128, SampleRateHz: 48000}}
+			cfg.ModelDir = dir
+			rollback := mode == "restore" || mode == "both fail"
+			if rollback {
+				cfg.ModelFile = filepath.Join(t.TempDir(), "previous.nam")
+				write(cfg.ModelFile, doubleGainModel)
+			}
+			in, keys, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer in.Close()
+			defer keys.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+			frames := make(ampFrames, 128)
+			done := make(chan struct{})
+			var result error
+			var last *route
+			var first *dsp.Mono
+			attempts := 0
+			candidateErr, restoreErr := errors.New("candidate open"), errors.New("restore open")
+			start := func(a config.Audio, m *dsp.Mono, _ io.Writer, d *diagnostics, source riffSource, an *analysis, rec *recorder) (*stream, error) {
+				attempts++
+				if a != cfg.Audio || rec == nil || an == nil || source != nil || d != nil || !m.Muted() || last != nil && !last.closing.Load() {
+					return nil, errors.New("stream contract")
+				}
+				if attempts == 1 {
+					first = m
+				} else {
+					if i, o := m.GainTargets(); i != 3 || o != -18 || m == first {
+						return nil, fmt.Errorf("gains %d/%d or reused processor", i, o)
+					}
+					if attempts == 2 && rollback {
+						return nil, candidateErr
+					}
+					if attempts == 3 && rollback {
+						if !m.Bypassed() {
+							return nil, errors.New("lost bypass")
+						}
+						if mode == "both fail" {
+							return nil, restoreErr
+						}
+					}
+					if mode == "cancel" {
+						cancel()
+						return nil, candidateErr
+					}
+				}
+				r, err := newRoute(2, 0, a.BlockFrames, m)
+				if err != nil {
+					return nil, err
+				}
+				r.recording, r.analysis = rec, an
+				out := pcm(1, 1)
+				r.data(out, pcm(.25, .5), 1)
+				if !bytes.Equal(out, pcm(0, 0)) {
+					return nil, errors.New("audible before u")
+				}
+				// Inject callbacks synchronously. No device is enumerated or opened.
+				backend, err := malgo.InitContext([]malgo.Backend{malgo.BackendNull}, malgo.ContextConfig{}, nil)
+				if err != nil {
+					return nil, err
+				}
+				last = r
+				if mode == "fault" && attempts == 2 {
+					r.fault.Store(faultStopped)
+				}
+				return &stream{ctx: backend, route: r}, nil
+			}
+			go func() { defer close(done); result = runWith(ctx, cfg, in, frames, true, "", nil, start) }()
+			defer func() { cancel(); <-done }()
+			send := func(s string) {
+				t.Helper()
+				if _, err := keys.WriteString(s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wait := func(want string) string {
+				t.Helper()
+				for {
+					select {
+					case f := <-frames:
+						if strings.Contains(f, want) {
+							return f
+						}
+					case <-done:
+						t.Fatalf("before %s: %v", want, result)
+					case <-ctx.Done():
+						t.Fatal("timeout before " + want)
+					}
+				}
+			}
+			wait("o Choose NAM")
+			if rollback {
+				write(cfg.ModelFile, "broken")
+				send("b")
+			}
+			send("uk]" + strings.Repeat("\x1b[C", 3) + "\t" + strings.Repeat("\x1b[D", 18) + "o")
+			wait("Clean amp.nam")
+			if mode == "changed" {
+				write(file, doubleGainModel+" ")
+			}
+			send("\r\r")
+			want := 2
+			switch mode {
+			case "both fail":
+				want = 3
+			case "cancel", "fault":
+			case "changed", "invalid":
+				want = 1
+				wait("F5 Rescan ·")
+				send("q")
+			default:
+				frame := wait("o Choose NAM")
+				for _, label := range []string{"Muted", "u Unmute", "+3 dB", "-18 dB", "121 BPM"} {
+					if !strings.Contains(frame, label) {
+						t.Fatalf("missing %s %q", label, frame)
+					}
+				}
+				want = 3
+				if rollback {
+					if !strings.Contains(frame, "restored muted") || !strings.Contains(frame, "Dry") {
+						t.Fatal(frame)
+					}
+				} else {
+					if !strings.Contains(frame, "Clean amp.nam") {
+						t.Fatal(frame)
+					}
+					send("o")
+					wait("Rescan")
+					send("\x1b[B\x1b[B\r")
+					if f := wait("o Choose NAM"); !strings.Contains(f, "Dry") {
+						t.Fatal(f)
+					}
+				}
+				send("q")
+			}
+			<-done
+			if attempts != want || !last.closing.Load() || !last.active.Load().Muted() {
+				t.Fatal(attempts, result)
+			}
+			switch mode {
+			case "both fail":
+				if !errors.Is(result, candidateErr) || !errors.Is(result, restoreErr) {
+					t.Fatal(result)
+				}
+			case "fault":
+				if !errors.Is(result, errStopped) {
+					t.Fatal(result)
+				}
+			case "cancel":
+				if !errors.Is(result, candidateErr) {
+					t.Fatal(result)
+				}
+			default:
+				if result != nil || ctx.Err() != nil {
+					t.Fatal(result, ctx.Err())
+				}
+			}
+		})
+	}
+}

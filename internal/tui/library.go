@@ -1478,15 +1478,14 @@ func (b *browser) lines(w, height int, muted bool) []string {
 	if len(blocks) > 0 {
 		x := blocks[b.draft.Index]
 		detail := x.Size
+		selectionHelp = "Enter Replace stage in draft  + Add"
 		if x.Kind == "ir" {
 			stageAction = "z Role"
-			selectionHelp = "Enter Replace stage + Add stage"
 			detail = "IR " + x.Role
 			if x.Role == "" {
 				detail = "IR unset"
 			}
 		} else {
-			selectionHelp = "Enter Replace stage + Add stage"
 			if detail == "" {
 				detail = "default"
 			}
@@ -1500,7 +1499,7 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), detail, x.ID, filepath.Base(x.File))
 	}
 	if e.Kind == "preset" || e.Kind == "rig" {
-		selectionHelp = "Enter/+ Load all stages"
+		selectionHelp = "Enter Load stages into draft"
 	}
 	status := fmt.Sprintf("Skipped %d  / Search %q", s.Skipped, view.Query)
 	if s.Skipped+len(b.loadFailures) > 0 {

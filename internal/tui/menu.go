@@ -4,6 +4,7 @@ import "fmt"
 
 // Keep destinations in fixed positions even if availability changes.
 const (
+	menuNAM     = -1
 	menuTuner   = len(pageNames)
 	menuLibrary = menuTuner + 1
 )
@@ -14,6 +15,8 @@ func (p panel) canNavigate() bool {
 
 func (p panel) destination(index int) (label string, enabled bool) {
 	switch index {
+	case menuNAM:
+		return "Choose NAM", true
 	case 0:
 		return "Amp", true
 	case menuTuner:
@@ -45,7 +48,11 @@ func (p *panel) menuKey(key string, repeat bool) {
 	}
 	switch key {
 	case "up":
-		p.menuIndex = max(0, p.menuIndex-1)
+		first := 0
+		if p.amp != nil {
+			first = menuNAM
+		}
+		p.menuIndex = max(first, p.menuIndex-1)
 	case "down":
 		p.menuIndex = min(menuLibrary, p.menuIndex+1)
 	case "esc":
@@ -76,13 +83,21 @@ func (p *panel) menuKey(key string, repeat bool) {
 }
 
 func (p panel) menuLines(w int, state string) []string {
-	lines := []string{fmt.Sprintf("Go to  %d/%d  %s  m Mute", p.menuIndex+1, menuLibrary+1, state)}
+	offset := 0
+	if p.amp != nil {
+		offset = 1
+	}
+	lines := []string{fmt.Sprintf("Go to  %d/%d  %s  m Mute", p.menuIndex+1+offset, menuLibrary+1+offset, state)}
 	lines = append(lines, p.recordingLines(w)...)
 	if hint := p.clipHint(); hint != "" {
 		lines = append(lines, "CLIP "+hint)
 	}
-	count := min(menuLibrary+1, p.height-len(lines)-1)
-	first := max(0, p.menuIndex-count+1)
+	var note []string
+	if p.menuIndex == menuLibrary && p.browser == nil {
+		note = []string{"Needs Rig + --library", "Offline: fretty tui --library", "fretty tui --rig PATH --library"}
+	}
+	count := min(menuLibrary+1+offset, p.height-len(lines)-1-len(note))
+	first := max(-offset, p.menuIndex-count+1)
 	for i := first; i < first+count; i++ {
 		name, _ := p.destination(i)
 		mark := "  "
@@ -91,5 +106,6 @@ func (p panel) menuLines(w int, state string) []string {
 		}
 		lines = append(lines, mark+name)
 	}
+	lines = append(lines, note...)
 	return append(lines, "↑↓ Select  Enter Go  Esc Close")
 }

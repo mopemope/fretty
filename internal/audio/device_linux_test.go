@@ -221,7 +221,7 @@ func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnos
 	screen := &screenProbe{name: name, ready: make(chan struct{}), meter: make(chan struct{}, 1)}
 	life, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	done := make(chan error, 1)
-	go func() { done <- controlTUI(life, r, in, screen, "", preset, nil, nil); close(done) }()
+	go func() { done <- controlTUI(life, r, in, screen, "", preset, nil, nil, nil); close(done) }()
 	defer func() { cancel(); <-done }()
 	select {
 	case <-screen.ready:
@@ -297,7 +297,7 @@ func TestTUIStreamFault(t *testing.T) {
 	defer cancel()
 	screen := &screenProbe{name: "BYPASS", ready: make(chan struct{})}
 	done := make(chan error, 1)
-	go func() { done <- controlTUI(ctx, r, in, screen, "", config.Preset{}, nil, nil) }()
+	go func() { done <- controlTUI(ctx, r, in, screen, "", config.Preset{}, nil, nil, nil) }()
 	select {
 	case <-screen.ready:
 		if _, err := keys.WriteString("tu"); err != nil {
@@ -351,7 +351,7 @@ func testTUIInputEOF(t *testing.T, preset config.Preset, name string, want float
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	screen := &screenProbe{name: name, ready: make(chan struct{})}
 	done := make(chan error, 1)
-	go func() { done <- controlTUI(ctx, r, in, screen, "", preset, nil, nil); close(done) }()
+	go func() { done <- controlTUI(ctx, r, in, screen, "", preset, nil, nil, nil); close(done) }()
 	defer func() { cancel(); <-done }()
 	select {
 	case <-screen.ready:

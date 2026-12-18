@@ -87,6 +87,9 @@ func (p panel) helpLines(w int, state string) []string {
 		} else {
 			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
 		}
+		if p.amp != nil {
+			lines = append(lines, "o Choose NAM · No Rig needed")
+		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
 		if p.page == 0 && p.browser != nil {
 			lines = append(lines, "F11 Recall a Rig slot from Amp")
@@ -99,7 +102,7 @@ func (p panel) helpLines(w int, state string) []string {
 		if p.latest != nil {
 			lines = append(lines, "k Click (live)  [ ] Tempo")
 		}
-		if p.page == 0 && (!p.hasEffects || p.controls.Bypassed()) {
+		if p.amp == nil && p.page == 0 && (!p.hasEffects || p.controls.Bypassed()) {
 			lines = append(lines, "No NAM needed for dry play", "Add your first NAM (README)")
 		}
 	}
@@ -185,10 +188,46 @@ func (p panel) playingLines(w int, state string) []string {
 		optional = append(optional, keys, summary)
 	} else {
 		required = p.recordingLines(w)
-		if len(required) != 0 || p.browser != nil && p.browser.restartLabel != "" {
+		if p.browser != nil && p.browser.restartLabel != "" {
 			model = ""
 		}
+		if p.amp != nil {
+			title := "Dry · BYPASS"
+			if p.hasEffects && !p.controls.Bypassed() {
+				title = p.name
+			}
+			header = strings.TrimSuffix(state, " u Unmute") + " · " + title
+			model = "o Choose NAM"
+			if p.hasEffects {
+				memory := "A"
+				if p.memoryB {
+					memory = "B"
+				}
+				model += "  b Bypass  GAIN " + memory
+			}
+			if p.amp.Notice != "" {
+				required = append(required, p.amp.Notice)
+			}
+			if p.muted && !strings.Contains(footer, "u Unmute") {
+				footer = "m Mute u Unmute q Quit F1 Go to ?"
+			}
+		} else if p.canOpenRigSlots() {
+			required = append(required, "F11 Rigs")
+		}
+		if p.rig != nil && p.controls.Bypassed() {
+			model = "Dry · BYPASS"
+		}
 		optional = p.actions(w)
+		if w >= 60 && (p.amp != nil || p.rig != nil) {
+			route := "Input → Dry → Output"
+			if p.hasEffects && !p.controls.Bypassed() {
+				route = "Input → NAM → Output"
+				if p.rig != nil {
+					route = "Input → Rig → Output"
+				}
+			}
+			optional = append(optional, route)
+		}
 		optional = append(optional, packKeys(w, "↑↓ Tab ←→ 0 Reset", reset)...)
 		if p.latest != nil {
 			optional = append(optional, fmt.Sprintf("[k] %s %3d BPM [ ]", on(p.clicking), p.bpm))

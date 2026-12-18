@@ -114,7 +114,7 @@ func TestRecordingDisplay(t *testing.T) {
 		if !strings.Contains(view, text) || !strings.Contains(view, p.clipHint()) || strings.Count(view, "\n") != 9 {
 			t.Fatal(view)
 		}
-		if event.Path != "" && (!strings.Contains(view, "123456789abc.wav") || !strings.Contains(view, "/recordings")) {
+		if event.Path != "" && (!strings.Contains(view, "123456789abc.wav") || strings.Contains(view, "/recordings")) {
 			t.Fatal(view)
 		}
 		for _, line := range strings.Split(view, "\n") {

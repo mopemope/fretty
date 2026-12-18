@@ -172,7 +172,16 @@ func (c *Catalog) Rescan() (*Catalog, error) {
 	return next, nil
 }
 
+// ScanNAM shares the traversal limits but never inspects other assets or sidecars.
+func ScanNAM(dir string) (*Catalog, error) {
+	return scanAssets([]string{dir}, config.AssetDirs{}, false, true)
+}
+
 func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error) {
+	return scanAssets(folders, dirs, editor, false)
+}
+
+func scanAssets(folders []string, dirs config.AssetDirs, editor, namOnly bool) (*Catalog, error) {
 	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
 		if *base != "" {
 			abs, err := filepath.Abs(*base)
@@ -285,6 +294,9 @@ func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error
 				default:
 					continue
 				}
+				if namOnly && kind != "nam" {
+					continue
+				}
 				info, err := d.Info()
 				if err != nil {
 					return err
@@ -302,7 +314,7 @@ func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error
 					return errors.New("Scan exceeds 512 MiB")
 				}
 				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
-				if err := e.inspect(); err != nil {
+				if err := e.inspectAsset(!namOnly); err != nil {
 					c.skip(name, kind, err.Error())
 					continue
 				}
@@ -337,7 +349,9 @@ func (c *Catalog) RelativePath(path string) string {
 	return rel
 }
 
-func (e *Entry) inspect() error {
+func (e *Entry) inspect() error { return e.inspectAsset(true) }
+
+func (e *Entry) inspectAsset(credits bool) error {
 	if e.Kind == "rig" {
 		p, err := config.LoadLibraryFile(e.Path, e.dirs)
 		if err != nil {
@@ -371,6 +385,9 @@ func (e *Entry) inspect() error {
 		if err := e.metadata(data); err != nil {
 			return err
 		}
+	}
+	if !credits {
+		return nil
 	}
 	cr, state := assetcredit.Read(e.Path, hash)
 	e.CreditState = state

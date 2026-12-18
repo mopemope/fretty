@@ -350,3 +350,16 @@ func resolveAsset(path, base, file string) string {
 	}
 	return dir + file
 }
+
+// ExplicitModelPath resolves a single user-entered path from the working
+// directory. Leave symlink/.. components for the OS to resolve.
+func ExplicitModelPath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(dir, "/") + "/" + path, nil
+}
