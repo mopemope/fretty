@@ -12,6 +12,10 @@ func (p panel) canHelp() bool {
 	return !p.small() && !p.blurred && (b == nil || !b.visible && !b.busy && !b.switching && b.exitAction == "" && b.showList() && b.session.Return == nil)
 }
 
+func (p panel) canGoBack() bool {
+	return p.canHelp() && p.comparison == nil && (p.tuning() || p.page != 0)
+}
+
 func (p panel) screenName() string {
 	switch {
 	case p.comparison != nil:
@@ -76,10 +80,10 @@ func (p panel) helpLines(w int, state string) []string {
 	case p.comparison != nil:
 		lines = append(lines, "c Switch model  u Play from start", "←→ Output  0 Reset  r Clear peaks")
 	case p.tuning():
-		lines = append(lines, "t Back  u Unmute dry signal", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
+		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
 	default:
 		if p.page != 0 {
-			lines = append(lines, "e Next  j/l Stage", "↑↓ / Tab Select  ←→ Change")
+			lines = append(lines, "e Next  Esc Back  j/l Stage", "↑↓ / Tab Select  ←→ Change")
 		} else {
 			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
 		}
@@ -98,7 +102,7 @@ func (p panel) helpLines(w int, state string) []string {
 func (p panel) playingLines(w int, state string) []string {
 	title := "FRETTY  " + p.screenName()
 	if p.page != 0 {
-		title = p.screenName() + "  e Next"
+		title = p.screenName() + " e Next"
 	}
 	if p.hasEffects {
 		mode := "NAM"
@@ -114,13 +118,21 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	header := title + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state
-	footer := p.muteKey() + "  q Quit"
+	footer := p.muteKey()
+	if p.canGoBack() {
+		footer += " Esc Back"
+	}
+	footer += " q Quit"
 	if p.canHelp() {
-		footer += "  ? Help"
+		if ansi.StringWidth(footer+" ? Help") <= w {
+			footer += " ? Help"
+		} else {
+			footer += " ?"
+		}
 	}
 	reset := "r Clear peaks"
-	if ansi.StringWidth(footer+"  "+reset) <= w {
-		footer += "  " + reset
+	if ansi.StringWidth(footer+" "+reset) <= w {
+		footer += " " + reset
 		reset = ""
 	}
 

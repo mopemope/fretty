@@ -16,6 +16,8 @@ Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devi
 
 ## Panel keys
 
+Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. Applied changes stay in effect. From Amp or standalone Compare, Esc quits. Use `q` to quit directly outside text entry. Library and Preview keep their own controls.
+
 | Screen | Keys |
 |---|---|
 | Amp, Rig edit, Tuner, Compare | `?` opens read-only Help. `?` or Esc closes it. `m` mutes, `q` quits and Ctrl+C exits immediately, including in Help. Close Help before using `u` to unmute. |
@@ -23,7 +25,7 @@ Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devi
 | Amp with recording | Unmute with `u` before recording. `v` starts or stops recording. Entering edit or Tuner stops recording. |
 | Rig edit | `e` cycles Rig → Gate → EQ → Master → Amp. ↑/↓ or Tab selects a field, ←/→ changes it immediately, `j`/`l` selects a stage. |
 | Real input | `t` enters the dry Tuner or returns. F6 selects a guide, `0` selects chromatic mode, 1–6 lock a string and `d` selects Drop D. F7/F8 adjust A4, F9 resets it. |
-| With Library | `i` opens Library muted. `g` keeps audio live only when already unmuted with live switching available. Library has its own `?` keys. Preview uses `y` to keep or `n` to revert. |
+| With Library | `i` opens Library muted. `g` keeps audio live only when already unmuted with live switching available. Library has its own `?` keys. Esc cancels search. At the discard prompt, `y` discards and `n` or Esc cancels. Preview uses `y` to keep or `n` to revert. |
 | Compare | `u` starts playback from mute, `c` switches models, ←/→ adjusts output. |
 
 ## Play through your own hardware

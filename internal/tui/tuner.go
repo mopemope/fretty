@@ -36,6 +36,11 @@ type tunerDisplay struct {
 	history     [3]tuner.Reading // newest first
 }
 
+func (p *panel) switchTuner() {
+	p.stopRecording()
+	p.toggleTuner()
+}
+
 func (p *panel) toggleTuner() {
 	p.editNotice = ""
 	p.clicking = false
@@ -223,16 +228,24 @@ func (p panel) tunerLines(w int, state string) []string {
 	if w >= 52 {
 		keys += " r Clear peaks"
 	}
-	keys += " t Back"
+	if p.canGoBack() {
+		keys += " Esc Back"
+	} else {
+		keys += " t Back"
+	}
 	if p.canHelp() {
-		keys += " ? Help"
+		if ansi.StringWidth(keys+" ? Help q Quit") <= w {
+			keys += " ? Help"
+		} else {
+			keys += " ?"
+		}
 	}
 	keys += " q Quit"
 	lines = append(lines,
 		meterRow("PRE", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
 	)
-	hints := []string{center("F6 Guide 0 Chromatic 1–6 Lock"), center("F7− F8+ F9=440 Hz   d Drop D")}
+	hints := []string{center("F6 Guide 0 Chromatic 1–6 Lock"), center("F7− F8+ F9=440 Hz d Drop D  t Back")}
 	if p.take.Path != "" && p.take.Err == nil && !p.take.Busy() && p.recorder != nil {
 		saved := p.recordingLines(w)
 		lines = append(lines, saved[1:]...)
