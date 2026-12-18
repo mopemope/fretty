@@ -57,6 +57,10 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	return runCLI(args, stdout, stderr, playback)
+}
+
+func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io.Writer, bool, string, *dsp.Mono) error) int {
 	if len(args) > 0 && args[0] == "mcp" {
 		stage := len(args) == 3 && args[2] == "--allow-stage"
 		if (len(args) != 2 && !stage) || args[1] != "--stdio" {
@@ -327,7 +331,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				return 1
 			}
 		}
-		if err := playback(cfg, stdout, args[0] == "tui", diagnostics, prepared); err != nil {
+		if err := play(cfg, stdout, args[0] == "tui", diagnostics, prepared); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}

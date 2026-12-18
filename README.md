@@ -6,15 +6,15 @@
 
 ## Play through your own hardware
 
-Start with **BYPASS** to hear your dry guitar. This uses local audio and needs no NAM model, network connection or AI. Build with a C compiler on Linux and use an interactive terminal, `pactl` with JSON support and a running PulseAudio server or PipeWire with PulseAudio compatibility. The first build may need to download Go modules. Both builds write to `bin/fretty`.
+Start with **BYPASS** to hear your dry guitar. This uses local audio and needs no NAM model, network connection or AI. Build with a C compiler on Linux and use an interactive terminal, `pactl` from PulseAudio 16 or newer with JSON support and a running PulseAudio server or PipeWire with PulseAudio compatibility. The first build may need to download Go modules. Both builds write to `bin/fretty`.
 
 ```sh
 make build-audio
 ./bin/fretty config setup
 ```
 
-1. Select **Audio input**, **Input channel** and **Stereo output**. For the first input channel, choose **Channel 1**, which is saved as `input_channel = 0`. Check the device labels and names against your guitar input and speaker or headphone connection.
-2. In **Review & save**, check the selected devices and XDG path. Press Enter to create a private config for 48 kHz / 128 frames in BYPASS. Esc or Ctrl+C cancels. Setup asks PulseAudio for device names and channel maps.
+1. Enter a number for **Audio input**, **Input channel** and **Stereo output**, even when there is only one choice. For the first input channel, choose **Channel 1**, which is saved as `input_channel = 0`. Check the device labels and names against your guitar input and speaker or headphone connection.
+2. In **Review & save**, check the selected devices and XDG path. Press Enter to create a private config for 48 kHz / 128 frames in BYPASS. Esc or Ctrl+C cancels. Setup only lists devices. It leaves OS defaults alone, keeps any existing user or system configuration and exits without starting playback.
 3. Turn the physical volume down, check the connections and turn **DIRECT MONITOR** and **LOOPBACK** off. Run `./bin/fretty tui`. Check that the screen shows **Muted** and that you hear silence. Pluck softly and check PRE. Lower the interface input gain if PRE clips.
 4. Press `u` to hear the dry guitar. Press `m` to mute again, confirm silence and quit with `q`. Mute before changing connections.
 
