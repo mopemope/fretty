@@ -71,6 +71,15 @@ var libraryKeys = [...]keyPage{
 		"See README for capture and import",
 		"F5 Rescan after setup",
 	}},
+	{"Rig slots", []string{
+		"F11 Rig slots / Assign selected Rig",
+		"1–3 / ↑↓ Pick  Enter Assign",
+		"Delete Clear  y Confirm  Esc Back",
+		"r Recall to draft (offline)",
+		"In Amp, F11 then Enter recalls muted",
+		"F5 Scan if Missing or Changed",
+		"Select the Rig and assign it again",
+	}},
 }
 
 func (b *browser) keyPage(number int) keyPage {

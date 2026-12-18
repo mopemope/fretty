@@ -14,15 +14,31 @@ import (
 	"unicode/utf8"
 )
 
-// selection is UI state only. File identities are compared to the catalog,
-// never opened or applied to a Rig.
+// File identities resolve only through the current catalog.
 type selection struct {
-	HelpPage  int                 `json:"help_page,omitzero"`
-	Tab       string              `json:"tab"`
-	Positions map[string]position `json:"positions"`
-	Views     map[string]TabView  `json:"views,omitempty"`
+	HelpPage  int                   `json:"help_page,omitzero"`
+	Tab       string                `json:"tab"`
+	Positions map[string]position   `json:"positions"`
+	Views     map[string]TabView    `json:"views,omitempty"`
+	RigSlots  [RigSlotCount]rigSlot `json:"rig_slots,omitzero"`
 	dirty     bool
 }
+
+const RigSlotCount = 3
+
+type rigSlot struct {
+	File string `json:"file,omitempty"`
+	Hash string `json:"sha256,omitempty"`
+}
+
+type RigSlotStatus string
+
+const (
+	RigSlotEmpty   RigSlotStatus = "Empty"
+	RigSlotReady   RigSlotStatus = "Ready"
+	RigSlotMissing RigSlotStatus = "Missing"
+	RigSlotChanged RigSlotStatus = "Changed"
+)
 
 // Keep the original tab and position fields at the top level. Each catalog
 // entry can appear in both lists, once per list.

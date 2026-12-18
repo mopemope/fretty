@@ -94,6 +94,53 @@ type Session struct {
 	writer        *selectionWriter
 }
 
+// AssignRigSlot records the path and version of a scanned Rig. Slot indices
+// are zero-based. Even a file with identical bytes at another path is distinct.
+func (s *Session) AssignRigSlot(index int, entry Entry) error {
+	if index < 0 || index >= RigSlotCount {
+		return errors.New("Invalid Rig slot")
+	}
+	if entry.Kind != "rig" || entry.Path == "" || entry.Hash == "" {
+		return errors.New("Select a scanned Rig to assign")
+	}
+	s.selection.RigSlots[index] = rigSlot{File: fileKey(entry.Path), Hash: entry.Hash}
+	s.selection.dirty = true
+	return nil
+}
+
+func (s *Session) ClearRigSlot(index int) {
+	if index >= 0 && index < RigSlotCount && s.selection.RigSlots[index] != (rigSlot{}) {
+		s.selection.RigSlots[index] = rigSlot{}
+		s.selection.dirty = true
+	}
+}
+
+// ResolveRigSlot returns an Entry copy from the full catalog. Callers must
+// revalidate a ready entry on the preparation worker before using it.
+func (s *Session) ResolveRigSlot(index int) (Entry, RigSlotStatus) {
+	if index < 0 || index >= RigSlotCount {
+		return Entry{}, RigSlotEmpty
+	}
+	slot := s.selection.RigSlots[index]
+	if slot == (rigSlot{}) {
+		return Entry{}, RigSlotEmpty
+	}
+	for _, entry := range s.Entries {
+		if fileKey(entry.Path) == slot.File {
+			if entry.Kind != "rig" || entry.Hash == "" || entry.Hash != slot.Hash {
+				return entry, RigSlotChanged
+			}
+			return entry, RigSlotReady
+		}
+	}
+	for _, excluded := range s.Exclusions {
+		if fileKey(excluded.Path) == slot.File {
+			return Entry{}, RigSlotChanged
+		}
+	}
+	return Entry{}, RigSlotMissing
+}
+
 // PackRestart transfers editor ownership only after the old stream has joined.
 type PackRestart struct {
 	Fixture                   *Entry

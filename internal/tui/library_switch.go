@@ -10,6 +10,8 @@ import (
 func (b *browser) switchTarget(key string, target *library.Entry) library.SwitchRequest {
 	req := library.SwitchRequest{Action: "Apply", Target: b.draft.Preset.Name}
 	switch key {
+	case recallRigSlot:
+		req.Action = recallRigSlot
 	case "v":
 		req.Action = "Preview"
 	case "n":
@@ -19,6 +21,10 @@ func (b *browser) switchTarget(key string, target *library.Entry) library.Switch
 		req.Target = target.Name
 	}
 	return req
+}
+
+func (b *browser) recallingRigSlot() bool {
+	return b != nil && b.switching && b.request.Action == recallRigSlot
 }
 
 func (b *browser) beginRequest(key string, target *library.Entry) library.SwitchRequest {
@@ -53,6 +59,9 @@ func (p panel) switchLines(w int) []string {
 	muted := p.muted || p.controls.Muted()
 	if muted {
 		state = "Library Muted"
+	}
+	if b.recallingRigSlot() && b.session.Offline {
+		state = "Library Offline"
 	}
 	phase := req.Action + " preparing"
 	if b.poll != nil {
