@@ -95,6 +95,12 @@ Substitute your file and directory. Both commands work offline. To play, set `mo
 - **PipeWire dropouts** have been heard in [hardware tests](docs/tui-meter-device-test.md). Try `./bin/fretty tui --block-frames 256` for one comparison with the same setup. This leaves the template at 128 frames. The server may negotiate different periods. The problem remains open.
 - **Tested example** — ZOOM AMS-22 left input to Realtek ALC289 stereo speakers worked for [dry input](docs/pr1-5-device-test.md) and [NAM](docs/nam-device-test.md). Other hardware is unverified.
 
+## AI and local tone planning
+
+With a configured `model_dir`, an AI host can search local assets, propose up to three options and compare them offline using the built-in synthetic riff. Set the host command to the absolute path of your local `fretty` binary and arguments `["mcp","--stdio"]` for read-only `tone_search`, `tone_plan`, `tone_evaluate` and `tone_refine`. A temporary `fretty tui --library DIR` folder stays in that TUI session.
+
+The default tools cannot select devices, change configuration, download or import captures, play audio, apply changes or save Rigs. Model metadata may reach the AI host. Keep device IDs, absolute paths and recordings out of prompts. Staging for Library F4 is a separate, opt-in action after approval. See the [copyable prompt and three worked examples](docs/tone.md#copy-a-prompt).
+
 ## Guides
 
 [Playing and recording](docs/playing.md) · [Rigs and library](docs/rig.md) · [MIDI](docs/midi.md) · [AI and MCP](docs/tone.md) · [Diagnostics and benchmarks](docs/bench.md) · [Architecture](docs/architecture.md)
