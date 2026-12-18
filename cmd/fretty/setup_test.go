@@ -1,0 +1,234 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/mopemope/fretty.go/internal/config"
+)
+
+// Synthetic devices use the pactl 16/17 JSON field names and types.
+// See https://github.com/pulseaudio/pulseaudio/blob/v17.0/src/utils/pactl.c
+const setupSources = `[
+  {"index":1,"name":"alsa_input.usb-one","description":"Audio Interface","sample_specification":"s32le 2ch 48000Hz","channel_map":"front-left,front-right","monitor_source":""},
+  {"index":2,"name":"alsa_input.usb-two","description":"Audio Interface","sample_specification":"s32le 2ch 48000Hz","channel_map":"front-left,front-right","monitor_source":""},
+  {"index":3,"name":"alsa_input.pci-mic","description":"Built-in \u001bMicrophone\n\u202e","sample_specification":"s16le 1ch 48000Hz","channel_map":"mono","monitor_source":""},
+  {"index":4,"name":"custom_loop","description":"Monitor","sample_specification":"s16le 2ch 48000Hz","channel_map":"front-left,front-right","monitor_source":"alsa_output.pci-speakers"},
+  {"index":5,"name":"unclassified","description":"Unknown","sample_specification":"s16le 1ch 48000Hz","channel_map":"mono"},
+  {"index":6,"name":"bad_map","description":"Unknown channels","sample_specification":"s16le 2ch 48000Hz","channel_map":"n/a","monitor_source":""}
+]`
+
+const setupSinks = `[
+  {"index":7,"name":"alsa_output.pci-speakers","description":"Built-in Audio","sample_specification":"s32le 2ch 48000Hz","channel_map":"front-left,front-right","monitor_source":"alsa_output.pci-speakers.monitor"},
+  {"index":8,"name":"alsa_output.usb-mono","description":"USB Mono","sample_specification":"s16le 1ch 48000Hz","channel_map":"mono","monitor_source":"alsa_output.usb-mono.monitor"}
+]`
+
+func fakePactl(t *testing.T, script string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux pactl")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	if script != "" {
+		if err := os.WriteFile(filepath.Join(dir, "pactl"), []byte("#!/bin/sh\n"+script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPactlSetupCandidates(t *testing.T) {
+	fakePactl(t, `test "$#" = 3 && test "$1" = --format=json && test "$2" = list || exit 2
+case "$3" in
+  sources) printf '%s' '`+setupSources+`' ;;
+  sinks) printf '%s' '`+setupSinks+`' ;;
+  *) exit 2 ;;
+esac
+`)
+	inputs, err := setupDevices("sources")
+	if err != nil || len(inputs) != 3 || inputs[2].Label != "Built-in Microphone" ||
+		len(inputs[0].Channels) != 2 || len(inputs[2].Channels) != 1 {
+		t.Fatal(inputs, err)
+	}
+	labels := deviceLabels(inputs)
+	if !strings.Contains(labels[0], "Audio Interface (alsa_input.usb-one)") ||
+		!strings.Contains(labels[1], "Audio Interface (alsa_input.usb-two)") {
+		t.Fatal(labels)
+	}
+	outputs, err := setupDevices("sinks")
+	if err != nil || len(outputs) != 1 || outputs[0].Name != "alsa_output.pci-speakers" {
+		t.Fatal(outputs, err)
+	}
+}
+
+func TestPactlSetupFailures(t *testing.T) {
+	for _, tc := range []struct{ name, script, want string }{
+		{"missing", "", "pactl was not found"},
+		{"old", "echo 'unrecognized option --format=json' >&2; exit 1", "unrecognized option"},
+		{"connection", "echo 'Connection failure: Connection refused' >&2; exit 1", "Connection refused"},
+		{"non-JSON", "echo 'Source #1'", "invalid JSON"},
+		{"empty", "echo '[]'", "No eligible audio inputs"},
+		{"oversize", "exec /usr/bin/head -c 1048577 /dev/zero", "size limit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakePactl(t, tc.script)
+			if _, err := setupDevices("sources"); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestSetupWizard(t *testing.T) {
+	inputs, err := parseSetupDevices([]byte(setupSources), "sources")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outputs, err := parseSetupDevices([]byte(setupSinks), "sinks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "fretty", "config.toml")
+	for _, keys := range []string{"", "\x1b", "1\n\x03", "1\n1\n\x04", "1\n1\n1\n", "1\n1\n1\n\x1b"} {
+		var out bytes.Buffer
+		if _, err := setupWizard(strings.NewReader(keys), &out, path, inputs, outputs); !errors.Is(err, errSetupCanceled) {
+			t.Fatalf("keys %q: %v", keys, err)
+		}
+		if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) {
+			t.Fatalf("setup left files after %q: %v", keys, err)
+		}
+	}
+	var out bytes.Buffer
+	// A single sink still needs a selection. Blank and out-of-range
+	// channel values never advance the wizard, even for one-channel input.
+	keys := "3\r\r2\r1\r\r2\r1\r\r"
+	audio, err := setupWizard(strings.NewReader(keys), &out, path, inputs, outputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.SaveSetup(path, audio); err != nil {
+		t.Fatal(err)
+	}
+	output := out.String()
+	for _, message := range []string{"Audio input", "Input channel", "Channel 1", "Stereo output", "Review & save", path, "input_channel = 0"} {
+		_, rest, ok := strings.Cut(output, message)
+		if !ok {
+			t.Fatalf("missing or out of sequence %q in %s", message, out.String())
+		}
+		output = rest
+	}
+	cfg, err := config.Load(path)
+	if err != nil || cfg.ModelFile != "" || cfg.Audio.InputDevice != inputs[2].Name ||
+		cfg.Audio.OutputDevice != outputs[0].Name || cfg.Audio.InputChannel != 0 ||
+		cfg.Audio.BlockFrames != 128 || cfg.Audio.SampleRateHz != 48000 {
+		t.Fatal(cfg, err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio, err = setupWizard(strings.NewReader("2\n2\n1\n\n"), &out, path, inputs, outputs)
+	if err != nil || audio.InputChannel != 1 {
+		t.Fatal(audio, err)
+	}
+	if err := config.SaveSetup(path, audio); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("destination conflict: %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("changed configuration", err)
+	}
+	files, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+}
+
+func TestSetupExistingAndNonTTY(t *testing.T) {
+	user, system := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", user)
+	t.Setenv("XDG_CONFIG_DIRS", system)
+	path, err := config.UserPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"config", "setup"}, &out, &stderr); code != 1 || !strings.Contains(stderr.String(), "fretty tui --demo") {
+		t.Fatal(code, out.String(), stderr.String())
+	}
+	if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatal("non-interactive setup wrote to XDG", err)
+	}
+	if err := config.SaveSetup(filepath.Join(system, "fretty/config.toml"), config.Audio{InputDevice: "in", OutputDevice: "out"}); err != nil {
+		t.Fatal(err)
+	}
+	if exists, err := existingSetup(&out); !exists || err != nil || !strings.Contains(out.String(), system) {
+		t.Fatal(exists, out.String(), err)
+	}
+	body := []byte("broken user config")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := existingSetup(&out); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(body, after) {
+		t.Fatal("changed user config", err)
+	}
+}
+
+func TestValidatePlaybackAndOfflineTemplate(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("XDG_CONFIG_DIRS", root)
+	path, err := config.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run([]string{"config", "validate"}, &out, &stderr); code != 0 {
+		t.Fatal(code, stderr.String())
+	}
+	out.Reset()
+	if code := run([]string{"config", "validate", "--playback", "--file", path}, &out, &stderr); code != 1 ||
+		!strings.Contains(stderr.String(), "audio.input_device: replace the template placeholder") ||
+		!strings.Contains(stderr.String(), "audio.output_device: replace the template placeholder") {
+		t.Fatal(code, out.String(), stderr.String())
+	}
+
+	// Library and tone still work with the format-valid placeholders.
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := os.ReadFile("../../internal/nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelDir := filepath.Join(filepath.Dir(path), "models")
+	if err := os.Mkdir(modelDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modelDir, "synthetic.nam"), model, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append([]byte("model_dir = 'models'\n"), body...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	stderr.Reset()
+	if code := run([]string{"library", "list"}, &out, &stderr); code != 0 || !strings.Contains(out.String(), "synthetic.nam") {
+		t.Fatal(code, out.String(), stderr.String())
+	}
+	if r := tone([]string{"search", "--json"}, strings.NewReader("{}")); r.Code != "ok" {
+		t.Fatalf("tone search: %+v", r)
+	}
+}

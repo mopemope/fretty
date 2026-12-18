@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 //go:embed example.toml
 var example []byte
 
-func userPath() (string, error) {
+// UserPath returns the XDG user configuration path irrespective of existence.
+func UserPath() (string, error) {
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(dir) {
 		home, err := os.UserHomeDir()
@@ -25,7 +28,7 @@ func userPath() (string, error) {
 
 // Init creates a private template without replacing an existing configuration.
 func Init() (string, error) {
-	path, err := userPath()
+	path, err := UserPath()
 	if err != nil {
 		return "", err
 	}
@@ -40,12 +43,51 @@ func Init() (string, error) {
 	return path, errors.Join(err, f.Close())
 }
 
+// SaveSetup publishes a complete BYPASS config without replacing any directory
+// entry at path, including a symlink or another setup process's file.
+func SaveSetup(path string, audio Audio) error {
+	if err := audio.ValidatePlayback(); err != nil {
+		return err
+	}
+	if audio.InputChannel < 0 {
+		return errors.New("Set audio.input_channel to a nonnegative integer")
+	}
+	data, err := toml.Marshal(map[string]any{
+		"schema_version": 1,
+		"audio": map[string]any{
+			"input_device": audio.InputDevice, "output_device": audio.OutputDevice,
+			"input_channel": audio.InputChannel, "sample_rate_hz": DefaultSampleRateHz,
+			"block_frames": DefaultBlockFrames,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".config-*.toml")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Link(f.Name(), path)
+}
+
 var ErrNoConfig = errors.New("No configuration found. Run fretty config init")
 
 // DefaultPath selects the first existing file. Invalid settings must surface
 // to the user instead of silently selecting another device configuration.
 func DefaultPath() (string, error) {
-	path, err := userPath()
+	path, err := UserPath()
 	if err != nil {
 		return "", err
 	}

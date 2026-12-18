@@ -16,6 +16,12 @@ import (
 
 const maxBytes = 64 << 10
 
+const (
+	DefaultSampleRateHz = 48000
+	DefaultBlockFrames  = 128
+	DefaultInputChannel = 0
+)
+
 // AssetDirs holds independent bases for Rig references.
 type AssetDirs struct {
 	ModelDir string
@@ -201,10 +207,22 @@ func Load(path string) (Config, error) {
 	if a.OutputDevice == nil || !validNonemptyString(*a.OutputDevice) {
 		return Config{}, errors.New("Set audio.output_device to a PulseAudio sink name")
 	}
+	// Legacy JSON requires explicit numbers. TOML can omit them for dry playback.
+	if strings.EqualFold(filepath.Ext(path), ".toml") {
+		if a.InputChannel == nil {
+			a.InputChannel = new(DefaultInputChannel)
+		}
+		if a.SampleRateHz == nil {
+			a.SampleRateHz = new(DefaultSampleRateHz)
+		}
+		if a.BlockFrames == nil {
+			a.BlockFrames = new(DefaultBlockFrames)
+		}
+	}
 	if a.InputChannel == nil || *a.InputChannel < 0 {
 		return Config{}, errors.New("Set audio.input_channel to a nonnegative integer")
 	}
-	if a.SampleRateHz == nil || *a.SampleRateHz != 48000 {
+	if a.SampleRateHz == nil || *a.SampleRateHz != DefaultSampleRateHz {
 		return Config{}, errors.New("Set audio.sample_rate_hz to 48000")
 	}
 	if a.BlockFrames == nil {

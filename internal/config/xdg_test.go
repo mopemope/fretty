@@ -72,7 +72,7 @@ func TestTOMLModelPaths(t *testing.T) {
 func TestTOMLStrict(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	for _, tc := range [][2]string{
-		{"input_channel = 0", ""}, {"128", "128.0"}, {"128", "12"},
+		{"input_channel = 0", "input_channel = -1"}, {"128", "128.0"}, {"128", "12"},
 		{"input_device", "Input_device"}, {"[audio]", "[Audio]"},
 		{"[audio]", "unknown = 1\n[audio]"}, {"128", "128\nblock_frames = 64"},
 		{"[audio]", "preset_dir = '  '\n[audio]"}, {"[audio]", "rig_dir = 42\n[audio]"},
@@ -213,5 +213,66 @@ func TestDeviceModelPathKeepsSymlinkParent(t *testing.T) {
 	cfg, err := LoadResolved(path)
 	if err != nil || cfg.ModelFile != root+"/amps/../a.nam" {
 		t.Fatal(cfg.ModelFile, err)
+	}
+}
+
+func TestTOMLAudioDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	const minimal = "schema_version = 1\n[audio]\ninput_device = 'in'\noutput_device = 'out'\n"
+	for _, tc := range []struct {
+		fields          string
+		channel, frames int
+	}{
+		{"", 0, 128},
+		{"input_channel = 0\nblock_frames = 64\n", 0, 64},
+		{"input_channel = 1\nsample_rate_hz = 48000\nblock_frames = 512\n", 1, 512},
+	} {
+		if err := os.WriteFile(path, []byte(minimal+tc.fields), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil || cfg.Audio != (Audio{"in", "out", tc.channel, 48000, tc.frames}) || cfg.ModelFile != "" {
+			t.Fatal(cfg, err)
+		}
+	}
+	for _, fields := range []string{"sample_rate_hz = 44100", "sample_rate_hz = 48000.0", "input_channel = '0'", "block_frames = false"} {
+		if err := os.WriteFile(path, []byte(minimal+fields), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("accepted %s", fields)
+		}
+	}
+}
+
+func TestSaveSetupAtomic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "private", "config.toml")
+	in := Audio{InputDevice: "in", OutputDevice: "out", InputChannel: 1}
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() { errs <- SaveSetup(path, in) }()
+	}
+	a, b := <-errs, <-errs
+	if !(a == nil && errors.Is(b, os.ErrExist) || b == nil && errors.Is(a, os.ErrExist)) {
+		t.Fatal(a, b)
+	}
+	for file, perm := range map[string]os.FileMode{path: 0600, filepath.Dir(path): 0700} {
+		if info, err := os.Stat(file); err != nil || info.Mode().Perm() != perm {
+			t.Fatal(file, info, err)
+		}
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.InputDB != 0 || cfg.OutputDB != 0 || cfg.Audio.InputChannel != 1 || cfg.ModelFile != "" {
+		t.Fatal(cfg, err)
+	}
+	link := filepath.Join(filepath.Dir(path), "link.toml")
+	if err := os.Symlink("missing", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSetup(link, in); !errors.Is(err, os.ErrExist) {
+		t.Fatal(err)
+	}
+	if dest, err := os.Readlink(link); err != nil || dest != "missing" {
+		t.Fatal(dest, err)
 	}
 }

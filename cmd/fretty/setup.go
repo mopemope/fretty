@@ -1,0 +1,378 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unicode"
+
+	"github.com/charmbracelet/x/term"
+
+	"github.com/mopemope/fretty.go/internal/config"
+)
+
+const (
+	pactlTimeout  = 3 * time.Second
+	pactlMaxSize  = 1 << 20
+	setupFallback = "For manual setup, run fretty config init if needed and follow the README. For a silent demo, run fretty tui --demo."
+	setupPlayback = "Turn the physical volume down and switch DIRECT MONITOR and LOOPBACK off.\nRun fretty tui. Verify MUTE, silence and PRE input. Press u to listen, then m to mute."
+)
+
+var (
+	errSetupCanceled = errors.New("Setup canceled")
+	errPactlSize     = errors.New("pactl response exceeds the size limit")
+)
+
+type setupDevice struct {
+	Name, Label string
+	Channels    []string
+}
+
+func terminalLabel(value string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
+			return -1
+		}
+		return r
+	}, value))
+}
+
+type pactlBuffer struct {
+	data     bytes.Buffer
+	limit    int
+	exceeded bool
+}
+
+func (b *pactlBuffer) Write(p []byte) (int, error) {
+	if len(p) > b.limit-b.data.Len() {
+		b.exceeded = true
+		return 0, errPactlSize
+	}
+	return b.data.Write(p)
+}
+
+func listPactl(kind string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), pactlTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "pactl", "--format=json", "list", kind)
+	// pactl can ask libpulse to autospawn a daemon if the existing server
+	// is unavailable. Keep its normal server lookup and disable that launch.
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "PULSE_BINARY=/dev/null")
+	cmd.WaitDelay = 250 * time.Millisecond
+	out := &pactlBuffer{limit: pactlMaxSize}
+	stderr := &pactlBuffer{limit: 1024}
+	cmd.Stdout, cmd.Stderr = out, stderr
+	err := cmd.Run()
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		return nil, errors.New("pactl was not found. Install a version with JSON output")
+	case out.exceeded || stderr.exceeded:
+		return nil, errPactlSize
+	case ctx.Err() != nil:
+		return nil, fmt.Errorf("Timed out listing %s with pactl", kind)
+	case err != nil:
+		reason := terminalLabel(stderr.data.String())
+		if reason == "" {
+			reason = err.Error()
+		}
+		return nil, fmt.Errorf("pactl could not list %s as JSON: %s", kind, reason)
+	}
+	return out.data.Bytes(), nil
+}
+
+func setupDevices(kind string) ([]setupDevice, error) {
+	data, err := listPactl(kind)
+	if err != nil {
+		return nil, err
+	}
+	return parseSetupDevices(data, kind)
+}
+
+func parseSetupDevices(data []byte, kind string) ([]setupDevice, error) {
+	var entries []struct {
+		Name        string  `json:"name"`
+		Description string  `json:"description"`
+		SampleSpec  string  `json:"sample_specification"`
+		ChannelMap  string  `json:"channel_map"`
+		Monitor     *string `json:"monitor_source"`
+	}
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || data[0] != '[' || json.Unmarshal(data, &entries) != nil {
+		return nil, fmt.Errorf("pactl returned an invalid JSON %s list", kind)
+	}
+	var devices []setupDevice
+	for _, entry := range entries {
+		if config.ValidatePulseName(entry.Name) != nil {
+			continue
+		}
+		// Sources name the sink they monitor, or have an empty string.
+		// Sinks name their own monitor source even for physical outputs.
+		if kind == "sources" && (entry.Monitor == nil || *entry.Monitor != "") {
+			continue
+		}
+		fields := strings.Fields(entry.SampleSpec)
+		if len(fields) != 3 || !strings.HasSuffix(fields[1], "ch") {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSuffix(fields[1], "ch"))
+		channels := strings.Split(entry.ChannelMap, ",")
+		if err != nil || n < 1 || n > 32 || n != len(channels) || entry.ChannelMap == "n/a" {
+			continue
+		}
+		if slices.ContainsFunc(channels, func(channel string) bool {
+			return channel == "" || channel != terminalLabel(channel)
+		}) {
+			continue
+		}
+		if kind == "sinks" && entry.ChannelMap != "front-left,front-right" {
+			continue
+		}
+		devices = append(devices, setupDevice{entry.Name, terminalLabel(entry.Description), channels})
+	}
+	if len(devices) == 0 {
+		if kind == "sources" {
+			return nil, errors.New("No eligible audio inputs. Connect an input with a known channel map and exclude monitor sources")
+		}
+		return nil, errors.New("No eligible stereo outputs. Connect a stereo output or check its profile manually")
+	}
+	return devices, nil
+}
+
+func existingSetup(stdout io.Writer) (bool, error) {
+	path, err := config.DefaultPath()
+	if errors.Is(err, config.ErrNoConfig) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	cfg, err := config.LoadResolved(path)
+	if err == nil {
+		err = cfg.Audio.ValidatePlayback()
+	}
+	if err != nil {
+		return false, fmt.Errorf("Existing configuration %q needs attention: %w", path, err)
+	}
+	_, err = fmt.Fprintf(stdout, "Using existing configuration %q.\n%s\n", path, setupPlayback)
+	return true, err
+}
+
+func runSetup(in *os.File, stdout, stderr io.Writer) int {
+	err := setupTerminal(in, stdout)
+	if errors.Is(err, errSetupCanceled) {
+		fmt.Fprintln(stdout, "Setup canceled.")
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		fmt.Fprintln(stderr, setupFallback)
+		return 1
+	}
+	return 0
+}
+
+func setupTerminal(in *os.File, stdout io.Writer) error {
+	if runtime.GOOS != "linux" || !setupCGO {
+		return errors.New("config setup requires Linux with cgo. On Linux, run make build-audio")
+	}
+	out, ok := stdout.(*os.File)
+	if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(in.Fd()) {
+		return errors.New("config setup requires an interactive terminal on stdin and stdout")
+	}
+	if exists, err := existingSetup(out); exists || err != nil {
+		return err
+	}
+	path, err := config.UserPath()
+	if err != nil {
+		return err
+	}
+	inputs, err := setupDevices("sources")
+	if err != nil {
+		return err
+	}
+	outputs, err := setupDevices("sinks")
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	audio, err := setupTerminalChoices(ctx, in, out, path, inputs, outputs)
+	if err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return errSetupCanceled
+	}
+	if err := config.SaveSetup(path, audio); err != nil {
+		return fmt.Errorf("Could not create configuration %q: %w", path, err)
+	}
+	fmt.Fprintf(out, "Saved BYPASS configuration to %q.\n%s\n", path, setupPlayback)
+	return nil
+}
+
+func setupTerminalChoices(ctx context.Context, in, out *os.File, path string, inputs, outputs []setupDevice) (audio config.Audio, err error) {
+	state, err := term.MakeRaw(in.Fd())
+	if err != nil {
+		return audio, err
+	}
+	defer func() { err = errors.Join(err, term.Restore(in.Fd(), state)) }()
+	type selection struct {
+		audio config.Audio
+		err   error
+	}
+	done := make(chan selection, 1)
+	// The CLI exits on cancellation, including when the terminal read is blocked.
+	// This reader cannot publish a config, even if input arrives after a signal.
+	go func() {
+		audio, err := setupWizard(in, setupTerminalOutput{out}, path, inputs, outputs)
+		done <- selection{audio, err}
+	}()
+	select {
+	case result := <-done:
+		return result.audio, result.err
+	case <-ctx.Done():
+		return audio, errSetupCanceled
+	}
+}
+
+// Raw terminal mode disables the terminal's newline translation.
+type setupTerminalOutput struct{ io.Writer }
+
+func (out setupTerminalOutput) Write(p []byte) (int, error) {
+	if _, err := io.WriteString(out.Writer, strings.ReplaceAll(string(p), "\n", "\r\n")); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func setupWizard(in io.Reader, out io.Writer, path string, inputs, outputs []setupDevice) (config.Audio, error) {
+	keys := bufio.NewReader(in)
+	inputLabels, outputLabels := deviceLabels(inputs), deviceLabels(outputs)
+	input, err := setupSelect(keys, out, "Audio input", inputLabels)
+	if err != nil {
+		return config.Audio{}, err
+	}
+	channels := make([]string, len(inputs[input].Channels))
+	for i, position := range inputs[input].Channels {
+		channels[i] = fmt.Sprintf("Channel %d (%s)", i+1, position)
+	}
+	channel, err := setupSelect(keys, out, "Input channel", channels)
+	if err != nil {
+		return config.Audio{}, err
+	}
+	output, err := setupSelect(keys, out, "Stereo output", outputLabels)
+	if err != nil {
+		return config.Audio{}, err
+	}
+	audio := config.Audio{InputDevice: inputs[input].Name, InputChannel: channel, OutputDevice: outputs[output].Name}
+	if err := audio.ValidatePlayback(); err != nil {
+		return config.Audio{}, err
+	}
+	_, err = fmt.Fprintf(out, "\nReview & save\n  File %q\n  Input %s\n  Channel %d (input_channel = %d)\n  Output %s\n  %d Hz / %d frames / BYPASS\n",
+		path, inputLabels[input], channel+1, channel, outputLabels[output],
+		config.DefaultSampleRateHz, config.DefaultBlockFrames)
+	if err != nil {
+		return config.Audio{}, err
+	}
+	for {
+		if _, err := fmt.Fprint(out, "Press Enter to save or Esc to cancel: "); err != nil {
+			return config.Audio{}, err
+		}
+		line, err := setupLine(keys, out)
+		if err != nil {
+			return config.Audio{}, err
+		}
+		if line == "" {
+			break
+		}
+	}
+	return audio, nil
+}
+
+func deviceLabels(devices []setupDevice) []string {
+	labels := make([]string, len(devices))
+	for i, device := range devices {
+		if device.Label == "" {
+			labels[i] = device.Name
+		} else {
+			labels[i] = device.Label + " (" + device.Name + ")"
+		}
+	}
+	return labels
+}
+
+func setupSelect(keys *bufio.Reader, out io.Writer, title string, labels []string) (int, error) {
+	var menu strings.Builder
+	fmt.Fprintf(&menu, "\n%s\n", title)
+	for i, label := range labels {
+		fmt.Fprintf(&menu, "  %d. %s\n", i+1, label)
+	}
+	if _, err := io.WriteString(out, menu.String()); err != nil {
+		return 0, err
+	}
+	for {
+		if _, err := fmt.Fprintf(out, "Enter a number (1–%d), then Enter. Esc cancels: ", len(labels)); err != nil {
+			return 0, err
+		}
+		value, err := setupLine(keys, out)
+		if err != nil {
+			return 0, err
+		}
+		if n, err := strconv.Atoi(value); err == nil && n >= 1 && n <= len(labels) {
+			return n - 1, nil
+		}
+	}
+}
+
+func setupLine(keys *bufio.Reader, out io.Writer) (string, error) {
+	var line []byte
+	invalid := false
+	for {
+		key, err := keys.ReadByte()
+		if errors.Is(err, io.EOF) || err == nil && (key == 27 || key == 3 || key == 4) {
+			return "", errSetupCanceled
+		}
+		if err != nil {
+			return "", err
+		}
+		var echo string
+		switch {
+		case key == '\r' || key == '\n':
+			if _, err := io.WriteString(out, "\n"); err != nil {
+				return "", err
+			}
+			if invalid {
+				return "invalid", nil
+			}
+			return string(line), nil
+		case key == '\b' || key == 127:
+			if len(line) > 0 && !invalid {
+				line = line[:len(line)-1]
+				echo = "\b \b"
+			}
+		case key >= '0' && key <= '9' && len(line) < 10 && !invalid:
+			line = append(line, key)
+			echo = string(key)
+		default:
+			invalid = true
+		}
+		if echo != "" {
+			if _, err := io.WriteString(out, echo); err != nil {
+				return "", err
+			}
+		}
+	}
+}
