@@ -107,6 +107,9 @@ func (d Draft) PackCandidate(edit PackEdit) (config.Preset, error) {
 		if old.Kind == b.Kind && old.File == b.File && strings.EqualFold(old.SHA256, b.SHA256) {
 			b.Size, b.Role = old.Size, old.Role
 			b.ToneAsset = old.ToneAsset
+			if old.Author != "" || old.Source != "" || old.License != "" {
+				b.Author, b.Source, b.License = old.Author, old.Source, old.License
+			}
 		}
 		if !edit.WithoutCorrection {
 			b.Normalize, b.Calibrate, b.SendCalibrated = old.Normalize, old.Calibrate, old.SendCalibrated

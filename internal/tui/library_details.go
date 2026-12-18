@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
@@ -20,6 +21,7 @@ type detailPage struct {
 // Details are a snapshot of the selected catalog entry, independent of the
 // draft stage. No file access or metadata lookup during rendering.
 type entryDetails struct {
+	credit     string
 	pages      []detailPage
 	page       int
 	field, top int
@@ -34,6 +36,19 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 		author = "Stage authors"
 	}
 	d := &entryDetails{pages: make([]detailPage, 1, 1+len(e.Stages))}
+	switch e.CreditState {
+	case assetcredit.Invalid:
+		d.credit = "Credit could not be verified"
+	case assetcredit.Verified:
+		d.credit = "Verified import"
+	default:
+		if e.Kind == "nam" || e.Kind == "ir" {
+			d.credit = "No credit"
+			if e.Author != "" || e.Source != "" || e.License != "" {
+				d.credit = "Embedded"
+			}
+		}
+	}
 	d.pages[0].fields = []detailField{
 		{"Relative path", rel}, {author, e.Author}, {"Source", e.Source},
 		{"Terms", e.License}, {"SHA256", e.Hash},
@@ -223,7 +238,7 @@ func (b *browser) detailLines(title string, w, height int) []string {
 	lines := make([]string, n+5)
 	lines[0] = title
 	name := d.pages[d.page].heading
-	if d.page == 0 {
+	if d.page == 0 && name == "" {
 		e := b.entry()
 		name = fmt.Sprintf("Details %d/%d %s %q", b.cursor+1, len(b.ids), e.Kind, e.Name)
 	}
@@ -240,6 +255,9 @@ func (b *browser) detailLines(title string, w, height int) []string {
 	lines[n+3] = "1 Path 2 By 3 Source 4 Terms 5 SHA"
 	if len(fields) == 7 {
 		lines[n+3] = "1–5 Details 6 Make 7 Model"
+	}
+	if d.page == 0 && d.credit != "" && (d.field == 0 || b.pack != nil) {
+		lines[n+3] = d.credit
 	}
 	lines[n+4] = "←→ Field ↑↓ Scroll PgUp/Dn Esc Back"
 	if len(d.pages) > 1 {

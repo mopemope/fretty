@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
@@ -343,6 +344,20 @@ func TestLibraryDetailsRigPaths(t *testing.T) {
 		d := newEntryDetails(c, library.Entry{Kind: "rig", Path: rig, Stages: []library.SavedStage{{Kind: "nam", Path: tc.path, SHA256: hash}}})
 		if got := d.pages[1]; got.fields[0].value != tc.want || !strings.Contains(got.heading, tc.status) {
 			t.Fatal(got)
+		}
+	}
+}
+
+func TestCreditDetails(t *testing.T) {
+	p, s := testLibrary(t)
+	b := p.browser
+	for state, want := range map[assetcredit.State]string{assetcredit.Verified: "Verified import", assetcredit.Missing: "Embedded", assetcredit.Invalid: "Credit could not be verified"} {
+		e := library.Entry{Path: "test.nam", Kind: "nam", Author: "Test", CreditState: state}
+		for _, d := range []*entryDetails{newEntryDetails(s.Catalog, e), packDetails(s.Catalog, e)} {
+			b.details = d
+			if lines := b.detailLines("Library", 36, 10); !strings.Contains(strings.Join(lines, "\n"), want) {
+				t.Fatal(lines)
+			}
 		}
 	}
 }

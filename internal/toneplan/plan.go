@@ -2,23 +2,19 @@
 package toneplan
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
-const MaxJSON = 16 << 10
+const MaxJSON = assetcredit.MaxJSON
 
 var (
 	ConfigError  = errors.New("config_error")
@@ -69,11 +65,7 @@ type Ref struct {
 	SHA  string `json:"sha256"`
 	Role string `json:"role"`
 }
-type Credit struct {
-	Author  string `json:"author,omitempty"`
-	Source  string `json:"source,omitempty"`
-	License string `json:"license,omitempty"`
-}
+type Credit assetcredit.Credit
 type Asset struct {
 	Ref
 	Credit
@@ -85,16 +77,7 @@ type Query struct {
 	Kind  string `json:"kind"`
 }
 
-var label = regexp.MustCompile(`^[\pL\pN ._()+#&,'-]{1,96}$`)
-var sensitive = regexp.MustCompile(`(?i)(bearer +|password +|token +|gh[pousr]_|github_pat_|sk-[a-z0-9_-]{12,}|[a-f0-9]{32,})`)
-var page = regexp.MustCompile(`^https://(www\.)?tone3000\.com/tones/[a-zA-Z0-9_-]{1,160}$`)
-
-func clean(s string) string {
-	if !label.MatchString(s) || strings.TrimSpace(s) == "" || sensitive.MatchString(s) {
-		return ""
-	}
-	return s
-}
+func clean(s string) string                     { return assetcredit.Clean(s) }
 func id(e library.Entry) string                 { return fmt.Sprintf("%x", sha256.Sum256([]byte(e.Path))) }
 func Search(c *library.Catalog, q Query) Result { return SearchLocal(c, q, config.Audio{}) }
 
@@ -182,21 +165,7 @@ type PlanSpec struct {
 }
 
 func Decode(data []byte, v any) error {
-	if len(data) > MaxJSON || jsontext.Value(data).Kind() != '{' {
-		return Invalid
-	}
-	// JSON null otherwise silently clears integers, booleans and optional references.
-	dec := jsontext.NewDecoder(bytes.NewReader(data))
-	for {
-		token, err := dec.ReadToken()
-		if err == io.EOF {
-			break
-		}
-		if err != nil || token.Kind() == 'n' {
-			return Invalid
-		}
-	}
-	if json.Unmarshal(data, v, json.RejectUnknownMembers(true)) != nil {
+	if !assetcredit.StrictJSON(data, v) {
 		return Invalid
 	}
 	return nil

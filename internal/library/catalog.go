@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
@@ -29,6 +30,7 @@ type SavedStage struct {
 }
 
 type Entry struct {
+	CreditState                                                        assetcredit.State
 	dirs                                                               config.AssetDirs // Reopen a Rig with the same bases used during inspection.
 	Stages                                                             []SavedStage
 	Path, Kind, Name, Author, Make, Gear, Model, Source, License, Hash string
@@ -365,10 +367,17 @@ func (e *Entry) inspect() error {
 		return err
 	}
 	e.Hash = hash
-	if e.Kind == "ir" {
-		return nil
+	if e.Kind == "nam" {
+		if err := e.metadata(data); err != nil {
+			return err
+		}
 	}
-	return e.metadata(data)
+	cr, state := assetcredit.Read(e.Path, hash)
+	e.CreditState = state
+	if state == assetcredit.Verified {
+		e.Author, e.Source, e.License = cr.Author, cr.Source, cr.License
+	}
+	return nil
 }
 
 // CheckMetadata verifies that the catalog can inspect an incoming NAM.

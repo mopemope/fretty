@@ -101,3 +101,7 @@ Open `fretty tui --library` with the same user, XDG configuration and cache with
 **F4 changes the draft only.** Preview, apply and save are separate user actions. Preview and apply require a live-input Library session. Repeat the [muted startup checks](../README.md#play-through-your-own-hardware) before playing.
 
 Machine data retains Japanese annotations and the unresolved role value `要確認` for compatibility. Keep generated reasons and warnings unchanged because they are part of proposal validation.
+
+### Import credits in Library
+
+Keep the adjacent `.credit` file with each imported NAM or IR. Library and F6 check the receipt against the file’s SHA256 at scan time. A verified author, source and terms stay together in new Rig stages and [reference backups](rig.md#credits-in-saved-rigs). Rescanning does not update saved Rigs. A damaged or mismatched receipt prevents proposal use but still allows manual selection. Credits document the stated terms and grant no redistribution rights.

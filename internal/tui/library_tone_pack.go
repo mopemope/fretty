@@ -399,7 +399,7 @@ func packDetails(c *library.Catalog, e library.Entry) *entryDetails {
 		{"Candidate file", filepath.Base(e.Path)}, {"Parent folder", filepath.Dir(c.RelativePath(e.Path))},
 		{"Compatibility", "Checking file"}, {"Inference size", "Default for a different NAM"},
 	}, d.pages[0].fields...)
-	d.pages[0].heading = strconv.Quote(e.Name)
+	d.pages[0].heading = "F6 " + e.Kind + " " + strconv.Quote(e.Name)
 	return d
 }
 
