@@ -2,7 +2,41 @@
 
 **Experimental guitar amp for Linux.** Play through a local Neural Amp Modeler (NAM) capture, build a Rig in the terminal and watch input and output peaks. Supply your own NAM files and any impulse responses (IRs) you want to use. The silent demo and dry input need neither.
 
-[Try without audio](#try-without-audio) · [Play through your own hardware](#play-through-your-own-hardware) · [Choose a NAM model](#choose-a-nam-model) · [Troubleshooting](#troubleshooting)
+[Play through your own hardware](#play-through-your-own-hardware) · [Try without audio](#try-without-audio) · [Choose a NAM model](#choose-a-nam-model) · [Troubleshooting](#troubleshooting)
+
+## Play through your own hardware
+
+Start with **BYPASS** to hear your dry guitar. This uses local audio and needs no NAM model, network connection or AI. Build with a C compiler on Linux and use an interactive terminal, `pactl` with JSON support and a running PulseAudio server or PipeWire with PulseAudio compatibility. The first build may need to download Go modules. Both builds write to `bin/fretty`.
+
+```sh
+make build-audio
+./bin/fretty config setup
+```
+
+1. Select **Audio input**, **Input channel** and **Stereo output**. For the first input channel, choose **Channel 1**, which is saved as `input_channel = 0`. Check the device labels and names against your guitar input and speaker or headphone connection.
+2. In **Review & save**, check the selected devices and XDG path. Press Enter to create a private config for 48 kHz / 128 frames in BYPASS. Esc or Ctrl+C cancels. Setup asks PulseAudio for device names and channel maps.
+3. Turn the physical volume down, check the connections and turn **DIRECT MONITOR** and **LOOPBACK** off. Run `./bin/fretty tui`. Check that the screen shows **MUTE** and that you hear silence. Pluck softly and check PRE. Lower the interface input gain if PRE clips.
+4. Press `u` to hear the dry guitar. Press `m` to mute again, confirm silence and quit with `q`. Mute before changing connections.
+
+### Manual configuration
+
+Use this route if JSON discovery is unavailable or you prefer to choose the names yourself.
+
+```sh
+./bin/fretty config init
+pactl list sources
+pactl list sinks
+```
+
+At the path printed by init, edit the [TOML template](internal/config/example.toml). Replace `YOUR_INPUT` with the exact source **Name** for the guitar input and `YOUR_OUTPUT` with the exact **Name** of a stereo sink. Choose physical input over a monitor source. Set a zero-based `input_channel` if you need a channel other than the first and leave `model_file` empty for BYPASS.
+
+Run `./bin/fretty config validate --playback` before following the muted startup steps above. It checks file format and explicit device names without testing devices, stream formats, models or sound. Plain `config validate` checks the configuration format, including when the template still has placeholders for offline use.
+
+### Configuration paths
+
+Setup and init use `$XDG_CONFIG_HOME/fretty/config.toml`, falling back to `~/.config/fretty/config.toml` for an empty, unset or relative base. If absent, lookup tries absolute entries in `$XDG_CONFIG_DIRS` (default `/etc/xdg`) in order. First match wins. Files are never merged. Pass `--file PATH` immediately after `tui`, `config validate`, `config validate --playback` or `config paths` to select TOML or [legacy JSON](examples/config.json) explicitly.
+
+Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative directories start at the config file. Relative `model_file` starts at `model_dir` or, if unset, at the config file. Absolute paths stay absolute. Neither `~` nor environment variables expand inside TOML.
 
 ## Try without audio
 
@@ -42,29 +76,6 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 | Real input | `t` enters the dry Tuner or returns. F6 selects a guide, `0` selects chromatic mode, 1–6 lock a string and `d` selects Drop D. F7/F8 adjust A4, F9 resets it. |
 | With Library | `i` opens Library muted. `g` keeps audio live only when already unmuted with live switching available. Library has its own `?` keys. Esc cancels search. At the discard prompt, `y` discards and `n` or Esc cancels. Preview uses `y` to keep or `n` to revert. |
 | Compare | `u` starts playback from mute, `c` switches models, ←/→ adjusts output. |
-
-## Play through your own hardware
-
-You need a C compiler, Linux with cgo, an existing PulseAudio server or PipeWire with PulseAudio compatibility, and `pactl`. Both builds overwrite **the same** `bin/fretty`. Run `make build-audio` for playback. Running `make build` again replaces it with the silent build.
-
-```sh
-make build-audio
-./bin/fretty config init
-pactl list sources
-pactl list sinks
-```
-
-1. Edit the [TOML file](internal/config/example.toml) at the printed path. Init refuses to overwrite an existing file. Replace `YOUR_INPUT` with the exact source **Name** and `YOUR_OUTPUT` with the sink **Name**. Choose the physical guitar input, avoid monitor sources and check the actual output jack. Both names are required.
-2. Select one zero-based `input_channel` (0 for the first channel). It feeds a mono signal into a stereo output. Leave `model_file = ""` for **BYPASS**.
-3. Run `./bin/fretty config validate` and `./bin/fretty config paths`. Validation checks configuration format only. It cannot test devices, load models or confirm sound.
-4. Turn the physical volume down, check the input channel and output connection by hand and turn off direct monitoring and loopback. Run `./bin/fretty tui`. Check that it starts **muted** and that you hear silence. Pluck softly and check PRE. If it clips, lower the interface input gain.
-5. Press `u` to hear the dry guitar. Press `m` to mute again, confirm silence and quit with `q`. Mute before changing connections.
-
-### Configuration paths
-
-Init uses `$XDG_CONFIG_HOME/fretty/config.toml`, falling back to `~/.config/fretty/config.toml` for an empty, unset or relative base. If absent, lookup tries absolute entries in `$XDG_CONFIG_DIRS` (default `/etc/xdg`) in order. First match wins. Files are never merged. Pass `--file PATH` immediately after `tui`, `config validate` or `config paths` to select TOML or [legacy JSON](examples/config.json) explicitly.
-
-Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative directories start at the config file. Relative `model_file` starts at `model_dir` or, if unset, at the config file. Absolute paths stay absolute. Neither `~` nor environment variables expand inside TOML.
 
 ## Choose a NAM model
 

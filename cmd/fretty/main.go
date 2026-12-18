@@ -25,7 +25,9 @@ const usage = `Usage:
   fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
+  fretty config setup  (Linux + cgo, interactive terminal)
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
+  fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
   fretty mcp --stdio [--allow-stage]
   fretty tone search|plan|refine --json  (read JSON from stdin)
@@ -222,6 +224,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		cfg, err := config.LoadResolved(path)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
+			if errors.Is(err, config.ErrNoConfig) || path != "" && errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintln(stderr, "For first-time device configuration, run fretty config setup.")
+			}
 			return 1
 		}
 		if args[0] == "bypass" && cfg.ModelFile != "" {
@@ -357,6 +362,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintln(stdout, path)
+	case len(args) == 2 && args[0] == "config" && args[1] == "setup":
+		return runSetup(os.Stdin, stdout, stderr)
+	case (len(args) == 3 || len(args) == 5 && args[3] == "--file" && args[4] != "") && args[0] == "config" && args[1] == "validate" && args[2] == "--playback":
+		var path string
+		if len(args) == 5 {
+			path = args[4]
+		}
+		cfg, err := config.LoadResolved(path)
+		if err == nil {
+			err = cfg.Audio.ValidatePlayback()
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintln(stdout, "Configuration format and playback device names valid. Devices, formats, models and playback were not tested.")
 	case (len(args) == 2 || len(args) == 4 && args[2] == "--file" && args[3] != "") && args[0] == "config" && (args[1] == "validate" || args[1] == "paths"):
 		var path string
 		if len(args) == 4 {

@@ -16,6 +16,8 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 )
 
+const setupCGO = true
+
 func playback(cfg config.Config, w io.Writer, interactive bool, diagnostics string) error {
 	if interactive {
 		out, ok := w.(*os.File)

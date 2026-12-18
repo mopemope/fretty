@@ -10,6 +10,7 @@ model_file = ""
 [audio]
 input_device = "YOUR_INPUT"
 output_device = "YOUR_OUTPUT"
+# Optional in TOML. These are the dry playback defaults.
 input_channel = 0
 sample_rate_hz = 48000
 block_frames = 128
