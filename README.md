@@ -14,6 +14,17 @@ make demo
 
 Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devices or needs configuration. PRE shows synthetic input. Press `u` to see POST move too. Use Tab to select a gain, ←/→ to adjust it, `r` to reset peaks, `m` to mute and `q` to quit.
 
+### Guitar demo
+
+Run `make demo-guitar` directly after cloning. If either local file below is missing, it lists the missing files and starts the **silent demo** with synthetic input. In this mode `u` moves the POST meter only. The target never fetches a model or writes an audio configuration.
+
+For live guitar, complete the [hardware checks](#play-through-your-own-hardware) first. Prepare both files locally and keep them out of Git.
+
+- Create `config.local.json` from [examples/config.json](examples/config.json) if it does not already exist. Set the exact input and output device names and input channel. Leave `model_file` empty.
+- Supply your own JCM800 SC20 capture at `models.local/jcm800-sc20.nam` for the [demo preset](presets/demo.json).
+
+With both files present, `make demo-guitar` opens the configured devices muted with the preset and 128-frame blocks. Check for silence before pressing `u`. Invalid settings or models still report errors. `make demo-riff` requires both files. Use `make demo` for a guaranteed silent run.
+
 ## Panel keys
 
 **Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. The menu starts on the current panel. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
