@@ -2,6 +2,20 @@
 
 **現在の運用**　モデルは手動で取得し、[ローカルフォルダーから読み込む](rig.md)。公式 API 連携の続き（PR 8f）は保留。以下は再開時のための調査記録。
 
+## Get NAM の再確認（2026-12-18）
+
+[公式 Integration Guide](https://github.com/tone-3000/api)、[API v1 と表示要件](https://www.tone3000.com/api)、[API 規約](https://www.tone3000.com/api/terms)、[一般規約](https://www.tone3000.com/terms)、[プライバシーポリシー](https://www.tone3000.com/privacy) を照合した。以下は従来の調査記録に対する更新。
+
+- Linux デスクトップでシステムブラウザから `http://127.0.0.1:<一時ポート>/callback` に戻す構成は、公式ガイドのループバック例に沿う。ポートの事前登録は不要。FretTTY 用の公開 `client_id` は未確認。実ブラウザや実アカウントでは試していない。
+- 認証後の一覧には作者の画像等、読み込んだ段には音色画像とブランド表示が必要。文字による代替、配布区分、相互宣伝、利用者のデータ削除と取得済み素材の保持範囲が未確定。限定一覧の提供だけでは表示条件を満たせないため、おすすめや人気順の一覧は出さない。
+- 公式は `model_url` への Bearer 認証を案内している。許可すべき HTTPS 配布先とファイル全体の独立したダイジェストは未確認。`content_hash` が識別するのは NAM の重みであり、配布ファイルの SHA256 として扱わない。引き続き [本番ゲート](../internal/tone3000/transport.go) は無効。実サービス向けの保存処理も用意しない。
+
+[Get NAM の結合試験](../internal/tui/get_nam_test.go) ではブラウザ役と合成 NAM 専用の保存先を注入する。好みはローカルで選び、Select に `format=nam`、`gears=amp-cab`、`architecture=1` を指定。一覧でも A1 を明示する。A2 の互換性は未検証。選択した公開 Tone のみを扱い、タグの一致を理由として表示する。形式・機材・タグは Tone 単位で、同じ作品内では同順位のため公式順を維持する。該当タグがなければ Unknown。人気や名前から音質を推定しない。
+
+確定後にだけ 1 件を要求し、配布元を模した別管理の固定 SHA256 と照合する。保存はテスト用ディレクトリに限り、手動 Keep の検証と帰属記録を通す。My Tones に戻り該当行を選択するだけで再生状態は変えない。リリース版は [手動での試奏と保存](../README.md#play-one-local-file) を使う。
+
+## 以前の調査記録
+
 2026-12-17、#64 マージ後の develop（8d3bbe2）で公開資料を確認。PR 8a の対象は調査と計画。キー発行、認証、API 呼び出し、素材取得、問い合わせは行っていない。
 
 **通常の Linux デスクトップで認証と単一モデル取得は技術的に可能。現行の文字だけの TUI での製品連携は保留する。** TONE3000 の公式サイトで選択しても、読み込んだ段に画像とマークを表示する要件が残る。文字代替の可否が確認できるまで実サービスを有効にしない。以下では公式の条件と FretTTY 側の提案を区別する。
@@ -106,6 +120,6 @@ CGO_ENABLED=1 go test -race -count=5 ./internal/tone3000
 
 F7 in Library identifies the public TONE3000 source. The release entry reports that integration is unavailable. The test harness injects a browser stand-in and a loopback service, with no credential or download origin in the release configuration.
 
-The mock workflow opens Browse or Load Tone explicitly, confirms a changed Tone ID, and displays public provenance before requesting any models. It requests one page at a time and checks the selected model again on confirmation. The initial fixture workflow requests A1 for NAM and checks the actual downloaded file against the decoder and an independently pinned SHA256. The test fixture enters the Local Tone Pack preview only after a separate staging action. Keep is unavailable for the temporary fixture.
+The mock workflow opens Browse or Load Tone explicitly, confirms a changed Tone ID, and displays public provenance before requesting any models. It requests one page at a time and checks the selected model again on confirmation. The initial fixture workflow requests A1 for NAM and checks the actual downloaded file against the decoder and an independently pinned SHA256. The test fixture enters the F7 stage preview only after a separate staging action. Keep is unavailable for the temporary fixture.
 
-The production enablement decision still depends on a FretTTY publishable client ID and registered redirect, approved origins for authenticated downloads, independent file digests, attribution and distribution requirements, and conditions for retaining and deleting a requested model. A fixed HTTPS transport for API traffic remains behind that gate. Public API documentation and design requirements do not establish approval for a text-only integration or local asset retention.
+The production enablement decision still depends on a FretTTY publishable client ID, approved origins for authenticated downloads, independent file digests, attribution and distribution requirements, and conditions for retaining and deleting a requested model. A fixed HTTPS transport for API traffic remains behind that gate. Public API documentation and design requirements do not establish approval for a text-only integration or local asset retention.

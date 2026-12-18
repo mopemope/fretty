@@ -23,17 +23,20 @@ type tone3000Fixture struct {
 }
 
 type tone3000View struct {
-	cancel   context.CancelFunc
-	source   *tone3000Fixture
-	flow     *tone3000.Workflow
-	detail   tone3000.Summary
-	page     tone3000.Page
-	selected int
-	confirm  bool
-	active   *tone3000Request
-	artifact *tone3000.Artifact
-	status   string
-	retry    time.Time
+	parent     context.Context
+	preference string
+	review     *libraryPaths
+	cancel     context.CancelFunc
+	source     *tone3000Fixture
+	flow       *tone3000.Workflow
+	detail     tone3000.Summary
+	page       tone3000.Page
+	selected   int
+	confirm    bool
+	active     *tone3000Request
+	artifact   *tone3000.Artifact
+	status     string
+	retry      time.Time
 }
 
 type tone3000Request struct{ action string }
@@ -49,10 +52,19 @@ type tone3000Result struct {
 }
 
 func (v *tone3000View) work(action string, f func(context.Context) tone3000Result) tea.Cmd {
-	ctx, cancel := context.WithCancel(context.Background())
+	parent := v.parent
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
 	req := &tone3000Request{action}
 	v.active, v.cancel, v.status = req, cancel, ""
 	return func() tea.Msg {
+		defer cancel()
+		// Bubble Tea may start this command after its view was closed.
+		if err := ctx.Err(); err != nil {
+			return tone3000Result{request: req, err: err}
+		}
 		result := f(ctx)
 		result.request = req
 		return result
@@ -60,6 +72,9 @@ func (v *tone3000View) work(action string, f func(context.Context) tone3000Resul
 }
 
 func (b *browser) closeTone3000() {
+	if b == nil {
+		return
+	}
 	if v := b.tone3000; v != nil {
 		if v.cancel != nil {
 			v.cancel()
@@ -82,6 +97,10 @@ func (p panel) tone3000Key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.closeTone3000()
 		return p.leaveLibrary(true)
 	}
+	return p.providerKey(v, key)
+}
+
+func (p panel) providerKey(v *tone3000View, key string) (tea.Model, tea.Cmd) {
 	if v.active != nil || v.source == nil || time.Now().Before(v.retry) {
 		return p, nil
 	}
@@ -101,14 +120,10 @@ func (p panel) tone3000Key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if key != "enter" {
 			return p, nil
 		}
-		if !b.session.Offline {
+		if v.preference == "" && !p.browser.session.Offline {
 			p.mute(true)
 		}
-		source := v.source
-		return p, v.work("Waiting for browser", func(ctx context.Context) tone3000Result {
-			flow, detail, err := source.mock.Open(ctx, source.knownID)
-			return tone3000Result{flow: flow, detail: detail, err: err}
-		})
+		return p, v.authorize()
 	}
 	if v.detail.Replacement {
 		if key == "y" {
@@ -123,6 +138,12 @@ func (p panel) tone3000Key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if v.confirm {
 		if key == "n" {
 			v.confirm = false
+			v.review = nil
+			return p, nil
+		}
+		if v.review != nil && key != "y" {
+			v.review.move(key, p.contentWidth(), p.height)
+			return p, nil
 		}
 		if key != "y" {
 			return p, nil
@@ -147,6 +168,9 @@ func (p panel) tone3000Key(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			v.status = err.Error()
 		} else {
 			v.confirm = true
+			if v.preference != "" {
+				v.review = v.reviewPage()
+			}
 		}
 	case "left":
 		if v.page.Number > 1 {
@@ -179,16 +203,41 @@ func (v *tone3000View) loadPage(number int) tea.Cmd {
 
 func (p panel) finishTone3000(msg tone3000Result) (tea.Model, tea.Cmd) {
 	b := p.browser
-	if b == nil || b.tone3000 == nil || b.tone3000.active != msg.request {
+	var v *tone3000View
+	if p.chooser != nil {
+		v = p.chooser.get
+	} else if b != nil {
+		v = b.tone3000
+	}
+	if v == nil || msg.request == nil || v.active != msg.request {
 		return p, nil
 	}
-	v := b.tone3000
+	if v.parent != nil && v.parent.Err() != nil {
+		if p.chooser != nil {
+			p.chooser.closeGet()
+		} else {
+			b.closeTone3000()
+		}
+		return p, nil
+	}
 	v.cancel()
 	v.active, v.cancel = nil, nil
 	if msg.err != nil {
 		var rate *tone3000.RateLimitError
 		if errors.As(msg.err, &rate) {
-			v.retry, b.tone3000Retry = rate.Until, rate.Until
+			v.retry = rate.Until
+			if v.preference != "" {
+				p.amp.tone3000Retry = rate.Until
+			} else {
+				b.tone3000Retry = rate.Until
+			}
+		}
+		// A failed recheck may mean that this Tone or its models are
+		// stale. Require a new explicit Select instead of reusing the page.
+		if v.preference != "" && v.review != nil {
+			v.flow, v.review = nil, nil
+			v.page = tone3000.Page{}
+			v.detail = tone3000.Summary{}
 		}
 		v.status = msg.err.Error()
 		return p, nil
@@ -199,8 +248,22 @@ func (p panel) finishTone3000(msg tone3000Result) (tea.Model, tea.Cmd) {
 	case msg.page.Number != 0:
 		v.page = msg.page
 	case msg.artifact != nil:
+		if v.preference != "" {
+			// A late download cannot reach the fixture publisher without passing
+			// the active request check above. The release binary has no publisher.
+			asset, stage := *msg.artifact, v.source.stage
+			return p, v.work("Adding selected fixture", func(ctx context.Context) tone3000Result {
+				entry, err := stage(ctx, asset)
+				return tone3000Result{entry: entry, err: err}
+			})
+		}
 		v.artifact = msg.artifact
 	case msg.entry.Path != "":
+		if v.preference != "" {
+			p.chooser.closeGet()
+			p.chooser.selectSaved(msg.entry)
+			return p, nil
+		}
 		b.openPack(p.currentPreset())
 		b.pack.setFixture(msg.entry)
 		b.closeTone3000()

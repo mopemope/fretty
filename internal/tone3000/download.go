@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -59,20 +61,21 @@ func (v *toneView) downloadChosen(ctx context.Context, id int64, expected string
 	if err != nil {
 		return nil, err
 	}
-	if current.detail != v.detail {
+	if !reflect.DeepEqual(current.detail, v.detail) {
 		return nil, errChanged
 	}
 	var fresh struct {
 		model
-		Error string `json:"error"`
-		URL   string `json:"model_url"`
+		Error jsontext.Value `json:"error"`
+		URL   string         `json:"model_url"`
 	}
 	key := strconv.FormatInt(id, 10)
 	if err := v.session.get(ctx, "models/"+key, &fresh); err != nil {
 		return nil, err
 	}
-	if fresh.Error != "" || fresh.ID != id || fresh.ToneID != chosen.ToneID ||
-		fresh.Name != chosen.Name || !fresh.matchesArchitecture(v.architecture) {
+	if fresh.Error != nil || fresh.ID != id || fresh.ToneID != chosen.ToneID ||
+		fresh.Name != chosen.Name || !fresh.matchesArchitecture(v.architecture) ||
+		(chosen.ContentHash != "" && fresh.ContentHash != chosen.ContentHash) {
 		return nil, errChanged
 	}
 	// This exact per-ID route belongs to the test server, not a production API.

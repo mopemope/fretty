@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -17,6 +18,8 @@ import (
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
+	tone3000Fixture       *tone3000Fixture
+	tone3000Retry         time.Time
 	Audio                 config.Audio
 	Audition              Audition
 	Dir, Disabled, Notice string
@@ -49,6 +52,7 @@ func newSearchableNAM(path, hash string) searchableNAM {
 }
 
 type chooser struct {
+	get                                  *tone3000View
 	keep                                 *keepForm
 	details                              *entryDetails
 	info                                 map[namChoice]library.Entry
@@ -91,8 +95,11 @@ func (p *panel) openChooser() tea.Cmd {
 }
 
 func (p *panel) closeChooser() {
-	if c := p.chooser; c != nil && c.cancel != nil {
-		c.cancel()
+	if c := p.chooser; c != nil {
+		if c.cancel != nil {
+			c.cancel()
+		}
+		c.closeGet()
 	}
 	p.chooser = nil
 }
@@ -229,6 +236,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.quitting = true
 		return p, tea.Quit
 	}
+	if c.get != nil {
+		return p.getKey(msg)
+	}
 	if c.details != nil {
 		if key == "esc" {
 			c.details = nil
@@ -297,6 +307,21 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.status = "Stop recording and wait for save"
 			return p, nil
 		}
+	}
+	if c.tab == 1 && !c.rig && !c.scanning && !msg.IsRepeat && p.amp.tone3000Fixture != nil && (key == "1" || key == "2" || key == "3") {
+		p.refreshRecording()
+		if p.take.Busy() {
+			return p, nil
+		}
+		if !p.muted {
+			p.pendingInput = &msg
+			return p, nil
+		}
+		c.get = &tone3000View{
+			parent: p.scanCtx, source: p.amp.tone3000Fixture, selected: -1,
+			retry: p.amp.tone3000Retry, preference: preferences[key[0]-'1'],
+		}
+		return p, c.get.authorize()
 	}
 	if c.tab == 1 && key == "enter" && !c.rig && !c.scanning {
 		c.tab, c.selected = 0, localNAM
@@ -460,7 +485,13 @@ func (p panel) chooserLines(w int, state string) []string {
 		}
 	}
 	if p.pendingInput != nil {
+		if c.tab == 1 {
+			return append(lines, "m Mute for Select", "Enter / Esc Cancel")
+		}
 		return append(lines, "m Mute before typing", "Enter / Esc Cancel")
+	}
+	if c.get != nil {
+		return c.get.getLines(w, p.height)
 	}
 	if c.keep != nil {
 		return c.keepLines(w, p.height)
@@ -482,6 +513,9 @@ func (p panel) chooserLines(w int, state string) []string {
 		}
 		if c.scanning {
 			return append(lines, "Scanning…", "Esc Back")
+		}
+		if p.amp.tone3000Fixture != nil {
+			return append(lines, "Fixture · Select in browser", "1 Clean  2 Crunch  3 High Gain", "Enter Open local .nam…  Esc Back")
 		}
 		return append(lines, "Enter Open local .nam…", "After trial: o then k to keep", "Esc Back")
 	case 2:

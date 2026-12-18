@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -30,6 +31,7 @@ var (
 
 // A zero toneID opens Select. A positive ID requests Load Tone.
 type toneRequest struct {
+	ampCab       bool
 	toneID       int64
 	architecture string // optional browser filter for NAMs
 }
@@ -87,6 +89,10 @@ func selectTone(ctx context.Context, origin, clientID string, request toneReques
 	if request.toneID > 0 {
 		params.Set("prompt", "load_tone")
 		params.Set("tone_id", strconv.FormatInt(request.toneID, 10))
+	}
+	if request.ampCab {
+		params.Set("format", "nam")
+		params.Set("gears", "amp-cab")
 	}
 	if request.architecture != "" {
 		params.Set("architecture", request.architecture)
@@ -228,13 +234,14 @@ func exchange(ctx context.Context, origin string, form url.Values) (selection, e
 	}
 	const limit = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	// A success response must omit the error member, even if empty or null.
 	var token struct {
-		Error   string `json:"error"`
-		Access  string `json:"access_token"`
-		Type    string `json:"token_type"`
-		Seconds int32  `json:"expires_in"`
+		Error   jsontext.Value `json:"error"`
+		Access  string         `json:"access_token"`
+		Type    string         `json:"token_type"`
+		Seconds int32          `json:"expires_in"`
 	}
-	if err != nil || len(data) > limit || json.Unmarshal(data, &token) != nil || token.Error != "" ||
+	if err != nil || len(data) > limit || json.Unmarshal(data, &token) != nil || token.Error != nil ||
 		!strings.EqualFold(token.Type, "bearer") || !bearerToken.MatchString(token.Access) || token.Seconds <= 0 {
 		return selection{}, errExchange
 	}

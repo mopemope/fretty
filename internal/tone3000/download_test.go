@@ -156,6 +156,7 @@ func TestDownloadRevalidation(t *testing.T) {
 		{"source", replaceValue("tone/42", "tone/changed"), nil, errChanged},
 		{"model", nil, replaceValue(`"id":13`, `"id":12`), errChanged},
 		{"tone", nil, replaceValue("42", "41"), errChanged},
+		{"empty error with model", nil, replaceValue("{", `{"error":"",`), errChanged},
 		{"renamed", nil, replaceValue("Two", "Three"), errChanged},
 		{"architecture", nil, replaceValue(`"1"`, `"2"`), errChanged},
 		{"destination", nil, replaceValue("/files/13", "/files/12"), errResponse},
@@ -196,6 +197,16 @@ func TestDownloadFailure(t *testing.T) {
 		{"oversize", namPin, false, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", fmt.Sprint((16<<20)+1))
 			w.WriteHeader(200)
+		}, errResponse},
+		{"chunked NAM oversize", namPin, false, func(w http.ResponseWriter, r *http.Request) {
+			http.NewResponseController(w).Flush()
+			block := make([]byte, 64<<10)
+			for range 256 {
+				if _, err := w.Write(block); err != nil {
+					return
+				}
+			}
+			w.Write([]byte{1})
 		}, errResponse},
 		{"chunked oversize", namPin, true, func(w http.ResponseWriter, r *http.Request) {
 			http.NewResponseController(w).Flush()
