@@ -217,6 +217,13 @@ func (p panel) finishTone3000(msg tone3000Result) (tea.Model, tea.Cmd) {
 				b.tone3000Retry = rate.Until
 			}
 		}
+		// A failed recheck may mean that this Tone or its models are
+		// stale. Require a new explicit Select instead of reusing the page.
+		if v.preference != "" && v.review != nil {
+			v.flow, v.review = nil, nil
+			v.page = tone3000.Page{}
+			v.detail = tone3000.Summary{}
+		}
 		v.status = msg.err.Error()
 		return p, nil
 	}

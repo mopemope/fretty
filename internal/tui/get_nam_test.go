@@ -53,7 +53,7 @@ func TestGetNAMFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"ok", "unknown", "cancel", "denied", "state", "private", "missing credit", "changed", "changed tags", "foreign", "limit", "bad digest", "collision", "before save", "late", "quit", "blur", "shrink"} {
+	for _, mode := range []string{"ok", "unknown", "cancel", "denied", "state", "private", "missing credit", "changed", "changed weights", "missing weights", "changed tags", "foreign", "limit", "bad digest", "collision", "before save", "late", "quit", "blur", "shrink"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			p := ampPanel(dir)
@@ -110,7 +110,7 @@ func TestGetNAMFixture(t *testing.T) {
 					if q.Get("architecture") != "1" || q.Get("tone_id") != "42" || q.Get("page") != "1" {
 						t.Error("unexpected models request")
 					}
-					io.WriteString(w, `{"page":1,"page_size":3,"total":2,"total_pages":1,"data":[{"id":13,"tone_id":42,"name":"Crunch","architecture_version":1},{"id":9,"tone_id":42,"name":"Crunch","architecture_version":1}]}`)
+					io.WriteString(w, `{"page":1,"page_size":3,"total":2,"total_pages":1,"data":[{"id":13,"tone_id":42,"name":"Crunch","architecture_version":1},{"id":9,"tone_id":42,"name":"Crunch","architecture_version":1,"content_hash":"weights-only"}]}`)
 				case "/api/v1/models/9":
 					if mode == "limit" {
 						w.Header().Set("Retry-After", "120")
@@ -124,7 +124,14 @@ func TestGetNAMFixture(t *testing.T) {
 					if mode == "foreign" {
 						origin = other.URL
 					}
-					fmt.Fprintf(w, `{"id":9,"tone_id":42,"name":%q,"architecture_version":1,"content_hash":"weights-only","model_url":"%s/files/9"}`, name, origin)
+					weights := "weights-only"
+					switch mode {
+					case "changed weights":
+						weights = "different"
+					case "missing weights":
+						weights = ""
+					}
+					fmt.Fprintf(w, `{"id":9,"tone_id":42,"name":%q,"architecture_version":1,"content_hash":%q,"model_url":"%s/files/9"}`, name, weights, origin)
 				case "/files/9":
 					files.Add(1)
 					if mode == "bad digest" {
@@ -266,7 +273,10 @@ func TestGetNAMFixture(t *testing.T) {
 				if sendLibrary(&p, '1') != nil {
 					t.Fatal("retried early")
 				}
-			case "changed", "changed tags", "foreign":
+			case "changed", "changed weights", "missing weights", "changed tags", "foreign":
+				if p.chooser.get.flow != nil || len(p.chooser.get.page.Models) != 0 {
+					t.Fatal("stale model still selectable")
+				}
 				if files.Load() != 0 || stage != nil {
 					t.Fatal("fetched changed model")
 				}

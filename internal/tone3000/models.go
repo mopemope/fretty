@@ -184,6 +184,9 @@ func (v *toneView) confirmReplacement(id int64) error {
 
 // Discard model_url at this stage. Choosing a model does not fetch a file.
 type model struct {
+	// Compare the provider's weight identity when it was listed. This
+	// cannot replace the independent digest of the complete file.
+	ContentHash  string         `json:"content_hash"`
 	ID           int64          `json:"id"`
 	ToneID       int64          `json:"tone_id"`
 	Name         string         `json:"name"`

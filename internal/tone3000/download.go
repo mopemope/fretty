@@ -73,7 +73,8 @@ func (v *toneView) downloadChosen(ctx context.Context, id int64, expected string
 		return nil, err
 	}
 	if fresh.Error != "" || fresh.ID != id || fresh.ToneID != chosen.ToneID ||
-		fresh.Name != chosen.Name || !fresh.matchesArchitecture(v.architecture) {
+		fresh.Name != chosen.Name || !fresh.matchesArchitecture(v.architecture) ||
+		(chosen.ContentHash != "" && fresh.ContentHash != chosen.ContentHash) {
 		return nil, errChanged
 	}
 	// This exact per-ID route belongs to the test server, not a production API.
