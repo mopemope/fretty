@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/viewport"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/library"
@@ -201,7 +202,6 @@ func scrollTop(key string, top, n, last int) int {
 
 func (d *entryDetails) move(key string, w, height int) {
 	n := d.layout(w, height)
-	last := max(0, len(d.rows)-n)
 	field := d.field
 	count := len(d.pages[d.page].fields)
 	switch key {
@@ -224,7 +224,24 @@ func (d *entryDetails) move(key string, w, height int) {
 			field = index
 		}
 	default:
-		d.top = scrollTop(key, d.top, n, last)
+		v := viewport.New(viewport.WithWidth(w), viewport.WithHeight(n))
+		v.SetContentLines(d.rows)
+		v.SetYOffset(d.top)
+		switch key {
+		case "up":
+			v.ScrollUp(1)
+		case "down":
+			v.ScrollDown(1)
+		case "pgup":
+			v.PageUp()
+		case "pgdown":
+			v.PageDown()
+		case "home":
+			v.GotoTop()
+		case "end":
+			v.GotoBottom()
+		}
+		d.top = v.YOffset()
 	}
 	if field != d.field {
 		d.field, d.top, d.rows = field, 0, nil
@@ -234,6 +251,7 @@ func (d *entryDetails) move(key string, w, height int) {
 func (b *browser) detailLines(title string, w, height int) []string {
 	d := b.details
 	n := d.layout(w, height)
+	// Keep the original bytes, including spaces at wrap boundaries.
 	end := min(d.top+n, len(d.rows))
 	lines := make([]string, n+5)
 	lines[0] = title

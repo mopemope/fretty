@@ -244,24 +244,27 @@ func TestChooseNAM(t *testing.T) {
 	for _, size := range [][2]int{{38, 10}, {38, 11}, {80, 24}} {
 		p := ampPanel(root)
 		p.width, p.height = size[0], size[1]
-		panelView(t, p, "Muted", "Dry", "o Choose NAM", "u Unmute")
+		panelView(t, p, "Muted", "Dry", "o Tones", "u Unmute")
 		sendLibrary(&p, 'u')
 		sendLibrary(&p, 'k')
 		sendLibrary(&p, tea.KeyF1)
-		panelView(t, p, "› Choose NAM")
+		panelView(t, p, "› Tones")
 		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
-		panelView(t, p, "Current: BYPASS", "Selected: Clean amp.nam", "one", "two", "Enter Load muted", "Esc Back")
+		panelView(t, p, "Playing: Dry", "› Clean amp.nam", "one", "two", "Enter Load muted", "Esc Back")
 		sendLibrary(&p, tea.KeyDown)
 		sendLibrary(&p, '/')
 		if p.muted || !p.clicking || p.browser != nil {
 			t.Fatal("browse affected audio")
 		}
 		panelView(t, p, "m Mute before typing")
+		if sendLibrary(&p, tea.KeyEnter) != nil || p.muted {
+			t.Fatal("Enter after rejected search loaded a NAM")
+		}
 		cmd := sendLibrary(&p, tea.KeyEnter)
 		if !p.muted || p.clicking || p.amp.Next != nil || sendLibrary(&p, tea.KeyEnter) != nil {
 			t.Fatal("early or duplicate restart")
 		}
-		panelView(t, p, "Preparing", "Current: BYPASS")
+		panelView(t, p, "Preparing", "Playing: Dry")
 		deliverAmp(t, &p, cmd)
 		if !p.quitting || p.amp.Next == nil || p.amp.Next.Preset.ModelFile != filepath.Join(root, "two", "Clean amp.nam") || !p.amp.Next.Mono.Muted() {
 			t.Fatal(p.View().Content)
@@ -318,7 +321,7 @@ func TestChooseLocalNAM(t *testing.T) {
 	for dir, want := range map[string]string{"": "model_dir unset", empty: "No usable NAM files", filepath.Join(empty, "missing"): "model_dir unavailable"} {
 		p := ampPanel(dir)
 		deliverAmp(t, &p, sendLibrary(&p, 'o'))
-		panelView(t, p, want, "Open local .nam…", "BYPASS")
+		panelView(t, p, want, "Open local .nam…", "Use dry input")
 		for _, event := range []recording.Status{{Preparing: true}, {Active: true}, {Saving: true}} {
 			p.recorder = &testRecorder{event}
 			sendLibrary(&p, tea.KeyEnter)

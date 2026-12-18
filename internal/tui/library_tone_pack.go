@@ -18,6 +18,11 @@ import (
 )
 
 type tonePackView struct {
+	list                         rows[namChoice]
+	matches                      []int // indexes in the immutable folder snapshot
+	input                        fieldInput
+	query, text                  string
+	editing                      bool
 	fixture                      *library.Entry
 	packs                        []library.TonePack
 	base                         config.Preset
@@ -43,11 +48,31 @@ func (b *browser) openPack(live config.Preset) {
 		}
 	}
 	v.packs = b.session.TonePacks(v.kind)
+	v.filter("")
 	b.pack = v
 }
 
+func (v *tonePackView) filter(query string) {
+	v.query = query
+	v.matches = v.matches[:0]
+	needle := strings.ToLower(query)
+	var ids []namChoice
+	if len(v.packs) > 0 {
+		for i, e := range v.packs[v.folder].Entries {
+			if needle == "" || strings.Contains(strings.ToLower(e.Name), needle) || strings.Contains(strings.ToLower(filepath.Base(e.Path)), needle) {
+				v.matches = append(v.matches, i)
+				ids = append(ids, namChoice{e.Path, e.Hash})
+			}
+		}
+	}
+	v.list.reset(ids)
+	if len(v.matches) > 0 && !slices.Contains(v.matches, v.row) {
+		v.row = v.matches[0]
+	}
+}
+
 func (v *tonePackView) entry() (e library.Entry) {
-	if len(v.packs) > 0 && len(v.packs[v.folder].Entries) > 0 {
+	if len(v.matches) > 0 {
 		e = v.packs[v.folder].Entries[v.row]
 	}
 	return e
@@ -111,8 +136,26 @@ func (p panel) packKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if v.editing {
+		switch key {
+		case "esc":
+			v.editing = false
+		case "enter":
+			v.filter(v.text)
+			v.editing = false
+		default:
+			v.text = v.input.edit(v.text, msg, library.QueryInputLimit)
+		}
+		return p, nil
+	}
 	e := v.entry()
 	switch key {
+	case "/":
+		if !p.muted && !b.session.Offline {
+			p.pendingInput = &msg
+			return p, nil
+		}
+		v.editing, v.text = true, v.query
 	case "q":
 		return p.leaveLibrary(true)
 	case "esc":
@@ -129,6 +172,7 @@ func (p panel) packKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		v.packs = b.session.TonePacks(v.kind)
 		v.folder, v.row = 0, 0
+		v.filter("")
 	case "pgup", "pgdown":
 		delta := 1
 		if key == "pgup" {
@@ -136,9 +180,10 @@ func (p panel) packKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		v.folder = max(0, min(v.folder+delta, len(v.packs)-1))
 		v.row = 0
+		v.filter("")
 	case "up", "down":
-		if len(v.packs) > 0 {
-			v.row = scrollTop(key, v.row, 1, max(0, len(v.packs[v.folder].Entries)-1))
+		if len(v.matches) > 0 {
+			v.row = v.matches[v.list.move(msg, slices.Index(v.matches, v.row), 1)]
 		}
 	case "j", "l":
 		step := 1
@@ -289,6 +334,7 @@ func (p *panel) resumePack() {
 		base: h.Base, candidate: h.Candidate, kind: h.Kind, packs: s.TonePacks(h.Kind),
 		folder: h.Folder, row: h.Row, stage: h.Stage, active: h.Active, restarted: true,
 	}
+	b.pack.filter("")
 	if h.Fixture != nil {
 		b.pack.setFixture(*h.Fixture)
 	}
@@ -308,7 +354,7 @@ func (p panel) packLines() []string {
 		return []string{"Local Tone Pack", "Muted · Switching"}
 	}
 	state := "Choose a file"
-	footer := "Enter Try  + Add  Esc Back"
+	footer := shortHelp(binding("Enter", "Try"), binding("+", "Add"), binding("Esc", "Back"))
 	move := "Tab Kind  PgUp/Dn Folder  j/l Stage"
 	target, exists := v.target()
 	stage := "Target: add first stage"
@@ -389,8 +435,41 @@ func (p panel) packLines() []string {
 	if !b.session.Offline && p.muted && !strings.Contains(state, "Muted") {
 		state = "Muted • " + state
 	}
-	return []string{"Local Tone Pack • " + strings.ToUpper(v.kind), stage, state, folder, file, author,
-		strings.TrimSpace(status), move, footer}
+	lines := []string{"Local Tone Pack • " + strings.ToUpper(v.kind), stage, state, folder}
+	if v.editing {
+		return append(lines, "Search / "+v.input.view(v.text, p.contentWidth()-9), "Enter Search  Esc Back")
+	}
+	if len(v.matches) > 0 && !v.active && !b.switching && !v.confirmKind && !v.correction {
+		cursor := slices.Index(v.matches, v.row)
+		n := min(len(v.matches), p.height-8)
+		width := p.contentWidth()
+		lw := width
+		if width >= minPaneWidth {
+			lw = (width - 3) / 2
+		}
+		labels := v.list.lines(cursor, lw, n, func(id namChoice, _ int) string {
+			if id.path == v.entry().Path {
+				return file
+			}
+			return cleanLabel(filepath.Base(id.path))
+		})
+		if lw != width {
+			e := v.entry()
+			details := []string{"Candidate", cleanLabel(filepath.Base(e.Path)), cleanLabel(e.Author), cleanLabel(e.Gear), cleanLabel(e.License)}
+			if extra := min(len(details), p.height-8) - len(labels); extra > 0 {
+				labels = append(labels, make([]string, extra)...)
+			}
+			labels = joinPanes(labels, details, lw, width-lw-3)
+		}
+		lines = append(lines, labels...)
+		footer += "  / Search"
+	} else {
+		if v.query != "" && len(v.matches) == 0 {
+			file = "No matches · / Search"
+		}
+		lines = append(lines, file)
+	}
+	return append(lines, author, strings.TrimSpace(status), move, footer)
 }
 
 type packInfo struct {
@@ -421,4 +500,5 @@ func (v *tonePackView) setFixture(entry library.Entry) {
 	v.kind = entry.Kind
 	v.packs = []library.TonePack{{Folder: "TONE3000 test fixture", Entries: []library.Entry{entry}}}
 	v.fixture = &entry
+	v.filter("")
 }

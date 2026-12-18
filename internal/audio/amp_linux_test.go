@@ -148,7 +148,7 @@ func TestAmpRestart(t *testing.T) {
 					}
 				}
 			}
-			wait("o Choose NAM")
+			wait("o Tones")
 			if rollback {
 				write(cfg.ModelFile, "broken")
 				send("b")
@@ -169,7 +169,7 @@ func TestAmpRestart(t *testing.T) {
 				wait("F5 Rescan ·")
 				send("q")
 			default:
-				frame := wait("o Choose NAM")
+				frame := wait("o Tones")
 				for _, label := range []string{"Muted", "u Unmute", "+3 dB", "-18 dB", "121 BPM"} {
 					if !strings.Contains(frame, label) {
 						t.Fatalf("missing %s %q", label, frame)
@@ -199,7 +199,7 @@ func TestAmpRestart(t *testing.T) {
 					send("o")
 					wait("Rescan")
 					send("\x1b[B\x1b[B\r")
-					if f := wait("o Choose NAM"); !strings.Contains(f, "Dry") {
+					if f := wait("o Tones"); !strings.Contains(f, "Dry") {
 						t.Fatal(f)
 					}
 				}

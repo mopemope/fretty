@@ -2,7 +2,7 @@
 
 ## Try one file first
 
-A single NAM needs no Rig. After [device setup](../README.md#play-through-your-own-hardware), open `fretty tui` and press **o** or **F1 → Choose NAM**. Select a file from `model_dir` or use **Open local .nam…** while muted. Enter loads it muted for this session. Check silence and PRE before pressing `u`. Choose BYPASS to return to dry input. See the [NAM quickstart](../README.md#choose-a-nam-model) for recording and switching limits.
+A single NAM needs no Rig. After [device setup](../README.md#play-through-your-own-hardware), open `fretty tui` and press **o** or **F1 → Tones**. Select a file from `model_dir` or use **Open local .nam…** while muted. Enter loads it muted for this session. Check silence and PRE before pressing `u`. Choose **Use dry input** to return to dry input. See the [NAM quickstart](../README.md#choose-a-nam-model) for recording and switching limits.
 
 ## Build a Rig
 
@@ -32,7 +32,7 @@ Slots belong to the active Library and keep their numbers across restarts and re
 
 ## Audition a Local Tone Pack
 
-In Library, press F6 to open Local Tone Pack. Tab switches NAM and IR, Page Up and Page Down choose one folder, and ↑/↓ pick a file. The folders come from the configured model and IR directories. Press a to inspect the selected file and check compatibility, then Esc to return. Use j/l to choose the target stage before Enter to try a replacement, or use + to add a stage.
+In Library, press F6 to open Local Tone Pack. Tab switches NAM and IR, Page Up and Page Down choose one folder, and ↑/↓ pick a file. The folders come from the configured model and IR directories. An explicit `--library DIR` sets the NAM root for that session. While muted or offline, use `/` to search the current folder and Enter to confirm the filter. Press a to inspect the selected file and check compatibility, then Esc to return. Use j/l to choose the target stage before Enter to try a replacement, or use + to add a stage.
 
 The preview starts from the current playing Rig. Esc or n restores it. Press y to keep the single stage edit in the draft, then use Library Undo or Save As as usual. If the draft has no matching target stage, return from the preview and select a different stage. Offline, the same controls review and edit the draft. Check the displayed stage, output level, and cabinet roles when comparing. If the new file cannot use the original NAM correction, Esc cancels or c explicitly tries the candidate with the listed correction disabled. When a switch requires a muted restart, press u to hear the preview.
 

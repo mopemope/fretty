@@ -237,7 +237,7 @@ func TestAmpPriority(t *testing.T) {
 	p.recorder = &testRecorder{}
 	p.held.Output = 1
 	p.take.Err = io.ErrShortWrite
-	panelView(t, p, "Muted", "音", "WAV error", "CLIP", "o Choose NAM", "u Unmute")
+	panelView(t, p, "Muted", "音", "WAV error", "CLIP", "o Tones", "u Unmute")
 	sendLibrary(&p, 'b')
 	panelView(t, p, "Dry", "BYPASS", "u Unmute")
 	p.amp.Disabled = "--diagnostics --oversample 2"
