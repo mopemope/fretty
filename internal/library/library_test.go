@@ -130,6 +130,25 @@ func TestSaveAs(t *testing.T) {
 	}
 }
 
+func TestEditorSaveAsRejectsLinkedRigDirectory(t *testing.T) {
+	models, preset := fixture(t)
+	destination := t.TempDir()
+	link := filepath.Join(t.TempDir(), "rigs")
+	if err := os.Symlink(destination, link); err != nil {
+		t.Fatal(err)
+	}
+	c, err := ScanEditor(config.Config{RigDir: link, AssetDirs: config.AssetDirs{ModelDir: models}})
+	if err != nil || c.Skipped != 1 || len(c.Entries) != 1 {
+		t.Fatal(c, err)
+	}
+	if err := SaveAs(c.Dir, "saved.toml", preset); err == nil || !strings.Contains(err.Error(), "regular Rig directory") {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(destination); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+}
+
 func TestDraftHistory(t *testing.T) {
 	dir, p := fixture(t)
 	c, err := Scan(dir)

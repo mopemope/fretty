@@ -87,8 +87,11 @@ func TestEditorFeedback(t *testing.T) {
 		}
 		check(true, "Rig Stage 1/1", "› Mix  100.0%", "Out of range")
 		s.Return = &library.Ready{}
-		p.browser.status = "Switch failed"
-		check(true, "y Keep / n Revert", "Switch failed", "› Mix  100.0%")
+		p.browser.notice, p.browser.status = "Switch failed", "Preparation failed"
+		check(true, "Rig Stage 1/1", "y Keep / n Revert", "Switch failed", "› Mix  100.0%")
+		if p.height > 10 {
+			check(true, "Preparation failed")
+		}
 		key('y')
 		key(tea.KeyLeft)
 		check(false, "› Mix  99.0%")

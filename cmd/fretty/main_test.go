@@ -419,3 +419,83 @@ func TestConfigPathsAndExplicitLibrary(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestExplicitTUIModel(t *testing.T) {
+	root := t.TempDir()
+	configDir, cwd := filepath.Join(root, "settings"), filepath.Join(root, "cwd")
+	for _, dir := range []string{filepath.Join(configDir, "models"), cwd} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(configDir, "config.toml")
+	body := []byte("model_file = 'previous.nam'\nmodel_dir = 'models'\nschema_version = 1\n[audio]\ninput_device = 'in'\noutput_device = 'out'\n")
+	if err := os.WriteFile(path, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	model, err := os.ReadFile("../../internal/nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configDir, "models", "local.nam"), model, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cwd, "broken.nam"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	overflow := `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":513,"bias":true},"weights":[` + strings.Repeat("0,", 512) + `3e38,3.4e38]}`
+	if err := os.WriteFile(filepath.Join(cwd, "overflow.nam"), []byte(overflow), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(cwd)
+	base := []string{"tui", "--file", path}
+	for _, tc := range []struct {
+		model, want string
+	}{
+		{"local.nam", "no such file or directory"},
+		{"broken.nam", "Cannot initialize NAM model"},
+		{"overflow.nam", "Non-finite output"},
+	} {
+		var out, stderr bytes.Buffer
+		if code := run(append(base, "--model", tc.model), &out, &stderr); code != 1 || out.Len() != 0 ||
+			!strings.Contains(stderr.String(), tc.want) || !strings.Contains(stderr.String(), "try BYPASS") {
+			t.Fatal(code, out.String(), stderr.String())
+		}
+	}
+	if err := os.WriteFile("local.nam", model, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	if code := run(append(base, "--model", "local.nam", "--block-frames", "256"), &out, &stderr); code != 1 ||
+		!(strings.Contains(stderr.String(), "requires a terminal") || strings.Contains(stderr.String(), "make build-audio")) {
+		t.Fatal(code, out.String(), stderr.String())
+	}
+	for _, extra := range [][]string{{}, {""}, {"--rig"}, {"local.nam", "--block-frames", "65"}, {"local.nam", "--block-frames", "256", "--library"}} {
+		out.Reset()
+		stderr.Reset()
+		if code := run(append(append(base, "--model"), extra...), &out, &stderr); code != 2 {
+			t.Fatal(extra, code, out.String(), stderr.String())
+		}
+	}
+	for _, other := range [][]string{{"--rig", "rig.toml"}, {"--preset", "preset.toml"}, {"--riff"}, {"--demo"}, {"--library"}} {
+		for _, opts := range [][]string{
+			append([]string{"--model", "local.nam"}, other...),
+			append(append([]string{}, other...), "--model", "local.nam"),
+		} {
+			stderr.Reset()
+			if code := run(append(base, opts...), &out, &stderr); code != 2 {
+				t.Fatal(opts, code, out.String(), stderr.String())
+			}
+		}
+	}
+	for _, key := range []string{"--library", "--preset", "--rig", "--file"} {
+		stderr.Reset()
+		if code := run([]string{"tui", key, "--model"}, &out, &stderr); code != 2 {
+			t.Fatal(key, code, out.String(), stderr.String())
+		}
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(body, after) {
+		t.Fatal("device configuration changed", err)
+	}
+}

@@ -33,12 +33,7 @@ func prepare(preset config.Preset) (*dsp.Mono, error) {
 	if preset.ModelFile == "" {
 		return &dsp.Mono{}, nil
 	}
-	mono, err := dsp.LoadNAM(preset.ModelFile)
-	if err != nil {
-		return nil, err
-	}
-	mono.SetGains(preset.InputDB, preset.OutputDB)
-	return mono, nil
+	return PrepareNAM(preset, false)
 }
 
 var (
@@ -60,13 +55,13 @@ func (r *route) faultError() error {
 }
 
 // Run starts a replacement only after runStream has joined all old callbacks.
-func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string) error {
-	return runWith(ctx, cfg, in, w, interactive, path, open)
+func Run(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, prepared *dsp.Mono) error {
+	return runWith(ctx, cfg, in, w, interactive, path, prepared, open)
 }
 
 type openStream func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis, *recorder) (*stream, error)
 
-func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, start openStream) (err error) {
+func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, path string, prepared *dsp.Mono, start openStream) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -79,7 +74,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	}
 	var catalog *library.Catalog
 	if withLibrary {
-		catalog, err = library.ScanConfig(cfg)
+		catalog, err = library.ScanEditor(cfg)
 		if err != nil {
 			return err
 		}
@@ -100,7 +95,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 	}
 	if !withLibrary {
-		return runStream(ctx, cfg, in, w, interactive, d, nil, nil, start)
+		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start)
 	}
 	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
 	session.RestoreSelection()

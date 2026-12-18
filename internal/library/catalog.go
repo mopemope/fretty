@@ -48,6 +48,7 @@ type Catalog struct {
 	directories [4]config.DirectorySetting
 	folders     []string // One explicit root or four configured slots, including missing directories.
 	roots       []string
+	editor      bool // Keep the configured Library open so missing paths can be repaired and rescanned.
 	dirs        config.AssetDirs
 	Dir         string
 	Entries     []Entry
@@ -68,7 +69,7 @@ func Scan(dir string) (*Catalog, error) {
 }
 
 func ScanWithDirs(dir string, dirs config.AssetDirs) (*Catalog, error) {
-	c, err := scan([]string{dir}, dirs)
+	c, err := scan([]string{dir}, dirs, false)
 	if err != nil {
 		return nil, err
 	}
@@ -79,17 +80,36 @@ func ScanWithDirs(dir string, dirs config.AssetDirs) (*Catalog, error) {
 // ScanConfig combines the configured folders under one traversal budget.
 // An explicit directory keeps the original single-folder behavior.
 func ScanConfig(cfg config.Config) (*Catalog, error) {
+	return scanConfig(cfg, false)
+}
+
+// ScanEditor can represent a configuration with no available asset roots.
+// Explicit --library overrides still require an existing directory.
+func ScanEditor(cfg config.Config) (*Catalog, error) {
+	return scanConfig(cfg, true)
+}
+
+func scanConfig(cfg config.Config, editor bool) (*Catalog, error) {
 	folders := []string{cfg.RigDir, cfg.ModelDir, cfg.IRDir, cfg.PresetDir}
 	if cfg.LibraryDir != "" {
 		folders = []string{cfg.LibraryDir}
 	}
-	c, err := scan(folders, cfg.AssetDirs)
+	c, err := scan(folders, cfg.AssetDirs, editor)
 	if err != nil {
 		return nil, err
 	}
 	c.configPath = cfg.SourcePath
 	c.directories = cfg.LibraryDirectories()
 	return c, nil
+}
+
+// NAMFolder reports the active NAM root as seen at the last scan.
+func (c *Catalog) NAMFolder() (path string, available bool) {
+	path = c.dirs.ModelDir
+	if len(c.folders) == 1 {
+		path = c.folders[0]
+	}
+	return path, slices.Contains(c.roots, path)
 }
 
 // Paths reports the last successful scan, including settings overridden by --library.
@@ -106,7 +126,7 @@ func (c *Catalog) Rescan() (*Catalog, error) {
 	var next *Catalog
 	var err error
 	if c.configPath == "" {
-		next, err = scan(c.folders, c.dirs)
+		next, err = scan(c.folders, c.dirs, c.editor)
 		if err == nil {
 			next.directories = c.directories
 		}
@@ -122,7 +142,7 @@ func (c *Catalog) Rescan() (*Catalog, error) {
 		if len(c.folders) == 1 {
 			cfg.LibraryDir = c.folders[0]
 		}
-		next, err = ScanConfig(cfg)
+		next, err = scanConfig(cfg, c.editor)
 	}
 	if err != nil {
 		return nil, err
@@ -138,7 +158,7 @@ func (c *Catalog) Rescan() (*Catalog, error) {
 	return next, nil
 }
 
-func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
+func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error) {
 	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
 		if *base != "" {
 			abs, err := filepath.Abs(*base)
@@ -148,7 +168,7 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 			*base = abs
 		}
 	}
-	c := &Catalog{dirs: dirs, folders: make([]string, len(folders))}
+	c := &Catalog{dirs: dirs, folders: make([]string, len(folders)), editor: editor && len(folders) > 1}
 	var missing error
 	for i, folder := range folders {
 		if folder == "" {
@@ -176,11 +196,18 @@ func scan(folders []string, dirs config.AssetDirs) (*Catalog, error) {
 			return nil, err
 		}
 		if !st.IsDir() {
+			if c.editor {
+				c.skip(root, "", "Choose a regular directory")
+				continue
+			}
 			return nil, errors.New("Choose a regular directory")
 		}
 		c.roots = append(c.roots, root)
 	}
 	if len(c.roots) == 0 {
+		if c.editor {
+			return c, nil
+		}
 		if missing != nil {
 			return nil, missing
 		}

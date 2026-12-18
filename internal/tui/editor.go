@@ -16,15 +16,18 @@ type editor struct {
 	page, block, field, band int
 }
 
-func (e *editor) editKey(key string, repeat bool, c *dsp.Controls) bool {
-	if key == "e" {
-		if !repeat {
-			e.page = (e.page + 1) % 5
-			e.field = 0
-			e.editNotice = ""
-		}
-		return true
+func (p *panel) goPage(page int) {
+	if page == p.page {
+		return
 	}
+	if p.page == 0 {
+		p.stopRecording()
+	}
+	p.page, p.field = page, 0
+	p.editNotice = ""
+}
+
+func (e *editor) editKey(key string, c *dsp.Controls) bool {
 	if e.page == 0 {
 		return false
 	}
@@ -161,34 +164,35 @@ func branchLabel(branch string) string {
 	}
 }
 
-func (e editor) renderEdit(lines []string, w int, c *dsp.Controls) {
+var pageNames = [...]string{"Amp", "Rig", "Gate", "EQ", "Master"}
+
+func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, field, detail, keys string) {
 	v := c.Settings()
-	page := [5]string{"", "Rig", "Gate", "EQ", "Master"}[e.page]
-	// Preview reserves rows 2 and 7 for confirmation and status.
-	lines[3] = "› " + e.parameter(&v, 0)
-	lines[7] = "[e] Rig / Gate / EQ / Master / Back"
-	lines[8] = "↑↓ Select   ←→ Change"
+	page := pageNames[e.page]
+	field = "› " + e.parameter(&v, 0)
+	keys = "↑↓ Select   ←→ Change"
 	if e.page == 1 || e.page == 3 {
 		block := e.rig.Blocks[e.block]
 		b := v.Blocks[e.block]
-		lines[1] = ansi.Truncate(fmt.Sprintf("%s Stage %d/%d %s %s %s", page, e.block+1, len(e.rig.Blocks), branchLabel(block.Branch), on(!b.Bypass), strconv.Quote(block.ID)), w, "…")
-		lines[2] = fmt.Sprintf("IN %+d OUT %+d Mix %.0f%% %s", b.InDB, b.OutDB, 100*b.Mix, strings.ToUpper(b.EQ.Position))
-		lines[8] = "j/l Stage   " + lines[8]
+		stage = ansi.Truncate(fmt.Sprintf("%s Stage %d/%d %s %s %s", page, e.block+1, len(e.rig.Blocks), branchLabel(block.Branch), on(!b.Bypass), strconv.Quote(block.ID)), w, "…")
+		summary = fmt.Sprintf("IN %+d OUT %+d Mix %.0f%% %s", b.InDB, b.OutDB, 100*b.Mix, strings.ToUpper(b.EQ.Position))
+		keys = "j/l Stage   " + keys
 		if e.page == 3 {
 			band := b.EQ.Bands[e.band]
-			lines[5] = fmt.Sprintf("Band %d %s %s", e.band+1, band.Kind, on(band.Enabled))
+			detail = fmt.Sprintf("Band %d %s %s", e.band+1, band.Kind, on(band.Enabled))
 		} else {
 			adj := c.Correction(e.block)
-			lines[5] = fmt.Sprintf("Trim IN %+.1f OUT %+.1f dB", adj.Input, adj.Output)
+			detail = fmt.Sprintf("Trim IN %+.1f OUT %+.1f dB", adj.Input, adj.Output)
 		}
 	} else {
-		lines[1] = page + " All"
-		lines[2], lines[5] = "", ""
+		stage = page + " All"
+		summary, detail = "", ""
 	}
 	if e.editNotice != "" {
-		lines[5] = e.editNotice
+		detail = e.editNotice
 		if e.page == 3 {
-			lines[5] = fmt.Sprintf("Band %d  %s", e.band+1, e.editNotice)
+			detail = fmt.Sprintf("Band %d  %s", e.band+1, e.editNotice)
 		}
 	}
+	return
 }

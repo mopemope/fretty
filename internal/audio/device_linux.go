@@ -20,10 +20,8 @@ import (
 // human-readable description. Reject aliases and monitor sources.
 func pulseID(name string) (malgo.DeviceID, error) {
 	var id malgo.DeviceID
-	if len(name) == 0 || len(name) >= 256 || strings.ContainsAny(name, "\x00@") ||
-		strings.TrimSpace(name) != name || name == "default" || strings.HasSuffix(name, ".monitor") ||
-		name == "YOUR_INPUT" || name == "YOUR_OUTPUT" {
-		return id, errors.New("Specify both PulseAudio source and sink names")
+	if err := config.ValidatePulseName(name); err != nil {
+		return id, err
 	}
 	copy(id[:], name)
 	return id, nil

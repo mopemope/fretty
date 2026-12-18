@@ -113,7 +113,7 @@ func nullLibrary(t *testing.T, mode string) {
 		cfg.ModelDir, cfg.RigDir = dir, t.TempDir()
 		report = ""
 	}
-	go func() { done <- runWith(ctx, cfg, in, screen, true, report, start) }()
+	go func() { done <- runWith(ctx, cfg, in, screen, true, report, nil, start) }()
 	sequence := []string{"i\tf\rdv", "n", "q"}
 	if live {
 		sequence = []string{"ug\tf\rdv", "q"}

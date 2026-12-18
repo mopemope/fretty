@@ -395,7 +395,7 @@ func nullDiagnostic(t *testing.T, a config.Audio, m *dsp.Mono, d *diagnostics) {
 func TestDiagnosticsCompareModelFailure(t *testing.T) {
 	path := t.TempDir() + "/report"
 	cfg := config.Config{Preset: config.Preset{ModelFile: path + ".missing"}, Oversample: true, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
-	if err := runWith(t.Context(), cfg, nil, io.Discard, false, path, nil); err == nil {
+	if err := runWith(t.Context(), cfg, nil, io.Discard, false, path, nil, nil); err == nil {
 		t.Fatal("missing model")
 	}
 	var out strings.Builder
@@ -413,7 +413,7 @@ func TestDiagnosticsCompareIRStartup(t *testing.T) {
 	start := func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis, *recorder) (*stream, error) {
 		return nil, stop
 	}
-	err := runWith(t.Context(), cfg, nil, io.Discard, false, path, start)
+	err := runWith(t.Context(), cfg, nil, io.Discard, false, path, nil, start)
 	if !errors.Is(err, stop) || !strings.Contains(err.Error(), "No NAM") || strings.Contains(err.Error(), "NAM 1x") {
 		t.Fatal(err)
 	}

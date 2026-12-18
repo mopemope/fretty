@@ -127,7 +127,7 @@ func TestLibraryEmptyHintsAndModes(t *testing.T) {
 	p.width, p.height = 38, 10
 	sendLibrary(&p, 'o')
 	sendLibrary(&p, 'g')
-	checkLibraryView(t, p, "Offline  ★  RECENT", "No files", "F2", "F5")
+	checkLibraryView(t, p, "Offline  ★  RECENT", "No usable NAM files", "F2", "F5")
 	p.browser.session.Skipped = 1
 	checkLibraryView(t, p, "F3", "Skipped", "F5")
 	p.browser.session.Skipped = 0
@@ -152,9 +152,13 @@ func TestLibraryEmptyHintsByTab(t *testing.T) {
 			p := openOfflineLibrary(t, root)
 			p.width, p.height = 38, 10
 			for _, kind := range libraryKinds {
-				want := "None: No files F2 Paths F5 Refresh"
+				want := "None: No files in this tab"
 				switch {
-				case kind == "all", kind == "nam" && name == "broken.NAM", kind == "ir" && name == "large.wav":
+				case kind == "nam" && name == "broken.NAM":
+					want = "NAM files skipped · F3 details"
+				case kind == "nam":
+					want = "No usable NAM files"
+				case kind == "all", kind == "ir" && name == "large.wav":
 					want = "None: F3 Skipped/errors F5 Refresh"
 				case name == "broken.toml" && (kind == "preset" || kind == "rig"):
 					want = "None: F2 Paths F3 Skipped F5 Refresh"
@@ -166,8 +170,12 @@ func TestLibraryEmptyHintsByTab(t *testing.T) {
 				t.Fatal(err)
 			}
 			rescanLibrary(t, &p)
-			for range libraryKinds {
-				checkLibraryView(t, p, "None: No files F2 Paths F5 Refresh")
+			for _, kind := range libraryKinds {
+				want := "None: No files in this tab"
+				if kind == "all" || kind == "nam" {
+					want = "No usable NAM files"
+				}
+				checkLibraryView(t, p, want)
 				sendLibrary(&p, tea.KeyTab)
 			}
 		})
