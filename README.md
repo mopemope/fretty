@@ -69,7 +69,7 @@ Press **o Tones** and use ↑/↓ and Enter to choose a fictional standalone NAM
 
 - Try `o` → Enter for **Ember 45.nam**, then `c` → Enter to add a Cab IR. Press `c` → ↓ → Enter to replace it, or `c` → End → Enter to remove it. Esc cancels. Cab changes keep your knob settings.
 - With a standalone NAM selected, adjust the knobs and press **s Save Rig**. Type a name and press Enter. Switch tones, then press `o` → End → Enter to recall the latest **SAVED** Rig. Demo saves stay in memory until you quit.
-- Press `o` and select a **RIG** row to preview a pedal, amp and cabinet together. Loading a tone resets the knobs to that tone’s defaults and clears any standalone Cab IR.
+- Start with **Sunset Crunch** or select a **RIG** or **SAVED** row. Press `c` → ↓ → Enter to swap cabinets, adjust the knobs, then press `s` → `y` to overwrite the session copy. Try `c` → End → Enter to remove the cabinet, then Shift+S to save a different version. Reload either from **o Tones**. Quitting discards all demo edits.
 
 Each load or removal mutes the demo. Press `u` to resume the POST meter. These previews are visual only. No captures or impulse responses are loaded, and the meters keep using the same synthetic signal.
 
@@ -140,6 +140,16 @@ In a standard `fretty tui` session (including `--model` or `--rig`), press **o T
 
 Open **o Tones** again to switch back to a **NAM** row. A standalone NAM inherits the current gain targets and starts without a separate Cab IR. Switching discards unsaved edits. In a `--library` session Tones retains its stage selection workflow. Use the Library to load complete Rigs there.
 
+### Edit and save a loaded Rig
+
+On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with `1`–`4` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before switching cabinets or saving a Rig.
+
+- **c Cab IR** opens the WAV list. If the Rig has multiple cabinets, Tab selects the target stage. Choose a WAV to replace it or **Remove Cab IR** to remove that stage. Press Enter to apply muted. Other stages and current knob settings are kept. The Rig file stays unchanged until you save.
+- **s Save** mutes and shows the loaded file. Press **y** to replace it, **a** for Save As or Esc to cancel. The file is rewritten from the Rig settings, so comments and formatting are lost. A changed, missing or symlinked file cannot be overwritten.
+- **Shift+S Save As** creates a new file under the same rules as a standalone NAM save. After saving, the new copy becomes the active Rig and subsequent overwrites target it.
+
+These controls apply to ordinary Amp sessions. In `--library`, use the [Library draft editor](docs/rig.md#build-a-rig).
+
 ### Add a cabinet to a standalone NAM
 
 In a standard `fretty tui` session, load a NAM with **o Tones** or start with `--model`. Check whether the capture already includes a cabinet before adding another. Amp starts without an IR.
@@ -154,7 +164,7 @@ Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096
 
 From a standalone NAM on Amp, press **s Save Rig**. This mutes the session. Check the chain, knobs and destination, type a new name and press Enter. Esc cancels before confirmation. Finish recording and wait for any recording save first.
 
-- FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Existing files are never overwritten.
+- FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Save As refuses existing filenames.
 - The Rig keeps the NAM, optional Cab IR, Gate, master EQ and current input/output gains. Global bypass, mute, the other gain memory and click settings are temporary. The NAM role stays unknown because a standalone capture may already include a cabinet.
 - Keep the original assets in place. The Rig stores relative references and SHA256 hashes. Saving fails if a loaded file changed. Saving leaves the current session muted and does not switch models.
 

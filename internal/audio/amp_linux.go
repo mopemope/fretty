@@ -100,6 +100,9 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		// runStream has joined the callback. Preserve the targets captured by
 		// the panel, even if a gain ramp had not reached them yet.
 		amp.previous, old = mono, cfg.Preset
+		if port.Next.PreviousRig.Rig != nil {
+			old = port.Next.PreviousRig
+		}
 		previous, port.Audition = port.Audition, port.Next.Audition
 		old.InputDB, old.OutputDB = mono.GainTargets()
 		cfg.Preset, mono = port.Next.Preset, port.Next.Mono

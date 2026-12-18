@@ -249,15 +249,27 @@ func TestAmpRestart(t *testing.T) {
 						wait("RIG   Club")
 						send("\x1b[B\r")
 						wait("Club / RIG")
+						send("S")
+						wait("Save Rig As")
+						send("Encore\r")
+						wait("Saved Encore.json")
 						// Switching back to NAM also restores the current Rig on failure.
 						send("2\x1b[Co")
 						wait("RIG   Club")
 						send("\r")
 						wait("restored muted")
+						send("s")
+						wait("Overwrite Rig?")
+						send("y")
+						wait("Saved Encore.json")
+						edited, err := config.LoadRig(filepath.Join(cfg.RigDir, "Encore.json"))
+						if err != nil || edited.Rig.Master.Bass != 2 {
+							t.Fatal(edited, err)
+						}
 						send("o")
 						wait("RIG   Club")
 						send("\r")
-						wait("c Cab IR")
+						wait("s Save Rig")
 						want = 9
 					}
 					// The replacement is running and the previous stream has

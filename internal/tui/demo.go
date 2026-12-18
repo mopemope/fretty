@@ -19,7 +19,10 @@ func RunDemo(in io.Reader, out io.Writer) error {
 func newDemo() panel {
 	var mono dsp.Mono
 	p := newPanel(&mono.Controls, "DEMO (silent) / BYPASS", config.Preset{})
-	p.demoKnobs = demoRigs[0].knobs()
+	for i, d := range demoRigs {
+		p.demoSaved = append(p.demoSaved, demoSnapshot{name: d.name, index: i, cab: d.cab + ".wav", knobs: d.knobs(), pedal: true})
+	}
+	p.demoSource, p.demoCab, p.demoKnobs = p.demoSaved[0].name, p.demoSaved[0].cab, p.demoSaved[0].knobs
 	// One positive sample per meter interval follows a repeating pick decay.
 	level := float32(0.5)
 	p.demoTick = func() {
@@ -51,11 +54,12 @@ func (d demoRig) knobs() knobSettings {
 }
 
 type demoSnapshot struct {
-	name          string
-	index         int
-	cab           string
-	knobs         knobSettings
-	input, output int
+	pedal, hasGains bool
+	name            string
+	index           int
+	cab             string
+	knobs           knobSettings
+	input, output   int
 }
 
 // Keep the demo list in memory. Nothing here goes through the file scanner
@@ -70,11 +74,12 @@ func (p *panel) openDemoChoices(cab bool) {
 		}
 	}
 	if !cab {
-		for _, d := range demoRigs {
-			c.visible = append(c.visible, namChoice{path: "RIG   " + d.name})
-		}
-		for _, saved := range p.demoSaved {
-			c.visible = append(c.visible, namChoice{path: "SAVED " + saved.name})
+		for i, saved := range p.demoSaved {
+			prefix := "SAVED "
+			if i < len(demoRigs) {
+				prefix = "RIG   "
+			}
+			c.visible = append(c.visible, namChoice{path: prefix + saved.name})
 		}
 	} else if p.demoCab != "" {
 		c.visible = append(c.visible, removeCab)
@@ -108,24 +113,23 @@ func (p *panel) applyDemoChoice(i int) {
 		p.demoCab = ""
 	case c.cab:
 		p.demoCab = c.selected.path
-	case i >= 2*len(demoRigs):
-		d := p.demoSaved[i-2*len(demoRigs)]
-		p.demoNAM, p.demoIndex, p.demoCab, p.demoKnobs = true, d.index, d.cab, d.knobs
-		p.input, p.output = d.input, d.output
-	default:
-		p.demoCab = ""
-		p.demoNAM = i < len(demoRigs)
-		p.demoIndex = i % len(demoRigs)
-		p.demoKnobs = demoRigs[p.demoIndex].knobs()
-		if p.demoNAM {
-			p.demoKnobs = knobSettings{db: [4]int{-55}}
+	case i >= len(demoRigs):
+		d := p.demoSaved[i-len(demoRigs)]
+		p.demoSource = d.name
+		p.demoNAM, p.demoIndex, p.demoCab, p.demoKnobs = !d.pedal, d.index, d.cab, d.knobs
+		if d.hasGains {
+			p.input, p.output = d.input, d.output
 		}
+	default:
+		p.demoSource, p.demoCab = "", ""
+		p.demoNAM, p.demoIndex = true, i
+		p.demoKnobs = knobSettings{db: [4]int{-55}}
 	}
 }
 
 func (p panel) demoChoiceLines(w int, state string) []string {
 	c := p.chooser
-	title, hint, action := "Tones", "Choose a NAM to try c Cab IR", "Load muted"
+	title, hint, action := "Tones", "Choose a NAM or Rig", "Load muted"
 	if c.cab {
 		title, hint = "CAB IR", demoRigs[p.demoIndex].amp+".nam · Cab: None"
 		if p.demoCab != "" {
@@ -135,11 +139,9 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 		if c.selected == removeCab {
 			action = "Remove muted"
 		}
-	} else if p.demoCab != "" {
-		hint = "Loading a tone clears the Cab IR"
 	}
-	if !c.cab && len(p.demoSaved) > 0 {
-		hint = "End · Latest saved Rig"
+	if !c.cab && len(p.demoSaved) > len(demoRigs) {
+		hint = "End · Newest Rig"
 	}
 	lines := []string{accent.Render(title) + "  DEMO (silent)  " + state, hint}
 	i := slices.Index(c.visible, c.selected)
@@ -156,4 +158,22 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 		selectKey = binding("↑↓", "")
 	}
 	return append(lines, section("KEYS", w), strong.Render(shortHelp(selectKey, binding("Enter", action), binding("Esc", "Back"))))
+}
+
+func (p *panel) saveDemo(name string, overwrite bool) {
+	d := demoSnapshot{pedal: !p.demoNAM, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
+	i := slices.IndexFunc(p.demoSaved, func(s demoSnapshot) bool { return s.name == name })
+	if overwrite && i >= 0 {
+		p.demoSaved[i] = d
+	} else if i >= 0 {
+		p.chooser.status = "Rig already exists"
+		return
+	} else {
+		p.demoSaved = append(p.demoSaved, d)
+	}
+	if p.demoSource != "" {
+		p.demoSource = name
+	}
+	p.saveNotice = "Saved · o Tones → " + name
+	p.closeChooser()
 }

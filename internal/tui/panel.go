@@ -50,6 +50,8 @@ type panel struct {
 	demoCab                  string
 	demoKnobs                knobSettings
 	demoSaved                []demoSnapshot
+	demoSource               string
+	rigSource                config.Preset
 	saveNotice               string
 	knob                     int
 	hasEffects               bool
@@ -85,7 +87,7 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	}, name)
 	return panel{
 		tunerNow: time.Now, tunerA4: tuner.DefaultA4,
-		editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
+		rigSource: preset, editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
 		input: preset.InputDB, output: preset.OutputDB,
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
@@ -255,7 +257,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.help, p.menuOpen = false, false
 			p.rigSlots = nil
 			p.pendingInput = nil
-			p.closeChooser()
+			p.interruptChooser()
 			p.browser.closeTone3000()
 			p.browser.interruptSwitch()
 			p.editNotice = ""
@@ -268,7 +270,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.rigSlots = nil
 		p.browser.interruptSwitch()
 		p.pendingInput = nil
-		p.closeChooser()
+		p.interruptChooser()
 		p.browser.closeTone3000()
 		p.blurred = true
 		p.mute(true)
@@ -313,14 +315,17 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p.chooserKey(msg)
 		}
 		p.saveNotice = ""
-		if key == "s" && !msg.IsRepeat && p.canSaveRig() {
+		if (key == "s" || key == "S" || key == "shift+s") && !msg.IsRepeat && p.canSaveRig() {
 			p.refreshRecording()
 			if p.take.Busy() {
 				p.saveNotice = "Stop recording and wait for save"
 				return p, nil
 			}
 			p.mute(true)
-			p.chooser = &chooser{saveRig: true, editing: "Name"}
+			p.chooser = &chooser{saveRig: true, editing: "Name", overwrite: key == "s" && p.hasSavedRig()}
+			if p.chooser.overwrite {
+				p.chooser.editing = ""
+			}
 			return p, nil
 		}
 		if key == "c" && !msg.IsRepeat && p.canChooseCab() {
@@ -477,7 +482,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.switchTuner()
 			}
 		case "o", "c":
-			if p.demoTick != nil && !msg.IsRepeat && (key == "o" || p.demoNAM) {
+			if p.demoTick != nil && !msg.IsRepeat {
 				p.openDemoChoices(key == "c")
 			}
 		case "v":

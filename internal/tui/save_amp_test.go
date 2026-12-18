@@ -138,7 +138,7 @@ func TestDemoSaveRig(t *testing.T) {
 	panelView(t, p, "Save Rig", "Demo session only", "Muted")
 	keys('q', 'u', 'i', 'e', 't', tea.KeyEnter)
 	panelView(t, p, "Saved", "quiet")
-	if len(p.demoSaved) != 1 || !p.muted {
+	if len(p.demoSaved) != len(demoRigs)+1 || !p.muted {
 		t.Fatal(p.demoSaved)
 	}
 	keys('s', 'q', 'u', 'i', 'e', 't', tea.KeyEnter)
@@ -151,7 +151,7 @@ func TestDemoSaveRig(t *testing.T) {
 	}
 	keys('s')
 	applyPackMessage(&p, tea.BlurMsg{})
-	if p.chooser != nil || !p.muted || len(p.demoSaved) != 1 {
+	if p.chooser != nil || !p.muted || len(p.demoSaved) != len(demoRigs)+1 {
 		t.Fatal("blur")
 	}
 }

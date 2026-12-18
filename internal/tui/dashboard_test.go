@@ -114,9 +114,8 @@ func TestDemoStandalone(t *testing.T) {
 		}
 	}
 	keys('c')
-	if p.chooser != nil {
-		t.Fatal("Cab on Rig")
-	}
+	panelView(t, p, "CAB IR", "Remove Cab IR")
+	keys(tea.KeyEsc)
 	keys('o')
 	panelView(t, p, "Ember 45.nam", "Midnight Lead", "Esc Back")
 	keys(tea.KeyDown, tea.KeyEnter)

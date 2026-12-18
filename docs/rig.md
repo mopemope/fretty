@@ -10,6 +10,12 @@ Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current
 
 A **NAM Capture** is one `.nam` model of equipment. A **Cab IR** is a cabinet response in a WAV file. A **Rig** saves stages and adjustments. A **Tone Pack** groups multiple models. A local folder can contain files from several releases.
 
+## Edit a saved Rig on Amp
+
+Use [Amp’s save controls](../README.md#edit-and-save-a-loaded-rig) for a Rig loaded from Tones or `--rig`. Cabinet replacement keeps the stage ID, branch, Mix, bypass, gains and EQ. The new WAV supplies its own file reference and credits. IR stages with the cab role or an unspecified role are selectable. Room and reverb stages are excluded. Without a cabinet, adding one places it before trailing shared room or reverb stages. A stereo cabinet must be the final stage. Invalid edits leave the previous sound muted.
+
+Overwriting changes the Rig file’s hash. Reassign Library slots that report **Changed** after a rescan. Save As leaves the original file and its slots intact.
+
 ## Build a Rig
 
 **Playing** identifies the current sound. **Selected** is the highlighted file. **Unsaved draft** marks changes to the editable Rig. Signal flow separates global processing from stages, shows bypassed stages and groups parallel paths by channel. For [real input](../README.md#keep-a-model-in-the-library), F11 opens Rigs from Amp when slot recall is available. Use `v` to preview the draft, `n` to revert and `y` to keep the preview. Use `p` to apply directly. Neither operation saves a file.

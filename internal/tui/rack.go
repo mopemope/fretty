@@ -74,7 +74,11 @@ func (p panel) signalRack(w, room int) []string {
 		}
 	} else if p.demoTick != nil {
 		d := demoRigs[p.demoIndex]
-		stages = []rackStage{{"PEDAL", d.pedal, "● ON"}, {"AMP  /  NAM", d.amp, "● ON"}, {"CAB  /  IR", d.cab, "● ON"}}
+		stages[0] = rackStage{"PEDAL", d.pedal, "● ON"}
+		stages[1] = rackStage{"AMP  /  NAM", d.amp, "● ON"}
+		if p.demoCab != "" {
+			stages[2] = rackStage{"CAB  /  IR", p.demoCab, "● ON"}
+		}
 	}
 	if w < 54 || room < 5 {
 		if p.demoTick == nil {

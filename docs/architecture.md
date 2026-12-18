@@ -20,6 +20,8 @@ Amp Tones reads Rig metadata on the scan worker, then rechecks the selected file
 
 For an Amp save, `SessionBlocks` describes the retained assets in processing order before streaming. Amp and Library use the same snapshot function to copy the ordered blocks and overlay each stage’s gain, mix, bypass and EQ by index. Keep that order aligned with the processor when adding stages. The save worker checks the original hashes and probes the serialized Rig through Library Save As. The callback never accesses the file or editor.
 
+Loaded Rig cabinet edits prepare a private snapshot through Library and use the same muted restart. A save worker probes a temporary file in the destination directory. Save As uses a new hard link. Overwrite locks the directory for the final version check and rename so cooperating Amp writers cannot both replace the same revision. A successful save returns the published path and hash to the panel. The panel passes that identity along for rollback if the next device open fails.
+
 [The chain](../internal/dsp/chain.go) supports input gain, gate, [pitch](pitch-shift.md), serial NAM and FIR stages, EQ and output gain. Stage Mix blends dry and wet before output gain. Stage bypass skips that gain, clears FIR and EQ tails and advances NAM with silence. Global dry monitoring keeps the wet path warm. Output calibration and normalization are mutually exclusive. A mono chain duplicates output to both sides unless a final stereo IR separates them. Split chains share input, process independent branches and can [mix](branch-mixer.md) before shared post stages. A mono post IR still has separate histories per channel.
 
 ## Switching

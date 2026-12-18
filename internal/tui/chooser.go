@@ -36,10 +36,11 @@ type AmpPort struct {
 }
 
 type AmpRestart struct {
-	Audition Audition
-	Preset   config.Preset
-	Mono     *dsp.Mono
-	BPM      int
+	PreviousRig config.Preset
+	Audition    Audition
+	Preset      config.Preset
+	Mono        *dsp.Mono
+	BPM         int
 }
 
 type namChoice struct{ path, hash string }
@@ -60,7 +61,8 @@ func newSearchableNAM(path, hash string) searchableNAM {
 }
 
 type chooser struct {
-	saveRig                              bool
+	saveRig, overwrite                   bool
+	cabIndex                             int
 	get                                  *tone3000View
 	keep                                 *keepForm
 	details                              *entryDetails
@@ -97,10 +99,21 @@ type captureResult struct {
 func (p *panel) openChooser(cab bool) tea.Cmd {
 	p.menuOpen = false
 	p.chooser = &chooser{cab: cab, hasCab: p.amp != nil && p.amp.CabFile != "", rig: p.browser != nil, wait: spinner.New()}
+	if cab && p.rig != nil {
+		p.chooser.cabIndex = p.nextCab(-1, 1)
+		p.chooser.hasCab = p.chooser.cabIndex >= 0
+	}
 	if p.amp != nil && p.amp.Disabled != "" {
 		return nil
 	}
 	return p.scanChoices()
+}
+
+// A confirmed disk write owns the save dialog until its result arrives.
+func (p *panel) interruptChooser() {
+	if c := p.chooser; c == nil || !c.saveRig || !c.loading {
+		p.closeChooser()
+	}
 }
 
 func (p *panel) closeChooser() {
@@ -277,6 +290,9 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if p.rig != nil {
+		msg.next.PreviousRig = p.rigSource
+	}
 	p.amp.Next = &msg.next
 	p.quitting = true
 	return p, tea.Quit
@@ -349,6 +365,14 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.editing == "" {
 		switch key {
 		case "tab", "right", "shift+tab", "left":
+			if c.cab && p.rig != nil {
+				step := 1
+				if key == "left" || key == "shift+tab" {
+					step = -1
+				}
+				c.cabIndex = p.nextCab(c.cabIndex, step)
+				return p, nil
+			}
 			if c.cab {
 				return p, nil
 			}
@@ -508,6 +532,28 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 		}
 	}
 	if c.cab {
+		if p.rig != nil {
+			q := p.snapshotRig(p.rigSource)
+			bypass, index := p.controls.Bypassed(), c.cabIndex
+			entry := c.info[namChoice{path, hash}]
+			return p, func() tea.Msg {
+				if path != "" && hash == "" {
+					entry.Path, result.err = config.ExplicitModelPath(path)
+					if result.err != nil {
+						return result
+					}
+					entry.Kind = "ir"
+				}
+				ready, err := library.PrepareCabEdit(q, index, entry)
+				if err != nil {
+					result.err = err
+					return result
+				}
+				ready.Mono.SetBypass(bypass)
+				result.next.Preset, result.next.Mono = ready.Preset, ready.Mono
+				return result
+			}
+		}
 		result.next.Preset.ModelFile = p.amp.ModelFile
 		result.next.Audition = p.amp.Audition
 		prepare := p.amp.PrepareCab
@@ -765,10 +811,36 @@ func (p panel) chooserLines(w int, state string) []string {
 }
 
 func (p panel) canChooseCab() bool {
-	return p.amp != nil && p.amp.PrepareCab != nil && p.amp.ModelFile != "" && p.amp.Disabled == "" && p.page == 0 && p.rig == nil && !p.menuOpen && p.canNavigate()
+	return p.amp != nil && p.amp.Disabled == "" && p.page == 0 && !p.menuOpen && p.canNavigate() && (p.rig != nil || p.amp.PrepareCab != nil && p.amp.ModelFile != "")
+}
+
+func (p panel) nextCab(after, step int) int {
+	blocks := p.rig.Blocks
+	if after < 0 {
+		step = 1
+	}
+	for n := range blocks {
+		i := (after + len(blocks) + step*(1+n)) % len(blocks)
+		b := blocks[i]
+		if b.Kind == "ir" && (b.Role == "cab" || b.Role == "" || b.Role == "unknown") {
+			return i
+		}
+	}
+	return -1
 }
 
 func (p panel) cabName() string {
+	if p.rig != nil {
+		i := p.chooser.cabIndex
+		if i < 0 {
+			return "None"
+		}
+		name := cleanLabel(filepath.Base(p.rig.Blocks[i].File))
+		if p.nextCab(i, 1) != i {
+			return fmt.Sprintf("Tab · #%d %s", i+1, name)
+		}
+		return name
+	}
 	if p.amp.CabFile == "" {
 		return "None"
 	}

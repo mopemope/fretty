@@ -95,7 +95,7 @@ func (p panel) helpLines(w int, state string) []string {
 			lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate")
 		}
 		if p.demoTick != nil {
-			lines = append(lines, "o Tones · Demo NAM or Rig", "c Cab IR · Standalone NAM only")
+			lines = append(lines, "o Tones · Demo NAM or Rig")
 		}
 		if p.amp != nil {
 			lines = append(lines, "o Tones · No Rig needed")
@@ -103,7 +103,11 @@ func (p panel) helpLines(w int, state string) []string {
 				lines = append(lines, "c Cab IR · Load or remove muted")
 			}
 		}
-		if p.demoNAM || p.amp != nil && len(p.amp.Blocks) > 0 {
+		if p.hasSavedRig() && (p.amp != nil || p.demoTick != nil) {
+			lines = append(lines, "c Cab IR  s Overwrite  S Save As")
+		} else if p.demoNAM {
+			lines = append(lines, "c Cab IR  s Save Rig")
+		} else if p.amp != nil && len(p.amp.Blocks) > 0 {
 			lines = append(lines, "s Save Rig · Mutes before naming")
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
