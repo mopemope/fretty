@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -46,6 +47,14 @@ func Init() (string, error) {
 // SaveSetup publishes a complete BYPASS config without replacing any directory
 // entry at path, including a symlink or another setup process's file.
 func SaveSetup(path string, audio Audio) error {
+	return SaveSetupContext(context.Background(), path, audio)
+}
+
+// SaveSetupContext also checks for cancellation immediately before publication.
+func SaveSetupContext(ctx context.Context, path string, audio Audio) error {
+	if filepath.Ext(path) != ".toml" {
+		return errors.New("Setup requires a TOML destination")
+	}
 	if err := audio.ValidatePlayback(); err != nil {
 		return err
 	}
@@ -77,6 +86,22 @@ func SaveSetup(path string, audio Audio) error {
 		err = f.Sync()
 	}
 	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	// A system config may have appeared while the user reviewed the choices.
+	// Keep Link as the final atomic guard against competing user files.
+	user, err := UserPath()
+	if err != nil {
+		return err
+	}
+	if path == user {
+		if found, err := DefaultPath(); err == nil {
+			return fmt.Errorf("Configuration already exists at %q: %w", found, os.ErrExist)
+		} else if !errors.Is(err, ErrNoConfig) {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return os.Link(f.Name(), path)

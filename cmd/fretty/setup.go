@@ -28,7 +28,7 @@ const (
 	pactlTimeout  = 3 * time.Second
 	pactlMaxSize  = 1 << 20
 	setupFallback = "For manual setup, run fretty config init if needed and follow the README. For a silent demo, run fretty tui --demo."
-	setupPlayback = "Turn the physical volume down and switch DIRECT MONITOR and LOOPBACK off.\nRun fretty tui. Verify MUTE, silence and PRE input. Press u to listen, then m to mute."
+	setupPlayback = "Turn the physical volume down and switch DIRECT MONITOR and LOOPBACK off.\nRun fretty tui. Verify Muted, silence and PRE input. Press u to listen, then m to mute."
 )
 
 var (
@@ -78,7 +78,7 @@ func listPactl(kind string) ([]byte, error) {
 	err := cmd.Run()
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
-		return nil, errors.New("pactl was not found. Install a version with JSON output")
+		return nil, errors.New("pactl was not found. Use PulseAudio 16 or newer for JSON output")
 	case out.exceeded || stderr.exceeded:
 		return nil, errPactlSize
 	case ctx.Err() != nil:
@@ -86,7 +86,7 @@ func listPactl(kind string) ([]byte, error) {
 	case err != nil:
 		reason := terminalLabel(stderr.data.String())
 		if reason == "" {
-			reason = err.Error()
+			reason = terminalLabel(err.Error())
 		}
 		return nil, fmt.Errorf("pactl could not list %s as JSON: %s", kind, reason)
 	}
@@ -120,20 +120,26 @@ func parseSetupDevices(data []byte, kind string) ([]setupDevice, error) {
 		}
 		// Sources name the sink they monitor, or have an empty string.
 		// Sinks name their own monitor source even for physical outputs.
-		if kind == "sources" && (entry.Monitor == nil || *entry.Monitor != "") {
+		if entry.Monitor == nil || kind == "sources" && *entry.Monitor != "" {
+			continue
+		}
+		if kind == "sinks" && strings.TrimSpace(*entry.Monitor) == "" {
 			continue
 		}
 		fields := strings.Fields(entry.SampleSpec)
-		if len(fields) != 3 || !strings.HasSuffix(fields[1], "ch") {
+		if len(fields) != 3 || !strings.HasSuffix(fields[1], "ch") || !strings.HasSuffix(fields[2], "Hz") {
+			continue
+		}
+		if rate, err := strconv.ParseUint(strings.TrimSuffix(fields[2], "Hz"), 10, 32); err != nil || rate == 0 {
 			continue
 		}
 		n, err := strconv.Atoi(strings.TrimSuffix(fields[1], "ch"))
 		channels := strings.Split(entry.ChannelMap, ",")
-		if err != nil || n < 1 || n > 32 || n != len(channels) || entry.ChannelMap == "n/a" {
+		if err != nil || n < 1 || n > 32 || n != len(channels) {
 			continue
 		}
 		if slices.ContainsFunc(channels, func(channel string) bool {
-			return channel == "" || channel != terminalLabel(channel)
+			return channel == "" || channel == "n/a" || channel != terminalLabel(channel)
 		}) {
 			continue
 		}
@@ -177,7 +183,7 @@ func runSetup(in *os.File, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		fmt.Fprintln(stderr, terminalLabel(err.Error()))
 		fmt.Fprintln(stderr, setupFallback)
 		return 1
 	}
@@ -216,7 +222,10 @@ func setupTerminal(in *os.File, stdout io.Writer) error {
 	if ctx.Err() != nil {
 		return errSetupCanceled
 	}
-	if err := config.SaveSetup(path, audio); err != nil {
+	if err := config.SaveSetupContext(ctx, path, audio); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return errSetupCanceled
+		}
 		return fmt.Errorf("Could not create configuration %q: %w", path, err)
 	}
 	fmt.Fprintf(out, "Saved BYPASS configuration to %q.\n%s\n", path, setupPlayback)

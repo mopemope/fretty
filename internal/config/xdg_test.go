@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -274,5 +275,49 @@ func TestSaveSetupAtomic(t *testing.T) {
 	}
 	if dest, err := os.Readlink(link); err != nil || dest != "missing" {
 		t.Fatal(dest, err)
+	}
+}
+
+func TestSetupPublication(t *testing.T) {
+	system := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_DIRS", system)
+	path, err := UserPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := Audio{InputDevice: `in'"\port`, OutputDevice: "out"}
+	if err := SaveSetup(path+".json", audio); err == nil {
+		t.Fatal("accepted JSON destination")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := SaveSetupContext(ctx, path, audio); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := DefaultPath(); !errors.Is(err, ErrNoConfig) {
+		t.Fatal(err)
+	}
+	// A system administrator installs a configuration during review.
+	sys := filepath.Join(system, "fretty", "config.toml")
+	if err := SaveSetup(sys, audio); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(sys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSetup(path, Audio{InputDevice: "other", OutputDevice: "other"}); !errors.Is(err, os.ErrExist) {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(filepath.Dir(path)); err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+	if after, err := os.ReadFile(sys); err != nil || string(after) != string(before) {
+		t.Fatal("system config changed", err)
+	}
+	cfg, err := LoadResolved("")
+	if err != nil || cfg.Audio.InputDevice != audio.InputDevice {
+		t.Fatal(cfg, err)
 	}
 }
