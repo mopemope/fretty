@@ -50,6 +50,43 @@ check-audio: check
 build-audio:
 	CGO_ENABLED=1 go build -mod=readonly -o ./bin/fretty ./cmd/fretty
 
+
+# Install only the binary. Device setup and playback are explicit later steps.
+PREFIX ?= $(HOME)/.local
+BINDIR ?= $(PREFIX)/bin
+DESTDIR ?=
+FRETTY ?= $(BINDIR)/fretty
+export BINDIR DESTDIR FRETTY
+
+.PHONY: install install-offline tone-search tone-plan tone-evaluate tone-refine tone-mcp
+install: private override export CGO_ENABLED = 1
+install-offline: private override export CGO_ENABLED = 0
+install install-offline:
+	@test "$$(go env GOOS)" = linux || { echo 'Installation requires a Linux build target.' >&2; exit 1; }
+	@set -eu; \
+		dir="$${DESTDIR}$$BINDIR"; \
+		case "$$BINDIR" in /*) ;; *) echo 'BINDIR must be absolute.' >&2; exit 1;; esac; \
+		case "$$DESTDIR" in ""|/*) ;; *) echo 'DESTDIR must be empty or absolute.' >&2; exit 1;; esac; \
+		build=$$(mktemp -d); stage=; \
+		trap 'rm -rf -- "$$build"; if test -n "$$stage"; then rm -f -- "$$stage"; fi' EXIT; \
+		trap 'exit 1' HUP INT TERM; \
+		go build -mod=readonly -o "$$build/fretty" ./cmd/fretty; \
+		mkdir -p -- "$$dir"; \
+		stage=$$(mktemp -- "$$dir/.fretty.XXXXXX"); \
+		install -m 0755 -- "$$build/fretty" "$$stage"; \
+		mv -fT -- "$$stage" "$$dir/fretty"; \
+		printf 'Installed %s\n' "$$dir/fretty"
+
+# Preserve stdin and keep stdout reserved for JSON / MCP, including make -C.
+ifneq ($(filter tone-search tone-plan tone-evaluate tone-refine tone-mcp,$(MAKECMDGOALS)),)
+MAKEFLAGS += --no-print-directory
+endif
+tone-search tone-plan tone-evaluate tone-refine:
+	@"$$FRETTY" tone $(@:tone-%=%) --json
+
+tone-mcp:
+	@"$$FRETTY" mcp --stdio
+
 .PHONY: check-nam-core
 check-nam-core:
 	@test -n "$(NAM_RENDER)" && test -n "$(NAM_CORE)" || { echo "Set NAM_RENDER and NAM_CORE to absolute paths" >&2; exit 1; }

@@ -2,11 +2,24 @@
 
 **Experimental guitar amp for Linux.** Play through a local Neural Amp Modeler (NAM) capture, build a Rig in the terminal and watch input and output peaks. Supply your own NAM files and any impulse responses (IRs) you want to use. The silent demo and dry input need neither.
 
-[Play through your own hardware](#play-through-your-own-hardware) · [Try without audio](#try-without-audio) · [Choose a NAM model](#choose-a-nam-model) · [Troubleshooting](#troubleshooting)
+[Install on Linux](#install-on-linux) · [Play through your own hardware](#play-through-your-own-hardware) · [Try without audio](#try-without-audio) · [Choose a NAM model](#choose-a-nam-model) · [Troubleshooting](#troubleshooting)
+
+## Install on Linux
+
+With GNU Make, Go 1.27.5 or newer, and a C compiler installed:
+
+```sh
+make install
+"$HOME/.local/bin/fretty" config setup
+```
+
+This installs the audio-capable binary to `~/.local/bin/fretty` without sudo. If that directory is on your PATH, use `fretty` directly. Setup is separate and needs an interactive terminal and `pactl` with JSON support. Installation does not start playback, write configuration, or download models. The first build may download Go modules.
+
+Use `make install-offline` for the silent demo and local tone tools without a C compiler. It installs to the same path and replaces the previous binary, so use a separate `PREFIX` if you want both builds. Set `PREFIX=/absolute/path` or `BINDIR=/absolute/path` to choose a different destination, and `DESTDIR=/absolute/staging/path` for packaging. Existing configuration and library contents are unaffected.
 
 ## Play through your own hardware
 
-Start with **BYPASS** to hear your dry guitar. This uses local audio and needs no NAM model, network connection or AI. Build with a C compiler on Linux and use an interactive terminal, `pactl` from PulseAudio 16 or newer with JSON support and a running PulseAudio server or PipeWire with PulseAudio compatibility. The first build may need to download Go modules. Both builds write to `bin/fretty`.
+Start with **BYPASS** to hear your dry guitar. This uses local audio and needs no NAM model, network connection or AI. Build with a C compiler on Linux and use an interactive terminal, `pactl` from PulseAudio 16 or newer with JSON support and a running PulseAudio server or PipeWire with PulseAudio compatibility. The first build may need to download Go modules. Both source-checkout builds write to `bin/fretty`. If you already installed and ran setup above, skip the next block and use the installed binary in place of `./bin/fretty` throughout this guide.
 
 ```sh
 make build-audio
@@ -111,7 +124,7 @@ Open the silent editor with `./bin/fretty tui --library`. Use F5 to rescan, sele
 
 With a configured `model_dir`, an AI host can search local assets, propose up to three options and compare them offline using the built-in synthetic riff. Set the host command to the absolute path of your local `fretty` binary and arguments `["mcp","--stdio"]` for read-only `tone_search`, `tone_plan`, `tone_evaluate` and `tone_refine`. A temporary `fretty tui --library DIR` folder stays in that TUI session.
 
-The default tools cannot select devices, change configuration, download or import captures, play audio, apply changes or save Rigs. Model metadata may reach the AI host. Keep device IDs, absolute paths and recordings out of prompts. Staging for Library F4 is a separate, opt-in action after approval. See the [copyable prompt and three worked examples](docs/tone.md#copy-a-prompt).
+The default tools cannot select devices, change configuration, download or import captures, play audio, apply changes or save Rigs. Model metadata may reach the AI host. Keep device IDs, absolute paths and recordings out of prompts. Staging for Library F4 is a separate, opt-in action after approval. Use `make tone-search` and the other read-only Make targets from the source checkout, or point the host directly at the installed binary. See the [copyable prompt and three worked examples](docs/tone.md#copy-a-prompt).
 
 ## Guides
 
