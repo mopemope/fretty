@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 // A pipe consumer may stop reading after the startup prompt. Simulate audio
@@ -203,13 +204,13 @@ func TestPresetModelFailure(t *testing.T) {
 	}
 	cfg.Preset = config.Preset{Name: "Clean", ModelFile: filepath.Join(t.TempDir(), "missing.nam"), OutputDB: -6}
 	var out bytes.Buffer
-	if err := Run(context.Background(), cfg, nil, &out, true, ""); !errors.Is(err, os.ErrNotExist) || out.Len() != 0 {
+	if err := Run(context.Background(), cfg, nil, &out, true, "", nil); !errors.Is(err, os.ErrNotExist) || out.Len() != 0 {
 		t.Fatalf("missing preset model: %v, stdout=%q", err, out.String())
 	}
 	if err := os.WriteFile(cfg.ModelFile, []byte("broken"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run(context.Background(), cfg, nil, &out, true, ""); err == nil || !strings.Contains(err.Error(), "NAM model") || out.Len() != 0 {
+	if err := Run(context.Background(), cfg, nil, &out, true, "", nil); err == nil || !strings.Contains(err.Error(), "NAM model") || out.Len() != 0 {
 		t.Fatalf("invalid preset model: %v, stdout=%q", err, out.String())
 	}
 }
@@ -251,9 +252,31 @@ func TestTunerWorkerLifetime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// pulseID rejects the placeholder before any backend is initialized.
 		cfg := config.Config{Audio: config.Audio{InputDevice: "YOUR_INPUT"}}
-		if err := Run(context.Background(), cfg, nil, io.Discard, true, ""); err == nil || !strings.Contains(err.Error(), "input_device") {
+		if err := Run(context.Background(), cfg, nil, io.Discard, true, "", nil); err == nil || !strings.Contains(err.Error(), "input_device") {
 			t.Fatal(err)
 		}
 		// synctest requires all worker goroutines to exit.
 	})
+}
+
+func TestPreparedNAMStartsMuted(t *testing.T) {
+	p := config.Preset{ModelFile: "../nam/testdata/synthetic.nam"}
+	mono, err := PrepareNAM(p, true)
+	if err != nil || !mono.Muted() {
+		t.Fatal(mono, err)
+	}
+	// The CLI already prepared the model. Playback must use that exact
+	// instance even when the original path can no longer be reopened.
+	p.ModelFile = filepath.Join(t.TempDir(), "unavailable.nam")
+	cfg := config.Config{Audio: config.Audio{BlockFrames: 256}, Preset: p}
+	opened := errors.New("fake opener reached")
+	start := func(a config.Audio, got *dsp.Mono, _ io.Writer, _ *diagnostics, _ riffSource, _ *analysis, _ *recorder) (*stream, error) {
+		if got != mono || !got.Muted() || a.BlockFrames != 256 {
+			t.Fatal("prepared processor or session frame size was lost")
+		}
+		return nil, opened
+	}
+	if err := runWith(t.Context(), cfg, nil, io.Discard, true, "", mono, start); !errors.Is(err, opened) {
+		t.Fatal(err)
+	}
 }

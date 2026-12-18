@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/term"
 
+	"github.com/mopemope/fretty.go/internal/audio"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/diagnostics"
 	"github.com/mopemope/fretty.go/internal/dsp"
@@ -38,6 +41,7 @@ const usage = `Usage:
   fretty model check --file PATH.nam [--size default|smallest|full]
   fretty tui [--file PATH] --library [DIR]  (offline editor)
   fretty tui --demo     (interactive terminal, silent, no audio device)
+  fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam  (Linux + cgo, compare models, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
   fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
@@ -136,6 +140,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
 			path, opts = opts[1], opts[2:]
 		}
+		if args[0] == "tui" && (path == "--model" || len(opts) != 0 && opts[0] != "--model" && slices.Contains(opts, "--model")) {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
 		if args[0] == "tui" && (len(opts) == 1 || len(opts) == 2 && opts[1] != "") && opts[0] == "--library" {
 			load := config.LoadResolved
 			if len(opts) == 2 {
@@ -160,7 +168,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 			return 0
 		}
-		var preset, rig, diagnostics string
+		var preset, rig, model, diagnostics string
+		if args[0] == "tui" && len(opts) > 0 && opts[0] == "--model" {
+			if !(len(opts) == 2 || len(opts) == 4 && opts[2] == "--block-frames") ||
+				strings.TrimSpace(opts[1]) == "" || strings.HasPrefix(opts[1], "--") {
+				fmt.Fprint(stderr, usage)
+				return 2
+			}
+			model, opts = opts[1], opts[2:]
+		}
 		var scale *float64
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--rig" && opts[1] != "" {
 			rig, opts = opts[1], opts[2:]
@@ -282,7 +298,30 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if riff {
 			cfg.Name = "RIFF / " + cfg.Name
 		}
-		if err := playback(cfg, stdout, args[0] == "tui", diagnostics); err != nil {
+		var prepared *dsp.Mono
+		if model != "" {
+			if !filepath.IsAbs(model) {
+				dir, err := os.Getwd()
+				if err != nil {
+					fmt.Fprintln(stderr, err)
+					return 1
+				}
+				// Preserve symlink/.. components for the OS to resolve.
+				model = strings.TrimSuffix(dir, "/") + "/" + model
+			}
+			cfg.Preset.ModelFile = model
+			prepared, err = audio.PrepareNAM(cfg.Preset, true)
+			if err != nil {
+				var pathErr *os.PathError
+				if errors.As(err, &pathErr) {
+					err = pathErr.Err
+				}
+				fmt.Fprintf(stderr, "Could not prepare --model %q: %v\n", model, err)
+				fmt.Fprintln(stderr, "To try BYPASS, run fretty tui without --model and use a configuration with model_file unset or empty.")
+				return 1
+			}
+		}
+		if err := playback(cfg, stdout, args[0] == "tui", diagnostics, prepared); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
