@@ -10,9 +10,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty.go/internal/config"
@@ -30,7 +32,7 @@ func (f ampFrames) Write(b []byte) (int, error) {
 }
 
 func TestAmpRestart(t *testing.T) {
-	for _, mode := range []string{"load", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
+	for _, mode := range []string{"load", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			file := filepath.Join(dir, "Clean amp.nam")
@@ -47,7 +49,7 @@ func TestAmpRestart(t *testing.T) {
 			cfg := config.Config{Audio: config.Audio{InputDevice: "input", OutputDevice: "output", BlockFrames: 128, SampleRateHz: 48000}}
 			cfg.ModelDir = dir
 			rollback := mode == "restore" || mode == "both fail"
-			if rollback {
+			if rollback || mode == "replace" {
 				cfg.ModelFile = filepath.Join(t.TempDir(), "previous.nam")
 				write(cfg.ModelFile, doubleGainModel)
 			}
@@ -62,7 +64,7 @@ func TestAmpRestart(t *testing.T) {
 			done := make(chan struct{})
 			var result error
 			var last *route
-			var first *dsp.Mono
+			var first weak.Pointer[dsp.Mono]
 			attempts := 0
 			candidateErr, restoreErr := errors.New("candidate open"), errors.New("restore open")
 			start := func(a config.Audio, m *dsp.Mono, _ io.Writer, d *diagnostics, source riffSource, an *analysis, rec *recorder) (*stream, error) {
@@ -71,9 +73,9 @@ func TestAmpRestart(t *testing.T) {
 					return nil, errors.New("stream contract")
 				}
 				if attempts == 1 {
-					first = m
+					first = weak.Make(m)
 				} else {
-					if i, o := m.GainTargets(); i != 3 || o != -18 || m == first {
+					if i, o := m.GainTargets(); i != 3 || o != -18 || m == first.Value() {
 						return nil, fmt.Errorf("gains %d/%d or reused processor", i, o)
 					}
 					if attempts == 2 && rollback {
@@ -113,7 +115,17 @@ func TestAmpRestart(t *testing.T) {
 				}
 				return &stream{ctx: backend, route: r}, nil
 			}
-			go func() { defer close(done); result = runWith(ctx, cfg, in, frames, true, "", nil, start) }()
+			go func() {
+				defer close(done)
+				var initial *dsp.Mono
+				if mode == "replace" {
+					initial, result = PrepareNAM(cfg.Preset, true)
+					if result != nil {
+						return
+					}
+				}
+				result = runWith(ctx, cfg, in, frames, true, "", initial, start)
+			}()
 			defer func() { cancel(); <-done }()
 			send := func(s string) {
 				t.Helper()
@@ -171,6 +183,18 @@ func TestAmpRestart(t *testing.T) {
 				} else {
 					if !strings.Contains(frame, "Clean amp.nam") {
 						t.Fatal(frame)
+					}
+					// The replacement is running and the previous stream has
+					// joined. No rollback reference should pin the old model.
+					for deadline := time.Now().Add(2 * time.Second); ; {
+						runtime.GC()
+						if first.Value() == nil {
+							break
+						}
+						if time.Now().After(deadline) {
+							t.Fatal("previous Amp processor still retained")
+						}
+						time.Sleep(20 * time.Millisecond)
 					}
 					send("o")
 					wait("Rescan")

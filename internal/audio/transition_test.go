@@ -174,7 +174,7 @@ func BenchmarkTransitionAdmission(b *testing.B) {
 			}
 			count := 0
 			for b.Loop() {
-				pass, err := r.withinBudget(b.Context(), preset, preset)
+				pass, err := r.withinBudget(b.Context(), preset, preset, new(dsp.RigBuilder))
 				if err != nil {
 					b.Fatal(err)
 				}

@@ -21,13 +21,13 @@ func (m Mixer) ShouldAlign() bool {
 
 // Build independent branch processors from the same bytes as the live Rig.
 // No shared pre, gate, mixer, post or master processing enters the measurement.
-func (c *chain) addProbeStage(s stage, data []byte, size string, bypass bool) error {
+func (c *chain) addProbeStage(s stage, src *namSource, size string, bypass bool) error {
 	if bypass {
 		s.ir, s.model = nil, nil
 	} else if s.ir != nil {
 		s.ir = newFIR(s.ir.taps)
 	} else {
-		m, err := NewSizedNAM(data, size)
+		m, err := src.build(size)
 		if err != nil {
 			return err
 		}

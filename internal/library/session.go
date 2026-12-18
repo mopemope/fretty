@@ -23,10 +23,11 @@ func Prepare(p config.Preset) (*Ready, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := probeRig(p); err != nil {
+	builder := new(dsp.RigBuilder)
+	if err := probeWith(p, builder); err != nil {
 		return nil, err
 	}
-	m, err := p.Rig.Prepare()
+	m, err := builder.Prepare(*p.Rig)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +36,11 @@ func Prepare(p config.Preset) (*Ready, error) {
 }
 
 func probeRig(p config.Preset) error {
-	probe, err := p.Rig.Prepare()
+	return probeWith(p, new(dsp.RigBuilder))
+}
+
+func probeWith(p config.Preset, builder *dsp.RigBuilder) error {
+	probe, err := builder.Prepare(*p.Rig)
 	if err != nil {
 		return err
 	}

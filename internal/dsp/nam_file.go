@@ -57,7 +57,11 @@ func (m *Mono) RestartNAM() (*Mono, error) {
 }
 
 func prepareBytes(data []byte, size string, check bool) (*Mono, error) {
-	mono, err := NewSizedNAM(data, size)
+	src, err := parseNAM(data)
+	if err != nil {
+		return nil, fmt.Errorf("Cannot initialize NAM model: %w", err)
+	}
+	mono, err := src.build(size)
 	if err != nil {
 		return nil, fmt.Errorf("Cannot initialize NAM model: %w", err)
 	}
@@ -65,41 +69,46 @@ func prepareBytes(data []byte, size string, check bool) (*Mono, error) {
 		if _, err := probeNAM(mono); err != nil {
 			return nil, err
 		}
-		return NewSizedNAM(data, size)
+		return src.build(size)
 	}
 	return mono, nil
 }
 
 func readNAM(path string) ([]byte, error) {
-	return readAsset(path, maxNAMBytes, errNAMSize)
+	f, size, err := openAsset(path, maxNAMBytes, errNAMSize)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readNAMFile(f, size, nil)
 }
 
-func openAsset(path string, limit int64, tooLarge error) (*os.File, error) {
+func openAsset(path string, limit int64, tooLarge error) (*os.File, int64, error) {
 	// Reject devices and FIFOs before opening, then check the opened file too.
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("Specify a regular file")
+		return nil, 0, errors.New("Specify a regular file")
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	info, err = f.Stat()
 	if err == nil && !info.Mode().IsRegular() {
 		err = errors.New("Specify a regular file")
 	}
-	if err == nil && info.Size() > limit {
+	if err == nil && (info.Size() < 0 || info.Size() > limit) {
 		err = tooLarge
 	}
 	if err != nil {
 		f.Close()
-		return nil, err
+		return nil, 0, err
 	}
-	return f, nil
+	return f, info.Size(), nil
 }
 
 // ReadNAMInto reuses scan-local storage. The extra byte detects growth beyond
@@ -108,24 +117,30 @@ func ReadNAMInto(path string, size int64, scratch []byte) ([]byte, error) {
 	if size < 0 || size > maxNAMBytes {
 		return nil, errNAMSize
 	}
-	f, err := openAsset(path, maxNAMBytes, errNAMSize)
+	f, _, err := openAsset(path, maxNAMBytes, errNAMSize)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	return readNAMFile(f, size, scratch)
+}
+
+// Read one extra byte to detect growth without a second model-sized buffer.
+// The caller owns the storage, and only scans may reuse it across files.
+func readNAMFile(f *os.File, size int64, scratch []byte) ([]byte, error) {
 	buf := slices.Grow(scratch[:0], int(size)+1)[:size+1]
 	n, err := io.ReadFull(f, buf)
 	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
 		return nil, err
 	}
 	if int64(n) != size {
-		return nil, errors.New("File size changed during scan")
+		return nil, errors.New("File size changed during read")
 	}
 	return buf[:n], nil
 }
 
 func readAsset(path string, limit int64, tooLarge error) ([]byte, error) {
-	f, err := openAsset(path, limit, tooLarge)
+	f, _, err := openAsset(path, limit, tooLarge)
 	if err != nil {
 		return nil, err
 	}
