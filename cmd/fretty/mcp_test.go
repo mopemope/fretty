@@ -7,11 +7,13 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mopemope/fretty.go/internal/tonemcp"
 	"github.com/mopemope/fretty.go/internal/toneplan"
@@ -38,6 +40,7 @@ func TestMCPParity(t *testing.T) {
 	}
 	send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 	id := 1
+	batchCount := 0
 	compare := func(op, input string) toneplan.Result {
 		t.Helper()
 		id++
@@ -77,8 +80,16 @@ func TestMCPParity(t *testing.T) {
 			if got.Batch == "" || want.Batch == "" || got.Batch == want.Batch {
 				t.Fatal("expected independent batches")
 			}
+			batchCount += 2
 			batches, err := toneplan.Batches()
-			if err != nil || len(batches) != 2 || !reflect.DeepEqual(batches[0].Plans, batches[1].Plans) {
+			if err != nil || len(batches) != batchCount {
+				t.Fatal(err, batches)
+			}
+			byID := map[string][]toneplan.PlanSpec{}
+			for _, b := range batches {
+				byID[b.ID] = b.Plans
+			}
+			if byID[got.Batch] == nil || !reflect.DeepEqual(byID[got.Batch], byID[want.Batch]) {
 				t.Fatal(err, batches)
 			}
 			want.Batch = got.Batch
@@ -100,6 +111,23 @@ func TestMCPParity(t *testing.T) {
 	if err := os.WriteFile(model, append(meta, raw[1:]...), 0600); err != nil {
 		t.Fatal(err)
 	}
+	queue := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "fretty-tone")
+	if err := os.Mkdir(queue, 0700); err != nil {
+		t.Fatal(err)
+	}
+	expired := filepath.Join(queue, "ABCDEFGHIJKLMNOPQRSTUVWXYZ.plan")
+	if err := os.WriteFile(expired, []byte("expired"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(expired, past, past); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotToneFiles(t, dir)
+	match := compare("guide", "{}")
+	if match.Status != "role_confirmation_required" || match.PlanResult != nil || len(match.Candidates) != 1 || match.Candidates[0].Name != "" {
+		t.Fatal(match)
+	}
 	a := compare("search", `{"kind":"nam"}`)
 	if a.Count != 1 || a.Assets[0].Role != "要確認" {
 		t.Fatal(a)
@@ -118,15 +146,29 @@ func TestMCPParity(t *testing.T) {
 	if len(plans.Plans) != 3 || plans.Plans[0].Reason != "基準" || len(plans.Plans[0].Warnings) != 1 || plans.Plans[0].Warnings[0] != "収録用途は申告値。音量と音質は別に確認してください" {
 		t.Fatal(plans)
 	}
-	data, err := json.Marshal(plans)
+	selection := fmt.Sprintf(`{"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, ref.ID, ref.SHA)
+	g := compare("guide", selection)
+	if g.Status != "ready" || !reflect.DeepEqual(g.PlanResult, &plans) {
+		t.Fatal(g)
+	}
+	wrapper, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"evaluate", "stage"} {
+		if compare(op, string(wrapper)).Code != "invalid_request" {
+			t.Fatal("accepted guide wrapper")
+		}
+	}
+	data, err := json.Marshal(g.PlanResult)
 	if err != nil || plans.Count != 3 {
 		t.Fatal(plans, err)
 	}
 	if r := compare("evaluate", string(data)); r.Count != 3 || r.Batch != "" || len(r.Measurements) != 3 {
 		t.Fatal(r)
 	}
-	if files, err := os.ReadDir(os.Getenv("XDG_CACHE_HOME")); err != nil || len(files) != 0 {
-		t.Fatal(files, err)
+	if r := compare("refine", `{"batch":"ABCDEFGHIJKLMNOPQRSTUVWXYZ","stage_slot":1,"field":"bass_db","deltas_db":[1]}`); r.Code != "base_unavailable" {
+		t.Fatal(r)
 	}
 	base, err := json.Marshal(plans.Plans[1])
 	if err != nil {
@@ -155,6 +197,12 @@ func TestMCPParity(t *testing.T) {
 			}
 		}
 	}
+	if !reflect.DeepEqual(before, snapshotToneFiles(t, dir)) {
+		t.Fatal("read-only operations changed local files")
+	}
+	if result := compare("stage", string(data)); result.Batch == "" || result.Measurements[0].Slot != 1 {
+		t.Fatal(result)
+	}
 	staged := compare("stage", string(next))
 	again := fmt.Sprintf(`{"batch":%q,"stage_slot":2,"field":"treble_db","deltas_db":[-1]}`, staged.Batch)
 	round := compare("refine", again)
@@ -179,6 +227,9 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(r)
 	}
 	for _, bad := range []string{
+		strings.Replace(again, `"batch":`, `"base":`+string(base)+`,"batch":`, 1),
+		strings.Replace(again, `"stage_slot":2,`, "", 1),
+		strings.Replace(again, fmt.Sprintf(`"batch":%q,`, staged.Batch), "", 1),
 		strings.Replace(edit, "middle_db", "private_key", 1),
 		strings.Replace(edit, "[1,2]", "[1,null]", 1),
 		strings.Replace(edit, "[1,2]", "[1,1]", 1),
@@ -190,7 +241,6 @@ func TestMCPParity(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
-	queue := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "fretty-tone")
 	if err := os.Chmod(queue, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +258,7 @@ func TestMCPParity(t *testing.T) {
 		`{"path":"/private_key"}`, `{"url":"https://private_key"}`, `{"command":"private_key"}`,
 		`{"input_device":"private_key"}`, `{"rig":{"blocks":[]}}`, `{"stage":true}`, `{"output":"private_key"}`,
 	} {
-		for _, op := range []string{"search", "plan", "refine", "evaluate", "stage"} {
+		for _, op := range []string{"guide", "search", "plan", "refine", "evaluate", "stage"} {
 			if r := compare(op, bad); r.Code != "invalid_request" {
 				t.Fatal(r)
 			}
@@ -229,6 +279,9 @@ func TestMCPParity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "test.nam"), []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if r := compare("guide", selection); r.Status != "asset_missing_or_changed" || r.PlanResult != nil {
+		t.Fatal(r)
+	}
 	if r := compare("refine", again); r.Code != "asset_missing_or_changed" {
 		t.Fatal(r)
 	}
@@ -238,7 +291,7 @@ func TestMCPParity(t *testing.T) {
 	if r := compare("stage", string(data)); r.Code != "asset_missing_or_changed" {
 		t.Fatal(r)
 	}
-	if batches, err := toneplan.Batches(); err != nil || len(batches) != 2 {
+	if batches, err := toneplan.Batches(); err != nil || len(batches) != batchCount {
 		t.Fatal("rejected tools wrote to cache", err)
 	}
 	configPath := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "fretty", "config.toml")
@@ -248,6 +301,9 @@ func TestMCPParity(t *testing.T) {
 	}
 	if err := os.WriteFile(configPath, []byte("invalid = private_key"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if r := compare("guide", "{}"); r.Status != "config_error" {
+		t.Fatal(r)
 	}
 	if r := compare("search", "{}"); r.Code != "config_error" {
 		t.Fatal(r)
@@ -276,6 +332,9 @@ func TestMCPParity(t *testing.T) {
 	if r := compare("search", "{}"); r.Code != "library_error" || len(r.Assets) != 0 {
 		t.Fatal(r)
 	}
+	if r := compare("guide", "{}"); r.Status != "library_error" {
+		t.Fatal(r)
+	}
 	w.Close()
 	if scan.Scan() || scan.Err() != nil {
 		t.Fatal(scan.Text(), scan.Err())
@@ -289,4 +348,31 @@ func TestMCPFlags(t *testing.T) {
 			t.Fatal(args, out.String(), err.String())
 		}
 	}
+}
+
+func snapshotToneFiles(t *testing.T, models string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	for _, root := range []string{models, os.Getenv("XDG_CONFIG_HOME"), os.Getenv("XDG_CACHE_HOME")} {
+		err := filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := e.Info()
+			if err != nil {
+				return err
+			}
+			files[path] = info.Mode().String() + info.ModTime().String()
+			if e.IsDir() {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			files[path] += string(data)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return files
 }

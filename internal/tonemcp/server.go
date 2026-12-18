@@ -192,12 +192,32 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			version = init.Version
 		}
 		s.initialized = true
-		return s.reply(id, "result", object{"protocolVersion": version, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "fretty", "version": "1"}})
+		return s.reply(id, "result", object{"protocolVersion": version, "capabilities": object{"tools": object{}, "prompts": object{}}, "serverInfo": object{"name": "fretty", "version": "1"}})
 	}
 	if !s.ready {
 		return s.fail(id, -32002, "Not initialized")
 	}
 	switch req.Method {
+	case "prompts/list":
+		return s.reply(id, "result", object{"prompts": prompts})
+	case "prompts/get":
+		var p struct {
+			Name      string         `json:"name"`
+			Arguments jsontext.Value `json:"arguments"`
+			Meta      jsontext.Value `json:"_meta"`
+		}
+		if json.Unmarshal(req.Params, &p, json.RejectUnknownMembers(true)) != nil ||
+			p.Meta != nil && p.Meta.Kind() != '{' ||
+			p.Arguments != nil && (p.Arguments.Kind() != '{' || json.Unmarshal(p.Arguments, &struct{}{}, json.RejectUnknownMembers(true)) != nil) {
+			return s.fail(id, -32602, "Invalid params")
+		}
+		for _, prompt := range prompts {
+			if prompt.Name == p.Name {
+				message := object{"role": "user", "content": object{"type": "text", "text": prompt.text}}
+				return s.reply(id, "result", object{"description": prompt.Description, "messages": []object{message}})
+			}
+		}
+		return s.fail(id, -32602, "Invalid params")
 	case "tools/list":
 		return s.reply(id, "result", object{"tools": s.list})
 	case "tools/call":
@@ -219,7 +239,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 				return s.fail(id, -32000, "Busy")
 			}
 			if len(p.Args) > toneplan.MaxJSON || p.Args.Kind() != '{' {
-				return s.toolReply(id, toneplan.Failure(toneplan.Invalid))
+				return s.toolReply(id, toneplan.InvalidRequest(t.operation))
 			}
 			s.active, s.stage = id, t.stage
 			go func() {

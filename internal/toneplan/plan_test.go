@@ -92,13 +92,14 @@ func TestRedaction(t *testing.T) {
 	}
 }
 
+// One PCM16 tap at 48 kHz.
+var testCab = []byte("RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\xbb\x00\x00\x00\x77\x01\x00\x02\x00\x10\x00data\x02\x00\x00\x00\xff\x7f")
+
 func TestHeadCab(t *testing.T) {
 	dir, _, s := fixture(t)
 	cfg := config.Config{AssetDirs: config.AssetDirs{IRDir: dir}}
 	src := filepath.Join(t.TempDir(), "cab.wav")
-	// One PCM16 tap at 48 kHz.
-	wave := []byte("RIFF\x26\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\xbb\x00\x00\x00\x77\x01\x00\x02\x00\x10\x00data\x02\x00\x00\x00\xff\x7f")
-	if err := os.WriteFile(src, wave, 0600); err != nil {
+	if err := os.WriteFile(src, testCab, 0600); err != nil {
 		t.Fatal(err)
 	}
 	cr := Credit{"Tester", "https://www.tone3000.com/tones/test", "Test only"}
