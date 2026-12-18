@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ type AmpPort struct {
 	BPM                   int
 	Prepare               func(config.Preset, string) (*dsp.Mono, error)
 	Next                  *AmpRestart
+	cache                 library.NAMCache
 }
 
 type AmpRestart struct {
@@ -33,8 +35,20 @@ type namChoice struct{ path, hash string }
 var localNAM = namChoice{path: "Open local .nam…"}
 var dryNAM = namChoice{path: "BYPASS"}
 
+type searchableNAM struct {
+	choice namChoice
+	label  string
+}
+
+func newSearchableNAM(path, hash string) searchableNAM {
+	label := filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
+	return searchableNAM{namChoice{path, hash}, strings.ToLower(label)}
+}
+
 type chooser struct {
-	entries, visible                     []namChoice
+	cancel                               context.CancelFunc
+	entries                              []searchableNAM
+	visible                              []namChoice
 	selected                             namChoice
 	query, editing, text, status, folder string
 	scanning, loading                    bool
@@ -42,7 +56,8 @@ type chooser struct {
 }
 type scanResult struct {
 	owner   *chooser
-	entries []namChoice
+	entries []searchableNAM
+	cache   library.NAMCache
 	folder  string
 }
 type captureResult struct {
@@ -58,28 +73,52 @@ func (p *panel) openChooser() tea.Cmd {
 	if p.amp.Disabled != "" {
 		return nil
 	}
-	return p.chooser.scan(p.amp.Dir)
+	return p.scanNAM()
 }
 
-func (c *chooser) scan(dir string) tea.Cmd {
+func (p *panel) closeChooser() {
+	if c := p.chooser; c != nil && c.cancel != nil {
+		c.cancel()
+	}
+	p.chooser = nil
+}
+
+func (p panel) scanNAM() tea.Cmd {
+	c := p.chooser
+	dir, cache := p.amp.Dir, p.amp.cache
 	if c.scanning {
 		return nil
 	}
+	parent := p.scanCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	c.cancel = cancel
 	c.scanning = true
 	c.status = "Scanning…"
 	return func() tea.Msg {
-		result := scanResult{owner: c}
+		defer cancel()
+		if ctx.Err() != nil {
+			return nil
+		}
+		result := scanResult{owner: c, cache: cache}
 		if dir == "" {
 			result.folder = "model_dir unset"
 			return result
 		}
-		catalog, err := library.ScanNAM(dir)
+		catalog, next, err := cache.Scan(ctx, dir)
+		if ctx.Err() != nil {
+			return nil
+		}
 		if err != nil {
 			result.folder = "model_dir unavailable: " + cleanLabel(err.Error())
 			return result
 		}
+		result.cache = next
+		result.entries = make([]searchableNAM, 0, len(catalog.Entries))
 		for _, e := range catalog.Entries {
-			result.entries = append(result.entries, namChoice{e.Path, e.Hash})
+			result.entries = append(result.entries, newSearchableNAM(e.Path, e.Hash))
 		}
 		if len(result.entries) == 0 {
 			result.folder = "No usable NAM files"
@@ -89,12 +128,11 @@ func (c *chooser) scan(dir string) tea.Cmd {
 }
 
 func (c *chooser) filter() {
-	c.visible = nil
+	c.visible = slices.Grow(c.visible[:0], len(c.entries)+2)
 	query := strings.ToLower(c.query)
 	for _, e := range c.entries {
-		label := filepath.Base(filepath.Dir(e.path)) + "/" + filepath.Base(e.path)
-		if strings.Contains(strings.ToLower(label), query) {
-			c.visible = append(c.visible, e)
+		if strings.Contains(e.label, query) {
+			c.visible = append(c.visible, e.choice)
 		}
 	}
 	c.visible = append(c.visible, localNAM, dryNAM)
@@ -108,6 +146,9 @@ func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 	if c != nil && c == msg.owner {
 		initial := c.visible == nil
 		c.scanning = false
+		c.cancel = nil
+		p.amp.cache = msg.cache
+		c.visible = nil
 		c.entries, c.folder, c.status = msg.entries, msg.folder, ""
 		c.filter()
 		if initial {
@@ -142,7 +183,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := msg.Keystroke()
 	if key == "ctrl+c" || key == "q" && c.editing == "" {
 		p.mute(true)
-		p.chooser = nil
+		p.closeChooser()
 		p.quitting = true
 		return p, tea.Quit
 	}
@@ -151,7 +192,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.editing = ""
 			return p, nil
 		}
-		p.chooser = nil
+		p.closeChooser()
 		return p, nil
 	}
 	if key == "m" && c.editing == "" {
@@ -209,7 +250,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		c.selected = c.visible[max(0, min(i, len(c.visible)-1))]
 		c.status = ""
 	case "f5":
-		return p, c.scan(p.amp.Dir)
+		return p, p.scanNAM()
 	case "/":
 		if !p.muted {
 			c.status = "m Mute before typing"

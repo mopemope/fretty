@@ -20,6 +20,7 @@ import (
 )
 
 type panel struct {
+	scanCtx    context.Context
 	amp        *AmpPort
 	chooser    *chooser
 	menuOpen   bool
@@ -100,6 +101,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 		model.browser.consumeRestartNotice()
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	model.scanCtx = ctx
 	p := tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
 		tea.WithWindowSize(80, 24)) // Fallback for non-TTY tests. A terminal supplies its own size.
 	if session != nil && session.MIDIDevice != "" {
@@ -226,7 +228,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.small() {
 			p.help, p.menuOpen = false, false
 			p.rigSlots = nil
-			p.chooser = nil
+			p.closeChooser()
 			p.browser.interruptSwitch()
 			p.editNotice = ""
 			p.mute(true)
@@ -237,7 +239,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.help, p.menuOpen = false, false
 		p.rigSlots = nil
 		p.browser.interruptSwitch()
-		p.chooser = nil
+		p.closeChooser()
 		p.blurred = true
 		p.mute(true)
 	case tea.KeyPressMsg:
