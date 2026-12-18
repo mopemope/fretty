@@ -153,7 +153,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	return nil
 }
 
-func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream, amp *tui.AmpPort) (err error) {
+func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream, amp *ampSession) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -252,6 +252,13 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		}
 		return fmt.Errorf("%s%w", report.String(), err)
 	}
+	var port *tui.AmpPort
+	if amp != nil {
+		// The old stream has joined. Drop the rollback reference before
+		// entering the new event loop, which can run indefinitely.
+		amp.previous = nil
+		port = amp.port
+	}
 	if d != nil && d.live != nil {
 		d.live.Started = d.now()
 	}
@@ -275,7 +282,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 				}
 			}()
 		}
-		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison, amp)
+		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison, port)
 	}
 	return control(ctx, s.route, in, w, report.String())
 }

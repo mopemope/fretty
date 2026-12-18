@@ -10,11 +10,11 @@ import (
 )
 
 // Rebuild the measured topology, including the second independent model per NAM.
-func prepareAtDelay(r *dsp.Rig, delay int) (*dsp.Mono, error) {
+func prepareAtDelay(builder *dsp.RigBuilder, r *dsp.Rig, delay int) (*dsp.Mono, error) {
 	if delay == 0 {
-		return r.Prepare()
+		return builder.Prepare(*r)
 	}
-	m, err := r.Prepare2x()
+	m, err := builder.Prepare2x(*r)
 	if err == nil && m.OversampleDelay() != delay {
 		return nil, errors.New("NAM processing delay changed")
 	}
@@ -66,7 +66,8 @@ func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, che
 	if err != nil {
 		return nil, unassessed, err
 	}
-	probe, err := p.Rig.Prepare2x()
+	builder := new(dsp.RigBuilder)
+	probe, err := builder.Prepare2x(*p.Rig)
 	if err != nil {
 		return nil, unassessed, err
 	}
@@ -88,7 +89,7 @@ func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, che
 	if result != admitted {
 		return fallback(result)
 	}
-	live, err := prepareAtDelay(p.Rig, probe.OversampleDelay())
+	live, err := prepareAtDelay(builder, p.Rig, probe.OversampleDelay())
 	if err != nil {
 		return nil, unassessed, err
 	}

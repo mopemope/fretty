@@ -18,8 +18,15 @@ type ampOpenError struct{ error }
 
 func (e *ampOpenError) Unwrap() error { return e.error }
 
+// The stopped processor is eligible for rollback only until the next open.
+type ampSession struct {
+	port     *tui.AmpPort
+	previous *dsp.Mono
+}
+
 func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d *diagnostics, mono *dsp.Mono, start openStream) error {
 	port := &tui.AmpPort{Dir: cfg.ModelDir, BPM: 120}
+	amp := &ampSession{port: port}
 	if d != nil || cfg.Oversample {
 		if d != nil {
 			port.Disabled = "--diagnostics"
@@ -27,7 +34,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		if cfg.Oversample {
 			port.Disabled += " --oversample 2"
 		}
-		return runStream(ctx, cfg, in, w, true, d, nil, mono, start, port)
+		return runStream(ctx, cfg, in, w, true, d, nil, mono, start, amp)
 	}
 	if mono == nil {
 		var err error
@@ -42,17 +49,16 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		}
 		return prepareCapture(p, hash, true)
 	}
-	var previous *dsp.Mono
 	var old config.Preset
 	var failed error
 	for ctx.Err() == nil {
 		port.Next = nil
-		err := runStream(ctx, cfg, in, w, true, nil, nil, mono, start, port)
+		err := runStream(ctx, cfg, in, w, true, nil, nil, mono, start, amp)
 		if err != nil {
 			if failed != nil {
 				return errors.Join(failed, err)
 			}
-			if _, opening := err.(*ampOpenError); !opening || previous == nil || ctx.Err() != nil {
+			if _, opening := err.(*ampOpenError); !opening || amp.previous == nil || ctx.Err() != nil {
 				return err
 			}
 			failed = err
@@ -60,14 +66,14 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 			if old.ModelFile == "" {
 				mono, err = prepare(old)
 			} else {
-				mono, err = previous.RestartNAM()
+				mono, err = amp.previous.RestartNAM()
 			}
 			if err != nil {
 				return errors.Join(failed, err)
 			}
 			mono.SetGains(old.InputDB, old.OutputDB)
-			mono.SetBypass(previous.Bypassed())
-			previous = nil
+			mono.SetBypass(amp.previous.Bypassed())
+			amp.previous = nil
 			port.Notice = "Open failed · restored muted"
 			continue
 		}
@@ -76,7 +82,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		}
 		// runStream has joined the callback. Preserve the targets captured by
 		// the panel, even if a gain ramp had not reached them yet.
-		previous, old = mono, cfg.Preset
+		amp.previous, old = mono, cfg.Preset
 		old.InputDB, old.OutputDB = port.Next.Preset.InputDB, port.Next.Preset.OutputDB
 		cfg.Preset, mono = port.Next.Preset, port.Next.Mono
 		port.BPM, port.Notice, failed = port.Next.BPM, "", nil
