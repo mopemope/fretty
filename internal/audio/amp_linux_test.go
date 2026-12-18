@@ -51,6 +51,7 @@ func TestAmpRestart(t *testing.T) {
 			rollback := mode == "restore" || mode == "both fail"
 			if mode == "cab" {
 				cfg.ModelFile = file
+				cfg.RigDir = t.TempDir()
 				cfg.IRDir = filepath.Dir(stereoRig(t, .5, -.25).Blocks[0].File)
 			}
 			if rollback || mode == "replace" {
@@ -196,6 +197,16 @@ func TestAmpRestart(t *testing.T) {
 				} else {
 					if !strings.Contains(frame, "Clean amp.nam") {
 						t.Fatal(frame)
+					}
+					if mode == "cab" {
+						send("2\x1b[Cs")
+						wait("Enter Save")
+						send("Club\r")
+						wait("Saved Club.json")
+						saved, err := config.LoadRig(filepath.Join(cfg.RigDir, "Club.json"))
+						if err != nil || saved.InputDB != 3 || saved.OutputDB != -18 || len(saved.Rig.Blocks) != 2 || saved.Rig.Master.Bass != 1 {
+							t.Fatal(saved, err)
+						}
 					}
 					// The replacement is running and the previous stream has
 					// joined. No rollback reference should pin the old model.

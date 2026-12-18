@@ -50,6 +50,14 @@ func (d demoRig) knobs() knobSettings {
 	return knobSettings{true, [4]int{d.gate, d.bass, d.middle, d.treble}}
 }
 
+type demoSnapshot struct {
+	name          string
+	index         int
+	cab           string
+	knobs         knobSettings
+	input, output int
+}
+
 // Keep the demo list in memory. Nothing here goes through the file scanner
 // or the stopped audio switch.
 func (p *panel) openDemoChoices(cab bool) {
@@ -64,6 +72,9 @@ func (p *panel) openDemoChoices(cab bool) {
 	if !cab {
 		for _, d := range demoRigs {
 			c.visible = append(c.visible, namChoice{path: "RIG   " + d.name})
+		}
+		for _, saved := range p.demoSaved {
+			c.visible = append(c.visible, namChoice{path: "SAVED " + saved.name})
 		}
 	} else if p.demoCab != "" {
 		c.visible = append(c.visible, removeCab)
@@ -85,6 +96,7 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 	case "enter":
 		p.mute(true)
 		p.applyDemoChoice(i)
+		p.controls.SetGains(p.input, p.output)
 		p.closeChooser()
 	}
 }
@@ -96,6 +108,10 @@ func (p *panel) applyDemoChoice(i int) {
 		p.demoCab = ""
 	case c.cab:
 		p.demoCab = c.selected.path
+	case i >= 2*len(demoRigs):
+		d := p.demoSaved[i-2*len(demoRigs)]
+		p.demoNAM, p.demoIndex, p.demoCab, p.demoKnobs = true, d.index, d.cab, d.knobs
+		p.input, p.output = d.input, d.output
 	default:
 		p.demoCab = ""
 		p.demoNAM = i < len(demoRigs)
@@ -121,6 +137,9 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 		}
 	} else if p.demoCab != "" {
 		hint = "Loading a tone clears the Cab IR"
+	}
+	if !c.cab && len(p.demoSaved) > 0 {
+		hint = "End · Latest saved Rig"
 	}
 	lines := []string{accent.Render(title) + "  DEMO (silent)  " + state, hint}
 	i := slices.Index(c.visible, c.selected)

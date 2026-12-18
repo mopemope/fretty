@@ -103,6 +103,9 @@ func (p panel) helpLines(w int, state string) []string {
 				lines = append(lines, "c Cab IR · Load or remove muted")
 			}
 		}
+		if p.demoNAM || p.amp != nil && len(p.amp.Blocks) > 0 {
+			lines = append(lines, "s Save Rig · Mutes before naming")
+		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
 		if p.page == 0 && p.browser != nil {
 			lines = append(lines, "o Tones  F11 Recall a Rig slot")

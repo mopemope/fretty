@@ -121,7 +121,13 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			model = "DEMO (silent)  " + d.amp + ".nam"
 		}
 	}
-	if load != "" && w >= 52 {
+	if p.canSaveRig() {
+		if ansi.StringWidth(load+"  s Save Rig") > w {
+			load = "o Tones  c Cab IR"
+		}
+		load += "  s Save Rig"
+	}
+	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
 		load = "LOAD    " + load
 	}
 	loads = packKeys(w, append([]string{load}, p.libraryActions()...)...)
@@ -186,6 +192,9 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	} else {
 		model, summary, loads, keys = p.ampControls(w, reset)
+		if p.saveNotice != "" {
+			required = append(required, p.saveNotice)
+		}
 		if p.knob != 0 && p.editNotice != "" {
 			required = append(required, p.editNotice)
 		}

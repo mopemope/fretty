@@ -49,6 +49,8 @@ type panel struct {
 	demoNAM                  bool
 	demoCab                  string
 	demoKnobs                knobSettings
+	demoSaved                []demoSnapshot
+	saveNotice               string
 	knob                     int
 	hasEffects               bool
 	name                     string
@@ -161,6 +163,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case ampSaved:
+		return p.finishAmpSave(msg)
 	case keepResult:
 		return p.finishKeep(msg)
 	case scanResult:
@@ -169,7 +173,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p.finishCapture(msg)
 	case tea.PasteMsg:
 		if c := p.chooser; c != nil && c.editing != "" && p.muted && !p.blurred && !p.small() {
-			c.text = c.input.edit(c.text, msg, 4096)
+			limit := 4096
+			if c.saveRig {
+				limit = 255
+				c.status = ""
+			}
+			c.text = c.input.edit(c.text, msg, limit)
 		}
 	case midiEvent:
 		if p.chooser != nil {
@@ -302,6 +311,17 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.chooser != nil {
 			return p.chooserKey(msg)
+		}
+		p.saveNotice = ""
+		if key == "s" && !msg.IsRepeat && p.canSaveRig() {
+			p.refreshRecording()
+			if p.take.Busy() {
+				p.saveNotice = "Stop recording and wait for save"
+				return p, nil
+			}
+			p.mute(true)
+			p.chooser = &chooser{saveRig: true, editing: "Name"}
+			return p, nil
 		}
 		if key == "c" && !msg.IsRepeat && p.canChooseCab() {
 			cmd := p.openChooser(true)

@@ -24,6 +24,8 @@ type AmpPort struct {
 	Audition                  Audition
 	Dir, Disabled, Notice     string
 	IRDir, ModelFile, CabFile string
+	RigDir                    string
+	Blocks                    []dsp.Block
 	PrepareCab                func(string, string) (*dsp.Mono, error)
 	BPM                       int
 	Prepare                   func(config.Preset, string) (*dsp.Mono, error)
@@ -56,6 +58,7 @@ func newSearchableNAM(path, hash string) searchableNAM {
 }
 
 type chooser struct {
+	saveRig                              bool
 	get                                  *tone3000View
 	keep                                 *keepForm
 	details                              *entryDetails
@@ -251,11 +254,14 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := p.chooser
 	key := msg.Keystroke()
-	if key == "ctrl+c" || key == "q" && c.editing == "" {
+	if key == "ctrl+c" || key == "q" && c.editing == "" && !c.saveRig {
 		p.mute(true)
 		p.closeChooser()
 		p.quitting = true
 		return p, tea.Quit
+	}
+	if c.saveRig {
+		return p.saveRigKey(msg)
 	}
 	if c.get != nil {
 		return p.getKey(msg)
@@ -519,6 +525,9 @@ func toneLabel(e namChoice, w int) string {
 
 func (p panel) chooserLines(w int, state string) []string {
 	c := p.chooser
+	if c.saveRig {
+		return p.saveRigLines(w, state)
+	}
 	if p.demoTick != nil {
 		return p.demoChoiceLines(w, state)
 	}

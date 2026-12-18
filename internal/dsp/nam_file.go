@@ -97,6 +97,20 @@ type sessionCab struct {
 
 func (m *Mono) SessionCabFile() string { return m.sessionCab.path }
 
+// SessionBlocks describes the retained assets in attachSession order.
+// The control side overlays the current edits at save time.
+func (m *Mono) SessionBlocks(modelFile string) []Block {
+	hash := m.SessionNAMHash()
+	if hash == "" || modelFile == "" {
+		return nil
+	}
+	blocks := []Block{{ID: "amp", Kind: "nam", Role: "unknown", File: modelFile, SHA256: hash}}
+	if m.sessionCab.data != nil {
+		blocks = append(blocks, Block{ID: "cab", Kind: "ir", Role: "cab", File: m.sessionCab.path, SHA256: fmt.Sprintf("%x", sha256.Sum256(m.sessionCab.data))})
+	}
+	return blocks
+}
+
 // WithCabIR prepares a separate muted processor. An empty path removes
 // the cabinet. Neither this nor rollback reopens the active capture.
 func (m *Mono) WithCabIR(path, hash string) (*Mono, error) {
