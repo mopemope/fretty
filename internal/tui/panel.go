@@ -208,6 +208,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		return p.midi(msg)
+	case midiLost:
+		if p.browser != nil {
+			p.browser.notice = "MIDI unavailable. Check --midi and restart"
+		}
+		return p, nil
 	case rescanResult:
 		if b := p.browser; b != nil && b == msg.owner && b.rescanning && b.scanID == msg.id {
 			b.finishRescan(msg)
