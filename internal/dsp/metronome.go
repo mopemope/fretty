@@ -5,7 +5,7 @@ import "math"
 const beatUnits = 48000 * 60
 
 // Boost the standalone click by 15.6 dB. Keep the lead-in matched to the
-// drum kit because the two modes share the same user volume control.
+// drum kit at the selected drum level.
 var clicks = clickWaves(6)
 var countInClicks = clickWaves(1)
 

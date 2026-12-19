@@ -216,7 +216,11 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 func (m *Mono) mixRhythm(dst, right []float32, play uint32) {
 	if len(dst) > 0 {
 		session, beat, counting := m.click.session, m.click.beat, m.click.rock.counting
-		m.click.mix(dst, right, play, coefficients[int(m.clickDB.Load())-MinGainDB])
+		pair := m.rhythmGains.Load()
+		if play&rockMode != 0 { // Includes the drum count-in.
+			pair >>= 8
+		}
+		m.click.mix(dst, right, play, coefficients[int(int8(pair))-MinGainDB])
 		if session != m.click.session || beat != m.click.beat || counting != m.click.rock.counting {
 			value := m.click.session*newBeat | uint32(m.click.beat+1)
 			if m.click.rock.counting {
@@ -235,7 +239,7 @@ func (m *Mono) ContinueRhythm(old *Mono) {
 		return
 	}
 	m.click = old.click
-	m.clickDB.Store(old.clickDB.Load())
+	m.rhythmGains.Store(old.rhythmGains.Load())
 	m.clickBeat.Store(old.clickBeat.Load())
 }
 

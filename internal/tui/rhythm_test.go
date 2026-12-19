@@ -114,3 +114,32 @@ func TestTapNearMaximumTempo(t *testing.T) {
 		}
 	}
 }
+
+func TestIndependentRhythmVolumes(t *testing.T) {
+	p := ampPanel("")
+	p.click.GainDB, p.click.DrumGainDB = -18, -18
+	key := func(k rune) { sendLibrary(&p, k) }
+	key(tea.KeyF10)
+	key(tea.KeyTab)
+	key('.')
+	panelView(t, p, "Click -18dB", "[Drums -17dB]")
+	if p.clicking || !p.muted {
+		t.Fatal("volume started playback")
+	}
+	key('u')
+	key('k')
+	key(',')
+	key(tea.KeyTab)
+	key('.')
+	if !p.clicking || p.drums {
+		t.Fatal("editing drums switched playback")
+	}
+	panelView(t, p, "[Drums -16dB]", "Click -19dB")
+	key(tea.KeyEsc)
+	key(',')
+	key('d')
+	key('.')
+	panelView(t, p, "d Rock 8", "-15dB")
+	key(tea.KeyF10)
+	panelView(t, p, "Click -20dB", "[Drums -15dB]")
+}

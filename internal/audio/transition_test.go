@@ -267,7 +267,7 @@ func TestTransitionRhythm(t *testing.T) {
 			r, ref := newStream(), newStream()
 			for _, m := range []*dsp.Mono{r.active.Load(), ref.active.Load()} {
 				m.SetMuted(false)
-				m.SetClickGain(-11)
+				m.SetRhythmGains(-11, -19)
 				if mode == "click" {
 					m.SetMetronome(173)
 				} else {

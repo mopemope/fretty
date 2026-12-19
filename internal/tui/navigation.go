@@ -129,7 +129,7 @@ func (p panel) helpBody(w int) []string {
 			if !p.stageMix.chain {
 				lines = append(lines, "[ Slower   ] Faster  (40–240 BPM)")
 			}
-			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volume auto-save on exit", "4/4 · Same key stops, other swaps")
+			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit", "F10 then Tab selects Click / Drums", "4/4 · Same key stops, other swaps")
 		}
 		if p.hasGainMemory() {
 			lines = append(lines, "a Switch gain A/B · [ ] marks active", "Only INPUT and OUTPUT switch.")
