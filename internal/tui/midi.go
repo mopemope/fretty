@@ -17,6 +17,19 @@ type midiEvent struct {
 	number, value byte
 }
 
+const (
+	ccRig1 = 82 + iota
+	ccRig2
+	ccRig3
+	ccDrums
+	ccClick
+	ccRecord
+)
+
+func (e midiEvent) playPedal() bool {
+	return !e.program && e.number >= ccRig1 && e.number <= ccRecord
+}
+
 // midiLost reports that the RawMIDI input could not be opened or stopped
 // delivering. The session keeps running without MIDI until the next start.
 type midiLost struct{}
@@ -51,6 +64,27 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	on := e.value >= 64
+	if e.playPedal() {
+		if !on || !p.playingView() || !p.canNavigate() || p.menuOpen || p.rhythm != nil || p.pendingInput != nil || !b.inactive() {
+			return p, nil
+		}
+		switch e.number {
+		case ccRig1, ccRig2, ccRig3:
+			return p.quickRig(int(e.number - ccRig1))
+		case ccDrums, ccClick:
+			if p.latest != nil {
+				key := "d"
+				if e.number == ccClick {
+					key = "k"
+				}
+				p.rhythmKey(key, false)
+			}
+		case ccRecord:
+			p.saveNotice = ""
+			p.toggleRecording()
+		}
+		return p, nil
+	}
 	selectRig := e.program || (e.number == 80 || e.number == 81) && on
 	if p.rhythm != nil && (selectRig || e.number == 64) {
 		return p, nil
@@ -63,7 +97,7 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 	}
 	if !e.program && e.number == 64 {
 		if on != p.tuning() && p.latest != nil {
-			p.toggleTuner()
+			p.switchTuner()
 		}
 		return p, nil
 	}
@@ -72,6 +106,10 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case selectRig:
+		if p.take.Busy() {
+			p.saveNotice = recordingBlocked
+			return p, nil
+		}
 		current := b.original.RigPath
 		if b.midiTarget != nil {
 			current = b.midiTarget.Path

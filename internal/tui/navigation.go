@@ -76,7 +76,7 @@ func (p panel) playActions() []string {
 	if p.rig != nil && p.page == 0 {
 		keys = append(keys, "e Edit")
 	}
-	if p.recorder != nil && p.page == 0 && p.demoTick == nil && p.browser == nil && !p.take.Busy() {
+	if p.canRecord() && !p.take.Busy() {
 		if p.muted {
 			keys = append(keys, "Unmute with u before recording")
 		} else {
@@ -145,7 +145,10 @@ func (p panel) helpBody(w int) []string {
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
 		if p.canOpenRigSlots() {
-			lines = append(lines, "o Tones  F11 Recall a Rig slot")
+			lines = append(lines, "o Tones  F11 Recall a Rig slot", "F12 Play → F2/F3/F4 Rig 1/2/3")
+			if p.browser.session.MIDIDevice != "" {
+				lines = append(lines, "Play MIDI CC82–84 Rigs 1–3", "85 Drums  86 Click  87 Record")
+			}
 		}
 		lines = append(lines, packKeys(w, append(p.libraryActions(), p.playActions()...)...)...)
 		lines = append(lines, "u Unmute  r Clear peaks")

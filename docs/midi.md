@@ -10,4 +10,19 @@ After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately
 | CC 20–27 | Enable stages 1–8 at ≥64, bypass below |
 | CC 7 / 11 | Output / input gain from −60 to +12 dB |
 
-During MIDI preparation the last valid selection wins. Press m to cancel. Fades, manual library editing, preview, focus loss and undersized terminals suppress MIDI. Device and mappings stay outside Rig files.
+During Program Change preparation the last valid PC or next/previous selection wins. Press m to cancel. Fades, manual library editing, preview, focus loss and undersized terminals suppress MIDI. Device and mappings stay outside Rig files.
+
+## Play footswitches
+
+[Assign up to three Rigs](rig.md#rig-slots) with F11 in Library. Return to Amp and press **F12**. Set momentary switches to send 127 when pressed and 0 on release. Each action fires once on crossing from below 64 to 64 or higher. Release before pressing again.
+
+| Channel 1 | Play action |
+|---|---|
+| CC 82 / 83 / 84 | Apply Rig slot 1 / 2 / 3 like F2 / F3 / F4 |
+| CC 85 | Start or stop drums |
+| CC 86 | Start or stop click |
+| CC 87 | Start or stop [stereo recording](playing.md#recording) |
+
+The six switches act only on the Play screen. Close menus, Help, Tuner and Rhythm first. Unmute manually before starting rhythm or recording. Selecting the other rhythm switches to it. Check **REC** before playing. On Amp, `v` also controls recording with `--library --midi`. Inside Library, `v` still previews a Rig.
+
+Stop recording and wait for saving to finish before a Rig change. Slot recall and MIDI Rig changes are ignored while a take is busy. Entering Library or Tuner stops recording. A Rig switch stops the rhythm and may restart muted. Check the loaded Rig before resuming.

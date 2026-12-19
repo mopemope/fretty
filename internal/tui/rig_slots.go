@@ -3,8 +3,10 @@ package tui
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
@@ -25,9 +27,58 @@ type rigSlotMenu struct {
 
 func (p panel) canOpenRigSlots() bool {
 	b := p.browser
-	return b != nil && p.comparison == nil && !p.tuning() && !p.help && !p.menuOpen &&
+	return b != nil && !p.take.Busy() && p.comparison == nil && !p.tuning() && !p.help && !p.menuOpen &&
 		!p.small() && !p.blurred && !b.busy && !b.switching && b.session.Return == nil &&
 		b.exitAction == "" && b.helpSearch == nil && b.showList() && (b.visible || p.page == 0)
+}
+
+// Cache labels on entry, not on every meter tick. Always resolve again on recall.
+func (p *panel) setPlayView(on bool) {
+	p.playView = on
+	if p.browser == nil {
+		return
+	}
+	s := p.browser.session
+	s.PlayView = on
+	if !on || s.Offline {
+		return
+	}
+	for i := range p.slotLabels {
+		e, status := s.ResolveRigSlot(i)
+		p.slotLabels[i] = string(status)
+		if status == library.RigSlotReady {
+			p.slotLabels[i] = cleanLabel(e.Name)
+		}
+	}
+}
+
+func (p panel) playSlots(w int) string {
+	if p.browser == nil || p.browser.session.Offline || !p.canOpenRigSlots() {
+		return ""
+	}
+	var labels []string
+	for i, name := range p.slotLabels {
+		labels = append(labels, fmt.Sprintf("F%d %s", i+2, ansi.Truncate(name, (w-4)/library.RigSlotCount-3, "…")))
+	}
+	return strings.Join(labels, "  ")
+}
+
+func (p panel) quickRig(index int) (tea.Model, tea.Cmd) {
+	if p.take.Busy() && p.browser != nil {
+		p.saveNotice = recordingBlocked
+		return p, nil
+	}
+	if !p.canOpenRigSlots() || !p.browser.inactive() || p.browser.session.Offline {
+		return p, nil
+	}
+	target, status := p.browser.session.ResolveRigSlot(index)
+	if status != library.RigSlotReady {
+		p.saveNotice = fmt.Sprintf("Rig %d %s · Library F11", index+1, status)
+		return p, nil
+	}
+	// Use the same admission checks and muted fallback as MIDI Program Change.
+	p.openLibrary(true)
+	return p.prepareTarget("p", &target)
 }
 
 func (p *panel) openRigSlots() {

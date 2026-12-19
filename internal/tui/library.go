@@ -102,6 +102,7 @@ type browser struct {
 
 func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	p.browser = newBrowser(s, q)
+	p.setPlayView(s.PlayView)
 	if s.Click == nil {
 		s.Click = p.click
 	}
@@ -491,6 +492,8 @@ func (p panel) adopt(msg libraryResult) panel {
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
 	// Workers started after the switch must still stop with the program.
 	next.scanCtx = p.scanCtx
+	next.pedalDown = p.pedalDown
+	next.recorder, next.take, next.recLostFocus = p.recorder, p.take, p.recLostFocus
 	next.attachLibrary(p.browser.session, msg.next.Preset)
 	if msg.packAction != "" {
 		next.page, next.block, next.field, next.band = p.page, p.block, p.field, p.band
@@ -698,6 +701,7 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 		return p, tea.Quit
 	}
 	b.visible = false
+	p.setPlayView(p.playView)
 	return p, nil
 }
 
@@ -1188,6 +1192,9 @@ func (b *browser) markRecent() {
 }
 
 func (p *panel) openLibrary(live bool) {
+	if p.take.Active || p.take.Preparing {
+		p.stopRecording()
+	}
 	p.help, p.menuOpen = false, false
 	p.editNotice = ""
 	b := p.browser

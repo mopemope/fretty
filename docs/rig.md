@@ -42,6 +42,8 @@ In Library, highlight a saved Rig and press F11 to open **Assign to 1–3**. Pic
 
 On the Amp screen, press F11, pick a slot, then press Enter to recall it. Opening the menu leaves the current sound alone. Recall mutes before preparation and leaves Amp muted after the switch. Check the loaded Rig and the PRE meter before pressing u. Use m to mute or Esc to cancel during preparation. In the offline Library, use F11 and r to recall into the editable draft. Use u in the Library to undo a draft change.
 
+For quick changes, press **F12** on Amp with Library enabled. In Play view, **F2**, **F3** and **F4** apply slots 1, 2 and 3 directly. The keys still open the usual tools inside Library. Check your levels before switching. A live switch uses the same admission checks as MIDI Program Change. If a live fade is unavailable, the new stream starts muted. Play view stays selected. Switching stops the rhythm. Once live, press `d` or `k` to restart it. Stop recording and wait for the save before switching.
+
 Slots belong to the active Library and keep their numbers across restarts and rescans. A renamed or removed Rig shows **Missing** after a rescan. A modified Rig shows **Changed**. Press F5 in Library to rescan, then select the intended Rig and assign it again.
 
 ## Compare Folder Variants

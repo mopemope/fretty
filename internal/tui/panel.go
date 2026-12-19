@@ -38,6 +38,8 @@ type panel struct {
 	tunerDisplay
 
 	playView                 bool
+	slotLabels               [library.RigSlotCount]string
+	pedalDown                [ccRecord - ccRig1 + 1]bool
 	resetUntil               time.Time
 	recLostFocus             bool
 	resumeBeat               bool
@@ -141,7 +143,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	if click != nil {
 		model.click = click
 	}
-	if session == nil && comparison == nil {
+	if comparison == nil && (session == nil || session.MIDIDevice != "") {
 		model.recorder = rec
 	}
 	model.comparison = comparison
@@ -251,6 +253,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.editText(msg, limit)
 		}
 	case midiEvent:
+		if msg.playPedal() {
+			// Track releases even while a prompt or focus loss suppresses actions.
+			down := &p.pedalDown[msg.number-ccRig1]
+			pressed := msg.value >= 64
+			edge := pressed && !*down
+			*down = pressed
+			if !edge {
+				return p, nil
+			}
+		}
 		p.resetUntil = time.Time{}
 		if p.chooser != nil {
 			return p, nil
@@ -281,6 +293,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.wait, _ = c.wait.Update(c.wait.Tick())
 		}
 		p.refreshRecording()
+		if !p.take.Busy() && p.saveNotice == recordingBlocked {
+			p.saveNotice = ""
+		}
 		if b := p.browser; b != nil && b.visible && !b.busy && b.exitAction == "" && (b.showList() || b.prompt == "Filter") {
 			if err := b.session.SelectionError(); err != nil {
 				b.saveReturnPrompt = b.prompt
@@ -539,11 +554,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.clearSwitchNotice()
 		if key == "f12" && p.page == 0 && p.canNavigate() {
 			if !msg.IsRepeat {
-				p.playView = !p.playView
+				p.setPlayView(!p.playView)
 				p.knob = 0
 				p.stageMix = stageMixFocus{}
 			}
 			return p, nil
+		}
+		if p.playingView() && p.browser.inactive() && !msg.IsRepeat && (key == "f2" || key == "f3" || key == "f4") {
+			return p.quickRig(int(key[1] - '2'))
 		}
 		if key == rigSlotsKey && !msg.IsRepeat && p.canOpenRigSlots() {
 			p.openRigSlots()
@@ -645,7 +663,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.knob != 0 {
 				p.knob = 0
 			} else {
-				p.playView = false
+				p.setPlayView(false)
 			}
 			return p, nil
 		}

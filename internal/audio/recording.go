@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,11 +54,13 @@ type recorder struct {
 	mu         sync.Mutex
 	closed     bool
 	generation uint64
-	open       func() (sink, error)
+	open       func(...string) (sink, error)
 }
 
 func newRecorder(maxBlock int, exclude ...string) *recorder {
-	r := &recorder{open: func() (sink, error) { return recording.New(exclude...) }}
+	r := &recorder{open: func(extra ...string) (sink, error) {
+		return recording.New(slices.Concat(exclude, extra)...)
+	}}
 	data := make([]byte, slots*maxBlock*8)
 	for i := range r.ring {
 		n := maxBlock * 8
@@ -125,7 +128,7 @@ func (r *recorder) shutdown() {
 	r.mu.Unlock()
 }
 
-func (r *recorder) Start() {
+func (r *recorder) Start(extraDirs ...string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.fault.Load() || r.Status().Busy() {
@@ -139,7 +142,7 @@ func (r *recorder) Start() {
 	if r.fault.Load() {
 		r.Stop()
 	}
-	go r.run(t)
+	go r.run(t, slices.Clone(extraDirs))
 }
 
 func (r *recorder) Status() recording.Status {
@@ -162,9 +165,9 @@ func (r *recorder) Status() recording.Status {
 	}
 }
 
-func (r *recorder) run(t *take) {
+func (r *recorder) run(t *take, extraDirs []string) {
 	defer func() { t.finished = time.Now(); close(t.done) }()
-	w, err := r.open()
+	w, err := r.open(extraDirs...)
 	if err != nil {
 		t.state.Or(stopped)
 		t.result.Err = err

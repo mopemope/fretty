@@ -39,7 +39,7 @@ Press `c` in Rhythm for a one-bar count-in before the next drum start. Four clic
 
 ## Recording
 
-On the normal live screen with fixed bypass, NAM or Rig, tap v and wait for REC. Tap again to stop, including from Tones, Go to, Help or Rhythm outside text entry. The final stereo signal includes any click or drums and is saved as 48 kHz 16-bit PCM under `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support O_TMPFILE and hard links. Mute, focus loss, a terminal below minimum size, tuner, editing, exit or ten minutes stop recording. Check the save result. In the library v previews a Rig.
+On the normal live screen with fixed bypass, NAM or Rig, tap v and wait for REC. Tap again to stop, including from Tones, Go to, Help or Rhythm outside text entry. The final stereo signal includes any click or drums and is saved as 48 kHz 16-bit PCM under `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support O_TMPFILE and hard links. Mute, focus loss, a terminal below minimum size, tuner, editing, exit or ten minutes stop recording. Check the save result. With `--library --midi`, Amp also supports recording. Use [CC 87 in Play](midi.md#play-footswitches) or `v` on Amp. Opening Library stops the take. Inside Library, `v` previews a Rig.
 
 ## Compare
 
