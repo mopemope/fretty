@@ -795,7 +795,7 @@ func gainScale(label string, db int, selected bool, width int, values string) st
 	bar := strings.Repeat("━", pos) + "●" + strings.Repeat("─", n-1-pos)
 	row := fmt.Sprintf("  %-6s  %s  %s", label, bar, values)
 	if selected {
-		return "\x1b[1;36m›" + row[1:] + "\x1b[0m"
+		return focus.Render("›" + row[1:])
 	}
 	return row
 }

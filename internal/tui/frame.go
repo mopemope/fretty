@@ -8,14 +8,27 @@ import (
 )
 
 var (
-	border  = lipgloss.NewStyle().Foreground(lipgloss.Color("#63768a"))
-	rail    = border.Render("│")
-	divider = border.Render("─")
+	border    = lipgloss.NewStyle().Foreground(lipgloss.Color("#63768a"))
+	focus     = lipgloss.NewStyle().Background(lipgloss.Color("#12474b")).Foreground(mint).Bold(true)
+	focusRail = lipgloss.NewStyle().Foreground(mint).Render("┃")
+	rail      = border.Render("│")
+	divider   = border.Render("─")
 )
 
 func section(label string, w int) string {
+	return panelSection(label, w, false)
+}
+
+func panelSection(label string, w int, active bool) string {
+	style := accent
+	if active {
+		style = focus
+		if ansi.StringWidth(label)+5 <= w {
+			label = "› " + label
+		}
+	}
 	label = ansi.Truncate(label, max(0, w-3), "…")
-	return divider + " " + accent.Render(label) + border.Render(" "+strings.Repeat("─", max(0, w-ansi.StringWidth(label)-3)))
+	return divider + " " + style.Render(label) + border.Render(" "+strings.Repeat("─", max(0, w-ansi.StringWidth(label)-3)))
 }
 
 // Use the margins first. A full-height view shares its title and footer
