@@ -7,6 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/library"
 )
 
 var (
@@ -16,7 +17,7 @@ var (
 	blue  = lipgloss.Color("#a8caff")
 )
 
-// Keep the three stages aligned even with wide filenames and no color.
+// Keep the stages aligned even with wide filenames and no color.
 type rackStage struct {
 	title, name, detail string
 	off                 bool
@@ -47,6 +48,9 @@ func (stage rackStage) view(w int, color lipgloss.Style) string {
 
 func stageRow(w int, stages []rackStage) []string {
 	colors := []lipgloss.Style{steel.Background(mint), steel.Background(brass), steel.Background(blue)}
+	if len(stages) == 4 {
+		colors = append([]lipgloss.Style{steel.Background(mint)}, colors...)
+	}
 	const link = "──▶"
 	available := w - (len(stages)-1)*ansi.StringWidth(link)
 	side := available / len(stages)
@@ -67,7 +71,56 @@ func stageRow(w int, stages []rackStage) []string {
 	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Center, parts...), "\n")
 }
 
+func (p panel) pedalRack(w, room int) []string {
+	blocks := p.switchBlocks()
+	if _, pedals := library.PedalTargets(blocks); len(pedals) < 2 {
+		return nil
+	}
+	edit := p.stageSettings()
+	cards := room >= 5 && w >= len(blocks)*17 && len(blocks) <= 4
+	var stages []rackStage
+	for i, b := range blocks {
+		k := switchKind(b)
+		if b.Branch != "" || k < 0 {
+			return nil
+		}
+		name := cleanLabel(filepath.Base(b.File))
+		if p.demoTick != nil {
+			name = strings.TrimSuffix(b.ID, ".wav")
+		}
+		stages = append(stages, stageCard(fmt.Sprintf("%d %s", i+1, strings.ToUpper(switchNames[k])), name, edit.Blocks[i].Bypass))
+	}
+	if cards {
+		return stageRow(w, stages)
+	}
+
+	var lines []string
+	width := (w - 1) / 2
+	for i, stage := range stages {
+		style := steel.Foreground(mint)
+		if stage.off {
+			style = steel.Foreground(lipgloss.Color("#aeb7c3"))
+		}
+		label := fmt.Sprintf(" %-8s %-5s %s", stage.title, stage.detail, stage.name)
+		if width < 27 {
+			label = fmt.Sprintf("%d %-3s %s", i+1, on(!stage.off), stage.name)
+		}
+		cell := style.Width(width).Render(ansi.Truncate(label, width, "…"))
+		if i%2 == 0 {
+			lines = append(lines, cell)
+		} else {
+			lines[len(lines)-1] += " " + cell
+		}
+	}
+	return lines
+}
+
 func (p panel) signalRack(w, room int) []string {
+	if !p.controls.Bypassed() {
+		if rack := p.pedalRack(w, room); rack != nil {
+			return rack
+		}
+	}
 	if p.rig != nil && !p.controls.Bypassed() {
 		return p.rigRack(w, room)
 	}
@@ -83,15 +136,15 @@ func (p panel) signalRack(w, room int) []string {
 	}
 	if p.demoTick != nil {
 		d := demoRigs[p.demoIndex]
-		center = stageCard("AMP  /  NAM", d.amp, p.demoStages[ampSwitch].Bypass)
+		center = stageCard("AMP  /  NAM", d.amp, p.demoStages[len(p.demoPedals)].Bypass)
 		if p.demoNAM {
 			center.title, center.name = "NAM", d.amp+".nam"
 		}
 		if p.demoCab != "" {
-			out = stageCard("CAB / IR", p.demoCab, p.demoStages[cabSwitch].Bypass)
+			out = stageCard("CAB / IR", p.demoCab, p.demoStages[len(p.demoPedals)+1].Bypass)
 		}
-		if p.demoPedal != "" {
-			in = stageCard("PEDAL", p.demoPedal, p.demoStages[pedalSwitch].Bypass)
+		if len(p.demoPedals) > 0 {
+			in = stageCard("PEDAL", p.demoPedals[0], p.demoStages[0].Bypass)
 		}
 	}
 	stages := []rackStage{in, center, out}

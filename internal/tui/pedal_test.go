@@ -117,7 +117,7 @@ func TestDemoPedal(t *testing.T) {
 	keys('p', tea.KeyDown, tea.KeyEnter, 's', 'y', 'o', tea.KeyEnd, tea.KeyEnter)
 	panelView(t, p, "Red Boost", "X")
 	keys('p', tea.KeyEnd, tea.KeyEnter, 's', 'y', 'o', tea.KeyEnd, tea.KeyEnter)
-	if p.demoPedal != "" {
+	if len(p.demoPedals) > 0 {
 		t.Fatal("pedal survived removal")
 	}
 	panelView(t, p, "IN", "Ember 45", "2×12 Open")

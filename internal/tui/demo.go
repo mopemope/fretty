@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"io"
 	"slices"
 
@@ -8,6 +9,7 @@ import (
 
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 )
 
 // RunDemo runs the panel without starting an audio stream.
@@ -21,9 +23,9 @@ func newDemo() panel {
 	p := newPanel(&mono.Controls, "DEMO (silent) / BYPASS", config.Preset{})
 	p.demoStages = defaultDemoStages()
 	for i, d := range demoRigs {
-		p.demoSaved = append(p.demoSaved, demoSnapshot{stages: p.demoStages, name: d.name, index: i, cab: d.cab + ".wav", knobs: d.knobs(), pedal: d.pedal})
+		p.demoSaved = append(p.demoSaved, demoSnapshot{stages: p.demoStages, name: d.name, index: i, cab: d.cab + ".wav", knobs: d.knobs(), pedals: []string{d.pedal}})
 	}
-	p.demoPedal = demoRigs[0].pedal
+	p.demoPedals = p.demoSaved[0].pedals
 	p.demoSource, p.demoCab, p.demoKnobs = p.demoSaved[0].name, p.demoSaved[0].cab, p.demoSaved[0].knobs
 	// One positive sample per meter interval follows a repeating pick decay.
 	level := float32(0.5)
@@ -55,8 +57,8 @@ func (d demoRig) knobs() knobSettings {
 	return knobSettings{true, [4]int{d.gate, d.bass, d.middle, d.treble}}
 }
 
-func defaultDemoStages() [switchCount]dsp.BlockEdit {
-	var stages [switchCount]dsp.BlockEdit
+func defaultDemoStages() [8]dsp.BlockEdit {
+	var stages [8]dsp.BlockEdit
 	for i := range stages {
 		stages[i].Mix = 1
 	}
@@ -64,8 +66,8 @@ func defaultDemoStages() [switchCount]dsp.BlockEdit {
 }
 
 type demoSnapshot struct {
-	stages        [switchCount]dsp.BlockEdit
-	pedal         string
+	stages        [8]dsp.BlockEdit
+	pedals        []string
 	hasGains      bool
 	name          string
 	index         int
@@ -82,6 +84,7 @@ func (p *panel) openDemoChoices(key string) {
 	switch key {
 	case "p":
 		c.stage = pedalStage
+		_, c.namTargets = library.PedalTargets(p.demoBlocks())
 	case "n":
 		c.stage = ampStage
 	}
@@ -97,7 +100,7 @@ func (p *panel) openDemoChoices(key string) {
 		}
 	}
 	if c.stage == pedalStage {
-		if p.demoPedal != "" {
+		if len(p.demoPedals) > 0 {
 			c.visible = append(c.visible, removePedal)
 		}
 	} else if !cab && c.stage == "" {
@@ -114,8 +117,8 @@ func (p *panel) openDemoChoices(key string) {
 	c.selected = c.visible[0]
 	if c.stage == ampStage {
 		c.selected = c.visible[p.demoIndex]
-	} else if c.stage == pedalStage && p.demoPedal != "" {
-		c.selected = namChoice{path: p.demoPedal + ".nam"}
+	} else if c.stage == pedalStage && len(p.demoPedals) > 0 {
+		c.selected = namChoice{path: p.demoPedals[0] + ".nam"}
 	} else if cab && p.demoCab != "" {
 		c.selected = namChoice{path: p.demoCab}
 	}
@@ -128,8 +131,13 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 	i := slices.Index(c.visible, c.selected)
 	switch msg.Keystroke() {
 	case "up", "down", "home", "end":
+		c.status = ""
 		c.selected = c.visible[c.list.move(msg, i, p.height-4)]
 	case "enter":
+		if p.demoFull() {
+			c.status = "Maximum of 8 stages"
+			return
+		}
 		p.mute(true)
 		p.applyDemoChoice(i)
 		p.stageMix = stageMixFocus{}
@@ -143,26 +151,38 @@ func (p *panel) applyDemoChoice(i int) {
 	switch {
 	case c.stage == ampStage:
 		p.demoIndex = i
-	case c.selected == removePedal:
-		p.demoPedal = ""
-		p.demoStages[pedalSwitch] = dsp.BlockEdit{Mix: 1}
 	case c.stage == pedalStage:
-		p.demoNAM, p.demoPedal = false, demoRigs[i].pedal
+		row := c.namRow
+		p.demoPedals = slices.Clone(p.demoPedals)
+		switch {
+		case c.selected == removePedal:
+			p.demoPedals = slices.Delete(p.demoPedals, row, row+1)
+			copy(p.demoStages[row:], p.demoStages[row+1:])
+			p.demoStages[len(p.demoStages)-1] = dsp.BlockEdit{Mix: 1}
+		case c.addPedal || len(p.demoPedals) == 0:
+			row = len(p.demoPedals)
+			p.demoNAM = false
+			p.demoPedals = append(p.demoPedals, demoRigs[i].pedal)
+			copy(p.demoStages[row+1:], p.demoStages[row:])
+			p.demoStages[row] = dsp.BlockEdit{Mix: 1}
+		default:
+			p.demoPedals[row] = demoRigs[i].pedal
+		}
 	case c.selected == removeCab:
 		p.demoCab = ""
-		p.demoStages[cabSwitch] = dsp.BlockEdit{Mix: 1}
+		p.demoStages[len(p.demoPedals)+1] = dsp.BlockEdit{Mix: 1}
 	case c.cab:
 		p.demoCab = c.selected.path
 	case i >= len(demoRigs):
 		d := p.demoSaved[i-len(demoRigs)]
 		p.demoStages = d.stages
-		p.demoSource, p.demoPedal = d.name, d.pedal
+		p.demoSource, p.demoPedals = d.name, d.pedals
 		p.demoNAM, p.demoIndex, p.demoCab, p.demoKnobs = false, d.index, d.cab, d.knobs
 		if d.hasGains {
 			p.input, p.output = d.input, d.output
 		}
 	default:
-		p.demoSource, p.demoCab, p.demoPedal = "", "", ""
+		p.demoSource, p.demoCab, p.demoPedals = "", "", nil
 		p.demoStages = defaultDemoStages()
 		p.demoNAM, p.demoIndex = true, i
 		p.demoKnobs = knobSettings{db: [4]int{-55}}
@@ -184,8 +204,11 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 	}
 	if c.stage == pedalStage {
 		title, hint = "PEDAL NAM", "Add before "+demoRigs[p.demoIndex].amp+".nam"
-		if p.demoPedal != "" {
-			hint = p.demoPedal + ".nam → " + demoRigs[p.demoIndex].amp + ".nam"
+		if c.addPedal {
+			action = "Add muted"
+			hint = "Add before amp · " + demoRigs[p.demoIndex].amp
+		} else if len(p.demoPedals) > 0 {
+			hint = fmt.Sprintf("Pedal #%d · %s.nam", c.namRow+1, p.demoPedals[c.namRow])
 			action = "Replace muted"
 		}
 		if c.selected == removePedal {
@@ -200,9 +223,15 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 	}
 	lines := []string{accent.Render(title) + "  DEMO (silent)  " + state, hint}
 	i := slices.Index(c.visible, c.selected)
-	lines = append(lines, c.list.lines(i, w, min(p.height-4, len(c.visible)), toneLabel)...)
+	if keys := c.pedalHint(); keys != "" {
+		lines = append(lines, keys)
+	}
+	if c.status != "" {
+		lines = append(lines, c.status)
+	}
+	lines = append(lines, c.list.lines(i, w, min(p.height-len(lines)-2, len(c.visible)), toneLabel)...)
 	// Preview the same selection on a copy without changing the live panel.
-	if w >= 54 && p.height-len(lines) >= 9 {
+	if w >= 54 && p.height-len(lines) >= 9 && !p.demoFull() {
 		p.applyDemoChoice(i)
 		lines = append(lines, "", section("PREVIEW", w))
 		lines = append(lines, p.signalRack(w, 5)...)
@@ -216,7 +245,7 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 }
 
 func (p *panel) saveDemo(name string, overwrite bool) {
-	d := demoSnapshot{stages: p.demoStages, pedal: p.demoPedal, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
+	d := demoSnapshot{stages: p.demoStages, pedals: p.demoPedals, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
 	i := slices.IndexFunc(p.demoSaved, func(s demoSnapshot) bool { return s.name == name })
 	if overwrite && i >= 0 {
 		p.demoSaved[i] = d
@@ -231,4 +260,23 @@ func (p *panel) saveDemo(name string, overwrite bool) {
 	}
 	p.saveNotice = "Saved · o Tones → " + name
 	p.closeChooser()
+}
+
+func (p panel) demoFull() bool {
+	c := p.chooser
+	adding := c.cab && p.demoCab == "" || c.stage == pedalStage && (c.addPedal || len(p.demoPedals) == 0)
+	return adding && len(p.demoBlocks()) >= len(p.demoStages)
+}
+
+func (p panel) demoBlocks() []dsp.Block {
+	var blocks []dsp.Block
+	for _, name := range p.demoPedals {
+		blocks = append(blocks, dsp.Block{ID: name, Kind: "nam", Role: "pedal", File: name + ".nam"})
+	}
+	amp := demoRigs[p.demoIndex].amp
+	blocks = append(blocks, dsp.Block{ID: amp, Kind: "nam", Role: "amp_head", File: amp + ".nam"})
+	if p.demoCab != "" {
+		blocks = append(blocks, dsp.Block{ID: p.demoCab, Kind: "ir", Role: "cab", File: p.demoCab})
+	}
+	return blocks
 }

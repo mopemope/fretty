@@ -48,8 +48,8 @@ type panel struct {
 	demoTick                 func()
 	demoIndex                int
 	demoNAM                  bool
-	demoPedal                string
-	demoStages               [switchCount]dsp.BlockEdit
+	demoPedals               []string
+	demoStages               [8]dsp.BlockEdit
 	stageMix                 stageMixFocus
 	demoCab                  string
 	demoKnobs                knobSettings

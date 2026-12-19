@@ -22,18 +22,10 @@ type mixStage struct {
 
 func (p panel) mixStages() []mixStage {
 	var stages []mixStage
-	if p.demoTick != nil {
-		for k, name := range switchNames {
-			if p.demoHasStage(k) {
-				stages = append(stages, mixStage{k, name})
-			}
-		}
-		return stages
-	}
 	for i, b := range p.switchBlocks() {
 		if k := switchKind(b); k >= 0 {
 			name := switchNames[k]
-			if p.rig != nil {
+			if p.rig != nil || len(p.demoPedals) > 1 {
 				name = fmt.Sprintf("%d %s · %s", i+1, name, cleanLabel(b.ID))
 			}
 			stages = append(stages, mixStage{i, name})
@@ -145,13 +137,11 @@ func (p panel) stageMixLines(w, room int) []string {
 		room--
 	}
 	top := max(0, f.row-room+1)
-	edit := p.controls.Settings()
+	edit := p.stageSettings()
 	for i := top; i < min(len(stages), top+room); i++ {
 		stage := stages[i]
 		b := edit.Blocks[stage.index]
-		if p.demoTick != nil {
-			b = p.demoStages[stage.index]
-		}
+
 		marker := "  "
 		if f.active && f.row == i {
 			marker = "› "

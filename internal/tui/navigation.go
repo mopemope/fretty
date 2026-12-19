@@ -107,7 +107,7 @@ func (p panel) helpLines(w int, state string) []string {
 			}
 		}
 		if p.demoTick != nil || p.amp != nil && p.amp.Disabled == "" && (p.rig != nil || len(p.amp.Blocks) > 0) {
-			lines = append(lines, "p Pedal NAM · Before amp")
+			lines = append(lines, "p Pedal NAM · Before amp", "+ Add  Tab Target  [ ] Move muted")
 		}
 		if p.hasRigAmp() {
 			lines = append(lines, "n Amp · Replace amp NAM only")

@@ -26,6 +26,9 @@ type stagePicker struct {
 }
 
 func (p panel) switchBlocks() []dsp.Block {
+	if p.demoTick != nil {
+		return p.demoBlocks()
+	}
 	if p.amp == nil || p.amp.Disabled != "" {
 		return nil
 	}
@@ -47,17 +50,14 @@ func switchKind(b dsp.Block) int {
 	return -1
 }
 
-func (p panel) demoHasStage(k int) bool {
-	return k == ampSwitch || k == pedalSwitch && p.demoPedal != "" || k == cabSwitch && p.demoCab != ""
+func (p panel) stageSettings() dsp.Edit {
+	if p.demoTick != nil {
+		return dsp.Edit{Blocks: p.demoStages}
+	}
+	return p.controls.Settings()
 }
 
 func (p *panel) switchStage(k int) {
-	if p.demoTick != nil {
-		if p.demoHasStage(k) {
-			p.demoStages[k].Bypass = !p.demoStages[k].Bypass
-		}
-		return
-	}
 	var indices []int
 	for i, b := range p.switchBlocks() {
 		if switchKind(b) == k {
@@ -77,7 +77,11 @@ func (p *panel) switchStage(k int) {
 }
 
 func (p *panel) toggleBlock(i int) {
-	edit := p.controls.Settings()
+	if p.demoTick != nil {
+		p.demoStages[i].Bypass = !p.demoStages[i].Bypass
+		return
+	}
+	edit := p.stageSettings()
 	edit.Blocks[i].Bypass = !edit.Blocks[i].Bypass
 	if err := p.controls.UpdateEffects(edit); err != nil {
 		p.saveNotice = "Stage unchanged"
@@ -97,10 +101,13 @@ func (p *panel) pickerKey(msg tea.KeyPressMsg) {
 
 func (p panel) pickerLines(w int, state string) []string {
 	picker := p.chooser.bypass
-	edit := p.controls.Settings()
+	edit := p.stageSettings()
 	lines := []string{accent.Render("Stage bypass") + "  " + state}
 	lines = append(lines, picker.list.lines(picker.row, w, min(p.height-3, len(picker.indices)), func(i, _ int) string {
 		b := p.switchBlocks()[i]
+		if p.demoTick != nil {
+			return fmt.Sprintf("%d %-3s %s", i+1, on(!edit.Blocks[i].Bypass), b.ID)
+		}
 		return fmt.Sprintf("%d %-3s %s · %s", i+1, on(!edit.Blocks[i].Bypass), cleanLabel(b.ID), cleanLabel(filepath.Base(b.File)))
 	})...)
 	return append(lines, "↑↓ Select  Enter Toggle  Esc Back", "m Mute  q Quit")
@@ -108,27 +115,13 @@ func (p panel) pickerLines(w int, state string) []string {
 
 // Count enabled stages when a key opens a picker instead of toggling directly.
 func (p panel) stageSummary() string {
-	if p.demoTick == nil && len(p.switchBlocks()) == 0 {
-		return ""
-	}
 	var count, enabled [switchCount]int
-	if p.demoTick != nil {
-		for k := range switchNames {
-			if p.demoHasStage(k) {
-				count[k] = 1
-				if !p.demoStages[k].Bypass {
-					enabled[k]++
-				}
-			}
-		}
-	} else {
-		edit := p.controls.Settings()
-		for i, b := range p.switchBlocks() {
-			if k := switchKind(b); k >= 0 {
-				count[k]++
-				if !edit.Blocks[i].Bypass {
-					enabled[k]++
-				}
+	edit := p.stageSettings()
+	for i, b := range p.switchBlocks() {
+		if k := switchKind(b); k >= 0 {
+			count[k]++
+			if !edit.Blocks[i].Bypass {
+				enabled[k]++
 			}
 		}
 	}

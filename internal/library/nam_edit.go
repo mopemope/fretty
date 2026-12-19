@@ -84,7 +84,7 @@ func PreparePedalEdit(p config.Preset, index int, e Entry) (*Ready, error) {
 	p = Clone(p)
 	blocks := p.Rig.Blocks
 	amp, targets := PedalTargets(blocks)
-	if amp < 0 || (index != -1 && !slices.Contains(targets, index)) || (index == -1 && len(targets) > 0) {
+	if amp < 0 || (index != -1 && !slices.Contains(targets, index)) {
 		return nil, errors.New("Select a pre-amp pedal stage")
 	}
 	if e.Path == "" {
