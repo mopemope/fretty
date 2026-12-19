@@ -45,7 +45,7 @@ func (stage rackStage) view(w int, color lipgloss.Style) string {
 	}, "\n")
 	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder())
 	if strings.HasPrefix(stage.title, "›") {
-		frame = frame.Border(lipgloss.ThickBorder()).BorderForeground(brass)
+		frame = frame.Border(lipgloss.ThickBorder()).BorderForeground(mint)
 	}
 	return frame.Render(body)
 }
@@ -140,7 +140,10 @@ func (p panel) pedalRack(w, room int) []string {
 			label = fmt.Sprintf("%d %-3s %s", i+1, on(!stage.off), stage.name)
 		}
 		if strings.HasPrefix(stage.title, "›") {
-			style = style.Background(brass).Foreground(lipgloss.Color("#151a24")).Bold(true)
+			style = focus
+			if width < 27 {
+				label = "› " + label
+			}
 		}
 		cell := style.Width(width).Render(ansi.Truncate(label, width, "…"))
 		if i%2 == 0 {

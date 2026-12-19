@@ -12,14 +12,16 @@ import (
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
+var stageFields = [...]string{"IN", "OUT", "MIX"}
+
 type stageMixFocus struct {
 	active, chain bool
 	row, field    int
 }
 
 type mixStage struct {
-	index int
-	name  string
+	index, kind int
+	name        string
 }
 
 func (p panel) mixStages() []mixStage {
@@ -43,7 +45,7 @@ func (p panel) mixStages() []mixStage {
 				}
 				name = fmt.Sprintf("%d %s", i+1, label)
 			}
-			stages = append(stages, mixStage{i, name})
+			stages = append(stages, mixStage{i, k, name})
 		}
 	}
 	return stages
@@ -144,10 +146,12 @@ func (p panel) stageMixLines(w, room int) []string {
 		fieldWidth = min(fieldWidth, (w-15)/3)
 	}
 	labelWidth := w - 3*(fieldWidth+ansi.StringWidth(separator))
-	label := func(s string) string { return steel.Width(labelWidth).Render(ansi.Truncate(s, labelWidth, "…")) }
+	label := func(style lipgloss.Style, s string) string {
+		return style.Width(labelWidth).Render(ansi.Truncate(s, labelWidth, "…"))
+	}
 	cell := steel.Width(fieldWidth).Align(lipgloss.Center)
 	var lines []string
-	fields := [...]string{"IN", "OUT", "MIX"}
+
 	compact := room == 1
 	if !compact {
 		title := " STAGE"
@@ -157,9 +161,14 @@ func (p panel) stageMixLines(w, room int) []string {
 				title = " CHAIN"
 			}
 		}
-		header := label(title)
-		for _, s := range fields {
-			header += separator + cell.Foreground(brass).Bold(true).Render(s)
+		header := label(steel, title)
+		for j, s := range stageFields {
+			style := cell.Foreground(brass).Bold(true)
+			if f.active && j == f.field {
+				style = focus.Width(fieldWidth).Align(lipgloss.Center)
+				s = "› " + s
+			}
+			header += separator + style.Render(s)
 		}
 		lines = append(lines, header)
 		room--
@@ -173,14 +182,14 @@ func (p panel) stageMixLines(w, room int) []string {
 		if f.chain {
 			stage.name = fmt.Sprintf("%-3s %s", on(!b.Bypass), stage.name)
 		}
-		marker := "  "
+		marker, rowStyle := "  ", steel
 		if f.active && f.row == i {
-			marker = "› "
+			marker, rowStyle = "› ", focus
 		}
 		if compact {
-			marker += fields[f.field] + " "
+			marker += stageFields[f.field] + " "
 		}
-		line := label(marker + stage.name)
+		line := label(rowStyle, marker+stage.name)
 		values := []string{fmt.Sprintf("%+d dB", b.InDB), fmt.Sprintf("%+d dB", b.OutDB), fmt.Sprintf("%.0f%%", 100*b.Mix)}
 		for j, s := range values {
 			style := cell

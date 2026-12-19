@@ -141,15 +141,19 @@ func (p panel) knobStrip(w int, full bool) []string {
 		width := (i+1)*w/4 - i*w/4
 		if w >= 54 && i > 0 {
 			width--
+			edge := rail
+			if p.knob == i || p.knob == i+1 {
+				edge = focusRail
+			}
 			for j := range rows {
-				rows[j] += rail
+				rows[j] += edge
 			}
 		}
 		cell := steel.Width(width).Align(lipgloss.Center)
 		title := fmt.Sprintf("%d %s", i+1, label)
 		color := brass
 		if p.knob == i+1 {
-			cell = cell.Background(lipgloss.Color("#12474b")).Bold(true)
+			cell = focus.Width(width).Align(lipgloss.Center)
 			color = mint
 			title = "› " + title
 		}

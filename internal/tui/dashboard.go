@@ -307,6 +307,32 @@ func (p panel) playingView() bool {
 	return p.playView && p.page == 0 && p.knob == 0 && !p.stageMix.active
 }
 
+// Keep the transport footer intact. Use the shortcut heading for the
+// adjustment axis, which is reversed between Chain and Mix.
+func (p panel) keysHeading() string {
+	switch {
+	case p.page != 0:
+		return "KEYS"
+	case p.stageMix.active:
+		axis := "←→"
+		if p.stageMix.chain {
+			axis = "↑↓"
+		}
+		stages := p.mixStages()
+		if p.stageMix.row >= len(stages) {
+			return "KEYS"
+		}
+		stage := stages[p.stageMix.row]
+		return fmt.Sprintf("KEYS   %s %d %s · %s", axis, stage.index+1, switchNames[stage.kind], stageFields[p.stageMix.field])
+	case p.knob != 0:
+		return "KEYS   ←→ " + knobNames[p.knob-1]
+	case p.outputSelected:
+		return "KEYS   ←→ OUTPUT"
+	default:
+		return "KEYS   ←→ INPUT"
+	}
+}
+
 func (p panel) playingLines(w int, state string) []string {
 	header, footer, reset, reason := p.playingFrame(w, state)
 	play := p.playingView()
@@ -541,7 +567,7 @@ func (p panel) playingLines(w int, state string) []string {
 		lines = append(lines, summary)
 	}
 	if spare >= 2 {
-		shortcuts = append([]string{section("KEYS", w)}, shortcuts...)
+		shortcuts = append([]string{section(p.keysHeading(), w)}, shortcuts...)
 		room--
 	}
 	var levels []string
@@ -552,7 +578,7 @@ func (p panel) playingLines(w int, state string) []string {
 		} else if p.hasGainMemory() && p.height >= 18 {
 			label += "   " + p.gainMemory() + "   a Switch A/B"
 		}
-		levels = append(levels, section(label, w))
+		levels = append(levels, panelSection(label, w, p.page == 0 && gainFocus))
 		room--
 	}
 	var strip []string
@@ -570,7 +596,7 @@ func (p panel) playingLines(w int, state string) []string {
 			strip = p.knobStrip(w, false)
 		case focused:
 			i := p.knob - 1
-			strip = []string{accent.Render(fmt.Sprintf("› %d %s  %s  ←→ 1 dB", p.knob, knobNames[i], p.knobs().value(i)))}
+			strip = []string{focus.Render(fmt.Sprintf("› %d %s  %s  ←→ 1 dB", p.knob, knobNames[i], p.knobs().value(i)))}
 		}
 	}
 	room -= len(strip)
@@ -584,7 +610,7 @@ func (p panel) playingLines(w int, state string) []string {
 		if p.stageMix.active {
 			label = "STAGES"
 		}
-		lines = append(lines, section(label, w))
+		lines = append(lines, panelSection(label, w, focused))
 	}
 	lines = append(lines, strip...)
 	if !play && room >= 3 && p.page == 0 && !focused {
