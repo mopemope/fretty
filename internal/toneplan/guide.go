@@ -11,6 +11,7 @@ import (
 )
 
 type guideRequest struct {
+	Style string `json:"style,omitempty"`
 	Query string `json:"query"`
 	Amp   *Ref   `json:"amp"`
 	Cab   *Ref   `json:"cab"`
@@ -31,6 +32,9 @@ type GuideResult struct {
 var digestPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 
 func (q guideRequest) valid() bool {
+	if _, ok := styles[q.Style]; q.Style != "" && !ok {
+		return false
+	}
 	if clean(q.Query) != q.Query || q.Query != "" && q.Amp != nil && q.Amp.downloaded() {
 		return false
 	}
@@ -140,9 +144,7 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 		return guidance(Missing.Error(), "select_cab", "Search local IRs with tone_search and confirm a cabinet IR, or add one manually.")
 	}
 	base := PlanSpec{Version: 1, Amp: amp, Cab: q.Cab}
-	bass, treble := base, base
-	bass.Bass, treble.Treble = -2, -2
-	specs := []PlanSpec{base, bass, treble}
+	specs := comparison(base, q.Style)
 	if prepare {
 		return a.evaluate(ctx, specs)
 	}
@@ -154,6 +156,9 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 		return guidance(plan.Code, "check_assets", "Check model and cabinet compatibility before comparing.")
 	}
 	r := guidance("ready", "evaluate", "Compare the original, bass cut and treble cut offline using only plan_result.")
+	if q.Style != "" {
+		r.Message = "Compare the two style variations and the flat reference offline using only plan_result."
+	}
 	r.PlanResult = &plan
 	return r
 }

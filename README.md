@@ -144,7 +144,7 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 | Screen | Keys |
 |---|---|
 | Amp, Rig edit, Tuner, Compare | `?` opens read-only Help. `?` or Esc closes it. `m` mutes, `q` quits and Ctrl+C exits immediately, including in Help. Close Help before using `u` to unmute. |
-| Amp | ↑/↓ or Tab selects a gain, ←/→ adjusts it, `0` resets it. `r` clears peaks. With effects, `b` toggles bypass and `a` swaps gain memories. `w` switches to the next AI candidate live when the assets match and each EQ and amp input gain rises by at most 3 dB. Otherwise it reloads muted. |
+| Amp | ↑/↓ or Tab selects a gain, ←/→ adjusts it, `0` resets it. `r` clears peaks. With effects, `b` toggles bypass and `a` swaps gain memories. `w` switches to the next AI candidate live when the assets and Gate settings match and the increases in EQ and amp input gain total at most 3 dB. Otherwise it reloads muted. |
 | Amp with recording | Unmute with `u` before recording. `v` starts or stops recording. Entering edit or Tuner stops recording. |
 | Rig edit | `e` cycles Rig → Gate → EQ → Master → Amp. ↑/↓ or Tab selects a field, ←/→ changes it immediately, `j`/`l` selects a stage. |
 | Real input | `t` enters the dry Tuner or returns. F6 selects a guide, `0` selects chromatic mode, 1–6 lock a string and `d` selects Drop D. F7/F8 adjust A4, F9 resets it. |
@@ -256,7 +256,7 @@ To keep a chain of stages and settings, [create a saved Rig](docs/rig.md#make-a-
 
 For a new capture, ask for `tone_discover`, download the NAM yourself, then ask for `tone_downloads` to [try it without importing](docs/tone.md#i-need-a-model).
 
-[Find tone candidates with AI](docs/tone.md) and compare settings on a synthetic riff. The default tools are read-only and silent. Model metadata may reach the host. With explicit staging approval, [prepare a local NAM](docs/tone.md#prepare-a-local-nam-in-one-request) with `tone_prepare` and open `fretty tui --ai` after the hardware checks. Press Enter to load muted and `w` to compare.
+[Find tone candidates with AI](docs/tone.md) and compare settings on a synthetic riff. Set [style](docs/tone.md#choose-a-sound-or-genre) for two combinations of NAM input gain, EQ and Gate plus a flat reference. The default tools are read-only and silent. Model metadata may reach the host. With explicit staging approval, [prepare a local NAM](docs/tone.md#prepare-a-local-nam-in-one-request) with `tone_prepare` and open `fretty tui --ai` after the hardware checks. Press Enter to load muted and `w` to compare.
 
 [Set up the host, copy a prompt or check your Library from the CLI](docs/tone.md).
 
