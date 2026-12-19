@@ -43,6 +43,13 @@ func TestAmpStageSwitches(t *testing.T) {
 		}
 	}
 	keys('u', '6', '7')
+	p.width, p.height = 38, 10
+	panelView(t, p, "Amp OFF", "Cab OFF", "Live")
+	keys('2', tea.KeyEsc)
+	if p.quitting || p.knob != 0 || p.muted {
+		t.Fatal(p.View().Content)
+	}
+	p.width, p.height = 80, 24
 	if !m.Settings().Blocks[0].Bypass || !m.Settings().Blocks[1].Bypass || m.Muted() || m.Bypassed() {
 		t.Fatal("live switches")
 	}

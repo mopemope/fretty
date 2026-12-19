@@ -32,7 +32,7 @@ func TestRecordingKeys(t *testing.T) {
 	size := tea.WindowSizeMsg{Width: 38, Height: 10}
 	repeat := tea.KeyPressMsg{Code: 'v', IsRepeat: true}
 	for name, msg := range map[string]tea.Msg{
-		"toggle": key('v'), "mute": key('m'), "quit": key('q'), "escape": key(tea.KeyEsc),
+		"toggle": key('v'), "mute": key('m'), "quit": key('q'),
 		"interrupt": tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl},
 		"blur":      tea.BlurMsg{},
 		"width":     tea.WindowSizeMsg{Width: 37, Height: 10},

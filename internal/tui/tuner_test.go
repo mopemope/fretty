@@ -194,7 +194,7 @@ func TestTunerTargets(t *testing.T) {
 	key('6')
 	key('t')
 	key('t')
-	check("Auto")
+	check("Fixed  S6")
 }
 
 func TestTunerGuide(t *testing.T) {

@@ -67,7 +67,11 @@ func (p panel) libraryActions() []string {
 func (p panel) playActions() []string {
 	var keys []string
 	if p.latest != nil {
-		keys = append(keys, "t Tuner")
+		hint := "t Tuner"
+		if p.take.Active || p.take.Preparing {
+			hint += " stops REC"
+		}
+		keys = append(keys, hint)
 	}
 	if p.rig != nil && p.page == 0 {
 		keys = append(keys, "e Edit")
@@ -113,12 +117,12 @@ func (p panel) helpBody(w int) []string {
 		case p.stageMix.active:
 			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", "0 Reset  x / Enter / Esc Done")
 		case p.knob != 0:
-			lines = append(lines, "←→ 1 dB  0 Reset  ↑↓ Gains  Esc Quit")
+			lines = append(lines, "←→ 1 dB  0 Reset  ↑↓ Gains  Esc Done")
 		default:
 			if p.hasEffects && p.controls.Bypassed() {
 				lines = append(lines, p.bypassHint())
 			}
-			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
+			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 → 0 dB", "Live gain increase: 0 twice in 2s", "F12 Play view · Esc Back")
 		}
 		if p.latest != nil {
 			lines = append(lines, "u Unmute then k Click / d Rock drums")

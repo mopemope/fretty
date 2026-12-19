@@ -48,6 +48,10 @@ func TestEscapeOneLevel(t *testing.T) {
 			}
 		}
 		sendLibrary(&p, tea.KeyEsc)
+		if p.quitting || p.controls.Muted() {
+			t.Fatal("Esc left Amp")
+		}
+		sendLibrary(&p, 'q')
 		if !p.quitting || !p.controls.Muted() {
 			t.Fatal("amp quit")
 		}

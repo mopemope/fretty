@@ -1,10 +1,12 @@
 # Playing
 
-After [muted startup](../README.md#play-through-your-own-hardware), Tab or ↑/↓ selects input or output. ←/→ changes it by 1 dB from −60 to +12. Press 0 for unity. The bars show recent peaks. Max and clip indicators persist until reset with r. Use a to alternate gain settings for the same NAM. Session edits expire on exit.
+After [muted startup](../README.md#play-through-your-own-hardware), Tab or ↑/↓ selects input or output. ←/→ changes it by 1 dB from −60 to +12. Press `0` for unity (0 dB). To raise a live INPUT or OUTPUT this way, tap `0` twice within two seconds. Any other key cancels confirmation. The bars show recent peaks. Max and clip indicators persist until reset with r. Use a to alternate gain settings for the same NAM. Session edits expire on exit.
 
-On the main Amp screen, switching to another window keeps the guitar and selected rhythm playing. Press `m` before switching away if you want silence. Returning to the terminal never unmutes it. Shrinking the terminal below 38×10 still mutes audio.
+Press **F12** on Amp to hide the editing rows and focus on the model, beat, recording and meters. The usual Amp keys still work. Esc leaves a selected knob first, then Play view. Press `q` to quit.
 
-Press t for the tuner. When live, you hear dry sound with gains. F6 cycles standard, Drop D and half-step down. Select strings with 1–6. F7/F8 change A4 within 430–450 Hz and F9 restores 440 Hz.
+On the main Amp screen, switching to another window keeps the guitar and selected rhythm playing. Press `m` before switching away if you want silence. This also applies to Play, Help on Amp and Rhythm. Tones, Go to and Tuner mute on reported focus loss. Recording stops on focus loss even if the guitar stays live. Returning to the terminal never unmutes it. Shrinking the terminal below 38×10 still mutes audio.
+
+Press t for the tuner. When live, you hear dry sound with gains. F6 cycles standard, Drop D and half-step down. Select strings with 1–6. Reopening the tuner on the same Amp remembers the tuning and string. Press `0` for chromatic mode. F7/F8 change A4 within 430–450 Hz and F9 restores 440 Hz.
 
 ## Click
 
@@ -37,7 +39,7 @@ Press `c` in Rhythm for a one-bar count-in before the next drum start. Four clic
 
 ## Recording
 
-On the normal live screen with fixed bypass, NAM or Rig, tap v and wait for REC. Tap again to stop. The final stereo signal includes any click or drums and is saved as 48 kHz 16-bit PCM under `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support O_TMPFILE and hard links. Mute, focus loss, a terminal below minimum size, tuner, editing, exit or ten minutes stop recording. Check the save result. In the library v previews a Rig.
+On the normal live screen with fixed bypass, NAM or Rig, tap v and wait for REC. Tap again to stop, including from Tones, Go to, Help or Rhythm outside text entry. The final stereo signal includes any click or drums and is saved as 48 kHz 16-bit PCM under `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support O_TMPFILE and hard links. Mute, focus loss, a terminal below minimum size, tuner, editing, exit or ten minutes stop recording. Check the save result. In the library v previews a Rig.
 
 ## Compare
 

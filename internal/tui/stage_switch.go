@@ -114,8 +114,7 @@ func (p panel) pickerLines(w int, state string) []string {
 }
 
 // Count enabled stages when a key opens a picker instead of toggling directly.
-func (p panel) stageSummary() string {
-	var count, enabled [switchCount]int
+func (p panel) stageCounts() (count, enabled [switchCount]int) {
 	edit := p.stageSettings()
 	for i, b := range p.switchBlocks() {
 		if k := switchKind(b); k >= 0 {
@@ -125,6 +124,11 @@ func (p panel) stageSummary() string {
 			}
 		}
 	}
+	return
+}
+
+func (p panel) stageSummary() string {
+	count, enabled := p.stageCounts()
 	var items []string
 	for k, name := range switchNames {
 		if count[k] == 0 {

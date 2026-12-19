@@ -115,8 +115,8 @@ func TestMIDIControls(t *testing.T) {
 		t.Fatal("still tuning")
 	}
 	cc(64, 127)
-	if !p.tuning() || p.target != 0 {
-		t.Fatal("MIDI should reopen in chromatic mode")
+	if !p.tuning() || p.target != dropD {
+		t.Fatal("MIDI should remember Drop D")
 	}
 	cc(64, 0)
 	p.blurred = true

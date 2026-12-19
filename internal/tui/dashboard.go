@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -33,13 +34,27 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 		}
 	}
 	footer = "m Mute q Quit"
+	if p.playingView() {
+		title = "PLAY"
+		footer += " Esc Back"
+		if p.recorder != nil && !p.take.Busy() && !p.muted && p.height <= 12 {
+			footer += " v Record"
+		}
+	}
 	if p.canGoBack() {
 		footer += " Esc Back"
 	}
-	if p.canNavigate() {
+	if p.canNavigate() && !p.playingView() {
 		footer += " F1 Go to"
 	}
-	if p.canHelp() {
+	if p.canNavigate() && p.page == 0 && !p.playingView() && p.knob == 0 && !p.stageMix.active && p.height <= 12 {
+		if ansi.StringWidth(footer+" F12 Play ? Help") <= w {
+			footer += " F12 Play"
+		} else {
+			footer += " F12"
+		}
+	}
+	if p.canHelp() && ansi.StringWidth(footer+" ?") <= w {
 		if ansi.StringWidth(footer+" ? Help") <= w {
 			footer += " ? Help"
 		} else {
@@ -238,7 +253,11 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		}
 		keys = append([]string{hint}, keys...)
 	} else {
-		keys = append(keys, shortHelp(binding("↑↓ Tab", "Select"), binding("←→", "1 dB"), binding("0", "Reset")), reset)
+		resetLabel := "Reset → 0 dB"
+		if p.knob != 0 {
+			resetLabel = "Reset"
+		}
+		keys = append(keys, shortHelp(binding("↑↓ Tab", "Select"), binding("←→", "1 dB"), binding("0", resetLabel)), reset)
 	}
 	if p.demoTick != nil && !p.stageMix.chain {
 		keys = append(keys, "a Gain A/B")
@@ -253,7 +272,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if p.hasKnobs() && !p.stageMix.active {
 		switch {
 		case p.knob != 0:
-			keys = append([]string{"↑↓ Gains  Esc Quit", "1–4 Knobs"}, keys...)
+			keys = append([]string{"↑↓ Gains  Esc Done", "1–4 Knobs"}, keys...)
 		case mixAvailable && p.height <= 12:
 			keys = append([]string{"Enter Chain", "1–4 Knobs"}, keys...)
 		default:
@@ -263,6 +282,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			keys = append(keys, "1–4 Knobs")
 		}
 		keys = append(keys, "1→Enter Gate on/off")
+	}
+	if !p.stageMix.active && p.knob == 0 {
+		keys = append(keys, "F12 Play")
 	}
 	keys = packKeys(w, keys...)
 	summary = "Input → Dry → Output"
@@ -281,8 +303,13 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	return
 }
 
+func (p panel) playingView() bool {
+	return p.playView && p.page == 0 && p.knob == 0 && !p.stageMix.active
+}
+
 func (p panel) playingLines(w int, state string) []string {
 	header, footer, reset, reason := p.playingFrame(w, state)
+	play := p.playingView()
 	gainFocus := p.knob == 0 && !p.stageMix.active
 	input := p.ampGainRow("INPUT", p.input, p.otherInput, !p.outputSelected && gainFocus, w)
 	output := p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gainFocus, w)
@@ -305,6 +332,21 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	} else {
 		model, summary, loads, keys = p.ampControls(w, reset)
+		if play {
+			loads = nil
+			keys = packKeys(w, append(p.playActions(), "↑↓ Gain  ←→ 1 dB", reset)...)
+			if p.hasEffects {
+				keys = append(keys, "b Bypass  a Gain A/B")
+			}
+			summary = ""
+		}
+		if !p.resetUntil.IsZero() && time.Now().Before(p.resetUntil) {
+			target := "INPUT"
+			if p.outputSelected {
+				target = "OUTPUT"
+			}
+			required = append(required, "Press 0 again: "+target+" → 0 dB")
+		}
 		if p.pendingAI != "" && p.saveNotice == "" {
 			required = append(required, "AI ready · Shift+A")
 		}
@@ -340,6 +382,9 @@ func (p panel) playingLines(w int, state string) []string {
 		if p.page == 1 || p.page == 3 {
 			clip = "j/l  " + clip
 		}
+		if p.page == 0 && reset != "" && ansi.StringWidth(clip+"  r Clear") <= w {
+			clip += "  r Clear"
+		}
 		required = append(required, clip)
 	}
 
@@ -362,16 +407,37 @@ func (p panel) playingLines(w int, state string) []string {
 		room--
 		return row
 	}
+	// Give the active sound priority over editing shortcuts on short screens.
+	priorityModel := play || p.take.Active || p.take.Preparing
+	if p.page == 0 && !focused && p.demoTick == nil && model != "" && !p.controls.Bypassed() && p.height < 16 {
+		count, enabled := p.stageCounts()
+		var off []string
+		for k, name := range switchNames {
+			if count[k] > 0 && enabled[k] == 0 {
+				off = append(off, name+" OFF")
+			}
+		}
+		if len(off) > 0 {
+			model = strings.Join(off, " ") + " · " + model
+			priorityModel = true
+		}
+	}
+	if priorityModel && room <= 3 && p.page == 0 && !focused {
+		loads = nil
+	}
 	// Prioritize active beats and key feedback. Idle hints leave room for the model and Tones.
 	var rhythm []string
 	showClick := func() {
-		for _, line := range p.clickLines(w) {
+		for i, line := range p.clickLines(w) {
+			if i > 0 && room == 1 && priorityModel && model != "" {
+				break
+			}
 			if row := take(line); row != "" {
 				rhythm = append(rhythm, accent.Render(row))
 			}
 		}
 	}
-	if p.latest != nil && (p.clicking || p.clickHint) {
+	if p.latest != nil && (p.clicking || p.clickHint || p.resumeBeat && p.page == 0 || play) {
 		showClick()
 	}
 	if row := take(reason); row != "" {
@@ -421,7 +487,7 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 		summary = take(summary + accent.Render(switches))
 	}
-	if p.latest != nil && !p.clicking && !p.clickHint && p.page == 0 && !p.stageMix.active {
+	if p.latest != nil && !p.clicking && !p.clickHint && !p.resumeBeat && !play && p.page == 0 && !p.stageMix.active {
 		showClick()
 	}
 	for _, key := range keys {
@@ -448,7 +514,7 @@ func (p panel) playingLines(w int, state string) []string {
 				reserve++
 			}
 		}
-	} else if p.hasKnobs() && w >= 54 && room >= 5 {
+	} else if !play && p.hasKnobs() && w >= 54 && room >= 5 {
 		reserve = 5
 		if room >= 10 {
 			reserve = 10
@@ -496,7 +562,7 @@ func (p panel) playingLines(w int, state string) []string {
 			rows -= 5
 		}
 		strip = p.stageMixLines(w, rows)
-	} else if p.hasKnobs() {
+	} else if !play && p.hasKnobs() {
 		switch {
 		case w >= 54 && room >= 5:
 			strip = p.knobStrip(w, true)
@@ -508,7 +574,7 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	room -= len(strip)
-	if p.page == 0 && room >= 4 {
+	if !play && p.page == 0 && room >= 4 {
 		rack := p.signalRack(w, room)
 		lines = append(lines, rack...)
 		room -= len(rack)
@@ -521,7 +587,7 @@ func (p panel) playingLines(w int, state string) []string {
 		lines = append(lines, section(label, w))
 	}
 	lines = append(lines, strip...)
-	if room >= 3 && p.page == 0 && !focused {
+	if !play && room >= 3 && p.page == 0 && !focused {
 		hint := "←→ Adjust input before effects"
 		if p.outputSelected {
 			hint = "←→ Adjust guitar output level"
@@ -536,6 +602,10 @@ func (p panel) playingLines(w int, state string) []string {
 	if len(rhythm) > 0 && room > 0 {
 		rhythm = append([]string{section("RHYTHM", w)}, rhythm...)
 		room--
+	}
+	if play && room > 1 {
+		// Keep the transport and meters together on tall terminals.
+		room = 1
 	}
 	lines = append(lines, make([]string, max(0, room))...)
 	lines = append(lines, required...)
