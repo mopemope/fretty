@@ -472,3 +472,34 @@ func TestToneSavedStageLoss(t *testing.T) {
 		t.Fatal("undo lost mix")
 	}
 }
+
+// Run with -race. Esc releases busy while a proposal worker still reads the
+// catalog, and Favorite keeps changing the shared entries meanwhile.
+func TestToneWorkersUseDetachedCatalog(t *testing.T) {
+	p, s := tonePanel(t)
+	s.Offline = true
+	favorite := s.Entries[0].Favorite
+	toggle := func(cmd tea.Cmd) {
+		t.Helper()
+		if cmd == nil {
+			t.Fatal("no worker", p.browser.status)
+		}
+		sendLibrary(&p, tea.KeyEsc)
+		done := make(chan tea.Msg)
+		go func() { done <- cmd() }()
+		for range 21 {
+			sendLibrary(&p, 'f')
+		}
+		m, _ := p.Update(<-done)
+		p = m.(panel)
+	}
+	toggle(sendLibrary(&p, tea.KeyF4))
+	if s.Entries[0].Favorite == favorite {
+		t.Fatal("favorite did not change during review")
+	}
+	finishTone(t, &p, tea.KeyF4)
+	toggle(sendLibrary(&p, '2'))
+	if s.Entries[0].Favorite != favorite || p.browser.busy {
+		t.Fatal("favorite toggles or busy state lost", s.Entries[0].Favorite, p.browser.busy)
+	}
+}
