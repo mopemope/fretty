@@ -105,6 +105,12 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
 | **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
 
+**Gain A/B** works with a NAM, a Rig or the silent demo. Both memories start with the same INPUT and OUTPUT. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
+
+1. On Amp, press `a` to select B. Press ↓ for OUTPUT and tap ← six times to lower B by 6 dB.
+2. Press `a` again to compare with A. Use ↑ to adjust INPUT before the effects. Gate, EQ and stage settings stay the same.
+3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Only the active pair is saved with a Rig.
+
 **Enter Chain** from INPUT or OUTPUT selects the first loaded stage. From a knob, press ↑ first. The highlighted card and the marked row identify the same stage. This works on Amp, including `make demo` and `make demo-guitar`.
 
 | In Chain | Action |
@@ -159,7 +165,7 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 With your devices [set up](#play-through-your-own-hardware), run `fretty tui`. You can start dry or with a configured capture. No Rig or Library setup is required.
 
 1. Open **Tones** as above or via **F1 → Tones → Enter**. **Playing** identifies the current sound. **Selected** follows the arrow. Press **a** for details and credits. My Tones lists standalone NAM captures from `model_dir` and saved Rigs from `rig_dir`. If `rig_dir` is unset, it looks for Rigs directly in the working directory. Press F5 to refresh both. A changed or missing selection needs a new choice.
-2. While muted, use `/` to search the list or select **Open local .nam…** and enter a path relative to the working directory or an absolute path. If you request a text field while live, press `m` to mute and open it or Enter or Esc to cancel. In the search field, Enter confirms the filter without loading. Inside the field, `m` and `q` are text. Esc cancels the field.
+2. While muted, use `/` to search the list or select **Open local .nam…** and enter a path relative to the working directory or an absolute path. If you request a text field while live, press `m` to mute and open it or Enter or Esc to cancel. Results and the match count update as you type or paste. Use space-separated words in any order, for example `clean twin`. All words must match, ignoring case, across the filename, parent folder, Rig name or available metadata such as author, make and model. Use ↑/↓ or PgUp/PgDn to browse while typing. Ctrl+U clears the field. Enter applies the filter without loading. Esc restores the previous filter and selection. Inside the field, `m` and `q` are text.
 3. Stop recording with `v` on Amp and wait for saving to finish. **Enter** on a capture or completed path mutes playback, stops the click and checks the file. Esc during preparation leaves the old sound muted. A successful load restarts Amp muted with the same devices, block size, gain targets and tempo. Verify silence and PRE at low volume before pressing **u**. Levels can change substantially.
 4. Press `b` for temporary dry monitoring or choose **Use dry input** to unload the model. Choose again at any time. The choice leaves `model_file`, Rigs and slots untouched. Gain memories reset on restart. A failed replacement open can return to the previous sound muted.
 

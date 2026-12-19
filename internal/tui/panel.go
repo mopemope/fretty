@@ -219,7 +219,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				limit = 255
 				c.status = ""
 			}
-			c.text = c.input.edit(c.text, msg, limit)
+			c.editText(msg, limit)
 		}
 	case midiEvent:
 		if p.chooser != nil {
@@ -627,7 +627,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		case "a":
-			if p.hasEffects && !msg.IsRepeat {
+			if p.hasGainMemory() && !msg.IsRepeat {
 				p.swapMemory()
 			}
 		case "b":
@@ -666,30 +666,56 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "0":
 				*gain = 0
 			}
-			if p.demoTick != nil {
-				// The silent demo processes only one sample per meter tick.
-				p.controls.SetGains(p.input, p.output)
-			} else {
-				p.controls.SetGainTarget(p.input, p.output)
-			}
+			p.publishGains()
 		}
 	}
 	return p, nil
+}
+
+func (p panel) hasGainMemory() bool {
+	return p.hasEffects || p.demoTick != nil
+}
+
+func (p *panel) publishGains() {
+	// The silent demo processes only one sample per meter tick.
+	if p.demoTick != nil {
+		p.controls.SetGains(p.input, p.output)
+	} else {
+		p.controls.SetGainTarget(p.input, p.output)
+	}
 }
 
 func (p *panel) swapMemory() {
 	p.input, p.otherInput = p.otherInput, p.input
 	p.output, p.otherOutput = p.otherOutput, p.output
 	p.memoryB = !p.memoryB
-	p.controls.SetGainTarget(p.input, p.output)
+	p.publishGains()
 }
 
 func gainRow(label string, db int, selected bool, width int) string {
+	return gainScale(label, db, selected, width-4, fmt.Sprintf("%+3d dB", db))
+}
+
+func (p panel) ampGainRow(label string, db, other int, selected bool, width int) string {
+	if !p.hasGainMemory() {
+		return gainRow(label, db, selected, width)
+	}
+	// Keep A and B in fixed columns as the active pair changes.
+	var values string
+	if p.memoryB {
+		values = fmt.Sprintf(" A %+3d dB  [B %+3d dB]", other, db)
+	} else {
+		values = fmt.Sprintf("[A %+3d dB]  B %+3d dB ", db, other)
+	}
+	return gainScale(label, db, selected, width, values)
+}
+
+func gainScale(label string, db int, selected bool, width int, values string) string {
 	// Place unity at the same position on both scales.
-	n := width - 22
+	n := max(1, width-12-len(values))
 	pos := (db - dsp.MinGainDB) * (n - 1) / (dsp.MaxGainDB - dsp.MinGainDB)
 	bar := strings.Repeat("━", pos) + "●" + strings.Repeat("─", n-1-pos)
-	row := fmt.Sprintf("  %-6s  %s  %+3d dB", label, bar, db)
+	row := fmt.Sprintf("  %-6s  %s  %s", label, bar, values)
 	if selected {
 		return "\x1b[1;36m›" + row[1:] + "\x1b[0m"
 	}
@@ -710,7 +736,7 @@ func (p panel) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.ReportFocus = true
-	if p.recorder != nil || p.latest != nil || p.hasEffects || p.comparison != nil {
+	if p.recorder != nil || p.latest != nil || p.hasGainMemory() || p.comparison != nil {
 		v.KeyboardEnhancements.ReportEventTypes = true
 		v.KeyboardEnhancements.ReportAllKeysAsEscapeCodes = true
 	}

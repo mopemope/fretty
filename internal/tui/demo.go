@@ -150,6 +150,9 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 			} else {
 				p.saveNotice = "Loaded Rig · " + cleanLabel(p.demoSource)
 			}
+			// A newly loaded tone starts with two identical gain memories.
+			p.memoryB = false
+			p.otherInput, p.otherOutput = p.input, p.output
 			p.markAmpClean()
 		}
 		p.stageMix = stageMixFocus{}

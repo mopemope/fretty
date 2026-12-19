@@ -3,11 +3,13 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/recording"
 )
 
@@ -142,4 +144,65 @@ func TestTonesDisabled(t *testing.T) {
 		t.Fatal("scanned or loaded in fixed session")
 	}
 	panelView(t, p, "Switching unavailable", "Diagnostics", "Esc Back")
+}
+
+func TestTonesLiveSearch(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"Bright.nam", "Clean A.nam", "Clean B.nam", "Clean C.nam", "Clean D.nam", "Clean E.nam", "深夜 Clean.nam"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, size := range [][2]int{{38, 10}, {80, 24}} {
+		p := ampPanel(root)
+		p.width, p.height = size[0], size[1]
+		deliverAmp(t, &p, sendLibrary(&p, 'o'))
+		sendLibrary(&p, '/')
+		panelView(t, p, "Search 7/7", "Bright.nam", "Enter Apply filter", "Esc Cancel")
+		for _, k := range "clean" {
+			sendLibrary(&p, k)
+		}
+		view := panelView(t, p, "Search 6/7", "› Clean A.nam", "Ctrl+U Clear")
+		if strings.Contains(view, "Bright.nam") || strings.Contains(view, "Use dry input") {
+			t.Fatal(view)
+		}
+		sendLibrary(&p, tea.KeyPgDown)
+		if p.width == 38 {
+			panelView(t, p, "› Clean E.nam")
+		}
+		sendLibrary(&p, tea.KeyPgUp)
+		sendLibrary(&p, tea.KeyDown)
+		panelView(t, p, "› Clean B.nam")
+		if sendLibrary(&p, tea.KeyEnter) != nil || p.amp.Next != nil {
+			t.Fatal("search loaded a tone")
+		}
+		panelView(t, p, "Search 6/7", "› Clean B.nam", "Enter Load muted")
+		sendLibrary(&p, '/')
+		applyPackMessage(&p, tea.PasteMsg{Content: "  深夜"})
+		panelView(t, p, "Search 1/7", "› 深夜 Clean.nam")
+		sendLibrary(&p, 'q')
+		panelView(t, p, "Search 0/7", "No matches")
+		sendLibrary(&p, tea.KeyBackspace)
+		panelView(t, p, "Search 1/7", "› 深夜 Clean.nam")
+		sendLibrary(&p, tea.KeyLeft)
+		applyPackMessage(&p, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+		panelView(t, p, "Search 7/7", "› Bright.nam")
+		sendLibrary(&p, tea.KeyEsc)
+		panelView(t, p, "Search 6/7", "clean", "› Clean B.nam", "Enter Load muted")
+	}
+}
+
+func TestTonesSearchMetadata(t *testing.T) {
+	c := &chooser{}
+	c.selectSaved(library.Entry{Path: "Studio/01.nam", Hash: "saved", Author: "春", Make: "Acme", Model: "Bright"})
+	c.editing, c.text = "Search", "BRIGHT 春 studio acme"
+	c.filter()
+	if c.matches != 1 || c.selected.hash != "saved" {
+		t.Fatal(c.visible)
+	}
+	c.text += " missing"
+	c.filter()
+	if c.matches != 0 || c.selected.path != "" {
+		t.Fatal(c.visible)
+	}
 }
