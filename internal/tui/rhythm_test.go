@@ -1,0 +1,116 @@
+package tui
+
+import (
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+func TestRhythmControls(t *testing.T) {
+	p := ampPanel("")
+	key := func(k rune) { sendLibrary(&p, k) }
+	key(tea.KeyF10)
+	panelView(t, p, "RHYTHM", "Rock 8", "Space Tap", "u Unmute", "m Mute", "Esc Back")
+	key(tea.KeyLeft)
+	key('c')
+	key('d')
+	if !p.muted || p.clicking {
+		t.Fatal("started muted")
+	}
+	panelView(t, p, "Shuffle", "1 bar")
+	for _, k := range "250" {
+		key(k)
+	}
+	key(tea.KeyEnter)
+	panelView(t, p, "40–240 only")
+	key(tea.KeyBackspace)
+	key(tea.KeyBackspace)
+	key('0')
+	key('0')
+	key(tea.KeyEnter)
+	panelView(t, p, "200 BPM")
+	key('u')
+	key('d')
+	key(tea.KeyRight)
+	key(tea.KeyEsc)
+	panelView(t, p, "d Rock 8 200 BPM", "F10 Rhythm", "D Next")
+	key('D')
+	key('{')
+	panelView(t, p, "Rock 8 Heavy 190 BPM")
+	key('}')
+	key('D')
+	panelView(t, p, "Rock 16 200 BPM")
+	key(tea.KeyF10)
+	key('1')
+	key('m')
+	if !p.muted || p.clicking || p.click.Pattern != dsp.Rock16 || p.click.BPM != 200 {
+		t.Fatal(p.click)
+	}
+	key(tea.KeyEsc)
+	if p.quitting || p.rhythm != nil {
+		t.Fatal("escape")
+	}
+	key(tea.KeyF10)
+	applyPackMessage(&p, tea.BlurMsg{})
+	if p.rhythm != nil || !p.muted {
+		t.Fatal("blur")
+	}
+}
+
+func TestTempoTaps(t *testing.T) {
+	var r rhythmPanel
+	start := time.Now()
+	for _, v := range []struct{ ms, bpm int }{{0, 0}, {50, 0}, {500, 120}, {1000, 120}, {3000, 0}, {3750, 80}} {
+		if got := r.tap(start.Add(time.Duration(v.ms) * time.Millisecond)); got != v.bpm {
+			t.Fatal(v, got)
+		}
+	}
+}
+
+func TestRhythmView(t *testing.T) {
+	p := ampPanel("")
+	key := func(k rune) { sendLibrary(&p, k) }
+	key('D')
+	panelView(t, p, "D Rock 8 Heavy", "F10 Rhythm")
+	key(tea.KeyF10)
+	key(' ')
+	panelView(t, p, "Tap again")
+	key('1')
+	key('0')
+	key(tea.KeyEsc)
+	if p.input != 0 || p.output != 0 || p.rhythm == nil {
+		t.Fatal("entry escaped into gains")
+	}
+	for _, size := range [][2]int{{38, 10}, {38, 16}, {80, 24}} {
+		p.width, p.height = size[0], size[1]
+		p.held.Input = 1
+		view := panelView(t, p, "RHYTHM", "Rock 8 Heavy", "PRE", "m Mute", "Esc Back", "q Quit")
+		if p.height >= 16 {
+			panelView(t, p, "Rock 16", "Shuffle", "Extra kicks")
+		}
+		t.Log("\n" + view)
+	}
+	key(tea.KeyF10)
+	key('u')
+	key('d')
+	panelView(t, p, "Rock 8 Heavy", "D Next", "F10 Rhythm")
+	key(tea.KeyF10)
+	key('q')
+	if !p.quitting || !p.controls.Muted() {
+		t.Fatal("quit")
+	}
+}
+
+func TestTapNearMaximumTempo(t *testing.T) {
+	var r rhythmPanel
+	start := time.Now()
+	r.tap(start)
+	// A 240 BPM performance can alternate slightly early and late taps.
+	for _, ms := range []int{249, 500, 749, 1000} {
+		if got := r.tap(start.Add(time.Duration(ms) * time.Millisecond)); got != 240 {
+			t.Fatalf("tap at %d ms gave %d BPM", ms, got)
+		}
+	}
+}

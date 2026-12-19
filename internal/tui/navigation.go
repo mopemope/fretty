@@ -134,6 +134,9 @@ func (p panel) helpBody(w int) []string {
 			}
 		}
 		if p.page == 0 {
+			if p.latest != nil {
+				lines = append(lines, "F10 Rhythm · D Next drum pattern", "{ } ±10 BPM · Space Tap in Rhythm")
+			}
 			lines = append(lines, p.ampHelp()...)
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")

@@ -12,8 +12,10 @@ import (
 
 // ClickSettings is shared by the UI across stream restarts. Playback always starts off.
 type ClickSettings struct {
-	BPM    int `json:"bpm"`
-	GainDB int `json:"gain_db"`
+	BPM     int             `json:"bpm"`
+	GainDB  int             `json:"gain_db"`
+	Pattern dsp.DrumPattern `json:"pattern,omitzero"`
+	CountIn bool            `json:"count_in,omitzero"`
 }
 
 func DefaultClick(outputDB int) ClickSettings {
@@ -21,7 +23,7 @@ func DefaultClick(outputDB int) ClickSettings {
 }
 
 func (c ClickSettings) valid() bool {
-	return c.BPM >= dsp.MinBPM && c.BPM <= dsp.MaxBPM &&
+	return c.Pattern < dsp.PatternCount && c.BPM >= dsp.MinBPM && c.BPM <= dsp.MaxBPM &&
 		c.GainDB >= dsp.MinGainDB && c.GainDB <= dsp.MaxGainDB
 }
 
@@ -53,11 +55,13 @@ func LoadClick(outputDB int) (ClickSettings, error) {
 		return fallback, err
 	}
 	var raw struct {
-		BPM    int  `json:"bpm"`
-		GainDB *int `json:"gain_db"`
+		BPM     int             `json:"bpm"`
+		GainDB  *int            `json:"gain_db"`
+		Pattern dsp.DrumPattern `json:"pattern"`
+		CountIn bool            `json:"count_in"`
 	}
 	if len(data) <= limit && json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)) == nil && raw.GainDB != nil {
-		c := ClickSettings{BPM: raw.BPM, GainDB: *raw.GainDB}
+		c := ClickSettings{BPM: raw.BPM, GainDB: *raw.GainDB, Pattern: raw.Pattern, CountIn: raw.CountIn}
 		if c.valid() {
 			return c, nil
 		}

@@ -181,10 +181,14 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		}
 	}
 	if enabled && generation%2 == 0 && play&tempoMask != 0 && len(dst) > 0 {
-		session, beat := m.click.session, m.click.beat
+		session, beat, counting := m.click.session, m.click.beat, m.click.rock.counting
 		m.click.mix(dst, right, play, coefficients[int(m.clickDB.Load())-MinGainDB])
-		if session != m.click.session || beat != m.click.beat {
-			m.clickBeat.Store(m.click.session*newBeat | uint32(m.click.beat+1))
+		if session != m.click.session || beat != m.click.beat || counting != m.click.rock.counting {
+			value := m.click.session*newBeat | uint32(m.click.beat+1)
+			if m.click.rock.counting {
+				value |= countIn
+			}
+			m.clickBeat.Store(value)
 		}
 	}
 	return true, !enabled

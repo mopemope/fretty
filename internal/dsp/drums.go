@@ -7,8 +7,7 @@ var drumFiles embed.FS
 
 type drumKit struct{ kick, snare, hat []float32 }
 
-// Decode once, outside audio processing. At 240 BPM each sample finishes
-// before the same instrument is struck again, so three voices suffice.
+// Decode the immutable kit once, outside audio processing.
 var rockKit = drumKit{
 	kick:  drumSample("kick", 24000),
 	snare: drumSample("snare", 24000),
@@ -41,38 +40,93 @@ func (v *drumVoice) next() float32 {
 	return x
 }
 
+// DrumPattern values are persisted in click.json.
+type DrumPattern uint8
+
+const (
+	Rock8 DrumPattern = iota
+	Heavy
+	Rock16
+	Shuffle
+	PatternCount
+)
+
 type rockPattern struct {
-	step             int
-	started          bool
-	kick, snare, hat drumVoice
+	counting bool
+	pattern  DrumPattern
+	next     int // next subdivision in beatUnits
+	// At 240 BPM the shortest kick and hat intervals are 125 and 62.5 ms.
+	// Keep their full 460 and 120 ms tails even on consecutive hits.
+	kicks     [4]drumVoice
+	hats      [2]drumVoice
+	kick, hat int
+	snare     drumVoice
 }
 
-// Advance in eighth notes. Carry the fractional remainder across tempo
-// changes and let each hit decay at its recorded pitch and original gain.
-func (m *metronome) mixRock(dst, right []float32, bpm int, gain float32, kit *drumKit) {
+func (r *rockPattern) strike(beat int, gain float32, kit *drumKit) {
+	down := r.next == 0
+	if r.counting {
+		wave := 1
+		if beat == 0 {
+			wave = 0
+		}
+		r.hats[0] = drumVoice{clicks[wave][:], gain}
+		r.next = beatUnits
+		return
+	}
+	if down && beat%2 == 1 {
+		r.snare = drumVoice{kit.snare, gain * .027}
+	} else if down || r.pattern == Heavy && beat%2 == 0 {
+		r.kicks[r.kick] = drumVoice{kit.kick, gain * .032}
+		r.kick = (r.kick + 1) % len(r.kicks)
+	}
+	level := gain * .009
+	if !down {
+		level *= .65
+	}
+	r.hats[r.hat] = drumVoice{kit.hat, level}
+	r.hat = 1 - r.hat
+	switch r.pattern {
+	case Rock16:
+		r.next += beatUnits / 4
+	case Shuffle:
+		if down {
+			r.next = 2 * beatUnits / 3
+		} else {
+			r.next = beatUnits
+		}
+	default:
+		r.next += beatUnits / 2
+	}
+}
+
+// Latch the pattern on quarter notes so edits cannot double-trigger a hit.
+// Carry fractional phase across tempo changes, including during the count-in.
+func (m *metronome) mixRock(dst, right []float32, bpm int, gain float32, kit *drumKit, pattern DrumPattern) {
 	r := &m.rock
 	for i, x := range dst {
-		if !r.started || m.phase >= beatUnits/2 {
-			if r.started {
-				m.phase -= beatUnits / 2
-				r.step = (r.step + 1) % 8
+		if m.phase >= r.next {
+			if r.next == beatUnits {
+				m.phase -= beatUnits
+				m.beat = (m.beat + 1) % 4
+				if m.beat == 0 {
+					r.counting = false
+				}
+				r.next = 0
 			}
-			r.started = true
-			m.beat = r.step / 2
-			hatLevel := gain * .009
-			switch r.step % 4 {
-			case 0:
-				r.kick = drumVoice{kit.kick, gain * .032}
-			case 2:
-				r.snare = drumVoice{kit.snare, gain * .027}
-			default:
-				hatLevel *= .65
+			if r.next == 0 {
+				r.pattern = pattern
 			}
-			r.hat = drumVoice{kit.hat, hatLevel}
+			r.strike(m.beat, gain, kit)
 		}
 		m.phase += bpm
-
-		hit := r.kick.next() + r.snare.next() + r.hat.next()
+		hit := r.snare.next()
+		for j := range r.kicks {
+			hit += r.kicks[j].next()
+		}
+		for j := range r.hats {
+			hit += r.hats[j].next()
+		}
 		dst[i] = addClick(x, hit)
 		if right != nil {
 			right[i] = addClick(right[i], hit)

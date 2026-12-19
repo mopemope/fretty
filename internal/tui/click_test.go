@@ -26,7 +26,7 @@ func TestClickPanel(t *testing.T) {
 	key('m')
 	p.latest = func() tuner.Reading { return tuner.Reading{} }
 	key('k')
-	if p.clicking || !m.Muted() || !strings.Contains(p.View().Content, "u then k Click/d Drums 120 BPM") {
+	if p.clicking || !m.Muted() || !strings.Contains(p.View().Content, "u → k Click/d Drums 120 BPM") {
 		t.Fatal(p.View())
 	}
 	for range 300 {
@@ -99,8 +99,8 @@ func TestClickFeedback(t *testing.T) {
 			t.Fatal(label, view)
 		}
 	}
-	check("[ Slower ] Faster")
-	check(", Vol- . Vol+")
+	check("[] BPM")
+	check(",. Vol")
 	key('?')
 	check("u Unmute then k")
 	check("[ Slower   ] Faster")
@@ -108,31 +108,31 @@ func TestClickFeedback(t *testing.T) {
 	check("auto-save on exit")
 	key('?')
 	key('k')
-	check("u then k")
-	check("[ Slower ] Faster")
-	check(", Vol- . Vol+")
+	check("u → k")
+	check("[] BPM")
+	check(",. Vol")
 	key('u')
 	key('k')
 	check("Click ON")
 	var block [240]float32
 	m.Process(block[:], nil)
-	check("Beat 1/4")
-	check("[ Slower ] Faster")
-	check(", Vol- . Vol+")
+	check("●○○○")
+	check("[] BPM")
+	check(",. Vol")
 	for range 100 {
 		m.Process(block[:], nil)
 	}
-	check("Beat 2/4")
+	check("○●○○")
 	key(']')
 	check("121 BPM")
 	key('k')
 	check("OFF 121 BPM")
 	key('k')
-	if strings.Contains(p.View().Content, "Beat 2/4") {
+	if strings.Contains(p.View().Content, "○●○○") {
 		t.Fatal("stale beat after restart")
 	}
 	m.Process(block[:], nil)
-	check("Beat 1/4")
+	check("●○○○")
 }
 
 func TestClickVolume(t *testing.T) {
@@ -173,7 +173,7 @@ func TestClickVolume(t *testing.T) {
 		key('.')
 	}
 	check("+12dB")
-	check("Beat 1/4")
+	check("●○○○")
 	m.Process(out[:], nil)
 	if out[0] != 0 {
 		t.Fatal("volume restarted beat")
@@ -196,7 +196,7 @@ func TestRockPanel(t *testing.T) {
 	key('m')
 	p.latest = func() tuner.Reading { return tuner.Reading{} }
 	key('d')
-	panelView(t, p, "u then k Click/d Drums 120 BPM", "-18dB")
+	panelView(t, p, "u → k Click/d Drums 120 BPM", "-18dB")
 	if p.clicking || !m.Muted() {
 		t.Fatal("muted")
 	}
@@ -206,14 +206,14 @@ func TestRockPanel(t *testing.T) {
 	send(tea.KeyPressMsg{Code: 'd', IsRepeat: true})
 	var buf [256]float32
 	m.Process(buf[:], nil)
-	panelView(t, p, "d Drums ON 120 BPM", "Beat 1/4", "-18dB")
+	panelView(t, p, "d Rock 8 120 BPM", "●○○○", "-18dB")
 	if buf == [256]float32{} {
 		t.Fatal("silent drums")
 	}
 	key(']')
 	key(',')
 	send(tea.BlurMsg{})
-	panelView(t, p, "d Drums ON 121 BPM", "-19dB")
+	panelView(t, p, "d Rock 8 121 BPM", "-19dB")
 	send(tea.FocusMsg{})
 	key('k')
 	if m.ClickBeat() != 0 {
