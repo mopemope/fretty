@@ -129,6 +129,10 @@ type captureResult struct {
 
 func (p *panel) openChooser(cab bool) tea.Cmd {
 	p.menuOpen = false
+	if p.demoTick != nil && !cab {
+		p.openDemoChoices("o")
+		return nil
+	}
 	p.chooser = &chooser{cab: cab, hasCab: p.amp != nil && p.amp.CabFile != "", rig: p.browser != nil, wait: spinner.New()}
 	if cab && p.rig != nil {
 		p.chooser.cabIndex = p.nextCab(-1, 1)
@@ -1141,6 +1145,9 @@ func (p panel) chooserLines(w int, state string) []string {
 	help := "↑↓ Select" + rigs + "  / Search  F5 Rescan" + info
 	if ansi.StringWidth(help) > w {
 		help = "↑↓" + rigs + " / Search  F5 Scan" + info
+	}
+	if !c.cab && !c.rig && c.stage == "" && c.tab == tabMine && c.query == "" && len(c.entries) == 0 && c.scanned && !p.take.Busy() {
+		help = "↑↓  Tab twice → Get NAM  F5 Rescan"
 	}
 	lines = append(lines, help)
 	return append(lines, strong.Render(footer))

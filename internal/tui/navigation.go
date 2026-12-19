@@ -195,7 +195,7 @@ func (p panel) ampHelp() []string {
 		lines = append(lines, p.stageSummary(), "5–7 Toggle listed stages")
 	}
 	if demo {
-		lines = append(lines, "o Tones · Demo NAM or Rig")
+		lines = append(lines, "o Tones · Demo NAM or Rig", "Demo saves last this session only")
 	} else if p.amp != nil {
 		lines = append(lines, "o Tones · No Rig needed")
 		if p.watchAI() {

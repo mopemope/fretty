@@ -451,7 +451,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "f1" && p.canNavigate() {
 			if !msg.IsRepeat {
 				p.menuOpen, p.menuIndex = true, p.page
-				if p.amp != nil && p.rig == nil {
+				if p.hasTones() && p.rig == nil {
 					p.menuIndex = menuNAM
 				}
 			}
@@ -589,7 +589,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.latest != nil && !msg.IsRepeat {
 				p.switchTuner()
 			}
-		case "o", "c", "p":
+		case "c", "p":
 			if p.demoTick != nil && !msg.IsRepeat {
 				if key == "p" && p.demoNoAmp {
 					p.saveNotice = "n Add amp first"
