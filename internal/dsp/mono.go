@@ -171,8 +171,8 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 			}
 			b.muted = !enabled
 		}
-		if m.OversampleDelay() > 0 {
-			if !enabled && !m.chain.muted {
+		if m.chain != nil {
+			if !enabled && !m.chain.muted && m.OversampleDelay() > 0 {
 				m.chain.resetOversampling()
 			}
 			m.chain.muted = !enabled

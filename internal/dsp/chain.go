@@ -103,6 +103,7 @@ func (r Rig) hasReceiver(index int) bool {
 }
 
 type stage struct {
+	ramp   stageRamp
 	merged bool
 	second *irChannel
 	right  bool
@@ -425,22 +426,25 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 			}
 			continue
 		}
+		ramp := &s.ramp
+		ramp.set(a, b.Mix, s.active && !c.muted)
 		s.active = true
 		dry := c.dry[:len(x)]
 		if s.merged && s.second != nil {
 			// Finish R before reusing the dry scratch for L.
-			if b.Mix != 1 {
+			if ramp.needsDry() {
 				copy(dry, right)
 			}
-			if !scale(right, a.in*s.input) || !s.second.pre.process(right, &a.pre) {
+			other := *ramp
+			if !other.input(right, s.input) || !s.second.pre.process(right, &a.pre) {
 				return false
 			}
 			s.second.ir.process(right)
-			if !finishStage(right, dry, nil, &s.second.post, a, b.Mix, s.correction) {
+			if !finishStage(right, dry, nil, &s.second.post, a, &other, s.correction) {
 				return false
 			}
 		}
-		if !doubled && b.Mix != 1 {
+		if !doubled && ramp.needsDry() {
 			copy(dry, x)
 		}
 		var monoRight []float32
@@ -453,14 +457,15 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 				}
 			}
 		}
-		if !scale(x, a.in*s.input) || !s.pre.process(x, &a.pre) {
+		if !ramp.input(x, s.input) || !s.pre.process(x, &a.pre) {
 			return false
 		}
 		if s.second != nil && !s.merged {
 			// Serial stereo cab: pre-EQ and dry signal are shared.
 			copy(right, x)
+			other := *ramp
 			s.second.ir.process(right)
-			if !finishStage(right, dry, nil, &s.second.post, a, b.Mix, s.correction) {
+			if !finishStage(right, dry, nil, &s.second.post, a, &other, s.correction) {
 				return false
 			}
 		}
@@ -469,7 +474,7 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		} else {
 			s.model.Process(x, x)
 		}
-		if !finishStage(x, dry, monoRight, &s.post, a, b.Mix, s.correction) {
+		if !finishStage(x, dry, monoRight, &s.post, a, ramp, s.correction) {
 			return false
 		}
 	}
@@ -479,7 +484,7 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
 }
 
-func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, mix, correction float32) bool {
+func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, ramp *stageRamp, correction float32) bool {
 	if !scale(x, correction) || !post.process(x, &a.post) {
 		return false
 	}
@@ -487,12 +492,13 @@ func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, m
 		if !finite(v) {
 			return false
 		}
+		mix, out := ramp.nextMix(), ramp.out.next()
 		if monoRight != nil {
 			r := v
 			if mix != 1 {
 				r = v*mix + monoRight[j]*(1-mix)
 			}
-			monoRight[j] = r * a.out
+			monoRight[j] = r * out
 			if !finite(monoRight[j]) {
 				return false
 			}
@@ -500,7 +506,7 @@ func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, m
 		if mix != 1 {
 			v = v*mix + dry[j]*(1-mix)
 		}
-		x[j] = v * a.out
+		x[j] = v * out
 		if !finite(x[j]) {
 			return false
 		}
