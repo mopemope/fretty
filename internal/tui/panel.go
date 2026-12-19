@@ -203,7 +203,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				limit = 255
 				c.status = ""
 			}
-			c.text = c.input.edit(c.text, msg, limit)
+			c.editText(msg, limit)
 		}
 	case midiEvent:
 		if p.chooser != nil {

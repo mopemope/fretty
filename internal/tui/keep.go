@@ -92,7 +92,7 @@ func (p panel) finishKeep(r keepResult) (tea.Model, tea.Cmd) {
 
 func (c *chooser) selectSaved(e library.Entry) {
 	c.tab = 0
-	item := newSearchableNAM(e.Path, e.Hash)
+	item := newSearchableNAM(e)
 	c.entries = slices.DeleteFunc(c.entries, func(i searchableNAM) bool { return i.choice.path == e.Path })
 	c.entries = append(c.entries, item)
 	if c.info == nil {
