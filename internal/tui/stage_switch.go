@@ -77,6 +77,7 @@ func (p *panel) switchStage(k int) {
 }
 
 func (p *panel) toggleBlock(i int) {
+	defer p.remember(p.ampState())
 	if p.demoTick != nil {
 		p.demoStages[i].Bypass = !p.demoStages[i].Bypass
 		return

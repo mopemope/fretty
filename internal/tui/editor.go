@@ -28,7 +28,8 @@ func (p *panel) goPage(page int) {
 	p.editNotice = ""
 }
 
-func (e *editor) editKey(key string, c *dsp.Controls) bool {
+func (p *panel) editKey(key string) bool {
+	e := &p.editor
 	if e.page == 0 {
 		return false
 	}
@@ -47,14 +48,15 @@ func (e *editor) editKey(key string, c *dsp.Controls) bool {
 		}
 		e.field = (e.field + n + d) % n
 	case "left", "right":
-		v := c.Settings()
+		defer p.remember(p.ampState())
+		v := p.controls.Settings()
 		d := 1
 		if key == "left" {
 			d = -1
 		}
 		e.parameter(&v, d)
 		// Out-of-range steps leave the currently published snapshot unchanged.
-		if err := c.UpdateEffects(v); err != nil {
+		if err := p.controls.UpdateEffects(v); err != nil {
 			e.editNotice = "Out of range, unchanged"
 			return true
 		}

@@ -189,6 +189,10 @@ On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with 
 
 **Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes both gain pairs, the A/B selection, Gate, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
 
+On **Amp** and **Rig edit**, use **Ctrl+Z** to undo and **Ctrl+Y** to redo up to 64 edits to gains, A/B selection, Gate, EQ, stage levels, mix and stage bypass. A held arrow counts as one edit when the terminal reports repeats. If restoring an input, output or stage gain would raise it by more than 1 dB while unmuted, press the same shortcut again within two seconds to confirm.
+
+Saving keeps the history. A new edit clears redo. Loading another sound, changing the chain, switching AI candidates or changing gain or stage bypass via MIDI clears the history. Library drafts have separate undo and redo.
+
 Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. The result stays visible until the next key. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.
 
 With **Unsaved** edits, quitting, loading a full tone, removing the last stage or switching to an AI candidate that replaces edits opens a muted confirmation. Individual stage replacements keep the edit session. Library drafts have their own confirmation.

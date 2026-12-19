@@ -131,13 +131,21 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 		i := int(e.number) - 20
 		if i < len(p.rig.Blocks) {
 			v := p.controls.Settings()
+			if v.Blocks[i].Bypass == !on {
+				return p, nil
+			}
 			v.Blocks[i].Bypass = !on
 			if err := p.controls.UpdateEffects(v); err != nil {
 				return p, nil
 			}
+			p.edits = ampHistory{}
 		}
 	case e.number == 7 || e.number == 11:
 		gain := dsp.MinGainDB + (int(e.value)*(dsp.MaxGainDB-dsp.MinGainDB)+63)/127
+		// An external edit must not be overwritten by a keyboard snapshot.
+		if e.number == 7 && gain != p.output || e.number == 11 && gain != p.input {
+			p.edits = ampHistory{}
+		}
 		if e.number == 7 {
 			p.output = gain
 		} else {

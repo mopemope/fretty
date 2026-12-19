@@ -91,6 +91,7 @@ func (p *panel) stageMixKey(key string, repeat bool) bool {
 		if key == "0" && repeat {
 			return true
 		}
+		defer p.remember(p.ampState())
 		i := p.mixStages()[f.row].index
 		if p.demoTick != nil {
 			adjustStage(&p.demoStages[i], f.field, key)

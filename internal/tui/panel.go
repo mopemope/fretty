@@ -71,6 +71,7 @@ type panel struct {
 	demoSaved                []demoSnapshot
 	demoSource               string
 	baseline                 *ampBaseline
+	edits                    ampHistory
 	chainChanged             bool
 	rigSource                config.Preset
 	saveNotice, muteReason   string
@@ -361,6 +362,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return p, nextMeterTick()
 	case tea.WindowSizeMsg:
+		p.edits.interrupt()
 		p.resetUntil = time.Time{}
 		p.width, p.height = msg.Width, msg.Height
 		if p.help && !p.small() {
@@ -380,6 +382,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		p.edits.interrupt()
 		p.resetUntil = time.Time{}
 		if p.take.Active || p.take.Preparing {
 			p.recLostFocus = true
@@ -402,6 +405,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		p.clickHint, p.patternHint = false, false
 		key := msg.Keystroke()
+		p.edits.onKey(key, msg.IsRepeat)
 		if key != "0" {
 			p.resetUntil = time.Time{}
 		}
@@ -630,6 +634,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return p.libraryKey(msg)
 				}
 			}
+			if (key == "ctrl+z" || key == "ctrl+y") && p.canNavigate() {
+				if !msg.IsRepeat {
+					p.applyHistory(key)
+				}
+				return p, nil
+			}
 			if (key == "5" || key == "6" || key == "7") && p.page == 0 && p.canNavigate() && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
 				if !msg.IsRepeat && !p.controls.Bypassed() {
 					p.switchStage(int(key[0] - '5'))
@@ -658,7 +668,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return p, nil
 			}
-			if p.rig != nil && p.editKey(key, p.controls) {
+			if p.rig != nil && p.editKey(key) {
 				return p, nil
 			}
 		}
@@ -707,7 +717,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "a":
 			if p.hasGainMemory() && !msg.IsRepeat {
+				before := p.ampState()
 				p.swapMemory()
+				p.remember(before)
 			}
 		case "b":
 			if p.hasEffects && !msg.IsRepeat {
@@ -733,6 +745,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if key == "0" && msg.IsRepeat {
 				return p, nil
 			}
+			before := p.ampState()
 			gain := &p.input
 			if p.outputSelected {
 				gain = &p.output
@@ -754,6 +767,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				*gain = 0
 			}
 			p.publishGains()
+			if p.comparison == nil {
+				p.remember(before)
+			}
 		}
 	}
 	return p, nil
