@@ -105,6 +105,12 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
 | **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
 
+**Gain A/B** works with a NAM, a Rig or the silent demo. Both memories start with the same INPUT and OUTPUT. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
+
+1. On Amp, press `a` to select B. Press ↓ for OUTPUT and tap ← six times to lower B by 6 dB.
+2. Press `a` again to compare with A. Use ↑ to adjust INPUT before the effects. Gate, EQ and stage settings stay the same.
+3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Only the active pair is saved with a Rig.
+
 **Enter Chain** from INPUT or OUTPUT selects the first loaded stage. From a knob, press ↑ first. The highlighted card and the marked row identify the same stage. This works on Amp, including `make demo` and `make demo-guitar`.
 
 | In Chain | Action |

@@ -141,6 +141,11 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 		}
 		p.mute(true)
 		p.applyDemoChoice(i)
+		// A newly loaded tone starts with two identical gain memories.
+		if c.stage == "" && !c.cab {
+			p.memoryB = false
+			p.otherInput, p.otherOutput = p.input, p.output
+		}
 		p.stageMix = stageMixFocus{}
 		p.controls.SetGains(p.input, p.output)
 		p.closeChooser()

@@ -124,6 +124,12 @@ func (p panel) helpBody(w int) []string {
 			}
 			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volume auto-save on exit")
 		}
+		if p.hasGainMemory() {
+			lines = append(lines, "a Switch gain A/B · [ ] marks active", "Only INPUT and OUTPUT switch.")
+			if p.page == 0 && !p.stageMix.active {
+				lines = append(lines, "Both start equal. Select B with a.", "↓ then ← lowers OUTPUT. a compares.")
+			}
+		}
 		if p.page == 0 {
 			lines = append(lines, p.ampHelp()...)
 		}
@@ -134,7 +140,6 @@ func (p panel) helpBody(w int) []string {
 		lines = append(lines, packKeys(w, append(p.libraryActions(), p.playActions()...)...)...)
 		lines = append(lines, "u Unmute  r Clear peaks")
 		if p.hasEffects {
-			lines = append(lines, "a Gain A/B")
 			if !p.controls.Bypassed() {
 				lines = append(lines, "b Bypass")
 			} else if p.page != 0 {
