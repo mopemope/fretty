@@ -20,7 +20,7 @@ type Controls struct {
 	generation      atomic.Uint64
 	playback        atomic.Uint32
 	clickBeat       atomic.Uint32
-	clickDB         atomic.Int32
+	rhythmGains     atomic.Uint32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
 }
@@ -109,12 +109,12 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 func (c *Controls) ProbeRhythm(source *Controls) {
 	play := source.playback.Load()
 	c.playback.Store(play &^ (audible | countIn))
-	c.clickDB.Store(source.clickDB.Load())
+	c.rhythmGains.Store(source.rhythmGains.Load())
 }
 
-// SetClickGain sets the gain of the next click burst independently of the guitar.
-func (c *Controls) SetClickGain(db int) {
-	c.clickDB.Store(int32(max(MinGainDB, min(MaxGainDB, db))))
+// SetRhythmGains publishes both levels independently of the guitar.
+func (c *Controls) SetRhythmGains(clickDB, drumDB int) {
+	c.rhythmGains.Store(gainPair(clickDB, drumDB))
 }
 
 // ClickBeat returns the last rendered beat (1–4), or zero while stopped

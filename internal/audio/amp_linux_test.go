@@ -37,7 +37,7 @@ func TestAmpRestart(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			if mode == "load" {
-				if err := (library.ClickSettings{BPM: 119, GainDB: -1}).Save(); err != nil {
+				if err := (library.ClickSettings{BPM: 119, GainDB: -1, DrumGainDB: -9}).Save(); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -420,7 +420,7 @@ func TestAmpRestart(t *testing.T) {
 			}
 			<-done
 			if mode == "load" {
-				if got, err := library.LoadClick(-18); err != nil || got != (library.ClickSettings{BPM: 121, GainDB: -2}) {
+				if got, err := library.LoadClick(-18); err != nil || got != (library.ClickSettings{BPM: 121, GainDB: -2, DrumGainDB: -9}) {
 					t.Fatal(got, err)
 				}
 			}

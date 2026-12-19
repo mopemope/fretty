@@ -464,7 +464,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		if key == "f10" && !msg.IsRepeat && p.latest != nil && p.page == 0 && !p.menuOpen && p.rigSlots == nil && p.canNavigate() {
-			p.rhythm = &rhythmPanel{}
+			p.rhythm = &rhythmPanel{editDrums: p.drums}
 			return p, nil
 		}
 		p.saveNotice = ""

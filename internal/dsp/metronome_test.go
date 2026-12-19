@@ -10,12 +10,13 @@ func TestClickLevels(t *testing.T) {
 	var m Mono
 	m.SetMuted(false)
 	for _, db := range []int{-18, 0, MaxGainDB} {
-		m.SetClickGain(db)
 		for _, countIn := range []bool{false, true} {
 			m.SetMetronome(0)
 			if countIn {
+				m.SetRhythmGains(-30, db)
 				m.SetDrums(240, Rock8, true)
 			} else {
+				m.SetRhythmGains(db, -30)
 				m.SetMetronome(240)
 			}
 			for i, base := range []float64{.032, .020, .020, .020} {
@@ -150,12 +151,12 @@ func BenchmarkClick(b *testing.B) {
 func TestClickGain(t *testing.T) {
 	var m Mono
 	m.SetMuted(false)
-	m.SetClickGain(-20)
+	m.SetRhythmGains(-20, 0)
 	m.SetMetronome(120)
 	var out [240]float32
 	m.Process(out[:80], nil)
 	m.SetGainTarget(0, -20)
-	m.SetClickGain(20) // Clamped, and deferred until beat two.
+	m.SetRhythmGains(20, 0) // Clamped, and deferred until beat two.
 	m.Process(out[80:], nil)
 	for i, v := range clicks[0] {
 		if out[i] != v*.1 {
@@ -171,7 +172,7 @@ func TestClickGain(t *testing.T) {
 	if want := float32(.05) + clicks[1][0]*coefficients[MaxGainDB-MinGainDB]; math.Abs(float64(out[0]-want)) > 1e-6 {
 		t.Fatal("independent mix", out[0], want)
 	}
-	m.SetClickGain(-100)
+	m.SetRhythmGains(-100, 0)
 	m.SetMetronome(0)
 	m.SetMetronome(120)
 	m.Process(out[:], nil)

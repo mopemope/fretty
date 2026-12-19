@@ -16,7 +16,7 @@ Press **Shift+D** to cycle through four 4/4 patterns using the same [acoustic dr
 
 **F10 Rhythm** opens the controls on Amp. Choose a pattern with ←/→, type 40–240 and press Enter, or tap Space at least twice in time. The tempo follows the last four intervals. Pause longer than 1.5 seconds to start tapping again. Esc cancels a pending number or returns to Amp. Bracket keys in Rhythm always control tempo.
 
-Press `c` in Rhythm for a one-bar count-in before the next drum start. Four clicks precede the drums. This leaves the guitar live and does not delay recording. Count-in defaults to off. Recordings include the count-in when it plays.
+Press `c` in Rhythm for a one-bar count-in before the next drum start. Four clicks precede the drums at the drum volume. This leaves the guitar live and does not delay recording. Count-in defaults to off. Recordings include the count-in when it plays.
 
 | Key | Action |
 |---|---|
@@ -29,11 +29,13 @@ Press `c` in Rhythm for a one-bar count-in before the next drum start. Four clic
 | `[` / `]` | Slower / faster by 1 BPM |
 | `,` / `.` | Quieter / louder by 1 dB |
 
-**Tempo, volume, drum pattern and count-in save automatically on exit.** The next live-input session restores them across amps and Rigs, with both rhythms off and audio muted. No Rig save is needed. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`).
+Use `,` and `.` to adjust the sound playing, or the last sound selected when stopped (initially Click). Open F10 and press **Tab** to move the brackets between Click and Drums. Adjust either level while muted or while the other sound plays. Closing F10 returns the volume keys to the current sound. Guitar OUTPUT is independent.
 
-- Without saved settings, the tempo starts at 120 BPM and the click uses the initial OUTPUT gain capped at 0 dB.
+**Tempo, both volumes, drum pattern and count-in save automatically on exit.** The next live-input session restores them across amps and Rigs, with both rhythms off and audio muted. No Rig save is needed. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`).
+
+- Without saved settings, the tempo starts at 120 BPM and both levels start at the initial OUTPUT gain capped at 0 dB. A previously saved shared level initializes both volumes.
 - Adjust tempo (40–240 BPM) and volume (−60 to +12 dB) even while muted. Leave Chain before changing tempo because the bracket keys move pedals there.
-- The standalone click is now about 16 dB louder at the same setting. Start low and use `,` to reduce the volume. The drum kit and its count-in retain their previous levels.
+- The standalone click is about 16 dB louder than the count-in at equal settings. Start low and use `,` to reduce the volume.
 - The filled dot in `●○○○` marks the current beat. The click accents the first beat. If the click is hard to hear, pause your playing and watch POST.
 - Volume changes apply on the next hit and affect recordings too. OUTPUT and gain A/B affect only the guitar.
 - Muting, shrinking below 38×10 or entering Tuner stops both rhythms. Neither key starts playback while muted. Once live again, press `k` or `d` to restart on beat one.

@@ -14,8 +14,9 @@ import (
 var drumNames = [dsp.PatternCount]string{"Rock 8", "Rock 8 Heavy", "Rock 16", "Shuffle"}
 
 type rhythmPanel struct {
-	digits string
-	taps   []time.Time
+	editDrums bool
+	digits    string
+	taps      []time.Time
 }
 
 // Average the last four intervals. A long pause starts a fresh estimate.
@@ -49,7 +50,7 @@ func (p *panel) syncRhythm() {
 		p.controls.SetMetronome(0)
 		return
 	}
-	p.controls.SetClickGain(p.click.GainDB)
+	p.controls.SetRhythmGains(p.click.GainDB, p.click.DrumGainDB)
 	if p.drums {
 		p.controls.SetDrums(p.click.BPM, p.click.Pattern, p.click.CountIn)
 	} else {
@@ -68,6 +69,9 @@ func (p *panel) rhythmKey(key string, repeat bool) {
 		drums := key == "d"
 		p.clicking = !p.clicking || p.drums != drums
 		p.drums = drums
+		if p.rhythm != nil {
+			p.rhythm.editDrums = drums
+		}
 		p.resumeBeat = false
 	case "D", "shift+d", "right", "left":
 		if repeat {
@@ -79,10 +83,20 @@ func (p *panel) rhythmKey(key string, repeat bool) {
 			delta = dsp.PatternCount - 1
 		}
 		c.Pattern = (c.Pattern + delta) % dsp.PatternCount
-	case ",":
-		c.GainDB = max(dsp.MinGainDB, c.GainDB-1)
-	case ".":
-		c.GainDB = min(dsp.MaxGainDB, c.GainDB+1)
+	case ",", ".":
+		drums := p.drums
+		if p.rhythm != nil {
+			drums = p.rhythm.editDrums
+		}
+		gain := &c.GainDB
+		if drums {
+			gain = &c.DrumGainDB
+		}
+		if key == "," {
+			*gain = max(dsp.MinGainDB, *gain-1)
+		} else {
+			*gain = min(dsp.MaxGainDB, *gain+1)
+		}
 	case "[", "down":
 		c.BPM = max(dsp.MinBPM, c.BPM-1)
 	case "]", "up":
@@ -119,6 +133,10 @@ func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
 	case "v":
 		if !msg.IsRepeat && (p.take.Active || p.take.Preparing) {
 			p.stopRecording()
+		}
+	case "tab", "shift+tab":
+		if !msg.IsRepeat && r.digits == "" {
+			r.editDrums = !r.editDrums
 		}
 	case "c":
 		if !msg.IsRepeat {
@@ -180,9 +198,16 @@ func (p panel) rhythmLines(w int, state string) []string {
 	if c.CountIn {
 		count = "1 bar"
 	}
-	tempo := fmt.Sprintf("%d BPM   %s   %+d dB", c.BPM, p.pulse(), c.GainDB)
 	if p.controls.CountingIn() {
-		tempo += "  COUNT"
+		count = "COUNT"
+	}
+	tempo := fmt.Sprintf("%d BPM %s   c Count-in %s", c.BPM, p.pulse(), count)
+	click := fmt.Sprintf("Click %+ddB", c.GainDB)
+	drums := fmt.Sprintf("Drums %+ddB", c.DrumGainDB)
+	if r.editDrums {
+		drums = "[" + drums + "]"
+	} else {
+		click = "[" + click + "]"
 	}
 	edit := "Type BPM + Enter   Space Tap"
 	if r.digits != "" {
@@ -213,7 +238,7 @@ func (p panel) rhythmLines(w int, state string) []string {
 	lines = append(lines,
 		"↑ ↓ BPM ±1   { } ±10   , . Volume",
 		edit,
-		"c Drum count-in   "+count,
+		"Tab  "+click+"  "+drums,
 		transport,
 	)
 	if clip := p.clipHint(); clip != "" {
@@ -251,7 +276,14 @@ func (p panel) clickLines(w int) []string {
 		}
 		status = fmt.Sprintf("%s resume %d BPM", key, c.BPM)
 	}
-	status += fmt.Sprintf(" %+ddB", c.GainDB)
+	target, gain := "k", c.GainDB
+	if p.drums {
+		target, gain = "d", c.DrumGainDB
+	}
+	if p.clicking {
+		target = ""
+	}
+	status += fmt.Sprintf(" %s%+ddB", target, gain)
 	tempo := "[] BPM"
 	if p.stageMix.chain {
 		tempo = ""
