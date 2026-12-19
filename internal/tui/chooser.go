@@ -26,7 +26,8 @@ type AmpPort struct {
 	Dir, Disabled, Notice string
 	DownloadDir           string
 	StartAI               bool
-	seenAI                string
+	seenAI                []string
+	aiRevision            uint64
 	// AI is the staged proposal set of the last AI load. Every other load clears it.
 	AI                        *AIProposal
 	IRDir, ModelFile, CabFile string
@@ -98,7 +99,9 @@ type chooser struct {
 	dl                                   downloadList
 	ai                                   *AIProposal
 	aiErr                                string
-	aiRow                                int
+	aiBatch                              string
+	aiSlot                               int // one-based stage_slot
+	aiSets                               aiSets
 	aiScanned, aiScanning                bool
 	aiID                                 uint64
 	rig, scanned, cab, hasCab, hasRigs   bool
@@ -308,6 +311,9 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	if c == nil || c != msg.owner || !c.loading || c.id != msg.id || p.blurred || p.small() {
 		return p, nil
 	}
+	if msg.ai != nil && (msg.ai.Batch != c.aiBatch || msg.ai.Slot+1 != c.aiSlot) {
+		return p, nil
+	}
 	c.loading = false
 	p.refreshRecording()
 	if p.take.Busy() {
@@ -315,6 +321,10 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.err != nil {
+		if msg.err == errExpired {
+			c.ai, c.aiErr, c.status = nil, errExpired.Error(), ""
+			return p, nil
+		}
 		c.status = cleanLabel(msg.err.Error())
 		if c.tab == tabMine && c.selected.hash != "" {
 			c.status = "F5 Rescan · " + c.status
@@ -471,7 +481,8 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return p, p.scanDownloads()
 			}
 			if c.tab == tabAI && !c.rig {
-				c.aiScanned = false
+				c.aiScanned, c.aiScanning = false, false
+				c.aiSets = aiSets{}
 				return p, p.scanAIOnce()
 			}
 			c.tab = tabMine

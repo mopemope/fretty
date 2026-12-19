@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/mopemope/fretty.go/internal/config"
@@ -108,10 +111,12 @@ func TestNonAILoadClearsAI(t *testing.T) {
 func aiPanel(t *testing.T) panel {
 	t.Helper()
 	dir := stageAI(t)
-	ai, err := readAIProposal(t.Context(), dir, "", nil)
-	if err != nil {
-		t.Fatal(err)
+	var result aiResult
+	result.read(t.Context(), dir, "", nil)
+	if result.err != nil {
+		t.Fatal(result.err)
 	}
+	ai := result.ai
 	ai.Slot, ai.Presets, ai.Labels = 0, ai.Presets[:2], ai.Labels[:2]
 	ready, err := library.Prepare(library.Clone(ai.Presets[0]))
 	if err != nil {
@@ -308,7 +313,7 @@ func TestTonesAIStartupAndNotice(t *testing.T) {
 		if p.aiTicks != -1 || cmd == nil {
 			t.Fatal("no poll scheduled")
 		}
-		m, _ = p.Update(aiNotice(id))
+		m, _ = p.Update(aiNotice{revision: p.amp.aiRevision, ids: []string{id}})
 		if m.(panel).aiTicks != 0 {
 			t.Fatal("polling stopped")
 		}
@@ -418,5 +423,186 @@ func TestAINextMutedOnGateOrCombinedRise(t *testing.T) {
 		if !p.muted || p.amp.Next == nil || !p.amp.Next.Mono.Muted() || p.amp.Next.Preset.Rig.Gate != target.Gate {
 			t.Fatal(p.View().Content)
 		}
+	}
+}
+
+func planPath(id string) string {
+	return filepath.Join(os.Getenv("XDG_CACHE_HOME"), "fretty-tone", id+".plan")
+}
+
+// Check the visible tempo without depending on its storage in the panel.
+func checkAmpTempo(t *testing.T, p panel) {
+	t.Helper()
+	p.chooser, p.help = nil, false
+	p.width, p.height = 80, 24
+	panelView(t, p, "120 BPM")
+}
+
+func TestAIHistory(t *testing.T) {
+	dir := stageAI(t)
+	catalog, err := library.ScanConfig(config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	batches, err := toneplan.Batches()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := func(bass int) string {
+		specs := append([]toneplan.PlanSpec(nil), batches[0].Plans...)
+		specs[1].Bass = bass
+		r := toneplan.Evaluate(catalog, specs, true)
+		if r.Batch == "" {
+			t.Fatal(r)
+		}
+		return r.Batch
+	}
+	ids := []string{batches[0].ID, stage(-3), stage(-4)}
+	stamp := time.Now().Add(-time.Hour)
+	touch := func(id string, at time.Time) {
+		if err := os.Chtimes(planPath(id), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, id := range ids {
+		touch(id, stamp.Add(time.Duration(i)*time.Minute))
+	}
+	p := ampPanel(dir)
+	p.mute(false)
+	deliverAmp(t, &p, sendLibrary(&p, 'A'))
+	c := p.chooser
+	cat := c.aiSets.catalog
+	for step, i := range []int{2, 1, 0, 1, 2} {
+		if step > 0 {
+			deliverAmp(t, &p, sendLibrary(&p, []rune("[[]]")[step-1]))
+		}
+		checkAmpTempo(t, p)
+		if c.ai.Batch != ids[i] || c.aiSets.catalog != cat || p.muted || p.amp.Next != nil {
+			t.Fatal(p.View().Content)
+		}
+		if i == 0 && sendLibrary(&p, '[') != nil {
+			t.Fatal("wrapped")
+		}
+		if i == 2 && sendLibrary(&p, ']') != nil {
+			t.Fatal("wrapped")
+		}
+
+	}
+	deliverAmp(t, &p, sendLibrary(&p, '['))
+	sendLibrary(&p, tea.KeyDown)
+	newID := stage(-5)
+	for _, id := range append(ids, newID) {
+		touch(id, stamp)
+	}
+	deliverAmp(t, &p, p.pollAI())
+	panelView(t, p, "New AI set")
+	old := sendLibrary(&p, tea.KeyF5)
+	fresh := sendLibrary(&p, tea.KeyF5)
+	deliverAmp(t, &p, old)
+	if !c.aiScanning {
+		t.Fatal("stale scan")
+	}
+	right := fresh().(aiResult)
+	wrong := right
+	wrong.batch = ids[0]
+	p.finishAI(wrong)
+	if !c.aiScanning {
+		t.Fatal("wrong batch")
+	}
+	deliverAmp(t, &p, func() tea.Msg { return right })
+	if c.aiSlot != 2 || c.ai.Batch != ids[1] || cat == c.aiSets.catalog || p.pendingAI != "" {
+		t.Fatal(p.View().Content)
+	}
+	p.take.Saving = true
+	if sendLibrary(&p, tea.KeyEnter) != nil || p.muted {
+		t.Fatal("loaded during recording")
+	}
+	p.take.Saving = false
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	if p.amp.Next == nil || p.amp.Next.Preset.Rig.Master.Bass != -3 || p.amp.AI.Batch != ids[1] || !p.muted {
+		t.Fatal(p.View().Content)
+	}
+	other := ampPanel(dir)
+	deliverAmp(t, &other, sendLibrary(&other, 'A'))
+	expired := other.chooser.aiBatch
+	touch(expired, stamp.Add(-25*time.Hour))
+	deliverAmp(t, &other, other.pollAI())
+	panelView(t, other, "Expired")
+	deliverAmp(t, &other, sendLibrary(&other, tea.KeyF5))
+	if sendLibrary(&other, tea.KeyEnter) != nil {
+		t.Fatal("silently switched")
+	}
+	deliverAmp(t, &other, sendLibrary(&other, ']'))
+	if other.chooser.aiBatch == expired || other.amp.Next != nil {
+		t.Fatal("explicit switch failed")
+	}
+
+}
+
+func TestAIQueueRetryAndExpiry(t *testing.T) {
+	p := ampPanel(stageAI(t))
+	id := toneplan.LatestBatchID()
+	dir, err := os.Open(filepath.Dir(planPath(id)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	openAI(t, &p)
+	panelView(t, p, "Queue unavailable", "Retry")
+	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyF5))
+	panelView(t, p, "Only set")
+	cmd := sendLibrary(&p, tea.KeyEnter)
+	past := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(planPath(id), past, past); err != nil {
+		t.Fatal(err)
+	}
+	deliverAmp(t, &p, cmd)
+	for range 2 {
+		panelView(t, p, "Expired")
+		if sendLibrary(&p, tea.KeyEnter) != nil || p.amp.Next != nil {
+			t.Fatal("loaded expired set")
+		}
+		deliverAmp(t, &p, sendLibrary(&p, tea.KeyF5))
+	}
+}
+
+func TestAIInvalidatedLoad(t *testing.T) {
+	for _, change := range []string{"esc", "nam", "plan"} {
+		t.Run(change, func(t *testing.T) {
+			p := aiPanel(t)
+			before := p.amp.AI
+			p.controls.SetGains(-4, -6)
+			deliverAmp(t, &p, sendLibrary(&p, 'A'))
+			sendLibrary(&p, tea.KeyDown)
+			cmd := sendLibrary(&p, tea.KeyEnter)
+			switch change {
+			case "esc":
+				sendLibrary(&p, tea.KeyEsc)
+			case "nam":
+				if err := os.Remove(filepath.Join(p.amp.Dir, "synthetic.nam")); err != nil {
+					t.Fatal(err)
+				}
+			case "plan":
+				path := planPath(before.Batch)
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				data = bytes.ReplaceAll(data, []byte(`"bass_db":-2`), []byte(`"bass_db":-3`))
+				if err := os.WriteFile(path, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			deliverAmp(t, &p, cmd)
+			if in, out := p.controls.GainTargets(); in != -4 || out != -6 || p.amp.Next != nil || p.amp.AI != before {
+				t.Fatal(p.View().Content)
+			}
+		})
 	}
 }

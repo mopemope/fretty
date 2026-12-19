@@ -186,14 +186,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case downloadResult:
 		return p.finishDownloads(msg)
 	case aiNotice:
-		if !p.watchAI() {
-			return p, nil
-		}
-		p.pendingAI = ""
-		if string(msg) != p.amp.seenAI {
-			p.pendingAI = string(msg)
-		}
-		p.aiTicks = 0
+		p.noticeAI(msg)
 		return p, nil
 	case aiResult:
 		return p.finishAI(msg)
@@ -281,7 +274,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.aiTicks++
 			if p.aiTicks == 30 {
 				p.aiTicks = -1
-				return p, tea.Batch(nextMeterTick(), pollAI)
+				return p, tea.Batch(nextMeterTick(), p.pollAI())
 			}
 		}
 		return p, nextMeterTick()
