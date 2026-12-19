@@ -177,6 +177,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p.finishKeep(msg)
 	case scanResult:
 		return p.finishScan(msg)
+	case downloadResult:
+		return p.finishDownloads(msg)
 	case captureResult:
 		return p.finishCapture(msg)
 	case tea.PasteMsg:
