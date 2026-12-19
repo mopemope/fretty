@@ -126,8 +126,7 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		}
-		p.openLibrary(true)
-		return p.prepareTarget("p", target)
+		return p.applyRig(target)
 	case e.number >= 20 && e.number < 28:
 		i := int(e.number) - 20
 		if i < len(p.rig.Blocks) {

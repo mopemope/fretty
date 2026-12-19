@@ -383,6 +383,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		b.queued = ""
 		return p.prepareTarget(key, b.midiTarget)
 	}
+	direct := b.midiTarget != nil
 	b.midiTarget = nil
 	b.busy = false
 	b.switching = false
@@ -412,7 +413,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		}
 	}
 	if msg.err != nil {
-		if b.session.Return != nil {
+		if b.session.Return != nil || direct && p.clicking && b.prompt == "" {
 			b.visible = false
 		}
 		if msg.request.ID != 0 {
@@ -470,6 +471,15 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 	}
+	// Before a fade is published we can safely keep the old stream.
+	// A failed in-flight fade still takes the mandatory muted restart path.
+	if p.clicking && !p.muted && !p.controls.Muted() && msg.packAction == "" {
+		b.notice = keepRhythmNotice
+		if direct && b.prompt == "" || b.session.Return != nil {
+			b.visible = false
+		}
+		return p, nil
+	}
 	return p.restart(msg)
 }
 
@@ -493,6 +503,7 @@ func (p panel) adopt(msg libraryResult) panel {
 	// Workers started after the switch must still stop with the program.
 	next.scanCtx = p.scanCtx
 	next.pedalDown = p.pedalDown
+	next.clicking, next.drums = p.clicking && !p.muted && !next.controls.Muted(), p.drums
 	next.recorder, next.take, next.recLostFocus = p.recorder, p.take, p.recLostFocus
 	next.attachLibrary(p.browser.session, msg.next.Preset)
 	if msg.packAction != "" {
@@ -720,8 +731,6 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				s.BeforePreview = nil
 			case "n":
 				if b.livePreview && !p.muted && s.Evaluate != nil {
-					p.clicking = false
-					p.controls.SetMetronome(0)
 					b.original = p.currentPreset()
 					b.visible = true
 					return p.prepareSwitch("n")
@@ -1191,6 +1200,18 @@ func (b *browser) markRecent() {
 	b.saveSelection("")
 }
 
+const keepRhythmNotice = "Rig unchanged · m then retry"
+
+// MIDI and Play slots apply immediately when a live switch is possible.
+func (p panel) applyRig(target *library.Entry) (tea.Model, tea.Cmd) {
+	if p.clicking && p.browser.session.Evaluate == nil {
+		p.browser.notice = keepRhythmNotice
+		return p, nil
+	}
+	p.openLibrary(true)
+	return p.prepareTarget("p", target)
+}
+
 func (p *panel) openLibrary(live bool) {
 	if p.take.Active || p.take.Preparing {
 		p.stopRecording()
@@ -1199,11 +1220,8 @@ func (p *panel) openLibrary(live bool) {
 	p.editNotice = ""
 	b := p.browser
 	s := b.session
-	if !live || s.Evaluate == nil || p.muted {
+	if !live || p.muted || s.Evaluate == nil && !p.clicking {
 		p.mute(true)
-	} else {
-		p.clicking = false
-		p.controls.SetMetronome(0)
 	}
 	b.original = p.currentPreset()
 	b.draft = library.Draft{Preset: library.Clone(b.original)}

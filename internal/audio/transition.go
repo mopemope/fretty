@@ -163,6 +163,7 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 	if err != nil {
 		return unassessed, nil
 	}
+	a.ProbeRhythm(&r.active.Load().Controls)
 	pass, err := probe.measureBudget(ctx, b, r.halted)
 	if err != nil || ctx.Err() != nil || r.halted() {
 		return unassessed, err

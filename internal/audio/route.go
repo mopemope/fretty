@@ -115,9 +115,17 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 		copy(change.work, samples)
 	}
 	right := r.right[:frames]
-	ok, muted = mono.ProcessStereoGeneration(samples, right, samples, gen)
+	var rhythm dsp.RhythmBlock
+	if change == nil {
+		ok, muted = mono.ProcessStereoGeneration(samples, right, samples, gen)
+	} else {
+		ok, muted, rhythm = mono.ProcessStereoGuitar(samples, right, samples, gen)
+	}
 	if change != nil && ok && !muted {
 		ok, muted = change.mix(samples, right)
+		if ok && !muted {
+			rhythm.Mix(samples, right)
+		}
 		if muted || mono.Muted() || change.next.Muted() {
 			clear(samples)
 			clear(right)
@@ -188,6 +196,7 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 			if obs != nil {
 				obs.applied = true
 			}
+			change.next.ContinueRhythm(mono)
 			r.active.Store(change.next)
 		}
 		r.pending.Store(nil)

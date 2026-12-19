@@ -180,3 +180,36 @@ func TestClickRestart(t *testing.T) {
 		m.SetMetronome(0)
 	}
 }
+
+func TestRhythmHandoffMuteAndProbe(t *testing.T) {
+	var live, probe, next Mono
+	live.SetMuted(false)
+	live.SetDrums(173, Shuffle, true)
+	var block [128]float32
+	live.Process(block[:], nil)
+	probe.ProbeRhythm(&live.Controls)
+	probe.SetMuted(false)
+	probe.Process(block[:], nil)
+	if probe.ClickBeat() != 1 || probe.CountingIn() || !live.CountingIn() || live.click.phase != len(block)*173 {
+		t.Fatal("probe should run the full pattern without advancing live history")
+	}
+	next.SetMuted(false)
+	next.SetMuted(true)
+	next.ContinueRhythm(&live)
+	if !next.Muted() {
+		t.Fatal("handoff undid mute")
+	}
+	next.SetMuted(false)
+	next.Process(block[:], nil)
+	if next.ClickBeat() != 0 || block != [128]float32{} {
+		t.Fatal("rhythm restarted after mute")
+	}
+	live.SetDrums(173, Shuffle, false)
+	live.Process(block[:], nil)
+	if allocs := testing.AllocsPerRun(100, func() {
+		next.playback.Store(audible)
+		next.ContinueRhythm(&live)
+	}); allocs != 0 || next.ClickBeat() != live.ClickBeat() {
+		t.Fatal(allocs)
+	}
+}
