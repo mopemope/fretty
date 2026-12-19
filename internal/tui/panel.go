@@ -27,6 +27,7 @@ type panel struct {
 	menuOpen   bool
 	menuIndex  int
 	help       bool
+	helpTop    int
 	recorder   Recorder
 	take       recording.Status
 	browser    *browser
@@ -280,6 +281,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nextMeterTick()
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
+		if p.help && !p.small() {
+			_, p.helpTop = p.helpPage(p.contentWidth(), "", "")
+		}
 		if p.small() {
 			p.help, p.menuOpen = false, false
 			p.rigSlots = nil
@@ -421,11 +425,15 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.canHelp() && (key == "?" || msg.Text == "?") {
 			if !msg.IsRepeat {
 				p.help = !p.help
+				p.helpTop = 0
 			}
 			return p, nil
 		}
 		if p.help {
 			switch key {
+			case "up", "down", "pgup", "pgdown", "home", "end":
+				_, p.helpTop = p.helpPage(p.contentWidth(), "", key)
+				return p, nil
 			case "esc":
 				if !msg.IsRepeat {
 					p.help = false

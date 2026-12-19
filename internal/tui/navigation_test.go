@@ -54,7 +54,7 @@ func TestContextHelp(t *testing.T) {
 		m, _ := p.Update(tea.KeyPressMsg{Code: '/', Mod: tea.ModShift, Text: "?"})
 		p = m.(panel)
 		panelView(t, p, "Help / "+screen, "m Mute")
-		for _, c := range []rune{'u', 'v', 't', 'e', 'c', 's', 'i', 'g', tea.KeyRight, tea.KeyEnter} {
+		for _, c := range []rune{'u', 'v', 't', 'e', 'c', 's', 'i', 'g', 'w', '[', ']', tea.KeyRight, tea.KeyEnter, tea.KeyDown, tea.KeyPgDown, tea.KeyEnd, tea.KeyHome} {
 			if sendLibrary(&p, c) != nil {
 				t.Fatal(c)
 			}
@@ -199,9 +199,12 @@ func TestHelpRecordingActions(t *testing.T) {
 	}
 	rec.event.Preparing, rec.event.Active = false, true
 	p.refreshRecording()
+	p.width, p.height = 38, 10
+	p.held.Input = 1
 	panelView(t, p, "REC", "v Stop")
 	sendLibrary(&p, '?')
-	if strings.Contains(panelView(t, p, "Help / Amp", "REC", "m Mute"), "v Stop") {
+	sendLibrary(&p, tea.KeyEnd)
+	if strings.Contains(panelView(t, p, "Help / Amp", "REC", "CLIP", "Esc", "m Mute", "Home/End"), "v Stop") {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, 'v')
@@ -252,5 +255,49 @@ func TestAmpPriority(t *testing.T) {
 	p.browser = nil
 	if strings.Contains(panelView(t, p), "F11 Rigs") {
 		t.Fatal("no library")
+	}
+}
+
+func TestContextHelpScroll(t *testing.T) {
+	p := aiPanel(t)
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	p.mute(false)
+	before := p.controls.Settings()
+	in, out, slot := p.input, p.output, p.amp.AI.Slot
+	for _, size := range [][2]int{{38, 10}, {80, 24}, {38, 10}} {
+		applyPackMessage(&p, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		if !p.help {
+			sendLibrary(&p, '?')
+		}
+		sendLibrary(&p, tea.KeyHome)
+		sendLibrary(&p, tea.KeyUp)
+		panelView(t, p, "Help / Amp", "Live", "Esc", "m Mute", p.helpBody(p.contentWidth())[0], "PgUp/PgDn")
+		if p.helpTop != 0 {
+			t.Fatal(p.helpTop)
+		}
+		sendLibrary(&p, tea.KeyDown)
+		if size[0] == 38 && p.helpTop != 1 {
+			t.Fatal(p.helpTop)
+		}
+		sendLibrary(&p, tea.KeyPgDown)
+		if size[0] == 38 && p.helpTop <= 1 {
+			t.Fatal(p.helpTop)
+		}
+		sendLibrary(&p, tea.KeyPgUp)
+		for _, key := range []rune{tea.KeyEnd, tea.KeyDown, tea.KeyPgDown, 'w', '[', ']', 'k', 'A', 'o', tea.KeyRight, 'u'} {
+			sendLibrary(&p, key)
+		}
+		body := p.helpBody(p.contentWidth())
+		panelView(t, p, body[len(body)-1], "Live", "Esc", "m Mute")
+		checkAmpTempo(t, p)
+		if p.controls.Settings() != before || p.controls.Muted() || p.muted || p.clicking || p.input != in || p.output != out || p.amp.AI.Slot != slot || p.chooser != nil {
+			t.Fatal(p.View().Content)
+		}
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, '?')
+	panelView(t, p, p.helpBody(p.contentWidth())[0])
+	if p.helpTop != 0 {
+		t.Fatal(p.helpTop)
 	}
 }
