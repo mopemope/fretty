@@ -8,7 +8,7 @@
 
 ## Install on Linux
 
-With GNU Make, Go 1.27.5 or newer, and a C compiler installed:
+Install GNU Make, Go 1.27.5 or newer, and a C compiler. Follow the [A2 SIMD setup](docs/bench.md#a2-simd-setup) to prepare the pinned engine before running:
 
 ```sh
 make install
@@ -19,7 +19,7 @@ This installs the audio-capable binary to `~/.local/bin/fretty` without sudo. If
 
 Use `make install-offline` for the silent demo and local tone tools without a C compiler. It installs to the same path and replaces the previous binary, so use a separate `PREFIX` if you want both builds. Set `PREFIX=/absolute/path` or `BINDIR=/absolute/path` to choose a different destination, and `DESTDIR=/absolute/staging/path` for packaging. Existing configuration and library contents are unaffected.
 
-The [optional A2 SIMD build](docs/bench.md#optional-a2-simd-build) uses a pinned Git submodule. Standard builds and CI work without initializing it.
+By default, `make install` verifies the engine and installs `fretty.LICENSE` and `fretty.NOTICE` alongside the executable. Compatible models use A2 SIMD on supported CPUs. Other supported models and CPUs use Go. For audio without the engine checkout, use `make install-go`.
 
 ## Play through your own hardware
 

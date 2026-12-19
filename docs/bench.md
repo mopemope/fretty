@@ -27,9 +27,9 @@ make check-nam-core NAM_RENDER="$render" NAM_CORE="$core"
 make check-nam-rig NAM_RENDER="$render" NAM_RIG="$rig"
 ```
 
-## Optional A2 SIMD build
+## A2 SIMD setup
 
-The Linux+cgo A2 targets use [nam-a2-engine 2.1.0](https://github.com/tone-3000/nam-a2-engine/tree/69e58b70d9c1bbc76befe88be1ecf23bf3603db3) under `third_party/nam-a2-engine`. Normal builds and CI leave the submodule uninitialized. No Make target downloads the engine.
+The Linux+cgo A2 targets use [nam-a2-engine 2.1.0](https://github.com/tone-3000/nam-a2-engine/tree/69e58b70d9c1bbc76befe88be1ecf23bf3603db3) under `third_party/nam-a2-engine`. `make install` requires this engine. `make install-go`, `make install-offline`, `make build`, `make build-audio` and CI work without it. No Make target downloads the engine.
 
 A full upstream checkout includes example captures and reference audio. To fetch only the SIMD sources and licensing files in a fresh checkout, use Git with `clone --revision` support from the FretTTY root.
 
@@ -43,7 +43,7 @@ git -C "$engine" checkout --detach HEAD
 git submodule absorbgitdirs -- "$engine"
 ```
 
-For a full checkout including the upstream fixtures, use `git submodule update --init -- third_party/nam-a2-engine` instead. To use an existing local checkout, set `NAM_A2` to its absolute root path.
+For a full checkout including the upstream fixtures, use `git submodule update --init -- third_party/nam-a2-engine` instead. To use an existing local checkout, set `NAM_A2` to its absolute root path. After setup, run `make install` or use these development targets.
 
 ```sh
 make check-a2
