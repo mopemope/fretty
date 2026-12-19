@@ -84,6 +84,8 @@ Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, T
 
 ## Listen to a saved take
 
+Run `fretty recording list` offline to see durations and absolute paths for the ten newest takes by UTC filename. Use `--limit 3` for just three (1–100). The list checks headers of private, single-link files with their original filename format and scans up to 4096 directory entries. It never starts playback.
+
 Turn down the physical output volume. In a Linux terminal with the audio build, replace `TAKE.wav` with the saved filename.
 
 ```sh

@@ -18,6 +18,7 @@ import (
 	"github.com/mopemope/fretty.go/internal/diagnostics"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/recording"
 	"github.com/mopemope/fretty.go/internal/tonemcp"
 	"github.com/mopemope/fretty.go/internal/tui"
 )
@@ -25,6 +26,7 @@ import (
 const usage = `Usage:
   fretty help | --help
   fretty version
+  fretty recording list [--limit N]
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
   fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
@@ -63,13 +65,38 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io.Writer, bool, string, *dsp.Mono) error) int {
 	if len(args) > 0 && args[0] == "recording" {
+		if len(args) > 1 && args[1] == "list" {
+			limit := 10
+			if len(args) == 4 && args[2] == "--limit" {
+				limit, _ = strconv.Atoi(args[3])
+			} else if len(args) != 2 {
+				limit = 0
+			}
+			if limit < 1 || limit > 100 {
+				fmt.Fprintln(stderr, "fretty recording list [--limit N] (1–100)")
+				return 2
+			}
+			takes, err := recording.Recent(limit)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			if len(takes) == 0 {
+				fmt.Fprintln(stdout, "No matching recordings.")
+			}
+			for _, take := range takes {
+				ms := int64(take.Frames) * 1000 / recording.Rate
+				fmt.Fprintf(stdout, "%02d:%02d.%03d  %q\n", ms/60000, ms/1000%60, ms%1000, take.Path)
+			}
+			return 0
+		}
 		path := ""
 		if len(args) == 6 && args[4] == "--config" && strings.TrimSpace(args[5]) != "" {
 			path = args[5]
 			args = args[:4]
 		}
 		if len(args) != 4 || args[1] != "play" || args[2] != "--file" || strings.TrimSpace(args[3]) == "" {
-			fmt.Fprintln(stderr, "fretty recording play --file PATH [--config PATH]")
+			fmt.Fprintln(stderr, "fretty recording list [--limit N]\nfretty recording play --file PATH [--config PATH]")
 			return 2
 		}
 		if err := playRecording(args[3], path, stdout); err != nil {

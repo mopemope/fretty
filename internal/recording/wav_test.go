@@ -297,3 +297,44 @@ func TestPublicationUsesPinnedFile(t *testing.T) {
 		})
 	}
 }
+
+func TestRecentSkipsInvalidTakesBeforeLimiting(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "fretty", "recordings")
+	t.Setenv("XDG_DATA_HOME", filepath.Dir(filepath.Dir(dir)))
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string, mode os.FileMode) string {
+		path := filepath.Join(dir, name)
+		h := header(4)
+		if err := os.WriteFile(path, append(h[:], 0, 0, 0, 0), mode); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	newest := write("20260102T000000Z-abcdef012345.wav", 0600)
+	older := write("20260101T000000Z-abcdef012345.wav", 0600)
+	write("renamed.wav", 0600)
+	if err := os.Chmod(write("20260103T000000Z-abcdef012345.wav", 0600), 0644); err != nil {
+		t.Fatal(err)
+	}
+	broken := write("20260104T000000Z-abcdef012345.wav", 0600)
+	if err := os.Truncate(broken, 44); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(newest, filepath.Join(dir, "20260105T000000Z-abcdef012345.wav")); err != nil {
+		t.Fatal(err)
+	}
+	linked := write("20260106T000000Z-abcdef012345.wav", 0600)
+	if err := os.Link(linked, filepath.Join(dir, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Recent(1)
+	if err != nil || len(got) != 1 || got[0] != (Take{newest, 1}) {
+		t.Fatal(got, err)
+	}
+	got, err = Recent(10)
+	if err != nil || len(got) != 2 || got[1].Path != older {
+		t.Fatal(got, err)
+	}
+}
