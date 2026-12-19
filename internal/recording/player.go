@@ -42,20 +42,27 @@ func OpenPlayer(path string) (*Player, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := f.Stat()
-	var h [44]byte
-	if err != nil || !st.Mode().IsRegular() || !os.SameFile(info, st) || st.Size() <= 44 || st.Size() > 44+4*MaxFrames || st.Size()%4 != 0 {
+	n, err := recordingBytes(f, info)
+	if err != nil {
 		f.Close()
-		return nil, errors.New("Invalid recording size or file")
-	}
-	n := int(st.Size() - 44)
-	if _, err = io.ReadFull(f, h[:]); err != nil || h != header(n) {
-		f.Close()
-		return nil, errors.New("Expected FretTTY 48 kHz PCM16 stereo WAV")
+		return nil, err
 	}
 	p := &Player{total: int64(n) * 2, worker: make(chan error, 1)}
 	go func() { p.worker <- errors.Join(p.fill(f), f.Close()) }()
 	return p, nil
+}
+
+func recordingBytes(f *os.File, info os.FileInfo) (int, error) {
+	st, err := f.Stat()
+	var h [44]byte
+	if err != nil || !st.Mode().IsRegular() || !os.SameFile(info, st) || st.Size() <= 44 || st.Size() > 44+4*MaxFrames || st.Size()%4 != 0 {
+		return 0, errors.New("Invalid recording size or file")
+	}
+	n := int(st.Size() - 44)
+	if _, err = io.ReadFull(f, h[:]); err != nil || h != header(n) {
+		return 0, errors.New("Expected FretTTY 48 kHz PCM16 stereo WAV")
+	}
+	return n, nil
 }
 
 func (p *Player) fill(r io.Reader) error {
