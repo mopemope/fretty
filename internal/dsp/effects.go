@@ -27,11 +27,32 @@ type gateParams struct {
 	hold                        int
 }
 type gateState struct {
+	previous, older     float64
 	gain, opening       float64
 	below               int
 	open                bool
 	floor, target, step float64
 	remaining           int
+}
+
+const gateAttackStep = 0.1
+
+// Confirm a peak with a second sample above the lower threshold.
+// Allow a zero crossing between them. No audio is buffered.
+func (g *gateState) confirm(level float64, p gateParams) {
+	recent := max(g.previous, g.older)
+	g.older, g.previous = g.previous, level
+	if level < p.close {
+		return
+	}
+	if recent >= p.open {
+		// Credit the first attack step of the earlier peak without
+		// passing an unconfirmed impulse.
+		g.opening = max(g.opening, gateAttackStep)
+		g.open = true
+	} else if level >= p.open && recent >= p.close {
+		g.open = true
+	}
 }
 
 func (g *gateState) process(x []float32, p gateParams) {
@@ -55,8 +76,8 @@ func (g *gateState) process(x []float32, p gateParams) {
 			}
 		}
 		level := math.Abs(float64(v))
-		if level >= p.open {
-			g.open = true
+		if !g.open {
+			g.confirm(level, p)
 		}
 		if g.open {
 			if level >= p.close {
@@ -65,10 +86,11 @@ func (g *gateState) process(x []float32, p gateParams) {
 				g.below++
 			} else {
 				g.open = false
+				g.previous, g.older = 0, 0
 			}
 		}
 		if g.open {
-			g.opening = min(1, g.opening+.1)
+			g.opening = min(1, g.opening+gateAttackStep)
 		} else {
 			g.opening = max(0, g.opening-p.release)
 		}
