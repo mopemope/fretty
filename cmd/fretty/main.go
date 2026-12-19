@@ -150,6 +150,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			version = info.Main.Version
 		}
 		fmt.Fprintln(stdout, version)
+		fmt.Fprintln(stdout, "NAM build:", dsp.NAMBuild)
 	case len(args) == 2 && args[0] == "tui" && args[1] == "--demo":
 		out, ok := stdout.(*os.File)
 		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {

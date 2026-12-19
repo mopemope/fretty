@@ -81,8 +81,8 @@ func TestRun(t *testing.T) {
 func TestVersion(t *testing.T) {
 	var out, errs bytes.Buffer
 	code := run([]string{"version"}, &out, &errs)
-	version := strings.TrimSpace(out.String())
-	if code != 0 || errs.Len() != 0 || version == "" || version == "(devel)" {
+	version, build, ok := strings.Cut(out.String(), "\n")
+	if code != 0 || errs.Len() != 0 || !ok || version == "" || version == "(devel)" || build != "NAM build: "+dsp.NAMBuild+"\n" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, out.String(), errs.String())
 	}
 }

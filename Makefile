@@ -51,17 +51,17 @@ build-audio:
 	CGO_ENABLED=1 go build -mod=readonly -o ./bin/fretty ./cmd/fretty
 
 
-# Install only the binary. Device setup and playback are explicit later steps.
+# Device setup and playback are explicit later steps.
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
 DESTDIR ?=
 FRETTY ?= $(BINDIR)/fretty
 export BINDIR DESTDIR FRETTY
 
-.PHONY: install install-offline tone-search tone-plan tone-evaluate tone-refine tone-mcp
-install: private override export CGO_ENABLED = 1
+.PHONY: install install-go install-offline tone-search tone-plan tone-evaluate tone-refine tone-mcp
+install-go: private override export CGO_ENABLED = 1
 install-offline: private override export CGO_ENABLED = 0
-install install-offline:
+install install-go install-offline:
 	@test "$$(go env GOOS)" = linux || { echo 'Installation requires a Linux build target.' >&2; exit 1; }
 	@set -eu; \
 		dir="$${DESTDIR}$$BINDIR"; \
@@ -70,8 +70,15 @@ install install-offline:
 		build=$$(mktemp -d); stage=; \
 		trap 'rm -rf -- "$$build"; if test -n "$$stage"; then rm -f -- "$$stage"; fi' EXIT; \
 		trap 'exit 1' HUP INT TERM; \
-		go build -mod=readonly -o "$$build/fretty" ./cmd/fretty; \
+		go build -mod=readonly $(if $(filter install,$@),-tags a2simd) -o "$$build/fretty" ./cmd/fretty; \
 		mkdir -p -- "$$dir"; \
+		if test "$@" = install; then \
+			for file in LICENSE NOTICE; do \
+				stage=$$(mktemp -- "$$dir/.fretty.XXXXXX"); \
+				install -m 0644 -- "$(NAM_A2)/$$file" "$$stage"; \
+				mv -fT -- "$$stage" "$$dir/fretty.$$file"; \
+			done; \
+		fi; \
 		stage=$$(mktemp -- "$$dir/.fretty.XXXXXX"); \
 		install -m 0755 -- "$$build/fretty" "$$stage"; \
 		mv -fT -- "$$stage" "$$dir/fretty"; \
@@ -100,9 +107,9 @@ check-nam-rig:
 NAM_A2 ?= $(CURDIR)/third_party/nam-a2-engine
 
 .PHONY: bench-a2 check-a2 build-a2 verify-a2
-bench-a2 check-a2 build-a2: verify-a2
-bench-a2 check-a2 build-a2: override export CGO_ENABLED = 1
-bench-a2 check-a2 build-a2: override export CGO_CPPFLAGS = -I "$(NAM_A2)/engines/simd"
+install bench-a2 check-a2 build-a2: verify-a2
+install bench-a2 check-a2 build-a2: override export CGO_ENABLED = 1
+install bench-a2 check-a2 build-a2: override export CGO_CPPFLAGS = -I "$(NAM_A2)/engines/simd"
 verify-a2:
 	@test "$$(go env GOOS)" = linux && test "$$(go env CGO_ENABLED)" = 1 || { echo "A2 requires Linux and CGO_ENABLED=1"; exit 1; }
 	@case "$(NAM_A2)" in /*) ;; *) echo "Set NAM_A2 to the absolute path of the pinned nam-a2-engine directory"; exit 1;; esac
@@ -114,6 +121,12 @@ bench-a2:
 	go test -tags a2bench -run '^$$' -bench '^BenchmarkA2$$' -benchmem -benchtime=1000x -count=3 ./internal/nam
 
 check-a2:
+	@set -eu; root=$$(mktemp -d); trap 'rm -rf -- "$$root"' EXIT; \
+		$(MAKE) install DESTDIR="$$root" BINDIR=/bin; \
+		go version -m "$$root/bin/fretty" | grep -F -- '-tags=a2simd'; \
+		"$$root/bin/fretty" version | grep -Fx 'NAM build: A2 SIMD'; \
+		cmp "$(NAM_A2)/LICENSE" "$$root/bin/fretty.LICENSE"; \
+		cmp "$(NAM_A2)/NOTICE" "$$root/bin/fretty.NOTICE"
 	go vet -tags a2simd ./...
 	go test -race -tags a2simd -count=1 ./...
 	A2_EXPECT_SCALAR=1 CGO_CFLAGS="-DNAM_A2_SIMD_SCALAR" go test -tags a2simd -count=1 -run '^TestA2Dispatch$$' ./internal/nam
