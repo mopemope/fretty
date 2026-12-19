@@ -531,7 +531,12 @@ func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
 }
 
 func (p panel) currentPreset() config.Preset {
-	q := library.Clone(p.browser.original)
+	return p.snapshotRig(p.browser.original)
+}
+
+// Keep the same ordered stage edits for Library drafts and standalone saves.
+func (p panel) snapshotRig(base config.Preset) config.Preset {
+	q := library.Clone(base)
 	q.InputDB, q.OutputDB = p.input, p.output
 	edit := p.controls.Settings()
 	q.Rig.Gate, q.Rig.Master = edit.Gate, edit.Master

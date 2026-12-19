@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -46,7 +45,7 @@ func packKeys(w int, actions ...string) []string {
 	return rows
 }
 
-func (p panel) actions(w int) []string {
+func (p panel) libraryActions() []string {
 	var keys []string
 	if p.browser != nil && p.browser.session.Return == nil {
 		keys = append(keys, "i Open Library (muted)")
@@ -54,6 +53,11 @@ func (p panel) actions(w int) []string {
 			keys = append(keys, "g Open Live Library")
 		}
 	}
+	return keys
+}
+
+func (p panel) playActions() []string {
+	var keys []string
 	if p.latest != nil {
 		keys = append(keys, "t Tuner")
 	}
@@ -67,7 +71,7 @@ func (p panel) actions(w int) []string {
 			keys = append(keys, "v Record")
 		}
 	}
-	return packKeys(w, keys...)
+	return keys
 }
 
 func (p panel) helpLines(w int, state string) []string {
@@ -87,14 +91,40 @@ func (p panel) helpLines(w int, state string) []string {
 		} else {
 			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
 		}
+		if p.hasKnobs() {
+			lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate")
+		}
+		if p.page == 0 && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
+			lines = append(lines, "Enter Chain  ←→ Stage  Space On/Off", "Enter Replace  Del Remove  [ ] Move", "Tab Field  ↑↓ Adjust  Esc Done")
+			lines = append(lines, "5 Pedal  6 Amp  7 Cab IR · On/off", "x Mix · ↑↓ Stage  Tab IN/OUT/MIX", "←→ Adjust  0 Reset  x Done")
+		}
+		if p.demoTick != nil {
+			lines = append(lines, "o Tones · Demo NAM or Rig")
+		}
 		if p.amp != nil {
 			lines = append(lines, "o Tones · No Rig needed")
+			if p.amp.PrepareCab != nil && p.amp.ModelFile != "" {
+				lines = append(lines, "c Cab IR · Load or remove muted")
+			}
+		}
+		if p.demoTick != nil || p.amp != nil && p.amp.Disabled == "" && (p.rig != nil || len(p.amp.Blocks) > 0) {
+			lines = append(lines, "p Pedal · 1 Add PRE  2 Add POST", "Tab Target  [ ] Move across amp")
+		}
+		if p.hasAmpEditor() {
+			lines = append(lines, "n Amp · Add or replace amp NAM")
+		}
+		if p.hasSavedRig() && (p.amp != nil || p.demoTick != nil) {
+			lines = append(lines, "c Cab IR  s Overwrite  S Save As")
+		} else if p.demoTick != nil || p.amp != nil && p.rig != nil {
+			lines = append(lines, "c Cab IR  s Save Rig")
+		} else if p.amp != nil && len(p.amp.Blocks) > 0 {
+			lines = append(lines, "s Save Rig · Mutes before naming")
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
 		if p.page == 0 && p.browser != nil {
 			lines = append(lines, "o Tones  F11 Recall a Rig slot")
 		}
-		lines = append(lines, p.actions(w)...)
+		lines = append(lines, packKeys(w, append(p.libraryActions(), p.playActions()...)...)...)
 		lines = append(lines, "u Unmute  r Clear peaks")
 		if p.hasEffects {
 			lines = append(lines, "b Bypass  a Gain A/B")
@@ -107,181 +137,4 @@ func (p panel) helpLines(w int, state string) []string {
 		}
 	}
 	return lines[:min(len(lines), p.height)]
-}
-
-func (p panel) playingLines(w int, state string) []string {
-	title := "FRETTY  " + p.screenName()
-	if p.page != 0 {
-		title = p.screenName() + " e Next"
-	}
-	if p.hasEffects {
-		mode := "NAM"
-		if p.rig != nil {
-			mode = "RIG"
-		}
-		if p.controls.Bypassed() {
-			mode = "BYPASS"
-		}
-		title += "  " + mode
-		if ansi.StringWidth(title+" [b] Switch "+state) <= w {
-			title += " [b] Switch"
-		}
-	}
-	footer := "m Mute q Quit"
-	if p.canGoBack() {
-		footer += " Esc Back"
-	}
-	if p.canNavigate() {
-		footer += " F1 Go to"
-	}
-	if p.canHelp() {
-		if ansi.StringWidth(footer+" ? Help") <= w {
-			footer += " ? Help"
-		} else {
-			footer += " ?"
-		}
-	}
-	reset := "r Clear peaks"
-	if ansi.StringWidth(footer+" "+reset) <= w {
-		footer += " " + reset
-		reset = ""
-	}
-	if p.muted {
-		if ansi.StringWidth(footer+" u Unmute") <= w {
-			footer = strings.Replace(footer, "m Mute", "m Mute u Unmute", 1)
-		} else {
-			title = strings.TrimSuffix(title, " [b] Switch")
-			if ansi.StringWidth(title+" "+state+" u Unmute") <= w {
-				state += " u Unmute"
-			}
-		}
-	}
-	header := title + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state
-
-	input, output := gainRow("INPUT", p.input, !p.outputSelected, w), gainRow("OUTPUT", p.output, p.outputSelected, w)
-	label := "MODEL   "
-	if p.hasEffects {
-		label = "GAIN A  MODEL "
-		if p.memoryB {
-			label = "GAIN B  MODEL "
-		}
-	}
-	model := label + ansi.Truncate(p.name, w-len(label), "…")
-	clip := p.clipHint()
-	switchDetail := ""
-	var required, optional []string
-	if p.page != 0 {
-		var stage, summary, keys string
-		stage, summary, input, output, keys = p.renderEdit(w, p.controls)
-		model = stage
-		recording := p.recordingLines(w)
-		if p.page == 1 || p.page == 3 {
-			required = append(required, stage)
-			model = ""
-			if p.height == 10 && clip != "" && len(recording) == 3 {
-				// The file and directory identify the saved take. Drop its
-				// separate status line to keep the selected stage and warning.
-				recording = recording[1:]
-			}
-		}
-		required = append(required, recording...)
-		optional = append(optional, keys, summary)
-	} else {
-		required = p.recordingLines(w)
-		if p.browser != nil && p.browser.restartLabel != "" {
-			model = ""
-		}
-		if p.amp != nil {
-			title := "Dry · BYPASS"
-			if p.hasEffects && !p.controls.Bypassed() {
-				title = p.name
-			}
-			header = strings.TrimSuffix(state, " u Unmute") + " · " + title
-			model = "o Tones"
-			if p.amp.Audition.Hash != "" {
-				model += " → k Keep in My Tones"
-			}
-			if p.hasEffects {
-				memory := "A"
-				if p.memoryB {
-					memory = "B"
-				}
-				model += "  b Bypass  GAIN " + memory
-			}
-			if p.amp.Notice != "" {
-				required = append(required, p.amp.Notice)
-			}
-			if p.muted && !strings.Contains(footer, "u Unmute") {
-				footer = "m Mute u Unmute q Quit F1 Go to ?"
-			}
-		} else if p.canOpenRigSlots() {
-			required = append(required, "F11 Rigs  o Tones")
-		}
-		if p.rig != nil && p.controls.Bypassed() {
-			model = "Dry · BYPASS"
-		}
-		optional = p.actions(w)
-		if w >= 60 && (p.amp != nil || p.rig != nil) {
-			route := "Input → Dry → Output"
-			if p.hasEffects && !p.controls.Bypassed() {
-				route = "Input → NAM → Output"
-				if p.rig != nil {
-					route = "Input → Rig → Output"
-				}
-			}
-			optional = append(optional, route)
-		}
-		optional = append(optional, packKeys(w, "↑↓ Tab ←→ 0 Reset", reset)...)
-		if p.latest != nil {
-			optional = append(optional, fmt.Sprintf("[k] %s %3d BPM [ ]", on(p.clicking), p.bpm))
-		}
-		if p.hasEffects {
-			optional = append(optional, "[a] Gain A/B")
-		}
-	}
-	if b := p.browser; b != nil {
-		if b.session.Return != nil {
-			required = append(required, "Preview   y Keep / n Revert")
-			if b.status != "" {
-				switchDetail = fmt.Sprintf("%q", b.status)
-			}
-		}
-		if b.notice != "" {
-			required = append(required, b.notice)
-			if b.status != "" {
-				switchDetail = fmt.Sprintf("%q", b.status)
-			}
-		}
-		if b.restartLabel != "" {
-			switchDetail = b.restartLabel
-		}
-	}
-	if clip != "" {
-		if p.page == 1 || p.page == 3 {
-			clip = "j/l  " + clip
-		}
-		required = append(required, clip)
-	}
-	// Reserve both meters and controls, the header and the safety footer.
-	room := p.height - 6 - len(required)
-	if switchDetail != "" && room > 0 {
-		required = append(required, switchDetail)
-		room--
-	}
-	if model != "" && room > 0 {
-		required = append([]string{model}, required...)
-		room--
-	}
-	for _, row := range optional {
-		if row != "" && room > 0 {
-			required = append(required, row)
-			room--
-		}
-	}
-	for len(required) < 4 {
-		required = append(required, "")
-	}
-	lines := []string{header, required[0], required[1], input, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w)}
-	lines = append(lines, required[2:]...)
-	return append(lines, footer)
 }

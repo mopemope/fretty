@@ -31,6 +31,7 @@ type SavedStage struct {
 }
 
 type Entry struct {
+	InputDB, OutputDB                                                  int // Saved gains for the Rig preview.
 	CreditState                                                        assetcredit.State
 	dirs                                                               config.AssetDirs // Reopen a Rig with the same bases used during inspection.
 	Stages                                                             []SavedStage
@@ -178,6 +179,43 @@ func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error
 }
 
 func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, inspectNAM func(*Entry) error) (*Catalog, error) {
+	kind := ""
+	if inspectNAM != nil {
+		kind = "nam"
+	}
+	return scanKind(ctx, folders, dirs, editor, kind, MaxDepth, inspectNAM)
+}
+
+// ScanCabIR uses the same bounded traversal as Library, but only reads
+// cabinet-compatible WAVs. The selected bytes are verified again at load.
+func ScanCabIR(ctx context.Context, dir string) (*Catalog, error) {
+	return scanKind(ctx, []string{dir}, config.AssetDirs{}, false, "ir", MaxDepth, func(e *Entry) error {
+		block := dsp.Block{Kind: "ir", File: e.Path}
+		data, hash, err := block.ReadAsset()
+		if err != nil {
+			return err
+		}
+		e.Hash = hash
+		return block.ValidateIR(data)
+	})
+}
+
+// ScanSavedRigs follows Amp Save Rig. With no rig_dir, only inspect files
+// directly in the working directory, never its subdirectories.
+func ScanSavedRigs(ctx context.Context, dir string, dirs config.AssetDirs) (*Catalog, error) {
+	depth := MaxDepth
+	if dir == "" {
+		dir, depth = ".", 0
+	}
+	c, err := scanKind(ctx, []string{dir}, dirs, false, "rig", depth, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.Entries = slices.DeleteFunc(c.Entries, func(e Entry) bool { return e.Kind != "rig" })
+	return c, nil
+}
+
+func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, only string, maxDepth int, inspect func(*Entry) error) (*Catalog, error) {
 	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
 		if *base != "" {
 			abs, err := filepath.Abs(*base)
@@ -269,7 +307,7 @@ func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, ed
 					if slices.Contains(c.roots, name) {
 						continue // This nested root gets its own traversal.
 					}
-					if depth >= MaxDepth {
+					if depth >= maxDepth {
 						c.skip(name, "", "Directory depth limit exceeded")
 						continue
 					}
@@ -293,7 +331,7 @@ func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, ed
 				default:
 					continue
 				}
-				if inspectNAM != nil && kind != "nam" {
+				if only != "" && kind != only {
 					continue
 				}
 				info, err := d.Info()
@@ -313,8 +351,8 @@ func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, ed
 					return errors.New("Scan exceeds 512 MiB")
 				}
 				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
-				if inspectNAM != nil {
-					err = inspectNAM(&e)
+				if inspect != nil {
+					err = inspect(&e)
 				} else {
 					err = e.inspect()
 				}
@@ -360,6 +398,7 @@ func (e *Entry) inspect() error {
 			return err
 		}
 		e.Name, e.Hash = p.Name, p.RigHash
+		e.InputDB, e.OutputDB = p.InputDB, p.OutputDB
 		if p.Rig == nil {
 			e.Kind = "preset"
 			e.Stages = []SavedStage{{Path: p.ModelFile, Kind: "nam"}}

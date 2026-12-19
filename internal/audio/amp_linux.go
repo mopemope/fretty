@@ -10,6 +10,7 @@ import (
 
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/tui"
 )
 
@@ -25,7 +26,7 @@ type ampSession struct {
 }
 
 func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d *diagnostics, mono *dsp.Mono, start openStream) error {
-	port := &tui.AmpPort{Dir: cfg.ModelDir, Audio: cfg.Audio, BPM: 120}
+	port := &tui.AmpPort{Dir: cfg.ModelDir, IRDir: cfg.IRDir, RigDir: cfg.RigDir, Audio: cfg.Audio, BPM: 120}
 	amp := &ampSession{port: port}
 	if d != nil || cfg.Oversample {
 		if d != nil {
@@ -36,7 +37,15 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		}
 		return runStream(ctx, cfg, in, w, true, d, nil, mono, start, amp)
 	}
-	if mono == nil {
+	if cfg.Rig != nil {
+		// Pin the initial --rig assets too, so rollback cannot silently load changed files.
+		ready, err := library.Prepare(cfg.Preset)
+		if err != nil {
+			return err
+		}
+		cfg.Preset, mono = ready.Preset, ready.Mono
+		port.FullScale = cfg.Rig.FullScale
+	} else if mono == nil {
 		var err error
 		mono, err = prepare(cfg.Preset)
 		if err != nil {
@@ -54,6 +63,9 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 	var failed error
 	for ctx.Err() == nil {
 		port.Next = nil
+		port.ModelFile, port.CabFile = cfg.ModelFile, mono.SessionCabFile()
+		port.PrepareCab = mono.WithCabIR
+		port.Blocks = mono.SessionBlocks(cfg.ModelFile)
 		err := runStream(ctx, cfg, in, w, true, nil, nil, mono, start, amp)
 		if err != nil {
 			if failed != nil {
@@ -67,6 +79,9 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 			port.Audition = previous
 			if old.ModelFile == "" {
 				mono, err = prepare(old)
+				if err == nil && old.Rig != nil {
+					err = mono.UpdateEffects(amp.previous.Settings())
+				}
 			} else {
 				mono, err = amp.previous.RestartNAM()
 			}
@@ -85,8 +100,11 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		// runStream has joined the callback. Preserve the targets captured by
 		// the panel, even if a gain ramp had not reached them yet.
 		amp.previous, old = mono, cfg.Preset
+		if port.Next.PreviousRig.Rig != nil {
+			old = port.Next.PreviousRig
+		}
 		previous, port.Audition = port.Audition, port.Next.Audition
-		old.InputDB, old.OutputDB = port.Next.Preset.InputDB, port.Next.Preset.OutputDB
+		old.InputDB, old.OutputDB = mono.GainTargets()
 		cfg.Preset, mono = port.Next.Preset, port.Next.Mono
 		port.BPM, port.Notice, failed = port.Next.BPM, "", nil
 	}

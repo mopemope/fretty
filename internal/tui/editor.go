@@ -23,6 +23,7 @@ func (p *panel) goPage(page int) {
 	if p.page == 0 {
 		p.stopRecording()
 	}
+	p.stageMix = stageMixFocus{}
 	p.page, p.field = page, 0
 	p.editNotice = ""
 }

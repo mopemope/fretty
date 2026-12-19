@@ -18,6 +18,19 @@ type Ready struct {
 	Mono   *dsp.Mono
 }
 
+// PrepareRig reopens just the selected Rig against the scanned asset roots.
+func (e Entry) PrepareRig(fullScale *float64) (*Ready, error) {
+	p, err := config.LoadRigWithDirs(e.Path, e.dirs)
+	if err != nil {
+		return nil, err
+	}
+	if e.Kind != "rig" || p.RigHash != e.Hash {
+		return nil, errors.New("Rig changed since scan")
+	}
+	p.Rig.FullScale = fullScale
+	return Prepare(p)
+}
+
 func Prepare(p config.Preset) (*Ready, error) {
 	p, err := Pin(p)
 	if err != nil {

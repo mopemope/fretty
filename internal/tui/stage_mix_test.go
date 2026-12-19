@@ -1,0 +1,130 @@
+package tui
+
+import (
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+)
+
+func TestStageMix(t *testing.T) {
+	dir := t.TempDir()
+	model, _ := testCapture(t, dir)
+	wav, err := hex.DecodeString("524946462600000057415645666d7420100000000100010080bb000000770100020010006461746102000000ff3f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cab := filepath.Join(dir, "Cab.wav")
+	if err := os.WriteFile(cab, wav, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := dsp.LoadSessionNAM(model, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err = m.WithCabIR(cab, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPanel(&m.Controls, "Head", config.Preset{ModelFile: model})
+	p.amp = &AmpPort{RigDir: dir, Dir: dir, ModelFile: model, CabFile: cab, PrepareCab: m.WithCabIR, Blocks: m.SessionBlocks(model)}
+	p.width, p.height = 80, 24
+	keys := func(keys ...rune) {
+		t.Helper()
+		for _, k := range keys {
+			if sendLibrary(&p, k) != nil {
+				t.Fatal("unexpected IO")
+			}
+		}
+	}
+	panelView(t, p, "x Mix")
+	keys('u', '6', 'x', tea.KeyDown, tea.KeyTab, tea.KeyTab)
+	for range 50 {
+		keys(tea.KeyLeft)
+	}
+	// Half dry plus half of the single PCM16 tap. All values are exact binary fractions.
+	x := []float32{.25, 0, 0}
+	if !m.Process(x, x) || x[0] != .125*(1+16383.0/32768) || x[1] != 0 || x[2] != 0 {
+		t.Fatal(x)
+	}
+	keys(tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyRight, tea.KeyUp, tea.KeyLeft, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, '6')
+	if p.input != 0 || p.output != 0 || m.Muted() {
+		t.Fatal("changed transport or global gains")
+	}
+	keys(tea.KeyEsc)
+	deliverAmp(t, &p, sendLibrary(&p, 'p'))
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	n := p.amp.Next
+	if n == nil {
+		t.Fatal(p.View().Content)
+	}
+	p = newPanel(&n.Mono.Controls, "RIG", n.Preset)
+	p.amp = &AmpPort{RigDir: dir}
+	p.width, p.height = 80, 24
+	keys('5', 'x', tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, tea.KeyLeft, 's', 'X')
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	check := func(name string, mix float32) {
+		t.Helper()
+		q, err := config.LoadRig(filepath.Join(dir, name+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ready, err := library.Prepare(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := ready.Mono.Settings().Blocks
+		if !b[0].Bypass || b[0].InDB != 1 || b[0].OutDB != -1 || b[0].Mix != mix || b[1].OutDB != -2 || b[1].Mix != .99 || b[2].InDB != -1 || b[2].OutDB != 1 || b[2].Mix != .5 {
+			t.Fatal(b[:3])
+		}
+	}
+	check("X", .98)
+	keys(tea.KeyLeft, 's')
+	deliverAmp(t, &p, sendLibrary(&p, 'y'))
+	keys('0', 'S', 'Y')
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	check("X", .97)
+	check("Y", 1)
+}
+
+func TestDemoStageMix(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	keys := func(keys ...rune) {
+		t.Helper()
+		for _, k := range keys {
+			if sendLibrary(&p, k) != nil {
+				t.Fatal("unexpected IO")
+			}
+		}
+	}
+	keys('x', tea.KeyRight, tea.KeyDown, tea.KeyTab, tea.KeyLeft, tea.KeyDown, tea.KeyTab, tea.KeyLeft)
+	panelView(t, p, "+1 dB", "-1 dB", "99%", "Tab", "q Quit")
+	keys('s', 'y', 'o', tea.KeyEnter, 'o', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyEnter, 'x')
+	panelView(t, p, "+1 dB", "-1 dB", "99%")
+	keys(tea.KeyDown, tea.KeyDown, tea.KeyTab, tea.KeyTab)
+	for range 110 {
+		keys(tea.KeyLeft)
+	}
+	for _, p.width = range []int{38, 55, 80} {
+		for p.height = 10; p.height <= 26; p.height++ {
+			panelView(t, p, "0%]", "q Quit", "Muted", "MIX")
+		}
+	}
+	keys('0', tea.KeyTab)
+	for range 75 {
+		keys(tea.KeyLeft)
+	}
+	panelView(t, p, "[-60 dB]")
+	for range 80 {
+		keys(tea.KeyRight)
+	}
+	panelView(t, p, "[+12 dB]")
+	keys('0', tea.KeyEnter)
+	panelView(t, p, "GATE", "x Mix")
+}

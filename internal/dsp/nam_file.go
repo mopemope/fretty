@@ -42,10 +42,43 @@ func LoadSessionNAM(path, hash string, check bool) (*Mono, error) {
 		return nil, fmt.Errorf("model_file: %w", err)
 	}
 	m, err := prepareBytes(data, "default", check)
-	if err == nil {
-		m.sessionNAM = data
+	if err != nil {
+		return nil, err
 	}
-	return m, err
+	edit := Edit{Gate: DefaultGate()}
+	edit.Blocks[0] = BlockEdit{Mix: 1, EQ: DefaultEQ()}
+	return m.attachSession(data, edit)
+}
+
+// Reuse the prepared capture as one unity stage. The existing chain owns
+// Gate and master EQ history without a second load or a new callback path.
+func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
+	c := &chain{stages: []stage{{model: m.model, input: 1, correction: 1}}}
+	if m.sessionCab.data != nil {
+		taps, err := decodeIR(m.sessionCab.data)
+		if err != nil {
+			return nil, err
+		}
+		cab := stage{ir: newFIR(taps[0]), input: 1, correction: 1}
+		if len(taps) == 2 {
+			c.right, c.stereoIR = &rightChannel{}, true
+			cab.second = &irChannel{ir: newFIR(taps[1])}
+		}
+		c.stages = append(c.stages, cab)
+		c.partitionCabs(partitionBudget)
+	} else {
+		edit.Blocks[1] = BlockEdit{}
+	}
+	c.splitAt = len(c.stages)
+	p, err := edit.compile(c.splitAt)
+	if err != nil {
+		return nil, err
+	}
+	m.chain = c
+	m.model = nil
+	m.effects.Store(p)
+	m.sessionNAM = data
+	return m, nil
 }
 
 // SessionNAMHash identifies the prepared bytes before starting the stream.
@@ -56,13 +89,68 @@ func (m *Mono) SessionNAMHash() string {
 	return fmt.Sprintf("%x", sha256.Sum256(m.sessionNAM))
 }
 
+type sessionCab struct {
+	path string
+	data []byte
+}
+
+func (m *Mono) SessionCabFile() string { return m.sessionCab.path }
+
+// SessionBlocks describes the retained assets in attachSession order.
+// The control side overlays the current edits at save time.
+func (m *Mono) SessionBlocks(modelFile string) []Block {
+	hash := m.SessionNAMHash()
+	if hash == "" || modelFile == "" {
+		return nil
+	}
+	blocks := []Block{{ID: "amp", Kind: "nam", Role: "unknown", File: modelFile, SHA256: hash}}
+	if m.sessionCab.data != nil {
+		blocks = append(blocks, Block{ID: "cab", Kind: "ir", Role: "cab", File: m.sessionCab.path, SHA256: fmt.Sprintf("%x", sha256.Sum256(m.sessionCab.data))})
+	}
+	return blocks
+}
+
+// WithCabIR prepares a separate muted processor. An empty path removes
+// the cabinet. Neither this nor rollback reopens the active capture.
+func (m *Mono) WithCabIR(path, hash string) (*Mono, error) {
+	cab := sessionCab{path: path}
+	if path != "" {
+		data, _, err := (Block{Kind: "ir", File: path, SHA256: hash}).ReadAsset()
+		if err != nil {
+			return nil, err
+		}
+		cab.data = data
+		// Exercise both the capture and the full IR tail on private history.
+		probe, err := m.restartSession(cab)
+		if err != nil {
+			return nil, err
+		}
+		probe.SetGains(m.GainTargets())
+		probe.SetMuted(false)
+		if !probe.ProbeRig() {
+			return nil, errors.New("Non-finite Cab IR output")
+		}
+	}
+	return m.restartSession(cab)
+}
+
 // RestartNAM builds independent history without reopening the previous file.
 func (m *Mono) RestartNAM() (*Mono, error) {
+	return m.restartSession(m.sessionCab)
+}
+
+func (m *Mono) restartSession(cab sessionCab) (*Mono, error) {
 	next, err := NewNAM(m.sessionNAM)
-	if err == nil {
-		next.sessionNAM = m.sessionNAM
+	if err != nil {
+		return nil, err
 	}
-	return next, err
+	next.sessionCab = cab
+	edit := m.Settings()
+	// Only a newly added cabinet needs defaults. Zero Mix is a valid edit.
+	if cab.data != nil && m.sessionCab.data == nil {
+		edit.Blocks[1] = BlockEdit{Mix: 1, EQ: DefaultEQ()}
+	}
+	return next.attachSession(m.sessionNAM, edit)
 }
 
 func prepareBytes(data []byte, size string, check bool) (*Mono, error) {

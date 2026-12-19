@@ -97,7 +97,9 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 	}
 	if !withLibrary {
-		if interactive && !cfg.Riff && cfg.Rig == nil && cfg.Name == "" && cfg.MIDIDevice == "" {
+		standalone := cfg.Rig == nil && (cfg.Name == "" || cfg.ModelFile != "" && d == nil && !cfg.Oversample)
+		savedRig := cfg.Rig != nil && cfg.RigPath != "" && d == nil && !cfg.Oversample
+		if interactive && !cfg.Riff && (standalone || savedRig) && cfg.MIDIDevice == "" {
 			return runAmp(ctx, cfg, in, w, d, prepared, start)
 		}
 		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil)
@@ -230,6 +232,9 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	var rec *recorder
 	if interactive && !cfg.Riff && session == nil && cfg.MIDIDevice == "" && comparison == nil {
 		dirs := []string{cfg.ModelDir, cfg.IRDir, cfg.PresetDir, cfg.RigDir}
+		if cab := mono.SessionCabFile(); cab != "" {
+			dirs = append(dirs, filepath.Dir(cab))
+		}
 		if cfg.ModelFile != "" {
 			dirs = append(dirs, filepath.Dir(cfg.ModelFile))
 		}

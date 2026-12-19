@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -45,6 +46,20 @@ type panel struct {
 	tunerA4                  int
 	controls                 *dsp.Controls
 	demoTick                 func()
+	demoIndex                int
+	demoNAM                  bool
+	demoPedals               []string
+	demoNoAmp                bool
+	demoPre                  int // Number of pedals before the amp, also its block index.
+	demoStages               [8]dsp.BlockEdit
+	stageMix                 stageMixFocus
+	demoCab                  string
+	demoKnobs                knobSettings
+	demoSaved                []demoSnapshot
+	demoSource               string
+	rigSource                config.Preset
+	saveNotice               string
+	knob                     int
 	hasEffects               bool
 	name                     string
 	current, held            dsp.Peaks
@@ -78,7 +93,7 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	}, name)
 	return panel{
 		tunerNow: time.Now, tunerA4: tuner.DefaultA4,
-		editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
+		rigSource: preset, editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
 		input: preset.InputDB, output: preset.OutputDB,
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
@@ -156,6 +171,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case ampSaved:
+		return p.finishAmpSave(msg)
 	case keepResult:
 		return p.finishKeep(msg)
 	case scanResult:
@@ -164,7 +181,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p.finishCapture(msg)
 	case tea.PasteMsg:
 		if c := p.chooser; c != nil && c.editing != "" && p.muted && !p.blurred && !p.small() {
-			c.text = c.input.edit(c.text, msg, 4096)
+			limit := 4096
+			if c.saveRig {
+				limit = 255
+				c.status = ""
+			}
+			c.text = c.input.edit(c.text, msg, limit)
 		}
 	case midiEvent:
 		if p.chooser != nil {
@@ -241,7 +263,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.help, p.menuOpen = false, false
 			p.rigSlots = nil
 			p.pendingInput = nil
-			p.closeChooser()
+			p.interruptChooser()
 			p.browser.closeTone3000()
 			p.browser.interruptSwitch()
 			p.editNotice = ""
@@ -254,7 +276,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.rigSlots = nil
 		p.browser.interruptSwitch()
 		p.pendingInput = nil
-		p.closeChooser()
+		p.interruptChooser()
 		p.browser.closeTone3000()
 		p.blurred = true
 		p.mute(true)
@@ -298,9 +320,42 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.chooser != nil {
 			return p.chooserKey(msg)
 		}
+		p.saveNotice = ""
+		if (key == "s" || key == "S" || key == "shift+s") && !msg.IsRepeat && p.canSaveRig() {
+			p.refreshRecording()
+			if p.take.Busy() {
+				p.saveNotice = "Stop recording and wait for save"
+				return p, nil
+			}
+			p.mute(true)
+			p.chooser = &chooser{saveRig: true, editing: "Name", overwrite: key == "s" && p.hasSavedRig()}
+			if p.chooser.overwrite {
+				p.chooser.editing = ""
+			}
+			return p, nil
+		}
+		if key == "n" && !msg.IsRepeat && p.canSwapAmp() {
+			if p.demoTick != nil {
+				p.openDemoChoices(key)
+				return p, nil
+			}
+			p.chooser = &chooser{stage: ampStage, namTargets: library.AmpTargets(p.switchBlocks()), wait: spinner.New()}
+			cmd := p.scanChoices()
+			return p, cmd
+		}
+		if key == "p" && !msg.IsRepeat && p.canChoosePedal() {
+			_, targets := p.pedalTargets()
+			p.chooser = &chooser{stage: pedalStage, namTargets: targets, wait: spinner.New()}
+			cmd := p.scanChoices()
+			return p, cmd
+		}
+		if key == "c" && !msg.IsRepeat && p.canChooseCab() {
+			cmd := p.openChooser(true)
+			return p, cmd
+		}
 		if p.hasTones() && p.rigSlots == nil && !msg.IsRepeat && p.canNavigate() {
 			if key == "o" && !p.menuOpen || p.menuOpen && p.menuIndex == menuNAM && key == "enter" {
-				cmd := p.openChooser()
+				cmd := p.openChooser(false)
 				return p, cmd
 			}
 		}
@@ -329,7 +384,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "f1" && p.canNavigate() {
 			if !msg.IsRepeat {
 				p.menuOpen, p.menuIndex = true, p.page
-				if p.amp != nil {
+				if p.amp != nil && p.rig == nil {
 					p.menuIndex = menuNAM
 				}
 			}
@@ -413,6 +468,28 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return p.libraryKey(msg)
 				}
 			}
+			if (key == "5" || key == "6" || key == "7") && p.page == 0 && p.canNavigate() && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
+				if !msg.IsRepeat && !p.controls.Bypassed() {
+					p.switchStage(int(key[0] - '5'))
+				}
+				return p, nil
+			}
+			if p.page == 0 && p.canNavigate() && !p.controls.Bypassed() && len(p.mixStages()) > 0 {
+				if p.stageMix.chain {
+					switch key {
+					case "enter", "space", " ", "delete", "[", "]", "left", "right", "up", "down":
+						return p.chainKey(msg)
+					}
+				} else if key == "enter" && p.knob == 0 && !p.stageMix.active {
+					return p.chainKey(msg)
+				}
+			}
+			if p.stageMixKey(key, msg.IsRepeat) {
+				return p, nil
+			}
+			if p.knobKey(key, msg.IsRepeat) {
+				return p, nil
+			}
 			if p.rig != nil && key == "e" {
 				if !msg.IsRepeat {
 					p.goPage((p.page + 1) % len(pageNames))
@@ -444,6 +521,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.latest != nil && !msg.IsRepeat {
 				p.switchTuner()
 			}
+		case "o", "c", "p":
+			if p.demoTick != nil && !msg.IsRepeat {
+				if key == "p" && p.demoNoAmp {
+					p.saveNotice = "n Add amp first"
+					return p, nil
+				}
+				p.openDemoChoices(key)
+			}
 		case "v":
 			if !msg.IsRepeat {
 				p.toggleRecording()
@@ -473,6 +558,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "b":
 			if p.hasEffects && !msg.IsRepeat {
+				p.knob = 0
+				p.stageMix = stageMixFocus{}
 				p.controls.SetBypass(!p.controls.Bypassed())
 				p.meterModeChanged = true
 			}

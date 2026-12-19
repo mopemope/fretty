@@ -2,11 +2,19 @@
 
 ## Make a saved tone
 
+Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](../README.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
+
 1. Run `fretty tui --library` for the silent editor. For a single file you can [play immediately](../README.md#play-one-local-file).
 2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. On the IR step, **h** leaves the head alone. Esc cancels the selection.
 3. Check **F8 Signal flow**. Press **s** and give the Rig a new `.toml` or `.json` filename. Save As keeps relative asset references and refuses overwrites.
 
 A **NAM Capture** is one `.nam` model of equipment. A **Cab IR** is a cabinet response in a WAV file. A **Rig** saves stages and adjustments. A **Tone Pack** groups multiple models. A local folder can contain files from several releases.
+
+## Edit a saved Rig on Amp
+
+Use [Amp’s save controls](../README.md#edit-and-save-a-loaded-rig) for a Rig loaded from Tones or `--rig`. Cabinet replacement keeps the stage ID, branch, Mix, bypass, gains and EQ. The new WAV supplies its own file reference and credits. IR stages with the cab role or an unspecified role are selectable. Room and reverb stages are excluded. Without a cabinet, adding one places it before trailing shared room or reverb stages. A stereo cabinet must be the final stage. Invalid edits leave the previous sound muted.
+
+Overwriting changes the Rig file’s hash. Reassign Library slots that report **Changed** after a rescan. Save As leaves the original file and its slots intact.
 
 ## Build a Rig
 

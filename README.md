@@ -65,6 +65,20 @@ make demo
 
 Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devices or needs configuration. PRE shows synthetic input. Press `u` to see POST move too. Use Tab to select a gain, ←/→ to adjust it, `r` to reset peaks, `m` to mute and `q` to quit.
 
+Press **o Tones** and use ↑/↓ and Enter to choose a fictional standalone NAM or a complete Rig. At 80×24 you can see the signal chain and [Amp knobs](#panel-keys) together.
+
+- Try a post-amp chain on **Sunset Crunch**. Press `p` → `2` → ↓ → Enter to put **Silk Comp** between Ember 45 and the Cab IR. Press `p` → `]` to move Gold Drive across the amp. Press `p` → `]` again to put Gold Drive after Silk Comp. Press `p` → `[` to move the first post pedal back before the amp.
+- On **Sunset Crunch**, press `p` → `+` → ↓ → Enter to add **Silk Comp** after **Gold Drive**. Press `p` → Tab → `[` to move Silk Comp first. Press `5` → ↓ → Enter to bypass just Gold Drive. Use `x` to set each pedal’s gains and Mix. Save with Shift+S, then recall with `o` → End → Enter.
+- Press **x Mix** on **Sunset Crunch**. Press ↓ to select Amp, then Tab twice to reach MIX. Hold ← to blend in the dry signal. Press Shift+S to save a copy. Recall it with `o` → End → Enter and press `x` to check the values.
+- Try `5` and `7` on **Sunset Crunch**. The pedal and cabinet turn gray. Press Shift+S to name a copy, then `o` → End → Enter to recall it with both stages off. Use `6` to toggle the amp.
+- On **Sunset Crunch**, press **n Amp** → ↓ → Enter to replace Ember 45 with **Pearl 22**. Gold Drive, the cabinet and the knob settings stay in place. Press `s` → `y` to overwrite the demo Rig or Shift+S to name a copy.
+- Try `o` → Enter for **Ember 45.nam**, then `c` → Enter to add a Cab IR. Press `c` → ↓ → Enter to replace it, or `c` → End → Enter to remove it. Esc cancels. Cab changes keep your knob settings.
+- Press **p Pedal** → ↓ → Enter to add **Silk Comp** before Ember 45. Repeat to replace it with **Red Boost**. Use `p` → End → Enter to remove it. The preview follows the selection.
+- With a standalone NAM selected, adjust the knobs and press **s Save Rig**. Type a name and press Enter. Switch tones, then press `o` → End → Enter to recall the latest **SAVED** Rig. Demo saves stay in memory until you quit.
+- Start with **Sunset Crunch** or select a **RIG** or **SAVED** row. Press `c` → ↓ → Enter to swap cabinets, adjust the knobs, then press `s` → `y` to overwrite the session copy. Try `c` → End → Enter to remove the cabinet, then Shift+S to save a different version. Reload either from **o Tones**. Quitting discards all demo edits.
+
+Each load or removal mutes the demo. Press `u` to resume the POST meter. These previews are visual only. No captures or impulse responses are loaded, and the meters keep using the same synthetic signal.
+
 ### Guitar demo
 
 Run `make demo-guitar` directly after cloning. If either local file below is missing, it lists the missing files and starts the **silent demo** with synthetic input. In this mode `u` moves the POST meter only. The target never fetches a model or writes an audio configuration.
@@ -74,9 +88,50 @@ For live guitar, complete the [hardware checks](#play-through-your-own-hardware)
 - Create `config.local.json` from [examples/config.json](examples/config.json) if it does not already exist. Set the exact input and output device names and input channel. Leave `model_file` empty.
 - Supply your own JCM800 SC20 capture at `models.local/jcm800-sc20.nam` for the [demo preset](presets/demo.json).
 
+The guitar preset supports the same Amp editor as a standalone NAM. Use **Enter Chain** to edit the active path, **p** to add pedals, **n** to replace the amp and **c** to load a Cab IR. Set `model_dir`, `ir_dir` and `rig_dir` in your device config for local lists and Rig saves. Without these directories, use the local file options and save in the current directory. Only the silent fallback uses fictional models and in-memory saves.
+
 With both files present, `make demo-guitar` opens the configured devices muted with the preset and 128-frame blocks. Check for silence before pressing `u`. Invalid settings or models still report errors. `make demo-riff` requires both files. Use `make demo` for a guaranteed silent run.
 
 ## Panel keys
+
+On **Amp**, start at the top to choose a sound. Use the lower controls while playing. Try the layout with `make demo` for a silent session. Model loading needs a Tones-enabled session such as `fretty tui`.
+
+| Area | What to look for |
+|---|---|
+| **SOUND** | Open **o Tones** to select a model. In a Rig Library session, **F11 Rigs** recalls a slot and **i** opens Library muted. The model name stays visible during bypass. **Dry BYPASS** means you hear the dry signal when live. |
+| **RIG** | Follow the signal from left to right. Longer chains and parallel branches can use a list. Check on/off state, Mix and, when space allows, Gate and master EQ. Use `e` to edit. |
+| **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
+| **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
+
+**Enter Chain** from INPUT or OUTPUT selects the first loaded stage. From a knob, press ↑ first. The highlighted card and the marked row identify the same stage. This works on Amp, including `make demo` and `make demo-guitar`.
+
+| In Chain | Action |
+|---|---|
+| ← / → | Select a pedal, amp or Cab IR in signal order. |
+| Space | Toggle only that stage. |
+| Tab / Shift+Tab | Select IN, OUT or MIX. Use ↑/↓ to adjust and `0` to reset. |
+| Enter | Pick a replacement for the selected stage. |
+| Delete then `y` | Remove the stage from the chain. Esc cancels. Files stay on disk. |
+| `[` / `]` | Move a pedal earlier or later, including across the amp. |
+| Esc | Return to the main controls. |
+
+Topology changes restart muted. Stop recording first. Replacing a standalone amp keeps its settings in an unsaved Rig. Removing the only amp keeps the remaining stages in order. Press `n` to add an amp after the leading pedals. Removing the final stage returns to dry input. Save edits with `s` or Shift+S. Outside Chain and the pedal picker, `[` and `]` still adjust the metronome.
+
+**Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for Bass, `3` for Middle or `4` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
+
+**x Mix** on the standard Amp screen and in the demo replaces the knob strip with the loaded pedal, amp and Cab IR stages. Each stage has its own IN gain, OUT gain and wet MIX. The main INPUT and OUTPUT gains stay independent. Turn off global bypass first.
+
+- Choose a row with ↑/↓ and a column with Tab or Shift+Tab. Adjust with ←/→ in 1 dB steps (−60 to +12 dB) or 1 percentage point (0–100%). Press `0` to reset the selected gain to 0 dB or MIX to 100%.
+- Changes apply immediately. At 0% MIX the stage passes dry audio through its OUT gain. Bypassing the stage skips that gain too. You can edit a bypassed stage before turning it back on.
+- Press `s` to save the Rig or Shift+S to save a copy directly from the table. Press `x`, Enter or Esc to return to the knobs. This keeps your edits in the current session.
+
+**Stage switches** on the standard Amp screen and in the demo work independently. Press `5` for a pedal NAM, `6` for an amp NAM or `7` for a Cab IR. Only loaded stages appear. Press again to restore a bypassed stage. Changes apply immediately, so start at low volume. When several stages share a key, the screen shows the number enabled (for example, `1/2`). Choose a stage with ↑/↓ and press Enter to toggle it or Esc to cancel.
+
+A stage marked **OFF** stays loaded and keeps its settings. Use **s** to save the individual switches with the Rig or **Shift+S** to save a copy. Global dry bypass (`b`) is temporary. Turn it off to use the stage switches again.
+
+Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model and the three EQ bands follow it. These settings last for the current sound. Loading a new capture resets them. Gain A/B switches only the input and output gains.
+
+An 80×24 terminal fits the main sections. Compact layouts down to 38×10 prioritize mute status, warnings, meters and controls over section headings and extra hints.
 
 **Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. On a Rig the menu starts on the current panel. On a standalone input Amp it starts on **Tones**. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
 
@@ -100,7 +155,7 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 
 With your devices [set up](#play-through-your-own-hardware), run `fretty tui`. You can start dry or with a configured capture. No Rig or Library setup is required.
 
-1. Open **Tones** as above or via **F1 → Tones → Enter**. **Playing** identifies the current sound. **Selected** follows the arrow. Press **a** for details and credits. The list scans only `model_dir`. Press F5 to refresh it. A changed or missing selection needs a new choice.
+1. Open **Tones** as above or via **F1 → Tones → Enter**. **Playing** identifies the current sound. **Selected** follows the arrow. Press **a** for details and credits. My Tones lists standalone NAM captures from `model_dir` and saved Rigs from `rig_dir`. If `rig_dir` is unset, it looks for Rigs directly in the working directory. Press F5 to refresh both. A changed or missing selection needs a new choice.
 2. While muted, use `/` to search the list or select **Open local .nam…** and enter a path relative to the working directory or an absolute path. If you request a text field while live, press `m` to mute and open it or Enter or Esc to cancel. In the search field, Enter confirms the filter without loading. Inside the field, `m` and `q` are text. Esc cancels the field.
 3. Stop recording with `v` on Amp and wait for saving to finish. **Enter** on a capture or completed path mutes playback, stops the click and checks the file. Esc during preparation leaves the old sound muted. A successful load restarts Amp muted with the same devices, block size, gain targets and tempo. Verify silence and PRE at low volume before pressing **u**. Levels can change substantially.
 4. Press `b` for temporary dry monitoring or choose **Use dry input** to unload the model. Choose again at any time. The choice leaves `model_file`, Rigs and slots untouched. Gain memories reset on restart. A failed replacement open can return to the previous sound muted.
@@ -109,7 +164,55 @@ For a download, use Tab to reach **Get NAM**. Visit the displayed [TONE3000](htt
 
 **Edit Rig** opens an existing Rig Library session. In that session, choosing a NAM opens the F6 stage picker muted. Confirm the target stage there. If the Library snapshot is stale, close Tones and press `i` then F5 to refresh it.
 
-Check cabinet coverage with the author. Amp adds no IR. For switching, start without `--diagnostics` or `--oversample 2`. The chooser is also available when starting with `--model`.
+For switching, start without `--diagnostics` or `--oversample 2`. The chooser is also available when starting with `--model` or a NAM `--preset` without `--riff`.
+
+### Load a saved Rig from Amp
+
+In a standard `fretty tui` session (including `--model` or `--rig`), press **o Tones**. Press **r** to jump to the first **RIG** row or use ↑/↓. Search by Rig name or filename with `/` while muted. Check the saved input and output gains and press `a` for stage details. Press Enter to load the entire Rig muted, including its Gate, EQ and stage settings. Check silence and levels before unmuting.
+
+Open **o Tones** again to switch back to a **NAM** row. A standalone NAM inherits the current gain targets and starts without a separate Cab IR. Switching discards unsaved edits. In a `--library` session Tones retains its stage selection workflow. Use the Library to load complete Rigs there.
+
+### Edit and save a loaded Rig
+
+On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with `1`–`4` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
+
+- **n Amp** replaces just the amp NAM. Choose a capture from `model_dir` or **Open local .nam…**. The list includes all usable NAMs. Use Tab to select the target if the Rig has multiple amp stages. Unclassified NAMs are eligible too. Press Enter to apply muted or Esc to cancel. The pedal, Cab IR, Gate, EQ, gains and stage settings stay in place. Check whether the new capture already includes a cabinet and check levels before unmuting. Use **o Tones** to switch the entire sound.
+- **c Cab IR** opens the WAV list. If the Rig has multiple cabinets, Tab selects the target stage. Choose a WAV to replace it or **Remove Cab IR** to remove that stage. Press Enter to apply muted. Other stages and current knob settings are kept. The Rig file stays unchanged until you save.
+- **s Save** mutes and shows the loaded file. Press **y** to replace it, **a** for Save As or Esc to cancel. The file is rewritten from the Rig settings, so comments and formatting are lost. A changed, missing or symlinked file cannot be overwritten.
+- **Shift+S Save As** creates a new file under the same rules as a standalone NAM save. After saving, the new copy becomes the active Rig and subsequent overwrites target it.
+
+These controls apply to ordinary Amp sessions. In `--library`, use the [Library draft editor](docs/rig.md#build-a-rig).
+
+### Place pedals before and after the amp
+
+On Amp with a standalone NAM or a saved Rig, press **p Pedal**. Choose a pedal capture from `model_dir` or **Open local .nam…**. The list shows all usable NAMs. Use `a` to inspect a capture, `/` to search or F5 to rescan. Mute before typing. Stop recording and wait for the save to finish before applying a change.
+
+- Choose **1 PRE** to append a pedal before the first amp or **2 POST** to append one after it. Select a NAM and press Enter. With no pedals, Enter defaults to PRE. With pedals loaded, `+` also opens PRE addition. The limit is eight stages including the amp and Cab IR.
+- The usual order is **PRE pedals → Amp → POST pedals → Cab IR**. An unclassified NAM counts as an amp. POST includes consecutive pedal NAMs immediately after the first amp on its branch and stops before a cabinet or other stage.
+- To replace, press **p**, use Tab to target a pedal, choose a NAM and press Enter. To move it, use `[` toward the input or `]` toward the output. Each key swaps it with the neighboring pedal or the adjacent amp and restarts muted. A pedal keeps its settings and cannot cross branches.
+- Use **5** to toggle individual pedals. In **x Mix**, select a stage with ↑/↓, cycle through IN, OUT and MIX with Tab and adjust with ←/→.
+- To remove the selected pedal, choose **Remove Pedal NAM** with End and press Enter. Esc cancels. Changes preserve the cabinet, Gate, EQ and gains and restart muted. Check silence and levels before unmuting.
+- Adding a pedal to a standalone NAM creates an unsaved Rig. Keep any local trial capture in My Tones first if you want a managed copy. All referenced files must remain available. Press **s** to name the Rig. For a saved Rig, use **s** → **y** to overwrite or **Shift+S** to save a copy.
+
+### Add a cabinet to a standalone NAM
+
+In a standard `fretty tui` session, load a NAM with **o Tones** or start with `--model`. Check whether the capture already includes a cabinet before adding another. Amp starts without an IR.
+
+1. Press **c Cab IR** on Amp. Select a WAV from `ir_dir` with ↑/↓ or choose **Open local .wav…** to enter an absolute path or a path relative to the working directory. Use `/` to search, `a` for details and F5 to rescan. Mute before typing.
+2. Stop recording and wait for saving to finish. Press Enter to load or replace the cabinet. Amp mutes and prepares the NAM → Cab IR chain. Esc cancels preparation. Check silence and PRE at low volume before unmuting.
+3. To return to the NAM alone, press `c`, choose **Remove Cab IR** and press Enter. Changes keep the loaded NAM, gain targets, Gate, EQ, bypass and tempo. Choosing another NAM or dry input clears the cabinet. No config is written.
+
+Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096 samples per channel and 1 MiB. The chooser uses the same session restrictions as Tones.
+
+### Save the current Amp sound as a Rig
+
+From a standalone NAM on Amp, press **s Save Rig**. This mutes the session. Check the chain, knobs and destination, type a new name and press Enter. Esc cancels before confirmation. Finish recording and wait for any recording save first.
+
+- FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Save As refuses existing filenames.
+- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, master EQ and current input/output gains. Global bypass, mute, the other gain memory and click settings are temporary. The NAM role stays unknown because a standalone capture may already include a cabinet.
+- Keep the original assets in place. The Rig stores relative references and SHA256 hashes. Saving fails if a loaded file changed. Saving leaves the current session muted and does not switch models.
+
+Check the file offline with `fretty rig check --file /path/to/name.json`. See [Rigs and the library](docs/rig.md) for editing and recall.
 
 ### Start directly with a capture
 
