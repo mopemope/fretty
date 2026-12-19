@@ -98,6 +98,7 @@ func (p panel) movePedal(c *chooser, step int) (tea.Model, tea.Cmd) {
 	}
 	if p.demoTick != nil {
 		p.muteFor("Load")
+		p.edits = ampHistory{}
 		p.saveNotice = "Pedal moved"
 		if j == amp {
 			p.demoPre -= step

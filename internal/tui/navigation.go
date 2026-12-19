@@ -162,6 +162,7 @@ func (p panel) helpBody(w int) []string {
 		if p.demoTick == nil && p.amp == nil && p.page == 0 && (!p.hasEffects || p.controls.Bypassed()) {
 			lines = append(lines, "No NAM needed for dry play", "Add your first NAM (README)")
 		}
+		lines = append(lines, "Ctrl+Z Undo  Ctrl+Y Redo", "Live gain > +1 dB: repeat in 2s")
 	}
 	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), w, ""), "\n")
 }

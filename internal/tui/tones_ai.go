@@ -447,6 +447,7 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 			p.saveNotice = "AI candidate unchanged"
 			return p, nil
 		}
+		p.edits = ampHistory{}
 		ai.Slot = next
 		ai.baseline.Master.Bass, ai.baseline.Master.Middle, ai.baseline.Master.Treble = m.Bass, m.Middle, m.Treble
 		ai.baseline.Blocks[0].InDB = v.Blocks[0].InDB

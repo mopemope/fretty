@@ -334,6 +334,13 @@ func (p panel) keysHeading() string {
 }
 
 func (p panel) playingLines(w int, state string) []string {
+	if p.edits.notice != "" && time.Now().Before(p.edits.until) {
+		if p.page == 0 {
+			p.saveNotice = p.edits.notice
+		} else {
+			p.editNotice = p.edits.notice
+		}
+	}
 	header, footer, reset, reason := p.playingFrame(w, state)
 	play := p.playingView()
 	gainFocus := p.knob == 0 && !p.stageMix.active
@@ -575,7 +582,17 @@ func (p panel) playingLines(w int, state string) []string {
 		lines = append(lines, summary)
 	}
 	if spare >= 2 {
-		shortcuts = append([]string{section(p.keysHeading(), w)}, shortcuts...)
+		heading := p.keysHeading()
+		if p.canNavigate() {
+			const undo, redo = "   Ctrl+Z Undo", "   Ctrl+Y Redo"
+			if len(p.edits.undo) > 0 && ansi.StringWidth(heading+undo)+3 <= w {
+				heading += undo
+			}
+			if len(p.edits.redo) > 0 && ansi.StringWidth(heading+redo)+3 <= w {
+				heading += redo
+			}
+		}
+		shortcuts = append([]string{section(heading, w)}, shortcuts...)
 		room--
 	}
 	var levels []string

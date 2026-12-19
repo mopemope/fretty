@@ -74,6 +74,7 @@ func (p *panel) knobKey(key string, repeat bool) bool {
 	if k == before {
 		return true
 	}
+	defer p.remember(p.ampState())
 	if p.demoTick != nil {
 		p.demoKnobs = k
 		return true

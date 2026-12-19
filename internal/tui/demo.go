@@ -142,6 +142,7 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 			return
 		}
 		p.muteFor("Load")
+		p.edits = ampHistory{}
 		p.applyDemoChoice(i)
 		if c.cab || c.stage != "" {
 			p.saveNotice = c.loadNotice(config.Preset{})
@@ -328,6 +329,7 @@ func (p *panel) insertDemoStage(i int) {
 }
 
 func (p *panel) removeDemoBlock(i int) {
+	p.edits = ampHistory{}
 	blocks := p.demoBlocks()
 	switch switchKind(blocks[i]) {
 	case ampSwitch:
