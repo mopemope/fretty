@@ -38,8 +38,8 @@ type rigReference struct {
 
 	Path     string  `json:"path"`
 	Name     string  `json:"name"`
-	InputDB  int     `json:"input_db"`
-	OutputDB int     `json:"output_db"`
+	InputDB  *int    `json:"input_db"`
+	OutputDB *int    `json:"output_db"`
 	Rig      dsp.Rig `json:"rig"`
 }
 
@@ -104,7 +104,7 @@ func BackupRigs(cfg config.Config, name, out string) error {
 		if err != nil {
 			return err
 		}
-		ref := rigReference{Memory: p.GainMemory, Path: name, Name: p.Name, InputDB: p.InputDB, OutputDB: p.OutputDB, Rig: *p.Rig}
+		ref := rigReference{Memory: p.GainMemory, Path: name, Name: p.Name, InputDB: &p.InputDB, OutputDB: &p.OutputDB, Rig: *p.Rig}
 		ref.Rig.FullScale = nil
 		for i, block := range ref.Rig.Blocks {
 			ref.Rig.Blocks[i], err = backupBlock(dirs, block)
@@ -244,7 +244,7 @@ func RestoreRigs(dirs config.AssetDirs, file, outDir string) ([]RestoreReference
 	unresolved := false
 	var rigErrs []error
 	for i, ref := range backup.Rigs {
-		p := config.Preset{GainMemory: ref.Memory, Name: ref.Name, InputDB: ref.InputDB, OutputDB: ref.OutputDB, Rig: &ref.Rig}
+		p := config.Preset{GainMemory: ref.Memory, Name: ref.Name, InputDB: *ref.InputDB, OutputDB: *ref.OutputDB, Rig: &ref.Rig}
 		valid := true
 		for j, b := range p.Rig.Blocks {
 			root, err := backupAssetRoot(dirs, b.Kind)
@@ -339,10 +339,12 @@ func (b rigBackup) validate() error {
 		name := restoredRigName(ref.Path)
 		if !validBackupPath(ref.Path) || !isRigBackupName(ref.Path) || seen[name] ||
 			strings.TrimSpace(ref.Name) == "" || !backupText(ref.Name) ||
-			ref.InputDB < dsp.MinGainDB || ref.InputDB > dsp.MaxGainDB ||
-			ref.OutputDB < dsp.MinGainDB || ref.OutputDB > dsp.MaxGainDB ||
 			len(ref.Rig.Blocks) == 0 || len(ref.Rig.Blocks) > 8 {
 			return errors.New("Invalid or duplicate Rig backup record")
+		}
+		if ref.InputDB == nil || *ref.InputDB < dsp.MinGainDB || *ref.InputDB > dsp.MaxGainDB ||
+			ref.OutputDB == nil || *ref.OutputDB < dsp.MinGainDB || *ref.OutputDB > dsp.MaxGainDB {
+			return fmt.Errorf("Missing or invalid input_db or output_db in Rig %q", ref.Path)
 		}
 		seen[name] = true
 		for _, b := range ref.Rig.Blocks {
@@ -351,6 +353,14 @@ func (b rigBackup) validate() error {
 				!backupText(b.License) || !publicBackupSource(b.Source) ||
 				b.Calibrate || b.SendCalibrated || len(b.Tags) != 0 {
 				return errors.New("Invalid Rig backup stage reference")
+			}
+		}
+	}
+	// A restored .rig may gain the name of another record's parent directory.
+	for _, ref := range b.Rigs {
+		for dir := filepath.Dir(restoredRigName(ref.Path)); dir != "."; dir = filepath.Dir(dir) {
+			if seen[dir] {
+				return fmt.Errorf("Cannot restore %q as both a Rig and a directory", dir)
 			}
 		}
 	}
