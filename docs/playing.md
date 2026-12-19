@@ -1,59 +1,103 @@
-# Playing
+# Playing and recording
 
-After [muted startup](../README.md#play-through-your-own-hardware), Tab or ↑/↓ selects input or output. ←/→ changes it by 1 dB from −60 to +12. Press `0` for unity (0 dB). To raise a live INPUT or OUTPUT this way, tap `0` twice within two seconds. Any other key cancels confirmation. The bars show recent peaks. Max and clip indicators persist until reset with r. Use a to alternate gain settings for the same NAM. Session edits expire on exit.
+[Start muted](../README.md#play-through-your-own-hardware) · [Levels](#levels-and-play-view) · [Tuner](#tuner) · [Click and drums](#click) · [Record](#recording) · [Play a take](#listen-to-a-saved-take) · [Compare models](#compare)
 
-Press **F12** on Amp to hide the editing rows and focus on the model, beat, recording and meters. The usual Amp keys still work. Esc leaves a selected knob first, then Play view. Press `q` to quit.
+## Levels and Play view
 
-On the main Amp screen, switching to another window keeps the guitar and selected rhythm playing. Press `m` before switching away if you want silence. This also applies to Play, Help on Amp and Rhythm. Tones, Go to and Tuner mute on reported focus loss. Recording stops on focus loss even if the guitar stays live. Returning to the terminal never unmutes it. Shrinking the terminal below 38×10 still mutes audio.
+Check for silence and pluck softly while **Muted**. PRE shows the input before software gain. If PRE clips, lower the gain on the interface. Once the level is safe, press `u` to play. Watch POST for clipping at the final output. Press `m` to mute.
 
-Press t for the tuner. When live, you hear dry sound with gains. F6 cycles standard, Drop D and half-step down. Select strings with 1–6. Reopening the tuner on the same Amp remembers the tuning and string. Press `0` for chromatic mode. F7/F8 change A4 within 430–450 Hz and F9 restores 440 Hz.
+| On Amp | Action |
+|---|---|
+| Tab or ↑/↓ | Select INPUT or OUTPUT. |
+| ←/→ | Adjust the selected gain by 1 dB (−60 to +12 dB). |
+| `0` | Reset to 0 dB. If this raises a live gain, press again within two seconds. Another key cancels. |
+| `a` | Alternate between two gain settings for the same sound. Save a Rig to keep both pairs. |
+| `r` | Clear held peaks and clip indicators. |
+| F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. |
+| Esc | Release a selected knob, then leave Play view. |
+| `q` | Quit outside text entry. |
 
-## Click
+**Switching windows can leave the guitar and rhythm playing.** Press `m` first for silence. Amp, Play, Help on Amp and Rhythm continue playing in the background. Tones, Go to and Tuner mute on reported focus loss. Recording stops on focus loss even when the guitar stays live. Shrinking below 38×10 mutes audio. Returning to the terminal never unmutes it.
 
-On Amp with real input, check silence and PRE at low volume, then press `u` to unmute and choose `k` for the click or `d` for rock drums. Press the same key again to stop. The other key switches sounds and starts on beat one. The silent demo, riff playback and Compare have neither rhythm. In Tones, `k` keeps a NAM. Close Tones to control the rhythm.
+## Tuner
 
-Press **Shift+D** to cycle through four 4/4 patterns using the same [acoustic drum samples](../internal/dsp/drums/README.md). A live change takes effect on the next quarter note, keeping your place in the bar. The snare stays on 2 and 4. Rock 8 plays eighth-note hats with kick on 1 and 3. Rock 8 Heavy adds kicks on the offbeats after 1 and 3. Rock 16 doubles the hat rate. Shuffle delays the offbeat to the last triplet. Changing BPM preserves pitch.
-
-**F10 Rhythm** opens the controls on Amp. Choose a pattern with ←/→, type 40–240 and press Enter, or tap Space at least twice in time. The tempo follows the last four intervals. Pause longer than 1.5 seconds to start tapping again. Esc cancels a pending number or returns to Amp. Bracket keys in Rhythm always control tempo.
-
-Press `c` in Rhythm for a one-bar count-in before the next drum start. Four clicks precede the drums at the drum volume. This leaves the guitar live and does not delay recording. Count-in defaults to off. Recordings include the count-in when it plays.
+Press `t` with real input. The tuner stops recording and rhythm. If unmuted, you hear dry guitar with the current gains. Press `t` again or Esc to return. The same Amp remembers your tuning and string.
 
 | Key | Action |
 |---|---|
-| `u` then `k` | Unmute, then start the click |
-| `k` | Toggle the click while live |
-| `d` | Toggle the selected drums while live |
-| Shift+D | Next pattern |
-| F10 | Open or close Rhythm |
-| `{` / `}` | Slower / faster by 10 BPM |
-| `[` / `]` | Slower / faster by 1 BPM |
-| `,` / `.` | Quieter / louder by 1 dB |
+| F6 | Open the guide and cycle through standard, Drop D and half-step down. |
+| `d` | Select Drop D. |
+| `1`–`6` | Lock to one string. |
+| `0` | Return to chromatic mode. |
+| F7 / F8 / F9 | Lower or raise A4 within 430–450 Hz, or reset to 440 Hz. |
 
-Use `,` and `.` to adjust the sound playing, or the last sound selected when stopped (initially Click). Open F10 and press **Tab** to move the brackets between Click and Drums. Adjust either level while muted or while the other sound plays. Closing F10 returns the volume keys to the current sound. Guitar OUTPUT is independent.
+## Click
 
-**Tempo, both volumes, drum pattern and count-in save automatically on exit.** The next live-input session restores them across amps and Rigs, with both rhythms off and audio muted. No Rig save is needed. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`).
+On Amp with real input, press **F10** while muted to check the click and drum volumes. If you saved a high drum level before the 12 dB increase to drums and count-in, lower it first. Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
 
-- Without saved settings, the tempo starts at 120 BPM and both levels start at the initial OUTPUT gain capped at 0 dB. A previously saved shared level initializes both volumes.
-- Adjust tempo (40–240 BPM) and volume (−60 to +12 dB) even while muted. Leave Chain before changing tempo because the bracket keys move pedals there.
-- The click now lasts 20 ms with the same peak level. Drums and the count-in have 12 dB more gain than before. If you saved a high drum level, lower it in F10 while muted before playing. At equal settings the standalone click peaks about 3.5 dB above the count-in.
-- The filled dot in `●○○○` marks the current beat. The click accents the first beat. If the click is hard to hear, pause your playing and watch POST.
-- Volume changes apply on the next hit and affect recordings too. OUTPUT and gain A/B affect only the guitar.
-- Muting, shrinking below 38×10 or entering Tuner stops both rhythms. Neither key starts playback while muted. Once live again, press `k` or `d` to restart on beat one.
+After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching sounds starts on beat one. The filled dot in `●○○○` marks the beat. The click accents beat one. If it is hard to hear, pause your playing and watch POST.
+
+| Key | On Amp or in Rhythm |
+|---|---|
+| F10 | Open or close Rhythm. |
+| Shift+D | Next drum pattern. |
+| `[` / `]` | Slower / faster by 1 BPM. Leave Chain or the pedal picker first. |
+| `{` / `}` | Slower / faster by 10 BPM. |
+| `,` / `.` | Quieter / louder by 1 dB. Changes apply on the next hit and affect recordings. |
+
+Outside Rhythm, the volume keys adjust the playing sound or the last sound selected when stopped (initially Click). In Tones, `k` keeps a NAM. Close Tones to control rhythm. The silent demo, riff playback and Compare have no rhythm controls.
+
+### Set tempo and count-in
+
+- **Type a tempo** in Rhythm (40–240 BPM) and press Enter. Esc cancels a pending number or returns to Amp.
+- **Tap Space** at least twice. FretTTY averages up to four intervals. Pause for two seconds to start a fresh estimate.
+- **Press `c`** to toggle a one-bar count-in for the next drum start. The four clicks use the drum level. The guitar stays live and recording starts immediately, including the count-in. At equal gain settings the standalone click peaks about 3.5 dB above the count-in.
+
+Muting, shrinking below 38×10 or entering Tuner stops the rhythm. After unmuting, press `k` or `d` to restart on beat one.
+
+### Choose a drum pattern
+
+Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep your place in the bar. All four patterns use the same [acoustic samples](../internal/dsp/drums/README.md) in 4/4 with snare on beats 2 and 4. Tempo changes preserve pitch.
+
+| Pattern | What you hear |
+|---|---|
+| Rock 8 | Eighth-note hats and kick on 1 and 3. |
+| Rock 8 Heavy | Extra kicks on the offbeats after 1 and 3. |
+| Rock 16 | Sixteenth-note hats. |
+| Shuffle | The offbeat falls on the last triplet. |
+
+### Saved rhythm settings
+
+Tempo, both volumes, pattern and count-in save automatically on exit across amps and Rigs. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`). New sessions start muted with both rhythms stopped.
+
+Without saved settings, tempo starts at 120 BPM, count-in is off and both volumes start at the initial OUTPUT gain capped at 0 dB. A previously saved shared level initializes both volumes.
 
 ## Recording
 
-On the normal live screen with fixed bypass, NAM or Rig, tap v and wait for REC. Tap again to stop, including from Tones, Go to, Help or Rhythm outside text entry. The final stereo signal includes any click or drums and is saved as 48 kHz 16-bit PCM under `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support O_TMPFILE and hard links. Mute, focus loss, a terminal below minimum size, tuner, editing, exit or ten minutes stop recording. Check the save result. With `--library --midi`, Amp also supports recording. Use [CC 87 in Play](midi.md#play-footswitches) or `v` on Amp. Opening Library stops the take. Inside Library, `v` previews a Rig.
+1. On Amp with real input, unmute and press `v`. Wait for **REC**. Recording works with dry input, a NAM or a Rig. In a `--library` session, recording requires `--midi` and the Library browser must be closed.
+2. Press `v` again to stop. You can also stop from Tones, Go to, Help or Rhythm outside text entry. In Library, `v` previews a Rig. With MIDI, use [CC 87 in Play](midi.md#play-footswitches).
+3. Check the save result. The WAV contains the final stereo output, including rhythm, at 48 kHz and 16 bits per sample.
 
-## Compare
-
-For a repeated synthetic phrase, `bin/fretty tui --riff --compare first.nam second.nam` opens **real output** and starts muted. Use the same volume precautions. The comparison renders both models before playback and cannot log diagnostics.
+Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, Tuner or Library, quitting or reaching ten minutes. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links.
 
 ## Listen to a saved take
 
-Turn down the physical output volume first. In a Linux terminal with the cgo build, replace the filename with the one shown after saving.
+Turn down the physical output volume. In a Linux terminal with the audio build, replace `TAKE.wav` with the saved filename.
 
 ```sh
-fretty recording play --file "${XDG_DATA_HOME:-$HOME/.local/share}/fretty/recordings/TAKE.wav" --config config.local.json
+fretty recording play --file "${XDG_DATA_HOME:-$HOME/.local/share}/fretty/recordings/TAKE.wav"
 ```
 
-Omit `--config PATH` to use normal config discovery. Check the displayed stereo sink before pressing **u** to play once at −18 dB. Playback starts muted and never opens the guitar input. Only explicitly requested FretTTY WAV files (48 kHz stereo PCM16, up to ten minutes) are supported. **m** stops and **q** quits. Terminal focus loss (when reported), input loss or an underrun ends playback. Run the command again to start over.
+Append `--config PATH` for a specific device configuration. Playback opens only the stereo output and starts muted. Check the displayed sink before pressing `u` to play once at −18 dB. Only FretTTY WAV files (48 kHz stereo PCM16, up to ten minutes) are supported.
+
+Press `m` to stop or `q` to quit. Reported focus loss, input loss or a buffer underrun ends playback. Run the command again to start over.
+
+## Compare
+
+To compare two NAM models on a repeated synthetic phrase, follow the [hardware checks](../README.md#play-through-your-own-hardware) and turn the physical volume down. The following command opens **real output** and starts muted.
+
+```sh
+fretty tui --riff --compare first.nam second.nam
+```
+
+Press `u` to start, `c` to switch models, ←/→ to adjust output and `m` to mute. Esc quits Compare. Both models render before playback. Diagnostics are unavailable in this mode.
