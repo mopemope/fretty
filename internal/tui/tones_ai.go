@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
@@ -170,4 +171,66 @@ func (p panel) aiLines(lines []string, w int) []string {
 		lines = append(lines, prefix+ansi.Truncate(c.ai.Labels[i], max(1, w-2), "…"))
 	}
 	return append(lines, footer...)
+}
+
+const aiLiveRiseDB = 3
+
+func sameAssets(a, b config.Preset) bool {
+	if a.Rig == nil || b.Rig == nil || len(a.Rig.Blocks) == 0 || len(a.Rig.Blocks) != len(b.Rig.Blocks) {
+		return false
+	}
+	for i, x := range a.Rig.Blocks {
+		y := b.Rig.Blocks[i]
+		if x.Kind != y.Kind || x.SHA256 == "" || x.SHA256 != y.SHA256 {
+			return false
+		}
+	}
+	return true
+}
+
+func liveRiseOK(current, target config.Preset) bool {
+	a, b := current.Rig.Master, target.Rig.Master
+	return b.Bass-a.Bass <= aiLiveRiseDB && b.Middle-a.Middle <= aiLiveRiseDB &&
+		b.Treble-a.Treble <= aiLiveRiseDB && target.Rig.Blocks[0].InDB-current.Rig.Blocks[0].InDB <= aiLiveRiseDB
+}
+
+func (p panel) nextAI() (tea.Model, tea.Cmd) {
+	ai := p.amp.AI
+	if ai == nil || len(ai.Presets) < 2 || ai.Slot < 0 || ai.Slot >= len(ai.Presets) {
+		return p, nil
+	}
+	current := p.ampSnapshot()
+	if !sameAssets(current, ai.Presets[ai.Slot]) {
+		p.saveNotice = "AI set changed · o Tones"
+		return p, nil
+	}
+	n := len(ai.Presets)
+	next := (ai.Slot + 1) % n
+	for next != ai.Slot && ai.Presets[next].Rig == nil {
+		next = (next + 1) % n
+	}
+	if next == ai.Slot {
+		return p, nil
+	}
+	target := ai.Presets[next]
+	if sameAssets(current, target) && liveRiseOK(current, target) {
+		v := p.controls.Settings()
+		m := target.Rig.Master
+		v.Master.Bass, v.Master.Middle, v.Master.Treble = m.Bass, m.Middle, m.Treble
+		v.Blocks[0].InDB = target.Rig.Blocks[0].InDB
+		if err := p.controls.UpdateEffects(v); err != nil {
+			p.saveNotice = "AI candidate unchanged"
+			return p, nil
+		}
+		ai.Slot = next
+		p.saveNotice = fmt.Sprintf("AI %d/%d", next+1, n)
+		return p, nil
+	}
+	p.refreshRecording()
+	if p.take.Busy() {
+		p.saveNotice = "Stop recording and wait for save"
+		return p, nil
+	}
+	p.chooser = &chooser{wait: spinner.New(), tab: tabAI, ai: ai, aiScanned: true, aiRow: next}
+	return p.loadAI(ai, next)
 }

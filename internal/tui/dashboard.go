@@ -162,6 +162,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if p.hasKnobs() && len(p.mixStages()) > 0 && ansi.StringWidth(load+"  x Mix") <= w {
 		load += "  x Mix"
 	}
+	if p.amp != nil && p.amp.AI != nil && ansi.StringWidth(load+"  w Next AI") <= w {
+		load += "  w Next AI"
+	}
 	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
 		load = "LOAD    " + load
 	}

@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -100,5 +102,102 @@ func TestNonAILoadClearsAI(t *testing.T) {
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
 	if p.amp.Next == nil || p.amp.AI != nil {
 		t.Fatalf("%+v %+v", p.amp.Next, p.amp.AI)
+	}
+}
+
+func aiPanel(t *testing.T) panel {
+	t.Helper()
+	dir := stageAI(t)
+	ai, err := readAIProposal(dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ai.Slot, ai.Presets, ai.Labels = 0, ai.Presets[:2], ai.Labels[:2]
+	ready, err := library.Prepare(library.Clone(ai.Presets[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPanel(&ready.Mono.Controls, "RIG", ready.Preset)
+	p.width, p.height = 80, 24
+	p.amp = ampPanel(dir).amp
+	p.amp.AI = ai
+	return p
+}
+
+func TestAINextLive(t *testing.T) {
+	p := aiPanel(t)
+	ai := p.amp.AI
+	ai.Presets[1].Rig.Blocks[0].InDB = 3
+	for _, muted := range []bool{true, false} {
+		p.mute(muted)
+		for _, slot := range []int{1, 0} {
+			cmd := sendLibrary(&p, 'w')
+			got, want := p.controls.Settings(), ai.Presets[slot].Rig
+			if cmd != nil || p.amp.Next != nil || ai.Slot != slot || got.Master != want.Master || got.Blocks[0].InDB != want.Blocks[0].InDB || p.controls.Muted() != muted {
+				t.Fatal(p.View().Content)
+			}
+			panelView(t, p, "w Next AI", fmt.Sprintf("AI %d/2", slot+1))
+		}
+	}
+}
+
+func TestAINextMutedOnRise(t *testing.T) {
+	for _, knob := range []bool{false, true} {
+		p := aiPanel(t)
+		p.mute(false)
+		if knob {
+			sendLibrary(&p, 'w')
+			sendLibrary(&p, '2')
+			for range 5 {
+				sendLibrary(&p, tea.KeyLeft)
+			}
+			if p.controls.Settings().Master.Bass != -7 {
+				t.Fatal(p.View().Content)
+			}
+		} else {
+			p.amp.AI.Presets[1].Rig.Master.Bass = 6
+		}
+		p.take.Saving = true
+		if sendLibrary(&p, 'w') != nil || p.muted || p.saveNotice != "Stop recording and wait for save" {
+			t.Fatal(p.View().Content)
+		}
+		p.take.Saving = false
+		deliverAmp(t, &p, sendLibrary(&p, 'w'))
+		if p.amp.Next == nil || !p.muted || !p.amp.Next.Mono.Muted() {
+			t.Fatal(p.View().Content)
+		}
+	}
+}
+
+func TestAINextDifferentAssets(t *testing.T) {
+	p := aiPanel(t)
+	b := &p.amp.AI.Presets[1].Rig.Blocks[0]
+	data, err := os.ReadFile(b.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, ' ')
+	b.File, b.SHA256 = filepath.Join(p.amp.Dir, "other.nam"), fmt.Sprintf("%x", sha256.Sum256(data))
+	if err := os.WriteFile(b.File, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	p.mute(false)
+	deliverAmp(t, &p, sendLibrary(&p, 'w'))
+	if !p.muted || p.amp.Next == nil || p.amp.Next.Preset.Rig.Blocks[0].File != b.File {
+		t.Fatal(p.View().Content)
+	}
+}
+
+func TestAINextChainChanged(t *testing.T) {
+	p := aiPanel(t)
+	r := p.rigSource.Rig
+	r.Blocks = append(r.Blocks, r.Blocks[0])
+	before := p.controls.Settings()
+	if sendLibrary(&p, 'w') != nil || p.saveNotice != "AI set changed · o Tones" || p.controls.Settings() != before {
+		t.Fatal(p.View().Content)
+	}
+	p.amp.AI = nil
+	if sendLibrary(&p, 'w') != nil || p.saveNotice != "" || p.controls.Settings() != before {
+		t.Fatal(p.View().Content)
 	}
 }

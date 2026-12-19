@@ -103,6 +103,7 @@ func (p panel) helpLines(w int, state string) []string {
 		}
 		if p.amp != nil {
 			lines = append(lines, "o Tones · No Rig needed")
+			lines = append(lines, "w Next AI · After loading from AI")
 			if p.amp.PrepareCab != nil && p.amp.ModelFile != "" {
 				lines = append(lines, "c Cab IR · Load or remove muted")
 			}

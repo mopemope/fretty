@@ -325,6 +325,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p.chooserKey(msg)
 		}
 		p.saveNotice = ""
+		if key == "w" && !msg.IsRepeat && p.canEditAmp() && p.rigSlots == nil {
+			return p.nextAI()
+		}
 		if (key == "s" || key == "S" || key == "shift+s") && !msg.IsRepeat && p.canSaveRig() {
 			p.refreshRecording()
 			if p.take.Busy() {
