@@ -305,6 +305,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		// Keep steady Amp playback running, but never record unattended.
+		if p.page == 0 && !p.tuning() && p.comparison == nil &&
+			p.chooser == nil && !p.menuOpen && p.rigSlots == nil && p.browser.inactive() {
+			p.stopRecording()
+		} else {
+			p.mute(true)
+		}
 		p.help, p.menuOpen = false, false
 		p.rigSlots = nil
 		p.browser.interruptSwitch()
@@ -312,7 +319,6 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.interruptChooser()
 		p.browser.closeTone3000()
 		p.blurred = true
-		p.mute(true)
 	case tea.KeyPressMsg:
 		p.clickHint = false
 		key := msg.Keystroke()
@@ -323,6 +329,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if key == "ctrl+c" && p.browser != nil {
 			p.browser.closeTone3000()
+		}
+		if p.blurred && key == "m" {
+			p.mute(true)
+			return p, nil
 		}
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
 			return p, nil
