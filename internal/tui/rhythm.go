@@ -15,6 +15,7 @@ var drumNames = [dsp.PatternCount]string{"Rock 8", "Rock 8 Heavy", "Rock 16", "S
 
 type rhythmPanel struct {
 	editDrums bool
+	entryBPM  int
 	digits    string
 	taps      []time.Time
 }
@@ -143,6 +144,20 @@ func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
 		if !msg.IsRepeat {
 			p.click.CountIn = !p.click.CountIn
 		}
+	case "h", "x", "r":
+		if msg.IsRepeat || r.digits != "" {
+			return
+		}
+		r.taps = nil
+		switch key {
+		case "h":
+			p.click.BPM = max(dsp.MinBPM, (p.click.BPM+1)/2)
+		case "x":
+			p.click.BPM = min(dsp.MaxBPM, p.click.BPM*2)
+		case "r":
+			p.click.BPM = r.entryBPM
+		}
+		p.syncRhythm()
 	case "backspace":
 		if len(r.digits) > 0 {
 			r.digits = r.digits[:len(r.digits)-1]
@@ -232,7 +247,11 @@ func (p panel) rhythmLines(w int, state string) []string {
 			}
 			lines = append(lines, row)
 		}
-		lines = append(lines, section("CONTROLS", w))
+		label := fmt.Sprintf("CONTROLS   h Half  x Double  r Restore %d", r.entryBPM)
+		if w < 48 {
+			label = fmt.Sprintf("CONTROLS  h ½  x 2×  r %d", r.entryBPM)
+		}
+		lines = append(lines, section(label, w))
 	} else {
 		lines = append(lines, "← → Pattern   "+accent.Render(drumNames[c.Pattern]))
 	}
