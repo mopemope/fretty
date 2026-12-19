@@ -60,6 +60,16 @@ func TestCompare(t *testing.T) {
 	if _, err := read(dir); err == nil {
 		t.Fatal("directory")
 	}
+	// A v4 library report belongs to summary. Say so instead of calling it invalid.
+	out.Reset()
+	if err := Compare(&out, []string{path, "testdata/v4.json"}); err == nil || !strings.Contains(err.Error(), "Unsupported diagnostics version") || out.Len() != 0 {
+		t.Fatal(err, out.String())
+	}
+	for _, version := range []string{`"version":0`, `"version":-1`} {
+		if err := Compare(&out, []string{write("version", strings.Replace(string(data), `"version":1`, version, 1))}); err == nil || err.Error() == "" || strings.Contains(err.Error(), "Unsupported") {
+			t.Fatal(version, err)
+		}
+	}
 }
 
 func TestCompareOversampling(t *testing.T) {
