@@ -52,6 +52,7 @@ func TestGainMemory(t *testing.T) {
 	p.held.Input = 1
 	key('a')
 	check("A", -19, -6)
+	panelView(t, p, "[A -19 dB]  B -20 dB", "[A  -6 dB]  B  +0 dB")
 	if p.muted || !m.Bypassed() || p.held.Input != 1 {
 		t.Fatal(p)
 	}
@@ -120,5 +121,71 @@ func BenchmarkMemory(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		run()
+	}
+}
+
+func TestDemoGainMemory(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	key := func(k rune) { sendLibrary(&p, k) }
+	check := func(in, out string) {
+		t.Helper()
+		for _, size := range [][2]int{{38, 10}, {80, 24}} {
+			p.width, p.height = size[0], size[1]
+			view := ansi.Strip(panelView(t, p, in, out))
+			if strings.Contains(view, "b Bypass") {
+				t.Fatal(view)
+			}
+		}
+	}
+	check("[A  +0 dB]  B  +0 dB", "› INPUT")
+	panelView(t, p, "a Switch A/B")
+	key('?')
+	panelView(t, p, "Rigs save both pairs", "Only INPUT and OUTPUT switch.")
+	key('?')
+	key('a')
+	key(tea.KeyDown)
+	for range 20 {
+		key(tea.KeyLeft)
+	}
+	check("A  +0 dB  [B  +0 dB]", "A  +0 dB  [B -20 dB]")
+	key('u')
+	for _, ratio := range []float32{.1, 1, .1} {
+		p.demoTick()
+		v := p.controls.TakePeaks()
+		if v.Input <= 0 || v.Output != v.Input*ratio {
+			t.Fatal(v, ratio)
+		}
+		key('a')
+	}
+	check("[A  +0 dB]  B  +0 dB", "[A  +0 dB]  B -20 dB")
+	if !p.View().KeyboardEnhancements.ReportEventTypes {
+		t.Fatal("no repeat reporting")
+	}
+	key('a')
+	key('o')
+	key(tea.KeyEnter)
+	key('d')
+	check("[A -20 dB]  B -20 dB", "Muted")
+	checkUnsaved(t, p, false)
+}
+
+func TestUnsavedOtherGain(t *testing.T) {
+	rig, _ := testLibrary(t)
+	rig.browser = nil
+	rig.attachAmp(&AmpPort{RigDir: t.TempDir()})
+	for _, p := range []panel{rig, newDemo()} {
+		p.width, p.height = 80, 24
+		key := func(k rune) { sendLibrary(&p, k) }
+		checkUnsaved(t, p, false)
+		key('a')
+		checkUnsaved(t, p, true)
+		key(tea.KeyRight)
+		key('a')
+		checkUnsaved(t, p, true)
+		key('a')
+		key(tea.KeyLeft)
+		key('a')
+		checkUnsaved(t, p, false)
 	}
 }

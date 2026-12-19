@@ -2,7 +2,9 @@ package dsp
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -63,11 +65,16 @@ func TestNAMGainOrder(t *testing.T) {
 	}
 }
 
-func TestSizes(t *testing.T) {
+func sizeFixtures() (string, string) {
 	const head = `{"version":"0.5.4","sample_rate":48000,"architecture":`
 	const linear = head + `"Linear","config":{"receptive_field":1,"bias":false},"weights":[`
 	const small = linear + `1]}`
 	const data = head + `"SlimmableContainer","metadata":{"input_level_dbu":0},"config":{"submodels":[{"max_value":0.5,"model":` + small + `},{"max_value":1,"model":` + linear + `2]}}]}}`
+	return small, data
+}
+
+func TestSizes(t *testing.T) {
+	small, data := sizeFixtures()
 	if _, err := NewSizedNAM([]byte(small), "smallest"); err == nil {
 		t.Fatal("fixed size")
 	}
@@ -92,5 +99,50 @@ func TestSizes(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestRigBuilder(t *testing.T) {
+	_, data := sizeFixtures()
+	path := filepath.Join(t.TempDir(), "size.nam")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(data)
+	r := Rig{Blocks: []Block{
+		{ID: "a", Kind: "nam", File: path, Size: "smallest", Mix: 1},
+		{ID: "b", Kind: "nam", File: path, Size: "full", Mix: 1},
+	}}
+	_, hash, err := r.ReadBlockAsset(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Blocks[0].SHA256 = hash
+	var b RigBuilder
+
+	for range 2 {
+		old := b.files[hash]
+		m, err := b.Prepare(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if old != nil && b.files[hash] != old {
+			t.Fatal("reparsed unchanged NAM")
+		}
+		if len(b.files) != 1 || m.chain.stages[0].model == m.chain.stages[1].model {
+			t.Fatal("expected one parse and distinct models")
+		}
+		m.SetMuted(false)
+		out := []float32{.25}
+		if !m.Process(out, out) || out[0] != .5 {
+			t.Fatal(out)
+		}
+	}
+	write(data + " ")
+	if _, err := b.Prepare(r); err == nil || !strings.Contains(err.Error(), "SHA256 mismatch") {
+		t.Fatal("cached model bypassed pin", err)
 	}
 }

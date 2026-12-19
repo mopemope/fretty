@@ -2,23 +2,20 @@
 package toneplan
 
 import (
-	"bytes"
+	"context"
 	"crypto/sha256"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
-const MaxJSON = 16 << 10
+const MaxJSON = assetcredit.MaxJSON
 
 var (
 	ConfigError  = errors.New("config_error")
@@ -32,6 +29,8 @@ var (
 )
 
 type Result struct {
+	*GuideResult `json:",inline"`
+	Downloads    []Download    `json:"downloads,omitempty"`
 	Measurements []Measurement `json:"measurements,omitempty"`
 	Batch        string        `json:"batch,omitempty"`
 	Version      int           `json:"version"`
@@ -48,7 +47,13 @@ func Failure(err error) Result {
 	switch err {
 	case Changed, Unknown, Missing, Unsupported, NoMatch:
 		r.Code = err.Error()
-		r.Hints = []string{"TONE3000: 80s metal high gain full rig amp cab", "TONE3000: tight high gain amp head + closed back 4x12 cab IR"}
+		r.Hints = []string{map[error]string{
+			Changed:     "Search again and reselect the current file.",
+			Unknown:     "Confirm whether the capture includes a cabinet.",
+			Missing:     "Select a confirmed cabinet IR for this Head.",
+			Unsupported: "Check model compatibility and Rig settings.",
+			NoMatch:     "Try fewer search terms or check your local folders.",
+		}[err]}
 	case baseUnavailable, outOfRange, Invalid, Double, ConfigError, libraryError, importFailed, cancelled:
 		r.Code = err.Error()
 	}
@@ -62,11 +67,7 @@ type Ref struct {
 	SHA  string `json:"sha256"`
 	Role string `json:"role"`
 }
-type Credit struct {
-	Author  string `json:"author,omitempty"`
-	Source  string `json:"source,omitempty"`
-	License string `json:"license,omitempty"`
-}
+type Credit assetcredit.Credit
 type Asset struct {
 	Ref
 	Credit
@@ -78,16 +79,7 @@ type Query struct {
 	Kind  string `json:"kind"`
 }
 
-var label = regexp.MustCompile(`^[\pL\pN ._()+#&,'-]{1,96}$`)
-var sensitive = regexp.MustCompile(`(?i)(bearer +|password +|token +|gh[pousr]_|github_pat_|sk-[a-z0-9_-]{12,}|[a-f0-9]{32,})`)
-var page = regexp.MustCompile(`^https://(www\.)?tone3000\.com/tones/[a-zA-Z0-9_-]{1,160}$`)
-
-func clean(s string) string {
-	if !label.MatchString(s) || strings.TrimSpace(s) == "" || sensitive.MatchString(s) {
-		return ""
-	}
-	return s
-}
+func clean(s string) string                     { return assetcredit.Clean(s) }
 func id(e library.Entry) string                 { return fmt.Sprintf("%x", sha256.Sum256([]byte(e.Path))) }
 func Search(c *library.Catalog, q Query) Result { return SearchLocal(c, q, config.Audio{}) }
 
@@ -95,14 +87,42 @@ func mentionsDevice(s string, a config.Audio) bool {
 	return a.InputDevice != "" && strings.Contains(s, a.InputDevice) || a.OutputDevice != "" && strings.Contains(s, a.OutputDevice)
 }
 
+func safeField(s string, audio config.Audio) string {
+	if mentionsDevice(s, audio) {
+		return ""
+	}
+	return clean(s)
+}
+
+func searchFields(e library.Entry, audio config.Audio) []string {
+	field := func(s string) string { return safeField(s, audio) }
+	fields := []string{field(e.Name), field(e.Make), field(e.Gear), field(e.Model)}
+	for _, tag := range e.Tags {
+		if t := field(tag); t != "" {
+			fields = append(fields, t)
+		}
+	}
+	return fields
+}
+
+func candidate(e library.Entry, name string, audio config.Audio) (Asset, error) {
+	cr, err := credit(e)
+	if err != nil {
+		return Asset{}, err
+	}
+	cr.Author, cr.License = safeField(cr.Author, audio), safeField(cr.License, audio)
+	if mentionsDevice(cr.Source, audio) {
+		cr.Source = ""
+	}
+	role := "要確認"
+	if e.Role != "" {
+		role = e.Role
+	}
+	return Asset{Ref: Ref{id(e), e.Hash, role}, Kind: e.Kind, Name: name, Credit: cr}, nil
+}
+
 // SearchLocal excludes device names even when copied into model metadata.
 func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
-	field := func(s string) string {
-		if mentionsDevice(s, audio) {
-			return ""
-		}
-		return clean(s)
-	}
 	if q.Kind != "" && q.Kind != "nam" && q.Kind != "ir" || clean(q.Query) != q.Query {
 		return Failure(Invalid)
 	}
@@ -114,28 +134,19 @@ entries:
 		if e.Kind != "nam" && e.Kind != "ir" || q.Kind != "" && q.Kind != e.Kind {
 			continue
 		}
-		fields := []string{field(e.Name), field(e.Make), field(e.Gear), field(e.Model)}
-		for _, tag := range e.Tags {
-			if t := field(tag); t != "" {
-				fields = append(fields, t)
-			}
-		}
+		fields := searchFields(e, audio)
 		text := strings.ToLower(strings.Join(fields, " "))
 		for _, w := range words {
 			if !strings.Contains(text, w) {
 				continue entries
 			}
 		}
-		cr, err := credit(e)
+		a, err := candidate(e, fields[0], audio)
 		if err != nil {
 			miss = Changed
 			continue
 		}
-		cr.Author, cr.License = field(cr.Author), field(cr.License)
-		if mentionsDevice(cr.Source, audio) {
-			cr.Source = ""
-		}
-		r.Assets = append(r.Assets, Asset{Ref: Ref{id(e), e.Hash, "要確認"}, Kind: e.Kind, Name: fields[0], Credit: cr})
+		r.Assets = append(r.Assets, a)
 		r.Count++
 		if r.Count == 5 {
 			break
@@ -151,6 +162,10 @@ type PlanSpec struct {
 	Version  int          `json:"version"`
 	Amp      Ref          `json:"amp"`
 	Cab      *Ref         `json:"cab,omitempty"`
+	Style    string       `json:"style,omitempty"`
+	Variant  string       `json:"variant,omitempty"`
+	Middle   int          `json:"middle_db,omitzero"`
+	GateDB   int          `json:"gate_threshold_db,omitzero"`
 	Bass     int          `json:"bass_db,omitzero"`
 	Treble   int          `json:"treble_db,omitzero"`
 	Gain     int          `json:"amp_gain_db,omitzero"`
@@ -160,51 +175,74 @@ type PlanSpec struct {
 }
 
 func Decode(data []byte, v any) error {
-	if len(data) > MaxJSON || jsontext.Value(data).Kind() != '{' {
-		return Invalid
-	}
-	// JSON null otherwise silently clears integers, booleans and optional references.
-	dec := jsontext.NewDecoder(bytes.NewReader(data))
-	for {
-		token, err := dec.ReadToken()
-		if err == io.EOF {
-			break
-		}
-		if err != nil || token.Kind() == 'n' {
-			return Invalid
-		}
-	}
-	if json.Unmarshal(data, v, json.RejectUnknownMembers(true)) != nil {
+	if !assetcredit.StrictJSON(data, v) {
 		return Invalid
 	}
 	return nil
 }
-func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
-	for _, e := range c.Entries {
-		if e.Kind == kind && id(e) == ref.ID && e.Hash == ref.SHA && ref.SHA != "" {
-			if !dsp.DirectAssetPath(e.Path) {
-				return dsp.Block{}, Changed
-			}
-			b := e.Block(kind)
-			b.Role = ref.Role
-			b.ToneAsset = true
-			// Search tags are not part of the reviewed proposal.
-			b.Tags = nil
-			cr, err := credit(e)
+
+// Resolver belongs to one request or chooser scan. Reuse the selected
+// download across EQ variants. Rig preparation still verifies each SHA.
+type Resolver struct {
+	Catalog  *library.Catalog
+	download library.Entry
+}
+
+func (a *Resolver) referencedEntry(ctx context.Context, ref Ref, kind string) (library.Entry, Credit, error) {
+	if kind == "nam" && ref.downloaded() {
+		e := a.download
+		if e.Path == "" || e.Hash != ref.SHA || downloadID(e.Path) != ref.ID {
+			var err error
+			e, err = downloadedEntry(ctx, ref)
 			if err != nil {
-				return dsp.Block{}, err
+				return library.Entry{}, Credit{}, err
 			}
-			b.Author, b.Source, b.License = cr.Author, cr.Source, cr.License
-			return b, nil
+			a.download = e
+		}
+		cr, err := credit(e)
+		return e, cr, err
+	}
+	c := a.Catalog
+	if c == nil {
+		return library.Entry{}, Credit{}, NoMatch
+	}
+	for _, e := range c.Entries {
+		if e.Kind == kind && e.Hash == ref.SHA && ref.SHA != "" && id(e) == ref.ID && dsp.DirectAssetPath(e.Path) {
+			cr, err := credit(e)
+			return e, cr, err
 		}
 	}
-	return dsp.Block{}, Changed
+	return library.Entry{}, Credit{}, Changed
+}
+
+func (a *Resolver) block(ctx context.Context, ref Ref, kind string) (dsp.Block, error) {
+	e, cr, err := a.referencedEntry(ctx, ref, kind)
+	if err != nil {
+		return dsp.Block{}, err
+	}
+	if ref.downloaded() && e.Role != "" && e.Role != ref.Role {
+		return dsp.Block{}, Unknown
+	}
+	b := e.Block(kind)
+	b.Role = ref.Role
+	b.ToneAsset = true
+	// Search tags are not part of the reviewed proposal.
+	b.Tags = nil
+	b.Author, b.Source, b.License = cr.Author, cr.Source, cr.License
+	return b, nil
 }
 
 // Resolve constructs a fresh serial chain. Caller-supplied prose is never displayed.
 func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset, error) {
+	return (&Resolver{Catalog: c}).Resolve(context.Background(), s, base)
+}
+
+func (a *Resolver) Resolve(ctx context.Context, s PlanSpec, base config.Preset) (config.Preset, error) {
 	var zero config.Preset
-	master, gain, _, err := s.Settings()
+	if ctx.Err() != nil {
+		return zero, cancelled
+	}
+	master, gain, gate, _, err := s.Settings()
 	if err != nil {
 		return zero, err
 	}
@@ -223,12 +261,12 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 	default:
 		return zero, Unknown
 	}
-	amp, err := block(c, s.Amp, "nam")
+	amp, err := a.block(ctx, s.Amp, "nam")
 	if err != nil {
 		return zero, err
 	}
 	amp.InDB = gain
-	rig := &dsp.Rig{Blocks: []dsp.Block{amp}, Gate: dsp.DefaultGate(), Master: master}
+	rig := &dsp.Rig{Blocks: []dsp.Block{amp}, Gate: gate, Master: master}
 	if base.Rig != nil {
 		rig.FullScale = base.Rig.FullScale
 		for i, old := range base.Rig.Blocks {
@@ -241,7 +279,7 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 		}
 	}
 	if s.Cab != nil {
-		cab, err := block(c, *s.Cab, "ir")
+		cab, err := a.block(ctx, *s.Cab, "ir")
 		if err != nil {
 			return zero, err
 		}
@@ -254,7 +292,7 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 	return p, nil
 }
 func (s PlanSpec) annotated() (PlanSpec, error) {
-	_, _, reason, err := s.Settings()
+	_, _, _, reason, err := s.Settings()
 	if err != nil {
 		return PlanSpec{}, err
 	}
@@ -267,10 +305,10 @@ func (s PlanSpec) annotated() (PlanSpec, error) {
 }
 
 func Plan(c *library.Catalog, specs []PlanSpec) Result {
-	r, _ := resolvePlans(c, specs)
+	r, _ := (&Resolver{Catalog: c}).resolvePlans(context.Background(), specs)
 	return r
 }
-func resolvePlans(c *library.Catalog, specs []PlanSpec) (Result, []config.Preset) {
+func (a *Resolver) resolvePlans(ctx context.Context, specs []PlanSpec) (Result, []config.Preset) {
 	if len(specs) < 1 || len(specs) > 3 {
 		return Failure(Invalid), nil
 	}
@@ -281,7 +319,7 @@ func resolvePlans(c *library.Catalog, specs []PlanSpec) (Result, []config.Preset
 		if err != nil {
 			return Failure(err), nil
 		}
-		p, err := Resolve(c, s, config.Preset{})
+		p, err := a.Resolve(ctx, s, config.Preset{})
 		if err != nil {
 			return Failure(err), nil
 		}

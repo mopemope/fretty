@@ -14,7 +14,6 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/tui"
-	"github.com/mopemope/fretty.go/internal/tuner"
 )
 
 // Bubble Tea treats EOF as the end of its reader, leaving its event loop
@@ -23,6 +22,21 @@ import (
 type terminalInput struct {
 	*os.File
 	disconnected chan<- error
+}
+
+// Bubble Tea bounds its shutdown wait. A late cancelreader wakeup can
+// still look up the descriptor while the owner closes the input pipe.
+// Pin the file during lookup and report an invalid descriptor after close.
+func (in terminalInput) Fd() uintptr {
+	conn, err := in.File.SyscallConn()
+	if err != nil {
+		return ^uintptr(0)
+	}
+	var fd uintptr
+	if err := conn.Control(func(n uintptr) { fd = n }); err != nil {
+		return ^uintptr(0)
+	}
+	return fd
 }
 
 func (in terminalInput) Read(buf []byte) (int, error) {
@@ -36,7 +50,7 @@ func (in terminalInput) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report string, preset config.Preset, session *library.Session, comparison *tui.Comparison) error {
+func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, report string, preset config.Preset, session *library.Session, comparison *tui.Comparison, amp *tui.AmpPort, click *library.ClickSettings) error {
 	defer func() {
 		r.recording.shutdown()
 		if c := r.pending.Load(); c != nil {
@@ -69,16 +83,16 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 	defer cancel()
 	done := make(chan error, 1)
 	disconnected := make(chan error, 1)
-	var latest func() tuner.Reading
+	var pitch tui.Tuner
 	if r.analysis != nil {
-		latest = r.analysis.latest
+		pitch = tui.Tuner{Latest: r.analysis.latest, SetActive: r.analysis.setActive}
 	}
 	var port tui.Recorder
 	if r.recording != nil {
 		port = r.recording
 	}
 	go func() {
-		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, latest, session, comparison, port)
+		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, pitch, session, comparison, port, amp, click)
 	}()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
@@ -86,6 +100,11 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 		var err error
 		select {
 		case err := <-done:
+			select {
+			case lost := <-disconnected:
+				return lost
+			default:
+			}
 			if fault := r.streamError(); fault != nil {
 				return fault
 			}

@@ -14,15 +14,31 @@ import (
 	"unicode/utf8"
 )
 
-// selection is UI state only. File identities are compared to the catalog,
-// never opened or applied to a Rig.
+// File identities resolve only through the current catalog.
 type selection struct {
-	HelpPage  int                 `json:"help_page,omitzero"`
-	Tab       string              `json:"tab"`
-	Positions map[string]position `json:"positions"`
-	Views     map[string]TabView  `json:"views,omitempty"`
+	HelpPage  int                   `json:"help_page,omitzero"`
+	Tab       string                `json:"tab"`
+	Positions map[string]position   `json:"positions"`
+	Views     map[string]TabView    `json:"views,omitempty"`
+	RigSlots  [RigSlotCount]rigSlot `json:"rig_slots,omitzero"`
 	dirty     bool
 }
+
+const RigSlotCount = 3
+
+type rigSlot struct {
+	File string `json:"file,omitempty"`
+	Hash string `json:"sha256,omitempty"`
+}
+
+type RigSlotStatus string
+
+const (
+	RigSlotEmpty   RigSlotStatus = "Empty"
+	RigSlotReady   RigSlotStatus = "Ready"
+	RigSlotMissing RigSlotStatus = "Missing"
+	RigSlotChanged RigSlotStatus = "Changed"
+)
 
 // Keep the original tab and position fields at the top level. Each catalog
 // entry can appear in both lists, once per list.
@@ -77,14 +93,38 @@ func (v *TabView) SetQuery(query string) {
 	v.QueryHistory = cleanQueryHistory(append([]string{query}, v.QueryHistory...))
 }
 
+// CommitQuery records a new search even if the same text was just restored.
+// A previous deletion must not remove that new search on redo.
+func (s *Session) CommitQuery(tab, query string) {
+	v := s.View(tab)
+	v.SetQuery(query)
+	if query != "" {
+		s.queries.forget(func(d *queryDeletion) bool {
+			if d.Tab == tab {
+				d.Queries = slices.DeleteFunc(d.Queries, func(q string) bool { return q == query })
+			}
+			return len(d.Queries) == 0
+		})
+	}
+	s.SetView(tab, v)
+}
+
+func validQuery(q string) bool {
+	// Legacy input could finish a rune started just before the byte limit.
+	if len(q) > QueryInputLimit {
+		_, size := utf8.DecodeLastRuneInString(q)
+		if len(q)-size >= QueryInputLimit {
+			return false
+		}
+	}
+	return strings.IndexFunc(q, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}
+
 // Recalled text is displayed directly in the prompt.
 func cleanQueryHistory(queries []string) []string {
 	history := make([]string, 0, queryHistoryLimit)
 	for _, q := range queries {
-		if q == "" || len(q) > QueryInputLimit+utf8.UTFMax-1 || slices.Contains(history, q) {
-			continue
-		}
-		if strings.IndexFunc(q, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		if q == "" || !validQuery(q) || slices.Contains(history, q) {
 			continue
 		}
 		history = append(history, q)
@@ -256,7 +296,7 @@ func fileKey(path string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
 }
 
-func (c *Catalog) selectionPath() (string, error) {
+func stateDir() (string, error) {
 	base := os.Getenv("XDG_STATE_HOME")
 	if !filepath.IsAbs(base) {
 		home, err := os.UserHomeDir()
@@ -265,7 +305,15 @@ func (c *Catalog) selectionPath() (string, error) {
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(base, "fretty", "library", c.selectionKey()+".json"), nil
+	return filepath.Join(base, "fretty"), nil
+}
+
+func (c *Catalog) selectionPath() (string, error) {
+	dir, err := stateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "library", c.selectionKey()+".json"), nil
 }
 
 func (c *Catalog) selectionKey() string {
@@ -330,6 +378,9 @@ func (s *Session) readSelection() error {
 		return errors.New("Invalid state file")
 	}
 	for tab, view := range state.Views {
+		if !validQuery(view.Query) {
+			view.Query = ""
+		}
 		// Only legacy state lacks the field. An explicit [] means the
 		// last entry was deleted, even if its filter is still active.
 		if view.QueryHistory == nil {
@@ -444,6 +495,10 @@ func writeState(path string, data []byte) error {
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(append(data, '\n'))
+	if err == nil {
+		// Recovery drafts must not reappear empty after a crash.
+		err = f.Sync()
+	}
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}

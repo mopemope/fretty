@@ -10,6 +10,14 @@ import (
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
+// InvalidRequest keeps transport-level rejections in the operation's wire format.
+func InvalidRequest(operation string) Result {
+	if operation == "guide" || operation == "prepare" {
+		return guideError(Invalid, "check_request", "Check the style, query and confirmed references.")
+	}
+	return Failure(Invalid)
+}
+
 // Execute is the read-only JSON boundary shared by the CLI and stdio tools.
 // Configuration always comes from the user's local settings.
 func Execute(ctx context.Context, operation string, data []byte) Result {
@@ -25,6 +33,12 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
+	case "discover", "downloads":
+		return discovery(ctx, operation, data)
+	case "prepare":
+		return guide(ctx, data, true)
+	case "guide":
+		return Guide(ctx, data)
 	case "search":
 		if Decode(data, &q) != nil {
 			return Failure(Invalid)
@@ -34,7 +48,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 			return Failure(Invalid)
 		}
 		for _, s := range req.Plans {
-			if s.Version != 1 {
+			if (s.Version != 1 && s.Version != 3) || s.Steps != nil || s.Style != "" || s.Variant != "" {
 				return Failure(Invalid)
 			}
 		}
@@ -49,32 +63,11 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	default:
 		return Failure(Invalid)
 	}
-	if ctx.Err() != nil {
-		return Failure(cancelled)
-	}
-	cfg, err := config.LoadResolved("")
-	if err != nil {
-		return Failure(ConfigError)
-	}
-	// ScanConfig skips symlink entries, but a parent of a scan root can redirect
-	// the entire walk. Keep missing directories optional as in the library.
-	for _, dir := range []string{cfg.ModelDir, cfg.IRDir, cfg.RigDir, cfg.PresetDir} {
-		if dir == "" {
-			continue
-		}
-		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) && !dsp.DirectAssetPath(dir) {
-			return Failure(libraryError)
-		}
-	}
-	c, err := library.ScanConfig(cfg)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || cfg.ModelDir == "" && cfg.IRDir == "" {
-			return Failure(NoMatch)
-		}
-		return Failure(libraryError)
-	}
-	if ctx.Err() != nil {
-		return Failure(cancelled)
+	cfg, c, err := catalog(ctx)
+	// A missing library still permits a plan made entirely from Downloads.
+	// A regular reference against a nil catalog retains the NoMatch result.
+	if err != nil && (err != NoMatch || operation == "search") {
+		return Failure(err)
 	}
 	switch operation {
 	case "search":
@@ -84,8 +77,39 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	case "refine":
 		return Refine(c, refinement)
 	default:
-		return evaluate(ctx, c, evaluation.Plans)
+		return (&Resolver{Catalog: c}).evaluate(ctx, evaluation.Plans)
 	}
 }
 
 var cancelled = errors.New("cancelled")
+
+func catalog(ctx context.Context) (cfg config.Config, c *library.Catalog, err error) {
+	if ctx.Err() != nil {
+		return cfg, nil, cancelled
+	}
+	cfg, err = config.LoadResolved("")
+	if err != nil {
+		return cfg, nil, ConfigError
+	}
+	// ScanConfig skips symlink entries, but a parent of a scan root can redirect
+	// the entire walk. Keep missing directories optional as in the library.
+	for _, dir := range []string{cfg.ModelDir, cfg.IRDir, cfg.RigDir, cfg.PresetDir} {
+		if dir == "" {
+			continue
+		}
+		if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) && !dsp.DirectAssetPath(dir) {
+			return cfg, nil, libraryError
+		}
+	}
+	c, err = library.ScanConfig(cfg)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || cfg.ModelDir == "" && cfg.IRDir == "" {
+			return cfg, nil, NoMatch
+		}
+		return cfg, nil, libraryError
+	}
+	if ctx.Err() != nil {
+		return cfg, nil, cancelled
+	}
+	return cfg, c, nil
+}

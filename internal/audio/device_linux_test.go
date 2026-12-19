@@ -221,7 +221,7 @@ func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnos
 	screen := &screenProbe{name: name, ready: make(chan struct{}), meter: make(chan struct{}, 1)}
 	life, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	done := make(chan error, 1)
-	go func() { done <- controlTUI(life, r, in, screen, "", preset, nil, nil); close(done) }()
+	go func() { done <- controlTUI(life, r, in, screen, "", preset, nil, nil, nil, nil); close(done) }()
 	defer func() { cancel(); <-done }()
 	select {
 	case <-screen.ready:
@@ -242,7 +242,7 @@ func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnos
 		keys  string
 		level int32
 	}{
-		{"u", 1}, {strings.Repeat("\x1b[D", 20), 2}, {"0", 1}, {"m", 0}, {"u", 1}, {"q", 0},
+		{"u", 1}, {strings.Repeat("\x1b[D", 20), 2}, {"00", 1}, {"m", 0}, {"u", 1}, {"q", 0},
 	} {
 		if _, err := keys.WriteString(step.keys); err != nil {
 			t.Fatal(err)
@@ -297,7 +297,7 @@ func TestTUIStreamFault(t *testing.T) {
 	defer cancel()
 	screen := &screenProbe{name: "BYPASS", ready: make(chan struct{})}
 	done := make(chan error, 1)
-	go func() { done <- controlTUI(ctx, r, in, screen, "", config.Preset{}, nil, nil) }()
+	go func() { done <- controlTUI(ctx, r, in, screen, "", config.Preset{}, nil, nil, nil, nil) }()
 	select {
 	case <-screen.ready:
 		if _, err := keys.WriteString("tu"); err != nil {
@@ -351,7 +351,7 @@ func testTUIInputEOF(t *testing.T, preset config.Preset, name string, want float
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	screen := &screenProbe{name: name, ready: make(chan struct{})}
 	done := make(chan error, 1)
-	go func() { done <- controlTUI(ctx, r, in, screen, "", preset, nil, nil); close(done) }()
+	go func() { done <- controlTUI(ctx, r, in, screen, "", preset, nil, nil, nil, nil); close(done) }()
 	defer func() { cancel(); <-done }()
 	select {
 	case <-screen.ready:
@@ -458,6 +458,7 @@ func TestNullTuner(t *testing.T) {
 			s.started = true
 			for range 2 {
 				gen := r.active.Load().ToggleTuner()
+				a.setActive(true)
 				deadline := time.Now().Add(3 * time.Second)
 				for a.latest().Generation != gen && time.Now().Before(deadline) {
 					time.Sleep(time.Millisecond)
@@ -467,7 +468,56 @@ func TestNullTuner(t *testing.T) {
 					t.Fatal(p)
 				}
 				r.active.Load().ToggleTuner()
+				a.setActive(false)
 			}
 		})
+	}
+}
+
+func TestTerminalInputConcurrentClose(t *testing.T) {
+	in, keys, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keys.Close()
+	input := terminalInput{File: in}
+	fd := in.Fd()
+	if input.Fd() != fd {
+		t.Fatal("wrong terminal descriptor")
+	}
+	start := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		<-start
+		done <- in.Close()
+	}()
+	close(start)
+	for range 100 {
+		got := input.Fd()
+		if got == ^uintptr(0) {
+			break
+		}
+		if got != fd {
+			t.Fatalf("unexpected descriptor %d", got)
+		}
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if input.Fd() != ^uintptr(0) {
+		t.Fatal("returned closed descriptor")
+	}
+}
+
+func TestDuplexScheduling(t *testing.T) {
+	for _, value := range []string{"", "true", "0", "1"} {
+		t.Setenv("FRETTY_AUDIO_RT", value)
+		want := malgo.ThreadPriorityDefault
+		if value == "1" {
+			want = malgo.ThreadPriorityRealtime
+		}
+		if duplexContext(false).ThreadPriority != want || duplexContext(true).ThreadPriority != malgo.ThreadPriorityDefault {
+			t.Fatal(value)
+		}
 	}
 }

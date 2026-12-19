@@ -44,10 +44,14 @@ func (p *panel) switchTuner() {
 func (p *panel) toggleTuner() {
 	p.menuOpen = false
 	p.editNotice = ""
+	p.resumeBeat = p.resumeBeat || p.clicking
 	p.clicking = false
 	p.generation = p.controls.ToggleTuner()
+	if p.setTuning != nil {
+		p.setTuning(p.tuning())
+	}
 	p.meterModeChanged = true
-	p.tunerDisplay = tunerDisplay{}
+	p.tunerDisplay = tunerDisplay{set: p.set, target: p.target}
 }
 
 func (p *panel) selectTarget(target int) {
@@ -198,7 +202,7 @@ func (p panel) tunerLines(w int, state string) []string {
 		for i := 6; i >= 1; i-- {
 			notes = append(notes, fmt.Sprintf("%d:%s", i, tuner.NoteName(set.strings[i-1])))
 		}
-		lines = append(lines, center(strings.Join(notes, " ")), "")
+		lines = append(lines, center(strings.Join(notes, " ")), section("PITCH", w))
 	}
 
 	value, hint := "Pitch  Waiting for input", "Play one string at a time"
@@ -221,9 +225,16 @@ func (p panel) tunerLines(w int, state string) []string {
 	if p.height == 10 && clip != "" {
 		gauge = tunerGauge(pitch, w-ansi.StringWidth(clip)-2) + "  " + clip
 	}
+	if pitch.Hz == 0 && p.interrupted() {
+		hint = "Muted · " + p.muteReason
+	}
 	lines = append(lines, center(gauge), center(hint))
 	if p.height >= 12 || (p.height == 11 && clip != "") {
-		lines = append(lines, center(clip))
+		if clip == "" {
+			lines = append(lines, section("LEVELS", w))
+		} else {
+			lines = append(lines, center(clip))
+		}
 	}
 	keys := p.muteKey()
 	if w >= 52 {
@@ -247,7 +258,8 @@ func (p panel) tunerLines(w int, state string) []string {
 		meterRow("POST", p.current.Output, p.held.Output, w),
 	)
 	hints := []string{center("F6 Guide 0 Chromatic 1–6 Lock"), center("F7− F8+ F9=440 Hz d Drop D  t Back")}
-	if p.take.Path != "" && p.take.Err == nil && !p.take.Busy() && p.recorder != nil {
+	// A preview needs its own return instructions on compact terminals.
+	if p.take.Path != "" && p.take.Err == nil && !p.take.Busy() && p.recorder != nil && (p.browser == nil || p.browser.session.Return == nil) {
 		saved := p.recordingLines(w)
 		lines = append(lines, saved[1:]...)
 		if len(lines)+2 <= p.height {

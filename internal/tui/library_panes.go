@@ -61,15 +61,9 @@ func assetLabels(c *library.Catalog) map[string]string {
 }
 
 func (b *browser) fileRows(rows, width int) []string {
-	list := make([]string, rows)
-	n := min(rows, len(b.ids))
-	start := min(max(0, b.cursor-n/2), len(b.ids)-n)
-	for j, id := range b.ids[start : start+n] {
+	return b.list.lines(b.cursor, width, rows, func(id, width int) string {
 		e := b.session.Entries[id]
-		mark, fav := "  ", " "
-		if start+j == b.cursor {
-			mark = "› "
-		}
+		fav := " "
 		if e.Favorite {
 			fav = "★"
 		}
@@ -77,7 +71,7 @@ func (b *browser) fileRows(rows, width int) []string {
 		if e.Kind == "preset" || e.Kind == "rig" {
 			name, extra = b.session.RelativePath(e.Path), e.Name
 		}
-		prefix := fmt.Sprintf("%s%s %-6s %s", mark, fav, e.Kind, b.labels[e.Path])
+		prefix := fmt.Sprintf("%s %-6s %s", fav, e.Kind, b.labels[e.Path])
 		body := fmt.Sprintf("%q  %q", name, extra)
 		if e.Kind == "nam" && strings.TrimSpace(e.Model) != "" {
 			space := width - ansi.StringWidth(prefix)
@@ -86,9 +80,8 @@ func (b *browser) fileRows(rows, width int) []string {
 				body = ansi.Truncate(body, space-2-ansi.StringWidth(model), "…") + "  " + model
 			}
 		}
-		list[j] = prefix + body
-	}
-	return list
+		return prefix + body
+	})
 }
 
 func joinPanes(left, right []string, lw, rw int) []string {
@@ -129,7 +122,7 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 	if e.Path == "" {
 		return []string{"File details", "No selection"}
 	}
-	rows := []string{fmt.Sprintf("Candidate %s %d/%d %d B", strings.ToUpper(e.Kind), b.cursor+1, len(b.ids), e.Bytes)}
+	rows := []string{fmt.Sprintf("Selected %s %d/%d %d B", strings.ToUpper(e.Kind), b.cursor+1, len(b.ids), e.Bytes)}
 	add := func(label, value string) {
 		if strings.TrimSpace(value) == "" {
 			value = "Unknown"
@@ -143,6 +136,9 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 		warnings = []string{warnings[0], fmt.Sprintf("%d more  a Details", len(warnings)-1)}
 	}
 	rows = append(rows, warnings...)
+	if e.Kind == "nam" || e.Kind == "ir" {
+		rows[0] += " · " + assetRole(e)
+	}
 	add("Name", e.Name)
 	add("Relative path", b.session.RelativePath(e.Path))
 	add("Author", e.Author)
@@ -195,7 +191,7 @@ func (b *browser) rigRows(compact bool) []string {
 	}
 	title := "←→ Draft Rig"
 	if b.unsaved() {
-		title += "*Unsaved"
+		title = "←→ Unsaved draft"
 	}
 	if first > 0 {
 		title += fmt.Sprintf("…↑%d", first)
@@ -208,6 +204,9 @@ func (b *browser) rigRows(compact bool) []string {
 	}
 	rows := []string{title + " " + strconv.Quote(q.Name)}
 	if len(blocks) == 0 {
+		if b.newRig() {
+			return []string{"Empty Rig · Advanced editor", "1 Full Rig  2 Head + Cab"}
+		}
 		return append(rows, "Empty")
 	}
 	for i := first; i < end; i++ {
@@ -219,8 +218,15 @@ func (b *browser) rigRows(compact bool) []string {
 		if x.Bypass {
 			state = "BYP"
 		}
-		if role == "" {
-			role = "unset"
+		if role == "" || role == "unknown" {
+			role = "Unknown"
+		}
+		if len(blocks) == 1 && role == "amp_head" {
+			role = "Head"
+			state += " · Cab IR missing"
+			if !x.Bypass {
+				state = "Cab IR missing"
+			}
 		}
 		name := filepath.Base(x.File)
 		if x.File == "" {
@@ -231,7 +237,44 @@ func (b *browser) rigRows(compact bool) []string {
 	return rows
 }
 
-const candidateHeading = "↑↓ Candidate"
+const candidateHeading = "↑↓ Selected"
+
+// Keep each key with its label. The selected stage can differ from the
+// candidate in the file list, and only a complete split opens the mixer.
+func (b *browser) stageKeys(width int) string {
+	blocks := b.draft.Preset.Rig.Blocks
+	if len(blocks) == 0 {
+		return ""
+	}
+	stage := blocks[b.draft.Index]
+	mix := ""
+	if b.canOpenMixer() {
+		mix = " c Mix"
+	}
+	keys := "z Role"
+	if stage.Kind == "nam" {
+		size := stage.Size
+		if size == "" {
+			size = "default"
+		}
+		detail := strings.TrimSpace(size + " " + stage.Role)
+		keys = "n Role z Size"
+		for _, label := range []string{"n Role z Size " + detail, "n Role z " + detail, "n Role z Size " + size} {
+			if ansi.StringWidth(label+mix) <= width {
+				keys = label
+				break
+			}
+		}
+	}
+	keys += mix
+	if ansi.StringWidth(keys) > width {
+		return ""
+	}
+	if ansi.StringWidth(keys+" w Branch") <= width {
+		keys += " w Branch"
+	}
+	return keys
+}
 
 func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int, muted bool) []string {
 	e := b.entry()
@@ -240,7 +283,7 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 	left := []string{candidateHeading}
 	if len(b.ids) > 0 {
 		if ansi.StringWidth(left[0]+" "+selection) > w && b.labels[e.Path] != "" {
-			left[0] = "Candidate"
+			left[0] = "Selected"
 		}
 		left[0] += " " + selection
 	}
@@ -267,13 +310,18 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 	switch {
 	case b.session.Offline:
 		route = "Offline"
-	case b.switching || b.session.Return != nil || b.session.Next != nil:
+	case b.session.Return != nil && !b.switching && b.session.Next == nil:
+		route = "Preview · y Keep / n Revert"
+	case b.switching || b.session.Next != nil:
 		route = "Switching"
 		if muted {
 			route += " Muted"
 		}
 	case muted:
 		route = "Muted"
+		if bodyHeight >= 12 {
+			route += " · Playing " + strconv.Quote(b.original.Name)
+		}
 	}
 	var alerts []string
 	if warning != "" {
@@ -303,12 +351,17 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		}
 		left = append(left, rig...)
 	}
+	// Keep the history shortcuts visible when there is only one spare row.
+	const keyRows = 2 + 1 + 1 // primary actions, stage keys, library keys
+	sharedStage := false
 	if route != "" {
 		if important && len(left)+len(alerts)+3 == bodyHeight {
 			route = ansi.Truncate(route, 14, "…") + "  " + status
-		} else if muted || b.session.Offline {
-			route += "  " + controls[2]
-			controls = append(controls[:2], controls[3:]...)
+		} else if (muted || b.session.Offline) && len(left)+len(alerts)+2+keyRows > bodyHeight {
+			if keys := b.stageKeys(w - ansi.StringWidth(route) - 2); keys != "" {
+				route += "  " + keys
+				sharedStage = true
+			}
 		}
 		left = append(left, route)
 	}
@@ -317,6 +370,11 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		left = append(left, status)
 	}
 	left = append(left, controls[:2]...)
+	if !sharedStage && len(left) < bodyHeight {
+		if stage := b.stageKeys(w); stage != "" {
+			left = append(left, stage)
+		}
+	}
 	for _, line := range controls[2:] {
 		if len(left) >= bodyHeight {
 			break
@@ -327,6 +385,10 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		right = append(right, b.filePreview(e, bodyHeight-len(right))...)
 		for len(left) < len(right) {
 			left = append(left, "")
+		}
+		if len(left) < bodyHeight {
+			// Join the horizontal rule to the existing pane separator.
+			header = append(header, divider+border.Render(strings.Repeat("─", w)+"┬"+strings.Repeat("─", width-w-2)))
 		}
 		return append(header, joinPanes(left, right, w, width-w-3)...)
 	}

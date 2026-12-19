@@ -561,3 +561,185 @@ func TestSwitchLibraryPreservesStateOnFailure(t *testing.T) {
 		t.Fatal("previous search not saved")
 	}
 }
+
+func TestRigSlotsSelection(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root, fixtureRig := fixture(t)
+	asset := fixtureRig.Rig.Blocks[0].File
+	scan := func(dir string) *Catalog {
+		t.Helper()
+		c, err := Scan(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	writeRig := func(name string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"schema_version":1,"name":"Same","input_db":0,"output_db":-18,"blocks":[{"id":"amp","kind":"nam","file":%q}]}`, asset)
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"b.json", "c.json", "d.json"} {
+		writeRig(name)
+	}
+	s := &Session{Catalog: scan(root)}
+	path, err := s.selectionPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"tab":"rig","views":{"rig":{"query":"Same"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.RestoreSelection()
+	for i := range RigSlotCount {
+		if _, status := s.ResolveRigSlot(i); status != RigSlotEmpty {
+			t.Fatal(status)
+		}
+	}
+	paths := []string{"d.json", "b.json", "c.json"}
+	for i, name := range paths {
+		id := slices.IndexFunc(s.Entries, func(e Entry) bool { return e.Path == filepath.Join(root, name) })
+		if id < 0 {
+			t.Fatal(s.Entries)
+		}
+		entry := s.Entries[id]
+		if err := s.AssignRigSlot(i, entry); err != nil {
+			t.Fatal(err)
+		}
+		s.MarkRecent(id)
+		s.ToggleFavorite(id)
+	}
+	s.EnableAsyncSelection()
+	if err := s.QueueSelection(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSelection(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(i int, status RigSlotStatus, path string) {
+		t.Helper()
+		got, state := s.ResolveRigSlot(i)
+		if state != status || path != "" && filepath.Base(got.Path) != path {
+			t.Fatal(i, got.Path, state, path, status)
+		}
+	}
+	writeRig("a.json") // Every old catalog index shifts.
+	s.ReplaceCatalog(scan(root))
+	for i, name := range paths {
+		check(i, RigSlotReady, name)
+	}
+	s = &Session{Catalog: scan(root)}
+	s.RestoreSelection()
+	for i, name := range paths {
+		check(i, RigSlotReady, name)
+		entry, _ := s.ResolveRigSlot(i)
+		if !entry.Favorite || entry.Recent == 0 || s.View("rig").Query != "Same" {
+			t.Fatal(entry, s.View("rig"))
+		}
+	}
+
+	if err := os.Rename(filepath.Join(root, "b.json"), filepath.Join(root, "renamed.json")); err != nil {
+		t.Fatal(err)
+	}
+	preset := fmt.Sprintf(`{"schema_version":1,"name":"Same","input_db":0,"output_db":-18,"model_file":%q}`, asset)
+	if err := os.WriteFile(filepath.Join(root, "c.json"), []byte(preset), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(root, "d.json")
+	body, err := os.ReadFile(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bad, bytes.ReplaceAll(body, []byte("Same"), []byte("Edited")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.ReplaceCatalog(scan(root))
+	check(0, RigSlotChanged, "d.json")
+	if err := os.WriteFile(bad, []byte("invalid Rig"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.ReplaceCatalog(scan(root))
+	check(0, RigSlotChanged, "")
+	check(1, RigSlotMissing, "")
+	check(2, RigSlotChanged, "")
+	entry, _ := s.ResolveRigSlot(2)
+	if entry.Kind != "preset" || s.AssignRigSlot(2, entry) == nil {
+		t.Fatal("not a Rig", entry)
+	}
+
+	other := scan(t.TempDir())
+	next, err := other.PrepareSelection(s.Catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SwitchLibrary(next); err != nil {
+		t.Fatal(err)
+	}
+	check(0, RigSlotEmpty, "")
+	home, err := scan(root).PrepareSelection(s.Catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SwitchLibrary(home); err != nil {
+		t.Fatal(err)
+	}
+	check(0, RigSlotChanged, "")
+	check(1, RigSlotMissing, "")
+	check(2, RigSlotChanged, "")
+	s.ClearRigSlot(1)
+	check(1, RigSlotEmpty, "")
+	check(2, RigSlotChanged, "")
+}
+
+func TestRestoreInvalidActiveQuery(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	c := &Catalog{roots: []string{t.TempDir()}}
+	s := &Session{Catalog: c}
+	s.SetView("nam", TabView{Query: "bad\nfilter", QueryHistory: []string{"clean"}, FavoritesOnly: true})
+	s.SetView("ir", TabView{Query: strings.Repeat("x", QueryInputLimit+1), RecentFirst: true})
+	legacy := strings.Repeat("x", QueryInputLimit-1) + "春"
+	s.SetView("rig", TabView{Query: legacy})
+	if err := s.SaveSelection(); err != nil {
+		t.Fatal(err)
+	}
+	next := &Session{Catalog: c}
+	if err := next.readSelection(); err != nil {
+		t.Fatal(err)
+	}
+	if v := next.View("nam"); v.Query != "" || !v.FavoritesOnly || !slices.Equal(v.QueryHistory, []string{"clean"}) {
+		t.Errorf("current format: %+v", v)
+	}
+	if v := next.View("ir"); v.Query != "" || !v.RecentFirst || len(v.QueryHistory) != 0 {
+		t.Errorf("legacy format: %+v", v)
+	}
+	if v := next.View("rig"); v.Query != legacy || !slices.Equal(v.QueryHistory, []string{legacy}) {
+		t.Error("lost final multibyte character", v)
+	}
+}
+
+func TestCommitQueryPrunesOnlyMatchingDeletion(t *testing.T) {
+	s := &Session{}
+	tabs := []string{"nam"}
+	s.CommitQuery("nam", "clean")
+	s.DeleteQueries(tabs, "clean")
+	s.CommitQuery("nam", "clean")
+	if s.CanUndoQueryDeletion() {
+		t.Fatal("repeated search left an empty undo step")
+	}
+	s.DeleteQueries(tabs, "clean")
+	s.UndoQueryDeletion()
+	s.CommitQuery("nam", "")
+	s.CommitQuery("ir", "clean")
+	if !s.CanRedoQueryDeletion() {
+		t.Fatal("clearing a filter or searching another tab discarded redo")
+	}
+	s.CommitQuery("nam", "clean")
+	if s.CanRedoQueryDeletion() {
+		t.Fatal("repeated search left an empty redo step")
+	}
+}

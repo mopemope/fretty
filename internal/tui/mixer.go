@@ -24,12 +24,18 @@ const (
 	mixAlign
 )
 
-func (b *browser) openMixer() {
+func (b *browser) canOpenMixer() bool {
 	r := b.draft.Preset.Rig
-	if split, err := r.SplitIndex(); err != nil || split == len(r.Blocks) {
+	split, err := r.SplitIndex()
+	return err == nil && split < len(r.Blocks)
+}
+
+func (b *browser) openMixer() {
+	if !b.canOpenMixer() {
 		b.status = "Check L/R branches"
 		return
 	}
+	r := b.draft.Preset.Rig
 	m := dsp.DefaultMixer()
 	if r.Mixer != nil {
 		m = *r.Mixer

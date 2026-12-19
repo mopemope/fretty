@@ -96,14 +96,14 @@ func render(ctx context.Context, p config.Preset, dry []float32) Measurement {
 	return measure(l, r)
 }
 func Evaluate(c *library.Catalog, specs []PlanSpec, stage bool) Result {
-	r := evaluate(context.Background(), c, specs)
+	r := (&Resolver{Catalog: c}).evaluate(context.Background(), specs)
 	if stage {
 		r.Stage()
 	}
 	return r
 }
-func evaluate(ctx context.Context, c *library.Catalog, specs []PlanSpec) Result {
-	r, presets := resolvePlans(c, specs)
+func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
+	r, presets := a.resolvePlans(ctx, specs)
 	if r.Code != "ok" {
 		return r
 	}

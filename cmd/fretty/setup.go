@@ -28,7 +28,7 @@ const (
 	pactlTimeout  = 3 * time.Second
 	pactlMaxSize  = 1 << 20
 	setupFallback = "For manual setup, run fretty config init if needed and follow the README. For a silent demo, run fretty tui --demo."
-	setupPlayback = "Turn the physical volume down and switch DIRECT MONITOR and LOOPBACK off.\nRun fretty tui. Verify MUTE, silence and PRE input. Press u to listen, then m to mute."
+	setupPlayback = "Turn the physical volume down and switch DIRECT MONITOR and LOOPBACK off.\nRun fretty tui. Verify Muted, silence and PRE input. Press u to listen, then m to mute."
 )
 
 var (
@@ -78,7 +78,7 @@ func listPactl(kind string) ([]byte, error) {
 	err := cmd.Run()
 	switch {
 	case errors.Is(err, exec.ErrNotFound):
-		return nil, errors.New("pactl was not found. Install a version with JSON output")
+		return nil, errors.New("pactl was not found. Use PulseAudio 16 or newer for JSON output")
 	case out.exceeded || stderr.exceeded:
 		return nil, errPactlSize
 	case ctx.Err() != nil:
@@ -86,7 +86,7 @@ func listPactl(kind string) ([]byte, error) {
 	case err != nil:
 		reason := terminalLabel(stderr.data.String())
 		if reason == "" {
-			reason = err.Error()
+			reason = terminalLabel(err.Error())
 		}
 		return nil, fmt.Errorf("pactl could not list %s as JSON: %s", kind, reason)
 	}
@@ -120,20 +120,26 @@ func parseSetupDevices(data []byte, kind string) ([]setupDevice, error) {
 		}
 		// Sources name the sink they monitor, or have an empty string.
 		// Sinks name their own monitor source even for physical outputs.
-		if kind == "sources" && (entry.Monitor == nil || *entry.Monitor != "") {
+		if entry.Monitor == nil || kind == "sources" && *entry.Monitor != "" {
+			continue
+		}
+		if kind == "sinks" && strings.TrimSpace(*entry.Monitor) == "" {
 			continue
 		}
 		fields := strings.Fields(entry.SampleSpec)
-		if len(fields) != 3 || !strings.HasSuffix(fields[1], "ch") {
+		if len(fields) != 3 || !strings.HasSuffix(fields[1], "ch") || !strings.HasSuffix(fields[2], "Hz") {
+			continue
+		}
+		if rate, err := strconv.ParseUint(strings.TrimSuffix(fields[2], "Hz"), 10, 32); err != nil || rate == 0 {
 			continue
 		}
 		n, err := strconv.Atoi(strings.TrimSuffix(fields[1], "ch"))
 		channels := strings.Split(entry.ChannelMap, ",")
-		if err != nil || n < 1 || n > 32 || n != len(channels) || entry.ChannelMap == "n/a" {
+		if err != nil || n < 1 || n > 32 || n != len(channels) {
 			continue
 		}
 		if slices.ContainsFunc(channels, func(channel string) bool {
-			return channel == "" || channel != terminalLabel(channel)
+			return channel == "" || channel == "n/a" || channel != terminalLabel(channel)
 		}) {
 			continue
 		}
@@ -177,7 +183,7 @@ func runSetup(in *os.File, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, err)
+		fmt.Fprintln(stderr, terminalLabel(err.Error()))
 		fmt.Fprintln(stderr, setupFallback)
 		return 1
 	}
@@ -216,7 +222,10 @@ func setupTerminal(in *os.File, stdout io.Writer) error {
 	if ctx.Err() != nil {
 		return errSetupCanceled
 	}
-	if err := config.SaveSetup(path, audio); err != nil {
+	if err := config.SaveSetupContext(ctx, path, audio); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return errSetupCanceled
+		}
 		return fmt.Errorf("Could not create configuration %q: %w", path, err)
 	}
 	fmt.Fprintf(out, "Saved BYPASS configuration to %q.\n%s\n", path, setupPlayback)
@@ -261,47 +270,52 @@ func (out setupTerminalOutput) Write(p []byte) (int, error) {
 func setupWizard(in io.Reader, out io.Writer, path string, inputs, outputs []setupDevice) (config.Audio, error) {
 	keys := &setupInput{reader: bufio.NewReader(in)}
 	inputLabels, outputLabels := deviceLabels(inputs), deviceLabels(outputs)
-	input, err := setupSelect(keys, out, "Audio input", inputLabels)
-	if err != nil {
-		return config.Audio{}, err
-	}
-	// PulseAudio can remap source positions for the capture stream, so list
-	// the stream channel indices without borrowing names from the source map.
-	channels := make([]string, inputs[input].Channels)
-	for i := range channels {
-		channels[i] = fmt.Sprintf("Channel %d", i+1)
-	}
-	channel, err := setupSelect(keys, out, "Input channel", channels)
-	if err != nil {
-		return config.Audio{}, err
-	}
-	output, err := setupSelect(keys, out, "Stereo output", outputLabels)
-	if err != nil {
-		return config.Audio{}, err
-	}
-	audio := config.Audio{InputDevice: inputs[input].Name, InputChannel: channel, OutputDevice: outputs[output].Name}
-	if err := audio.ValidatePlayback(); err != nil {
-		return config.Audio{}, err
-	}
-	_, err = fmt.Fprintf(out, "\nReview & save\n  File %q\n  Input %s\n  Channel %d (input_channel = %d)\n  Output %s\n  %d Hz / %d frames / BYPASS\n",
-		path, inputLabels[input], channel+1, channel, outputLabels[output],
-		config.DefaultSampleRateHz, config.DefaultBlockFrames)
-	if err != nil {
-		return config.Audio{}, err
-	}
+selectDevices:
 	for {
-		if _, err := fmt.Fprint(out, "Press Enter to save or Esc to cancel: "); err != nil {
-			return config.Audio{}, err
-		}
-		line, err := keys.line(out)
+		input, err := setupSelect(keys, out, "Audio input", inputLabels)
 		if err != nil {
 			return config.Audio{}, err
 		}
-		if line == "" {
-			break
+		// PulseAudio can remap source positions for the capture stream, so list
+		// the stream channel indices without borrowing names from the source map.
+		channels := make([]string, inputs[input].Channels)
+		for i := range channels {
+			channels[i] = fmt.Sprintf("Channel %d", i+1)
+		}
+		channel, err := setupSelect(keys, out, "Input channel", channels)
+		if err != nil {
+			return config.Audio{}, err
+		}
+		output, err := setupSelect(keys, out, "Stereo output", outputLabels)
+		if err != nil {
+			return config.Audio{}, err
+		}
+		audio := config.Audio{InputDevice: inputs[input].Name, InputChannel: channel, OutputDevice: outputs[output].Name}
+		if err := audio.ValidatePlayback(); err != nil {
+			return config.Audio{}, err
+		}
+		_, err = fmt.Fprintf(out, "\nReview & save\n  File %q\n  Input %s\n  Channel %d (input_channel = %d)\n  Output %s\n  %d Hz / %d frames / BYPASS\n",
+			path, inputLabels[input], channel+1, channel, outputLabels[output],
+			config.DefaultSampleRateHz, config.DefaultBlockFrames)
+		if err != nil {
+			return config.Audio{}, err
+		}
+		for {
+			if _, err := fmt.Fprint(out, "Enter to save, b + Enter to reselect devices, Esc to cancel: "); err != nil {
+				return config.Audio{}, err
+			}
+			line, err := keys.line(out, true)
+			if err != nil {
+				return config.Audio{}, err
+			}
+			switch line {
+			case "":
+				return audio, nil
+			case "b":
+				continue selectDevices
+			}
 		}
 	}
-	return audio, nil
 }
 
 func deviceLabels(devices []setupDevice) []string {
@@ -329,7 +343,7 @@ func setupSelect(keys *setupInput, out io.Writer, title string, labels []string)
 		if _, err := fmt.Fprintf(out, "Enter a number (1–%d), then Enter. Esc cancels: ", len(labels)); err != nil {
 			return 0, err
 		}
-		value, err := keys.line(out)
+		value, err := keys.line(out, false)
 		if err != nil {
 			return 0, err
 		}
@@ -344,7 +358,7 @@ type setupInput struct {
 	previousCR bool
 }
 
-func (keys *setupInput) line(out io.Writer) (string, error) {
+func (keys *setupInput) line(out io.Writer, review bool) (string, error) {
 	var line []byte
 	invalid := false
 	for {
@@ -377,7 +391,7 @@ func (keys *setupInput) line(out io.Writer) (string, error) {
 				line = line[:len(line)-1]
 				echo = "\b \b"
 			}
-		case key >= '0' && key <= '9' && len(line) < 10 && !invalid:
+		case (key >= '0' && key <= '9' || review && key == 'b') && len(line) < 10 && !invalid:
 			line = append(line, key)
 			echo = string(key)
 		default:

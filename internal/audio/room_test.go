@@ -141,3 +141,59 @@ func BenchmarkRoomPhase(b *testing.B) {
 		}
 	}
 }
+
+func TestCabStereoTail(t *testing.T) {
+	const n = 4096
+	rig := roomRig(t, n, 1)
+	rig.Blocks[2].Role = "cab"
+	m := prepared(t, rig)
+	m.SetMuted(false)
+	l, r := make([]float32, n+512), make([]float32, n+512)
+	run := func(start, end int) {
+		t.Helper()
+		if ok, muted := m.ProcessStereoGeneration(l[start:end], r[start:end], l[start:end], m.Generation()); !ok || muted {
+			t.Fatal(start, end)
+		}
+	}
+	l[0] = .5
+	run(0, 193)
+	run(193, len(l))
+	for i := range l {
+		var a, b float32
+		switch i {
+		case 0:
+			a, b = .25, .25
+		case n - 1:
+			a, b = .125, -.25
+		}
+		if !(math.Abs(float64(l[i]-a)) < 1e-6 && math.Abs(float64(r[i]-b)) < 1e-6) {
+			t.Fatal(i, l[i], r[i])
+		}
+	}
+	// Bypass after the midpoint sum, before the next FFT. Both pending
+	// channels must stay silent after the stage is switched back on.
+	clear(l)
+	clear(r)
+	l[0] = .5
+	run(0, 193)
+	edit := m.Settings()
+	for _, bypass := range []bool{true, false} {
+		edit.Blocks[2].Bypass = bypass
+		if err := m.UpdateEffects(edit); err != nil {
+			t.Fatal(err)
+		}
+		clear(l)
+		clear(r)
+		end := len(l)
+		if bypass {
+			end = 1
+		}
+		run(0, end)
+		if slices.ContainsFunc(l, nonzero) || slices.ContainsFunc(r, nonzero) {
+			t.Fatal("replayed tail", bypass)
+		}
+	}
+	if a := testing.AllocsPerRun(100, func() { m.ProcessStereoGeneration(l[:128], r[:128], l[:128], m.Generation()) }); a != 0 {
+		t.Fatal(a)
+	}
+}

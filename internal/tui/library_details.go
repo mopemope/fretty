@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"strings"
 
+	"charm.land/bubbles/v2/viewport"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
@@ -20,6 +22,7 @@ type detailPage struct {
 // Details are a snapshot of the selected catalog entry, independent of the
 // draft stage. No file access or metadata lookup during rendering.
 type entryDetails struct {
+	credit     string
 	pages      []detailPage
 	page       int
 	field, top int
@@ -27,19 +30,61 @@ type entryDetails struct {
 	rows       []string
 }
 
+func knownRole(value string) string {
+	if value == "unknown" {
+		return "Unknown"
+	}
+	return known(value)
+}
+
 func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
+	return entryDetailsFor(c, e, nil)
+}
+
+// chooserEntryDetails checks Rig stages against the files this chooser
+// scanned. A kind it never scans, such as IRs in Tones, stays Unchecked.
+func chooserEntryDetails(info map[namChoice]library.Entry, e library.Entry) *entryDetails {
+	c := &library.Catalog{Dir: filepath.Dir(e.Path)}
+	scanned := make(map[string]bool)
+	for _, other := range info {
+		if other.Kind != "rig" {
+			c.Entries = append(c.Entries, other)
+			scanned[other.Kind] = true
+		}
+	}
+	return entryDetailsFor(c, e, scanned)
+}
+
+// A nil scanned map treats the catalog as covering every stage kind.
+func entryDetailsFor(c *library.Catalog, e library.Entry, scanned map[string]bool) *entryDetails {
 	rel := c.RelativePath(e.Path)
 	author := "Author"
 	if e.Kind == "rig" {
 		author = "Stage authors"
 	}
 	d := &entryDetails{pages: make([]detailPage, 1, 1+len(e.Stages))}
+	switch e.CreditState {
+	case assetcredit.Invalid:
+		d.credit = "Credit could not be verified"
+	case assetcredit.Verified:
+		d.credit = "Verified import"
+	default:
+		if e.Kind == "nam" || e.Kind == "ir" {
+			d.credit = "No credit"
+			if e.Author != "" || e.Source != "" || e.License != "" {
+				d.credit = "Embedded"
+			}
+		}
+	}
 	d.pages[0].fields = []detailField{
 		{"Relative path", rel}, {author, e.Author}, {"Source", e.Source},
 		{"Terms", e.License}, {"SHA256", e.Hash},
 	}
 	if e.Kind == "nam" {
 		d.pages[0].fields = append(d.pages[0].fields, detailField{"Make", e.Make}, detailField{"Model", e.Model})
+	}
+	if e.Kind == "nam" || e.Kind == "ir" {
+		d.pages[0].fields = append(d.pages[0].fields, detailField{"Role", assetRole(e)})
 	}
 	for i, stage := range e.Stages {
 		path, lookup := stagePaths(e.Path, stage.Path)
@@ -55,11 +100,15 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 			})
 			continue
 		}
+		status := stageHashStatus(c, stage, lookup)
+		if scanned != nil && !scanned[stage.Kind] && status == "Missing" {
+			status = "Unchecked"
+		}
 		d.pages = append(d.pages, detailPage{
-			heading: fmt.Sprintf("Stage %d/%d %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, stageHashStatus(c, stage, lookup)),
+			heading: fmt.Sprintf("Stage %d/%d %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, status),
 			fields: []detailField{
 				{"Path from Rig", path}, {"Author", stage.Author}, {"Source", stage.Source},
-				{"Terms", stage.License}, {"Saved SHA256", stage.SHA256},
+				{"Terms", stage.License}, {"Saved SHA256", stage.SHA256}, {"Role", knownRole(stage.Role)},
 			},
 		})
 	}
@@ -186,7 +235,6 @@ func scrollTop(key string, top, n, last int) int {
 
 func (d *entryDetails) move(key string, w, height int) {
 	n := d.layout(w, height)
-	last := max(0, len(d.rows)-n)
 	field := d.field
 	count := len(d.pages[d.page].fields)
 	switch key {
@@ -204,12 +252,29 @@ func (d *entryDetails) move(key string, w, height int) {
 		field = (field + count - 1) % count
 	case "right":
 		field = (field + 1) % count
-	case "1", "2", "3", "4", "5", "6", "7":
+	case "1", "2", "3", "4", "5", "6", "7", "8":
 		if index := int(key[0] - '1'); index < count {
 			field = index
 		}
 	default:
-		d.top = scrollTop(key, d.top, n, last)
+		v := viewport.New(viewport.WithWidth(w), viewport.WithHeight(n))
+		v.SetContentLines(d.rows)
+		v.SetYOffset(d.top)
+		switch key {
+		case "up":
+			v.ScrollUp(1)
+		case "down":
+			v.ScrollDown(1)
+		case "pgup":
+			v.PageUp()
+		case "pgdown":
+			v.PageDown()
+		case "home":
+			v.GotoTop()
+		case "end":
+			v.GotoBottom()
+		}
+		d.top = v.YOffset()
 	}
 	if field != d.field {
 		d.field, d.top, d.rows = field, 0, nil
@@ -219,11 +284,12 @@ func (d *entryDetails) move(key string, w, height int) {
 func (b *browser) detailLines(title string, w, height int) []string {
 	d := b.details
 	n := d.layout(w, height)
+	// Keep the original bytes, including spaces at wrap boundaries.
 	end := min(d.top+n, len(d.rows))
 	lines := make([]string, n+5)
 	lines[0] = title
 	name := d.pages[d.page].heading
-	if d.page == 0 {
+	if d.page == 0 && name == "" {
 		e := b.entry()
 		name = fmt.Sprintf("Details %d/%d %s %q", b.cursor+1, len(b.ids), e.Kind, e.Name)
 	}
@@ -238,8 +304,11 @@ func (b *browser) detailLines(title string, w, height int) []string {
 	}
 	copy(lines[3:], d.rows[d.top:end])
 	lines[n+3] = "1 Path 2 By 3 Source 4 Terms 5 SHA"
-	if len(fields) == 7 {
-		lines[n+3] = "1–5 Details 6 Make 7 Model"
+	if len(fields) == 8 {
+		lines[n+3] = "1–5 Details 6 Make 7 Model 8 Role"
+	}
+	if d.page == 0 && d.credit != "" && (d.field == 0 || b.pack != nil) {
+		lines[n+3] = d.credit
 	}
 	lines[n+4] = "←→ Field ↑↓ Scroll PgUp/Dn Esc Back"
 	if len(d.pages) > 1 {

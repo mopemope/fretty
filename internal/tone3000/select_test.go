@@ -263,6 +263,8 @@ func TestExchangeFailure(t *testing.T) {
 		{"redirect", 307, ""},
 		{"truncated", 200, `{"access_token":"mock-access"`},
 		{"missing token", 200, `{"token_type":"bearer","expires_in":10}`},
+		{"empty error with token", 200, strings.Replace(success, "{", `{"error":"",`, 1)},
+		{"null error with token", 200, strings.Replace(success, "{", `{"error":null,`, 1)},
 		{"error with token", 200, strings.Replace(success, "{", `{"error":"invalid_grant",`, 1)},
 		{"embedded space", 200, strings.Replace(success, "mock-access", "mock access", 1)},
 		{"line break", 200, strings.Replace(success, "mock-access", `mock\naccess`, 1)},

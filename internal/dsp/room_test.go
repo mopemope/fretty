@@ -21,7 +21,7 @@ func TestRoomReference(t *testing.T) {
 		want := slices.Clone(src)
 		newFIR(taps).process(want)
 		got := slices.Clone(src)
-		f := newRoom(taps)
+		f := newPartitioned(taps)
 		for i := 0; i < len(got); {
 			end := min(i+1+i%512, len(got))
 			f.process(got[i:end])
@@ -33,7 +33,7 @@ func TestRoomReference(t *testing.T) {
 			}
 		}
 		all := slices.Clone(src)
-		newRoom(taps).process(all)
+		newPartitioned(taps).process(all)
 		if !slices.Equal(all, got) {
 			t.Fatal("split", n)
 		}
@@ -57,7 +57,7 @@ func TestRoomResetMidHop(t *testing.T) {
 		for i := range taps {
 			taps[i] = float32(math.Cos(.23*float64(i)) * .01)
 		}
-		f := newRoom(taps)
+		f := newPartitioned(taps)
 		before := make([]float32, 2*partitions*hop+hop/2)
 		for i := range before {
 			before[i] = .5
@@ -87,7 +87,7 @@ func TestRoomHalfHopSchedule(t *testing.T) {
 	mid := ((len(taps) - 1) / hop) / 2
 	taps[(mid+1)*hop] = .25
 	taps[(mid+2)*hop] = .5
-	f := newRoom(taps)
+	f := newPartitioned(taps)
 	input := make([]float32, (mid+1)*hop)
 	input[0], input[hop] = .5, 1
 	f.process(input)

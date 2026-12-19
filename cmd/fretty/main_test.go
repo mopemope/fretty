@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,8 +81,8 @@ func TestRun(t *testing.T) {
 func TestVersion(t *testing.T) {
 	var out, errs bytes.Buffer
 	code := run([]string{"version"}, &out, &errs)
-	version := strings.TrimSpace(out.String())
-	if code != 0 || errs.Len() != 0 || version == "" || version == "(devel)" {
+	version, build, ok := strings.Cut(out.String(), "\n")
+	if code != 0 || errs.Len() != 0 || !ok || version == "" || version == "(devel)" || build != "NAM build: "+dsp.NAMBuild+"\n" {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, out.String(), errs.String())
 	}
 }
@@ -117,6 +118,10 @@ func TestPresetCommand(t *testing.T) {
 		{[]string{"tui", "--file", conflict, "--riff", "--compare", "a.nam", "b.nam"}, 1, "Clear model_file"},
 		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam"}, 2, "Usage"},
 		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", " "}, 2, "Usage"},
+		// Comparison uses neither a preset nor a Rig. Never drop them silently.
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--riff", "--compare", "a.nam", "b.nam"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--riff", "--compare", "a.nam", "b.nam"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--full-scale-dbu", "10", "--riff", "--compare", "a.nam", "b.nam"}, 2, "Usage"},
 		{[]string{"tui", "--file", cfg, "--compare", "a.nam", "b.nam"}, 2, "Usage"},
 		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam", "--diagnostics", report}, 2, "Usage"},
 		{[]string{"nam", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 2, "Usage"},
@@ -497,5 +502,116 @@ func TestExplicitTUIModel(t *testing.T) {
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(body, after) {
 		t.Fatal("device configuration changed", err)
+	}
+}
+
+func TestRigReferenceCommandsAreOffline(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	cfg, err := config.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append([]byte("rig_dir = 'rigs'\nmodel_dir = 'models'\n"), data...)
+	if err := os.WriteFile(cfg, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(cfg)
+	for _, name := range []string{"rigs", "models"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asset, err := os.ReadFile("../../internal/nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "models", "head.nam"), asset, 0600); err != nil {
+		t.Fatal(err)
+	}
+	const rig = `{"schema_version":1,"name":"portable","input_db":0,"output_db":-18,"blocks":[{"id":"amp","kind":"nam","file":"head.nam"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "rigs", "rig.json"), []byte(rig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(root, "backup.json")
+	dst := filepath.Join(root, "restored")
+	for _, args := range [][]string{
+		{"rig", "backup", "--out", backup},
+		{"rig", "restore", "--config", cfg, "--file", backup, "--check"},
+		{"rig", "restore", "--file", backup, "--out-dir", dst},
+	} {
+		var out, errs bytes.Buffer
+		if code := run(args, &out, &errs); code != 0 || errs.Len() != 0 || out.Len() == 0 {
+			t.Fatal(args, code, out.String(), errs.String())
+		}
+	}
+	if _, err := config.LoadRig(filepath.Join(dst, "rig.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAmpCLISelection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	const body = "model_file = 'configured.nam'\nmodel_dir = 'models'\nschema_version = 1\n[audio]\ninput_device = 'in'\noutput_device = 'out'\n"
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := []string{"tui", "--file", path}
+	model := "../../internal/nam/testdata/synthetic.nam"
+	for _, tc := range []struct {
+		args     []string
+		code     int
+		prepared bool
+	}{
+		{nil, 0, false}, {[]string{"--model", model}, 0, true}, {[]string{"--library"}, 1, false},
+		{[]string{"--library", "--model", model}, 2, false}, {[]string{"--model", model, "--library"}, 2, false},
+	} {
+		var stderr bytes.Buffer
+		invoked := false
+		code := runCLI(append(base, tc.args...), io.Discard, &stderr, func(cfg config.Config, _ io.Writer, interactive bool, diagnostics string, m *dsp.Mono) error {
+			invoked = true
+			if !interactive || diagnostics != "" || cfg.ConfiguredLibrary || cfg.LibraryDir != "" || cfg.Rig != nil || (m != nil) != tc.prepared {
+				t.Fatal(tc.args, cfg)
+			}
+			if m != nil {
+				if !m.Muted() || !strings.HasSuffix(cfg.ModelFile, "/"+model) {
+					t.Fatal(cfg.ModelFile)
+				}
+			} else if cfg.ModelFile != filepath.Join(filepath.Dir(path), "models", "configured.nam") {
+				t.Fatal(cfg.ModelFile)
+			}
+			return nil
+		})
+		if code != tc.code || invoked != (code == 0) || code == 1 && !strings.Contains(stderr.String(), "Library editing") {
+			t.Fatal(tc.args, code, stderr.String())
+		}
+	}
+}
+
+func TestTUIAI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("schema_version = 1\n[audio]\ninput_device = 'in'\noutput_device = 'out'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	play := func(c config.Config, _ io.Writer, terminal bool, report string, m *dsp.Mono) error {
+		calls++
+		if !c.StartAI || !terminal || report != "" || m != nil {
+			t.Fatal("unexpected playback options")
+		}
+		return nil
+	}
+	base := []string{"tui", "--file", path}
+	if runCLI(append(base, "--ai"), io.Discard, io.Discard, play) != 0 || calls != 1 {
+		t.Fatal(calls)
+	}
+	for _, args := range [][]string{{"nam", "--ai"}, {"tui", "--library", "--ai"}, {"tui", "--ai", "--diagnostics", "a"}, {"tui", "--ai", "--rig", "a"}} {
+		if runCLI(args, io.Discard, io.Discard, play) != 2 || calls != 1 {
+			t.Fatal(args)
+		}
 	}
 }

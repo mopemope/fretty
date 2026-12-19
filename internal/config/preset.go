@@ -17,6 +17,7 @@ type Preset struct {
 	Name              string
 	ModelFile         string
 	InputDB, OutputDB int
+	GainMemory        GainMemory
 }
 
 func LoadPreset(path string) (Preset, error) {

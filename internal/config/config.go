@@ -38,6 +38,7 @@ type Config struct {
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
 	Oversample        bool      // CLI-only request, subject to the playback budget.
 	Compare           [2]string // CLI-only NAM files for playback-only riff comparison.
+	StartAI           bool      `json:"-"` // CLI-only, open the AI chooser once.
 	ConfiguredLibrary bool      // --library without an explicit folder.
 	LibraryDir        string    // CLI-only, never persisted.
 	MIDIDevice        string    // CLI-only Linux raw MIDI input.
@@ -349,4 +350,17 @@ func resolveAsset(path, base, file string) string {
 		file = file[2:]
 	}
 	return dir + file
+}
+
+// ExplicitModelPath resolves a single user-entered path from the working
+// directory. Leave symlink/.. components for the OS to resolve.
+func ExplicitModelPath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(dir, "/") + "/" + path, nil
 }

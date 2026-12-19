@@ -19,6 +19,8 @@ type Controls struct {
 	peaks           atomic.Uint64
 	generation      atomic.Uint64
 	playback        atomic.Uint32
+	clickBeat       atomic.Uint32
+	rhythmGains     atomic.Uint32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
 }
@@ -48,18 +50,41 @@ func (c *Controls) SetMuted(muted bool) {
 	}
 }
 
-// The low byte holds BPM (zero means off), followed by the unmute bit.
+// Playback packs BPM (zero means off), audible, drums, two pattern bits,
+// count-in and a session number. Publish them together at block boundaries.
 // Increment the upper bits on start so even a rapid off/on resets the beat.
 const (
-	tempoMask uint32 = 255
-	audible   uint32 = 256
-	newBeat   uint32 = 512
-	MinBPM           = 40
-	MaxBPM           = 240
+	tempoMask   uint32 = 255
+	audible     uint32 = 256
+	rockMode    uint32 = 512
+	patternUnit uint32 = 1024
+	patternMask uint32 = 3 * patternUnit
+	countIn     uint32 = 4096
+	newBeat     uint32 = 8192
+	MinBPM             = 40
+	MaxBPM             = 240
 )
 
 // SetMetronome runs on the control side. Zero stops the click.
-func (c *Controls) SetMetronome(bpm int) {
+func (c *Controls) SetMetronome(bpm int) { c.setRhythm(bpm, 0) }
+
+// SetRockDrums selects the eighth-note rock pattern at the shared tempo.
+func (c *Controls) SetRockDrums(bpm int) { c.SetDrums(bpm, Rock8, false) }
+
+// SetDrums keeps the beat clock across pattern changes. The count-in
+// setting is sampled only at the start of a new drum session.
+func (c *Controls) SetDrums(bpm int, pattern DrumPattern, count bool) {
+	if pattern >= PatternCount {
+		return
+	}
+	mode := rockMode | uint32(pattern)*patternUnit
+	if count {
+		mode |= countIn
+	}
+	c.setRhythm(bpm, mode)
+}
+
+func (c *Controls) setRhythm(bpm int, mode uint32) {
 	if bpm < MinBPM || bpm > MaxBPM {
 		c.playback.And(^tempoMask)
 		return
@@ -69,14 +94,44 @@ func (c *Controls) SetMetronome(bpm int) {
 		if old&audible == 0 || c.Generation()%2 != 0 {
 			return
 		}
-		next := old&^tempoMask | uint32(bpm)
-		if old&tempoMask == 0 {
+		next := old&^(tempoMask|rockMode|patternMask|countIn) | uint32(bpm) | mode
+		if old&tempoMask == 0 || old&rockMode != mode&rockMode {
 			next += newBeat
 		}
 		if c.playback.CompareAndSwap(old, next) {
 			return
 		}
 	}
+}
+
+// ProbeRhythm configures a private admission probe from atomic controls
+// only. Measure the full pattern even during the quieter count-in.
+func (c *Controls) ProbeRhythm(source *Controls) {
+	play := source.playback.Load()
+	c.playback.Store(play &^ (audible | countIn))
+	c.rhythmGains.Store(source.rhythmGains.Load())
+}
+
+// SetRhythmGains publishes both levels independently of the guitar.
+func (c *Controls) SetRhythmGains(clickDB, drumDB int) {
+	c.rhythmGains.Store(gainPair(clickDB, drumDB))
+}
+
+// ClickBeat returns the last rendered beat (1–4), or zero while stopped
+// or waiting for the first audio block of this start.
+func (c *Controls) ClickBeat() int {
+	play := c.playback.Load()
+	beat := c.clickBeat.Load()
+	if play&tempoMask == 0 || beat/newBeat != play/newBeat {
+		return 0
+	}
+	return int(beat & tempoMask)
+}
+
+// CountingIn reports the audible lead-in, independent of the next start setting.
+func (c *Controls) CountingIn() bool {
+	play, beat := c.playback.Load(), c.clickBeat.Load()
+	return play&tempoMask != 0 && beat/newBeat == play/newBeat && beat&countIn != 0
 }
 
 // SetGains applies both gains immediately on the next block.
@@ -113,4 +168,10 @@ func (c *Controls) Muted() bool { return c.playback.Load()&audible == 0 }
 // before publishing a fresh processor with the tuner off.
 func (c *Controls) ContinueTuner(previous uint64) {
 	c.generation.Store((previous &^ 1) + 2)
+}
+
+// GainTargets snapshots both requested gains independently of ramp progress.
+func (c *Controls) GainTargets() (inputDB, outputDB int) {
+	pair := c.gains.Load()
+	return int(int8(pair)), int(int8(pair >> 8))
 }

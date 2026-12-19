@@ -14,7 +14,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 )
 
 var (
@@ -241,4 +243,45 @@ func TestRejectUnsupportedModel(t *testing.T) {
 	if _, err := dsp.NewNAM(bytes.Replace(data, []byte("WaveNet"), []byte("Unsupported"), 1)); err == nil {
 		t.Error("accepted unsupported architecture")
 	}
+}
+
+// Checked loading must leave no probe history in the first audible sample.
+func TestPreparedWaveform(t *testing.T) {
+	input := oracleInput(t)
+	ref := samples(t, pinned(t, "testdata/core.wav", "a054bed032d71b5db2a71ab22782303d21b0eac72670256c3a3a4e8290d9bc8e"))
+	r := dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: modelPath, Mix: 1}}}
+	var baseline []float32
+	run := func(name string, m *dsp.Mono, err error) {
+		t.Helper()
+		if err != nil || !m.Muted() {
+			t.Fatal(name, err)
+		}
+		m.SetMuted(false)
+		got := make([]float32, len(input))
+		sizes := []int{1, 17, 64, 128, 256, 512}
+		for i, j := 0, 0; i < len(input); j++ {
+			end := min(len(input), i+sizes[j%len(sizes)])
+			if !m.Process(got[i:end], input[i:end]) {
+				t.Fatal(name, i)
+			}
+			i = end
+		}
+		if baseline == nil {
+			compare(t, got, ref, limits{1e-5, 1e-6})
+			baseline = got
+		} else if !slices.Equal(got, baseline) {
+			t.Fatal(name, "output differs from fresh model")
+		}
+	}
+	m, err := dsp.LoadNAM(modelPath)
+	run("fresh", m, err)
+	m, err = dsp.LoadSessionNAM(modelPath, "", true)
+	run("checked", m, err)
+	m, err = m.RestartNAM()
+	run("restart", m, err)
+	ready, err := library.Prepare(config.Preset{Rig: &r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("library", ready.Mono, nil)
 }

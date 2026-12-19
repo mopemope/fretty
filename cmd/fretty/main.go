@@ -2,10 +2,10 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -25,6 +25,7 @@ import (
 const usage = `Usage:
   fretty help | --help
   fretty version
+  fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
   fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
@@ -33,14 +34,17 @@ const usage = `Usage:
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
   fretty mcp --stdio [--allow-stage]
-  fretty tone search|plan|refine --json  (read JSON from stdin)
+  fretty tone guide|search|plan|refine --json  (read JSON from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N]
+  fretty rig backup [--config PATH] [--rig RELATIVE_PATH] --out FILE
+  fretty rig restore [--config PATH] --file FILE (--check | --out-dir NEW_DIR)
   fretty model check --file PATH.nam [--size default|smallest|full]
   fretty tui [--file PATH] --library [DIR]  (offline editor)
   fretty tui --demo     (interactive terminal, silent, no audio device)
+  fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam  (Linux + cgo, compare models, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
@@ -54,6 +58,26 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	return runCLI(args, stdout, stderr, playback)
+}
+
+func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io.Writer, bool, string, *dsp.Mono) error) int {
+	if len(args) > 0 && args[0] == "recording" {
+		path := ""
+		if len(args) == 6 && args[4] == "--config" && strings.TrimSpace(args[5]) != "" {
+			path = args[5]
+			args = args[:4]
+		}
+		if len(args) != 4 || args[1] != "play" || args[2] != "--file" || strings.TrimSpace(args[3]) == "" {
+			fmt.Fprintln(stderr, "fretty recording play --file PATH [--config PATH]")
+			return 2
+		}
+		if err := playRecording(args[3], path, stdout); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "mcp" {
 		stage := len(args) == 3 && args[2] == "--allow-stage"
 		if (len(args) != 2 && !stage) || args[1] != "--stdio" {
@@ -61,12 +85,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		if err := tonemcp.Serve(os.Stdin, stdout, stage); err != nil {
+			// stdout carries only protocol messages. Hosts log stderr.
+			fmt.Fprintln(stderr, "mcp:", err)
 			return 1
 		}
 		return 0
 	}
 	if len(args) > 0 && args[0] == "tone" {
 		return runTone(args[1:], os.Stdin, stdout)
+	}
+	if len(args) >= 2 && args[0] == "rig" && (args[1] == "backup" || args[1] == "restore") {
+		return runRigReferences(args[1], args[2:], stdout, stderr)
 	}
 	switch {
 	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help"):
@@ -124,6 +153,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			version = info.Main.Version
 		}
 		fmt.Fprintln(stdout, version)
+		fmt.Fprintln(stdout, "NAM build:", dsp.NAMBuild)
 	case len(args) == 2 && args[0] == "tui" && args[1] == "--demo":
 		out, ok := stdout.(*os.File)
 		if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
@@ -139,6 +169,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		var path string
 		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
 			path, opts = opts[1], opts[2:]
+		}
+		startAI := args[0] == "tui" && len(opts) == 1 && opts[0] == "--ai"
+		if startAI {
+			opts = nil
+		} else if slices.Contains(opts, "--ai") || path == "--ai" {
+			fmt.Fprint(stderr, usage)
+			return 2
 		}
 		if args[0] == "tui" && (path == "--model" || len(opts) != 0 && opts[0] != "--model" && slices.Contains(opts, "--model")) {
 			fmt.Fprint(stderr, usage)
@@ -194,7 +231,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 			preset, opts = opts[1], opts[2:]
 		}
 		var compare [2]string
-		if args[0] == "tui" && len(opts) == 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
+		// Comparison loads neither a preset nor a Rig, so reject them as usage errors.
+		if args[0] == "tui" && rig == "" && preset == "" && len(opts) == 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
 			strings.TrimSpace(opts[2]) != "" && strings.TrimSpace(opts[3]) != "" {
 			compare = [2]string{opts[2], opts[3]}
 		}
@@ -290,6 +328,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "--oversample 2 requires a NAM or Rig")
 			return 2
 		}
+		cfg.StartAI = startAI
 		cfg.Oversample = oversample
 		cfg.ConfiguredLibrary = withLibrary && dir == ""
 		cfg.LibraryDir = dir
@@ -300,14 +339,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		var prepared *dsp.Mono
 		if model != "" {
-			if !filepath.IsAbs(model) {
-				dir, err := os.Getwd()
-				if err != nil {
-					fmt.Fprintln(stderr, err)
-					return 1
-				}
-				// Preserve symlink/.. components for the OS to resolve.
-				model = strings.TrimSuffix(dir, "/") + "/" + model
+			model, err = config.ExplicitModelPath(model)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
 			}
 			cfg.Preset.ModelFile = model
 			prepared, err = audio.PrepareNAM(cfg.Preset, true)
@@ -321,7 +356,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				return 1
 			}
 		}
-		if err := playback(cfg, stdout, args[0] == "tui", diagnostics, prepared); err != nil {
+		if err := play(cfg, stdout, args[0] == "tui", diagnostics, prepared); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -442,6 +477,60 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // Show the same bases used by the library without printing audio identifiers.
+func runRigReferences(command string, args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("fretty rig "+command, flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	path := flags.String("config", "", "FretTTY config path")
+	var file, rig, outDir string
+	var check bool
+	if command == "backup" {
+		flags.StringVar(&file, "out", "", "New reference backup file")
+		flags.StringVar(&rig, "rig", "", "Select one Rig relative to rig_dir")
+	} else {
+		flags.StringVar(&file, "file", "", "Reference backup file")
+		flags.StringVar(&outDir, "out-dir", "", "New restored Rig directory")
+		flags.BoolVar(&check, "check", false, "Report references offline")
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() != 0 || file == "" || command == "restore" && check == (outDir != "") {
+		flags.Usage()
+		return 2
+	}
+	cfg, err := config.LoadResolved(*path)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if command == "backup" {
+		if err := library.BackupRigs(cfg, rig, file); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "Saved Rig reference backup %q\n", file)
+		return 0
+	}
+	results, err := library.RestoreRigs(cfg.AssetDirs, file, outDir)
+	for _, r := range results {
+		fmt.Fprintf(stdout, "%s  %q stage %q  %q\n", r.Status, r.Rig, r.Stage, r.Path)
+		if r.Status != "OK" && r.Source != "" {
+			fmt.Fprintf(stdout, "  Obtain the asset manually from %s\n", r.Source)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if outDir != "" {
+		fmt.Fprintf(stdout, "Saved restored Rigs in %q\n", outDir)
+	}
+	return 0
+}
+
 func printConfigPaths(out io.Writer, path string) error {
 	cfg, err := config.LoadResolved(path)
 	if err != nil {

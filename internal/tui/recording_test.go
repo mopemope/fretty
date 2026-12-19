@@ -17,7 +17,7 @@ type testRecorder struct{ event recording.Status }
 
 func (r *testRecorder) Status() recording.Status { return r.event }
 
-func (r *testRecorder) Start() {
+func (r *testRecorder) Start(...string) {
 	r.event = recording.Status{Generation: r.event.Generation + 1, Preparing: true}
 }
 
@@ -32,7 +32,7 @@ func TestRecordingKeys(t *testing.T) {
 	size := tea.WindowSizeMsg{Width: 38, Height: 10}
 	repeat := tea.KeyPressMsg{Code: 'v', IsRepeat: true}
 	for name, msg := range map[string]tea.Msg{
-		"toggle": key('v'), "mute": key('m'), "quit": key('q'), "escape": key(tea.KeyEsc),
+		"toggle": key('v'), "mute": key('m'), "quit": key('q'),
 		"interrupt": tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl},
 		"blur":      tea.BlurMsg{},
 		"width":     tea.WindowSizeMsg{Width: 37, Height: 10},
@@ -114,7 +114,7 @@ func TestRecordingDisplay(t *testing.T) {
 		if !strings.Contains(view, text) || !strings.Contains(view, p.clipHint()) || strings.Count(view, "\n") != 9 {
 			t.Fatal(view)
 		}
-		if event.Path != "" && (!strings.Contains(view, "123456789abc.wav") || !strings.Contains(view, "/recordings")) {
+		if event.Path != "" && (!strings.Contains(view, "123456789abc.wav") || strings.Contains(view, "/recordings")) {
 			t.Fatal(view)
 		}
 		for _, line := range strings.Split(view, "\n") {

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -274,5 +275,91 @@ func TestSaveSetupAtomic(t *testing.T) {
 	}
 	if dest, err := os.Readlink(link); err != nil || dest != "missing" {
 		t.Fatal(dest, err)
+	}
+}
+
+func TestSetupPublication(t *testing.T) {
+	system := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_DIRS", system)
+	path, err := UserPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := Audio{InputDevice: `in'"\port`, OutputDevice: "out"}
+	if err := SaveSetup(path+".json", audio); err == nil {
+		t.Fatal("accepted JSON destination")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := SaveSetupContext(ctx, path, audio); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := DefaultPath(); !errors.Is(err, ErrNoConfig) {
+		t.Fatal(err)
+	}
+	// A system administrator installs a configuration during review.
+	sys := filepath.Join(system, "fretty", "config.toml")
+	if err := SaveSetup(sys, audio); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(sys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSetup(path, Audio{InputDevice: "other", OutputDevice: "other"}); !errors.Is(err, os.ErrExist) {
+		t.Fatal(err)
+	}
+	if files, err := os.ReadDir(filepath.Dir(path)); err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+	if after, err := os.ReadFile(sys); err != nil || string(after) != string(before) {
+		t.Fatal("system config changed", err)
+	}
+	cfg, err := LoadResolved("")
+	if err != nil || cfg.Audio.InputDevice != audio.InputDevice {
+		t.Fatal(cfg, err)
+	}
+}
+
+func TestDownloadDir(t *testing.T) {
+	home := t.TempDir()
+	cfg := filepath.Join(home, "cfg")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_DOWNLOAD_DIR", "/abs/dl")
+	if got, err := DownloadDir(); err != nil || got != "/abs/dl" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	t.Setenv("XDG_DOWNLOAD_DIR", "")
+	if got, err := DownloadDir(); err != nil || got != filepath.Join(home, "Downloads") {
+		t.Fatalf("missing file: got %q, %v", got, err)
+	}
+	if err := os.MkdirAll(cfg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(cfg, "user-dirs.dirs"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/ダウンロード\"\n")
+	if got, err := DownloadDir(); err != nil || got != filepath.Join(home, "ダウンロード") {
+		t.Fatalf("user-dirs: got %q, %v", got, err)
+	}
+	write("XDG_DOWNLOAD_DIR=\"relative/dl\"\n")
+	if got, err := DownloadDir(); err != nil || got != filepath.Join(home, "Downloads") {
+		t.Fatalf("relative: got %q, %v", got, err)
+	}
+	t.Setenv("XDG_DOWNLOAD_DIR", "relative")
+	if got, err := DownloadDir(); err != nil || got != filepath.Join(home, "Downloads") {
+		t.Fatalf("relative env: got %q, %v", got, err)
+	}
+	t.Setenv("XDG_DOWNLOAD_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	if got, err := DownloadDir(); err == nil {
+		t.Fatalf("no home: got %q", got)
 	}
 }

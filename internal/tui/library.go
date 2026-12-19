@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -41,6 +41,8 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 var libraryKinds = [...]string{"all", "nam", "ir", "preset", "rig"}
 
 type libraryTab struct {
+	list      rows[int]
+	reselect  bool
 	total     int   // Before search and favorite filtering.
 	recentIDs []int // Includes files hidden by search or favorites.
 	ids       []int
@@ -48,6 +50,7 @@ type libraryTab struct {
 }
 
 type browser struct {
+	starter *rigStarter
 	// Only compare identity until the worker returns its private draft.
 	validating             *library.Draft
 	midiTarget             *library.Entry // latest requested Rig while a MIDI switch is pending
@@ -63,6 +66,10 @@ type browser struct {
 	draft                  library.Draft
 	mixer                  *mixerEditor
 	details                *entryDetails
+	pack                   *tonePackView
+	tone3000               *tone3000View
+	tone3000Fixture        *tone3000Fixture
+	tone3000Retry          time.Time
 	paths                  *libraryPaths
 	loadFailures           map[string]string
 	excludedKinds          map[string]bool
@@ -73,11 +80,14 @@ type browser struct {
 	helpPage               int // 1-based, zero when closed.
 	visible, busy          bool
 	rescanning             bool
+	discardRescan          bool
+	scanID                 uint64
 	switching, interrupted bool
 	tabs                   [len(libraryKinds)]libraryTab
 	tab                    int
 	*libraryTab            // Active list and cursor. Switching tabs leaves the draft untouched.
 	prompt, text, status   string
+	input                  fieldInput
 	savedPreset            config.Preset
 	exitAction             string
 	saveReturnPrompt       string // Return to the list after Enter, or the search prompt after history edits.
@@ -92,18 +102,28 @@ type browser struct {
 
 func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	p.browser = newBrowser(s, q)
+	p.setPlayView(s.PlayView)
+	if s.Click == nil {
+		s.Click = p.click
+	}
+	p.click = s.Click
+	p.resumePack()
 	if s.TunerA4 != 0 {
 		p.tunerA4 = s.TunerA4
 	}
 	if state := s.BeforePreview; state != nil && s.Return == nil {
-		p.otherInput, p.otherOutput, p.bpm = state.OtherInput, state.OtherOutput, state.BPM
+		p.otherInput, p.otherOutput = state.OtherInput, state.OtherOutput
 		p.memoryB, p.outputSelected = state.MemoryB, state.OutputSelected
 		s.BeforePreview = nil
 	}
 }
 
 func (b *browser) interruptSwitch() {
-	if b != nil && b.switching {
+	if b != nil && b.rescanning {
+		// The worker still reads the old catalog. Keep edits blocked until it returns.
+		b.discardRescan = true
+	}
+	if b != nil && b.switching && b.request.Action != "Pack return" && b.pending.packAction != "return" {
 		b.interrupted = true
 		b.queued = ""
 		if b.cancel != nil {
@@ -166,6 +186,7 @@ func (b *browser) filter() {
 		tab.total = len(tab.ids)
 		tab.ids = b.session.ApplyView(tab.ids, b.session.View(kind))
 		tab.cursor = b.session.Cursor(kind, tab.ids)
+		tab.list.reset(tab.ids)
 	}
 	initial := b.libraryTab == nil
 	b.libraryTab = &b.tabs[b.tab]
@@ -249,6 +270,8 @@ func rescanSummary(before, after *library.Catalog) string {
 }
 
 type rescanResult struct {
+	owner    *browser
+	id       uint64
 	summary  string
 	catalog  *library.Catalog
 	restored *library.Session
@@ -258,21 +281,35 @@ type rescanResult struct {
 func (b *browser) rescan() tea.Cmd {
 	b.busy, b.rescanning = true, true
 	catalog := b.session.Catalog
+	b.scanID++
+	id := b.scanID
 	return func() tea.Msg {
 		next, err := catalog.Rescan()
 		if err != nil {
-			return rescanResult{err: err}
+			return rescanResult{owner: b, id: id, err: err}
 		}
 		restored, err := next.PrepareSelection(catalog)
-		return rescanResult{catalog: next, restored: restored, summary: rescanSummary(catalog, next), err: err}
+		return rescanResult{owner: b, id: id, catalog: next, restored: restored, summary: rescanSummary(catalog, next), err: err}
 	}
 }
 
 func (b *browser) finishRescan(result rescanResult) {
 	b.busy, b.rescanning = false, false
+	if b.discardRescan {
+		b.discardRescan = false
+		b.status = "Rescan canceled"
+		return
+	}
 	if result.err != nil {
 		b.status = "Rescan failed " + result.err.Error()
 		return
+	}
+	var previous [len(libraryKinds)]namChoice
+	for i, tab := range b.tabs {
+		if len(tab.ids) > 0 {
+			e := b.session.Entries[tab.ids[tab.cursor]]
+			previous[i] = namChoice{e.Path, e.Hash}
+		}
 	}
 	if result.restored == nil {
 		b.session.ReplaceCatalog(result.catalog)
@@ -287,6 +324,15 @@ func (b *browser) finishRescan(result rescanResult) {
 	}
 	b.loadFailures = nil
 	b.filter()
+	for i, old := range previous {
+		tab := &b.tabs[i]
+		if old.path != "" && len(tab.ids) == 0 {
+			tab.reselect = true
+		} else if old.path != "" {
+			next := b.session.Entries[tab.ids[tab.cursor]]
+			tab.reselect = tab.reselect || next.Path != old.path || next.Hash != old.hash
+		}
+	}
 	b.saveSelection("")
 	if b.prompt == "" {
 		b.status = result.summary
@@ -294,14 +340,18 @@ func (b *browser) finishRescan(result rescanResult) {
 }
 
 type libraryResult struct {
-	request      library.SwitchRequest
-	review       *proposalView
-	edited       *library.Draft
-	loadedRig    bool
-	next, backup *library.Ready
-	fade         *library.Fade
-	saved        string
-	err          error
+	packAction       string
+	packDraft        *config.Preset
+	packDraftVersion *dsp.Rig
+	request          library.SwitchRequest
+	review           *proposalView
+	edited           *library.Draft
+	slotDraft        *config.Preset
+	loadedRig        bool
+	next, backup     *library.Ready
+	fade             *library.Fade
+	saved            string
+	err              error
 }
 
 func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
@@ -314,7 +364,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		}
 		b.request = library.SwitchRequest{}
 	}
-	if msg.edited != nil || msg.saved != "" {
+	if msg.edited != nil || msg.slotDraft != nil || msg.saved != "" {
 		defer b.trackDraft(b.draft.Preset, b.savedPreset)
 	}
 	if msg.edited != nil {
@@ -333,12 +383,20 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		b.queued = ""
 		return p.prepareTarget(key, b.midiTarget)
 	}
+	direct := b.midiTarget != nil
 	b.midiTarget = nil
 	b.busy = false
 	b.switching = false
+	if msg.packAction != "" {
+		if handled := p.finishPackPreparation(msg); handled {
+			return p, nil
+		}
+	}
 	if b.interrupted {
 		b.interrupted = false
-		b.visible = b.session.Return == nil
+		if msg.request.Action != recallRigSlot {
+			b.visible = b.session.Return == nil
+		}
 		b.notice = "Switch canceled"
 		b.status = ""
 		return p, nil
@@ -355,13 +413,19 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		}
 	}
 	if msg.err != nil {
-		if b.session.Return != nil {
+		if b.session.Return != nil || direct && p.clicking && b.prompt == "" {
 			b.visible = false
 		}
 		if msg.request.ID != 0 {
 			b.notice = "Switch failed, kept previous Rig"
 		}
 		b.status = msg.err.Error()
+		return p, nil
+	}
+	if msg.slotDraft != nil {
+		b.draft.Change(*msg.slotDraft)
+		b.draft.Index = 0
+		b.status = "Rig recalled to draft"
 		return p, nil
 	}
 	if msg.edited != nil {
@@ -393,7 +457,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
-	if p.blurred || p.small() {
+	if msg.packAction != "return" && (p.blurred || p.small()) {
 		b.visible = b.session.Return == nil
 		b.notice = "Switch canceled"
 		b.status = ""
@@ -407,6 +471,15 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 	}
+	// Before a fade is published we can safely keep the old stream.
+	// A failed in-flight fade still takes the mandatory muted restart path.
+	if p.clicking && !p.muted && !p.controls.Muted() && msg.packAction == "" {
+		b.notice = keepRhythmNotice
+		if direct && b.prompt == "" || b.session.Return != nil {
+			b.visible = false
+		}
+		return p, nil
+	}
 	return p.restart(msg)
 }
 
@@ -416,6 +489,10 @@ func (p panel) finishCanceledFade() (tea.Model, tea.Cmd) {
 	b.visible = b.session.Return == nil
 	b.notice = "Switch canceled"
 	b.status = ""
+	if b.pack != nil {
+		b.visible = true
+		b.pack.status = b.notice
+	}
 	return p, nextMeterTick()
 }
 
@@ -423,7 +500,20 @@ func (p panel) adopt(msg libraryResult) panel {
 	p.savePreview(msg)
 	next := panelFor(&msg.fade.Mono.Controls, "RIG", msg.next.Preset, p.muted)
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
+	// Workers started after the switch must still stop with the program.
+	next.scanCtx = p.scanCtx
+	next.setTuning = p.setTuning
+	next.pedalDown = p.pedalDown
+	next.clicking, next.drums = p.clicking && !p.muted && !next.controls.Muted(), p.drums
+	next.recorder, next.take, next.recLostFocus = p.recorder, p.take, p.recLostFocus
 	next.attachLibrary(p.browser.session, msg.next.Preset)
+	if msg.packAction != "" {
+		next.page, next.block, next.field, next.band = p.page, p.block, p.field, p.band
+		next.browser = p.browser
+		next.browser.original = msg.next.Preset
+		next.browser.busy, next.browser.switching, next.browser.interrupted = false, false, false
+		next.browser.completePack(msg, false)
+	}
 	next.browser.livePreview = msg.backup != nil
 	next.browser.notice = msg.request.Action + " done"
 	if next.muted {
@@ -437,7 +527,7 @@ func (p panel) savePreview(msg libraryResult) {
 	if msg.backup != nil {
 		msg.backup.Mono.SetBypass(p.controls.Bypassed())
 		b.session.BeforePreview = &library.Performance{
-			OtherInput: p.otherInput, OtherOutput: p.otherOutput, BPM: p.bpm,
+			OtherInput: p.otherInput, OtherOutput: p.otherOutput,
 			MemoryB: p.memoryB, OutputSelected: p.outputSelected,
 		}
 	}
@@ -448,6 +538,11 @@ func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
 	p.savePreview(msg)
 	msg.next.Mono.SetMuted(true)
 	p.browser.session.Next = msg.next
+	if msg.packAction != "" {
+		p.browser.completePack(msg, true)
+		h := p.browser.session.PackRestart
+		h.Page, h.Block, h.Field, h.Band = p.page, p.block, p.field, p.band
+	}
 	notice := msg.request
 	p.browser.session.RestartNotice = &notice
 	p.browser.notice = "Restart"
@@ -457,15 +552,24 @@ func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
 }
 
 func (p panel) currentPreset() config.Preset {
-	q := library.Clone(p.browser.original)
+	return p.snapshotRig(p.browser.original)
+}
+
+// Keep the same ordered stage edits for Library drafts and standalone saves.
+func (p panel) snapshotRig(base config.Preset) config.Preset {
+	q := library.Clone(base)
 	q.InputDB, q.OutputDB = p.input, p.output
-	edit := p.controls.Settings()
-	q.Rig.Gate, q.Rig.Master = edit.Gate, edit.Master
-	for i := range q.Rig.Blocks {
-		b, x := &q.Rig.Blocks[i], edit.Blocks[i]
+	q.GainMemory = p.savedGainMemory()
+	applyRigSettings(q.Rig, p.controls.Settings())
+	return q
+}
+
+func applyRigSettings(r *dsp.Rig, edit dsp.Edit) {
+	r.Gate, r.Master = edit.Gate, edit.Master
+	for i := range r.Blocks {
+		b, x := &r.Blocks[i], edit.Blocks[i]
 		b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = x.InDB, x.OutDB, x.Mix, x.Bypass, x.EQ
 	}
-	return q
 }
 
 func parsePitchMix(text string) (float32, bool) {
@@ -519,6 +623,14 @@ func (b *browser) filterQueryHistory() {
 		if needle == "" || strings.Contains(strings.ToLower(query), needle) {
 			b.historyMatches = append(b.historyMatches, query)
 		}
+	}
+}
+
+func (b *browser) editPrompt(msg tea.Msg) {
+	before := b.text
+	b.text = b.input.edit(before, msg, library.QueryInputLimit)
+	if b.prompt == "Filter" && before != b.text {
+		b.filterQueryHistory()
 	}
 }
 
@@ -612,6 +724,7 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 		return p, tea.Quit
 	}
 	b.visible = false
+	p.setPlayView(p.playView)
 	return p, nil
 }
 
@@ -630,8 +743,6 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				s.BeforePreview = nil
 			case "n":
 				if b.livePreview && !p.muted && s.Evaluate != nil {
-					p.clicking = false
-					p.controls.SetMetronome(0)
 					b.original = p.currentPreset()
 					b.visible = true
 					return p.prepareSwitch("n")
@@ -670,15 +781,22 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if b.helpSearch != nil {
 		if !msg.IsRepeat || (key != "esc" && key != "enter") {
-			b.searchHelp(key, msg.Text)
+			b.searchHelp(msg)
 		}
 		return p, nil
 	}
 	if b.helpPage != 0 && b.prompt == "" && key != "q" {
 		if !msg.IsRepeat || (key != "?" && key != "esc") {
+			if key == "/" && !p.muted && !s.Offline {
+				p.pendingInput = &msg
+				return p, nil
+			}
 			b.moveHelp(key)
 		}
 		return p, nil
+	}
+	if b.starter != nil && key != "q" {
+		return p, b.starterKey(msg, p.height)
 	}
 	if b.paths != nil && key != "q" {
 		if v := b.paths.proposal; v != nil && v.confirm != 0 {
@@ -699,7 +817,13 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
-	if b.details != nil && key != "q" {
+	if b.tone3000 != nil {
+		return p.tone3000Key(msg)
+	}
+	if b.pack != nil && b.details == nil {
+		return p.packKey(msg)
+	}
+	if b.details != nil && (key != "q" || b.pack != nil) {
 		if key == "esc" || key == "a" {
 			if !msg.IsRepeat {
 				b.details = nil
@@ -806,7 +930,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if b.prompt != "" {
-		before := b.text
+		if msg.IsRepeat && (key == "enter" || key == "esc") {
+			return p, nil
+		}
 		switch key {
 		case "up", "down":
 			if b.prompt == "Filter" {
@@ -821,7 +947,12 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		case "ctrl+d", "ctrl+x":
-			if b.prompt == "Filter" && !msg.IsRepeat {
+			if b.prompt != "Filter" {
+				// Name, Save As and Pitch keep the text field's forward delete.
+				b.editPrompt(msg)
+				break
+			}
+			if !msg.IsRepeat {
 				tabs := libraryKinds[b.tab : b.tab+1]
 				if key == "ctrl+x" {
 					tabs = libraryKinds[:]
@@ -842,23 +973,21 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		case "delete":
-			if b.prompt == "Filter" && !msg.IsRepeat && b.historyPos > 0 {
+			if b.prompt != "Filter" || b.historyPos == 0 {
+				// Delete removes a search only while one is selected.
+				b.editPrompt(msg)
+				break
+			}
+			if !msg.IsRepeat {
 				b.finishHistoryChange(s.DeleteQueries(libraryKinds[b.tab:b.tab+1], b.historyMatches[b.historyPos-1]))
 			}
 			return p, nil
-		case "backspace":
-			r := []rune(b.text)
-			if len(r) > 0 {
-				b.text = string(r[:len(r)-1])
-			}
 		case "enter":
 			action, value := b.prompt, strings.TrimSpace(b.text)
 			b.prompt = ""
 			switch action {
 			case "Filter":
-				view := b.view()
-				view.SetQuery(value)
-				s.SetView(libraryKinds[b.tab], view)
+				s.CommitQuery(libraryKinds[b.tab], value)
 				b.filter()
 				b.saveSelection("")
 			case "Pitch":
@@ -877,17 +1006,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return p, func() tea.Msg { return libraryResult{saved: value, err: library.SaveAs(dir, value, q)} }
 			}
 		default:
-			for _, r := range msg.Text {
-				if len(b.text) >= library.QueryInputLimit {
-					break
-				}
-				if unicode.IsPrint(r) {
-					b.text += string(r)
-				}
-			}
-		}
-		if b.prompt == "Filter" && before != b.text {
-			b.filterQueryHistory()
+			b.editPrompt(msg)
 		}
 		return p, nil
 	}
@@ -911,6 +1030,22 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if key == "f8" {
+		b.paths = p.rigMap()
+		return p, nil
+	}
+	if b.newRig() && (key == "1" || key == "2") {
+		b.starter = &rigStarter{full: key == "1"}
+		return p, nil
+	}
+	if key == "f7" {
+		b.tone3000 = &tone3000View{parent: p.scanCtx, source: b.tone3000Fixture, selected: -1, retry: b.tone3000Retry}
+		return p, nil
+	}
+	if key == "f6" {
+		b.openPack(p.currentPreset())
+		return p, nil
+	}
 	if key == "f4" {
 		return p, b.reviewProposals("")
 	}
@@ -929,6 +1064,14 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	b.status = ""
+	if !p.muted && !s.Offline && (key == "/" || key == "j" || key == "r" || key == "s") {
+		p.pendingInput = &msg
+		return p, nil
+	}
+	if b.reselect && (key == "enter" || key == "+") {
+		b.status = "Changed · ↑↓ to select"
+		return p, nil
+	}
 	switch key {
 	case "f5":
 		return p, b.rescan()
@@ -950,7 +1093,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		page := max(1, b.listRows(p.contentWidth(), p.height))
-		if row := scrollTop(key, b.cursor, page, len(b.ids)-1); row != b.cursor {
+		b.reselect = false
+		row := b.list.move(msg, b.cursor, page)
+		if row != b.cursor {
 			b.cursor = row
 			b.remember()
 			b.saveSelection("")
@@ -1061,16 +1206,28 @@ func (b *browser) markRecent() {
 	b.saveSelection("")
 }
 
+const keepRhythmNotice = "Rig unchanged · m then retry"
+
+// MIDI and Play slots apply immediately when a live switch is possible.
+func (p panel) applyRig(target *library.Entry) (tea.Model, tea.Cmd) {
+	if p.clicking && p.browser.session.Evaluate == nil {
+		p.browser.notice = keepRhythmNotice
+		return p, nil
+	}
+	p.openLibrary(true)
+	return p.prepareTarget("p", target)
+}
+
 func (p *panel) openLibrary(live bool) {
+	if p.take.Active || p.take.Preparing {
+		p.stopRecording()
+	}
 	p.help, p.menuOpen = false, false
 	p.editNotice = ""
 	b := p.browser
 	s := b.session
-	if !live || s.Evaluate == nil || p.muted {
+	if !live || p.muted || s.Evaluate == nil && !p.clicking {
 		p.mute(true)
-	} else {
-		p.clicking = false
-		p.controls.SetMetronome(0)
 	}
 	b.original = p.currentPreset()
 	b.draft = library.Draft{Preset: library.Clone(b.original)}
@@ -1086,13 +1243,21 @@ func (p panel) prepareSwitch(key string) (tea.Model, tea.Cmd) {
 }
 
 func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.Cmd) {
+	request := p.browser.beginRequest(key, target)
+	return p.switchWorker(key, target, request, p.browser.original, nil, "")
+}
+
+// switchWorker owns preparation, pinning, fade admission and the stopped
+// candidate for both ordinary Rig switches and a Pack stage audition.
+func (p panel) switchWorker(key string, target *library.Entry, request library.SwitchRequest, original config.Preset, build func(*libraryResult) (config.Preset, error), packAction string) (tea.Model, tea.Cmd) {
 	b := p.browser
-	request := b.beginRequest(key, target)
-	q, original := b.draft.Preset, b.original
+	q := b.draft.Preset
 	ctx, cancel := context.WithCancel(context.Background())
 	b.cancel = cancel
 	b.switching, b.busy = true, true
-	b.midiTarget = target
+	if key != recallRigSlot {
+		b.midiTarget = target
+	}
 	evaluate, restore := b.session.Evaluate, b.session.Return
 	if begin := b.session.BeginSwitch; begin != nil {
 		ctx = begin(ctx, !p.muted && evaluate != nil)
@@ -1101,23 +1266,40 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 	if prepare == nil {
 		prepare = func(_ context.Context, p config.Preset) (*library.Ready, error) { return library.Prepare(p) }
 	}
+	offline := b.session.Offline
 	return p, func() tea.Msg {
-		result := libraryResult{request: request}
+		result := libraryResult{request: request, packAction: packAction}
 		if key == "n" {
 			result.next = restore
 		} else {
 			if ctx.Err() != nil {
-				return libraryResult{request: request, err: ctx.Err()}
+				result.err = ctx.Err()
+				return result
+			}
+			if build != nil {
+				q, result.err = build(&result)
+				if result.err != nil || offline {
+					return result
+				}
 			}
 			if target != nil {
 				// Load, check the catalog hash and pin assets off the event loop.
 				d := library.Draft{Preset: q}
 				if err := d.Apply("enter", *target); err != nil {
-					return libraryResult{request: request, err: err}
+					if key == recallRigSlot {
+						err = fmt.Errorf("F5 Scan / reassign slot: %w", err)
+					}
+					result.err = err
+					return result
 				}
 				q = d.Preset
 				if ctx.Err() != nil {
-					return libraryResult{request: request, err: ctx.Err()}
+					result.err = ctx.Err()
+					return result
+				}
+				if offline && key == recallRigSlot {
+					result.slotDraft = &q
+					return result
 				}
 			}
 			result.next, result.err = prepare(ctx, q)
@@ -1130,6 +1312,11 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 		}
 		if result.err == nil && !p.muted && evaluate != nil && ctx.Err() == nil {
 			result.fade, result.err = evaluate(ctx, original, result.next)
+			if packAction == "return" && result.err != nil {
+				// The pinned return processor is already prepared. It can
+				// restart muted even if a fresh admission probe fails.
+				result.fade, result.err = nil, nil
+			}
 		}
 		return result
 	}
@@ -1258,7 +1445,7 @@ func (b *browser) emptySelection(view library.TabView) string {
 }
 
 func (b *browser) showList() bool {
-	return b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
+	return b.starter == nil && b.tone3000 == nil && b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
 }
 
 func (b *browser) lines(w, height int, muted bool) []string {
@@ -1277,6 +1464,9 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			action = "Quit?"
 		}
 		return []string{title, "Discard unsaved Rig changes forever?", action, "y Discard  n / Esc Back"}
+	}
+	if b.starter != nil {
+		return b.starter.lines(b, w, height)
 	}
 	if b.prompt == "Recover" {
 		lines := []string{title, "Restore draft?", ansi.Truncate(strconv.Quote(b.recovery.Name), w, "…"), "y Restore  d Delete permanently", "Ctrl+C Quit and keep draft"}
@@ -1391,33 +1581,32 @@ func (b *browser) lines(w, height int, muted bool) []string {
 	blocks := q.Rig.Blocks
 	stage := "Empty • + Add stage"
 	stageAction := ""
-	selectionHelp := "Enter/+ Add stage"
+	selectionHelp := "Enter Add to draft"
 	if len(blocks) > 0 {
 		x := blocks[b.draft.Index]
 		detail := x.Size
+		selectionHelp = "Enter Replace stage in draft"
+		if len(blocks) < 8 {
+			selectionHelp += "  + Add"
+		}
 		if x.Kind == "ir" {
 			stageAction = "z Role"
-			selectionHelp = "Enter Replace stage + Add stage"
 			detail = "IR " + x.Role
 			if x.Role == "" {
 				detail = "IR unset"
 			}
 		} else {
-			selectionHelp = "Enter Replace stage + Add stage"
 			if detail == "" {
 				detail = "default"
 			}
 			if x.Role != "" {
 				detail += " " + x.Role
 			}
-			if b.showList() {
-				stageAction = "n Role z " + detail
-			}
 		}
 		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), detail, x.ID, filepath.Base(x.File))
 	}
 	if e.Kind == "preset" || e.Kind == "rig" {
-		selectionHelp = "Enter/+ Load all stages"
+		selectionHelp = "Enter Load stages into draft"
 	}
 	status := fmt.Sprintf("Skipped %d  / Search %q", s.Skipped, view.Query)
 	if s.Skipped+len(b.loadFailures) > 0 {
@@ -1446,6 +1635,9 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			hint += " Ctrl+R Redo"
 		}
 	}
+	if hint != "" && ansi.StringWidth(status+hint) > w && s.Skipped+len(b.loadFailures) == 0 {
+		status = "/ Search " + strconv.Quote(view.Query)
+	}
 	status = ansi.Truncate(status, max(0, w-ansi.StringWidth(hint)), "…") + hint
 	if b.status != "" {
 		status = strconv.Quote(b.status)
@@ -1456,16 +1648,7 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		status = "IR role"
 	} else if b.prompt != "" {
 		prefix := b.prompt + " > "
-		text := b.text + "▏"
-		// Keep the cursor visible when the cut falls inside a wide glyph.
-		if excess := ansi.StringWidth(prefix+text) - w; excess > 0 {
-			tail := ansi.TruncateLeft(text, excess+1, "…")
-			if ansi.StringWidth(prefix+tail) > w {
-				tail = ansi.TruncateLeft(text, excess+2, "…")
-			}
-			text = tail
-		}
-		status = prefix + text
+		status = prefix + b.input.view(b.text, w-ansi.StringWidth(prefix))
 	}
 	if b.prompt == "Filter" {
 		return b.searchLines(title, status, w, height)
@@ -1510,16 +1693,39 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			warning = "Cannot load candidate · F3 details"
 		}
 
-		if !s.Offline {
-			help = "v Preview p Apply s Save Esc Back ?"
-		} else {
-			help = "s Save As Esc Quit a Info ?"
+		save := "s Save As"
+		if s.Dir == "" {
+			save = "F2 Paths"
 		}
-		if len(b.ids) == 0 {
+		help = "v Preview p Apply " + save + " Esc Back"
+		if s.Offline {
+			help = save + " Esc Quit a Info ?"
+		}
+		switch {
+		case len(b.ids) == 0:
 			selectionHelp = "Tab Next tab  / Search  F5 Refresh"
 			help = strings.Replace(help, " a Info", "", 1)
+			libraryHelp = strings.Replace(libraryHelp, " f★", "", 1)
+		case b.reselect:
+			selectionHelp = "Changed · ↑↓ to select"
 		}
-		controls := []string{selectionHelp, help, strings.TrimSpace(stageAction + " c Mix w Branch"), libraryHelp, "x Del d Copy h/l Move r Name j Pitch"}
+		edit := ""
+		if len(blocks) > 0 {
+			edit = "x Del "
+			if len(blocks) < 8 {
+				edit += "d Copy "
+			}
+			if len(blocks) > 1 {
+				edit += "h/l Move "
+			}
+		}
+		edit += "r Name j Pitch"
+		controls := []string{selectionHelp, help, libraryHelp, edit}
+		if muted || s.Offline {
+			controls = append(controls, "? / role  Search key bindings")
+		} else {
+			controls = append(controls, "? 4  Draft Rig keys")
+		}
 		return b.listLines(title, selection, status, warning, controls, fullWidth, height, w, muted)
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,

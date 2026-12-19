@@ -1,5 +1,4 @@
-// Package tone3000 exercises Select and Load Tone against a local mock only.
-// It is not linked into the player.
+// Package tone3000 implements the gated TONE3000 selection workflow.
 package tone3000
 
 import (
@@ -7,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -14,7 +14,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -32,6 +31,7 @@ var (
 
 // A zero toneID opens Select. A positive ID requests Load Tone.
 type toneRequest struct {
+	ampCab       bool
 	toneID       int64
 	architecture string // optional browser filter for NAMs
 }
@@ -42,6 +42,7 @@ type selection struct {
 	toneID      int64
 	accessToken string
 	expiresAt   time.Time
+	retryUntil  *time.Time
 }
 
 // Do not expose credentials through ordinary diagnostic formatting.
@@ -59,11 +60,6 @@ func randomValue() string {
 	var b [32]byte
 	rand.Read(b[:])
 	return base64.RawURLEncoding.EncodeToString(b[:])
-}
-
-func localOrigin(origin string) bool {
-	addr, err := netip.ParseAddrPort(strings.TrimPrefix(origin, "http://"))
-	return err == nil && origin == "http://"+addr.String() && addr.Addr().String() == "127.0.0.1" && addr.Port() != 0
 }
 
 // selectTone runs one authorization. open simulates the system browser and
@@ -94,6 +90,10 @@ func selectTone(ctx context.Context, origin, clientID string, request toneReques
 		params.Set("prompt", "load_tone")
 		params.Set("tone_id", strconv.FormatInt(request.toneID, 10))
 	}
+	if request.ampCab {
+		params.Set("format", "nam")
+		params.Set("gears", "amp-cab")
+	}
 	if request.architecture != "" {
 		params.Set("architecture", request.architecture)
 	}
@@ -120,6 +120,7 @@ func selectTone(ctx context.Context, origin, clientID string, request toneReques
 	}
 	result.origin, result.requestedID = origin, request.toneID
 	result.toneID = cb.toneID
+	result.retryUntil = new(time.Time)
 	return result, nil
 }
 
@@ -206,14 +207,6 @@ func parseCallback(raw, state string) callback {
 	return callback{code: q.Get("code"), toneID: id}
 }
 
-func mockClient() *http.Client {
-	// No environment proxies or redirects, including 307/308 POST replays.
-	return &http.Client{
-		Transport:     &http.Transport{DisableKeepAlives: true},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-}
-
 // RFC 6750 section 2.1 permits padding only at the end of a bearer token.
 var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
@@ -224,23 +217,31 @@ func exchange(ctx context.Context, origin string, form url.Values) (selection, e
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	start := time.Now()
-	resp, err := mockClient().Do(req)
+	client, err := mockClient(origin)
+	if err != nil {
+		return selection{}, err
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return selection{}, errExchange
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return selection{}, &RateLimitError{Until: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return selection{}, errExchange
 	}
 	const limit = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	// A success response must omit the error member, even if empty or null.
 	var token struct {
-		Error   string `json:"error"`
-		Access  string `json:"access_token"`
-		Type    string `json:"token_type"`
-		Seconds int32  `json:"expires_in"`
+		Error   jsontext.Value `json:"error"`
+		Access  string         `json:"access_token"`
+		Type    string         `json:"token_type"`
+		Seconds int32          `json:"expires_in"`
 	}
-	if err != nil || len(data) > limit || json.Unmarshal(data, &token) != nil || token.Error != "" ||
+	if err != nil || len(data) > limit || json.Unmarshal(data, &token) != nil || token.Error != nil ||
 		!strings.EqualFold(token.Type, "bearer") || !bearerToken.MatchString(token.Access) || token.Seconds <= 0 {
 		return selection{}, errExchange
 	}

@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/toneplan"
 )
 
@@ -69,14 +72,36 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 			case 3:
-				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate"}
+				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide"}
 				if stage {
-					want = append(want, "tone_stage")
+					want = append(want, "tone_stage", "tone_prepare")
 				}
 				if len(r.Result.Tools) != len(want) {
 					t.Fatal(line)
 				}
 				for j, tool := range r.Result.Tools {
+					if tool.Name == "tone_guide" && (tool.Annotations["readOnlyHint"] != true || tool.Annotations["openWorldHint"] != false) {
+						t.Fatal(tool)
+					}
+					if tool.Name == "tone_guide" {
+						condition := object{"required": []any{"cab"}}
+						head := tool.Input["then"].(object)
+						amp := head["properties"].(object)["amp"].(object)
+						roles := amp["properties"].(object)["role"].(object)["enum"]
+						if !reflect.DeepEqual(tool.Input["if"], condition) || !reflect.DeepEqual(head["required"], []any{"amp"}) ||
+							!reflect.DeepEqual(amp["required"], []any{"id", "sha256", "role"}) || !reflect.DeepEqual(roles, []any{"amp_head"}) {
+							t.Fatal(tool)
+						}
+					}
+					if tool.Name == "tone_refine" {
+						wantChoices := []any{
+							object{"required": []any{"base"}, "properties": object{"batch": false, "stage_slot": false}},
+							object{"required": []any{"batch", "stage_slot"}, "properties": object{"base": false}},
+						}
+						if !reflect.DeepEqual(tool.Input["oneOf"], wantChoices) {
+							t.Fatal(tool)
+						}
+					}
 					if tool.Name != want[j] || tool.Input["additionalProperties"] != false || tool.Input["type"] != "object" {
 						t.Fatal(tool)
 					}
@@ -108,6 +133,9 @@ func TestShutdown(t *testing.T) {
 	testShutdown(t, "tone_stage", "evaluate")
 }
 
+func TestShutdownPrepare(t *testing.T) { testShutdown(t, "tone_prepare", "prepare") }
+func TestShutdownGuide(t *testing.T)   { testShutdown(t, "tone_guide", "guide") }
+
 func TestShutdownRefine(t *testing.T) {
 	testShutdown(t, "tone_refine", "refine")
 }
@@ -123,7 +151,7 @@ func testShutdown(t *testing.T, tool, operation string) {
 			var out bytes.Buffer
 			done := make(chan error, 1)
 			go func() {
-				done <- serve(r, &out, tool == "tone_stage", func(ctx context.Context, op string, _ []byte) toneplan.Result {
+				done <- serve(r, &out, tool == "tone_stage" || tool == "tone_prepare", func(ctx context.Context, op string, _ []byte) toneplan.Result {
 					if op != operation {
 						t.Error(op)
 					}
@@ -250,6 +278,136 @@ func TestShutdownBeforeResult(t *testing.T) {
 			})
 			if entries, err := os.ReadDir(cache); err != nil || len(entries) != 0 {
 				t.Fatal("published after shutdown", err)
+			}
+		})
+	}
+}
+
+func TestPromptDiscovery(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/tone.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
+		t.Setenv(key, root)
+	}
+	for _, version := range []string{"2025-06-18", "2025-11-25"} {
+		input := []string{strings.Replace(initLine, "2025-11-25", version, 1), readyLine,
+			`{"jsonrpc":"2.0","id":2,"method":"prompts/list"}`,
+			`{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"first-tone","arguments":{}}}`,
+			`{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"refine-tone"}}`,
+			`{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"first-tone","arguments":{"query":"secret"}}}`,
+			`{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"secret"}}`}
+		var out bytes.Buffer
+		if err := serve(io.NopCloser(strings.NewReader(strings.Join(input, "\n"))), &out, true, func(context.Context, string, []byte) toneplan.Result {
+			t.Error("prompt executed a tool")
+			return toneplan.Result{}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		if len(lines) != 6 || !strings.Contains(lines[0], version) || !strings.Contains(lines[0], `"prompts":{}`) || strings.Contains(out.String(), "secret") {
+			t.Fatal(out.String())
+		}
+		for i, p := range prompts {
+			var resp struct {
+				Result struct {
+					Messages []struct {
+						Role    string `json:"role"`
+						Content struct {
+							Text string `json:"text"`
+						} `json:"content"`
+					} `json:"messages"`
+				} `json:"result"`
+			}
+			if !strings.Contains(lines[1], p.Name) || json.Unmarshal([]byte(lines[2+i]), &resp) != nil || len(resp.Result.Messages) != 1 {
+				t.Fatal(out.String())
+			}
+			m := resp.Result.Messages[0]
+			if m.Role != "user" || m.Content.Text != p.text || !strings.HasSuffix(p.text, permissions) || !strings.Contains(string(doc), "> "+p.text+"\n") {
+				t.Fatal(p.Name, "prompt and Markdown differ")
+			}
+		}
+		for _, line := range lines[4:] {
+			if !strings.Contains(line, "-32602") {
+				t.Fatal(line)
+			}
+		}
+		if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
+			t.Fatal(files, err)
+		}
+	}
+}
+
+func TestDownloadTools(t *testing.T) {
+	for _, stage := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stage=%t", stage), func(t *testing.T) {
+			for _, key := range []string{"XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"} {
+				t.Setenv(key, t.TempDir())
+			}
+			if _, err := config.Init(); err != nil {
+				t.Fatal(err)
+			}
+			dir := os.Getenv("XDG_DOWNLOAD_DIR")
+			data, err := os.ReadFile("../nam/testdata/synthetic.nam")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "trial.nam"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			in, host := io.Pipe()
+			out, reply := io.Pipe()
+			defer host.Close()
+			defer out.Close()
+			go func() { reply.CloseWithError(Serve(in, reply, stage)) }()
+			scan := bufio.NewScanner(out)
+			fmt.Fprintln(host, initLine)
+			if !scan.Scan() {
+				t.Fatal(scan.Err())
+			}
+			fmt.Fprintln(host, readyLine)
+			id := 0
+			call := func(tool, args string) toneplan.Result {
+				t.Helper()
+				id++
+				fmt.Fprintf(host, `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"%s","arguments":%s}}`+"\n", id, tool, args)
+				var response struct {
+					Result struct {
+						Data toneplan.Result `json:"structuredContent"`
+					} `json:"result"`
+					Error struct {
+						Code int `json:"code"`
+					} `json:"error"`
+				}
+				if !scan.Scan() || json.Unmarshal(scan.Bytes(), &response) != nil || strings.Contains(scan.Text(), dir) {
+					t.Fatal(scan.Text(), scan.Err())
+				}
+				if tool == "tone_prepare" && !stage {
+					if response.Error.Code != -32602 {
+						t.Fatal(scan.Text())
+					}
+				} else if response.Result.Data.Code != "ok" {
+					t.Fatal(scan.Text())
+				}
+				return response.Result.Data
+			}
+			if r := call("tone_discover", `{"query":"crunch"}`); !strings.Contains(r.Link, "q=crunch") {
+				t.Fatal(r)
+			}
+			list := call("tone_downloads", "{}")
+			if list.Count != 1 || list.Downloads[0].Amp == nil {
+				t.Fatal(list)
+			}
+			a := list.Downloads[0].Amp
+			args := fmt.Sprintf(`{"style":"metal","amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, a.ID, a.SHA)
+			if r := call("tone_guide", args); r.PlanResult == nil || r.PlanResult.Plans[0].Variant != "Tight" || toneplan.LatestBatchID() != "" {
+				t.Fatal(r)
+			}
+			r := call("tone_prepare", args)
+			if (r.Batch != "") != stage || r.Batch != toneplan.LatestBatchID() || stage && len(r.Measurements) != 3 {
+				t.Fatal(r)
 			}
 		})
 	}

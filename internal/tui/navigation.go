@@ -8,8 +8,11 @@ import (
 )
 
 func (p panel) canHelp() bool {
-	b := p.browser
-	return !p.small() && !p.blurred && (b == nil || !b.visible && !b.busy && !b.switching && b.exitAction == "" && b.showList() && b.session.Return == nil)
+	return !p.small() && !p.blurred && p.browser.inactive()
+}
+
+func (b *browser) inactive() bool {
+	return b == nil || !b.visible && !b.busy && !b.switching && b.exitAction == "" && b.showList() && b.session.Return == nil
 }
 
 func (p panel) canGoBack() bool {
@@ -22,6 +25,10 @@ func (p panel) screenName() string {
 		return "Compare"
 	case p.tuning():
 		return "Tuner"
+	case p.stageMix.chain:
+		return "Chain"
+	case p.stageMix.active:
+		return "Mix"
 	case p.page != 0:
 		return fmt.Sprintf("%s %d/4", pageNames[p.page], p.page)
 	default:
@@ -46,7 +53,7 @@ func packKeys(w int, actions ...string) []string {
 	return rows
 }
 
-func (p panel) actions(w int) []string {
+func (p panel) libraryActions() []string {
 	var keys []string
 	if p.browser != nil && p.browser.session.Return == nil {
 		keys = append(keys, "i Open Library (muted)")
@@ -54,186 +61,200 @@ func (p panel) actions(w int) []string {
 			keys = append(keys, "g Open Live Library")
 		}
 	}
+	return keys
+}
+
+func (p panel) playActions() []string {
+	var keys []string
 	if p.latest != nil {
-		keys = append(keys, "t Tuner")
+		hint := "t Tuner"
+		if p.take.Active || p.take.Preparing {
+			hint += " stops REC"
+		}
+		keys = append(keys, hint)
 	}
 	if p.rig != nil && p.page == 0 {
 		keys = append(keys, "e Edit")
 	}
-	if p.recorder != nil && p.page == 0 && p.demoTick == nil && p.browser == nil && !p.take.Busy() {
+	if p.canRecord() && !p.take.Busy() {
 		if p.muted {
 			keys = append(keys, "Unmute with u before recording")
 		} else {
 			keys = append(keys, "v Record")
 		}
 	}
-	return packKeys(w, keys...)
+	return keys
 }
 
-func (p panel) helpLines(w int, state string) []string {
+func (p panel) helpHeader(w int, state string) []string {
 	lines := []string{"Help / " + p.screenName() + "  " + state, "Esc or ? Close  m Mute  q Quit"}
 	lines = append(lines, p.recordingLines(w)...)
 	if hint := p.clipHint(); hint != "" {
 		lines = append(lines, "CLIP "+hint)
 	}
+	return lines
+}
+
+func (p panel) helpBody(w int) []string {
+	var lines []string
 	switch {
 	case p.comparison != nil:
 		lines = append(lines, "c Switch model  u Play from start", "←→ Output  0 Reset  r Clear peaks")
 	case p.tuning():
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
 	default:
-		if p.page != 0 {
-			lines = append(lines, "e Next  Esc Back  j/l Stage", "↑↓ / Tab Select  ←→ Change")
-		} else {
-			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
+		// Describe the panel after Help closes, using the same availability
+		// checks as the key handlers. Only this view's copy changes.
+		p.help = false
+		switch {
+		case p.page != 0:
+			lines = append(lines, "e Next  Esc Back to Amp  j/l Stage", "↑↓ / Tab Select  ←→ Change")
+		case p.stageMix.chain:
+			lines = append(lines, "←→ Stage  Tab Field  ↑↓ Adjust", "Space On/Off  Enter Replace", "Del Remove  0 Reset  Esc Done")
+			if p.chainPedalSelected() {
+				lines = append(lines, "[ ] Move pedal")
+			}
+		case p.stageMix.active:
+			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", "0 Reset  x / Enter / Esc Done")
+		case p.knob != 0:
+			lines = append(lines, "←→ 1 dB  0 Reset  ↑↓ Gains  Esc Done")
+		default:
+			if p.hasEffects && p.controls.Bypassed() {
+				lines = append(lines, p.bypassHint())
+			}
+			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 → 0 dB", "Live gain increase: 0 twice in 2s", "F12 Play view · Esc Back")
+		}
+		if p.latest != nil {
+			lines = append(lines, "u Unmute then k Click / d Rock drums")
+			if !p.stageMix.chain {
+				lines = append(lines, "[ Slower   ] Faster  (40–240 BPM)")
+			}
+			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit", "F10 then Tab selects Click / Drums", "4/4 · Same key stops, other swaps")
+		}
+		if p.hasGainMemory() {
+			lines = append(lines, "a Switch gain A/B · [ ] marks active", "Only INPUT and OUTPUT switch.")
+			if p.page == 0 && !p.stageMix.active {
+				lines = append(lines, "Rigs save both pairs and selection.", "↓ then ← lowers OUTPUT. a compares.")
+			}
+		}
+		if p.page == 0 {
+			if p.latest != nil {
+				lines = append(lines, "F10 Rhythm · D Next drum pattern", "{ } ±10 BPM · Space Tap in Rhythm")
+			}
+			lines = append(lines, p.ampHelp()...)
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
-		lines = append(lines, p.actions(w)...)
+		if p.canOpenRigSlots() {
+			lines = append(lines, "o Tones  F11 Recall a Rig slot", "F12 Play → F2/F3/F4 Rig 1/2/3")
+			if p.browser.session.MIDIDevice != "" {
+				lines = append(lines, "Play MIDI CC82–84 Rigs 1–3", "85 Drums  86 Click  87 Record")
+			}
+		}
+		lines = append(lines, packKeys(w, append(p.libraryActions(), p.playActions()...)...)...)
 		lines = append(lines, "u Unmute  r Clear peaks")
 		if p.hasEffects {
-			lines = append(lines, "b Bypass  a Gain A/B")
+			if !p.controls.Bypassed() {
+				lines = append(lines, "b Bypass")
+			} else if p.page != 0 {
+				lines = append(lines, p.bypassHint())
+			}
 		}
-		if p.latest != nil {
-			lines = append(lines, "k Click (live)  [ ] Tempo")
-		}
-		if p.page == 0 && (!p.hasEffects || p.controls.Bypassed()) {
+		if p.demoTick == nil && p.amp == nil && p.page == 0 && (!p.hasEffects || p.controls.Bypassed()) {
 			lines = append(lines, "No NAM needed for dry play", "Add your first NAM (README)")
 		}
+		if p.canCompareTone() {
+			lines = append(lines, "z Tone A/B · Loaded vs edited", "Switch muted · Esc returns to edits")
+		}
+		lines = append(lines, "Ctrl+Z Undo  Ctrl+Y Redo", "Live gain > +1 dB: repeat in 2s")
 	}
-	return lines[:min(len(lines), p.height)]
+	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), w, ""), "\n")
 }
 
-func (p panel) playingLines(w int, state string) []string {
-	title := "FRETTY  " + p.screenName()
-	if p.page != 0 {
-		title = p.screenName() + " e Next"
-	}
-	if p.hasEffects {
-		mode := "NAM"
-		if p.rig != nil {
-			mode = "RIG"
-		}
-		if p.controls.Bypassed() {
-			mode = "BYPASS"
-		}
-		title += "  " + mode
-		if ansi.StringWidth(title+" [b] Switch "+state) <= w {
-			title += " [b] Switch"
-		}
-	}
-	footer := "m Mute q Quit"
-	if p.canGoBack() {
-		footer += " Esc Back"
-	}
-	if p.canNavigate() {
-		footer += " F1 Go to"
-	}
-	if p.canHelp() {
-		if ansi.StringWidth(footer+" ? Help") <= w {
-			footer += " ? Help"
-		} else {
-			footer += " ?"
-		}
-	}
-	reset := "r Clear peaks"
-	if ansi.StringWidth(footer+" "+reset) <= w {
-		footer += " " + reset
-		reset = ""
-	}
-	if p.muted {
-		if ansi.StringWidth(footer+" u Unmute") <= w {
-			footer = strings.Replace(footer, "m Mute", "m Mute u Unmute", 1)
-		} else {
-			title = strings.TrimSuffix(title, " [b] Switch")
-			if ansi.StringWidth(title+" "+state+" u Unmute") <= w {
-				state += " u Unmute"
-			}
-		}
-	}
-	header := title + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state
+func (p panel) chainPedalSelected() bool {
+	stages := p.mixStages()
+	row := p.stageMix.row
+	return row >= 0 && row < len(stages) && switchKind(p.switchBlocks()[stages[row].index]) == pedalSwitch
+}
 
-	input, output := gainRow("INPUT", p.input, !p.outputSelected, w), gainRow("OUTPUT", p.output, p.outputSelected, w)
-	label := "MODEL   "
-	if p.hasEffects {
-		label = "GAIN A  MODEL "
-		if p.memoryB {
-			label = "GAIN B  MODEL "
+func (p panel) hasNextAI() bool {
+	if !p.canEditAmp() || p.amp.AI == nil {
+		return false
+	}
+	ai := p.amp.AI
+	if ai.Slot < 0 || ai.Slot >= len(ai.Presets) {
+		return false
+	}
+	for i, candidate := range ai.Presets {
+		if i != ai.Slot && candidate.Rig != nil {
+			return true
 		}
 	}
-	model := label + ansi.Truncate(p.name, w-len(label), "…")
-	clip := p.clipHint()
-	switchDetail := ""
-	var required, optional []string
-	if p.page != 0 {
-		var stage, summary, keys string
-		stage, summary, input, output, keys = p.renderEdit(w, p.controls)
-		model = stage
-		recording := p.recordingLines(w)
-		if p.page == 1 || p.page == 3 {
-			required = append(required, stage)
-			model = ""
-			if p.height == 10 && clip != "" && len(recording) == 3 {
-				// The file and directory identify the saved take. Drop its
-				// separate status line to keep the selected stage and warning.
-				recording = recording[1:]
+	return false
+}
+
+func (p panel) ampHelp() []string {
+	var lines []string
+	demo := p.demoTick != nil
+	if p.hasKnobs() {
+		lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate")
+	}
+	if !p.controls.Bypassed() && len(p.mixStages()) > 0 {
+		if !p.stageMix.active {
+			if p.knob == 0 {
+				lines = append(lines, "Enter Chain  x Mix")
+			} else {
+				lines = append(lines, "↑ then Enter Chain  x Mix")
 			}
 		}
-		required = append(required, recording...)
-		optional = append(optional, keys, summary)
-	} else {
-		required = p.recordingLines(w)
-		if len(required) != 0 || p.browser != nil && p.browser.restartLabel != "" {
-			model = ""
-		}
-		optional = p.actions(w)
-		optional = append(optional, packKeys(w, "↑↓ Tab ←→ 0 Reset", reset)...)
-		if p.latest != nil {
-			optional = append(optional, fmt.Sprintf("[k] %s %3d BPM [ ]", on(p.clicking), p.bpm))
-		}
-		if p.hasEffects {
-			optional = append(optional, "[a] Gain A/B")
-		}
+		lines = append(lines, p.stageSummary(), "5–7 Toggle listed stages")
 	}
-	if b := p.browser; b != nil {
-		if b.session.Return != nil {
-			required = append(required, "Preview   y Keep / n Revert")
-			if b.status != "" {
-				switchDetail = fmt.Sprintf("%q", b.status)
+	if demo {
+		lines = append(lines, "o Tones · Demo NAM or Rig", "Demo saves last this session only")
+	} else if p.amp != nil {
+		lines = append(lines, "o Tones · No Rig needed")
+		if p.watchAI() {
+			lines = append(lines, "Shift+A AI  [ Older  ] Newer", "↑↓ Select  Enter Load muted  F5 Scan")
+			if p.hasNextAI() {
+				lines = append(lines, "w Next AI · Loaded set only")
 			}
 		}
-		if b.notice != "" {
-			required = append(required, b.notice)
-		}
-		if b.restartLabel != "" {
-			switchDetail = b.restartLabel
-		}
 	}
-	if clip != "" {
-		if p.page == 1 || p.page == 3 {
-			clip = "j/l  " + clip
-		}
-		required = append(required, clip)
+	if demo && !p.demoNoAmp || p.canChoosePedal() {
+		lines = append(lines, "p Pedal · 1 Add PRE  2 Add POST", "Pedal picker · Tab Target  [ ] Move")
 	}
-	// Reserve both meters and controls, the header and the safety footer.
-	room := p.height - 6 - len(required)
-	if switchDetail != "" && room > 0 {
-		required = append(required, switchDetail)
-		room--
+	if p.canSwapAmp() {
+		lines = append(lines, "n Amp · Add or replace amp NAM")
 	}
-	if model != "" && room > 0 {
-		required = append([]string{model}, required...)
-		room--
+	if demo || p.canChooseCab() {
+		lines = append(lines, "c Cab IR · Load or remove muted")
 	}
-	for _, row := range optional {
-		if row != "" && room > 0 {
-			required = append(required, row)
-			room--
+	if p.canSaveRig() {
+		if p.hasSavedRig() {
+			lines = append(lines, "s Overwrite  S Save As")
+		} else {
+			lines = append(lines, "s Save Rig · Mutes before naming")
 		}
 	}
-	for len(required) < 4 {
-		required = append(required, "")
+	return lines
+}
+
+// Reserve transport, recording and clip information before paging the body.
+func (p panel) helpPage(w int, state, key string) ([]string, int) {
+	header := p.helpHeader(w, state)
+	body := p.helpBody(w)
+	n := max(1, p.height-len(header)-1)
+	last := max(0, len(body)-n)
+	top := scrollTop(key, min(p.helpTop, last), n, last)
+	end := min(top+n, len(body))
+	if len(body) < n {
+		header = append(header, section("SHORTCUTS", w))
 	}
-	lines := []string{header, required[0], required[1], input, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w)}
-	lines = append(lines, required[2:]...)
-	return append(lines, footer)
+	lines := append(header, body[top:end]...)
+	footer := fmt.Sprintf("↑↓ PgUp/PgDn Home/End  %d–%d/%d", top+1, end, len(body))
+	return append(lines, footer), top
+}
+
+func (p panel) helpLines(w int, state string) []string {
+	lines, _ := p.helpPage(w, state, "")
+	return lines
 }

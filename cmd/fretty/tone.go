@@ -40,7 +40,7 @@ func tone(args []string, in io.Reader) toneplan.Result {
 	}
 	data, err := io.ReadAll(io.LimitReader(in, toneplan.MaxJSON+1))
 	if err != nil {
-		return bad
+		return toneplan.InvalidRequest(args[0])
 	}
 	r := toneplan.Execute(context.Background(), args[0], data)
 	if stage {

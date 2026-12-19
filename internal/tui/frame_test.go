@@ -1,0 +1,92 @@
+package tui
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func TestPanelFrames(t *testing.T) {
+	for _, key := range []rune{0, tea.KeyEnter, 'x', 'o', 's', '?', tea.KeyF1} {
+		p := newDemo()
+		p.width, p.height = 80, 24
+		if key != 0 {
+			sendLibrary(&p, key)
+		}
+		view := ansi.Strip(panelView(t, p, "╭", "╮", "╰", "╯"))
+		checkFrame(t, p, view)
+		if key == 0 {
+			panelView(t, p, "SOUND", "LEVELS", "KEYS", "├", "┤")
+		}
+		if key == tea.KeyEnter {
+			panelView(t, p, "CHAIN")
+		}
+	}
+}
+
+func checkFrame(t *testing.T, p panel, view string) {
+	t.Helper()
+	rows := strings.Split(strings.TrimLeft(view, "\n"), "\n")
+	for i, row := range rows {
+		line := strings.TrimLeft(row, " ")
+		if ansi.StringWidth(line) != p.contentWidth()+4 || ansi.StringWidth(row) >= p.width {
+			t.Fatalf("misaligned row %d\n%s", i, view)
+		}
+		left, right := "│", "│"
+		switch {
+		case i == 0:
+			left, right = "╭", "╮"
+		case i == len(rows)-1:
+			left, right = "╰", "╯"
+		case strings.HasPrefix(line, "├"):
+			left, right = "├", "┤"
+		}
+		if !strings.HasPrefix(line, left) || !strings.HasSuffix(line, right) {
+			t.Fatal(view)
+		}
+	}
+}
+
+func TestFrameSections(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.width, p.height = 80, 24
+	sendLibrary(&p, 'i')
+	checkFrame(t, p, ansi.Strip(panelView(t, p, "┬", " │ ", "Selected", "Draft Rig")))
+	p = ampPanel("")
+	p.width, p.height = 80, 24
+	checkFrame(t, p, ansi.Strip(panelView(t, p, "RHYTHM", "LEVELS", "KEYS")))
+	sendLibrary(&p, 't')
+	checkFrame(t, p, ansi.Strip(panelView(t, p, "PITCH", "LEVELS", "TUNER")))
+	sendLibrary(&p, 't')
+	sendLibrary(&p, tea.KeyF10)
+	checkFrame(t, p, ansi.Strip(panelView(t, p, "PATTERN", "CONTROLS")))
+}
+
+func TestFrameMinimum(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	p.held.Input = 1
+	sendLibrary(&p, tea.KeyRight)
+	for _, k := range []rune{0, tea.KeyEnter, tea.KeyEsc, 'x'} {
+		if k != 0 {
+			sendLibrary(&p, k)
+		}
+		view := ansi.Strip(panelView(t, p, "Muted", "Unsaved", "PRE ", "POST ", "CLIP", "q Quit"))
+		for _, line := range strings.Split(view, "\n") {
+			if ansi.StringWidth(line) >= p.width {
+				t.Fatal(view)
+			}
+		}
+	}
+}
+
+// Remove only the frame escapes. Never strip control characters from the
+// metadata under test, or terminal injection could go undetected.
+var frameEdges = regexp.MustCompile(strings.Replace(regexp.QuoteMeta(border.Render("X")), "X", "[╭╮╰╯│─ ]+", 1))
+
+func withoutFrame(s string) string {
+	return frameEdges.ReplaceAllString(s, " ")
+}

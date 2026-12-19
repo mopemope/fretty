@@ -262,3 +262,40 @@ func TestStereoTransitionFault(t *testing.T) {
 		t.Fatal("failed stereo transition produced audio or changed the active rig")
 	}
 }
+
+func TestStandaloneCabStereo(t *testing.T) {
+	rig := testIRRig(t, 1024, []float32{.5, -.25})
+	m, err := dsp.LoadSessionNAM(rig.Blocks[0].File, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cab, err := m.WithCabIR(rig.Blocks[1].File, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cab.HasStereoIR() || !cab.Muted() {
+		t.Fatal("stereo or mute")
+	}
+	render := func(m *dsp.Mono, step int) []byte {
+		r, err := newRoute(2, 0, 512, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.SetMuted(false)
+		in := bytes.Repeat(pcm(.25, 0), 2048)
+		out := make([]byte, len(in))
+		for i := 0; i < 2048; i += step {
+			n := min(step, 2048-i)
+			r.data(out[i*8:(i+n)*8], in[i*8:(i+n)*8], uint32(n))
+		}
+		if r.halted() {
+			t.Fatal("fault")
+		}
+		return out
+	}
+	got := render(cab, 17)
+	ref := render(prepared(t, rig), 128)
+	if !bytes.Equal(got, ref) || bytes.Equal(got[:4], got[4:8]) {
+		t.Fatal("stereo response")
+	}
+}

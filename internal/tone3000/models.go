@@ -18,8 +18,8 @@ var (
 	errRequest      = errors.New("invalid tone or model request")
 	errResponse     = errors.New("invalid mock API response")
 	errUnauthorized = errors.New("authorization required")
-	errForbidden    = errors.New("tone access denied")
-	errNotFound     = errors.New("tone not found")
+	errForbidden    = errors.New("private tone or access denied")
+	errNotFound     = errors.New("tone or model not found or removed")
 	errRateLimit    = errors.New("rate limited")
 	errReplacement  = errors.New("confirm replacement tone first")
 )
@@ -39,8 +39,15 @@ func (s selection) get(ctx context.Context, path string, dst any) error {
 
 // Only caller-built paths on the original mock origin are requested.
 func (s selection) read(ctx context.Context, path string, limit int64) ([]byte, error) {
-	if !localOrigin(s.origin) || !strings.HasPrefix(path, "/") {
+	if !strings.HasPrefix(path, "/") {
 		return nil, errOrigin
+	}
+	client, err := mockClient(s.origin)
+	if err != nil {
+		return nil, err
+	}
+	if s.retryUntil != nil && time.Now().Before(*s.retryUntil) {
+		return nil, &RateLimitError{Until: *s.retryUntil}
 	}
 	if !bearerToken.MatchString(s.accessToken) || !time.Now().Before(s.expiresAt) {
 		return nil, errUnauthorized
@@ -56,7 +63,7 @@ func (s selection) read(ctx context.Context, path string, limit int64) ([]byte, 
 		return nil, errRequest
 	}
 	req.Header.Set("Authorization", "Bearer "+s.accessToken)
-	resp, err := mockClient().Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -73,7 +80,14 @@ func (s selection) read(ctx context.Context, path string, limit int64) ([]byte, 
 	case http.StatusNotFound:
 		return nil, errNotFound
 	case http.StatusTooManyRequests:
-		return nil, errRateLimit
+		until := retryAfter(resp.Header.Get("Retry-After"), time.Now())
+		if until.IsZero() {
+			return nil, errRateLimit
+		}
+		if s.retryUntil != nil {
+			*s.retryUntil = until
+		}
+		return nil, &RateLimitError{Until: until}
 	default:
 		return nil, errResponse
 	}
@@ -90,17 +104,23 @@ func (s selection) read(ctx context.Context, path string, limit int64) ([]byte, 
 	return data, nil
 }
 
+type tag struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 type tone struct {
-	Error       string `json:"error"`
-	ID          int64  `json:"id"`
-	Public      bool   `json:"is_public"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Gear        string `json:"gear"`
-	Format      string `json:"format"`
-	License     string `json:"license"`
-	URL         string `json:"url"`
-	UserID      int64  `json:"user_id"`
+	Tags        []tag          `json:"tags"`
+	Error       jsontext.Value `json:"error"`
+	ID          int64          `json:"id"`
+	Public      bool           `json:"is_public"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Gear        string         `json:"gear"`
+	Format      string         `json:"format"`
+	License     string         `json:"license"`
+	URL         string         `json:"url"`
+	UserID      int64          `json:"user_id"`
 	User        struct {
 		ID       int64  `json:"id"`
 		Username string `json:"username"`
@@ -128,7 +148,7 @@ func (s selection) details(ctx context.Context) (*toneView, error) {
 	if err := s.get(ctx, "tones/"+strconv.FormatInt(s.toneID, 10), &t); err != nil {
 		return nil, err
 	}
-	if t.Error != "" || t.ID != s.toneID {
+	if t.Error != nil || t.ID != s.toneID {
 		return nil, errResponse
 	}
 	if !t.Public {
@@ -164,6 +184,9 @@ func (v *toneView) confirmReplacement(id int64) error {
 
 // Discard model_url at this stage. Choosing a model does not fetch a file.
 type model struct {
+	// Compare the provider's weight identity when it was listed. This
+	// cannot replace the independent digest of the complete file.
+	ContentHash  string         `json:"content_hash"`
 	ID           int64          `json:"id"`
 	ToneID       int64          `json:"tone_id"`
 	Name         string         `json:"name"`
@@ -187,16 +210,16 @@ type modelPage struct {
 
 // A missing or null count must not turn a malformed response into an empty page.
 type pageResponse struct {
-	Error string  `json:"error"`
-	Data  []model `json:"data"`
-	Page  int     `json:"page"`
-	Size  int     `json:"page_size"`
-	Total *int    `json:"total"`
-	Pages *int    `json:"total_pages"`
+	Error jsontext.Value `json:"error"`
+	Data  []model        `json:"data"`
+	Page  int            `json:"page"`
+	Size  int            `json:"page_size"`
+	Total *int           `json:"total"`
+	Pages *int           `json:"total_pages"`
 }
 
 func (p pageResponse) valid(id int64, page int, architecture string) bool {
-	if p.Error != "" || p.Page != page || p.Size != pageSize || p.Data == nil || p.Total == nil || p.Pages == nil {
+	if p.Error != nil || p.Page != page || p.Size != pageSize || p.Data == nil || p.Total == nil || p.Pages == nil {
 		return false
 	}
 	total, pages := *p.Total, *p.Pages

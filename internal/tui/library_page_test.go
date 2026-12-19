@@ -221,7 +221,7 @@ func TestEnglishLibraryLayouts(t *testing.T) {
 	for _, size := range [][2]int{{38, 10}, {38, 11}, {53, 10}, {54, 10}, {73, 11}, {74, 11}, {80, 24}} {
 		p.width, p.height = size[0], size[1]
 		b.prompt = ""
-		view := checkLibraryView(t, p, "Live", "m Mute", "Playing", "Muted 音🎸", "Candidate", "Draft Rig", "Enter Replace stage", "+ Add stage", "v Preview", "p Apply", "Esc Back")
+		view := checkLibraryView(t, p, "Live", "m Mute", "Playing", "Muted 音🎸", "Selected", "Draft Rig", "Enter Replace stage in draft", "+ Add", "v Preview", "p Apply", "Esc Back")
 		if strings.Contains(view, "u Unmute") {
 			t.Fatal(view)
 		}

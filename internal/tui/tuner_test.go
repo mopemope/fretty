@@ -194,7 +194,7 @@ func TestTunerTargets(t *testing.T) {
 	key('6')
 	key('t')
 	key('t')
-	check("Auto")
+	check("Fixed  S6")
 }
 
 func TestTunerGuide(t *testing.T) {
@@ -215,7 +215,7 @@ func TestTunerGuide(t *testing.T) {
 			now = now.Add(100 * time.Millisecond)
 			send(meterTick{})
 			view := ansi.Strip(p.View().Content)
-			if strings.Contains(view, "OK") != ok || !m.Muted() || !m.Bypassed() || p.input != -12 || p.output != -6 || p.clicking || p.bpm != 120 {
+			if strings.Contains(view, "OK") != ok || !m.Muted() || !m.Bypassed() || p.input != -12 || p.output != -6 || p.clicking || p.click.BPM != 120 {
 				t.Fatal(view)
 			}
 			for _, s := range append(want, "Muted", "Pitch "+pitch.Note, "Target", "F6", "0 Chromatic", "1–6", "d Drop D", "m Mute", "u Unmute", "t Back", "q Quit") {
@@ -527,5 +527,16 @@ func TestTunerReferenceSession(t *testing.T) {
 	fresh, _ := testLibrary(t)
 	if fresh.tunerA4 != 440 {
 		t.Fatal("tuning reference leaked into a new session")
+	}
+}
+
+func TestTunerWorkerSwitch(t *testing.T) {
+	p := newDemo()
+	var states []bool
+	p.setTuning = func(on bool) { states = append(states, on) }
+	p.toggleTuner()
+	p.toggleTuner()
+	if len(states) != 2 || !states[0] || states[1] {
+		t.Fatal(states)
 	}
 }

@@ -29,6 +29,8 @@ func TestDiagnosticsTransition(t *testing.T) {
 			d := l.stream(cfg)
 			var clock time.Duration
 			d.now = func() time.Duration { clock += time.Millisecond; return clock }
+			var cpu time.Duration
+			d.cpu = func() time.Duration { cpu += time.Microsecond; return cpu }
 			r, _ := newBypassRoute(1, 0, 512)
 			old := r.active.Load()
 			old.SetMuted(false)
@@ -55,6 +57,9 @@ func TestDiagnosticsTransition(t *testing.T) {
 			block(512)
 			l.finishStream(d, tc.restart)
 			x := d.live.Switches[0]
+			if d.live.Regular.Thread.Samples != 2 || x.Load.Thread.Samples != x.Load.Count {
+				t.Fatal("misattributed CPU samples")
+			}
 			if x.Outcome != tc.outcome || x.Abort != tc.abort || d.live.Regular.Count != 2 {
 				t.Fatalf("%s %s steady=%d", x.Outcome, x.Abort, d.live.Regular.Count)
 			}
@@ -87,7 +92,7 @@ func TestDiagnosticsSwitchLimits(t *testing.T) {
 	if traceFrom(request(t.Context(), true)) != nil {
 		t.Fatal("unbounded requests")
 	}
-	d.recordLibrary(fadeObservation{pending: true}, 1, 2, 128)
+	d.recordLibrary(fadeObservation{pending: true}, 1, 2, 128, 0, 1)
 	l.finishStream(d, true)
 	if d.live.Switches[0].Decision != "unassessed" || d.live.Regular.Count != 0 || len(d.live.Switches) != 128 || d.live.Switches[127].Outcome != "incomplete" || l.SwitchesDropped != 1 {
 		t.Fatal("misattributed a dropped request")

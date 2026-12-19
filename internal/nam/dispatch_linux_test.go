@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	gonam "github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 	"github.com/mopemope/fretty.go/internal/a2"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
@@ -29,6 +30,52 @@ func TestA2Dispatch(t *testing.T) {
 	}
 	if os.Getenv("A2_EXPECT_SCALAR") == "1" && a2.Available() {
 		t.Fatal("expected forced scalar build")
+	}
+	marshal := func(v any) []byte {
+		t.Helper()
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	for _, s := range shapes {
+		t.Log("head_scale", s.name)
+		data, _ := s.data(t)
+		var doc map[string]any
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		cfg := doc["config"].(map[string]any)
+		weights := doc["weights"].([]any)
+		// Exported config and final weight can differ below float32 precision.
+		cfg["head_scale"] = .0125000001
+		weights[len(weights)-1] = .0125
+		data = marshal(doc)
+		if !a2.Available() || s.channels == 3 {
+			check(data, "default", "Go")
+			continue
+		}
+		check(data, "default", "A2 "+s.name+" (")
+		f, err := gonam.Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := f.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		input := oracleInput(t)
+		goOutput := make([]float32, len(input))
+		m.Process(input, goOutput)
+		checkModel(t, data, input, goOutput, limits{1e-5, 1e-6})
+
+		cfg["head_scale"] = .02
+		check(marshal(doc), "default", "Go")
+		delete(cfg, "head_scale")
+		check(marshal(doc), "default", "Go")
+		cfg["head_scale"] = .01
+		check(marshal(doc), "default", "A2 Full (")
 	}
 	if !a2.Available() {
 		for _, s := range shapes {
@@ -90,14 +137,6 @@ func TestA2Dispatch(t *testing.T) {
 
 	lite, _ := shapes[0].data(t)
 	full, _ := shapes[1].data(t)
-	marshal := func(v any) []byte {
-		t.Helper()
-		data, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
 	var doc map[string]any
 	if err := json.Unmarshal(lite, &doc); err != nil {
 		t.Fatal(err)

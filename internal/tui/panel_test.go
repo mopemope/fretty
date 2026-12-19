@@ -57,15 +57,16 @@ func TestPanel(t *testing.T) {
 	}
 	check(float32(.1) * float32(.1))
 	key('0')
+	key('0')
 	checkRisingRamp(t, &mono, .1)
 	check(.1)
 	key(tea.KeyUp)
+	key('0')
 	key('0')
 	checkRisingRamp(t, &mono, 1)
 	check(1)
 	key('m')
 	check(0)
-	key('u')
 	send(tea.BlurMsg{})
 	key('u')
 	check(0)
@@ -187,14 +188,16 @@ func TestPresetPanel(t *testing.T) {
 	}
 	check(.1 * gain)
 	send(tea.BlurMsg{})
-	key('u')
+	send(meterTick{})
+	check(.1 * gain)
 	send(tea.FocusMsg{})
-	check(0)
-	key('u')
+	check(.1 * gain)
+	key('0')
 	key('0')
 	checkRisingRamp(t, &mono, gain)
 	check(gain)
 	key(tea.KeyTab)
+	key('0')
 	key('0')
 	checkRisingRamp(t, &mono, 1)
 	check(1)
@@ -261,8 +264,13 @@ func TestPanelBypass(t *testing.T) {
 	}
 	send(tea.BlurMsg{})
 	send(b)
-	if !p.muted || c.Bypassed() {
+	if p.muted || c.Muted() || c.Bypassed() {
 		t.Fatal("blurred toggle")
+	}
+	send(tea.KeyPressMsg{Code: 'm'})
+	send(tea.FocusMsg{})
+	if !p.muted || !c.Muted() {
+		t.Fatal("background mute lost")
 	}
 	p = newPanel(&c, "BYPASS", config.Preset{})
 	send(tea.WindowSizeMsg{Width: 38, Height: 10})
@@ -407,7 +415,8 @@ func TestMeterViews(t *testing.T) {
 						if seen == 1 {
 							label, clip = "POST", out
 						}
-						if !strings.HasPrefix(strings.TrimSpace(line), label+" ") || !strings.Contains(line, "NOW ") || !strings.Contains(line, " MAX ") || strings.Contains(line, "CLIP") != clip {
+						content := strings.TrimLeft(line, " │")
+						if !strings.HasPrefix(content, label+" ") || !strings.Contains(line, "NOW ") || !strings.Contains(line, " MAX ") || strings.Contains(line, "CLIP") != clip {
 							t.Fatal(view)
 						}
 						seen++

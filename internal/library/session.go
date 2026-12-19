@@ -18,15 +18,29 @@ type Ready struct {
 	Mono   *dsp.Mono
 }
 
+// PrepareRig reopens just the selected Rig against the scanned asset roots.
+func (e Entry) PrepareRig(fullScale *float64) (*Ready, error) {
+	p, err := config.LoadRigWithDirs(e.Path, e.dirs)
+	if err != nil {
+		return nil, err
+	}
+	if e.Kind != "rig" || p.RigHash != e.Hash {
+		return nil, errors.New("Rig changed since scan")
+	}
+	p.Rig.FullScale = fullScale
+	return Prepare(p)
+}
+
 func Prepare(p config.Preset) (*Ready, error) {
 	p, err := Pin(p)
 	if err != nil {
 		return nil, err
 	}
-	if err := probeRig(p); err != nil {
+	builder := new(dsp.RigBuilder)
+	if err := probeWith(p, builder); err != nil {
 		return nil, err
 	}
-	m, err := p.Rig.Prepare()
+	m, err := builder.Prepare(*p.Rig)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +49,11 @@ func Prepare(p config.Preset) (*Ready, error) {
 }
 
 func probeRig(p config.Preset) error {
-	probe, err := p.Rig.Prepare()
+	return probeWith(p, new(dsp.RigBuilder))
+}
+
+func probeWith(p config.Preset, builder *dsp.RigBuilder) error {
+	probe, err := builder.Prepare(*p.Rig)
 	if err != nil {
 		return err
 	}
@@ -49,8 +67,8 @@ func probeRig(p config.Preset) error {
 
 // Performance is transient UI state. Mute and metronome playback never resume.
 type Performance struct {
-	OtherInput, OtherOutput, BPM int
-	MemoryB, OutputSelected      bool
+	OtherInput, OtherOutput int
+	MemoryB, OutputSelected bool
 }
 
 // Evaluate runs on a preparation worker. Only a measured pair returns a
@@ -87,10 +105,72 @@ type Session struct {
 	Next, Return  *Ready
 	SwitchID      uint64
 	RestartNotice *SwitchRequest
+	PackRestart   *PackRestart
 	BeforePreview *Performance
 	Clock         int
-	TunerA4       int `json:"-"` // UI only, carried across Rig switches
+	PlayView      bool           `json:"-"` // Keep the performance view across stream restarts.
+	TunerA4       int            `json:"-"` // UI only, carried across Rig switches
+	Click         *ClickSettings `json:"-"` // UI only, carried across Rig switches
 	writer        *selectionWriter
+}
+
+// AssignRigSlot records the path and version of a scanned Rig. Slot indices
+// are zero-based. Even a file with identical bytes at another path is distinct.
+func (s *Session) AssignRigSlot(index int, entry Entry) error {
+	if index < 0 || index >= RigSlotCount {
+		return errors.New("Invalid Rig slot")
+	}
+	if entry.Kind != "rig" || entry.Path == "" || entry.Hash == "" {
+		return errors.New("Select a scanned Rig to assign")
+	}
+	s.selection.RigSlots[index] = rigSlot{File: fileKey(entry.Path), Hash: entry.Hash}
+	s.selection.dirty = true
+	return nil
+}
+
+func (s *Session) ClearRigSlot(index int) {
+	if index >= 0 && index < RigSlotCount && s.selection.RigSlots[index] != (rigSlot{}) {
+		s.selection.RigSlots[index] = rigSlot{}
+		s.selection.dirty = true
+	}
+}
+
+// ResolveRigSlot returns an Entry copy from the full catalog. Callers must
+// revalidate a ready entry on the preparation worker before using it.
+func (s *Session) ResolveRigSlot(index int) (Entry, RigSlotStatus) {
+	if index < 0 || index >= RigSlotCount {
+		return Entry{}, RigSlotEmpty
+	}
+	slot := s.selection.RigSlots[index]
+	if slot == (rigSlot{}) {
+		return Entry{}, RigSlotEmpty
+	}
+	for _, entry := range s.Entries {
+		if fileKey(entry.Path) == slot.File {
+			if entry.Kind != "rig" || entry.Hash == "" || entry.Hash != slot.Hash {
+				return entry, RigSlotChanged
+			}
+			return entry, RigSlotReady
+		}
+	}
+	for _, excluded := range s.Exclusions {
+		if fileKey(excluded.Path) == slot.File {
+			return Entry{}, RigSlotChanged
+		}
+	}
+	return Entry{}, RigSlotMissing
+}
+
+// PackRestart transfers editor ownership only after the old stream has joined.
+type PackRestart struct {
+	Fixture                   *Entry
+	Draft                     Draft
+	Saved, Base               config.Preset
+	Candidate                 *config.Preset
+	Kind                      string
+	Folder, Row, Stage        int
+	Page, Block, Field, Band  int
+	Active, Returning, Failed bool
 }
 
 type Draft struct {
@@ -229,8 +309,8 @@ func (d *Draft) Apply(key string, e Entry) error {
 		if key == "enter" && len(blocks) > 0 {
 			old := blocks[i]
 			b := e.Block(old.ID)
-			// Reselecting the same pinned NAM must not discard its role or size.
-			if old.Kind == "nam" && b.Kind == "nam" && old.File == b.File &&
+			// Keep the existing credit, role and size on a pinned stage.
+			if old.Kind == b.Kind && old.File == b.File &&
 				old.SHA256 != "" && strings.EqualFold(old.SHA256, b.SHA256) {
 				return nil
 			}

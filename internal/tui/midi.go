@@ -17,6 +17,23 @@ type midiEvent struct {
 	number, value byte
 }
 
+const (
+	ccRig1 = 82 + iota
+	ccRig2
+	ccRig3
+	ccDrums
+	ccClick
+	ccRecord
+)
+
+func (e midiEvent) playPedal() bool {
+	return !e.program && e.number >= ccRig1 && e.number <= ccRecord
+}
+
+// midiLost reports that the RawMIDI input could not be opened or stopped
+// delivering. The session keeps running without MIDI until the next start.
+type midiLost struct{}
+
 // Listen on channel 1 only. Realtime messages may split any message,
 // even when running status omits the status byte.
 type midiParser struct {
@@ -43,11 +60,35 @@ func (d *midiParser) feed(v byte) (midiEvent, bool) {
 
 func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 	b := p.browser
-	if b == nil || b.session.Offline || b.session.Return != nil || p.blurred || p.small() || p.comparison != nil || p.rig == nil {
+	if b == nil || b.session.Offline || b.session.Return != nil || p.rigSlots != nil || p.blurred || p.small() || p.comparison != nil || p.rig == nil {
 		return p, nil
 	}
 	on := e.value >= 64
+	if e.playPedal() {
+		if !on || !p.playingView() || !p.canNavigate() || p.menuOpen || p.rhythm != nil || p.pendingInput != nil || !b.inactive() {
+			return p, nil
+		}
+		switch e.number {
+		case ccRig1, ccRig2, ccRig3:
+			return p.quickRig(int(e.number - ccRig1))
+		case ccDrums, ccClick:
+			if p.latest != nil {
+				key := "d"
+				if e.number == ccClick {
+					key = "k"
+				}
+				p.rhythmKey(key, false)
+			}
+		case ccRecord:
+			p.saveNotice = ""
+			p.toggleRecording()
+		}
+		return p, nil
+	}
 	selectRig := e.program || (e.number == 80 || e.number == 81) && on
+	if p.rhythm != nil && (selectRig || e.number == 64) {
+		return p, nil
+	}
 	// Only another preset selection can supersede MIDI preparation. Once
 	// published to the callback, the fade owns both processors until ack.
 	canReplace := selectRig && b.midiTarget != nil && b.cancel != nil && !b.interrupted && b.poll == nil
@@ -56,7 +97,7 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 	}
 	if !e.program && e.number == 64 {
 		if on != p.tuning() && p.latest != nil {
-			p.toggleTuner()
+			p.switchTuner()
 		}
 		return p, nil
 	}
@@ -65,6 +106,10 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 	}
 	switch {
 	case selectRig:
+		if p.take.Busy() {
+			p.saveNotice = recordingBlocked
+			return p, nil
+		}
 		current := b.original.RigPath
 		if b.midiTarget != nil {
 			current = b.midiTarget.Path
@@ -81,19 +126,26 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		}
-		p.openLibrary(true)
-		return p.prepareTarget("p", target)
+		return p.applyRig(target)
 	case e.number >= 20 && e.number < 28:
 		i := int(e.number) - 20
 		if i < len(p.rig.Blocks) {
 			v := p.controls.Settings()
+			if v.Blocks[i].Bypass == !on {
+				return p, nil
+			}
 			v.Blocks[i].Bypass = !on
 			if err := p.controls.UpdateEffects(v); err != nil {
 				return p, nil
 			}
+			p.edits = ampHistory{}
 		}
 	case e.number == 7 || e.number == 11:
 		gain := dsp.MinGainDB + (int(e.value)*(dsp.MaxGainDB-dsp.MinGainDB)+63)/127
+		// An external edit must not be overwritten by a keyboard snapshot.
+		if e.number == 7 && gain != p.output || e.number == 11 && gain != p.input {
+			p.edits = ampHistory{}
+		}
 		if e.number == 7 {
 			p.output = gain
 		} else {

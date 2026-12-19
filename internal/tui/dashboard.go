@@ -1,0 +1,671 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+var (
+	accent = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(6))
+	strong = lipgloss.NewStyle().Bold(true)
+)
+
+func (p panel) interrupted() bool {
+	return p.muteReason == "Focus lost" || p.muteReason == "Window too small"
+}
+
+func (p panel) playingFrame(w int, state string) (header, footer, reset, reason string) {
+	title := "FRETTY  Amp"
+	if p.page != 0 {
+		title = p.screenName() + " e Next"
+	}
+	mode := ""
+	if p.hasEffects {
+		mode = "NAM"
+		if p.rig != nil {
+			mode = "RIG"
+		}
+		if p.controls.Bypassed() {
+			mode = "Dry BYPASS"
+		}
+	}
+	footer = "m Mute q Quit"
+	if p.playingView() {
+		title = "PLAY"
+		footer += " Esc Back"
+		if p.canRecord() && !p.take.Busy() && !p.muted && p.height <= 12 {
+			footer += " v Record"
+		}
+	}
+	if p.canGoBack() {
+		footer += " Esc Back"
+	}
+	if p.canNavigate() && !p.playingView() {
+		footer += " F1 Go to"
+	}
+	if p.canNavigate() && p.page == 0 && !p.playingView() && p.knob == 0 && !p.stageMix.active && p.height <= 12 {
+		if ansi.StringWidth(footer+" F12 Play ? Help") <= w {
+			footer += " F12 Play"
+		} else {
+			footer += " F12"
+		}
+	}
+	if p.canHelp() && ansi.StringWidth(footer+" ?") <= w {
+		if ansi.StringWidth(footer+" ? Help") <= w {
+			footer += " ? Help"
+		} else {
+			footer += " ?"
+		}
+	}
+	reset = "r Clear peaks"
+	if ansi.StringWidth(footer+" "+reset) <= w {
+		footer += " " + reset
+		reset = ""
+	}
+	if p.muted {
+		if ansi.StringWidth(footer+" u Unmute") <= w {
+			footer = strings.Replace(footer, "m Mute", "m Mute u Unmute", 1)
+		} else if p.page == 0 {
+			state += " u Unmute"
+		}
+	}
+	if mode != "" {
+		if ansi.StringWidth(title+" "+mode+" "+state) > w {
+			if p.page == 0 {
+				title = "FRETTY"
+			} else {
+				title = p.screenName()
+			}
+		}
+		title += " " + mode
+	}
+	if p.ampUnsaved() {
+		// Reserve the full transport state, including u Unmute on short rows.
+		limit := w - ansi.StringWidth(state) - 1
+		const marker = " * Unsaved"
+		if ansi.StringWidth(title+marker) > limit {
+			title = p.screenName()
+			if p.page == 0 && mode != "" {
+				title = mode
+			} else if mode == "Dry BYPASS" {
+				title = pageNames[p.page] + " " + mode
+			}
+		}
+		if ansi.StringWidth(title+marker) <= limit {
+			title += marker
+		} else {
+			title += " Unsaved"
+		}
+	}
+	if p.muted && p.saveNotice == "" && p.muteReason != "" {
+		if ansi.StringWidth(title+" "+state+" · "+p.muteReason) <= w {
+			state += " · " + p.muteReason
+		} else if p.interrupted() {
+			reason = "Muted · " + p.muteReason
+		}
+	}
+	if !p.muted && p.page == 0 && p.canSaveRig() && ansi.StringWidth(title+" Save mutes  "+state) <= w {
+		state = "Save mutes  " + state
+	}
+	gap := max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))
+	space := strings.Repeat(" ", gap)
+	if gap >= 5 {
+		space = border.Render(" " + strings.Repeat("─", gap-2) + " ")
+	}
+	header = accent.Render(title) + space + state
+
+	return
+}
+
+func (p panel) gainMemory() string {
+	if p.memoryB {
+		return "GAIN B"
+	}
+	return "GAIN A"
+}
+
+func (p panel) bypassHint() string {
+	if p.rig != nil {
+		return "b Resume Rig"
+	}
+	return "b Resume NAM"
+}
+
+func (p panel) ampControls(w int, reset string) (model, summary string, loads, keys []string) {
+	var load string
+	label := "MODEL   "
+	if p.hasEffects && p.height < 18 {
+		label = p.gainMemory() + "  MODEL "
+	}
+	model = label + p.name
+	if p.amp != nil && !p.hasEffects {
+		model = "Dry · BYPASS"
+	}
+	if p.hasTones() && p.canNavigate() {
+		load = shortHelp(binding("o", "Tones"))
+		if p.amp != nil && p.amp.Audition.Hash != "" {
+			load += " → k Keep in My Tones"
+		}
+		if p.canChooseCab() {
+			if ansi.StringWidth(load+"  c Cab IR") > w {
+				load = "o Tones → k Keep"
+			}
+			load += "  c Cab IR"
+			if p.amp.CabFile != "" && w < 54 {
+				load += " ●"
+			}
+		}
+	}
+	if p.canOpenRigSlots() {
+		load = strings.TrimSpace("F11 Rigs  " + load)
+	}
+	if p.demoTick != nil {
+		d := demoRigs[p.demoIndex]
+		load = "o Tones  c Cab IR"
+		model = "DEMO (silent)  " + d.amp + " / " + p.demoSource
+		if p.demoSource == "" {
+			if p.demoCab != "" {
+				load += " · " + p.demoCab
+			}
+			model = "DEMO (silent)  " + d.amp + ".nam"
+			if !p.demoNAM {
+				model += " / RIG"
+			}
+		}
+	}
+	if p.demoNoAmp {
+		model = "DEMO (silent)  No amp · " + p.demoSource
+		if len(p.demoBlocks()) == 0 {
+			model = "DEMO (silent)  Dry"
+		}
+	}
+	swap := p.canSwapAmp()
+	pedal := p.demoTick != nil || p.canChoosePedal()
+	if swap {
+		load = "o Tones  p Pedal  n Amp  c Cab IR"
+		if p.demoNoAmp || p.rig != nil && !pedal {
+			load = "o Tones  n Add amp  c Cab IR"
+		}
+	} else if pedal {
+		load += "  p Pedal"
+	}
+	if p.canSaveRig() {
+		save := "  s Save Rig"
+		if p.hasSavedRig() {
+			save = "  s Save  S Save As"
+		}
+		if !swap && ansi.StringWidth(load+save) > w {
+			load = "o Tones  c Cab IR"
+			if pedal {
+				load += "  p Pedal"
+			}
+		}
+		if ansi.StringWidth(load+save) > w {
+			save = "  s Save"
+		}
+		if swap && ansi.StringWidth(load+save) > w {
+			load = "o Tones p Pedal n Amp c Cab"
+			save = " s Save"
+		}
+		load += save
+	}
+	mixAvailable := !p.stageMix.active && p.hasKnobs() && len(p.mixStages()) > 0
+	if mixAvailable && ansi.StringWidth(load+"  x Mix") <= w {
+		load += "  x Mix"
+	}
+	if p.hasNextAI() {
+		if ansi.StringWidth(load+"  w Next AI") <= w {
+			load += "  w Next AI"
+		} else {
+			load = "o Tones  w Next AI  s Save Rig"
+			if p.hasSavedRig() {
+				load = "o Tones  w Next AI  S Save As"
+			}
+		}
+	}
+	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
+		load = "LOAD    " + load
+	}
+	loads = packKeys(w, append([]string{load}, p.libraryActions()...)...)
+	keys = p.playActions()
+	// Share the last Library row with editing controls on short terminals.
+	if p.height == 10 && len(loads) > 1 && len(keys) > 0 {
+		last := len(loads) - 1
+		packed := packKeys(w, append(loads[last:], keys...)...)
+		loads[last] = packed[0]
+		keys = packed[1:]
+	}
+	if p.stageMix.chain {
+		keys = []string{"←→ Stage  Tab IN/OUT/MIX  ↑↓ Adjust  Esc Done", "Space On/Off  Enter Replace  Del Remove"}
+		if w < 52 {
+			keys = []string{"←→ Stage ↑↓ Edit Tab Field Esc Done", "Space On/Off  Enter Replace"}
+		} else if p.chainPedalSelected() {
+			keys[1] += "  [ ] Move"
+		}
+	} else if p.stageMix.active {
+		hint := "↑↓ Stage  Tab Field  ←→ Adjust  0 Reset  x Done"
+		if w < ansi.StringWidth(hint) {
+			hint = "↑↓ Stage Tab Field ←→ Adjust x Done"
+		}
+		keys = append([]string{hint}, keys...)
+	} else {
+		resetLabel := "Reset → 0 dB"
+		if p.knob != 0 {
+			resetLabel = "Reset"
+		}
+		keys = append(keys, shortHelp(binding("↑↓ Tab", "Select"), binding("←→", "1 dB"), binding("0", resetLabel)), reset)
+	}
+	if p.demoTick != nil && !p.stageMix.chain {
+		keys = append(keys, "a Gain A/B")
+	} else if p.hasEffects && !p.stageMix.chain {
+		if p.controls.Bypassed() {
+			keys = append([]string{p.bypassHint()}, keys...)
+			keys = append(keys, "a Gain A/B")
+		} else {
+			keys = append(keys, shortHelp(binding("b", "Bypass"), binding("a", "Gain A/B")))
+		}
+	}
+	if p.hasKnobs() && !p.stageMix.active {
+		switch {
+		case p.knob != 0:
+			keys = append([]string{"↑↓ Gains  Esc Done", "1–4 Knobs"}, keys...)
+		case mixAvailable && p.height <= 12:
+			keys = append([]string{"Enter Chain", "1–4 Knobs"}, keys...)
+		default:
+			if mixAvailable {
+				keys = append([]string{"Enter Chain"}, keys...)
+			}
+			keys = append(keys, "1–4 Knobs")
+		}
+		keys = append(keys, "1→Enter Gate on/off")
+	}
+	if !p.stageMix.active && p.knob == 0 {
+		keys = append(keys, "F12 Play")
+	}
+	keys = packKeys(w, keys...)
+	summary = "Input → Dry → Output"
+	if p.demoTick != nil {
+		summary = "Preview only · Meters use dry signal"
+	}
+	if p.hasEffects && !p.controls.Bypassed() {
+		summary = "Input → NAM → Output"
+		if p.amp != nil && p.amp.CabFile != "" {
+			summary = "Input → NAM → Cab IR → Output"
+		}
+		if p.rig != nil {
+			summary = "Input → Rig → Output"
+		}
+	}
+	return
+}
+
+func (p panel) playingView() bool {
+	return p.playView && p.page == 0 && p.knob == 0 && !p.stageMix.active
+}
+
+// Keep the transport footer intact. Use the shortcut heading for the
+// adjustment axis, which is reversed between Chain and Mix.
+func (p panel) keysHeading() string {
+	switch {
+	case p.page != 0:
+		return "KEYS"
+	case p.stageMix.active:
+		axis := "←→"
+		if p.stageMix.chain {
+			axis = "↑↓"
+		}
+		stages := p.mixStages()
+		if p.stageMix.row >= len(stages) {
+			return "KEYS"
+		}
+		stage := stages[p.stageMix.row]
+		return fmt.Sprintf("KEYS   %s %d %s · %s", axis, stage.index+1, switchNames[stage.kind], stageFields[p.stageMix.field])
+	case p.knob != 0:
+		return "KEYS   ←→ " + knobNames[p.knob-1]
+	case p.outputSelected:
+		return "KEYS   ←→ OUTPUT"
+	default:
+		return "KEYS   ←→ INPUT"
+	}
+}
+
+func (p panel) playingLines(w int, state string) []string {
+	if p.edits.notice != "" && time.Now().Before(p.edits.until) {
+		if p.page == 0 {
+			p.saveNotice = p.edits.notice
+		} else {
+			p.editNotice = p.edits.notice
+		}
+	}
+	header, footer, reset, reason := p.playingFrame(w, state)
+	play := p.playingView()
+	gainFocus := p.knob == 0 && !p.stageMix.active
+	input := p.ampGainRow("INPUT", p.input, p.otherInput, !p.outputSelected && gainFocus, w)
+	output := p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gainFocus, w)
+	clip := p.clipHint()
+	required := p.recordingLines(w)
+	var model, summary, switchDetail string
+	var loads, keys []string
+	if p.page != 0 {
+		var editKeys string
+		model, summary, input, output, editKeys = p.renderEdit(w, p.controls)
+		input = accent.Render(input)
+		keys = []string{editKeys, reset}
+		if p.page == 1 || p.page == 3 {
+			required = append([]string{model}, required...)
+			model = ""
+			if p.height == 10 && clip != "" && len(required) == 4 {
+				// Keep the stage, file and directory without the separate Saved label.
+				required = append(required[:1], required[2:]...)
+			}
+		}
+	} else {
+		model, summary, loads, keys = p.ampControls(w, reset)
+		if play {
+			loads = nil
+			keys = packKeys(w, append(p.playActions(), "↑↓ Gain  ←→ 1 dB", reset)...)
+			if p.hasEffects {
+				keys = append(keys, "b Bypass  a Gain A/B")
+				if p.browser != nil && p.browser.session.MIDIDevice != "" && p.browser.inactive() {
+					keys = append(keys, "CC85 Drums  86 Click  87 Record")
+				}
+			}
+			summary = ""
+		}
+		if !p.resetUntil.IsZero() && time.Now().Before(p.resetUntil) {
+			target := "INPUT"
+			if p.outputSelected {
+				target = "OUTPUT"
+			}
+			required = append(required, "Press 0 again: "+target+" → 0 dB")
+		}
+		if p.pendingAI != "" && p.saveNotice == "" {
+			required = append(required, "AI ready · Shift+A")
+		}
+		if p.saveNotice != "" {
+			required = append(required, p.saveNotice)
+		}
+		if p.knob != 0 && p.editNotice != "" {
+			required = append(required, p.editNotice)
+		}
+
+		if p.browser != nil && p.browser.restartLabel != "" {
+			model = ""
+		}
+	}
+	if b := p.browser; b != nil {
+		if b.session.Return != nil {
+			required = append(required, "Preview   y Keep / n Revert")
+			if b.status != "" {
+				switchDetail = fmt.Sprintf("%q", b.status)
+			}
+		}
+		if b.notice != "" {
+			required = append(required, b.notice)
+			if b.status != "" {
+				switchDetail = fmt.Sprintf("%q", b.status)
+			}
+		}
+		if b.restartLabel != "" {
+			switchDetail = b.restartLabel
+		}
+	}
+	if clip != "" {
+		if p.page == 1 || p.page == 3 {
+			clip = "j/l  " + clip
+		}
+		if p.page == 0 && reset != "" && ansi.StringWidth(clip+"  r Clear") <= w {
+			clip += "  r Clear"
+		}
+		required = append(required, clip)
+	}
+
+	// Reserve the header, both gain/meter pairs and transport before hints.
+	room := p.height - 6 - len(required)
+	// Reserve a visible focus indicator even when the terminal shrinks.
+	focused := p.hasKnobs() && (p.knob != 0 || p.stageMix.active)
+	reserve := 0
+	if focused {
+		reserve = 1
+		if p.stageMix.active && room >= 3 {
+			reserve = 2
+		}
+		room -= reserve
+	}
+	take := func(row string) string {
+		if row == "" || room <= 0 {
+			return ""
+		}
+		room--
+		return row
+	}
+	// Give the active sound priority over editing shortcuts on short screens.
+	priorityModel := play || p.take.Active || p.take.Preparing
+	if p.page == 0 && !focused && p.demoTick == nil && model != "" && !p.controls.Bypassed() && p.height < 16 {
+		count, enabled := p.stageCounts()
+		var off []string
+		for k, name := range switchNames {
+			if count[k] > 0 && enabled[k] == 0 {
+				off = append(off, name+" OFF")
+			}
+		}
+		if len(off) > 0 {
+			model = strings.Join(off, " ") + " · " + model
+			priorityModel = true
+		}
+	}
+	if priorityModel && room <= 3 && p.page == 0 && !focused {
+		loads = nil
+	}
+	// Prioritize active beats and key feedback. Idle hints leave room for the model and Tones.
+	var rhythm []string
+	showClick := func() {
+		for i, line := range p.clickLines(w) {
+			if i > 0 && room == 1 && priorityModel && model != "" {
+				break
+			}
+			if row := take(line); row != "" {
+				rhythm = append(rhythm, accent.Render(row))
+			}
+		}
+	}
+	if p.latest != nil && (p.clicking || p.clickHint || p.resumeBeat && p.page == 0 || play) {
+		showClick()
+	}
+	if row := take(reason); row != "" {
+		required = append(required, row)
+	}
+	if row := take(switchDetail); row != "" {
+		required = append(required, row)
+	}
+	if p.page == 0 && p.saveNotice == "" && !p.take.Busy() && !p.stageMix.active && room > 1 {
+		if trial := take(p.aiTrial()); trial != "" {
+			required = append(required, trial)
+		}
+	}
+	if p.stageMix.active && room < 5 || p.stageMix.chain && room < 8 {
+		loads = nil
+		model = ""
+	}
+	var top []string
+	for i, row := range loads {
+		if i > 0 && model != "" && room <= 1 {
+			break
+		}
+		if hint := take(row); hint != "" {
+			top = append(top, accent.Render(hint))
+		}
+	}
+	if play && room > 1 {
+		if slots := take(p.playSlots(w)); slots != "" {
+			top = append(top, accent.Render(slots))
+		}
+	}
+	model = take(model)
+	// Keep the first shortcut row ahead of idle click details and stage status.
+	var shortcuts []string
+	if room > 0 && len(keys) > 0 && p.page == 0 &&
+		(p.stageMix.active || p.knob != 0 || p.controls.Bypassed() || p.demoTick == nil && len(p.switchBlocks()) > 0) {
+		shortcuts = append(shortcuts, take(keys[0]))
+		keys = keys[1:]
+	}
+	var switches string
+	if room > 0 && p.page == 0 && !p.controls.Bypassed() && !p.stageMix.chain {
+		switches = p.stageSummary()
+	}
+	if switches != "" {
+		if p.demoTick != nil {
+			summary = "Demo · Dry meters"
+		}
+		if ansi.StringWidth(summary+"    "+switches) > w {
+			summary = ""
+		} else {
+			summary += "    "
+		}
+		summary = take(summary + accent.Render(switches))
+	}
+	if p.latest != nil && !p.clicking && !p.clickHint && !p.resumeBeat && !play && p.page == 0 && !p.stageMix.active {
+		showClick()
+	}
+	for _, key := range keys {
+		if row := take(key); row != "" {
+			shortcuts = append(shortcuts, row)
+		}
+	}
+	if p.stageMix.chain {
+		summary = ""
+	}
+	if switches == "" {
+		summary = take(summary)
+	}
+	room += reserve
+	// Fit the dials and signal path before spending spare rows on headings.
+	if p.stageMix.active {
+		reserve = min(room, len(p.mixStages())+1)
+		if p.stageMix.chain && room >= 7 {
+			reserve = min(reserve, room-5)
+		}
+		if room-reserve >= 5 && w >= 54 {
+			reserve += 5
+			if p.rig != nil && room > reserve {
+				reserve++
+			}
+		}
+	} else if !play && p.hasKnobs() && w >= 54 && room >= 5 {
+		reserve = 5
+		if room >= 10 {
+			reserve = 10
+		}
+		if p.rig != nil && room >= 11 {
+			reserve = 11
+		}
+	}
+	spare := room - reserve
+	lines := []string{header}
+	if spare >= 3 {
+		lines = append(lines, section("SOUND", w))
+		room--
+	}
+	stripHeading := spare >= 4 && p.hasKnobs() && reserve > 0
+	if stripHeading {
+		room--
+	}
+	lines = append(lines, top...)
+	if model != "" {
+		lines = append(lines, strong.Render(ansi.Truncate(model, w, "…")))
+	}
+	if summary != "" {
+		lines = append(lines, summary)
+	}
+	if spare >= 2 {
+		heading := p.keysHeading()
+		if p.canNavigate() {
+			if p.canCompareTone() && p.ampUnsaved() && ansi.StringWidth(heading+"   z Tone A/B")+3 <= w {
+				heading += "   z Tone A/B"
+			}
+			const undo, redo = "   Ctrl+Z Undo", "   Ctrl+Y Redo"
+			if len(p.edits.undo) > 0 && ansi.StringWidth(heading+undo)+3 <= w {
+				heading += undo
+			}
+			if len(p.edits.redo) > 0 && ansi.StringWidth(heading+redo)+3 <= w {
+				heading += redo
+			}
+		}
+		shortcuts = append([]string{section(heading, w)}, shortcuts...)
+		room--
+	}
+	var levels []string
+	if spare >= 1 {
+		label := "LEVELS"
+		if p.page != 0 {
+			label = "EDIT"
+		} else if p.hasGainMemory() && p.height >= 18 {
+			label += "   " + p.gainMemory() + "   a Switch A/B"
+		}
+		levels = append(levels, panelSection(label, w, p.page == 0 && gainFocus))
+		room--
+	}
+	var strip []string
+	if p.stageMix.active {
+		rows := room
+		if p.stageMix.chain && room >= 7 {
+			rows -= 5
+		}
+		strip = p.stageMixLines(w, rows)
+	} else if !play && p.hasKnobs() {
+		switch {
+		case w >= 54 && room >= 5:
+			strip = p.knobStrip(w, true)
+		case w >= 44 && room >= 2:
+			strip = p.knobStrip(w, false)
+		case focused:
+			i := p.knob - 1
+			strip = []string{focus.Render(fmt.Sprintf("› %d %s  %s  ←→ 1 dB", p.knob, knobNames[i], p.knobs().value(i)))}
+		}
+	}
+	room -= len(strip)
+	if !play && p.page == 0 && room >= 4 {
+		rack := p.signalRack(w, room)
+		lines = append(lines, rack...)
+		room -= len(rack)
+	}
+	if stripHeading {
+		label := "GATE & EQ"
+		if p.stageMix.active {
+			label = "STAGES"
+		}
+		lines = append(lines, panelSection(label, w, focused))
+	}
+	lines = append(lines, strip...)
+	if !play && room >= 3 && p.page == 0 && !focused {
+		hint := "←→ Adjust input before effects"
+		if p.outputSelected {
+			hint = "←→ Adjust guitar output level"
+		}
+		if p.amp != nil && !p.hasEffects && p.canNavigate() && p.amp.Disabled == "" {
+			hint = "o Tones → Choose a NAM → Enter"
+		}
+		levels = append(levels, hint)
+		shortcuts = append([]string{""}, shortcuts...)
+		room -= 2
+	}
+	if len(rhythm) > 0 && room > 0 {
+		rhythm = append([]string{section("RHYTHM", w)}, rhythm...)
+		room--
+	}
+	if play && room > 1 {
+		// Keep the transport and meters together on tall terminals.
+		room = 1
+	}
+	lines = append(lines, make([]string, max(0, room))...)
+	lines = append(lines, required...)
+	lines = append(lines, rhythm...)
+	lines = append(lines, levels...)
+	lines = append(lines, input, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w))
+	lines = append(lines, shortcuts...)
+	return append(lines, strong.Render(footer))
+}

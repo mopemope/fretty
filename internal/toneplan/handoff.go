@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -30,9 +31,18 @@ func private(info os.FileInfo) bool {
 	return ok && st.Uid == uint32(os.Geteuid()) && info.Mode().Perm()&0077 == 0
 }
 
+type queueMode int
+
+const (
+	peekQueue queueMode = iota
+	readQueue
+	maintainQueue
+)
+
 // Serialize expiry and publication across CLI processes. Neither the user
 // request nor the proposal supplies a filesystem path.
-func queue(maintain bool) (*os.File, []os.FileInfo, error) {
+func queue(mode queueMode) (*os.File, []os.FileInfo, error) {
+	maintain := mode == maintainQueue
 	base, err := os.UserCacheDir()
 	if err != nil {
 		return nil, nil, err
@@ -63,17 +73,34 @@ func queue(maintain bool) (*os.File, []os.FileInfo, error) {
 		return nil, nil, err
 	}
 	opened, err := dir.Stat()
-	if err != nil || !os.SameFile(st, opened) || syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if err != nil || !os.SameFile(st, opened) || mode != peekQueue && syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		dir.Close()
 		return nil, nil, unavailable
 	}
-	files, err := dir.Readdir(maxBatches + 1)
-	if err != nil && err != io.EOF || len(files) > maxBatches {
+	// Leave room for a few staging files left by an interrupted store.
+	files, err := dir.Readdir(2*maxBatches + 1)
+	if err != nil && err != io.EOF || len(files) > 2*maxBatches {
 		dir.Close()
 		return nil, nil, unavailable
 	}
 	var live []os.FileInfo
+	plans := 0
 	for _, f := range files {
+		// store stages and links only while holding this lock, so a staging
+		// file seen here belongs to a process that stopped before cleanup.
+		if strings.HasPrefix(f.Name(), ".tone-") && f.Mode().IsRegular() && private(f) && f.Size() <= MaxJSON {
+			if maintain {
+				if err := os.Remove(filepath.Join(path, f.Name())); err != nil {
+					dir.Close()
+					return nil, nil, err
+				}
+			}
+			continue
+		}
+		if plans++; plans > maxBatches {
+			dir.Close()
+			return nil, nil, unavailable
+		}
 		age := time.Since(f.ModTime())
 		if !f.Mode().IsRegular() || !private(f) || !batchName.MatchString(f.Name()) || f.Size() > MaxJSON || age < 0 {
 			dir.Close()
@@ -91,17 +118,26 @@ func queue(maintain bool) (*os.File, []os.FileInfo, error) {
 		}
 		live = append(live, f)
 	}
-	slices.SortFunc(live, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	slices.SortFunc(live, func(a, b os.FileInfo) int {
+		if order := b.ModTime().Compare(a.ModTime()); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Name(), b.Name())
+	})
 	return dir, live, nil
 }
 func store(plans []PlanSpec) (string, error) {
-	dir, files, err := queue(true)
+	dir, files, err := queue(maintainQueue)
 	if err != nil {
 		return "", err
 	}
 	defer dir.Close()
-	if len(files) >= maxBatches {
-		return "", unavailable
+	// Keep the newest sets. Waiting for expiry would block every new
+	// proposal for up to a day. The AI tab reports a removed set as expired.
+	for _, old := range files[min(len(files), maxBatches-1):] {
+		if err := os.Remove(filepath.Join(dir.Name(), old.Name())); err != nil {
+			return "", err
+		}
 	}
 	b := Batch{ID: rand.Text(), Plans: plans}
 	data, err := json.Marshal(b)
@@ -117,8 +153,49 @@ func Batches() ([]Batch, error) {
 	return readBatches(true)
 }
 
+// LatestBatchID checks the queue without expiring files or scanning assets.
+func LatestBatchID() string {
+	ids, _ := PeekBatchIDs()
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[0]
+}
+
+// PeekBatchIDs returns metadata only, including ties, for UI notifications.
+func PeekBatchIDs() ([]string, error) {
+	// A notification is only a hint. Never hold the nonblocking writer
+	// lock or open plan contents during polling. The chooser validates both.
+	dir, files, err := queue(peekQueue)
+	if err != nil {
+		return nil, unavailable
+	}
+	defer dir.Close()
+	var ids []string
+	for _, file := range files {
+		ids = append(ids, strings.TrimSuffix(file.Name(), ".plan"))
+	}
+	return ids, nil
+}
+
 func readBatches(maintain bool) ([]Batch, error) {
-	dir, files, err := queue(maintain)
+	batches, err := listBatches(maintain)
+	if len(batches) == 0 {
+		return nil, unavailable
+	}
+	return batches, err
+}
+
+// QueueBatches returns validated sets for the chooser. An empty queue is
+// normal. A failed read (including lock contention) can be retried.
+func QueueBatches() ([]Batch, error) { return listBatches(true) }
+
+func listBatches(maintain bool) ([]Batch, error) {
+	mode := readQueue
+	if maintain {
+		mode = maintainQueue
+	}
+	dir, files, err := queue(mode)
 	if err != nil {
 		return nil, unavailable
 	}
@@ -143,9 +220,6 @@ func readBatches(maintain bool) ([]Batch, error) {
 			b.Plans[i] = annotated
 		}
 		batches = append(batches, b)
-	}
-	if len(batches) == 0 {
-		return nil, unavailable
 	}
 	return batches, nil
 }

@@ -64,6 +64,9 @@ func TestLibraryRescan(t *testing.T) {
 		e.Path != old.Path || e.Hash == old.Hash || !e.Favorite || e.Recent == 0 || b.draft.Preset.Rig != rig {
 		t.Fatal(p.View().Content, e)
 	}
+	if sendLibrary(&p, tea.KeyEnter) != nil || b.draft.Preset.Rig != rig {
+		t.Fatal("rescan silently selected a changed file")
+	}
 	reopened := openOfflineLibrary(t, root).browser
 	if reopened.entry().Path != e.Path || !reopened.session.UndoRecentDeletion() || reopened.session.Entries[1].Recent == 0 {
 		t.Fatal(reopened.session.Entries)
@@ -278,5 +281,31 @@ func TestRescanSummary(t *testing.T) {
 	after := &library.Catalog{Entries: []library.Entry{{Path: "a", Hash: "keep", Recent: 3}, {Path: "c", Hash: "gone"}, {Path: "z", Hash: "new"}}}
 	if got := rescanSummary(before, after); got != "3 files  +1 Edit1 Del1 Skip0" {
 		t.Fatal(got)
+	}
+}
+
+func TestLibraryRescanThroughEmptyList(t *testing.T) {
+	p, s := testLibrary(t)
+	sendLibrary(&p, 'i')
+	file := s.Entries[0].Path
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	rescanLibrary(t, &p)
+	if len(p.browser.ids) != 0 {
+		t.Fatal("expected an empty catalog")
+	}
+	if err := os.WriteFile(file, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rescanLibrary(t, &p)
+	draft := p.browser.draft.Preset.Rig
+	if sendLibrary(&p, tea.KeyEnter) != nil || p.browser.draft.Preset.Rig != draft {
+		t.Fatal("selected a replacement without explicit navigation")
+	}
+	panelView(t, p, "Changed")
+	sendLibrary(&p, tea.KeyHome)
+	if p.browser.reselect {
+		t.Fatal("explicit selection was ignored")
 	}
 }

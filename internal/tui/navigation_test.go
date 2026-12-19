@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"io"
 	"strings"
 	"testing"
 
@@ -53,7 +54,7 @@ func TestContextHelp(t *testing.T) {
 		m, _ := p.Update(tea.KeyPressMsg{Code: '/', Mod: tea.ModShift, Text: "?"})
 		p = m.(panel)
 		panelView(t, p, "Help / "+screen, "m Mute")
-		for _, c := range []rune{'u', 'v', 't', 'e', 'c', 's', 'i', 'g', tea.KeyRight, tea.KeyEnter} {
+		for _, c := range []rune{'u', 'v', 't', 'e', 'c', 's', 'i', 'g', 'w', '[', ']', tea.KeyRight, tea.KeyEnter, tea.KeyDown, tea.KeyPgDown, tea.KeyEnd, tea.KeyHome} {
 			if sendLibrary(&p, c) != nil {
 				t.Fatal(c)
 			}
@@ -117,7 +118,7 @@ func TestActionAvailability(t *testing.T) {
 			p.take = status
 			for _, p.help = range []bool{false, true} {
 				view := panelView(t, p, "CLIP", "m Mute")
-				if status.Busy() && strings.Contains(view, "v Record") || status.Path != "" && (!strings.Contains(view, "保存先") || !strings.Contains(view, "録音.wav")) {
+				if status.Busy() && strings.Contains(view, "v Record") || status.Path != "" && (p.help != strings.Contains(view, "保存先") || !strings.Contains(view, "録音.wav")) {
 					t.Fatal(view)
 				}
 			}
@@ -198,18 +199,16 @@ func TestHelpRecordingActions(t *testing.T) {
 	}
 	rec.event.Preparing, rec.event.Active = false, true
 	p.refreshRecording()
+	p.width, p.height = 38, 10
+	p.held.Input = 1
 	panelView(t, p, "REC", "v Stop")
 	sendLibrary(&p, '?')
-	if strings.Contains(panelView(t, p, "Help / Amp", "REC", "m Mute"), "v Stop") {
-		t.Fatal(p.View().Content)
-	}
+	sendLibrary(&p, tea.KeyEnd)
+	panelView(t, p, "Help / Amp", "REC", "CLIP", "Esc", "m Mute", "Home/End", "v Stop")
 	sendLibrary(&p, 'v')
-	if !rec.event.Active {
-		t.Fatal("Help handled the recording shortcut")
+	if !p.help {
+		t.Fatal("stopping closed Help")
 	}
-	sendLibrary(&p, tea.KeyEsc)
-	panelView(t, p, "v Stop")
-	sendLibrary(&p, 'v')
 	if !rec.event.Saving {
 		t.Fatal("recording could not be stopped after Help")
 	}
@@ -226,6 +225,150 @@ func TestEditKeepsStageWithSavedRecordingAndClip(t *testing.T) {
 		for h := 10; h <= 11; h++ {
 			p.height = h
 			panelView(t, p, pageNames[page]+" Stage 1/1", "音.wav", "/保存", "CLIP", "m Mute")
+		}
+	}
+}
+
+func TestAmpPriority(t *testing.T) {
+	p := ampPanel("")
+	p.hasEffects, p.name = true, strings.Repeat("音", 100)
+	p.recorder = &testRecorder{}
+	p.held.Output = 1
+	p.take.Err = io.ErrShortWrite
+	panelView(t, p, "Muted", "音", "WAV error", "CLIP", "o Tones", "u Unmute")
+	sendLibrary(&p, 'b')
+	panelView(t, p, "Dry", "BYPASS", "u Unmute")
+	p.amp.Disabled = "--diagnostics --oversample 2"
+	sendLibrary(&p, 'o')
+	panelView(t, p, "--diagnostics", "--oversample 2", "fretty tui")
+	sendLibrary(&p, tea.KeyEnter)
+	if p.amp.Next != nil {
+		t.Fatal("disabled load")
+	}
+	p, _ = testLibrary(t)
+	panelView(t, p, "F11 Rigs", "original")
+	p.browser = nil
+	if strings.Contains(panelView(t, p), "F11 Rigs") {
+		t.Fatal("no library")
+	}
+}
+
+func TestContextHelpScroll(t *testing.T) {
+	p := aiPanel(t)
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	p.mute(false)
+	before := p.controls.Settings()
+	in, out, slot := p.input, p.output, p.amp.AI.Slot
+	for _, size := range [][2]int{{38, 10}, {80, 24}, {38, 10}} {
+		applyPackMessage(&p, tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		if !p.help {
+			sendLibrary(&p, '?')
+		}
+		sendLibrary(&p, tea.KeyHome)
+		sendLibrary(&p, tea.KeyUp)
+		panelView(t, p, "Help / Amp", "Live", "Esc", "m Mute", p.helpBody(p.contentWidth())[0], "PgUp/PgDn")
+		if p.helpTop != 0 {
+			t.Fatal(p.helpTop)
+		}
+		sendLibrary(&p, tea.KeyDown)
+		if size[0] == 38 && p.helpTop != 1 {
+			t.Fatal(p.helpTop)
+		}
+		sendLibrary(&p, tea.KeyPgDown)
+		if size[0] == 38 && p.helpTop <= 1 {
+			t.Fatal(p.helpTop)
+		}
+		sendLibrary(&p, tea.KeyPgUp)
+		for _, key := range []rune{tea.KeyEnd, tea.KeyDown, tea.KeyPgDown, 'w', '[', ']', 'k', 'A', 'o', tea.KeyRight, 'u'} {
+			sendLibrary(&p, key)
+		}
+		body := p.helpBody(p.contentWidth())
+		panelView(t, p, body[len(body)-1], "Live", "Esc", "m Mute")
+		checkAmpTempo(t, p)
+		if p.controls.Settings() != before || p.controls.Muted() || p.muted || p.clicking || p.input != in || p.output != out || p.amp.AI.Slot != slot || p.chooser != nil {
+			t.Fatal(p.View().Content)
+		}
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, '?')
+	panelView(t, p, p.helpBody(p.contentWidth())[0])
+	if p.helpTop != 0 {
+		t.Fatal(p.helpTop)
+	}
+}
+
+func TestAmpFocusHints(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.browser = nil
+	port := ampPanel(t.TempDir())
+	p.amp, p.latest = port.amp, port.latest
+	key := func(k rune) { sendLibrary(&p, k) }
+	for _, p.width = range []int{38, 39, 40, 53, 54, 67, 68, 80} {
+		p.height = 10
+		panelView(t, p, "Enter Chain", "1–4 Knobs", "PRE", "POST", "m Mute", "6 Amp ON")
+		key('6')
+		panelView(t, p, "6 Amp OFF", "Enter Chain")
+		key('6')
+		key('b')
+		panelView(t, p, "b Resume Rig")
+		key('?')
+		panelView(t, p, "b Resume Rig")
+		if body := strings.Join(p.helpBody(p.contentWidth()), "\n"); strings.Contains(body, "Enter Chain") || strings.Contains(body, "x Mix") || strings.Contains(body, "6 Amp") {
+			t.Fatal(body)
+		}
+		key(tea.KeyEsc)
+		key('b')
+		key(tea.KeyEnter)
+		p.held.Input = 1
+		if view := panelView(t, p, "Esc Done", "CLIP", "m Mute"); strings.Contains(view, "x Mix") {
+			t.Fatal(view)
+		}
+		key('r')
+		key('?')
+		panelView(t, p, "Help / Chain", "←→ Stage", "↑↓ Adjust", "Esc Done")
+		key(tea.KeyEsc)
+		key(tea.KeyEsc)
+		key('x')
+		key('?')
+		panelView(t, p, "Help / Mix", "↑↓ Stage", "←→ Adjust", "Esc Done")
+		key(tea.KeyEsc)
+		key(tea.KeyEsc)
+		key('2')
+		panelView(t, p, "Esc Done")
+		key(tea.KeyUp)
+		key('e')
+		key('?')
+		panelView(t, p, "Esc Back to Amp")
+		for _, hint := range []string{"n Amp", "s Save", "p Pedal", "c Cab", "w Next AI"} {
+			if strings.Contains(strings.Join(p.helpBody(p.contentWidth()), "\n"), hint) {
+				t.Fatal(hint)
+			}
+		}
+		key(tea.KeyEsc)
+		key(tea.KeyEsc)
+	}
+}
+
+func TestAvailableActionHints(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, "[ ] Move")
+	sendLibrary(&p, tea.KeyRight)
+	if view := panelView(t, p, "Enter Replace"); strings.Contains(view, "[ ] Move") {
+		t.Fatal(view)
+	}
+	sendLibrary(&p, '?')
+	if view := panelView(t, p, "Help / Chain"); strings.Contains(view, "[ ] Move pedal") {
+		t.Fatal(view)
+	}
+
+	p = aiPanel(t)
+	panelView(t, p, "w Next AI")
+	p.amp.AI.Presets[1].Rig = nil
+	for _, p.help = range []bool{false, true} {
+		if view := panelView(t, p); strings.Contains(view, "w Next AI") {
+			t.Fatal(view)
 		}
 	}
 }

@@ -21,13 +21,13 @@ func (m Mixer) ShouldAlign() bool {
 
 // Build independent branch processors from the same bytes as the live Rig.
 // No shared pre, gate, mixer, post or master processing enters the measurement.
-func (c *chain) addProbeStage(s stage, data []byte, size string, bypass bool) error {
+func (c *chain) addProbeStage(s stage, src *namSource, size string, bypass bool) error {
 	if bypass {
 		s.ir, s.model = nil, nil
 	} else if s.ir != nil {
 		s.ir = newFIR(s.ir.taps)
 	} else {
-		m, err := NewSizedNAM(data, size)
+		m, err := src.build(size)
 		if err != nil {
 			return err
 		}
@@ -90,23 +90,37 @@ func estimateLag(left, right []float32) int {
 	if norm == 0 {
 		return 0
 	}
-	best, second := 0., 0.
-	lag := 0
-	for d := -MaxLaneDelay; d <= MaxLaneDelay; d++ {
+	scores := make([]float64, 2*MaxLaneDelay+1)
+	peak := 0
+	for i := range scores {
+		d := i - MaxLaneDelay
 		l, r := left[max(0, -d):], right[max(0, d):]
 		var dot float64
-		for i := range min(len(l), len(r)) {
-			dot += float64(l[i]) * float64(r[i])
+		for j := range min(len(l), len(r)) {
+			dot += float64(l[j]) * float64(r[j])
 		}
-		score := math.Abs(dot) / norm
-		if score > best {
-			best, second, lag = score, best, d
-		} else {
+		scores[i] = math.Abs(dot) / norm
+		if scores[i] > scores[peak] {
+			peak = i
+		}
+	}
+	// The runner-up is the highest separate peak. Lags on the main lobe's
+	// monotonic slopes only show how band-limited the signal is.
+	lo, hi := peak, peak
+	for lo > 0 && scores[lo-1] <= scores[lo] {
+		lo--
+	}
+	for hi < len(scores)-1 && scores[hi+1] <= scores[hi] {
+		hi++
+	}
+	best, second := scores[peak], 0.
+	for i, score := range scores {
+		if i < lo || i > hi {
 			second = max(second, score)
 		}
 	}
 	if best < .85 || best-second < .1 {
 		return 0
 	}
-	return lag
+	return peak - MaxLaneDelay
 }

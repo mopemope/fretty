@@ -2,35 +2,50 @@ package dsp
 
 import "math"
 
-const beatUnits = 48000 * 60
+const (
+	beatUnits    = 48000 * 60
+	clickSamples = 960 // 20 ms at 48 kHz
+	drumLevel    = 4   // +12 dB for the kit and its count-in
+)
 
-// A 5 ms cosine burst with a decaying envelope. Index zero is the downbeat.
-var clicks = func() [2][240]float32 {
-	var waves [2][240]float32
+// Boost the standalone click by 15.6 dB. Keep the lead-in matched to the
+// drum kit at the selected drum level.
+var clicks = clickWaves(6)
+var countInClicks = clickWaves(1)
+
+// A cosine burst with a decaying envelope. Index zero is the downbeat.
+func clickWaves(level float64) [2][clickSamples]float32 {
+	var waves [2][clickSamples]float32
 	for k, hz := range []float64{1800, 1200} {
 		for i := range waves[k] {
 			decay := 1 - float64(i)/float64(len(waves[k]))
-			waves[k][i] = float32((.032 - .012*float64(k)) * decay * decay * math.Cos(2*math.Pi*hz*float64(i)/48000))
+			waves[k][i] = float32(level * (.032 - .012*float64(k)) * decay * decay * math.Cos(2*math.Pi*hz*float64(i)/48000))
 		}
 	}
 	return waves
-}()
+}
 
 type metronome struct {
+	rock             rockPattern
 	session          uint32
+	level            float32
 	phase, beat, pos int
 }
 
 // Carry fractional beat overshoot across blocks and tempo changes.
-// Replay a copy of the block's output ramp so the click tracks attenuation.
-func (m *metronome) mix(dst, right []float32, play uint32, gain gainRamp) {
+// Latch gain per beat so a block boundary cannot split a burst.
+func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 	session := play / newBeat
 	if session != m.session {
 		*m = metronome{session: session}
+		m.rock.counting = play&countIn != 0
 	}
 	bpm := int(play & tempoMask)
-	// Most blocks are entirely between clicks. Advance only the clock;
-	// the output ramp here is a disposable copy of the guitar ramp.
+	if play&rockMode != 0 {
+		m.mixRock(dst, right, bpm, gain*drumLevel, &rockKit, DrumPattern((play&patternMask)/patternUnit))
+		return
+	}
+	// Most blocks are entirely between clicks. Advance only the clock.
 	if m.pos == len(clicks[0]) && len(dst) <= (beatUnits-m.phase)/bpm {
 		m.phase += len(dst) * bpm
 		return
@@ -42,7 +57,9 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain gainRamp) {
 			m.pos = 0
 		}
 		m.phase += bpm
-		level := min(float32(1), gain.next())
+		if m.pos == 0 {
+			m.level = gain
+		}
 		if m.pos >= len(clicks[0]) {
 			continue
 		}
@@ -50,7 +67,7 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain gainRamp) {
 		if m.beat == 0 {
 			wave = 0
 		}
-		click := clicks[wave][m.pos] * level
+		click := clicks[wave][m.pos] * m.level
 		m.pos++
 		dst[i] = addClick(x, click)
 		if right != nil {

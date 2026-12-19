@@ -1,0 +1,184 @@
+package tui
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty.go/internal/recording"
+)
+
+func TestToneCompareControls(t *testing.T) {
+	p := dirtyAmp(t)
+	sendLibrary(&p, 'b')
+	sendLibrary(&p, 'z')
+	panelView(t, p, "Resume effects")
+	sendLibrary(&p, 'b')
+	for _, k := range []rune{'1', tea.KeyEnter, '2', tea.KeyRight, 'x', tea.KeyRight, tea.KeyEsc, '6', 'u'} {
+		sendLibrary(&p, k)
+	}
+	edited := p.ampState()
+	sendLibrary(&p, 'z')
+	panelView(t, p, "Tone A", "Muted", "B Edited", "PRE", "POST", "Esc", "u Unmute")
+	if !p.controls.Muted() || p.controls.Settings() != p.baseline.edit {
+		t.Fatal("A did not restore loaded settings")
+	}
+	sendLibrary(&p, 'u')
+	applyPackMessage(&p, tea.KeyPressMsg{Code: 'z', IsRepeat: true})
+	for _, k := range []rune{'s', 'a', 'b', '1', tea.KeyRight, 'o', 'v'} {
+		sendLibrary(&p, k)
+	}
+	sendHistoryKey(&p, 'z')
+	if p.chooser != nil || p.muted || p.controls.Settings() != p.baseline.edit {
+		t.Fatal("comparison allowed edits")
+	}
+	applyPackMessage(&p, tea.BlurMsg{})
+	applyPackMessage(&p, tea.FocusMsg{})
+	if !p.controls.Muted() {
+		t.Fatal("resumed on focus")
+	}
+	sendLibrary(&p, 'z')
+	panelView(t, p, "Tone B", "Edited", "Muted")
+	if p.ampState() != edited {
+		t.Fatal("lost edits")
+	}
+	sendLibrary(&p, 'z')
+	sendLibrary(&p, tea.KeyEsc)
+	checkUnsaved(t, p, true)
+	if p.ampState() != edited {
+		t.Fatal("Esc lost edits")
+	}
+	sendHistoryKey(&p, 'z')
+	if p.controls.Settings().Blocks[0].Bypass == edited.edit.Blocks[0].Bypass {
+		t.Fatal("lost undo")
+	}
+}
+
+// A bypassed synthetic stage leaves only the output gain. Unity and -20 dB
+// on ±0.5 round exactly to ±0.5 and ±0.05 in float32, even across blocks.
+func TestToneCompareSignal(t *testing.T) {
+	for _, split := range []int{1, 3} {
+		file, _ := testCapture(t, t.TempDir())
+		r, err := library.Prepare(config.Preset{Rig: &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: file, Bypass: true, Mix: 1}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := newPanel(&r.Mono.Controls, "Rig", r.Preset)
+		p.attachAmp(&AmpPort{})
+		p.width, p.height = 80, 24
+		sendLibrary(&p, tea.KeyDown)
+		for range 20 {
+			sendLibrary(&p, tea.KeyLeft)
+		}
+		for _, want := range []float32{.5, .05, .5} {
+			sendLibrary(&p, 'z')
+			if !r.Mono.Muted() {
+				t.Fatal("switched live")
+			}
+			sendLibrary(&p, 'u')
+			buf := []float32{.5, 0, -.5}
+			for i := 0; i < len(buf); i += split {
+				b := buf[i : i+split]
+				if !r.Mono.Process(b, b) {
+					t.Fatal("process")
+				}
+			}
+			if buf[0] != want || buf[1] != 0 || buf[2] != -want {
+				t.Fatalf("split %d got %v want ±%g", split, buf, want)
+			}
+		}
+	}
+}
+
+func TestToneCompareRigReturn(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.browser = nil
+	port := &AmpPort{}
+	p.attachAmp(port)
+	// A replacement with the same bytes in another location still goes
+	// through the stopped switch. Keep the original pinned baseline.
+	old := p.rig.Blocks[0].File
+	replacement, _ := testCapture(t, t.TempDir())
+	p.rig.Blocks[0].File = replacement
+	port.resume = p.baseline
+	p.attachAmp(port)
+	sendLibrary(&p, tea.KeyRight)
+	edited := p.ampState()
+
+	cmd := sendLibrary(&p, 'z')
+	if cmd == nil {
+		t.Fatal(p.View().Content)
+	}
+	panelView(t, p, "Preparing A and B", "Muted")
+	applyPackMessage(&p, tea.BlurMsg{})
+	applyPackMessage(&p, tea.FocusMsg{})
+	deliverAmp(t, &p, cmd)
+	if port.Next != nil || !p.muted || p.tone != nil {
+		t.Fatal("late result changed the stream")
+	}
+
+	deliverAmp(t, &p, sendLibrary(&p, 'z'))
+	reopen := func(file string) {
+		t.Helper()
+		n := port.Next
+		if n == nil || !n.Mono.Muted() || n.Preset.Rig.Blocks[0].File != file {
+			t.Fatal(p.View().Content)
+		}
+		port.Next = nil
+		p = newPanel(&n.Mono.Controls, "RIG", n.Preset)
+		p.attachAmp(port)
+		p.width, p.height = 80, 24
+	}
+	reopen(old)
+	panelView(t, p, "Tone A", "Muted")
+	if err := os.WriteFile(replacement, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	reopen(replacement)
+	checkUnsaved(t, p, true)
+	if p.ampState() != edited || !p.chainChanged {
+		t.Fatal("lost B")
+	}
+	sendHistoryKey(&p, 'z')
+	if p.input != 0 {
+		t.Fatal("lost history")
+	}
+	deliverAmp(t, &p, sendLibrary(&p, 'z'))
+	panelView(t, p, "Load failed", "B edits kept", "Muted")
+	if port.Next != nil {
+		t.Fatal("accepted changed asset")
+	}
+}
+
+func TestToneCompareDemo(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	sendLibrary(&p, 'z')
+	panelView(t, p, "No edits to compare")
+	for _, k := range []rune{'c', tea.KeyDown, tea.KeyEnter, tea.KeyLeft, '2', tea.KeyRight} {
+		sendLibrary(&p, k)
+	}
+	panelView(t, p, "z Tone A/B")
+	p.take = recording.Status{Saving: true}
+	sendLibrary(&p, 'z')
+	panelView(t, p, recordingBlocked)
+	p.take = recording.Status{}
+	sendLibrary(&p, 'z')
+	a := panelView(t, p, "Tone A", "INPUT +0 dB", "2×12 Open.wav", "1×12 Alnico.wav", "Bass")
+	if !strings.Contains(strings.Split(a, "CHANGES")[0], "2×12 Open.wav") {
+		t.Fatal(a)
+	}
+	sendLibrary(&p, 'z')
+	b := panelView(t, p, "Tone B", "INPUT -1 dB")
+	if !strings.Contains(strings.Split(b, "CHANGES")[0], "1×12 Alnico.wav") {
+		t.Fatal(b)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, 's')
+	panelView(t, p, "CHANGES · 3", "1×12 Alnico.wav")
+}

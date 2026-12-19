@@ -14,6 +14,32 @@ import (
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
+// GainMemory supplements the active input_db/output_db pair. Its zero
+// value denotes a legacy Rig with A selected and matching gains on B.
+type GainMemory struct {
+	Active      string `json:"active"`
+	OtherInput  int    `json:"other_input_db"`
+	OtherOutput int    `json:"other_output_db"`
+}
+
+func (g *GainMemory) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Active      string `json:"active"`
+		OtherInput  *int   `json:"other_input_db"`
+		OtherOutput *int   `json:"other_output_db"`
+	}
+	if err := json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)); err != nil {
+		return err
+	}
+	if (raw.Active != "A" && raw.Active != "B") || !validRigGain(raw.OtherInput) || !validRigGain(raw.OtherOutput) {
+		return errors.New("Set gain_memory.active to A or B and both other gains to integers from -60 to 12")
+	}
+	*g = GainMemory{raw.Active, *raw.OtherInput, *raw.OtherOutput}
+	return nil
+}
+
+func validRigGain(v *int) bool { return v != nil && *v >= dsp.MinGainDB && *v <= dsp.MaxGainDB }
+
 func LoadRig(path string) (Preset, error) {
 	return LoadRigWithDirs(path, AssetDirs{})
 }
@@ -30,6 +56,7 @@ func LoadLibraryFile(path string, dirs AssetDirs) (Preset, error) {
 
 func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) {
 	var raw struct {
+		Memory  GainMemory       `json:"gain_memory"`
 		Pitch   dsp.Pitch        `json:"pitch"`
 		Mixer   jsontext.Value   `json:"mixer"`
 		Gate    dsp.Gate         `json:"gate"`
@@ -77,11 +104,11 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 	if err := json.Unmarshal(value, &raw, json.RejectUnknownMembers(true)); err != nil {
 		return Preset{}, fieldError(err)
 	}
-	valid := func(v *int) bool { return v != nil && *v >= dsp.MinGainDB && *v <= dsp.MaxGainDB }
+
 	if raw.Gate.Release == 0 {
 		return Preset{}, errors.New("Set release_ms to at least 1")
 	}
-	if raw.Version != 1 || strings.TrimSpace(raw.Name) == "" || !valid(raw.Input) || !valid(raw.Output) || len(raw.Blocks) < 1 || len(raw.Blocks) > 8 {
+	if raw.Version != 1 || strings.TrimSpace(raw.Name) == "" || !validRigGain(raw.Input) || !validRigGain(raw.Output) || len(raw.Blocks) < 1 || len(raw.Blocks) > 8 {
 		return Preset{}, errors.New("Invalid Rig. Check version, name, gains and stage count")
 	}
 	if err := raw.Pitch.Validate(); err != nil {
@@ -141,7 +168,7 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 	if err != nil {
 		return Preset{}, err
 	}
-	return Preset{RigPath: source, RigHash: fmt.Sprintf("%x", sha256.Sum256(sourceBytes)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, Rig: r}, nil
+	return Preset{RigPath: source, RigHash: fmt.Sprintf("%x", sha256.Sum256(sourceBytes)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, GainMemory: raw.Memory, Rig: r}, nil
 }
 
 func (p Preset) HasEffects() bool { return p.ModelFile != "" || p.Rig != nil }

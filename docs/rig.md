@@ -1,5 +1,27 @@
 # Rigs and the library
 
+## Make a saved tone
+
+Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](../README.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
+
+1. Run `fretty tui --library` for the silent editor. For a single file you can [play immediately](../README.md#play-one-local-file).
+2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. On the IR step, **h** leaves the head alone. Esc cancels the selection.
+3. Check **F8 Signal flow**. Press **s** and give the Rig a new `.toml` or `.json` filename. Save As keeps relative asset references and refuses overwrites.
+
+A **NAM Capture** is one `.nam` model of equipment. A **Cab IR** is a cabinet response in a WAV file. A **Rig** saves stages and adjustments. A **Tone Pack** groups multiple models. A local folder can contain files from several releases.
+
+## Edit a saved Rig on Amp
+
+Use [Amp’s save controls](../README.md#edit-and-save-a-loaded-rig) for a Rig loaded from Tones or `--rig`. Cabinet replacement keeps the stage ID, branch, Mix, bypass, gains and EQ. The new WAV supplies its own file reference and credits. IR stages with the cab role or an unspecified role are selectable. Room and reverb stages are excluded. Without a cabinet, adding one places it before trailing shared room or reverb stages. A stereo cabinet must be the final stage. Invalid edits leave the previous sound muted.
+
+Rig files keep the selected pair in `input_db` and `output_db`. The optional `gain_memory` table records `active` (A or B), `other_input_db` and `other_output_db`. Without it, A is selected and B starts with the same gains. Older versions that reject unknown fields cannot open files containing this table.
+
+Overwriting changes the Rig file’s hash. Reassign Library slots that report **Changed** after a rescan. Save As leaves the original file and its slots intact.
+
+## Build a Rig
+
+**Playing** identifies the current sound. **Selected** is the highlighted file. **Unsaved draft** marks changes to the editable Rig. Signal flow separates global processing from stages, shows bypassed stages and groups parallel paths by channel. For [real input](../README.md#keep-a-model-in-the-library), F11 opens Rigs from Amp when slot recall is available. Use `v` to preview the draft, `n` to revert and `y` to keep the preview. Use `p` to apply directly. Neither operation saves a file.
+
 Leave the device config's model_file empty for presets and Rigs. Use [configured folders](../README.md#configuration-paths) or pass a directory to limit scanning and saving.
 
 ```sh
@@ -8,11 +30,47 @@ bin/fretty tui --library
 bin/fretty rig check --file ./clean.toml
 ```
 
-These commands run offline. The standalone editor opens without starting an audio stream. For your first capture, follow [the NAM quickstart](../README.md#choose-a-nam-model). With no model folder configured, create a directory named `models` beside your config file, set `model_dir = "models"` above `[audio]`, then press F5 to reload. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals](tone.md) and F5 refreshes settings and files.
+These commands run offline. Check [configured folders](../README.md#keep-a-model-in-the-library) before adding files. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
 
-Start with + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename or s to save under a new name. Use .toml or .json. Save As refuses overwrites and writes asset references relative to the saved Rig.
+Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
 
-The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`). Deleted entries can remain while undoable. Ctrl+P then y permanently clears selection history including undo. Check unsaved changes before quitting.
+The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`).
+
+In the `/` search field, type or paste a single line, browse matching history with ↑/↓ and press Enter to apply. Delete removes a selected query. Ctrl+Z and Ctrl+Y undo and redo deletions. Repeating a search protects that term from earlier deletions in the same tab.
+
+Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
+
+## Rig slots
+
+In Library, highlight a saved Rig and press F11 to open **Assign to 1–3**. Pick one of the three numbered slots and press Enter. Confirm with y to replace an occupied slot. Delete followed by y clears only the selected slot. Esc backs out. Library Help (?) lists the slot keys.
+
+On the Amp screen, press F11, pick a slot, then press Enter to recall it. Opening the menu leaves the current sound alone. With drums or click playing, recall tries a live switch. Otherwise it mutes before preparation and leaves Amp muted after the switch. Check the loaded Rig and the PRE meter before pressing u. Use m to mute or Esc to cancel during preparation. In the offline Library, use F11 and r to recall into the editable draft. Use u in the Library to undo a draft change.
+
+For quick changes, press **F12** on Amp with Library enabled. In Play view, **F2**, **F3** and **F4** apply slots 1, 2 and 3 directly. The keys still open the usual tools inside Library. Check your levels before switching. A live switch uses the same admission checks as MIDI Program Change. Play view stays selected. Without accompaniment, an unavailable fade still triggers a muted restart. Stop recording and wait for the save before switching.
+
+**Playing with drums or click** keeps the rhythm running during preparation and the live crossfade, including count-in, beat position and ringing drum hits. This also works with MIDI Rig changes and live Library (`g`) apply, preview and revert. If the new Rig cannot fade in safely, **Rig unchanged** means the current Rig and rhythm are still playing. To switch anyway, mute with `m`, retry and check levels before pressing `u`. A stream fault or missed deadline during the fade still interrupts playback.
+
+Slots belong to the active Library and keep their numbers across restarts and rescans. A renamed or removed Rig shows **Missing** after a rescan. A modified Rig shows **Changed**. Press F5 in Library to rescan, then select the intended Rig and assign it again.
+
+## Compare Folder Variants
+
+In Library, press F6 to open **Folder Variants**. Each group is a local folder, independent of TONE3000 releases. Tab switches NAM and IR, Page Up and Page Down choose one folder, and ↑/↓ pick a file. The folders come from the configured model and IR directories. An explicit `--library DIR` sets the NAM root for that session. While muted or offline, use `/` to search the current folder and Enter to confirm the filter. Press a to inspect the selected file and check compatibility, then Esc to return. Use j/l to choose the target stage before Enter to try a replacement, or use + to add a stage.
+
+The preview starts from the current playing Rig. Esc or n restores it. Press y to keep the single stage edit in the draft, then use Library Undo or Save As as usual. If the draft has no matching target stage, return from the preview and select a different stage. Offline, the same controls review and edit the draft. Check the displayed stage, output level, and cabinet roles when comparing. If the new file cannot use the original NAM correction, Esc cancels or c explicitly tries the candidate with the listed correction disabled. When a switch requires a muted restart, press u to hear the preview.
+
+## Move Rigs to another machine
+
+Set `rig_dir`, `model_dir` and `ir_dir` in your FretTTY config. Back up the Rigs in `rig_dir` or add `--rig FILE` with a path relative to that directory to select one.
+
+```sh
+fretty rig backup --out my-rigs.fretty.json
+fretty rig restore --file my-rigs.fretty.json --check
+fretty rig restore --file my-rigs.fretty.json --out-dir restored-rigs
+```
+
+Use `--config PATH` to select a different FretTTY config. On the destination machine, place the NAM and IR files under the configured asset folders. Restore first checks the saved relative path and SHA256. A missing path can match a single file with the same SHA256 under the same kind of asset root. If there are several matches, put the intended file at the saved path. A changed file at that path needs the original bytes. The check reports issues by Rig and stage and shows a public source URL when one was recorded.
+
+The versioned FretTTY reference format carries the signal chain, provenance and asset hashes. Transfer the assets separately. Set up device calibration for the destination machine. Restore validates the complete set offline, then publishes it together in a new directory. It can be checked without writing files or opening an audio device.
 
 ## Files and playback
 
@@ -21,3 +79,9 @@ For command-line preset and Rig paths, bare names use preset_dir or rig_dir. Exp
 See a [serial Rig](../examples/rig.toml), [split](../examples/rig-split.json) and [merge](../examples/rig-merge.json). Supply your own files. Explore [pitch](pitch-shift.md), [branch mixing](branch-mixer.md) and [room IRs](room-ir.md).
 
 After [hardware checks](../README.md#play-through-your-own-hardware), run `bin/fretty tui --rig ./clean.toml --library` for real input. Press i to mute and edit or g to keep playing while editing. Use m for immediate mute. Press v to preview, then y to keep or n to revert. Press p to apply directly. Preparation can take longer than the fade. Watch for a muted restart and only unmute on the playing screen. Esc cancels preparation or leaves the editor.
+
+### Credits in saved Rigs
+
+When you add a NAM or IR from Library or F6, Save As keeps its SHA256 and the author, public source and terms from a matching `tone import` receipt. Press **a** to check the scan result and **F5** in Library to refresh it. Without a verified receipt, embedded NAM metadata remains available and IRs can still be selected. **Credit could not be verified** means the receipt was ignored.
+
+Reference backups and restores preserve the saved fields. They contain no models or IR audio. Recording credits grants no permission to redistribute the files.

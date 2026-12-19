@@ -146,6 +146,7 @@ func (x *change) UnmarshalJSON(data []byte) error {
 }
 
 type load struct {
+	thread                            threadLoad
 	total, first, end, peak, p99, gap time.Duration
 	min, max                          uint32
 	count, over, gaps                 uint64
@@ -153,10 +154,10 @@ type load struct {
 
 func (l *load) UnmarshalJSON(data []byte) error {
 	return object(data, map[string]any{
-		"go_total_ns": &l.total, "min_frames": &l.min, "max_frames": &l.max, "callbacks": &l.count,
+		"thread": &l.thread, "go_total_ns": &l.total, "min_frames": &l.min, "max_frames": &l.max, "callbacks": &l.count,
 		"first_start_ns": &l.first, "last_end_ns": &l.end, "go_max_ns": &l.peak, "go_p99_ns": &l.p99,
 		"go_over_budget": &l.over, "interval_max_ns": &l.gap, "interval_over_budget": &l.gaps,
-	}, "first_start_ns", "last_end_ns")
+	}, "first_start_ns", "last_end_ns", "thread")
 }
 
 func (l load) valid(s stream, frames uint32) bool {
@@ -168,7 +169,7 @@ func (l load) valid(s stream, frames uint32) bool {
 		return false
 	}
 	// The previous block can belong to another group even for a single sample.
-	return l.min > 0 && l.min <= l.max && l.max <= frames && l.first >= s.open && l.end >= l.first && l.end <= s.closed &&
+	return l.thread.valid(l.count, l.over, l.peak) && l.min > 0 && l.min <= l.max && l.max <= frames && l.first >= s.open && l.end >= l.first && l.end <= s.closed &&
 		l.p99 >= 0 && l.p99 <= l.peak && l.peak <= l.total && l.total <= l.end-l.first &&
 		l.gap >= 0 && l.gap <= l.end && l.over <= l.count && l.gaps <= l.count &&
 		(l.gaps == 0 || l.gap > 0) && (l.over == 0 || l.peak > 0)
@@ -217,7 +218,7 @@ func Summary(w io.Writer, path string) error {
 		fmt.Fprintf(&b, "\nstream %d IN=%s OUT=%s nam_delay_samples=%d first_error@ms=%s\n", i+1, period(st.in), period(st.out), st.delay, fault)
 		fmt.Fprintf(&b, "restart_requested=%t restart_ms=%s result=%s\n", st.restart, restart, result)
 		t := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(t, "group\tcallbacks\tframes\tGo_avg_ms\tGo_p99_ms\tGo_max_ms\tGo_over\tgap_max_ms\tgap_over")
+		fmt.Fprintln(t, "group\tcallbacks\tframes\tGo_avg_ms\tGo_p99_ms\tGo_max_ms\tGo_over\tgap_max_ms\tgap_over\t"+threadColumns)
 		st.normal.row(t, "non_transition")
 		for j, x := range st.switches {
 			x.load.row(t, fmt.Sprintf("transition#%d", j+1))
@@ -239,12 +240,12 @@ func Summary(w io.Writer, path string) error {
 
 func (l load) row(w io.Writer, name string) {
 	if l.count == 0 {
-		fmt.Fprintf(w, "%s\t0\t—\t—\t—\t—\t—\t—\t—\n", name)
+		fmt.Fprintf(w, "%s\t0\t—\t—\t—\t—\t—\t—\t—\t%s\n", name, l.thread.columns(l.peak))
 		return
 	}
 	gap := "—\t—"
 	if l.gap != 0 || l.gaps != 0 {
 		gap = fmt.Sprintf("%s\t%d", ms(l.gap), l.gaps)
 	}
-	fmt.Fprintf(w, "%s\t%d\t%d-%d\t%.3f\t%s\t%s\t%d\t%s\n", name, l.count, l.min, l.max, float64(l.total)/float64(l.count)/1e6, ms(l.p99), ms(l.peak), l.over, gap)
+	fmt.Fprintf(w, "%s\t%d\t%d-%d\t%.3f\t%s\t%s\t%d\t%s\t%s\n", name, l.count, l.min, l.max, float64(l.total)/float64(l.count)/1e6, ms(l.p99), ms(l.peak), l.over, gap, l.thread.columns(l.peak))
 }

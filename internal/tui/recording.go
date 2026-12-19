@@ -9,7 +9,7 @@ import (
 )
 
 type Recorder interface {
-	Start()
+	Start(extraDirs ...string)
 	Stop()
 	Status() recording.Status
 }
@@ -29,15 +29,33 @@ func (p *panel) stopRecording() {
 	}
 }
 
+func (p panel) canRecord() bool {
+	return p.recorder != nil && p.page == 0 && p.demoTick == nil && (p.browser == nil || p.browser.session.MIDIDevice != "" && p.browser.inactive())
+}
+
 func (p *panel) toggleRecording() {
-	if p.recorder == nil || p.muted || p.page != 0 || p.browser != nil || p.demoTick != nil {
+	if !p.canRecord() || p.muted {
 		return
 	}
 	if p.take.Busy() {
 		p.stopRecording()
 		return
 	}
-	p.recorder.Start()
+	p.recLostFocus = false
+	// A live Rig change can introduce assets outside the stream's initial roots.
+	var dirs []string
+	if p.browser != nil && p.rig != nil {
+		dirs = append(dirs, p.browser.session.Dir)
+		if path := p.browser.original.RigPath; path != "" {
+			dirs = append(dirs, filepath.Dir(path))
+		}
+		for _, block := range p.rig.Blocks {
+			if block.File != "" {
+				dirs = append(dirs, filepath.Dir(block.File))
+			}
+		}
+	}
+	p.recorder.Start(dirs...)
 	p.refreshRecording()
 }
 
@@ -47,11 +65,13 @@ func (p panel) recordingLines(w int) []string {
 		return nil
 	}
 	stop := "  v Stop"
-	if p.menuOpen || p.help {
+	if p.pendingInput != nil || p.chooser != nil && p.chooser.editing != "" {
 		stop = ""
 	}
 	reason := ""
-	if s.Frames == recording.MaxFrames {
+	if p.recLostFocus {
+		reason = "Focus lost · "
+	} else if s.Frames == recording.MaxFrames {
 		reason = "10m max "
 	}
 	switch {
@@ -65,8 +85,13 @@ func (p panel) recordingLines(w int) []string {
 	case s.Err != nil:
 		return []string{ansi.Truncate(fmt.Sprintf("%sWAV error %q", reason, s.Err.Error()), w, "…")}
 	case s.Path != "":
-		file := ansi.Truncate(filepath.Base(s.Path), w, "…")
-		dir := filepath.Dir(s.Path)
+		file := cleanLabel(filepath.Base(s.Path))
+		if !p.help && !p.menuOpen && !p.tuning() && (p.page == 0 || p.browser != nil && p.browser.session.Return != nil) {
+			prefix := reason + "Saved "
+			return []string{prefix + ansi.TruncateLeft(file, max(0, ansi.StringWidth(file)+len(prefix)-w+1), "…")}
+		}
+		file = ansi.Truncate(file, w, "…")
+		dir := cleanLabel(filepath.Dir(s.Path))
 		if ansi.StringWidth(dir) > w {
 			dir = ansi.TruncateLeft(dir, ansi.StringWidth(dir)-w+1, "…")
 		}

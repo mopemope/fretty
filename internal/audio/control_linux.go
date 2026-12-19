@@ -31,7 +31,9 @@ func prepare(preset config.Preset) (*dsp.Mono, error) {
 		return m, nil
 	}
 	if preset.ModelFile == "" {
-		return &dsp.Mono{}, nil
+		m := &dsp.Mono{}
+		m.SetGains(preset.InputDB, preset.OutputDB)
+		return m, nil
 	}
 	return PrepareNAM(preset, false)
 }
@@ -94,8 +96,30 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 			defer func() { err = errors.Join(err, writeDiagnostics(f, 2*time.Second, report)) }()
 		}
 	}
+	var click *library.ClickSettings
+	if interactive && !cfg.Riff {
+		initial, loadErr := library.LoadClick(cfg.OutputDB)
+		settings := initial
+		click = &settings
+		if loadErr != nil {
+			_ = writeStartup(ctx, w, fmt.Sprintf("Cannot load click settings, using defaults: %v\n", loadErr))
+		}
+		// All replacement streams and callbacks have joined before saving.
+		defer func() {
+			if settings != initial {
+				if saveErr := settings.Save(); saveErr != nil {
+					_ = writeStartup(ctx, w, fmt.Sprintf("Cannot save click settings: %v\n", saveErr))
+				}
+			}
+		}()
+	}
 	if !withLibrary {
-		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start)
+		standalone := cfg.Rig == nil && (cfg.Name == "" || cfg.ModelFile != "" && d == nil && !cfg.Oversample)
+		savedRig := cfg.Rig != nil && cfg.RigPath != "" && d == nil && !cfg.Oversample
+		if interactive && !cfg.Riff && (standalone || savedRig) && cfg.MIDIDevice == "" {
+			return runAmp(ctx, cfg, in, w, d, prepared, start, click)
+		}
+		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil, click)
 	}
 	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
 	session.RestoreSelection()
@@ -112,6 +136,9 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		return library.Prepare(p)
 	}
 	ready, err := session.PreparePlayback(ctx, cfg.Preset)
+	if ctx.Err() != nil {
+		return nil
+	}
 	if err != nil {
 		if report != nil {
 			report.SetupError = "model"
@@ -125,11 +152,26 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 			d = report.stream(cfg)
 			session.BeginSwitch = report.request(d)
 		}
-		err = runStream(ctx, cfg, in, w, true, d, session, ready.Mono, start)
+		err = runStream(ctx, cfg, in, w, true, d, session, ready.Mono, start, nil, click)
+		// If a Pack candidate could not open its stream, retry the
+		// still-unplayed return Rig once, with the editor handoff intact.
+		h := session.PackRestart
+		retry := err != nil && h != nil && !h.Returning && session.Return != nil && ctx.Err() == nil
 		if report != nil {
-			report.finishStream(d, session.Next != nil)
+			// The Return retry is another stream, so record the restart that
+			// leads to it and keep the report readable by its summary.
+			report.finishStream(d, session.Next != nil || retry)
 		}
 		if err != nil {
+			if retry {
+				if writeErr := writeStartup(ctx, w, fmt.Sprintf("Pack preview restart failed: %v\n", err)); writeErr != nil {
+					return errors.Join(err, writeErr)
+				}
+				h.Active, h.Returning, h.Failed, h.Candidate = false, true, true, nil
+				ready, session.Return = session.Return, nil
+				ready.Mono.SetMuted(true)
+				continue
+			}
 			return err
 		}
 		ready = session.Next
@@ -137,7 +179,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	return nil
 }
 
-func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream) (err error) {
+func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream, amp *ampSession, click *library.ClickSettings) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -169,14 +211,15 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	if mono == nil {
 		mono, err = prepareFixed(ctx, cfg, d, checkSingle)
 	}
+	// Ctrl+C during the 2x timing run is a cancellation, not a model fault.
+	if ctx.Err() != nil {
+		return nil
+	}
 	if err != nil {
 		if d != nil {
 			d.fail("model", d.now())
 		}
 		return err
-	}
-	if ctx.Err() != nil {
-		return nil
 	}
 	// Collect the device report without blocking device initialization on stdout.
 	var report strings.Builder
@@ -212,8 +255,13 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		d.live.Open = d.now()
 	}
 	var rec *recorder
-	if interactive && !cfg.Riff && session == nil && cfg.MIDIDevice == "" && comparison == nil {
+	fixed := session == nil && cfg.MIDIDevice == ""
+	midiLibrary := session != nil && session.MIDIDevice != "" && !session.Offline
+	if interactive && !cfg.Riff && (fixed || midiLibrary) && comparison == nil {
 		dirs := []string{cfg.ModelDir, cfg.IRDir, cfg.PresetDir, cfg.RigDir}
+		if cab := mono.SessionCabFile(); cab != "" {
+			dirs = append(dirs, filepath.Dir(cab))
+		}
 		if cfg.ModelFile != "" {
 			dirs = append(dirs, filepath.Dir(cfg.ModelFile))
 		}
@@ -231,7 +279,17 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		if d != nil {
 			d.fail("open", d.now())
 		}
+		if amp != nil {
+			return &ampOpenError{fmt.Errorf("%s%w", report.String(), err)}
+		}
 		return fmt.Errorf("%s%w", report.String(), err)
+	}
+	var port *tui.AmpPort
+	if amp != nil {
+		// The old stream has joined. Drop the rollback reference before
+		// entering the new event loop, which can run indefinitely.
+		amp.previous = nil
+		port = amp.port
 	}
 	if d != nil && d.live != nil {
 		d.live.Started = d.now()
@@ -256,7 +314,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 				}
 			}()
 		}
-		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison)
+		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison, port, click)
 	}
 	return control(ctx, s.route, in, w, report.String())
 }

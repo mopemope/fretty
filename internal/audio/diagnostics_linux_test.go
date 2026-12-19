@@ -422,3 +422,41 @@ func TestDiagnosticsCompareIRStartup(t *testing.T) {
 		t.Fatal(err, out.String())
 	}
 }
+
+func TestDiagnosticsCompareThread(t *testing.T) {
+	d := newDiagnostics(config.Config{Audio: config.Audio{BlockFrames: 256}}, true)
+	r, _ := newBypassRoute(1, 0, 256)
+	r.active.Load().SetMuted(false)
+	cb := r.callbacks(d).Data
+	in, out := make([]byte, 1024), make([]byte, 2048)
+	var wall, cpu time.Duration
+	d.now = func() time.Duration { wall += 6 * time.Millisecond; return wall }
+	d.cpu = func() time.Duration { cpu += time.Millisecond; return cpu }
+	cb(out, in, 256)
+	d.cpu = func() time.Duration { return -1 }
+	cb(out, in, 256)
+	if d.Thread.Samples != 1 || d.Thread.OverHalf != 1 || d.Thread.LowCPUOver != 1 || d.Thread.Peak.CPU != time.Millisecond || d.GoOver != 2 {
+		t.Fatal(d.Thread)
+	}
+	f, err := os.CreateTemp(t.TempDir(), "thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.finish(f, 2*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	if err := compare.Compare(&buf, []string{f.Name(), f.Name()}); err != nil || !strings.Contains(strings.Join(strings.Fields(buf.String()), " "), "1 1 1 1.000 5.000") {
+		t.Fatal(err, buf.String())
+	}
+	var load threadLoad
+	load.observe(1, 51, 101, 0, 100)
+	if load.LowCPUOver != 0 {
+		t.Fatal("half period counted")
+	}
+	load.observe(1, 2, 102, 101, 100)
+	load.observe(2, 1, 103, 102, 100)
+	if load.Peak != (peakThread{}) || load.Samples != 2 || load.LowCPUOver != 1 {
+		t.Fatal(load)
+	}
+}

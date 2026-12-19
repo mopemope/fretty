@@ -60,6 +60,16 @@ func TestCompare(t *testing.T) {
 	if _, err := read(dir); err == nil {
 		t.Fatal("directory")
 	}
+	// A v4 library report belongs to summary. Say so instead of calling it invalid.
+	out.Reset()
+	if err := Compare(&out, []string{path, "testdata/v4.json"}); err == nil || !strings.Contains(err.Error(), "Unsupported diagnostics version") || out.Len() != 0 {
+		t.Fatal(err, out.String())
+	}
+	for _, version := range []string{`"version":0`, `"version":-1`} {
+		if err := Compare(&out, []string{write("version", strings.Replace(string(data), `"version":1`, version, 1))}); err == nil || err.Error() == "" || strings.Contains(err.Error(), "Unsupported") {
+			t.Fatal(version, err)
+		}
+	}
 }
 
 func TestCompareOversampling(t *testing.T) {
@@ -101,6 +111,33 @@ func TestCompareOversampling(t *testing.T) {
 		bad := strings.Replace(v3, change[0], change[1], 1)
 		if err := Compare(&out, []string{legacy, write("bad", bad)}); err == nil || out.Len() != 0 {
 			t.Fatalf("accepted %q", change)
+		}
+	}
+}
+
+func TestCompareThread(t *testing.T) {
+	data, err := os.ReadFile("testdata/v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const thread = `"thread":{"samples":2,"over_half_budget":1,"low_cpu_over_budget":1,"at_go_max":{"cpu_ns":1000000,"policy":"rr","priority":3}},`
+	parse := func(field string) error {
+		var r report
+		return r.parse([]byte(strings.Replace(string(data), `"version"`, field+`"version"`, 1)))
+	}
+	if err := parse(thread); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range [][2]string{
+		{"1000000", "6000001"}, {"1000000", "-1"},
+		{`"samples":2`, `"samples":3`}, {`"samples":2`, `"samples":0`},
+		{`"rr"`, `"invalid"`}, {`"priority":3`, `"priority":0`},
+		{`"priority":3`, `"priority":1,"priority":3`},
+		{`"low_cpu_over_budget":1`, `"low_cpu_over_budget":2`},
+		{`"over_half_budget":1`, `"over_half_budget":3`},
+	} {
+		if parse(strings.Replace(thread, change[0], change[1], 1)) == nil {
+			t.Fatal(change)
 		}
 	}
 }

@@ -3,6 +3,9 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -158,5 +161,181 @@ func TestSwitchFeedbackSlowPreparation(t *testing.T) {
 	checkLibraryView(t, m.(panel), "Switch canceled")
 	if s.Next != nil || p.controls.Muted() {
 		t.Fatal("unexpected change during preparation")
+	}
+}
+
+func packPanel(t *testing.T, applied bool) (panel, *library.Session) {
+	t.Helper()
+	p, s := livePanel(t, applied)
+	folder := filepath.Join(s.Dir, "JCM800")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const model = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"metadata":{"name":"Mid","loudness":-20},"weights":[0.5]}`
+	if err := os.WriteFile(filepath.Join(folder, "Mid.nam"), []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.ScanWithDirs(s.Dir, config.AssetDirs{ModelDir: s.Dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Catalog = c
+	q := library.Clone(p.browser.original)
+	stage := c.TonePacks("nam")[1].Entries[0].Block("middle")
+	stage.Normalize = true
+	q.Rig.Blocks = append(q.Rig.Blocks, stage, stage)
+	q.Rig.Blocks[2].ID = "last"
+	ready, err := library.Prepare(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = sessionPanel(ready, s)
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'g')
+	p.browser.draft.Index = 1
+	p.browser.draft.Rename("Unsaved")
+	p.browser.draft.Rename("Redo")
+	p.browser.draft.Undo(false)
+	sendLibrary(&p, tea.KeyF6)
+	checkLibraryView(t, p, "Folder Variants", "Target 2 middle", "Esc Back")
+	return p, s
+}
+
+func applyPackMessage(p *panel, msg tea.Msg) tea.Cmd {
+	model, cmd := p.Update(msg)
+	*p = model.(panel)
+	return cmd
+}
+
+func TestLibraryPackCorrectionAndHistory(t *testing.T) {
+	p, s := packPanel(t, true)
+	draft := p.browser.draft.Preset
+	original := p.currentPreset()
+	if sendLibrary(&p, tea.KeyDown) != nil || sendLibrary(&p, tea.KeyPgDown) != nil {
+		t.Fatal("moving the selection initiated audio")
+	}
+	// Select the original fixed file in the parent folder. It lacks loudness.
+	sendLibrary(&p, tea.KeyPgUp)
+	cmd := sendLibrary(&p, tea.KeyEnter)
+	applyPackMessage(&p, cmd())
+	checkLibraryView(t, p, "Missing loudness", "c Try without", "Esc / n Cancel")
+	if s.Return != nil || p.browser.draft.Preset.Rig != draft.Rig || p.muted {
+		t.Fatal("failed correction changed state")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	cmd = sendLibrary(&p, tea.KeyEnter)
+	applyPackMessage(&p, cmd())
+	cmd = sendLibrary(&p, 'c')
+	applyPackMessage(&p, cmd())
+	applyPackMessage(&p, meterTick{})
+	checkLibraryView(t, p, "Target 2 middle", "Audition Live", "Esc / n Revert")
+	if p.rig.Blocks[1].Normalize || p.browser.draft.Preset.Rig != draft.Rig {
+		t.Fatal("preview wrote draft or kept unsupported correction")
+	}
+
+	cmd = sendLibrary(&p, 'n')
+	applyPackMessage(&p, cmd())
+	applyPackMessage(&p, meterTick{})
+	if !reflect.DeepEqual(p.rig, original.Rig) || p.browser.draft.Preset.Rig != draft.Rig || p.browser.draft.Index != 1 {
+		t.Fatal("return lost the Rig, draft or stage")
+	}
+	p.browser.draft.Undo(true)
+	if p.browser.draft.Preset.Name != "Redo" {
+		t.Fatal("return lost redo")
+	}
+	p.browser.draft.Undo(false)
+	sendLibrary(&p, tea.KeyPgDown)
+	cmd = sendLibrary(&p, tea.KeyEnter)
+	applyPackMessage(&p, cmd())
+	applyPackMessage(&p, meterTick{})
+	if !p.rig.Blocks[1].Normalize {
+		t.Fatal("lost compatible correction")
+	}
+	sendLibrary(&p, 'y')
+	if p.browser.draft.Preset.Name != "Unsaved" || s.Return != nil {
+		t.Fatal("keep lost editor")
+	}
+	// The same candidate is a no-op. Try a changed stage and check one Undo.
+	sendLibrary(&p, tea.KeyF6)
+	cmd = sendLibrary(&p, tea.KeyEnter)
+	applyPackMessage(&p, cmd())
+	cmd = sendLibrary(&p, 'c')
+	applyPackMessage(&p, cmd())
+	applyPackMessage(&p, meterTick{})
+	sendLibrary(&p, 'y')
+	got := p.browser.draft.Preset.Rig.Blocks
+	if got[1].File == original.Rig.Blocks[1].File || got[1].Normalize ||
+		!reflect.DeepEqual(got[0], original.Rig.Blocks[0]) || !reflect.DeepEqual(got[2], original.Rig.Blocks[2]) {
+		t.Fatal(got)
+	}
+	sendLibrary(&p, 'u')
+	if !reflect.DeepEqual(p.browser.draft.Preset, draft) {
+		t.Fatal("one Undo did not restore the draft")
+	}
+}
+
+func TestLibraryPackRestartPreservesMuteAndDraft(t *testing.T) {
+	p, s := packPanel(t, true)
+	// A measured pair without sufficient fade budget uses the fresh
+	// restart processor instead of publishing a fade.
+	s.Evaluate = func(context.Context, config.Preset, *library.Ready) (*library.Fade, error) { return nil, nil }
+	draft := p.browser.draft.Preset
+	cmd := sendLibrary(&p, tea.KeyPgDown)
+	if cmd != nil {
+		t.Fatal("folder change started a worker")
+	}
+	cmd = sendLibrary(&p, tea.KeyEnter)
+	applyPackMessage(&p, cmd())
+	if !p.quitting || s.Next == nil || s.PackRestart == nil || !s.Next.Mono.Muted() {
+		t.Fatal("missing muted restart")
+	}
+	checkLibraryView(t, p, "Muted · Switching")
+	p = sessionPanel(s.Next, s)
+	s.Next = nil
+	checkLibraryView(t, p, "Muted restart", "Target 2 middle", "Esc / n Revert")
+	applyPackMessage(&p, tea.BlurMsg{})
+	applyPackMessage(&p, tea.FocusMsg{})
+	if !p.muted || !p.controls.Muted() || p.browser.draft.Preset.Rig != draft.Rig {
+		t.Fatal("focus changed mute or draft")
+	}
+	cmd = sendLibrary(&p, tea.KeyEsc)
+	applyPackMessage(&p, cmd())
+	if s.Next == nil || !s.Next.Mono.Muted() {
+		t.Fatal("return failed")
+	}
+	checkLibraryView(t, p, "Muted · Switching")
+	p = sessionPanel(s.Next, s)
+	checkLibraryView(t, p, "Muted restart", "Original Rig restored")
+	if !p.muted || p.browser.draft.Preset.Rig != draft.Rig || p.browser.draft.Index != 1 {
+		t.Fatal("restart lost draft or mute")
+	}
+}
+
+func TestLibraryPackStaleAndMissingDraftStage(t *testing.T) {
+	p, s := packPanel(t, true)
+	sendLibrary(&p, tea.KeyPgDown)
+	stale := sendLibrary(&p, tea.KeyEnter)
+	applyPackMessage(&p, tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
+	applyPackMessage(&p, tea.WindowSizeMsg{Width: 37, Height: 9})
+	applyPackMessage(&p, stale())
+	applyPackMessage(&p, tea.WindowSizeMsg{Width: 38, Height: 10})
+	checkLibraryView(t, p, "Switch canceled")
+	if !p.muted || s.Return != nil || s.Next != nil {
+		t.Fatal("stale audition applied")
+	}
+
+	p, s = packPanel(t, true)
+	if err := p.browser.draft.Apply("x", library.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	draft := p.browser.draft.Preset
+	sendLibrary(&p, tea.KeyPgDown)
+	cmd := sendLibrary(&p, tea.KeyEnter)
+	applyPackMessage(&p, cmd())
+	applyPackMessage(&p, meterTick{})
+	checkLibraryView(t, p, "Keep unavailable", "Esc / n Revert")
+	sendLibrary(&p, 'y')
+	if p.browser.draft.Preset.Rig != draft.Rig || s.Return == nil {
+		t.Fatal("Keep edited a different stage")
 	}
 }

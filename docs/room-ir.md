@@ -8,4 +8,10 @@ At 48 kHz, room and reverb allow 96,000 samples per channel. Cab and unspecified
 {"id":"hall","branch":"post","kind":"ir","role":"room","file":"../irs.local/hall.wav","mix":0.2}
 ```
 
+## Convolution
+
+Cab and unspecified IRs with at least 512 samples per channel can use the same partitioned FFT as Room and Reverb. The first 128 samples use direct convolution so the FFT adds no delay. Pure delays stay direct to preserve exact silence around the delayed sample. Automatic branch alignment measures the full impulse response before this optimization.
+
+Room and Reverb have priority within the 8 MiB per-Rig budget for partitioned processing. If a Cab stage does not fit, it keeps direct convolution. A mono IR after a stereo merge needs two independent histories.
+
 See [historical convolution benchmarks](history-room-ir.md).

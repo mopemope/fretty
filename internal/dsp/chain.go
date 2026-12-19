@@ -200,12 +200,12 @@ func (r Rig) ReadBlockAsset(i int) ([]byte, string, error) {
 	return data, hash, nil
 }
 
-func (r Rig) Prepare() (*Mono, error) { return r.prepare(false) }
+func (r Rig) Prepare() (*Mono, error) { return new(RigBuilder).Prepare(r) }
 
 // Prepare2x builds a private candidate. Playback requires a separate budget check.
-func (r Rig) Prepare2x() (*Mono, error) { return r.prepare(true) }
+func (r Rig) Prepare2x() (*Mono, error) { return new(RigBuilder).Prepare2x(r) }
 
-func (r Rig) prepare(doubled bool) (*Mono, error) {
+func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 	var left, right int
 	if len(r.Blocks) < 1 || len(r.Blocks) > 8 {
 		return nil, fmt.Errorf("Specify 1 to 8 blocks")
@@ -225,7 +225,7 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 	if split < len(r.Blocks) {
 		c.right = &rightChannel{}
 	}
-	remaining := roomBudget
+	remaining := partitionBudget
 	seen := map[string]bool{}
 	e := Edit{Gate: r.Gate, Master: r.Master}
 	if e.Gate == (Gate{}) {
@@ -244,17 +244,22 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 		e.Blocks[index] = BlockEdit{b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
 		s := stage{right: b.Branch == "right", merged: b.Branch == "post"}
 		var info NAMInfo
-		data, _, err := r.ReadBlockAsset(index)
+		data, hash, err := r.ReadBlockAsset(index)
 		if err != nil {
 			return nil, err
 		}
+		var src *namSource
 		size := b.Size
 		switch b.Kind {
 		case "nam":
 			if size == "" {
 				size = "default"
 			}
-			m, err := NewSizedNAM(data, size)
+			src, err = builder.source(data, hash)
+			if err != nil {
+				return nil, fmt.Errorf("%q: %w", b.ID, err)
+			}
+			m, err := src.build(size)
 			if err != nil {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
@@ -274,12 +279,12 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
 			if limit == maxRoomTaps {
-				build = newRoom
+				build = newPartitioned
 				channels := len(taps)
 				if s.merged {
 					channels = 2
 				}
-				remaining -= channels * roomBytes(len(taps[0]))
+				remaining -= channels * partitionBytes(len(taps[0]))
 				if remaining < 0 {
 					return nil, fmt.Errorf("%q: Room / Reverb IR exceeds the 8 MiB Rig memory limit", b.ID)
 				}
@@ -316,13 +321,13 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 		if probe != nil && index >= split && !s.merged {
 			if !b.Bypass && b.Kind == "ir" && (b.Role == "room" || b.Role == "reverb") {
 				probe = nil // The bounded probe cannot measure a long reverb tail.
-			} else if err := probe.addProbeStage(s, data, size, b.Bypass); err != nil {
+			} else if err := probe.addProbeStage(s, src, size, b.Bypass); err != nil {
 				return nil, fmt.Errorf("%q: Align: %w", b.ID, err)
 			}
 		}
 		// Align measures asset lag at 1x. Account for the fixed delay separately.
 		if doubled && s.model != nil {
-			odd, err := NewSizedNAM(data, size)
+			odd, err := src.build(size)
 			if err != nil {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
@@ -357,6 +362,7 @@ func (r Rig) prepare(doubled bool) (*Mono, error) {
 		}
 		c.mixer = mix.prepare(lag)
 	}
+	c.partitionCabs(remaining)
 	mono.effects.Store(p)
 	return mono, nil
 }

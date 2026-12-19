@@ -87,8 +87,36 @@ func isTemporaryRig(name string) bool {
 // SaveAs publishes a fully written file by creating a new hard link. An
 // existing destination, including a symlink, makes Link fail atomically.
 func SaveAs(dir, filename string, p config.Preset) error {
+	return saveAs(dir, filename, p, true)
+}
+
+func saveAs(dir, filename string, p config.Preset, importMetadata bool) error {
+	return writeRig(dir, filename, p, importMetadata, nil)
+}
+
+// SaveAmpRig returns the published identity for subsequent edits. Only an
+// explicit overwrite targets the loaded file, even after Save As.
+func SaveAmpRig(dir, filename string, p config.Preset, overwrite bool) (config.Preset, error) {
+	if overwrite {
+		if p.RigPath == "" || p.RigHash == "" {
+			return config.Preset{}, errors.New("Load a saved Rig first")
+		}
+		dir, filename = filepath.Dir(p.RigPath), filepath.Base(p.RigPath)
+	} else {
+		p.RigPath, p.RigHash = "", ""
+	}
+	var saved config.Preset
+	err := writeRig(dir, filename, p, true, &saved)
+	return saved, err
+}
+
+func writeRig(dir, filename string, p config.Preset, importMetadata bool, saved *config.Preset) error {
+	overwrite := saved != nil && p.RigPath != ""
 	ext := strings.ToLower(filepath.Ext(filename))
-	if isTemporaryRig(filename) || !filepath.IsLocal(filename) || filename != filepath.Base(filename) || (ext != ".json" && ext != ".toml") {
+	if saved != nil && (filename == "config.local.json" || filename == "config.nam.local.json") {
+		return errors.New("Choose a Rig filename")
+	}
+	if isTemporaryRig(filename) || !filepath.IsLocal(filename) || filename != filepath.Base(filename) || (ext != ".json" && ext != ".toml" && !(overwrite && ext == ".rig")) {
 		return errors.New("Save a .json or .toml file directly in the destination directory")
 	}
 	dir, err := filepath.Abs(dir)
@@ -102,13 +130,21 @@ func SaveAs(dir, filename string, p config.Preset) error {
 	if !info.IsDir() {
 		return errors.New("Choose a regular Rig directory (F2 Paths)")
 	}
-	p, err = Pin(p)
-	if err != nil {
-		return err
+	if importMetadata {
+		p, err = Pin(p)
+		if err != nil {
+			return err
+		}
+	} else {
+		// A reference backup already pins every asset. The offline probe
+		// below checks those pins while preserving its recorded provenance.
+		p = Clone(p)
 	}
 	for i := range p.Rig.Blocks {
 		b := &p.Rig.Blocks[i]
-		b.Calibrate, b.SendCalibrated = false, false
+		if saved == nil {
+			b.Calibrate, b.SendCalibrated = false, false
+		}
 		if b.Source != "" {
 			u, err := url.Parse(b.Source)
 			if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -131,16 +167,17 @@ func SaveAs(dir, filename string, p config.Preset) error {
 		b.File = rel
 	}
 	data, err := json.Marshal(struct {
-		Version int         `json:"schema_version"`
-		Name    string      `json:"name"`
-		Input   int         `json:"input_db"`
-		Output  int         `json:"output_db"`
-		Pitch   dsp.Pitch   `json:"pitch,omitzero"`
-		Gate    dsp.Gate    `json:"gate"`
-		Master  dsp.Master  `json:"master"`
-		Mixer   *dsp.Mixer  `json:"mixer,omitempty"`
-		Blocks  []dsp.Block `json:"blocks"`
-	}{1, p.Name, p.InputDB, p.OutputDB, p.Rig.Pitch, p.Rig.Gate, p.Rig.Master, p.Rig.Mixer, p.Rig.Blocks})
+		Version int               `json:"schema_version"`
+		Name    string            `json:"name"`
+		Input   int               `json:"input_db"`
+		Output  int               `json:"output_db"`
+		Memory  config.GainMemory `json:"gain_memory,omitzero"`
+		Pitch   dsp.Pitch         `json:"pitch,omitzero"`
+		Gate    dsp.Gate          `json:"gate"`
+		Master  dsp.Master        `json:"master"`
+		Mixer   *dsp.Mixer        `json:"mixer,omitempty"`
+		Blocks  []dsp.Block       `json:"blocks"`
+	}{1, p.Name, p.InputDB, p.OutputDB, p.GainMemory, p.Rig.Pitch, p.Rig.Gate, p.Rig.Master, p.Rig.Mixer, p.Rig.Blocks})
 	if err != nil {
 		return err
 	}
@@ -178,8 +215,23 @@ func SaveAs(dir, filename string, p config.Preset) error {
 	if err != nil {
 		return err
 	}
+	if saved != nil {
+		check.Rig.FullScale = p.Rig.FullScale
+	}
 	if err := probeRig(check); err != nil {
 		return err
 	}
-	return os.Link(f.Name(), filepath.Join(dir, filename))
+	target := filepath.Join(dir, filename)
+	if overwrite {
+		if err := replaceRig(dir, f.Name(), target, p.RigHash); err != nil {
+			return err
+		}
+	} else if err := os.Link(f.Name(), target); err != nil {
+		return err
+	}
+	if saved != nil {
+		check.RigPath = target
+		*saved = check
+	}
+	return nil
 }

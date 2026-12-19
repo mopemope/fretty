@@ -2,18 +2,25 @@
 package library
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
+
+// unreadableDirectory marks a subfolder the scan could not open. Rig backup
+// refuses it because Rigs inside would otherwise be omitted silently.
+const unreadableDirectory = "Unreadable directory"
 
 const (
 	MaxEntries = 4096
@@ -24,18 +31,20 @@ const (
 // SavedStage contains only the reference and provenance stored in the Rig.
 // Path is resolved at scan time, even if the asset is absent.
 type SavedStage struct {
-	Path, Kind, Branch              string
+	Path, Kind, Branch, Role        string
 	Author, Source, License, SHA256 string
 }
 
 type Entry struct {
-	dirs                                                               config.AssetDirs // Reopen a Rig with the same bases used during inspection.
-	Stages                                                             []SavedStage
-	Path, Kind, Name, Author, Make, Gear, Model, Source, License, Hash string
-	Tags                                                               []string
-	Bytes                                                              int64
-	Favorite                                                           bool
-	Recent                                                             int
+	InputDB, OutputDB                                                        int // Saved gains for the Rig preview.
+	CreditState                                                              assetcredit.State
+	dirs                                                                     config.AssetDirs // Reopen a Rig with the same bases used during inspection.
+	Stages                                                                   []SavedStage
+	Path, Kind, Name, Author, Make, Gear, Model, Source, License, Hash, Role string
+	Tags                                                                     []string
+	Bytes                                                                    int64
+	Favorite                                                                 bool
+	Recent                                                                   int
 }
 
 type Exclusion struct {
@@ -103,6 +112,18 @@ func scanConfig(cfg config.Config, editor bool) (*Catalog, error) {
 	return c, nil
 }
 
+// assetRoot returns the configured root for the specified file kind.
+func (c *Catalog) assetRoot(kind string) string {
+	switch kind {
+	case "nam":
+		return c.dirs.ModelDir
+	case "ir":
+		return c.dirs.IRDir
+	default:
+		return ""
+	}
+}
+
 // NAMFolder reports the active NAM root as seen at the last scan.
 func (c *Catalog) NAMFolder() (path string, available bool) {
 	path = c.dirs.ModelDir
@@ -159,6 +180,47 @@ func (c *Catalog) Rescan() (*Catalog, error) {
 }
 
 func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error) {
+	return scanAssets(context.Background(), folders, dirs, editor, nil)
+}
+
+func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, inspectNAM func(*Entry) error) (*Catalog, error) {
+	kind := ""
+	if inspectNAM != nil {
+		kind = "nam"
+	}
+	return scanKind(ctx, folders, dirs, editor, kind, MaxDepth, inspectNAM)
+}
+
+// ScanCabIR uses the same bounded traversal as Library, but only reads
+// cabinet-compatible WAVs. The selected bytes are verified again at load.
+func ScanCabIR(ctx context.Context, dir string) (*Catalog, error) {
+	return scanKind(ctx, []string{dir}, config.AssetDirs{}, false, "ir", MaxDepth, func(e *Entry) error {
+		block := dsp.Block{Kind: "ir", File: e.Path}
+		data, hash, err := block.ReadAsset()
+		if err != nil {
+			return err
+		}
+		e.Hash = hash
+		return block.ValidateIR(data)
+	})
+}
+
+// ScanSavedRigs follows Amp Save Rig. With no rig_dir, only inspect files
+// directly in the working directory, never its subdirectories.
+func ScanSavedRigs(ctx context.Context, dir string, dirs config.AssetDirs) (*Catalog, error) {
+	depth := MaxDepth
+	if dir == "" {
+		dir, depth = ".", 0
+	}
+	c, err := scanKind(ctx, []string{dir}, dirs, false, "rig", depth, nil)
+	if err != nil {
+		return nil, err
+	}
+	c.Entries = slices.DeleteFunc(c.Entries, func(e Entry) bool { return e.Kind != "rig" })
+	return c, nil
+}
+
+func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, only string, maxDepth int, inspect func(*Entry) error) (*Catalog, error) {
 	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
 		if *base != "" {
 			abs, err := filepath.Abs(*base)
@@ -221,6 +283,14 @@ func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error
 	var walk func(string, int) error
 	walk = func(path string, depth int) error {
 		f, err := os.Open(path)
+		if depth > 0 && errors.Is(err, fs.ErrNotExist) {
+			return nil // Removed after its parent was listed.
+		}
+		if depth > 0 && errors.Is(err, fs.ErrPermission) {
+			// One private subfolder, such as lost+found, must not hide the rest.
+			c.skip(path, "", unreadableDirectory)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -234,6 +304,9 @@ func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error
 				return err
 			}
 			for _, d := range entries {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
 				left--
 				if left < 0 {
 					return errors.New("Scan exceeds 4096 entries")
@@ -247,7 +320,7 @@ func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error
 					if slices.Contains(c.roots, name) {
 						continue // This nested root gets its own traversal.
 					}
-					if depth >= MaxDepth {
+					if depth >= maxDepth {
 						c.skip(name, "", "Directory depth limit exceeded")
 						continue
 					}
@@ -271,7 +344,13 @@ func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error
 				default:
 					continue
 				}
+				if only != "" && kind != only {
+					continue
+				}
 				info, err := d.Info()
+				if errors.Is(err, fs.ErrNotExist) {
+					continue // Removed after the directory was listed.
+				}
 				if err != nil {
 					return err
 				}
@@ -288,7 +367,12 @@ func scan(folders []string, dirs config.AssetDirs, editor bool) (*Catalog, error
 					return errors.New("Scan exceeds 512 MiB")
 				}
 				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
-				if err := e.inspect(); err != nil {
+				if inspect != nil {
+					err = inspect(&e)
+				} else {
+					err = e.inspect()
+				}
+				if err != nil {
 					c.skip(name, kind, err.Error())
 					continue
 				}
@@ -330,6 +414,7 @@ func (e *Entry) inspect() error {
 			return err
 		}
 		e.Name, e.Hash = p.Name, p.RigHash
+		e.InputDB, e.OutputDB = p.InputDB, p.OutputDB
 		if p.Rig == nil {
 			e.Kind = "preset"
 			e.Stages = []SavedStage{{Path: p.ModelFile, Kind: "nam"}}
@@ -338,7 +423,7 @@ func (e *Entry) inspect() error {
 		e.Stages = make([]SavedStage, 0, len(p.Rig.Blocks))
 		for _, b := range p.Rig.Blocks {
 			e.Stages = append(e.Stages, SavedStage{
-				Path: b.File, Kind: b.Kind, Branch: b.Branch,
+				Path: b.File, Kind: b.Kind, Branch: b.Branch, Role: b.Role,
 				Author: b.Author, Source: b.Source, License: b.License, SHA256: b.SHA256,
 			})
 			if b.Author != "" {
@@ -353,10 +438,50 @@ func (e *Entry) inspect() error {
 		return err
 	}
 	e.Hash = hash
-	if e.Kind == "ir" {
-		return nil
+	if e.Kind == "nam" {
+		if err := e.metadata(data); err != nil {
+			return err
+		}
 	}
-	return e.metadata(data)
+	e.ReadCredit()
+	return nil
+}
+
+// ReadCredit overlays only receipts bound to this snapshot.
+func (e *Entry) ReadCredit() {
+	r, state := assetcredit.ReadReceipt(e.Path, e.Hash)
+	e.CreditState, e.Role = state, ""
+	if state == assetcredit.Verified {
+		e.Author, e.Source, e.License, e.Role = r.Author, r.Source, r.License, r.Role
+	}
+}
+
+// InspectKeptNAM indexes only the newly published asset.
+func InspectKeptNAM(path, hash string) (Entry, error) {
+	e := Entry{Kind: "nam", Path: path, Name: filepath.Base(path)}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || e.inspect() != nil || e.Hash != hash || e.CreditState != assetcredit.Verified {
+		return Entry{}, errors.New("Saved · F5 to check file")
+	}
+	e.Bytes = info.Size()
+	return e, nil
+}
+
+// InspectNAM reads a regular, non-symlink NAM file without any receipt of its own.
+func InspectNAM(path string) (Entry, error) {
+	e := Entry{Kind: "nam", Path: path, Name: filepath.Base(path)}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return Entry{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return Entry{}, errors.New("not a regular file")
+	}
+	if err := e.inspect(); err != nil {
+		return Entry{}, err
+	}
+	e.Bytes = info.Size()
+	return e, nil
 }
 
 // CheckMetadata verifies that the catalog can inspect an incoming NAM.

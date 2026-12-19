@@ -219,13 +219,10 @@ func (w *WAV) WriteBlock(raw []byte) error {
 	return nil
 }
 
-func (w *WAV) finalize() error {
-	if w.frames == 0 {
-		return errors.New("Empty recording")
-	}
+func header(bytes int) [44]byte {
 	var h [44]byte
 	le := binary.LittleEndian
-	size := uint32(w.frames * 4)
+	size := uint32(bytes)
 	copy(h[:], "RIFF")
 	le.PutUint32(h[4:], 36+size)
 	copy(h[8:], "WAVEfmt ")
@@ -238,6 +235,14 @@ func (w *WAV) finalize() error {
 	le.PutUint16(h[34:], 16)
 	copy(h[36:], "data")
 	le.PutUint32(h[40:], size)
+	return h
+}
+
+func (w *WAV) finalize() error {
+	if w.frames == 0 {
+		return errors.New("Empty recording")
+	}
+	h := header(w.frames * 4)
 	if n, err := w.f.WriteAt(h[:], 0); err != nil {
 		return err
 	} else if n != len(h) {

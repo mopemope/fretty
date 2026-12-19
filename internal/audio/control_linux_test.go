@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -240,6 +241,28 @@ func TestTunerWorkerLifetime(t *testing.T) {
 		a := &analysis{}
 		join := a.start()
 		synctest.Wait()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if !a.lastPoll.IsZero() {
+			t.Fatal("idle tuner woke up")
+		}
+		for range 2 {
+			a.setActive(true)
+			synctest.Wait()
+			time.Sleep(15 * time.Millisecond)
+			synctest.Wait()
+			if time.Since(a.lastPoll) != 5*time.Millisecond {
+				t.Fatal("active tuner missed tick")
+			}
+			a.setActive(false)
+			synctest.Wait()
+			last := a.lastPoll
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if a.lastPoll != last {
+				t.Fatal("inactive tuner polled")
+			}
+		}
 		join()
 		// A leaked ticker loop would keep changing lastPoll or race with this read.
 		last := a.lastPoll
@@ -278,5 +301,53 @@ func TestPreparedNAMStartsMuted(t *testing.T) {
 	}
 	if err := runWith(t.Context(), cfg, nil, io.Discard, true, "", mono, start); !errors.Is(err, opened) {
 		t.Fatal(err)
+	}
+}
+
+// cancelAfter reports cancellation from its nth Err call onward, so a test
+// can stop exactly when preparation first checks the context.
+type cancelAfter struct {
+	context.Context
+	n     int32
+	calls atomic.Int32
+}
+
+func (c *cancelAfter) Err() error {
+	if c.calls.Add(1) >= c.n {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestOversampleCancelIsNotModelFailure(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	start := func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis, *recorder) (*stream, error) {
+		t.Fatal("opened a device after cancellation")
+		return nil, nil
+	}
+	audio := config.Audio{SampleRateHz: 48000, BlockFrames: 128}
+	cfg := config.Config{Oversample: true, Audio: audio, Preset: config.Preset{Name: "Amp", ModelFile: "../nam/testdata/synthetic.nam"}}
+	d := newDiagnostics(cfg, true)
+	ctx := &cancelAfter{Context: context.Background(), n: 2}
+	if err := runStream(ctx, cfg, nil, io.Discard, true, d, nil, nil, start, nil, nil); err != nil || d.fault.Kind != "" || ctx.calls.Load() < 3 {
+		t.Fatal(err, d.fault, ctx.calls.Load())
+	}
+
+	// The Library session prepares through the same 2x preflight.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "amp.nam")
+	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg = config.Config{Oversample: true, LibraryDir: dir, Audio: audio,
+		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
+	report := filepath.Join(t.TempDir(), "switch.json")
+	ctx = &cancelAfter{Context: context.Background(), n: 2}
+	if err := runWith(ctx, cfg, nil, io.Discard, true, report, nil, start); err != nil || ctx.calls.Load() < 3 {
+		t.Fatal(err, ctx.calls.Load())
+	}
+	data, err := os.ReadFile(report)
+	if err != nil || bytes.Contains(data, []byte("setup_error")) {
+		t.Fatal(string(data), err)
 	}
 }

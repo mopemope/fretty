@@ -149,6 +149,16 @@ func (c *Controls) UpdateEffects(e Edit) error {
 
 type Correction struct{ Input, Output float64 }
 
+// CheckCorrection applies the same metadata and boost limits as Rig preparation.
+func (b Block) CheckCorrection(model *Mono, device *float64) error {
+	var info NAMInfo
+	if model != nil {
+		info = model.info
+	}
+	_, err := b.correction(info, device)
+	return err
+}
+
 func (b Block) correction(info NAMInfo, device *float64) (Correction, error) {
 	var c Correction
 	if !b.Normalize && !b.Calibrate && !b.SendCalibrated {

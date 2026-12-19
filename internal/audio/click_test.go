@@ -20,7 +20,7 @@ func TestClickRoute(t *testing.T) {
 	r.data(out, in, 256)
 	peaks := r.active.Load().TakePeaks()
 	first := math.Float32frombits(binary.NativeEndian.Uint32(out))
-	if first != .25+float32(.032) || peaks.Input != .125 || peaks.Output != first || r.analysis.write.Load() != 0 {
+	if first != .25+float32(.192) || peaks.Input != .125 || peaks.Output != first || r.analysis.write.Load() != 0 {
 		t.Fatal(first, peaks)
 	}
 	for i := range 256 {
@@ -78,5 +78,32 @@ func BenchmarkClickRoute(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		run()
+	}
+}
+
+func TestRockRoute(t *testing.T) {
+	r, err := newNAMRoute(2, 0, 256, []byte(doubleGainModel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := r.active.Load()
+	m.SetMuted(false)
+	m.SetRockDrums(137)
+	in, out := make([]byte, 256*8), make([]byte, 256*8)
+	r.data(out, in, 256)
+	peaks := m.TakePeaks()
+	// First kick plus hat at 0 dB, bounded by 4 * (.032 + .009).
+	if peaks.Input != 0 || peaks.Output < .13 || peaks.Output > .164 {
+		t.Fatal(peaks)
+	}
+	for i := range 256 {
+		if !bytes.Equal(out[i*8:i*8+4], out[i*8+4:i*8+8]) {
+			t.Fatal(i)
+		}
+	}
+	m.SetMuted(true)
+	r.data(out, in, 256)
+	if !bytes.Equal(out, make([]byte, len(out))) {
+		t.Fatal("drums after mute")
 	}
 }

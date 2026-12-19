@@ -66,7 +66,8 @@ func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.
 		trace.decision("inactive")
 		return nil, nil
 	}
-	result, err := r.withinBudget(ctx, from, next.Preset)
+	builder := new(dsp.RigBuilder)
+	result, err := r.withinBudget(ctx, from, next.Preset, builder)
 	if err != nil || result != admitted {
 		switch {
 		case err != nil:
@@ -79,7 +80,7 @@ func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.
 		return nil, err
 	}
 	// Never restart with input history from a partially completed fade.
-	live, err := prepareAtDelay(next.Preset.Rig, old.OversampleDelay())
+	live, err := prepareAtDelay(builder, next.Preset.Rig, old.OversampleDelay())
 	if err != nil || ctx.Err() != nil {
 		trace.decision("unassessed")
 		return nil, nil
@@ -128,7 +129,7 @@ func (b *fadeBudget) accept(elapsed time.Duration) bool {
 	return elapsed <= b.period && b.slow <= budgetBlocks/100
 }
 
-func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (admission, error) {
+func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builder *dsp.RigBuilder) (admission, error) {
 	n := len(r.scratch)
 	delay := r.active.Load().OversampleDelay()
 	if !config.ValidBlockFrames(n) {
@@ -143,7 +144,7 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (admis
 				return nil
 			}
 		}
-		m, err := prepareAtDelay(p.Rig, delay)
+		m, err := prepareAtDelay(builder, p.Rig, delay)
 		if err != nil {
 			return nil
 		}
@@ -162,6 +163,7 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset) (admis
 	if err != nil {
 		return unassessed, nil
 	}
+	a.ProbeRhythm(&r.active.Load().Controls)
 	pass, err := probe.measureBudget(ctx, b, r.halted)
 	if err != nil || ctx.Err() != nil || r.halted() {
 		return unassessed, err
