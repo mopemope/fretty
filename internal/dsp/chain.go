@@ -134,7 +134,7 @@ type chain struct {
 	right       *rightChannel
 	stereoIR    bool
 	splitAt     int
-	gate        gateState
+	gate        gateSwitch
 	master      equalizer
 	stages      []stage
 	dry         [512]float32
@@ -388,11 +388,7 @@ func (m *Mono) wet(x, right []float32) bool {
 }
 
 func (c *chain) process(left, right []float32, p *plan) bool {
-	if p.Gate.Enabled {
-		c.gate.process(left, p.gate)
-	} else {
-		c.gate = gateState{}
-	}
+	c.gate.apply(left, c.dry[:len(left)], p.gate, p.Gate.Enabled)
 	if c.pitch != nil && !c.pitch.process(left) {
 		return false
 	}
