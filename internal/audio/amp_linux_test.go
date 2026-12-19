@@ -255,6 +255,9 @@ func TestAmpRestart(t *testing.T) {
 				send("q")
 			default:
 				frame := wait("o Tones")
+				if strings.Contains(frame, "Unsaved") != (rollback || mode == "cab" || mode == "pedal") {
+					t.Fatalf("wrong edit state after switch: %q", frame)
+				}
 				for _, label := range []string{"Muted", "u Unmute", "+3 dB", "-18 dB", "121 BPM", "-2dB"} {
 					if !strings.Contains(frame, label) {
 						t.Fatalf("missing %s %q", label, frame)
@@ -332,7 +335,9 @@ func TestAmpRestart(t *testing.T) {
 						send("2\x1b[C\x1b[A\x1b[Do")
 						wait("RIG   Club")
 						send("\x1b[B\r")
-						wait("restored muted")
+						if frame := wait("restored muted"); !strings.Contains(frame, "Unsaved") {
+							t.Fatal(frame)
+						}
 						send("o")
 						wait("RIG   Club")
 						send("\x1b[B\r")

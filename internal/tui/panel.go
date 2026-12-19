@@ -58,6 +58,8 @@ type panel struct {
 	demoKnobs                knobSettings
 	demoSaved                []demoSnapshot
 	demoSource               string
+	baseline                 *ampBaseline
+	chainChanged             bool
 	rigSource                config.Preset
 	saveNotice               string
 	pendingAI                string
@@ -106,7 +108,7 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings) error {
 	model := newPanel(controls, name, preset)
 	model.latest = latest
-	model.amp = amp
+	model.attachAmp(amp)
 	if click != nil {
 		model.click = click
 	}
@@ -303,6 +305,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		// Keep steady Amp playback running, but never record unattended.
+		if p.page == 0 && !p.tuning() && p.comparison == nil &&
+			p.chooser == nil && !p.menuOpen && p.rigSlots == nil && p.browser.inactive() {
+			p.stopRecording()
+		} else {
+			p.mute(true)
+		}
 		p.help, p.menuOpen = false, false
 		p.rigSlots = nil
 		p.browser.interruptSwitch()
@@ -310,7 +319,6 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.interruptChooser()
 		p.browser.closeTone3000()
 		p.blurred = true
-		p.mute(true)
 	case tea.KeyPressMsg:
 		p.clickHint = false
 		key := msg.Keystroke()
@@ -321,6 +329,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if key == "ctrl+c" && p.browser != nil {
 			p.browser.closeTone3000()
+		}
+		if p.blurred && key == "m" {
+			p.mute(true)
+			return p, nil
 		}
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
 			return p, nil

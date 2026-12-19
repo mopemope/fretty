@@ -2,6 +2,8 @@
 
 After [muted startup](../README.md#play-through-your-own-hardware), Tab or ↑/↓ selects input or output. ←/→ changes it by 1 dB from −60 to +12. Press 0 for unity. The bars show recent peaks. Max and clip indicators persist until reset with r. Use a to alternate gain settings for the same NAM. Session edits expire on exit.
 
+On the main Amp screen, switching to another window keeps the guitar and click playing. Press `m` before switching away if you want silence. Returning to the terminal never unmutes it. Shrinking the terminal below 38×10 still mutes audio.
+
 Press t for the tuner. When live, you hear dry sound with gains. F6 cycles standard, Drop D and half-step down. Select strings with 1–6. F7/F8 change A4 within 430–450 Hz and F9 restores 440 Hz.
 
 ## Click
@@ -21,7 +23,7 @@ On Amp with real input, check silence and PRE at low volume, then press `u` to u
 - Adjust tempo (40–240 BPM) and volume (−60 to +12 dB) even while muted. Leave Chain before changing tempo because the bracket keys move pedals there.
 - `Beat 1/4` through `Beat 4/4` follow the audio processor. The first beat is accented. If the click is hard to hear, pause your playing and watch POST.
 - Volume changes apply on the next beat and affect recordings too. OUTPUT and gain A/B affect only the guitar.
-- Muting, losing focus, shrinking below 38×10 or entering Tuner stops the click. Pressing `k` while muted leaves it off. Once live again, press `k` to restart on beat one.
+- Muting, shrinking below 38×10 or entering Tuner stops the click. Pressing `k` while muted leaves it off. Once live again, press `k` to restart on beat one.
 
 ## Recording
 

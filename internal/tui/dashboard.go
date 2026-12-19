@@ -69,6 +69,24 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset string) 
 		}
 		title += " " + mode
 	}
+	if p.ampUnsaved() {
+		// Reserve the full transport state, including u Unmute on short rows.
+		limit := w - ansi.StringWidth(state) - 1
+		const marker = " * Unsaved"
+		if ansi.StringWidth(title+marker) > limit {
+			title = p.screenName()
+			if p.page == 0 && mode != "" {
+				title = mode
+			} else if mode == "Dry BYPASS" {
+				title = pageNames[p.page] + " " + mode
+			}
+		}
+		if ansi.StringWidth(title+marker) <= limit {
+			title += marker
+		} else {
+			title += " Unsaved"
+		}
+	}
 	header = accent.Render(title) + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state
 
 	return
