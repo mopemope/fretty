@@ -140,9 +140,16 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 			c.status = "Maximum of 8 stages"
 			return
 		}
-		p.mute(true)
+		p.muteFor("Load")
 		p.applyDemoChoice(i)
-		if !c.cab && c.stage == "" {
+		if c.cab || c.stage != "" {
+			p.saveNotice = c.loadNotice(config.Preset{})
+		} else {
+			if p.demoNAM {
+				p.saveNotice = "Loaded NAM · " + p.demoAmpLabel()
+			} else {
+				p.saveNotice = "Loaded Rig · " + cleanLabel(p.demoSource)
+			}
 			p.markAmpClean()
 		}
 		p.stageMix = stageMixFocus{}
@@ -280,7 +287,7 @@ func (p *panel) saveDemo(name string, overwrite bool) {
 		p.demoSource = name
 	}
 	p.markAmpClean()
-	p.saveNotice = "Saved · o Tones → " + name
+	p.saveNotice = "Saved · o Tones → " + cleanLabel(name)
 	p.closeChooser()
 }
 

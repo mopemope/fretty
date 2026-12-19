@@ -67,14 +67,14 @@ func TestSaveAmpRig(t *testing.T) {
 	for name, data := range map[string][]byte{model: original, path: wav} {
 		write(name, append(slices.Clone(data), 0))
 		save()
-		panelView(t, p, "Changed")
+		panelView(t, p, "Save failed", "Changed")
 		if _, err := os.Stat(dest); !os.IsNotExist(err) {
 			t.Fatal("saved changed asset")
 		}
 		write(name, data)
 	}
 	save()
-	panelView(t, p, "Saved", "Stage.toml")
+	panelView(t, p, "Saved Stage.toml · New Rig")
 	checkUnsaved(t, p, false)
 	sendLibrary(&p, tea.KeyRight)
 	checkUnsaved(t, p, true)

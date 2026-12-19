@@ -18,7 +18,11 @@ func section(label string, w int) string {
 	return accent.Render(label) + rule.Render(" "+strings.Repeat("─", max(0, w-ansi.StringWidth(label)-1)))
 }
 
-func (p panel) playingFrame(w int, state string) (header, footer, reset string) {
+func (p panel) interrupted() bool {
+	return p.muteReason == "Focus lost" || p.muteReason == "Window too small"
+}
+
+func (p panel) playingFrame(w int, state string) (header, footer, reset, reason string) {
 	title := "FRETTY  Amp"
 	if p.page != 0 {
 		title = p.screenName() + " e Next"
@@ -86,6 +90,16 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset string) 
 		} else {
 			title += " Unsaved"
 		}
+	}
+	if p.muted && p.saveNotice == "" && p.muteReason != "" {
+		if ansi.StringWidth(title+" "+state+" · "+p.muteReason) <= w {
+			state += " · " + p.muteReason
+		} else if p.interrupted() {
+			reason = "Muted · " + p.muteReason
+		}
+	}
+	if !p.muted && p.page == 0 && p.canSaveRig() && ansi.StringWidth(title+" Save mutes  "+state) <= w {
+		state = "Save mutes  " + state
 	}
 	header = accent.Render(title) + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state
 
@@ -288,7 +302,7 @@ func (p panel) clickLines(w int) []string {
 }
 
 func (p panel) playingLines(w int, state string) []string {
-	header, footer, reset := p.playingFrame(w, state)
+	header, footer, reset, reason := p.playingFrame(w, state)
 	gainFocus := p.knob == 0 && !p.stageMix.active
 	input, output := gainRow("INPUT", p.input, !p.outputSelected && gainFocus, w), gainRow("OUTPUT", p.output, p.outputSelected && gainFocus, w)
 	clip := p.clipHint()
@@ -310,7 +324,7 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	} else {
 		model, summary, loads, keys = p.ampControls(w, reset)
-		if p.pendingAI != "" && p.saveNotice == "" && p.amp.Notice == "" {
+		if p.pendingAI != "" && p.saveNotice == "" {
 			required = append(required, "AI ready · Shift+A")
 		}
 		if p.saveNotice != "" {
@@ -319,9 +333,7 @@ func (p panel) playingLines(w int, state string) []string {
 		if p.knob != 0 && p.editNotice != "" {
 			required = append(required, p.editNotice)
 		}
-		if p.amp != nil && p.amp.Notice != "" {
-			required = append(required, p.amp.Notice)
-		}
+
 		if p.browser != nil && p.browser.restartLabel != "" {
 			model = ""
 		}
@@ -379,6 +391,9 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	if p.latest != nil && (p.clicking || p.clickHint) {
 		showClick()
+	}
+	if row := take(reason); row != "" {
+		required = append(required, row)
 	}
 	if row := take(switchDetail); row != "" {
 		required = append(required, row)

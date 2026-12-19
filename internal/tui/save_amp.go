@@ -123,7 +123,7 @@ func (p panel) saveRigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	key := msg.Keystroke()
 	if key == "esc" {
-		p.closeChooser()
+		p.cancelChooser()
 		return p, nil
 	}
 	if c.overwrite {
@@ -183,7 +183,7 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.err != nil {
-		c.loading, c.status = false, msg.err.Error()
+		c.loading, c.status = false, "Save failed · "+msg.err.Error()
 		if !c.overwrite {
 			c.editing = "Name"
 		}
@@ -198,6 +198,11 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 	}
 	p.markAmpClean()
 	p.saveNotice = "Saved " + cleanLabel(msg.file)
+	if c.overwrite {
+		p.saveNotice += " · Updated"
+	} else {
+		p.saveNotice += " · New Rig"
+	}
 	p.closeChooser()
 	return p, nil
 }

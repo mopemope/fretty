@@ -265,10 +265,13 @@ func TestAmpRestart(t *testing.T) {
 				}
 				want = 3
 				if rollback {
-					if !strings.Contains(frame, "restored muted") || !strings.Contains(frame, "Dry") {
+					if strings.Contains(frame, "Loaded NAM") || !strings.Contains(frame, "restored muted") || !strings.Contains(frame, "Dry") {
 						t.Fatal(frame)
 					}
 				} else {
+					if mode == "load" && !strings.Contains(frame, "Loaded NAM · Clean amp.nam") {
+						t.Fatal(frame)
+					}
 					if mode == "pedal" {
 						send("\r \x1b[A\t\x1b[B\t\x1b[Bs")
 						wait("Enter Save")
