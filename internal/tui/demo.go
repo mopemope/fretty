@@ -142,7 +142,10 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 		}
 		p.mute(true)
 		p.applyDemoChoice(i)
+		// A newly loaded tone starts with two identical gain memories.
 		if !c.cab && c.stage == "" {
+			p.memoryB = false
+			p.otherInput, p.otherOutput = p.input, p.output
 			p.markAmpClean()
 		}
 		p.stageMix = stageMixFocus{}

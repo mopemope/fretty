@@ -226,7 +226,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	} else {
 		keys = append(keys, shortHelp(binding("↑↓ Tab", "Select"), binding("←→", "1 dB"), binding("0", "Reset")), reset)
 	}
-	if p.hasEffects && !p.stageMix.chain {
+	if p.demoTick != nil && !p.stageMix.chain {
+		keys = append(keys, "a Gain A/B")
+	} else if p.hasEffects && !p.stageMix.chain {
 		if p.controls.Bypassed() {
 			keys = append([]string{p.bypassHint()}, keys...)
 			keys = append(keys, "a Gain A/B")
@@ -290,7 +292,8 @@ func (p panel) clickLines(w int) []string {
 func (p panel) playingLines(w int, state string) []string {
 	header, footer, reset := p.playingFrame(w, state)
 	gainFocus := p.knob == 0 && !p.stageMix.active
-	input, output := gainRow("INPUT", p.input, !p.outputSelected && gainFocus, w), gainRow("OUTPUT", p.output, p.outputSelected && gainFocus, w)
+	input := p.ampGainRow("INPUT", p.input, p.otherInput, !p.outputSelected && gainFocus, w)
+	output := p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gainFocus, w)
 	clip := p.clipHint()
 	required := p.recordingLines(w)
 	var model, summary, switchDetail string
@@ -485,8 +488,8 @@ func (p panel) playingLines(w int, state string) []string {
 		label := "LEVELS"
 		if p.page != 0 {
 			label = "EDIT"
-		} else if p.hasEffects && p.height >= 18 {
-			label += "   " + p.gainMemory()
+		} else if p.hasGainMemory() && p.height >= 18 {
+			label += "   " + p.gainMemory() + "   a Switch A/B"
 		}
 		required = append(required, section(label, w))
 		room--
