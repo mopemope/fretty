@@ -44,6 +44,8 @@ Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model 
 
 On a Rig, press `e` until you reach Gate. Set Threshold just above the idle noise and check that quiet notes still open the gate. The detector follows the signal after INPUT gain. It starts counting Hold once the level drops 5 dB below Threshold.
 
+A closed gate ignores isolated one-sample spikes. Within three samples, one must reach Threshold and a second must reach the closing level. This can delay opening by up to two samples (42 µs at 48 kHz) for a qualifying pick. Very short isolated sounds may stay attenuated. The gate cannot remove hum while you play.
+
 - Increase Hold if low notes break up. Changing Hold uses the time already spent below the closing level.
 - Increase Release for a longer fade after Hold. Shorten it for tighter stops.
 - Range sets the final attenuation. Try a smaller value if complete silence sounds abrupt. At 0 dB the signal passes unchanged while detection continues. Live Range changes blend over 5 ms.
