@@ -12,7 +12,7 @@ import (
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
-func fixture(t *testing.T) (string, *library.Catalog, PlanSpec) {
+func fixture(t testing.TB) (string, *library.Catalog, PlanSpec) {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}}

@@ -16,6 +16,11 @@ import (
 )
 
 func TestMeasurement(t *testing.T) {
+	measure := func(l, r []float32) Measurement {
+		var stats stereoStats
+		stats.add(l, r)
+		return stats.result()
+	}
 	ms := []Measurement{
 		measure([]float32{2, 0}, []float32{-.5, 0}),
 		measure([]float32{.75}, []float32{0}),
@@ -301,5 +306,48 @@ func TestQueueRejectsLinkedAncestor(t *testing.T) {
 	}
 	if files, err := os.ReadDir(target); err != nil || len(files) != 0 {
 		t.Fatal("created files through link", files, err)
+	}
+}
+
+func BenchmarkEvaluateThree(b *testing.B) {
+	_, c, s := fixture(b)
+	cut := s
+	cut.Bass = -2
+	bright := s
+	bright.Treble = 2
+	plans := []PlanSpec{s, cut, bright}
+	b.ReportAllocs()
+	for b.Loop() {
+		if r := Evaluate(c, plans, false); r.Code != "ok" || len(r.Measurements) != 3 {
+			b.Fatal(r)
+		}
+	}
+}
+
+func TestBlockMeasurement(t *testing.T) {
+	// Uneven final block, clipping on both sides, opposite polarity.
+	l, r := make([]float32, 259), make([]float32, 259)
+	for i := range l {
+		l[i] = float32(math.Sin(float64(i)) * .8)
+		r[i] = -l[i] / 2
+	}
+	l[258], r[258] = 1, -1.25
+	reference := func(x []float32, peak float64) Channel {
+		var sum float64
+		for _, v := range x {
+			sum += float64(v) * float64(v)
+		}
+		return Channel{Peak: peak, RMS: math.Sqrt(sum / float64(len(x))), Clips: 1}
+	}
+	want := Measurement{Left: reference(l, 1), Right: reference(r, 1.25), Code: "ok", Opposed: true}
+	for _, step := range []int{1, 17, 128, len(l)} {
+		var stats stereoStats
+		for i := 0; i < len(l); i += step {
+			j := min(i+step, len(l))
+			stats.add(l[i:j], r[i:j])
+		}
+		if got := stats.result(); got != want {
+			t.Fatal(step, got, want)
+		}
 	}
 }
