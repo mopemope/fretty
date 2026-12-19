@@ -27,6 +27,7 @@ type panel struct {
 	menuOpen   bool
 	menuIndex  int
 	help       bool
+	helpTop    int
 	recorder   Recorder
 	take       recording.Status
 	browser    *browser
@@ -187,14 +188,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case downloadResult:
 		return p.finishDownloads(msg)
 	case aiNotice:
-		if !p.watchAI() {
-			return p, nil
-		}
-		p.pendingAI = ""
-		if string(msg) != p.amp.seenAI {
-			p.pendingAI = string(msg)
-		}
-		p.aiTicks = 0
+		p.noticeAI(msg)
 		return p, nil
 	case aiResult:
 		return p.finishAI(msg)
@@ -282,12 +276,15 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.aiTicks++
 			if p.aiTicks == 30 {
 				p.aiTicks = -1
-				return p, tea.Batch(nextMeterTick(), pollAI)
+				return p, tea.Batch(nextMeterTick(), p.pollAI())
 			}
 		}
 		return p, nextMeterTick()
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
+		if p.help && !p.small() {
+			_, p.helpTop = p.helpPage(p.contentWidth(), "", "")
+		}
 		if p.small() {
 			p.help, p.menuOpen = false, false
 			p.rigSlots = nil
@@ -430,11 +427,15 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.canHelp() && (key == "?" || msg.Text == "?") {
 			if !msg.IsRepeat {
 				p.help = !p.help
+				p.helpTop = 0
 			}
 			return p, nil
 		}
 		if p.help {
 			switch key {
+			case "up", "down", "pgup", "pgdown", "home", "end":
+				_, p.helpTop = p.helpPage(p.contentWidth(), "", key)
+				return p, nil
 			case "esc":
 				if !msg.IsRepeat {
 					p.help = false

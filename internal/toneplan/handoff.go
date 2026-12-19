@@ -118,7 +118,12 @@ func queue(mode queueMode) (*os.File, []os.FileInfo, error) {
 		}
 		live = append(live, f)
 	}
-	slices.SortFunc(live, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	slices.SortFunc(live, func(a, b os.FileInfo) int {
+		if order := b.ModTime().Compare(a.ModTime()); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Name(), b.Name())
+	})
 	return dir, live, nil
 }
 func store(plans []PlanSpec) (string, error) {
@@ -146,20 +151,42 @@ func Batches() ([]Batch, error) {
 
 // LatestBatchID checks the queue without expiring files or scanning assets.
 func LatestBatchID() string {
+	ids, _ := PeekBatchIDs()
+	if len(ids) == 0 {
+		return ""
+	}
+	return ids[0]
+}
+
+// PeekBatchIDs returns metadata only, including ties, for UI notifications.
+func PeekBatchIDs() ([]string, error) {
 	// A notification is only a hint. Never hold the nonblocking writer
 	// lock or open plan contents during polling. The chooser validates both.
 	dir, files, err := queue(peekQueue)
 	if err != nil {
-		return ""
+		return nil, unavailable
 	}
 	defer dir.Close()
-	if len(files) == 0 {
-		return ""
+	var ids []string
+	for _, file := range files {
+		ids = append(ids, strings.TrimSuffix(file.Name(), ".plan"))
 	}
-	return strings.TrimSuffix(files[0].Name(), ".plan")
+	return ids, nil
 }
 
 func readBatches(maintain bool) ([]Batch, error) {
+	batches, err := listBatches(maintain)
+	if len(batches) == 0 {
+		return nil, unavailable
+	}
+	return batches, err
+}
+
+// QueueBatches returns validated sets for the chooser. An empty queue is
+// normal. A failed read (including lock contention) can be retried.
+func QueueBatches() ([]Batch, error) { return listBatches(true) }
+
+func listBatches(maintain bool) ([]Batch, error) {
 	mode := readQueue
 	if maintain {
 		mode = maintainQueue
@@ -189,9 +216,6 @@ func readBatches(maintain bool) ([]Batch, error) {
 			b.Plans[i] = annotated
 		}
 		batches = append(batches, b)
-	}
-	if len(batches) == 0 {
-		return nil, unavailable
 	}
 	return batches, nil
 }

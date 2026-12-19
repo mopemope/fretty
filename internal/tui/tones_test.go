@@ -20,7 +20,7 @@ func TestTonesTabsAndSearch(t *testing.T) {
 		p := ampPanel(root)
 		p.width, p.height = size[0], size[1]
 		deliverAmp(t, &p, sendLibrary(&p, 'o'))
-		panelView(t, p, "[My Tones]", "Get NAM", "Edit Rig", "Playing: Dry", "Muted", "› Clean.nam", "Enter Load muted", "Esc Back")
+		panelView(t, p, "[My Tones]", "Get NAM", "Edit Rig", "Loaded: Dry", "Muted", "› Clean.nam", "Enter Load muted", "Esc Back")
 		if p.width == 80 {
 			panelView(t, p, "Selected", "SHA256", " │ ")
 		}

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -74,12 +75,17 @@ func (p panel) playActions() []string {
 	return keys
 }
 
-func (p panel) helpLines(w int, state string) []string {
+func (p panel) helpHeader(w int, state string) []string {
 	lines := []string{"Help / " + p.screenName() + "  " + state, "Esc or ? Close  m Mute  q Quit"}
 	lines = append(lines, p.recordingLines(w)...)
 	if hint := p.clipHint(); hint != "" {
 		lines = append(lines, "CLIP "+hint)
 	}
+	return lines
+}
+
+func (p panel) helpBody(w int) []string {
+	var lines []string
 	switch {
 	case p.comparison != nil:
 		lines = append(lines, "c Switch model  u Play from start", "←→ Output  0 Reset  r Clear peaks")
@@ -110,7 +116,7 @@ func (p panel) helpLines(w int, state string) []string {
 		}
 		if p.amp != nil {
 			lines = append(lines, "o Tones · No Rig needed")
-			lines = append(lines, "w Next AI · After loading from AI")
+			lines = append(lines, "Shift+A AI  [ Older  ] Newer", "↑↓ Select  Enter Load muted  F5 Scan", "w Next AI · Loaded set only")
 			if p.amp.PrepareCab != nil && p.amp.ModelFile != "" {
 				lines = append(lines, "c Cab IR · Load or remove muted")
 			}
@@ -141,5 +147,23 @@ func (p panel) helpLines(w int, state string) []string {
 			lines = append(lines, "No NAM needed for dry play", "Add your first NAM (README)")
 		}
 	}
-	return lines[:min(len(lines), p.height)]
+	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), w, ""), "\n")
+}
+
+// Reserve transport, recording and clip information before paging the body.
+func (p panel) helpPage(w int, state, key string) ([]string, int) {
+	header := p.helpHeader(w, state)
+	body := p.helpBody(w)
+	n := max(1, p.height-len(header)-1)
+	last := max(0, len(body)-n)
+	top := scrollTop(key, min(p.helpTop, last), n, last)
+	end := min(top+n, len(body))
+	lines := append(header, body[top:end]...)
+	footer := fmt.Sprintf("↑↓ PgUp/PgDn Home/End  %d–%d/%d", top+1, end, len(body))
+	return append(lines, footer), top
+}
+
+func (p panel) helpLines(w int, state string) []string {
+	lines, _ := p.helpPage(w, state, "")
+	return lines
 }

@@ -250,7 +250,7 @@ func TestChooseNAM(t *testing.T) {
 		sendLibrary(&p, tea.KeyF1)
 		panelView(t, p, "› Tones")
 		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
-		panelView(t, p, "Playing: Dry", "› Clean amp.nam", "one", "two", "Enter Load muted", "Esc Back")
+		panelView(t, p, "Loaded: Dry", "› Clean amp.nam", "one", "two", "Enter Load muted", "Esc Back")
 		sendLibrary(&p, tea.KeyDown)
 		sendLibrary(&p, '/')
 		if p.muted || !p.clicking || p.browser != nil {
@@ -264,7 +264,7 @@ func TestChooseNAM(t *testing.T) {
 		if !p.muted || p.clicking || p.amp.Next != nil || sendLibrary(&p, tea.KeyEnter) != nil {
 			t.Fatal("early or duplicate restart")
 		}
-		panelView(t, p, "Preparing", "Playing: Dry")
+		panelView(t, p, "Preparing", "Loaded: Dry")
 		deliverAmp(t, &p, cmd)
 		if !p.quitting || p.amp.Next == nil || p.amp.Next.Preset.ModelFile != filepath.Join(root, "two", "Clean amp.nam") || !p.amp.Next.Mono.Muted() {
 			t.Fatal(p.View().Content)

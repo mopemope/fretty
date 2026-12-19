@@ -2,47 +2,86 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
+	"slices"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/toneplan"
 )
 
-// AIProposal is the newest staged batch as full presets. Presets[i].Rig == nil
+// AIProposal is a staged batch as full presets. Presets[i].Rig == nil
 // marks a row whose assets can no longer be resolved. Slot is -1 until loaded.
 type AIProposal struct {
-	Batch   string
-	Presets []config.Preset
-	Labels  []string
-	Slot    int
+	Batch         string
+	plans         []toneplan.PlanSpec
+	Presets       []config.Preset
+	Labels        []string
+	Slot          int
+	baseline      dsp.Edit
+	input, output int
 }
 
-// aiResult carries one finished AI scan back to its chooser.
+var errExpired = errors.New("Expired · F5 Refresh")
+var errQueue = errors.New("Queue unavailable · F5 Retry")
+
+// Immutable for one refresh. Only the requested batch is resolved.
+type aiSets struct {
+	batches []toneplan.Batch
+	catalog *library.Catalog
+}
+
+func (sets aiSets) index(id string) int {
+	return slices.IndexFunc(sets.batches, func(b toneplan.Batch) bool { return b.ID == id })
+}
+
 type aiResult struct {
 	owner *chooser
 	id    uint64
+	batch string
+	sets  aiSets
 	ai    *AIProposal
 	err   error
 }
 
-// readAIProposal resolves the newest staged batch against the asset folders.
-func readAIProposal(ctx context.Context, modelDir, irDir string, fullScale *float64) (*AIProposal, error) {
-	batches, err := toneplan.Batches()
-	if err != nil {
-		return nil, err
+func (r *aiResult) read(ctx context.Context, modelDir, irDir string, fullScale *float64) {
+	if r.sets.batches == nil {
+		batches, err := toneplan.QueueBatches()
+		if err != nil {
+			r.err = errQueue
+			return
+		}
+		r.sets.batches = batches
 	}
-	catalog, err := library.ScanEditor(config.Config{AssetDirs: config.AssetDirs{ModelDir: modelDir, IRDir: irDir}})
-	if err != nil {
-		return nil, err
+	if r.batch == "" {
+		if len(r.sets.batches) == 0 {
+			return
+		}
+		r.batch = r.sets.batches[0].ID
 	}
-	resolver := toneplan.Resolver{Catalog: catalog}
-	batch := batches[0]
-	ai := &AIProposal{Batch: batch.ID, Slot: -1}
+	i := r.sets.index(r.batch)
+	if i < 0 {
+		r.err = errExpired
+		return
+	}
+	if r.sets.catalog == nil {
+		catalog, err := library.ScanEditor(config.Config{AssetDirs: config.AssetDirs{ModelDir: modelDir, IRDir: irDir}})
+		if err != nil {
+			r.err = errors.New("Assets unavailable · F5 Retry")
+			return
+		}
+		r.sets.catalog = catalog
+	}
+	batch := r.sets.batches[i]
+	resolver := toneplan.Resolver{Catalog: r.sets.catalog}
+	ai := &AIProposal{Batch: batch.ID, plans: batch.Plans, Slot: -1}
 	for i, spec := range batch.Plans {
 		preset, err := resolver.Resolve(ctx, spec, config.Preset{})
 		if err != nil || preset.Rig == nil || len(preset.Rig.Blocks) == 0 {
@@ -51,6 +90,7 @@ func readAIProposal(ctx context.Context, modelDir, irDir string, fullScale *floa
 			continue
 		}
 		preset.Rig.FullScale = fullScale
+		preset.Name = cleanLabel(filepath.Base(preset.Rig.Blocks[0].File))
 		m, amp := preset.Rig.Master, preset.Rig.Blocks[0]
 		ai.Presets = append(ai.Presets, preset)
 		label := fmt.Sprintf("%d %s EQ %+d/%+d/%+d IN %+d", i+1, filepath.Base(amp.File), m.Bass, m.Middle, m.Treble, amp.InDB)
@@ -67,12 +107,40 @@ func readAIProposal(ctx context.Context, modelDir, irDir string, fullScale *floa
 		}
 		ai.Labels = append(ai.Labels, label)
 	}
-	return ai, nil
+	r.ai = ai
 }
 
-type aiNotice string
+type aiNotice struct {
+	revision uint64
+	ids      []string
+	err      error
+}
 
-func pollAI() tea.Msg { return aiNotice(toneplan.LatestBatchID()) }
+func (p panel) pollAI() tea.Cmd {
+	revision := p.amp.aiRevision
+	return func() tea.Msg {
+		ids, err := toneplan.PeekBatchIDs()
+		return aiNotice{revision, ids, err}
+	}
+}
+
+func (p *panel) noticeAI(msg aiNotice) {
+	p.aiTicks = 0
+	if !p.watchAI() || msg.revision != p.amp.aiRevision || msg.err != nil {
+		return
+	}
+	p.pendingAI = ""
+	for _, id := range msg.ids {
+		if !slices.Contains(p.amp.seenAI, id) {
+			p.pendingAI = id
+			break
+		}
+	}
+	c := p.chooser
+	if c != nil && !c.loading && !c.aiScanning && c.ai != nil && !slices.Contains(msg.ids, c.aiBatch) {
+		c.ai, c.aiErr = nil, errExpired.Error()
+	}
+}
 
 func (p panel) watchAI() bool {
 	return p.amp != nil && p.amp.Disabled == "" && p.demoTick == nil && p.browser == nil && p.comparison == nil
@@ -102,14 +170,14 @@ func (p panel) scanAIOnce() tea.Cmd {
 	c.status = ""
 	c.aiScanning = true
 	c.aiID++
-	id := c.aiID
+	result := aiResult{owner: c, id: c.aiID, batch: c.aiBatch, sets: c.aiSets}
 	dir, irDir, fullScale := p.amp.Dir, p.amp.IRDir, p.amp.FullScale
 	return func() tea.Msg {
 		if parent.Err() != nil {
 			return nil
 		}
-		ai, err := readAIProposal(parent, dir, irDir, fullScale)
-		return aiResult{owner: c, id: id, ai: ai, err: err}
+		result.read(parent, dir, irDir, fullScale)
+		return result
 	}
 }
 
@@ -118,34 +186,71 @@ func (p panel) finishAI(msg aiResult) (tea.Model, tea.Cmd) {
 	if c == nil || c != msg.owner || !c.aiScanning || c.aiID != msg.id {
 		return p, nil
 	}
+	if c.aiBatch != "" && msg.batch != c.aiBatch || msg.ai != nil && msg.ai.Batch != msg.batch {
+		return p, nil
+	}
+	refreshed := c.aiSets.batches == nil
 	c.aiScanning, c.aiScanned = false, true
-	c.ai, c.aiErr, c.aiRow = msg.ai, "", 0
-	if msg.err != nil || msg.ai == nil || len(msg.ai.Presets) == 0 {
-		c.ai, c.aiErr = nil, "No AI proposals"
+	c.aiSets, c.ai, c.aiErr = msg.sets, msg.ai, ""
+	if refreshed && msg.err != errQueue {
+		p.amp.aiRevision++
+		p.pendingAI, p.amp.seenAI = "", nil
+		for _, b := range msg.sets.batches {
+			p.amp.seenAI = append(p.amp.seenAI, b.ID)
+		}
+	}
+	if msg.err != nil {
+		c.aiErr = msg.err.Error()
+	} else if msg.ai == nil {
+		c.aiErr = "No AI proposals"
 	} else {
-		p.amp.seenAI = msg.ai.Batch
-		p.pendingAI = ""
+		c.aiBatch = msg.batch
+		if c.aiSlot == 0 {
+			c.aiSlot = 1
+		}
+		if c.aiSlot > len(msg.ai.Presets) {
+			c.ai, c.aiErr = nil, errExpired.Error()
+		}
 	}
 	return p, nil
 }
 
-// aiKey handles the AI tab list keys.
 func (p panel) aiKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := p.chooser
-	if c.scanning || c.aiScanning || c.ai == nil {
+	if c.scanning || c.aiScanning {
+		return p, nil
+	}
+	key := msg.Keystroke()
+	if key == "[" || key == "]" {
+		i := c.aiSets.index(c.aiBatch)
+		if i < 0 {
+			i = 0
+		} else if key == "[" {
+			i++
+		} else {
+			i--
+		}
+		if i < 0 || i >= len(c.aiSets.batches) {
+			return p, nil
+		}
+		c.aiBatch, c.aiSlot = c.aiSets.batches[i].ID, 1
+		c.aiScanned = false
+		return p, p.scanAIOnce()
+	}
+	if c.ai == nil {
 		return p, nil
 	}
 	switch msg.Keystroke() {
 	case "up":
-		c.aiRow = max(0, c.aiRow-1)
+		c.aiSlot = max(1, c.aiSlot-1)
 	case "down":
-		c.aiRow = min(len(c.ai.Presets)-1, c.aiRow+1)
+		c.aiSlot = min(len(c.ai.Presets), c.aiSlot+1)
 	case "home":
-		c.aiRow = 0
+		c.aiSlot = 1
 	case "end":
-		c.aiRow = len(c.ai.Presets) - 1
+		c.aiSlot = len(c.ai.Presets)
 	case "enter":
-		return p.loadAI(c.ai, c.aiRow)
+		return p.loadAI(c.ai, c.aiSlot-1)
 	default:
 		return p, nil
 	}
@@ -168,11 +273,23 @@ func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 	loaded.Slot = slot
 	result.ai = &loaded
 	return p, func() tea.Msg {
+		batches, err := toneplan.QueueBatches()
+		if err != nil {
+			result.err = errQueue
+			return result
+		}
+		i := (aiSets{batches: batches}).index(loaded.Batch)
+		if i < 0 || slot >= len(batches[i].Plans) || slot >= len(loaded.plans) || !reflect.DeepEqual(batches[i].Plans[slot], loaded.plans[slot]) {
+			result.err = errExpired
+			return result
+		}
 		ready, err := library.Prepare(preset)
 		if err != nil {
 			result.err = err
 			return result
 		}
+		loaded.baseline = ready.Mono.Settings()
+		loaded.input, loaded.output = preset.InputDB, preset.OutputDB
 		result.next.Preset, result.next.Mono = ready.Preset, ready.Mono
 		return result
 	}
@@ -194,22 +311,71 @@ func (p panel) aiLines(lines []string, w int) []string {
 		lines = append(lines, "New AI set · F5 Rescan")
 	}
 	if c.ai == nil {
-		return append(lines, c.aiErr, "Ask the AI · F5 Rescan", "Esc Back")
+		lines = append(lines, c.aiErr)
+		if len(c.aiSets.batches) > 1 || len(c.aiSets.batches) == 1 && c.aiSets.index(c.aiBatch) < 0 {
+			lines = append(lines, "[ ] Choose set")
+		}
+		return append(lines, "F5 Refresh  Esc Back")
 	}
-	footer := []string{"Enter Load muted  F5 Rescan"}
+	if n := len(c.aiSets.batches); n > 1 {
+		lines = append(lines, fmt.Sprintf("Set %d/%d · [ Older  ] Newer", c.aiSets.index(c.aiBatch)+1, n))
+	} else {
+		lines = append(lines, "Only set · [ ] disabled")
+	}
+	footer := []string{"↑↓ Enter Load muted  F5 Refresh  Esc"}
 	if c.status != "" {
 		footer = append([]string{c.status}, footer...)
 	}
-	room := max(1, p.height-len(lines)-len(footer))
-	start := max(0, min(c.aiRow-room+1, len(c.ai.Labels)-room))
-	for i := start; i < min(start+room, len(c.ai.Labels)); i++ {
-		prefix := "  "
-		if i == c.aiRow {
-			prefix = "› "
+	if hint := p.clipHint(); hint != "" && len(lines)+len(footer)+2 <= p.height {
+		lines = append(lines, "CLIP "+hint)
+	}
+	if r := c.ai.Presets[c.aiSlot-1].Rig; r != nil && len(lines)+len(footer)+2 <= p.height {
+		role := "Amp+Cab"
+		if len(r.Blocks) > 1 {
+			role = "Head+IR"
 		}
-		lines = append(lines, prefix+ansi.Truncate(cleanLabel(c.ai.Labels[i]), max(1, w-2), "…"))
+		gate := "off"
+		if r.Gate.Enabled {
+			gate = fmt.Sprint(r.Gate.Threshold)
+		}
+		detail := fmt.Sprintf("%s IN%+d dB Gate %s", role, r.Blocks[0].InDB, gate)
+		if len(lines)+len(footer)+3 <= p.height {
+			footer = append([]string{detail, fmt.Sprintf("EQ %+d/%+d/%+d dB", r.Master.Bass, r.Master.Middle, r.Master.Treble)}, footer...)
+		} else {
+			footer = append([]string{detail}, footer...)
+		}
+	}
+	room := max(1, p.height-len(lines)-len(footer))
+	start := max(0, min(c.aiSlot-room, len(c.ai.Labels)-room))
+	for i := start; i < min(start+room, len(c.ai.Labels)); i++ {
+		prefix, mark := "  ", ""
+		if i+1 == c.aiSlot {
+			prefix, mark = "› ", " Selected"
+		}
+		if loaded := p.amp.AI; loaded != nil && loaded.Batch == c.aiBatch && loaded.Slot == i {
+			mark += " Loaded"
+		}
+		lines = append(lines, prefix+ansi.Truncate(cleanLabel(c.ai.Labels[i]), w-2-len(mark), "…")+mark)
 	}
 	return append(lines, footer...)
+}
+
+func (p panel) aiTrial() string {
+	if p.amp == nil || p.amp.AI == nil {
+		return ""
+	}
+	ai := p.amp.AI
+	if ai.Slot < 0 || ai.Slot >= len(ai.Presets) {
+		return ""
+	}
+	label, action := "trial", "s Save Rig"
+	if p.controls.Settings() != ai.baseline || p.input != ai.input || p.output != ai.output {
+		label = "edited"
+	}
+	if p.hasSavedRig() {
+		action = "s Overwrite S As"
+	}
+	return fmt.Sprintf("AI %s %d/%d · %s", label, ai.Slot+1, len(ai.Presets), action)
 }
 
 const aiLiveRiseDB = 3
@@ -241,6 +407,11 @@ func (p panel) nextAI() (tea.Model, tea.Cmd) {
 	if ai == nil || len(ai.Presets) < 2 || ai.Slot < 0 || ai.Slot >= len(ai.Presets) {
 		return p, nil
 	}
+	p.refreshRecording()
+	if p.take.Busy() {
+		p.saveNotice = "Stop recording and wait for save"
+		return p, nil
+	}
 	current := p.ampSnapshot()
 	if !sameAssets(current, ai.Presets[ai.Slot]) {
 		p.saveNotice = "AI set changed · o Tones"
@@ -265,14 +436,13 @@ func (p panel) nextAI() (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		ai.Slot = next
-		p.saveNotice = fmt.Sprintf("AI %d/%d", next+1, n)
+		ai.baseline.Master.Bass, ai.baseline.Master.Middle, ai.baseline.Master.Treble = m.Bass, m.Middle, m.Treble
+		ai.baseline.Blocks[0].InDB = v.Blocks[0].InDB
+		// A live switch keeps the stream but starts a separate, unsaved trial.
+		p.rigSource.Name, p.rigSource.RigPath, p.rigSource.RigHash = target.Name, "", ""
+		p.name = cleanLabel(target.Name) + " / RIG"
 		return p, nil
 	}
-	p.refreshRecording()
-	if p.take.Busy() {
-		p.saveNotice = "Stop recording and wait for save"
-		return p, nil
-	}
-	p.chooser = &chooser{wait: spinner.New(), tab: tabAI, ai: ai, aiScanned: true, aiRow: next}
+	p.chooser = &chooser{wait: spinner.New(), tab: tabAI, ai: ai, aiScanned: true, aiSlot: next + 1, aiBatch: ai.Batch}
 	return p.loadAI(ai, next)
 }

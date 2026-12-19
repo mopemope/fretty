@@ -116,7 +116,7 @@ func TestTonesInputGuardLifetime(t *testing.T) {
 		sendLibrary(&p, 'u')
 		deliverAmp(t, &p, sendLibrary(&p, 'o'))
 		sendLibrary(&p, '/')
-		panelView(t, p, "Playing: Dry", "m Mute before typing", "Esc Cancel")
+		panelView(t, p, "Loaded: Dry", "m Mute before typing", "Esc Cancel")
 		applyPackMessage(&p, event)
 		applyPackMessage(&p, tea.FocusMsg{})
 		applyPackMessage(&p, tea.WindowSizeMsg{Width: 38, Height: 10})
