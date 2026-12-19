@@ -79,6 +79,8 @@ const (
 )
 
 type chooser struct {
+	changes                              saveChanges
+	changeTop                            int
 	afterSave                            *editPrompt
 	bypass                               *stagePicker
 	stage                                namStage

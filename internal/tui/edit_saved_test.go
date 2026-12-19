@@ -87,7 +87,7 @@ func TestEditLoadedRig(t *testing.T) {
 	choose(tea.KeyDown)
 	panelView(t, p, "B.wav", "+1 dB", "Unsaved")
 	keys('s')
-	panelView(t, p, "Overwrite", "lead.toml")
+	panelView(t, p, "Overwrite", "CHANGES · 6", "Input B", "Cab A.wav → Cab B.wav", "DESTINATION", "lead.toml")
 	keys(tea.KeyEsc)
 	checkUnsaved(t, p, true)
 	if read(src).RigHash != m.Preset.RigHash {
