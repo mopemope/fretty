@@ -415,7 +415,8 @@ func TestMeterViews(t *testing.T) {
 						if seen == 1 {
 							label, clip = "POST", out
 						}
-						if !strings.HasPrefix(strings.TrimSpace(line), label+" ") || !strings.Contains(line, "NOW ") || !strings.Contains(line, " MAX ") || strings.Contains(line, "CLIP") != clip {
+						content := strings.TrimLeft(line, " │")
+						if !strings.HasPrefix(content, label+" ") || !strings.Contains(line, "NOW ") || !strings.Contains(line, " MAX ") || strings.Contains(line, "CLIP") != clip {
 							t.Fatal(view)
 						}
 						seen++

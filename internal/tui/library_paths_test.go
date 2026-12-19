@@ -78,7 +78,7 @@ func TestLibraryPaths(t *testing.T) {
 			break
 		}
 	}
-	got := strings.Join(rows, "")
+	got := withoutFrame(strings.Join(rows, ""))
 	got = strings.ReplaceAll(got, " ", "")
 	for _, want := range []string{path, "model_dir=" + strconv.Quote(models), filepath.Join(base, models), `ir_dir="/example/IR"`, `preset_dir="../presets"`, cfg.PresetDir, `rig_dir="rigs"`, cfg.RigDir, "--library=" + strconv.Quote(cfg.LibraryDir)} {
 		if !strings.Contains(got, strings.ReplaceAll(want, " ", "")) {

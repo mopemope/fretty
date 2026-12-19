@@ -239,6 +239,9 @@ func (p panel) helpPage(w int, state, key string) ([]string, int) {
 	last := max(0, len(body)-n)
 	top := scrollTop(key, min(p.helpTop, last), n, last)
 	end := min(top+n, len(body))
+	if len(body) < n {
+		header = append(header, section("SHORTCUTS", w))
+	}
 	lines := append(header, body[top:end]...)
 	footer := fmt.Sprintf("↑↓ PgUp/PgDn Home/End  %d–%d/%d", top+1, end, len(body))
 	return append(lines, footer), top

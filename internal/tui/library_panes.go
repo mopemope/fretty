@@ -386,6 +386,10 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		for len(left) < len(right) {
 			left = append(left, "")
 		}
+		if len(left) < bodyHeight {
+			// Join the horizontal rule to the existing pane separator.
+			header = append(header, divider+border.Render(strings.Repeat("─", w)+"┬"+strings.Repeat("─", width-w-2)))
+		}
 		return append(header, joinPanes(left, right, w, width-w-3)...)
 	}
 	lines := append(header, left...)
