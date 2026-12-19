@@ -529,3 +529,14 @@ func TestTunerReferenceSession(t *testing.T) {
 		t.Fatal("tuning reference leaked into a new session")
 	}
 }
+
+func TestTunerWorkerSwitch(t *testing.T) {
+	p := newDemo()
+	var states []bool
+	p.setTuning = func(on bool) { states = append(states, on) }
+	p.toggleTuner()
+	p.toggleTuner()
+	if len(states) != 2 || !states[0] || states[1] {
+		t.Fatal(states)
+	}
+}

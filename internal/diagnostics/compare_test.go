@@ -114,3 +114,30 @@ func TestCompareOversampling(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareThread(t *testing.T) {
+	data, err := os.ReadFile("testdata/v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const thread = `"thread":{"samples":2,"over_half_budget":1,"low_cpu_over_budget":1,"at_go_max":{"cpu_ns":1000000,"policy":"rr","priority":3}},`
+	parse := func(field string) error {
+		var r report
+		return r.parse([]byte(strings.Replace(string(data), `"version"`, field+`"version"`, 1)))
+	}
+	if err := parse(thread); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range [][2]string{
+		{"1000000", "6000001"}, {"1000000", "-1"},
+		{`"samples":2`, `"samples":3`}, {`"samples":2`, `"samples":0`},
+		{`"rr"`, `"invalid"`}, {`"priority":3`, `"priority":0`},
+		{`"priority":3`, `"priority":1,"priority":3`},
+		{`"low_cpu_over_budget":1`, `"low_cpu_over_budget":2`},
+		{`"over_half_budget":1`, `"over_half_budget":3`},
+	} {
+		if parse(strings.Replace(thread, change[0], change[1], 1)) == nil {
+			t.Fatal(change)
+		}
+	}
+}

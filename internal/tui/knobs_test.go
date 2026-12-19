@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,4 +127,37 @@ func TestSingleNAMKnobs(t *testing.T) {
 	}
 	sendLibrary(&p, 'b')
 	panelView(t, p, "-54 dB", "1 GATE")
+}
+
+func TestKnobCache(t *testing.T) {
+	p := newDemo()
+	check := func(w int, full bool) {
+		t.Helper()
+		cold := p
+		cold.knobCache = nil
+		want := cold.knobStrip(w, full)
+		got := p.knobStrip(w, full)
+		if !slices.Equal(got, want) || &got[0] != &p.knobStrip(w, full)[0] {
+			t.Fatal(w, full, got, want)
+		}
+	}
+	check(68, true)
+	p.knob = 2
+	check(68, true)
+	p.demoKnobs.db[1]++
+	check(68, true)
+	p.demoKnobs.enabled = !p.demoKnobs.enabled
+	check(68, true)
+	check(54, true)
+	check(54, false)
+	check(45, false)
+}
+
+func BenchmarkPanelMeterView(b *testing.B) {
+	p := newDemo()
+	p.width, p.height = 120, 40
+	b.ReportAllocs()
+	for b.Loop() {
+		p.View()
+	}
 }

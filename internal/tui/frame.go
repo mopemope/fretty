@@ -8,11 +8,14 @@ import (
 )
 
 var (
-	border    = lipgloss.NewStyle().Foreground(lipgloss.Color("#63768a"))
-	focus     = lipgloss.NewStyle().Background(lipgloss.Color("#12474b")).Foreground(mint).Bold(true)
-	focusRail = lipgloss.NewStyle().Foreground(mint).Render("┃")
-	rail      = border.Render("│")
-	divider   = border.Render("─")
+	border                  = lipgloss.NewStyle().Foreground(lipgloss.Color("#63768a"))
+	focus                   = lipgloss.NewStyle().Background(lipgloss.Color("#12474b")).Foreground(mint).Bold(true)
+	focusRail               = lipgloss.NewStyle().Foreground(mint).Render("┃")
+	rail                    = border.Render("│")
+	divider                 = border.Render("─")
+	leftJoin, rightJoin     = border.Render("├"), border.Render("┤")
+	topLeft, topRight       = border.Render("╭"), border.Render("╮")
+	bottomLeft, bottomRight = border.Render("╰"), border.Render("╯")
 )
 
 func section(label string, w int) string {
@@ -46,40 +49,65 @@ func (p panel) layout(lines []string) string {
 	}
 	separate := right && len(lines)+2 <= p.height
 	pad := strings.Repeat(" ", (p.width-width)/2)
+	var out strings.Builder
+	size := 0
+	for _, line := range lines {
+		size += len(line)
+	}
+	out.Grow(size + len(lines)*(len(pad)+width+2*len(rail)+1))
+	rows := len(lines)
+	if separate {
+		rows += 2
+	}
+	out.WriteString(strings.Repeat("\n", max(0, min(3, (p.height-rows)/2))))
+	out.WriteString(pad)
+	bar := ""
+	if separate {
+		bar = strings.Repeat("─", width-2)
+		out.WriteString(border.Render("╭" + bar + "╮"))
+	}
 	for i, line := range lines {
+		if i > 0 || separate {
+			out.WriteByte('\n')
+			out.WriteString(pad)
+		}
 		line = ansi.Truncate(line, w, "…")
 		left, end := rail, rail
 		leftGap, rightGap := " ", " "
 		switch {
 		case strings.HasPrefix(line, divider):
-			left, end = border.Render("├"), border.Render("┤")
+			left, end = leftJoin, rightJoin
 			leftGap, rightGap = divider, divider
 		case !separate && i == 0:
-			left, end = border.Render("╭"), border.Render("╮")
+			left, end = topLeft, topRight
 		case !separate && i == len(lines)-1:
-			left, end = border.Render("╰"), border.Render("╯")
+			left, end = bottomLeft, bottomRight
 		}
+		out.WriteString(left)
 		if !right {
-			lines[i] = left + line
+			out.WriteString(line)
 			continue
 		}
+		if inset {
+			out.WriteString(leftGap)
+		}
+		out.WriteString(line)
 		fill := max(0, w-ansi.StringWidth(line))
 		if !separate && (i == 0 || i == len(lines)-1) && fill > 2 {
-			line += border.Render(" " + strings.Repeat("─", fill-1))
+			out.WriteString(border.Render(" " + strings.Repeat("─", fill-1)))
 			rightGap = divider
 		} else {
-			line += strings.Repeat(" ", fill)
+			out.WriteString(strings.Repeat(" ", fill))
 		}
 		if inset {
-			left += leftGap
-			end = rightGap + end
+			out.WriteString(rightGap)
 		}
-		lines[i] = left + line + end
+		out.WriteString(end)
 	}
 	if separate {
-		bar := strings.Repeat("─", width-2)
-		lines = append([]string{border.Render("╭" + bar + "╮")}, lines...)
-		lines = append(lines, border.Render("╰"+bar+"╯"))
+		out.WriteByte('\n')
+		out.WriteString(pad)
+		out.WriteString(border.Render("╰" + bar + "╯"))
 	}
-	return strings.Repeat("\n", max(0, min(3, (p.height-len(lines))/2))) + pad + strings.Join(lines, "\n"+pad)
+	return out.String()
 }

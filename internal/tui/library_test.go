@@ -234,6 +234,7 @@ func livePanel(t *testing.T, applied bool) (panel, *library.Session) {
 
 func TestLibraryLive(t *testing.T) {
 	p, s := livePanel(t, true)
+	p.setTuning = func(bool) {}
 	old := p.controls
 	sendLibrary(&p, 'd')
 	cmd := sendLibrary(&p, 'p')
@@ -257,6 +258,9 @@ func TestLibraryLive(t *testing.T) {
 	p = m.(panel)
 	if p.muted || p.controls.Muted() || s.Return != nil || s.Next != nil || len(p.rig.Blocks) != 1 {
 		t.Fatal("live return")
+	}
+	if p.setTuning == nil {
+		t.Fatal("lost tuner worker after live handoff")
 	}
 }
 

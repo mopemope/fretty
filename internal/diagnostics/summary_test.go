@@ -72,6 +72,13 @@ func TestSummaryLimits(t *testing.T) {
 	streams := s["streams"].([]any)
 	s["streams"] = streams[:1]
 	first := streams[0].(map[string]any)
+	normal := first["non_transition"].(map[string]any)
+	thread := map[string]any{"samples": 2, "over_half_budget": 0, "low_cpu_over_budget": 0, "at_go_max": map[string]any{"cpu_ns": 100000, "policy": "other", "priority": 0}}
+	normal["thread"] = thread
+	check("other/nice=0", "0.100", "0.300")
+	thread["samples"] = 3
+	check()
+	delete(normal, "thread")
 	orig := first["switches"].([]any)
 	repeated := make([]any, 129)
 	for i := range repeated {

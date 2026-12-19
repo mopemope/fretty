@@ -458,6 +458,7 @@ func TestNullTuner(t *testing.T) {
 			s.started = true
 			for range 2 {
 				gen := r.active.Load().ToggleTuner()
+				a.setActive(true)
 				deadline := time.Now().Add(3 * time.Second)
 				for a.latest().Generation != gen && time.Now().Before(deadline) {
 					time.Sleep(time.Millisecond)
@@ -467,6 +468,7 @@ func TestNullTuner(t *testing.T) {
 					t.Fatal(p)
 				}
 				r.active.Load().ToggleTuner()
+				a.setActive(false)
 			}
 		})
 	}
@@ -504,5 +506,18 @@ func TestTerminalInputConcurrentClose(t *testing.T) {
 	}
 	if input.Fd() != ^uintptr(0) {
 		t.Fatal("returned closed descriptor")
+	}
+}
+
+func TestDuplexScheduling(t *testing.T) {
+	for _, value := range []string{"", "true", "0", "1"} {
+		t.Setenv("FRETTY_AUDIO_RT", value)
+		want := malgo.ThreadPriorityDefault
+		if value == "1" {
+			want = malgo.ThreadPriorityRealtime
+		}
+		if duplexContext(false).ThreadPriority != want || duplexContext(true).ThreadPriority != malgo.ThreadPriorityDefault {
+			t.Fatal(value)
+		}
 	}
 }

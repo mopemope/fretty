@@ -47,7 +47,21 @@ type switchRecord struct {
 
 const bucketWidth = 10 * time.Microsecond
 
+type peakThread struct {
+	CPU      time.Duration `json:"cpu_ns"`
+	Policy   string        `json:"policy"`
+	Priority int32         `json:"priority"`
+}
+
+type threadLoad struct {
+	OverHalf   uint64     `json:"over_half_budget"`
+	Samples    uint64     `json:"samples"`
+	LowCPUOver uint64     `json:"low_cpu_over_budget"`
+	Peak       peakThread `json:"at_go_max,omitzero"`
+}
+
 type blockLoad struct {
+	Thread    threadLoad    `json:"thread,omitzero"`
 	Total     time.Duration `json:"go_total_ns"`
 	MinFrames uint32        `json:"min_frames"`
 	MaxFrames uint32        `json:"max_frames"`

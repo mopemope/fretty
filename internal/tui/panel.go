@@ -21,6 +21,8 @@ import (
 )
 
 type panel struct {
+	knobCache  *knobCache
+	setTuning  func(bool)
 	scanCtx    context.Context
 	amp        *AmpPort
 	chooser    *chooser
@@ -110,7 +112,8 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	}, name)
 	// Match the old attenuation at startup, then keep click gain independent.
 	p := panel{
-		tunerNow: time.Now, tunerA4: tuner.DefaultA4,
+		knobCache: new(knobCache),
+		tunerNow:  time.Now, tunerA4: tuner.DefaultA4,
 		rigSource: preset, editor: editor{rig: preset.Rig}, click: new(library.DefaultClick(preset.OutputDB)), controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
 		input: preset.InputDB, output: preset.OutputDB,
 	}
@@ -137,9 +140,14 @@ func (p panel) savedGainMemory() config.GainMemory {
 	return config.GainMemory{Active: active, OtherInput: p.otherInput, OtherOutput: p.otherOutput}
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings) error {
+type Tuner struct {
+	Latest    func() tuner.Reading
+	SetActive func(bool)
+}
+
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, pitch Tuner, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings) error {
 	model := newPanel(controls, name, preset)
-	model.latest = latest
+	model.latest, model.setTuning = pitch.Latest, pitch.SetActive
 	model.attachAmp(amp)
 	if click != nil {
 		model.click = click

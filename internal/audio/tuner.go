@@ -18,6 +18,8 @@ type pitchBlock struct {
 // Single callback producer and single worker consumer. Atomic indices
 // transfer ownership of slots. droppedEnd signals gaps even without a slot.
 type analysis struct {
+	active      atomic.Bool
+	changed     chan struct{}
 	slots       [128]pitchBlock
 	write, read atomic.Uint64
 	pos         uint64        // producer advances even when full
@@ -117,18 +119,38 @@ func (a *analysis) update(now time.Time) {
 	}
 }
 
+// Only the control side signals mode changes. The audio callback never
+// sends to a channel or touches the timer.
+func (a *analysis) setActive(on bool) {
+	a.active.Store(on)
+	select {
+	case a.changed <- struct{}{}:
+	default:
+	}
+}
+
 // The owner calls the returned join function after device teardown.
 func (a *analysis) start() func() {
-	a.lastPoll = time.Now()
+	a.changed = make(chan struct{}, 1)
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
 		tick := time.NewTicker(10 * time.Millisecond)
+		tick.Stop()
 		defer tick.Stop()
 		for {
 			select {
 			case <-stop:
 				return
+			case <-a.changed:
+				if a.active.Load() {
+					a.lastPoll = time.Now()
+					tick.Reset(10 * time.Millisecond)
+				} else {
+					tick.Stop()
+					a.reset()
+					a.read.Store(a.write.Load())
+				}
 			case <-tick.C:
 				a.update(time.Now())
 			}

@@ -47,6 +47,9 @@ func (p *panel) toggleTuner() {
 	p.resumeBeat = p.resumeBeat || p.clicking
 	p.clicking = false
 	p.generation = p.controls.ToggleTuner()
+	if p.setTuning != nil {
+		p.setTuning(p.tuning())
+	}
 	p.meterModeChanged = true
 	p.tunerDisplay = tunerDisplay{set: p.set, target: p.target}
 }

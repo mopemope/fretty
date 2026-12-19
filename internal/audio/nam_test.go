@@ -126,6 +126,7 @@ func TestNAMConcurrentStop(t *testing.T) {
 	started, done := make(chan struct{}), make(chan struct{})
 	r.analysis = &analysis{}
 	join := r.analysis.start()
+	r.analysis.setActive(true)
 	defer join()
 	r.active.Load().ToggleTuner()
 	r.active.Load().SetMuted(false)
