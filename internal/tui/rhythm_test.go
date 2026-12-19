@@ -161,3 +161,52 @@ func TestTapNearMinimumTempo(t *testing.T) {
 		t.Fatal("previous taps affected new tempo", got)
 	}
 }
+
+func TestRhythmPracticeTempo(t *testing.T) {
+	p := ampPanel("")
+	p.height = 16
+	p.click.BPM = 121
+	key := func(k rune) { sendLibrary(&p, k) }
+	key(tea.KeyF10)
+	panelView(t, p, "CONTROLS", "h ½", "x 2×", "r 121")
+	p.width = 80
+	panelView(t, p, "h Half", "x Double", "r Restore 121")
+	key(' ')
+	key('h')
+	if len(p.rhythm.taps) != 0 || p.click.BPM != 61 || !p.muted || p.clicking {
+		t.Fatal(p.click)
+	}
+	key('h')
+	if p.click.BPM != dsp.MinBPM {
+		t.Fatal(p.click)
+	}
+	key('r')
+	key('x')
+	if p.click.BPM != dsp.MaxBPM {
+		t.Fatal(p.click)
+	}
+	key('1')
+	key('r')
+	if p.click.BPM != dsp.MaxBPM || p.rhythm.digits != "1" {
+		t.Fatal(p.click)
+	}
+	key(tea.KeyEsc)
+	key('r')
+	key('u')
+	key('d')
+	key('h')
+	p.rhythmPanelKey(tea.KeyPressMsg{Code: 'h', Text: "h", IsRepeat: true})
+	if p.click.BPM != 61 || !p.drums || !p.clicking || p.muted {
+		t.Fatal(p.click)
+	}
+	key(tea.KeyEsc)
+	key(tea.KeyF10)
+	key('x')
+	if p.click.BPM != 122 {
+		t.Fatal(p.click)
+	}
+	key('r')
+	if p.click.BPM != 61 {
+		t.Fatal(p.click)
+	}
+}
