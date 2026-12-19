@@ -193,6 +193,12 @@ On **Amp** and **Rig edit**, use **Ctrl+Z** to undo and **Ctrl+Y** to redo up to
 
 Saving keeps the history. A new edit clears redo. Loading another sound, changing the chain, switching AI candidates or changing gain or stage bypass via MIDI clears the history. Library drafts have separate undo and redo.
 
+On **Amp**, press **z** with unsaved edits to compare the whole tone. **A** is the last loaded or saved sound. **B** is your current edit. The lowercase **a** shortcut on Amp still switches only the gain pair.
+
+- **z** opens on A and switches between A and B. Each switch mutes playback and stops the rhythm. Check levels before pressing **u** to listen. **m** mutes. Use ↑/↓ or PgUp/PgDn to review the changes from A to B.
+- **Esc** returns to B muted. Editing, saving and recording are disabled during comparison. Your edits and undo history survive the comparison.
+- Stop recording and wait for the write to finish before comparing. Turn off global bypass first. A different signal chain requires a muted stream restart. If preparation fails, your edited sound stays available.
+
 When saving an edited Rig, **CHANGES** compares the current sound with the last load or successful save. It lists the active gain pair and each pair’s edits separately. Stage numbers refer to positions in the chain. Use ↑/↓ or PgUp/PgDn to scroll through changes while keeping the destination and save controls visible.
 
 Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. The result stays visible until the next key. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.

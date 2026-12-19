@@ -27,6 +27,7 @@ type panel struct {
 	amp        *AmpPort
 	chooser    *chooser
 	confirm    *editPrompt
+	tone       *toneCompare
 	rhythm     *rhythmPanel
 	menuOpen   bool
 	menuIndex  int
@@ -220,6 +221,12 @@ func (p *panel) mute(on bool) {
 	p.controls.SetMuted(on)
 }
 
+func (p *panel) clearPeaks() {
+	p.controls.TakePeaks()
+	p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
+	p.heldOutputWithEffects, p.meterModeChanged = false, false
+}
+
 func (p *panel) muteFor(reason string) {
 	p.mute(true)
 	p.muteReason = reason
@@ -238,6 +245,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case toneReady:
+		return p.finishTone(msg)
 	case ampSaved:
 		return p.finishAmpSave(msg)
 	case keepResult:
@@ -277,7 +286,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		p.resetUntil = time.Time{}
-		if p.confirm != nil || p.chooser != nil {
+		if p.confirm != nil || p.chooser != nil || p.tone != nil {
 			return p, nil
 		}
 		return p.midi(msg)
@@ -377,6 +386,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.browser.closeTone3000()
 			p.browser.interruptSwitch()
 			p.editNotice = ""
+			p.cancelToneLoad()
 			p.interruptMute("Window too small")
 		}
 	case tea.FocusMsg:
@@ -388,7 +398,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.recLostFocus = true
 		}
 		// Keep steady Amp playback running, but never record unattended.
-		if p.page == 0 && !p.tuning() && p.comparison == nil &&
+		p.cancelToneLoad()
+		if p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
 			p.chooser == nil && !p.menuOpen && p.rigSlots == nil && p.browser.inactive() {
 			p.stopRecording()
 		} else {
@@ -428,6 +439,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Library owns its own repeat and cancellation rules.
 		if key == "esc" && msg.IsRepeat && (p.browser == nil || !p.browser.visible) {
 			return p, nil
+		}
+		if p.tone != nil {
+			return p.toneKey(msg)
 		}
 		if p.confirm != nil {
 			return p.confirmKey(msg)
@@ -472,6 +486,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		p.saveNotice = ""
+		if key == "z" && !msg.IsRepeat && p.canCompareTone() {
+			return p.startTone()
+		}
 		if key == "w" && !msg.IsRepeat && p.canEditAmp() && p.rigSlots == nil {
 			return p.nextAI(false)
 		}
@@ -692,9 +709,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "q", "ctrl+c", "esc":
 			return p.requestQuit(key == "ctrl+c")
 		case "r":
-			p.controls.TakePeaks()
-			p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
-			p.heldOutputWithEffects, p.meterModeChanged = false, false
+			p.clearPeaks()
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
 				p.switchTuner()
@@ -851,7 +866,7 @@ func (p panel) View() tea.View {
 	}
 	if p.small() {
 		hint := "Muted • Resize to 38×10  q Quit"
-		if p.ampUnsaved() {
+		if p.tone != nil || p.ampUnsaved() {
 			hint = "Muted • Unsaved • Resize to 38×10"
 		}
 		v.SetContent(ansi.Truncate(hint, max(0, p.width), ""))
@@ -864,6 +879,10 @@ func (p panel) View() tea.View {
 	}
 	if p.muted {
 		state = "\x1b[1;33m■  Muted\x1b[0m"
+	}
+	if p.tone != nil {
+		v.SetContent(p.layout(p.toneLines(w, state)))
+		return v
 	}
 	if p.confirm != nil {
 		v.SetContent(p.layout(p.confirmLines(w, state)))

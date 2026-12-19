@@ -560,13 +560,16 @@ func (p panel) snapshotRig(base config.Preset) config.Preset {
 	q := library.Clone(base)
 	q.InputDB, q.OutputDB = p.input, p.output
 	q.GainMemory = p.savedGainMemory()
-	edit := p.controls.Settings()
-	q.Rig.Gate, q.Rig.Master = edit.Gate, edit.Master
-	for i := range q.Rig.Blocks {
-		b, x := &q.Rig.Blocks[i], edit.Blocks[i]
+	applyRigSettings(q.Rig, p.controls.Settings())
+	return q
+}
+
+func applyRigSettings(r *dsp.Rig, edit dsp.Edit) {
+	r.Gate, r.Master = edit.Gate, edit.Master
+	for i := range r.Blocks {
+		b, x := &r.Blocks[i], edit.Blocks[i]
 		b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = x.InDB, x.OutDB, x.Mix, x.Bypass, x.EQ
 	}
-	return q
 }
 
 func parsePitchMix(text string) (float32, bool) {

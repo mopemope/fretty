@@ -33,7 +33,7 @@ func (f ampFrames) Write(b []byte) (int, error) {
 }
 
 func TestAmpRestart(t *testing.T) {
-	for _, mode := range []string{"load", "cab", "pedal", "rig", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
+	for _, mode := range []string{"load", "cab", "tone", "pedal", "rig", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			if mode == "load" {
@@ -56,7 +56,7 @@ func TestAmpRestart(t *testing.T) {
 			cfg := config.Config{Audio: config.Audio{InputDevice: "input", OutputDevice: "output", BlockFrames: 128, SampleRateHz: 48000}}
 			cfg.ModelDir = dir
 			rollback := mode == "restore" || mode == "both fail"
-			if mode == "cab" {
+			if mode == "cab" || mode == "tone" {
 				cfg.ModelFile = file
 				cfg.RigDir = t.TempDir()
 				cfg.IRDir = filepath.Dir(stereoRig(t, .5, -.25).Blocks[0].File)
@@ -103,7 +103,7 @@ func TestAmpRestart(t *testing.T) {
 			defer in.Close()
 			defer keys.Close()
 			timeout := 6 * time.Second
-			if mode == "cab" {
+			if mode == "cab" || mode == "tone" {
 				// Nine stream opens, including two rollbacks and repeated discard prompts.
 				timeout = 15 * time.Second
 			}
@@ -123,11 +123,26 @@ func TestAmpRestart(t *testing.T) {
 				if attempts == 1 {
 					first = weak.Make(m)
 				} else {
-					input := 3
+					input, output := 3, -18
+					if mode == "tone" {
+						switch attempts {
+						case 3, 6:
+							return nil, candidateErr
+						case 5, 7:
+							input, output = 0, 0
+							if m.HasStereoIR() || m.Settings().Master.Bass != 0 {
+								return nil, errors.New("wrong reference tone")
+							}
+						case 4, 8:
+							if !m.HasStereoIR() || filepath.Base(m.SessionCabFile()) != "cab.wav" || m.Settings().Master.Bass != 1 {
+								return nil, errors.New("wrong edited tone")
+							}
+						}
+					}
 					if mode == "cab" && attempts == 4 {
 						input = 2
 					}
-					if i, o := m.GainTargets(); i != input || o != -18 || m == first.Value() {
+					if i, o := m.GainTargets(); i != input || o != output || m == first.Value() {
 						return nil, fmt.Errorf("gains %d/%d or reused processor", i, o)
 					}
 					if mode == "cab" && attempts == 2 && (!m.HasStereoIR() || filepath.Base(m.SessionCabFile()) != "cab.wav") {
@@ -240,7 +255,7 @@ func TestAmpRestart(t *testing.T) {
 				send("b")
 			}
 			send("uk],," + strings.Repeat("\x1b[C", 3) + "\t" + strings.Repeat("\x1b[D", 18))
-			if mode == "cab" {
+			if mode == "cab" || mode == "tone" {
 				send("a\x1b[Dac") // Edit B, return to A, then add a cabinet.
 				wait("cab.wav")
 			} else if mode == "pedal" {
@@ -274,7 +289,7 @@ func TestAmpRestart(t *testing.T) {
 				send("q")
 			default:
 				frame := wait("o Tones")
-				if strings.Contains(frame, "Unsaved") != (rollback || mode == "cab" || mode == "pedal") {
+				if strings.Contains(frame, "Unsaved") != (rollback || mode == "cab" || mode == "tone" || mode == "pedal") {
 					t.Fatalf("wrong edit state after switch: %q", frame)
 				}
 				for _, label := range []string{"Muted", "u Unmute", "+3 dB", "-18 dB", "121 BPM", "-2dB"} {
@@ -391,6 +406,21 @@ func TestAmpRestart(t *testing.T) {
 						wait("s Save Rig")
 						want = 9
 					}
+					if mode == "tone" {
+						send("2\x1b[Cz")
+						wait("restored muted") // A failed, B is still editable.
+						send("z")
+						wait("Tone A · Loaded")
+						send("z")
+						wait("restored muted") // B failed, A remains muted.
+						send("z")
+						wait("Tone B · Edited")
+						send("\x1b")
+						if f := wait("o Tones"); !strings.Contains(f, "Unsaved") {
+							t.Fatal(f)
+						}
+						want = 9
+					}
 					// The replacement is running and the previous stream has
 					// joined. No rollback reference should pin the old model.
 					for deadline := time.Now().Add(2 * time.Second); ; {
@@ -406,7 +436,7 @@ func TestAmpRestart(t *testing.T) {
 					send("o")
 					wait("Rescan")
 					send("\x1b[F\r")
-					if mode == "pedal" {
+					if mode == "pedal" || mode == "tone" {
 						discard()
 					}
 					if f := wait("o Tones"); !strings.Contains(f, "Dry") {

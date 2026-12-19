@@ -31,6 +31,14 @@ func (p *panel) attachAmp(port *AmpPort) {
 	}
 	// The stream opened. Consume the handoff even when the last stage
 	// was removed, so a later load from dry never inherits stale edits.
+	p.tone = port.toneNext
+	port.toneNext, port.toneRollback = nil, nil
+	if p.tone != nil {
+		p.edits = p.tone.history
+		if p.tone.leave {
+			p.tone = nil
+		}
+	}
 	resume := port.resume
 	port.resume, port.rollback = nil, nil
 	if port.Disabled != "" || len(p.switchBlocks()) == 0 {
@@ -89,4 +97,5 @@ func (p panel) changedControls() ampChanges {
 // RestoreAmpEdits runs only when opening the replacement stream failed.
 func (a *AmpPort) RestoreAmpEdits() {
 	a.resume, a.rollback = a.rollback, nil
+	a.toneNext, a.toneRollback = a.toneRollback, nil
 }
