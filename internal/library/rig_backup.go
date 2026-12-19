@@ -68,9 +68,17 @@ func BackupRigs(cfg config.Config, name, out string) error {
 			return err
 		}
 		for _, excluded := range catalog.Exclusions {
-			if excluded.Kind == "rig" {
-				return fmt.Errorf("Cannot inspect Rig %q: %s", catalog.RelativePath(excluded.Path), excluded.Reason)
+			if excluded.Reason == unreadableDirectory {
+				return fmt.Errorf("Cannot inspect folder %q: %s", catalog.RelativePath(excluded.Path), excluded.Reason)
 			}
+			if excluded.Kind != "rig" {
+				continue
+			}
+			// An earlier reference backup saved under rig_dir is not a Rig.
+			if _, err := readRigBackup(excluded.Path); err == nil {
+				continue
+			}
+			return fmt.Errorf("Cannot inspect Rig %q: %s", catalog.RelativePath(excluded.Path), excluded.Reason)
 		}
 		for _, entry := range catalog.Entries {
 			if entry.Kind == "rig" {
