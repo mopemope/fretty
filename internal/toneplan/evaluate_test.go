@@ -2,6 +2,7 @@ package toneplan
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -65,6 +66,33 @@ func TestQueue(t *testing.T) {
 	}
 	if _, err := store(nil); err == nil {
 		t.Fatal("full")
+	}
+	// A store interrupted between staging and cleanup must not disable the
+	// queue. Refine reads without maintenance and skips the leftover.
+	orphan := filepath.Join(dir, ".tone-interrupted")
+	if err := os.WriteFile(orphan, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if batches, err := readBatches(false); err != nil || len(batches) != maxBatches {
+		t.Fatal(batches, err)
+	}
+	if _, err := os.Lstat(orphan); err != nil {
+		t.Fatal("read without maintenance removed the staging file", err)
+	}
+	if batches, err := Batches(); err != nil || len(batches) != maxBatches {
+		t.Fatal(batches, err)
+	}
+	if _, err := os.Lstat(orphan); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("staging file kept", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "unexpected"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Batches(); err == nil {
+		t.Fatal("accepted an unexpected file")
+	}
+	if err := os.Remove(filepath.Join(dir, "unexpected")); err != nil {
+		t.Fatal(err)
 	}
 	path := filepath.Join(dir, id+".plan")
 	old := time.Now().Add(-25 * time.Hour)

@@ -118,6 +118,10 @@ func TestPresetCommand(t *testing.T) {
 		{[]string{"tui", "--file", conflict, "--riff", "--compare", "a.nam", "b.nam"}, 1, "Clear model_file"},
 		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam"}, 2, "Usage"},
 		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", " "}, 2, "Usage"},
+		// Comparison uses neither a preset nor a Rig. Never drop them silently.
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--riff", "--compare", "a.nam", "b.nam"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--riff", "--compare", "a.nam", "b.nam"}, 2, "Usage"},
+		{[]string{"tui", "--file", cfg, "--rig", "../../examples/rig.json", "--full-scale-dbu", "10", "--riff", "--compare", "a.nam", "b.nam"}, 2, "Usage"},
 		{[]string{"tui", "--file", cfg, "--compare", "a.nam", "b.nam"}, 2, "Usage"},
 		{[]string{"tui", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam", "--diagnostics", report}, 2, "Usage"},
 		{[]string{"nam", "--file", cfg, "--riff", "--compare", "a.nam", "b.nam"}, 2, "Usage"},

@@ -41,7 +41,12 @@ func Init() (string, error) {
 		return "", err
 	}
 	_, err = f.Write(example)
-	return path, errors.Join(err, f.Close())
+	if err = errors.Join(err, f.Close()); err != nil {
+		// Never leave a partial template that blocks the next init.
+		os.Remove(path)
+		return "", err
+	}
+	return path, nil
 }
 
 // SaveSetup publishes a complete BYPASS config without replacing any directory

@@ -460,6 +460,10 @@ func writeState(path string, data []byte) error {
 	}
 	defer os.Remove(f.Name())
 	_, err = f.Write(append(data, '\n'))
+	if err == nil {
+		// Recovery drafts must not reappear empty after a crash.
+		err = f.Sync()
+	}
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}

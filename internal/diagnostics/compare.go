@@ -133,8 +133,13 @@ func (r *report) parse(data []byte) error {
 	var start time.Time
 	var peakAt, gapAt time.Duration
 	var events []event
-	if !utf8.Valid(data) || json.Unmarshal(data, &header) != nil {
+	if !utf8.Valid(data) || json.Unmarshal(data, &header) != nil || header.Version < 1 {
 		return invalid
+	}
+	// Check the version before the field set so a v4 library report gets
+	// this message instead of an unknown-field error.
+	if header.Version > 3 {
+		return errors.New("Unsupported diagnostics version")
 	}
 	fields := map[string]any{
 		"version": &header.Version, "started_at": &start, "ui": &r.ui, "mode": &r.mode,
@@ -164,8 +169,6 @@ func (r *report) parse(data []byte) error {
 		if r.mode == "bypass" || !r.nam.valid(r) {
 			return invalid
 		}
-	default:
-		return errors.New("Unsupported diagnostics version")
 	}
 	switch r.request {
 	case 64, 128, 256, 512:

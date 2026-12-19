@@ -120,7 +120,7 @@ func nullLibrary(t *testing.T, mode string) {
 	screen := make(libraryScreen, 1)
 	done := make(chan error, 1)
 	report := filepath.Join(t.TempDir(), "switch.json")
-	if pack {
+	if mode == "pack" {
 		report = ""
 	}
 	if mode == "off" {
@@ -161,6 +161,27 @@ func nullLibrary(t *testing.T, mode string) {
 		}
 		if err := <-done; err != nil || ctx.Err() != nil || attempts != 3 || !last.stopped.Load() {
 			t.Fatalf("opens %d, err %v", attempts, err)
+		}
+		if report != "" {
+			// The failed candidate open is followed by the Return Rig, so the
+			// report must still be readable by its own summary command.
+			var summary bytes.Buffer
+			if err := compare.Summary(&summary, report); err != nil || !bytes.Contains(summary.Bytes(), []byte("result=open_error")) {
+				t.Fatal(err, summary.String())
+			}
+			raw, err := os.ReadFile(report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var log libraryReport
+			if err := json.Unmarshal(raw, &log); err != nil || len(log.Streams) != 3 {
+				t.Fatal(err, string(raw))
+			}
+			failed := log.Streams[1]
+			if failed.Started != 0 || failed.Fault == nil || failed.Fault.Kind != "open" || !failed.Restart || failed.RestartNS != 0 ||
+				!log.Streams[0].Restart || log.Streams[0].RestartNS != 0 || log.Streams[2].Restart || log.Streams[2].Started == 0 {
+				t.Fatal(string(raw))
+			}
 		}
 		return
 	}

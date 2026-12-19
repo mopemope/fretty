@@ -69,6 +69,8 @@ func (p *panel) chooseBlock(i, kind int) tea.Cmd {
 			c := p.chooser
 			c.namRow = slices.Index(c.namTargets, i)
 			c.selected = namChoice{path: blocks[i].File}
+			// Match the Amp chooser. Without an amp, PRE and POST have no anchor.
+			c.replaceOnly = p.demoNoAmp
 		}
 		return nil
 	}

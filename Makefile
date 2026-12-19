@@ -25,11 +25,11 @@ check-demo-files:
 	done
 
 demo-riff: check-demo-files
-	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset presets/demo-riff.json --riff
+	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset ./presets/demo-riff.json --riff
 
 ifeq ($(MISSING_DEMO_FILES),)
 demo-guitar: check-demo-files
-	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset presets/demo.json --block-frames 128
+	CGO_ENABLED=1 go run -mod=readonly ./cmd/fretty tui --file config.local.json --preset ./presets/demo.json --block-frames 128
 else
 demo-guitar:
 	@echo 'Starting silent demo. Missing $(MISSING_DEMO_FILES). See README for guitar setup.' >&2

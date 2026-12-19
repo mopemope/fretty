@@ -101,3 +101,46 @@ func TestAlign(t *testing.T) {
 		t.Fatal(l, r)
 	}
 }
+
+// The runner-up must be a separate correlation peak. The main lobe of
+// band-limited output, such as a dark cabinet, is wide but not ambiguous.
+func TestAlignBandLimited(t *testing.T) {
+	burst := func(period int) []float32 {
+		x := make([]float32, 6144)
+		state := uint32(7)
+		for i := range 1024 {
+			if period > 0 && i >= period {
+				x[i] = x[i-period]
+				continue
+			}
+			state = state*1664525 + 1013904223
+			x[i] = (float32(state>>8)/(1<<24) - .5) * .25
+		}
+		return x
+	}
+	delayed := func(x []float32, n int) []float32 {
+		y := make([]float32, len(x))
+		copy(y[n:], x)
+		return y
+	}
+	for _, a := range []float32{.9, .97} {
+		left := burst(0)
+		var y float32
+		for i, v := range left {
+			y = (1-a)*v + a*y
+			left[i] = y
+		}
+		right := delayed(left, 100)
+		if lag := estimateLag(left, right); lag != 100 {
+			t.Fatal("one-pole", a, lag)
+		}
+		if lag := estimateLag(right, left); lag != -100 {
+			t.Fatal("one-pole reversed", a, lag)
+		}
+	}
+	// A periodic burst correlates almost as well one period away.
+	left := burst(64)
+	if lag := estimateLag(left, delayed(left, 100)); lag != 0 {
+		t.Fatal("periodic", lag)
+	}
+}
