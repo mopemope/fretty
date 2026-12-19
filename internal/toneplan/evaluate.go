@@ -25,40 +25,64 @@ type Measurement struct {
 	Trim    *float64 `json:"audition_db,omitempty"`
 }
 
-func channel(samples []float32) Channel {
-	var c Channel
-	for _, sample := range samples {
-		x := math.Abs(float64(sample))
-		if math.IsNaN(x) || math.IsInf(x, 0) {
-			c.NonFinite++
-			continue
-		}
-		c.Peak = max(c.Peak, x)
-		c.RMS += x * x
-		if x >= 1 {
-			c.Clips++
-		}
-	}
-	c.RMS = math.Sqrt(c.RMS / float64(max(1, len(samples))))
-	c.Silent = c.Peak == 0 && c.NonFinite == 0
-	return c
+// Accumulate in sample order, including across block boundaries. RMS is
+// finalized once so small blocks do not get disproportionate weight.
+type channelStats struct {
+	peak, squares    float64
+	clips, nonFinite int
 }
-func measure(l, r []float32) Measurement {
-	m := Measurement{Left: channel(l), Right: channel(r), Code: "ok"}
+
+func (c *channelStats) add(sample float32) {
+	x := math.Abs(float64(sample))
+	if math.IsNaN(x) || math.IsInf(x, 0) {
+		c.nonFinite++
+		return
+	}
+	c.peak = max(c.peak, x)
+	c.squares += x * x
+	if x >= 1 {
+		c.clips++
+	}
+}
+
+func (c channelStats) result(n int) Channel {
+	return Channel{
+		Peak:      c.peak,
+		RMS:       math.Sqrt(c.squares / float64(max(1, n))),
+		Clips:     c.clips,
+		NonFinite: c.nonFinite,
+		Silent:    c.peak == 0 && c.nonFinite == 0,
+	}
+}
+
+type stereoStats struct {
+	left, right channelStats
+	dot         float64
+	frames      int
+}
+
+func (s *stereoStats) add(l, r []float32) {
+	for i, x := range l {
+		s.left.add(x)
+		s.right.add(r[i])
+		s.dot += float64(x) * float64(r[i])
+	}
+	s.frames += len(l)
+}
+
+func (s stereoStats) result() Measurement {
+	m := Measurement{Left: s.left.result(s.frames), Right: s.right.result(s.frames), Code: "ok"}
 	switch {
 	case m.Left.NonFinite+m.Right.NonFinite > 0:
 		m.Code = "non_finite"
 	case m.Left.Silent && m.Right.Silent:
 		m.Code = "silent"
 	default:
-		var dot float64
-		for i, x := range l {
-			dot += float64(x) * float64(r[i])
-		}
-		m.Opposed = dot < 0
+		m.Opposed = s.dot < 0
 	}
 	return m
 }
+
 func (m Measurement) level() float64 { return math.Hypot(m.Left.RMS, m.Right.RMS) / math.Sqrt2 }
 
 // Limit the common target by both the quietest RMS and every channel's
@@ -83,17 +107,19 @@ func render(ctx context.Context, p config.Preset, dry []float32) Measurement {
 	}
 	m := ready.Mono
 	m.SetMuted(false)
-	l, r := make([]float32, len(dry)), make([]float32, len(dry))
-	for i := 0; i < len(dry); i += 128 {
+	var l, r [128]float32
+	var stats stereoStats
+	for i := 0; i < len(dry); i += len(l) {
 		if ctx.Err() != nil {
 			return Measurement{Code: "cancelled"}
 		}
-		j := min(i+128, len(dry))
-		if ok, muted := m.ProcessStereoGeneration(l[i:j], r[i:j], dry[i:j], 0); !ok || muted {
+		j := min(i+len(l), len(dry))
+		if ok, muted := m.ProcessStereoGeneration(l[:j-i], r[:j-i], dry[i:j], 0); !ok || muted {
 			return Measurement{Code: "processing_failed"}
 		}
+		stats.add(l[:j-i], r[:j-i])
 	}
-	return measure(l, r)
+	return stats.result()
 }
 func Evaluate(c *library.Catalog, specs []PlanSpec, stage bool) Result {
 	r := (&Resolver{Catalog: c}).evaluate(context.Background(), specs)
