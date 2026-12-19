@@ -220,7 +220,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			preset, opts = opts[1], opts[2:]
 		}
 		var compare [2]string
-		if args[0] == "tui" && len(opts) == 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
+		// Comparison loads neither a preset nor a Rig, so reject them as usage errors.
+		if args[0] == "tui" && rig == "" && preset == "" && len(opts) == 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
 			strings.TrimSpace(opts[2]) != "" && strings.TrimSpace(opts[3]) != "" {
 			compare = [2]string{opts[2], opts[3]}
 		}
