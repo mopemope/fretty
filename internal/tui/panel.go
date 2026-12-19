@@ -58,6 +58,8 @@ type panel struct {
 	demoKnobs                knobSettings
 	demoSaved                []demoSnapshot
 	demoSource               string
+	baseline                 *ampBaseline
+	chainChanged             bool
 	rigSource                config.Preset
 	saveNotice               string
 	pendingAI                string
@@ -106,7 +108,7 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings) error {
 	model := newPanel(controls, name, preset)
 	model.latest = latest
-	model.amp = amp
+	model.attachAmp(amp)
 	if click != nil {
 		model.click = click
 	}

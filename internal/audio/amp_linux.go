@@ -79,6 +79,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 			failed = err
 			cfg.Preset = old
 			port.Audition, port.AI = previous, previousAI
+			port.RestoreAmpEdits()
 			if old.ModelFile == "" {
 				mono, err = prepare(old)
 				if err == nil && old.Rig != nil {
