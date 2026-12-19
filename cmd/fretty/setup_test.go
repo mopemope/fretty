@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -260,6 +261,23 @@ func TestPactlJSON(t *testing.T) {
 			if devices, err := parseSetupDevices(missing, kind); err == nil {
 				t.Fatal(kind, field, devices)
 			}
+		}
+	}
+}
+
+func TestSetupReviewBack(t *testing.T) {
+	inputs := []setupDevice{{Name: "stereo", Channels: 2}, {Name: "mono", Channels: 1}}
+	outputs := []setupDevice{{Name: "first", Channels: 2}, {Name: "second", Channels: 2}}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	const back = "1\r\n2\r\n1\r\nb\r\n"
+	var out bytes.Buffer
+	audio, err := setupWizard(strings.NewReader(back+"2\r\n2\r\n1\r\n2\r\n\r\n"), &out, path, inputs, outputs)
+	if err != nil || audio.InputDevice != "mono" || audio.InputChannel != 0 || audio.OutputDevice != "second" || strings.Count(out.String(), "Review & save") != 2 || !strings.Contains(out.String(), "b + Enter") {
+		t.Fatal(audio, err, out.String())
+	}
+	for _, keys := range []string{back, back + "\x1b", back + "2\n1\n2\n", back + back + "\x03", "1\n2\n1\nbad\n"} {
+		if _, err := setupWizard(strings.NewReader(keys), io.Discard, path, inputs, outputs); !errors.Is(err, errSetupCanceled) {
+			t.Fatal(keys, err)
 		}
 	}
 }

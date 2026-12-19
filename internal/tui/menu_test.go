@@ -101,7 +101,7 @@ func TestMenuActions(t *testing.T) {
 }
 
 func TestMenuDisabledAndRecheck(t *testing.T) {
-	p := newDemo()
+	p := newPanel(&dsp.Controls{}, "Dry", config.Preset{})
 	p.width, p.height = 38, 10
 	choosePanel(t, &p, 1)
 	panelView(t, p, "no Rig", "no real input", "unavailable")
@@ -381,5 +381,50 @@ func TestChooseNAMScanLifetime(t *testing.T) {
 	p = next.(panel)
 	if current.hash == "" || current == late.(scanResult).entries[0].choice || p.chooser.selected != current {
 		t.Fatal("stale scan published")
+	}
+}
+
+func TestDemoTonesMenu(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, tea.KeyRight)
+	sendLibrary(&p, tea.KeyF1)
+	view := panelView(t, p, "1/2", "› Tones", "Amp", "Session only", "Esc Close")
+	if strings.Contains(view, "unavailable") {
+		t.Fatal(view)
+	}
+	sendLibrary(&p, tea.KeyDown)
+	sendLibrary(&p, tea.KeyDown)
+	panelView(t, p, "2/2", "› Amp")
+	sendLibrary(&p, tea.KeyUp)
+	if cmd := sendLibrary(&p, tea.KeyEnter); cmd != nil || p.menuOpen || p.chooser == nil || p.muted {
+		t.Fatal(p.View().Content)
+	}
+	panelView(t, p, "DEMO", unsavedLoadWarning, "Ember 45")
+	sendLibrary(&p, tea.KeyEsc)
+	panelView(t, p, "Unsaved", "DEMO")
+	sendLibrary(&p, 'o')
+	panelView(t, p, "Ember 45", unsavedLoadWarning)
+}
+
+func TestEmptyTonesNextStep(t *testing.T) {
+	dir := t.TempDir()
+	p := ampPanel(dir)
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	panelView(t, p, "No usable NAM files", "Tab twice", "Get NAM", "F5 Rescan", "Enter Type path", "Esc Back")
+	sendLibrary(&p, tea.KeyTab)
+	sendLibrary(&p, tea.KeyTab)
+	if p.chooser.tab != tabGet {
+		t.Fatal(p.View().Content)
+	}
+
+	sendLibrary(&p, tea.KeyTab)
+	sendLibrary(&p, tea.KeyTab)
+	testCapture(t, dir)
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyF5))
+	view := panelView(t, p, "Full Rig.nam", "/ Search", "F5 Rescan")
+	if strings.Contains(view, "Tab twice") {
+		t.Fatal(view)
 	}
 }

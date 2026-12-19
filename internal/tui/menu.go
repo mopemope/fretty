@@ -10,7 +10,14 @@ const (
 )
 
 func (p panel) hasTones() bool {
-	return p.amp != nil || p.browser != nil && p.browser.original.Rig != nil && !p.browser.session.Offline
+	return p.demoTick != nil || p.amp != nil || p.browser != nil && p.browser.original.Rig != nil && !p.browser.session.Offline
+}
+
+func (p panel) lastDestination() int {
+	if p.demoTick != nil {
+		return 0 // Only Tones and Amp are available in the silent demo.
+	}
+	return menuLibrary
 }
 
 func (p panel) canNavigate() bool {
@@ -58,7 +65,7 @@ func (p *panel) menuKey(key string, repeat bool) {
 		}
 		p.menuIndex = max(first, p.menuIndex-1)
 	case "down":
-		p.menuIndex = min(menuLibrary, p.menuIndex+1)
+		p.menuIndex = min(p.lastDestination(), p.menuIndex+1)
 	case "esc":
 		if !repeat {
 			p.menuOpen = false
@@ -91,7 +98,8 @@ func (p panel) menuLines(w int, state string) []string {
 	if p.hasTones() {
 		offset = 1
 	}
-	lines := []string{fmt.Sprintf("Go to  %d/%d  %s  m Mute", p.menuIndex+1+offset, menuLibrary+1+offset, state)}
+	total := p.lastDestination() + 1 + offset
+	lines := []string{fmt.Sprintf("Go to  %d/%d  %s  m Mute", p.menuIndex+1+offset, total, state)}
 	lines = append(lines, p.recordingLines(w)...)
 	if hint := p.clipHint(); hint != "" {
 		lines = append(lines, "CLIP "+hint)
@@ -100,7 +108,10 @@ func (p panel) menuLines(w int, state string) []string {
 	if p.menuIndex == menuLibrary && p.browser == nil {
 		note = []string{"Needs Rig + --library", "Offline: fretty tui --library", "fretty tui --rig PATH --library"}
 	}
-	count := min(menuLibrary+1+offset, p.height-len(lines)-1-len(note))
+	if p.demoTick != nil {
+		note = []string{"Silent demo · Session only"}
+	}
+	count := min(total, p.height-len(lines)-1-len(note))
 	first := max(-offset, p.menuIndex-count+1)
 	for i := first; i < first+count; i++ {
 		name, _ := p.destination(i)
