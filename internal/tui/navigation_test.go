@@ -301,3 +301,52 @@ func TestContextHelpScroll(t *testing.T) {
 		t.Fatal(p.helpTop)
 	}
 }
+
+func TestAmpFocusHints(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.browser = nil
+	port := ampPanel(t.TempDir())
+	p.amp, p.latest = port.amp, port.latest
+	key := func(k rune) { sendLibrary(&p, k) }
+	for _, p.width = range []int{38, 39, 40, 53, 54, 67, 68, 80} {
+		p.height = 10
+		panelView(t, p, "Enter Chain", "1–4 Knobs", "PRE", "POST", "m Mute")
+		key('b')
+		panelView(t, p, "b Resume Rig")
+		key('?')
+		panelView(t, p, "b Resume Rig")
+		if body := strings.Join(p.helpBody(p.contentWidth()), "\n"); strings.Contains(body, "Enter Chain") || strings.Contains(body, "x Mix") || strings.Contains(body, "6 Amp") {
+			t.Fatal(body)
+		}
+		key(tea.KeyEsc)
+		key('b')
+		key(tea.KeyEnter)
+		p.held.Input = 1
+		if view := panelView(t, p, "Esc Done", "CLIP", "m Mute"); strings.Contains(view, "x Mix") {
+			t.Fatal(view)
+		}
+		key('r')
+		key('?')
+		panelView(t, p, "Help / Chain", "←→ Stage", "↑↓ Adjust", "Esc Done")
+		key(tea.KeyEsc)
+		key(tea.KeyEsc)
+		key('x')
+		key('?')
+		panelView(t, p, "Help / Mix", "↑↓ Stage", "←→ Adjust", "Esc Done")
+		key(tea.KeyEsc)
+		key(tea.KeyEsc)
+		key('2')
+		panelView(t, p, "Esc Quit")
+		key(tea.KeyUp)
+		key('e')
+		key('?')
+		panelView(t, p, "Esc Back to Amp")
+		for _, hint := range []string{"n Amp", "s Save", "p Pedal", "c Cab", "w Next AI"} {
+			if strings.Contains(strings.Join(p.helpBody(p.contentWidth()), "\n"), hint) {
+				t.Fatal(hint)
+			}
+		}
+		key(tea.KeyEsc)
+		key(tea.KeyEsc)
+	}
+}

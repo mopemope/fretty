@@ -22,6 +22,10 @@ func (p panel) screenName() string {
 		return "Compare"
 	case p.tuning():
 		return "Tuner"
+	case p.stageMix.chain:
+		return "Chain"
+	case p.stageMix.active:
+		return "Mix"
 	case p.page != 0:
 		return fmt.Sprintf("%s %d/4", pageNames[p.page], p.page)
 	default:
@@ -92,6 +96,24 @@ func (p panel) helpBody(w int) []string {
 	case p.tuning():
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
 	default:
+		// Describe the panel after Help closes, using the same availability
+		// checks as the key handlers. Only this view's copy changes.
+		p.help = false
+		switch {
+		case p.page != 0:
+			lines = append(lines, "e Next  Esc Back to Amp  j/l Stage", "↑↓ / Tab Select  ←→ Change")
+		case p.stageMix.chain:
+			lines = append(lines, "←→ Stage  Tab Field  ↑↓ Adjust", "Space On/Off  Enter Replace", "Del Remove  [ ] Move pedal", "0 Reset  Esc Done")
+		case p.stageMix.active:
+			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", "0 Reset  x / Enter / Esc Done")
+		case p.knob != 0:
+			lines = append(lines, "←→ 1 dB  0 Reset  ↑↓ Gains  Esc Quit")
+		default:
+			if p.hasEffects && p.controls.Bypassed() {
+				lines = append(lines, p.bypassHint())
+			}
+			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
+		}
 		if p.latest != nil {
 			lines = append(lines, "u Unmute then k Click on/off (4/4)")
 			if !p.stageMix.chain {
@@ -99,55 +121,74 @@ func (p panel) helpBody(w int) []string {
 			}
 			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volume auto-save on exit")
 		}
-		if p.page != 0 {
-			lines = append(lines, "e Next  Esc Back  j/l Stage", "↑↓ / Tab Select  ←→ Change")
-		} else {
-			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
-		}
-		if p.hasKnobs() {
-			lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate")
-		}
-		if p.page == 0 && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
-			lines = append(lines, "Enter Chain  ←→ Stage  Space On/Off", "Enter Replace  Del Remove  [ ] Move", "Tab Field  ↑↓ Adjust  Esc Done")
-			lines = append(lines, "5 Pedal  6 Amp  7 Cab IR · On/off", "x Mix · ↑↓ Stage  Tab IN/OUT/MIX", "←→ Adjust  0 Reset  x Done")
-		}
-		if p.demoTick != nil {
-			lines = append(lines, "o Tones · Demo NAM or Rig")
-		}
-		if p.amp != nil {
-			lines = append(lines, "o Tones · No Rig needed")
-			lines = append(lines, "Shift+A AI  [ Older  ] Newer", "↑↓ Select  Enter Load muted  F5 Scan", "w Next AI · Loaded set only")
-			if p.amp.PrepareCab != nil && p.amp.ModelFile != "" {
-				lines = append(lines, "c Cab IR · Load or remove muted")
-			}
-		}
-		if p.demoTick != nil || p.amp != nil && p.amp.Disabled == "" && (p.rig != nil || len(p.amp.Blocks) > 0) {
-			lines = append(lines, "p Pedal · 1 Add PRE  2 Add POST", "Tab Target  [ ] Move across amp")
-		}
-		if p.hasAmpEditor() {
-			lines = append(lines, "n Amp · Add or replace amp NAM")
-		}
-		if p.hasSavedRig() && (p.amp != nil || p.demoTick != nil) {
-			lines = append(lines, "c Cab IR  s Overwrite  S Save As")
-		} else if p.demoTick != nil || p.amp != nil && p.rig != nil {
-			lines = append(lines, "c Cab IR  s Save Rig")
-		} else if p.amp != nil && len(p.amp.Blocks) > 0 {
-			lines = append(lines, "s Save Rig · Mutes before naming")
+		if p.page == 0 {
+			lines = append(lines, p.ampHelp()...)
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
-		if p.page == 0 && p.browser != nil {
+		if p.canOpenRigSlots() {
 			lines = append(lines, "o Tones  F11 Recall a Rig slot")
 		}
 		lines = append(lines, packKeys(w, append(p.libraryActions(), p.playActions()...)...)...)
 		lines = append(lines, "u Unmute  r Clear peaks")
 		if p.hasEffects {
-			lines = append(lines, "b Bypass  a Gain A/B")
+			lines = append(lines, "a Gain A/B")
+			if !p.controls.Bypassed() {
+				lines = append(lines, "b Bypass")
+			} else if p.page != 0 {
+				lines = append(lines, p.bypassHint())
+			}
 		}
-		if p.amp == nil && p.page == 0 && (!p.hasEffects || p.controls.Bypassed()) {
+		if p.demoTick == nil && p.amp == nil && p.page == 0 && (!p.hasEffects || p.controls.Bypassed()) {
 			lines = append(lines, "No NAM needed for dry play", "Add your first NAM (README)")
 		}
 	}
 	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), w, ""), "\n")
+}
+
+func (p panel) ampHelp() []string {
+	var lines []string
+	demo := p.demoTick != nil
+	if p.hasKnobs() {
+		lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate")
+	}
+	if !p.controls.Bypassed() && len(p.mixStages()) > 0 {
+		if !p.stageMix.active {
+			if p.knob == 0 {
+				lines = append(lines, "Enter Chain  x Mix")
+			} else {
+				lines = append(lines, "↑ then Enter Chain  x Mix")
+			}
+		}
+		lines = append(lines, p.stageSummary(), "5–7 Toggle listed stages")
+	}
+	if demo {
+		lines = append(lines, "o Tones · Demo NAM or Rig")
+	} else if p.amp != nil {
+		lines = append(lines, "o Tones · No Rig needed")
+		if p.watchAI() {
+			lines = append(lines, "Shift+A AI  [ Older  ] Newer", "↑↓ Select  Enter Load muted  F5 Scan")
+			if p.amp.AI != nil {
+				lines = append(lines, "w Next AI · Loaded set only")
+			}
+		}
+	}
+	if demo && !p.demoNoAmp || p.canChoosePedal() {
+		lines = append(lines, "p Pedal · 1 Add PRE  2 Add POST", "Tab Target  [ ] Move across amp")
+	}
+	if p.canSwapAmp() {
+		lines = append(lines, "n Amp · Add or replace amp NAM")
+	}
+	if demo || p.canChooseCab() {
+		lines = append(lines, "c Cab IR · Load or remove muted")
+	}
+	if p.canSaveRig() {
+		if p.hasSavedRig() {
+			lines = append(lines, "s Overwrite  S Save As")
+		} else {
+			lines = append(lines, "s Save Rig · Mutes before naming")
+		}
+	}
+	return lines
 }
 
 // Reserve transport, recording and clip information before paging the body.

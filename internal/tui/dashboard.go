@@ -81,6 +81,13 @@ func (p panel) gainMemory() string {
 	return "GAIN A"
 }
 
+func (p panel) bypassHint() string {
+	if p.rig != nil {
+		return "b Resume Rig"
+	}
+	return "b Resume NAM"
+}
+
 func (p panel) ampControls(w int, reset string) (model, summary string, loads, keys []string) {
 	var load string
 	label := "MODEL   "
@@ -159,7 +166,8 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		}
 		load += save
 	}
-	if p.hasKnobs() && len(p.mixStages()) > 0 && ansi.StringWidth(load+"  x Mix") <= w {
+	mixAvailable := !p.stageMix.active && p.hasKnobs() && len(p.mixStages()) > 0
+	if mixAvailable && ansi.StringWidth(load+"  x Mix") <= w {
 		load += "  x Mix"
 	}
 	if p.amp != nil && p.amp.AI != nil {
@@ -185,9 +193,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		keys = packed[1:]
 	}
 	if p.stageMix.chain {
-		keys = []string{"←→ Stage  Space On/Off  Enter Replace  Del Remove", "Tab IN/OUT/MIX  ↑↓ Adjust  [ ] Move pedal  Esc Done"}
+		keys = []string{"←→ Stage  Tab IN/OUT/MIX  ↑↓ Adjust  Esc Done", "Space On/Off  Enter Replace  Del Remove  [ ] Move"}
 		if w < 52 {
-			keys = []string{"←→ Stage Space On/Off Enter Replace", "Tab Field ↑↓ Edit Del Remove [ ] Move"}
+			keys = []string{"←→ Stage ↑↓ Edit Tab Field Esc Done", "Space On/Off  Enter Replace"}
 		}
 	} else if p.stageMix.active {
 		hint := "↑↓ Stage  Tab Field  ←→ Adjust  0 Reset  x Done"
@@ -199,13 +207,26 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		keys = append(keys, shortHelp(binding("↑↓ Tab", "Select"), binding("←→", "1 dB"), binding("0", "Reset")), reset)
 	}
 	if p.hasEffects && !p.stageMix.chain {
-		keys = append(keys, shortHelp(binding("b", "Bypass"), binding("a", "Gain A/B")))
-	}
-	if p.knob == 0 && !p.stageMix.active && !p.controls.Bypassed() && len(p.mixStages()) > 0 {
-		keys = append([]string{"Enter Chain"}, keys...)
+		if p.controls.Bypassed() {
+			keys = append([]string{p.bypassHint()}, keys...)
+			keys = append(keys, "a Gain A/B")
+		} else {
+			keys = append(keys, shortHelp(binding("b", "Bypass"), binding("a", "Gain A/B")))
+		}
 	}
 	if p.hasKnobs() && !p.stageMix.active {
-		keys = append(keys, "1–4 Knobs", "1→Enter Gate on/off")
+		switch {
+		case p.knob != 0:
+			keys = append([]string{"↑↓ Gains  Esc Quit", "1–4 Knobs"}, keys...)
+		case mixAvailable && p.height <= 12:
+			keys = append([]string{"Enter Chain", "1–4 Knobs"}, keys...)
+		default:
+			if mixAvailable {
+				keys = append([]string{"Enter Chain"}, keys...)
+			}
+			keys = append(keys, "1–4 Knobs")
+		}
+		keys = append(keys, "1→Enter Gate on/off")
 	}
 	keys = packKeys(w, keys...)
 	summary = "Input → Dry → Output"
@@ -361,11 +382,18 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	model = take(model)
+	// Keep the first shortcut row ahead of idle click details and stage status.
+	var shortcuts []string
+	if room > 0 && len(keys) > 0 && p.page == 0 &&
+		(p.stageMix.active || p.knob != 0 || p.controls.Bypassed() || p.demoTick == nil && len(p.switchBlocks()) > 0) {
+		shortcuts = append(shortcuts, take(keys[0]))
+		keys = keys[1:]
+	}
 	if p.latest != nil && !p.clicking && !p.clickHint && p.page == 0 && !p.stageMix.active {
 		showClick()
 	}
 	var switches string
-	if p.page == 0 && !p.controls.Bypassed() && (!p.stageMix.active || room > 1) && !p.stageMix.chain {
+	if room > 0 && p.page == 0 && !p.controls.Bypassed() && !p.stageMix.chain {
 		switches = p.stageSummary()
 	}
 	if switches != "" {
@@ -379,7 +407,6 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 		summary = take(summary + accent.Render(switches))
 	}
-	var shortcuts []string
 	for _, key := range keys {
 		if row := take(key); row != "" {
 			shortcuts = append(shortcuts, row)
