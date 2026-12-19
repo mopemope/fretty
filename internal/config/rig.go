@@ -142,14 +142,8 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 		if !validNonemptyString(b.File) || strings.TrimSpace(b.ID) == "" {
 			return Preset{}, errors.New("Each block needs file and id")
 		}
-		switch b.Role {
-		case "room", "reverb":
-			if b.Kind != "ir" {
-				return Preset{}, errors.New("Only IR stages support room or reverb")
-			}
-		case "", "unknown", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq":
-		default:
-			return Preset{}, fmt.Errorf("Unknown role %q", b.Role)
+		if err := ValidateBlockRole(b.Kind, b.Role); err != nil {
+			return Preset{}, err
 		}
 		var base string
 		switch b.Kind {
@@ -169,6 +163,20 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 		return Preset{}, err
 	}
 	return Preset{RigPath: source, RigHash: fmt.Sprintf("%x", sha256.Sum256(sourceBytes)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, GainMemory: raw.Memory, Rig: r}, nil
+}
+
+// ValidateBlockRole keeps Rig files and reference backups on the same schema.
+func ValidateBlockRole(kind, role string) error {
+	switch role {
+	case "room", "reverb":
+		if kind != "ir" {
+			return errors.New("Only IR stages support room or reverb")
+		}
+	case "", "unknown", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq":
+	default:
+		return fmt.Errorf("Unknown role %q", role)
+	}
+	return nil
 }
 
 func (p Preset) HasEffects() bool { return p.ModelFile != "" || p.Rig != nil }

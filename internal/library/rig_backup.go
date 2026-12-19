@@ -354,6 +354,9 @@ func (b rigBackup) validate() error {
 				b.Calibrate || b.SendCalibrated || len(b.Tags) != 0 {
 				return errors.New("Invalid Rig backup stage reference")
 			}
+			if err := config.ValidateBlockRole(b.Kind, b.Role); err != nil {
+				return fmt.Errorf("%q stage %q: %w", ref.Path, b.ID, err)
+			}
 		}
 	}
 	// A restored .rig may gain the name of another record's parent directory.

@@ -177,6 +177,7 @@ func TestRigReferenceBackupUnresolved(t *testing.T) {
 func TestRigReferenceBackupRejectsUnsafeDocument(t *testing.T) {
 	dir, p := fixture(t)
 	cfg := config.Config{RigDir: t.TempDir(), AssetDirs: config.AssetDirs{ModelDir: dir}}
+	p.Rig.Blocks[0].Role = "preamp"
 	if err := SaveAs(cfg.RigDir, "ref.json", p); err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +190,8 @@ func TestRigReferenceBackupRejectsUnsafeDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, data string }{
+		{"unknown role", strings.Replace(string(data), `"role":"preamp"`, `"role":"invalid"`, 1)},
+		{"room on NAM", strings.Replace(string(data), `"role":"preamp"`, `"role":"room"`, 1)},
 		{"missing input", strings.Replace(string(data), `"input_db":0,`, "", 1)},
 		{"missing output", strings.Replace(string(data), `"output_db":-18,`, "", 1)},
 		{"version", strings.Replace(string(data), `"version":1`, `"version":2`, 1)},
