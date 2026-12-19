@@ -38,6 +38,25 @@ func knownRole(value string) string {
 }
 
 func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
+	return entryDetailsFor(c, e, nil)
+}
+
+// chooserEntryDetails checks Rig stages against the files this chooser
+// scanned. A kind it never scans, such as IRs in Tones, stays Unchecked.
+func chooserEntryDetails(info map[namChoice]library.Entry, e library.Entry) *entryDetails {
+	c := &library.Catalog{Dir: filepath.Dir(e.Path)}
+	scanned := make(map[string]bool)
+	for _, other := range info {
+		if other.Kind != "rig" {
+			c.Entries = append(c.Entries, other)
+			scanned[other.Kind] = true
+		}
+	}
+	return entryDetailsFor(c, e, scanned)
+}
+
+// A nil scanned map treats the catalog as covering every stage kind.
+func entryDetailsFor(c *library.Catalog, e library.Entry, scanned map[string]bool) *entryDetails {
 	rel := c.RelativePath(e.Path)
 	author := "Author"
 	if e.Kind == "rig" {
@@ -81,8 +100,12 @@ func newEntryDetails(c *library.Catalog, e library.Entry) *entryDetails {
 			})
 			continue
 		}
+		status := stageHashStatus(c, stage, lookup)
+		if scanned != nil && !scanned[stage.Kind] && status == "Missing" {
+			status = "Unchecked"
+		}
 		d.pages = append(d.pages, detailPage{
-			heading: fmt.Sprintf("Stage %d/%d %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, stageHashStatus(c, stage, lookup)),
+			heading: fmt.Sprintf("Stage %d/%d %s %s  %s", i+1, len(e.Stages), branchLabel(stage.Branch), kind, status),
 			fields: []detailField{
 				{"Path from Rig", path}, {"Author", stage.Author}, {"Source", stage.Source},
 				{"Terms", stage.License}, {"Saved SHA256", stage.SHA256}, {"Role", knownRole(stage.Role)},

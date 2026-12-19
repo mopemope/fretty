@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,4 +99,35 @@ func TestAmpRigFallback(t *testing.T) {
 	}
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
 	panelView(t, p, "F5 Rescan")
+}
+
+func TestAmpTonesRigStageStatus(t *testing.T) {
+	models, irs, rigs := t.TempDir(), t.TempDir(), t.TempDir()
+	model, _ := testCapture(t, models)
+	wav, err := hex.DecodeString("524946462600000057415645666d7420100000000100010080bb000000770100020010006461746102000000ff7f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ir := filepath.Join(irs, "Open.wav")
+	if err := os.WriteFile(ir, wav, 0600); err != nil {
+		t.Fatal(err)
+	}
+	q := config.Preset{Name: "Club Lead", Rig: &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{
+		{ID: "amp", Kind: "nam", Role: "amp_head", File: model, Mix: 1},
+		{ID: "cab", Kind: "ir", Role: "cab", File: ir, Mix: 1},
+	}}}
+	if err := library.SaveAs(rigs, "one.toml", q); err != nil {
+		t.Fatal(err)
+	}
+	p := ampPanel(models)
+	p.amp.RigDir = rigs
+	p.width, p.height = 80, 24
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	sendLibrary(&p, 'r')
+	sendLibrary(&p, 'a')
+	// Tones scanned the NAM, so its pinned hash is checked. It never scans IRs.
+	sendLibrary(&p, ']')
+	panelView(t, p, "Stage 1/2", "NAM  SHA OK")
+	sendLibrary(&p, ']')
+	panelView(t, p, "Stage 2/2", "IR  Unchecked")
 }

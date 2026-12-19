@@ -580,7 +580,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "a":
 		if e, ok := c.info[choice]; ok && !p.take.Busy() {
-			c.details = newEntryDetails(&library.Catalog{Dir: filepath.Dir(e.Path)}, e)
+			c.details = chooserEntryDetails(c.info, e)
 			if e.Kind == "rig" {
 				c.details.pages[0].heading = "Selected Rig"
 			} else if c.cab {
