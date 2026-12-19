@@ -98,6 +98,7 @@ func (p panel) pedalRack(w, room int) []string {
 	var colors []lipgloss.Style
 	palette := [switchCount]lipgloss.Style{steel.Background(mint), steel.Background(brass), steel.Background(blue)}
 	var stages []rackStage
+	var blockNumbers []int // Compact rows omit blocks that cannot be selected.
 	for i, b := range blocks {
 		k := switchKind(b)
 		if b.Branch != "" || k < 0 {
@@ -121,6 +122,7 @@ func (p panel) pedalRack(w, room int) []string {
 		if i == selected {
 			title = "› " + title
 		}
+		blockNumbers = append(blockNumbers, i+1)
 		colors = append(colors, palette[k])
 		stages = append(stages, stageCard(title, name, edit.Blocks[i].Bypass))
 	}
@@ -137,7 +139,7 @@ func (p panel) pedalRack(w, room int) []string {
 		}
 		label := fmt.Sprintf(" %-8s %-5s %s", stage.title, stage.detail, stage.name)
 		if width < 27 {
-			label = fmt.Sprintf("%d %-3s %s", i+1, on(!stage.off), stage.name)
+			label = fmt.Sprintf("%d %-3s %s", blockNumbers[i], on(!stage.off), stage.name)
 		}
 		if strings.HasPrefix(stage.title, "›") {
 			style = focus

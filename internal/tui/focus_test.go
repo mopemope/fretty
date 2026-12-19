@@ -80,3 +80,17 @@ func TestFocusBlockIndex(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCompactChainBlockIndex(t *testing.T) {
+	p := ampPanel("")
+	p.amp.Blocks = []dsp.Block{
+		{Kind: "nam", Role: "pedal", File: "drive.nam"},
+		{Kind: "gain"},
+		{Kind: "ir", Role: "cab", File: "cab.wav"},
+	}
+	p.stageMix = stageMixFocus{active: true, chain: true, row: 1}
+	rack := ansi.Strip(strings.Join(p.pedalRack(36, 4), "\n"))
+	if !strings.Contains(rack, "› 3 ON  cab.wav") || p.keysHeading() != "KEYS   ↑↓ 3 Cab · IN" {
+		t.Fatal(rack, p.keysHeading())
+	}
+}
