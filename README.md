@@ -254,6 +254,8 @@ To keep a chain of stages and settings, [create a saved Rig](docs/rig.md#make-a-
 
 [OpenCode で音作りを始める（日本語）](docs/opencode-ja.md) · MCP の登録、依頼文の例、NAM のロードと聴き比べ
 
+For a new capture, ask for `tone_discover`, download the NAM yourself, then ask for `tone_downloads` to [try it without importing](docs/tone.md#i-need-a-model).
+
 [Find tone candidates with AI](docs/tone.md) and compare settings on a synthetic riff. The default tools are read-only and silent. Model metadata may reach the host. With explicit staging approval, [prepare a local NAM](docs/tone.md#prepare-a-local-nam-in-one-request) with `tone_prepare` and open `fretty tui --ai` after the hardware checks. Press Enter to load muted and `w` to compare.
 
 [Set up the host, copy a prompt or check your Library from the CLI](docs/tone.md).

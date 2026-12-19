@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/toneplan"
 )
 
@@ -70,7 +72,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 			case 3:
-				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_guide"}
+				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide"}
 				if stage {
 					want = append(want, "tone_stage", "tone_prepare")
 				}
@@ -335,5 +337,78 @@ func TestPromptDiscovery(t *testing.T) {
 		if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
 			t.Fatal(files, err)
 		}
+	}
+}
+
+func TestDownloadTools(t *testing.T) {
+	for _, stage := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stage=%t", stage), func(t *testing.T) {
+			for _, key := range []string{"XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_CACHE_HOME", "XDG_DOWNLOAD_DIR"} {
+				t.Setenv(key, t.TempDir())
+			}
+			if _, err := config.Init(); err != nil {
+				t.Fatal(err)
+			}
+			dir := os.Getenv("XDG_DOWNLOAD_DIR")
+			data, err := os.ReadFile("../nam/testdata/synthetic.nam")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "trial.nam"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			in, host := io.Pipe()
+			out, reply := io.Pipe()
+			defer host.Close()
+			defer out.Close()
+			go func() { reply.CloseWithError(Serve(in, reply, stage)) }()
+			scan := bufio.NewScanner(out)
+			fmt.Fprintln(host, initLine)
+			if !scan.Scan() {
+				t.Fatal(scan.Err())
+			}
+			fmt.Fprintln(host, readyLine)
+			id := 0
+			call := func(tool, args string) toneplan.Result {
+				t.Helper()
+				id++
+				fmt.Fprintf(host, `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"%s","arguments":%s}}`+"\n", id, tool, args)
+				var response struct {
+					Result struct {
+						Data toneplan.Result `json:"structuredContent"`
+					} `json:"result"`
+					Error struct {
+						Code int `json:"code"`
+					} `json:"error"`
+				}
+				if !scan.Scan() || json.Unmarshal(scan.Bytes(), &response) != nil || strings.Contains(scan.Text(), dir) {
+					t.Fatal(scan.Text(), scan.Err())
+				}
+				if tool == "tone_prepare" && !stage {
+					if response.Error.Code != -32602 {
+						t.Fatal(scan.Text())
+					}
+				} else if response.Result.Data.Code != "ok" {
+					t.Fatal(scan.Text())
+				}
+				return response.Result.Data
+			}
+			if r := call("tone_discover", `{"query":"crunch"}`); !strings.Contains(r.Link, "q=crunch") {
+				t.Fatal(r)
+			}
+			list := call("tone_downloads", "{}")
+			if list.Count != 1 || list.Downloads[0].Amp == nil {
+				t.Fatal(list)
+			}
+			a := list.Downloads[0].Amp
+			args := fmt.Sprintf(`{"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, a.ID, a.SHA)
+			if r := call("tone_guide", args); r.PlanResult == nil || toneplan.LatestBatchID() != "" {
+				t.Fatal(r)
+			}
+			r := call("tone_prepare", args)
+			if (r.Batch != "") != stage || r.Batch != toneplan.LatestBatchID() || stage && len(r.Measurements) != 3 {
+				t.Fatal(r)
+			}
+		})
 	}
 }

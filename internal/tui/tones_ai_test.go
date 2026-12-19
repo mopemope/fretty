@@ -108,7 +108,7 @@ func TestNonAILoadClearsAI(t *testing.T) {
 func aiPanel(t *testing.T) panel {
 	t.Helper()
 	dir := stageAI(t)
-	ai, err := readAIProposal(dir, "", nil)
+	ai, err := readAIProposal(t.Context(), dir, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,4 +334,54 @@ func TestTonesAIStartupAndNotice(t *testing.T) {
 	if p.amp.Next == nil || !p.muted {
 		t.Fatal("expected muted handoff")
 	}
+}
+
+func TestTonesAIDownload(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_DOWNLOAD_DIR", dir)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if _, err := config.Init(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("../nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "trial.nam")
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	files := toneplan.Execute(t.Context(), "downloads", []byte("{}"))
+	if files.Count != 1 {
+		t.Fatal(files)
+	}
+	a := files.Downloads[0].Amp
+	r := toneplan.Execute(t.Context(), "prepare", fmt.Appendf(nil, `{"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, a.ID, a.SHA))
+	r.Stage()
+	if r.Batch == "" {
+		t.Fatal(r)
+	}
+	p := ampPanel("")
+	deliverAmp(t, &p, sendLibrary(&p, 'A'))
+	panelView(t, p, "trial.nam")
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	if !p.muted || p.amp.Next == nil || p.amp.Next.Preset.Rig.Blocks[0].File != file {
+		t.Fatal("no muted Downloads load")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	p = ampPanel("")
+	deliverAmp(t, &p, sendLibrary(&p, 'A'))
+	if err := os.WriteFile(file, append(data, ' '), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	if p.amp.Next != nil || !p.muted {
+		t.Fatal("loaded changed download")
+	}
+	p = ampPanel("")
+	deliverAmp(t, &p, sendLibrary(&p, 'A'))
+	panelView(t, p, "unavailable")
 }

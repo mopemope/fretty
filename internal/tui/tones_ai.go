@@ -31,19 +31,20 @@ type aiResult struct {
 }
 
 // readAIProposal resolves the newest staged batch against the asset folders.
-func readAIProposal(modelDir, irDir string, fullScale *float64) (*AIProposal, error) {
+func readAIProposal(ctx context.Context, modelDir, irDir string, fullScale *float64) (*AIProposal, error) {
 	batches, err := toneplan.Batches()
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := library.ScanConfig(config.Config{AssetDirs: config.AssetDirs{ModelDir: modelDir, IRDir: irDir}})
+	catalog, err := library.ScanEditor(config.Config{AssetDirs: config.AssetDirs{ModelDir: modelDir, IRDir: irDir}})
 	if err != nil {
 		return nil, err
 	}
+	resolver := toneplan.Resolver{Catalog: catalog}
 	batch := batches[0]
 	ai := &AIProposal{Batch: batch.ID, Slot: -1}
 	for i, spec := range batch.Plans {
-		preset, err := toneplan.Resolve(catalog, spec, config.Preset{})
+		preset, err := resolver.Resolve(ctx, spec, config.Preset{})
 		if err != nil || preset.Rig == nil || len(preset.Rig.Blocks) == 0 {
 			ai.Presets = append(ai.Presets, config.Preset{})
 			ai.Labels = append(ai.Labels, fmt.Sprintf("%d unavailable", i+1))
@@ -95,7 +96,7 @@ func (p panel) scanAIOnce() tea.Cmd {
 		if parent.Err() != nil {
 			return nil
 		}
-		ai, err := readAIProposal(dir, irDir, fullScale)
+		ai, err := readAIProposal(parent, dir, irDir, fullScale)
 		return aiResult{owner: c, id: id, ai: ai, err: err}
 	}
 }

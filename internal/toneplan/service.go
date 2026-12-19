@@ -33,6 +33,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
+	case "discover", "downloads":
+		return discovery(ctx, operation, data)
 	case "prepare":
 		return guide(ctx, data, true)
 	case "guide":
@@ -62,7 +64,9 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return Failure(Invalid)
 	}
 	cfg, c, err := catalog(ctx)
-	if err != nil {
+	// A missing library still permits a plan made entirely from Downloads.
+	// A regular reference against a nil catalog retains the NoMatch result.
+	if err != nil && (err != NoMatch || operation == "search") {
 		return Failure(err)
 	}
 	switch operation {
@@ -73,7 +77,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	case "refine":
 		return Refine(c, refinement)
 	default:
-		return evaluate(ctx, c, evaluation.Plans)
+		return (&Resolver{Catalog: c}).evaluate(ctx, evaluation.Plans)
 	}
 }
 
