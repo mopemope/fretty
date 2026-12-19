@@ -132,7 +132,7 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 		}
 		return reselect()
 	}
-	if rank, _ := relevance(searchFields(e, audio), q.Query); rank == 0 {
+	if rank, _ := newGuideQuery(q.Query).relevance(searchFields(e, audio)); rank == 0 {
 		return broaden()
 	}
 	if amp.Role == "" || amp.Role == "要確認" {
@@ -187,17 +187,27 @@ var toneTerms = strings.NewReplacer(
 
 func normalized(s string) string { return toneTerms.Replace(strings.ToLower(s)) }
 
+type guideQuery struct {
+	raw, phrase string
+	words       []string
+}
+
+func newGuideQuery(query string) guideQuery {
+	words := strings.Fields(normalized(query))
+	return guideQuery{raw: query, phrase: strings.Join(words, " "), words: words}
+}
+
 // Whole fields outrank words, then substrings. Keep the matched word count
 // separately so we can suggest the closest alternatives on a miss.
-func relevance(fields []string, query string) (rank, matched int) {
-	if exactName(fields[0], query) {
+func (q guideQuery) relevance(fields []string) (rank, matched int) {
+	if exactName(fields[0], q.raw) {
 		return 4, 0
 	}
-	words := strings.Fields(normalized(query))
+	words := q.words
 	if len(words) == 0 {
 		return 1, 0
 	}
-	phrase := strings.Join(words, " ")
+	phrase := q.phrase
 	var textFields strings.Builder
 	for _, field := range fields {
 		field = normalized(field)
@@ -208,23 +218,27 @@ func relevance(fields []string, query string) (rank, matched int) {
 		textFields.WriteByte(' ')
 	}
 	text := textFields.String()
-	tokens := strings.Fields(text)
-	rank = 2
 	for _, word := range words {
 		if strings.Contains(text, word) {
 			matched++
-			if !slices.Contains(tokens, word) {
-				rank = 1
-			}
 		}
 	}
 	if matched < len(words) {
-		rank = 0
+		return 0, matched
 	}
-	return rank, matched
+	// Only full matches need token boundaries to break ties.
+	tokens := strings.Fields(text)
+	for _, word := range words {
+		if !slices.Contains(tokens, word) {
+			return 1, matched
+		}
+	}
+	return 2, matched
 }
 
 func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio config.Audio) Result {
+	const limit = 4 // Three candidates plus one to establish HasMore.
+	q := newGuideQuery(query)
 	var ranks [5][]Asset
 	bestPartial := 0
 	var alternatives []Asset
@@ -237,8 +251,12 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 			continue
 		}
 		fields := searchFields(e, audio)
-		score, matched := relevance(fields, query)
-		if score == 0 && (matched < bestPartial || matched == bestPartial && len(alternatives) >= 4) {
+		score, matched := q.relevance(fields)
+		// Path order settles ties. Keep looking for higher ranks.
+		if score > 0 && len(ranks[score]) == limit {
+			continue
+		}
+		if score == 0 && (matched < bestPartial || matched == bestPartial && len(alternatives) >= limit) {
 			continue
 		}
 		a, err := candidate(e, fields[0], audio)
@@ -255,9 +273,9 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 			alternatives = append(alternatives, a)
 			continue
 		}
-		// The catalog already orders ties by path. Keep just one overflow item per rank.
-		if len(ranks[score]) < 4 {
-			ranks[score] = append(ranks[score], a)
+		ranks[score] = append(ranks[score], a)
+		if len(ranks[4]) == limit || len(q.words) == 0 && len(ranks[1]) == limit {
+			break
 		}
 	}
 	matches := slices.Concat(ranks[4], ranks[3], ranks[2], ranks[1])
