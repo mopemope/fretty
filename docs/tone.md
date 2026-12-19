@@ -42,15 +42,15 @@ Choose from `clean`, `warm`, `bright`, `crunch`, `blues`, `jazz`, `funk`, `rock`
 2. Check the capture description. **Full Rig** includes the cabinet. **Head** needs a separate cabinet IR. If unsure, stop here until you can confirm. Reselect changed or missing files. If the guide returns `check_import`, verify the file against its original source and import record first.
 3. Without a style, compare the original, bass −2 dB and treble −2 dB on the same synthetic riff. Peaks, clipped samples and silence can flag problems. Only you can decide which sound you prefer.
 
-Open `fretty tui --library` to [build the draft](rig.md) yourself or use the [optional handoff](#optional-f4-handoff). The offline Library is silent. To hear a saved Rig with real input, follow the [saved Rig instructions](../README.md#keep-a-model-in-the-library) and [low-volume muted startup checks](../README.md#play-through-your-own-hardware).
+Open `fretty tui --library` to [build the draft](rig.md) yourself or use the [optional handoff](#optional-f4-handoff). The offline Library is silent. To hear a saved Rig with real input, follow the [saved Rig instructions](rig.md#files-and-playback) and [low-volume muted startup checks](../README.md#play-through-your-own-hardware).
 
 ## I need a model
 
 1. Ask for `tone_discover` with short terms such as `{"query":"JCM800 crunch"}`. This generates a TONE3000 Amp + Cab search link locally. Review the listing and terms in your browser and download a single NAM yourself. Extract ZIPs manually.
-2. Ask for `tone_downloads` with `{}`. It checks the newest ten top-level NAM files in the same [Downloads folder as Get NAM](../README.md#play-one-local-file). Names may reach your AI host. Each row in `downloads` has a status. Only `compatible` rows include an `amp` reference. The count is the number of usable references. The probe checks offline inference, not real-time performance.
+2. Ask for `tone_downloads` with `{}`. It checks the newest ten top-level NAM files in the same [Downloads folder as Get NAM](models.md#try-a-download). Names may reach your AI host. Each row in `downloads` has a status. Only `compatible` rows include an `amp` reference. The count is the number of usable references. The probe checks offline inference, not real-time performance.
 3. Confirm the file and cabinet role. Pass the exact returned `amp` with only its role changed to `amp_cab` or `amp_head` and omit `query`. For a Head include the confirmed Library IR as `cab`. Use `tone_guide` for a read-only plan or, with staging approval, `tone_prepare` to send the comparison to the [AI tab](#optional-f4-handoff). No import or configured `model_dir` is required. The device configuration is still needed to prepare a tone.
 
-The opaque ID includes the `download:` prefix. Keep it intact through refinement. Files are referenced in place. Moving, replacing or displacing the selected file from the latest ten can make the proposal unavailable. For long-term use, [keep a copy](../README.md#keep-a-model-in-the-library) and prepare a new set from My Tones.
+The opaque ID includes the `download:` prefix. Keep it intact through refinement. Files are referenced in place. Moving, replacing or displacing the selected file from the latest ten can make the proposal unavailable. For long-term use, [keep a copy](models.md#keep-a-model-in-the-library) and prepare a new set from My Tones.
 
 ## I want a small change
 
