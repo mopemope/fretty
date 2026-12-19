@@ -23,7 +23,9 @@ func TestClickLevels(t *testing.T) {
 				var beat [12000]float32
 				m.Process(beat[:], nil)
 				want := base * math.Pow(10, float64(db)/20)
-				if !countIn {
+				if countIn {
+					want *= 4
+				} else {
 					want *= 6
 				}
 				if math.Abs(float64(beat[0])-want) > 1e-7 || beat[0] >= 1 {
@@ -89,7 +91,7 @@ func TestClickSplitAndTempo(t *testing.T) {
 	for i, v := range ref {
 		var want float32
 		for beat, start := range []int{0, 18000, 30000, 42000} {
-			if j := i - start; j >= 0 && j < 240 {
+			if j := i - start; j >= 0 && j < len(clicks[0]) {
 				want = clicks[min(1, beat)][j]
 			}
 		}
@@ -153,7 +155,7 @@ func TestClickGain(t *testing.T) {
 	m.SetMuted(false)
 	m.SetRhythmGains(-20, 0)
 	m.SetMetronome(120)
-	var out [240]float32
+	var out [clickSamples]float32
 	m.Process(out[:80], nil)
 	m.SetGainTarget(0, -20)
 	m.SetRhythmGains(20, 0) // Clamped, and deferred until beat two.
@@ -163,10 +165,10 @@ func TestClickGain(t *testing.T) {
 			t.Fatal("split burst", i, out[i])
 		}
 	}
-	for range 99 {
+	for range 24000/len(out) - 1 {
 		m.Process(out[:], nil)
 	}
-	var guitar [240]float32
+	var guitar [clickSamples]float32
 	guitar[0] = .5
 	m.Process(out[:], guitar[:])
 	if want := float32(.05) + clicks[1][0]*coefficients[MaxGainDB-MinGainDB]; math.Abs(float64(out[0]-want)) > 1e-6 {
@@ -239,5 +241,48 @@ func TestRhythmHandoffMuteAndProbe(t *testing.T) {
 		next.ContinueRhythm(&live)
 	}); allocs != 0 || next.ClickBeat() != live.ClickBeat() {
 		t.Fatal(allocs)
+	}
+}
+
+// Measure a full 120 BPM bar without guitar. Keep the click audible between
+// its peak and decay, and leave headroom even with the drum level at maximum.
+func TestRhythmBarLevels(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		pattern DrumPattern
+		count   bool
+		minRMS  float64
+	}{
+		{"click", PatternCount, false, .01},
+		{"count-in", Rock8, true, .018},
+		{"rock", Rock8, false, .04},
+		{"heavy", Heavy, false, .04},
+		{"sixteenths", Rock16, false, .04},
+		{"shuffle", Shuffle, false, .04},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var m Mono
+			m.SetMuted(false)
+			m.SetRhythmGains(3, MaxGainDB)
+			if tc.pattern == PatternCount {
+				m.SetMetronome(120)
+			} else {
+				m.SetDrums(120, tc.pattern, tc.count)
+			}
+			var sum, peak float64
+			var block [256]float32
+			for range 96000 / len(block) {
+				m.Process(block[:], nil)
+				for _, x := range block {
+					sum += float64(x) * float64(x)
+					peak = max(peak, math.Abs(float64(x)))
+				}
+			}
+			rms := math.Sqrt(sum / 96000)
+			t.Logf("RMS %.2f dBFS, peak %.2f dBFS", 20*math.Log10(rms), 20*math.Log10(peak))
+			if !(rms >= tc.minRMS && peak < .8) {
+				t.Fatalf("RMS %g, peak %g", rms, peak)
+			}
+		})
 	}
 }
