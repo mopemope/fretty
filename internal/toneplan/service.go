@@ -63,7 +63,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	default:
 		return Failure(Invalid)
 	}
-	cfg, c, err := catalog(ctx)
+	cfg, c, err := catalog(ctx, q.Kind)
 	// A missing library still permits a plan made entirely from Downloads.
 	// A regular reference against a nil catalog retains the NoMatch result.
 	if err != nil && (err != NoMatch || operation == "search") {
@@ -83,7 +83,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 
 var cancelled = errors.New("cancelled")
 
-func catalog(ctx context.Context) (cfg config.Config, c *library.Catalog, err error) {
+func catalog(ctx context.Context, kind string) (cfg config.Config, c *library.Catalog, err error) {
 	if ctx.Err() != nil {
 		return cfg, nil, cancelled
 	}
@@ -91,7 +91,7 @@ func catalog(ctx context.Context) (cfg config.Config, c *library.Catalog, err er
 	if err != nil {
 		return cfg, nil, ConfigError
 	}
-	// ScanConfig skips symlink entries, but a parent of a scan root can redirect
+	// ScanToneAssets skips symlink entries, but a parent of a scan root can redirect
 	// the entire walk. Keep missing directories optional as in the library.
 	for _, dir := range []string{cfg.ModelDir, cfg.IRDir, cfg.RigDir, cfg.PresetDir} {
 		if dir == "" {
@@ -101,15 +101,15 @@ func catalog(ctx context.Context) (cfg config.Config, c *library.Catalog, err er
 			return cfg, nil, libraryError
 		}
 	}
-	c, err = library.ScanConfig(cfg)
+	c, err = library.ScanToneAssets(ctx, cfg, kind)
+	if ctx.Err() != nil {
+		return cfg, nil, cancelled
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || cfg.ModelDir == "" && cfg.IRDir == "" {
 			return cfg, nil, NoMatch
 		}
 		return cfg, nil, libraryError
-	}
-	if ctx.Err() != nil {
-		return cfg, nil, cancelled
 	}
 	return cfg, c, nil
 }

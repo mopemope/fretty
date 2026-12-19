@@ -98,11 +98,24 @@ func ScanEditor(cfg config.Config) (*Catalog, error) {
 	return scanConfig(cfg, true)
 }
 
-func scanConfig(cfg config.Config, editor bool) (*Catalog, error) {
-	folders := []string{cfg.RigDir, cfg.ModelDir, cfg.IRDir, cfg.PresetDir}
+func configFolders(cfg config.Config) []string {
 	if cfg.LibraryDir != "" {
-		folders = []string{cfg.LibraryDir}
+		return []string{cfg.LibraryDir}
 	}
+	return []string{cfg.RigDir, cfg.ModelDir, cfg.IRDir, cfg.PresetDir}
+}
+
+// ScanToneAssets takes a fresh snapshot for one tone request. An empty
+// kind includes both NAM and IR. All roots still contribute to scan limits.
+func ScanToneAssets(ctx context.Context, cfg config.Config, kind string) (*Catalog, error) {
+	return scanKind(ctx, configFolders(cfg), cfg.AssetDirs, false, scanOptions{
+		depth:   MaxDepth,
+		include: func(k string) bool { return (k == "nam" || k == "ir") && (kind == "" || kind == k) },
+	})
+}
+
+func scanConfig(cfg config.Config, editor bool) (*Catalog, error) {
+	folders := configFolders(cfg)
 	c, err := scan(folders, cfg.AssetDirs, editor)
 	if err != nil {
 		return nil, err
@@ -188,13 +201,13 @@ func scanAssets(ctx context.Context, folders []string, dirs config.AssetDirs, ed
 	if inspectNAM != nil {
 		kind = "nam"
 	}
-	return scanKind(ctx, folders, dirs, editor, kind, MaxDepth, inspectNAM)
+	return scanKind(ctx, folders, dirs, editor, scanOptions{only: kind, depth: MaxDepth, inspect: inspectNAM})
 }
 
 // ScanCabIR uses the same bounded traversal as Library, but only reads
 // cabinet-compatible WAVs. The selected bytes are verified again at load.
 func ScanCabIR(ctx context.Context, dir string) (*Catalog, error) {
-	return scanKind(ctx, []string{dir}, config.AssetDirs{}, false, "ir", MaxDepth, func(e *Entry) error {
+	return scanKind(ctx, []string{dir}, config.AssetDirs{}, false, scanOptions{only: "ir", depth: MaxDepth, inspect: func(e *Entry) error {
 		block := dsp.Block{Kind: "ir", File: e.Path}
 		data, hash, err := block.ReadAsset()
 		if err != nil {
@@ -202,7 +215,7 @@ func ScanCabIR(ctx context.Context, dir string) (*Catalog, error) {
 		}
 		e.Hash = hash
 		return block.ValidateIR(data)
-	})
+	}})
 }
 
 // ScanSavedRigs follows Amp Save Rig. With no rig_dir, only inspect files
@@ -212,7 +225,7 @@ func ScanSavedRigs(ctx context.Context, dir string, dirs config.AssetDirs) (*Cat
 	if dir == "" {
 		dir, depth = ".", 0
 	}
-	c, err := scanKind(ctx, []string{dir}, dirs, false, "rig", depth, nil)
+	c, err := scanKind(ctx, []string{dir}, dirs, false, scanOptions{only: "rig", depth: depth})
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +233,14 @@ func ScanSavedRigs(ctx context.Context, dir string, dirs config.AssetDirs) (*Cat
 	return c, nil
 }
 
-func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, only string, maxDepth int, inspect func(*Entry) error) (*Catalog, error) {
+type scanOptions struct {
+	depth   int
+	only    string            // restrict the scan before file size accounting
+	include func(string) bool // restrict inspection after file size accounting
+	inspect func(*Entry) error
+}
+
+func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, opts scanOptions) (*Catalog, error) {
 	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
 		if *base != "" {
 			abs, err := filepath.Abs(*base)
@@ -320,7 +340,7 @@ func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, edit
 					if slices.Contains(c.roots, name) {
 						continue // This nested root gets its own traversal.
 					}
-					if depth >= maxDepth {
+					if depth >= opts.depth {
 						c.skip(name, "", "Directory depth limit exceeded")
 						continue
 					}
@@ -344,7 +364,7 @@ func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, edit
 				default:
 					continue
 				}
-				if only != "" && kind != only {
+				if opts.only != "" && kind != opts.only {
 					continue
 				}
 				info, err := d.Info()
@@ -366,9 +386,12 @@ func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, edit
 				if total > MaxBytes {
 					return errors.New("Scan exceeds 512 MiB")
 				}
+				if opts.include != nil && !opts.include(kind) {
+					continue
+				}
 				e := Entry{dirs: c.dirs, Path: name, Kind: kind, Name: d.Name(), Bytes: info.Size()}
-				if inspect != nil {
-					err = inspect(&e)
+				if opts.inspect != nil {
+					err = opts.inspect(&e)
 				} else {
 					err = e.inspect()
 				}
