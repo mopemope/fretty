@@ -31,15 +31,15 @@ type SavedStage struct {
 }
 
 type Entry struct {
-	InputDB, OutputDB                                                  int // Saved gains for the Rig preview.
-	CreditState                                                        assetcredit.State
-	dirs                                                               config.AssetDirs // Reopen a Rig with the same bases used during inspection.
-	Stages                                                             []SavedStage
-	Path, Kind, Name, Author, Make, Gear, Model, Source, License, Hash string
-	Tags                                                               []string
-	Bytes                                                              int64
-	Favorite                                                           bool
-	Recent                                                             int
+	InputDB, OutputDB                                                        int // Saved gains for the Rig preview.
+	CreditState                                                              assetcredit.State
+	dirs                                                                     config.AssetDirs // Reopen a Rig with the same bases used during inspection.
+	Stages                                                                   []SavedStage
+	Path, Kind, Name, Author, Make, Gear, Model, Source, License, Hash, Role string
+	Tags                                                                     []string
+	Bytes                                                                    int64
+	Favorite                                                                 bool
+	Recent                                                                   int
 }
 
 type Exclusion struct {
@@ -433,10 +433,10 @@ func (e *Entry) inspect() error {
 
 // ReadCredit overlays only receipts bound to this snapshot.
 func (e *Entry) ReadCredit() {
-	cr, state := assetcredit.Read(e.Path, e.Hash)
-	e.CreditState = state
+	r, state := assetcredit.ReadReceipt(e.Path, e.Hash)
+	e.CreditState, e.Role = state, ""
 	if state == assetcredit.Verified {
-		e.Author, e.Source, e.License = cr.Author, cr.Source, cr.License
+		e.Author, e.Source, e.License, e.Role = r.Author, r.Source, r.License, r.Role
 	}
 }
 
@@ -446,6 +446,23 @@ func InspectKeptNAM(path, hash string) (Entry, error) {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || e.inspect() != nil || e.Hash != hash || e.CreditState != assetcredit.Verified {
 		return Entry{}, errors.New("Saved · F5 to check file")
+	}
+	e.Bytes = info.Size()
+	return e, nil
+}
+
+// InspectNAM reads a regular, non-symlink NAM file without any receipt of its own.
+func InspectNAM(path string) (Entry, error) {
+	e := Entry{Kind: "nam", Path: path, Name: filepath.Base(path)}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return Entry{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return Entry{}, errors.New("not a regular file")
+	}
+	if err := e.inspect(); err != nil {
+		return Entry{}, err
 	}
 	e.Bytes = info.Size()
 	return e, nil

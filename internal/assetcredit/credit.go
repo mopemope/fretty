@@ -42,7 +42,13 @@ func Clean(s string) string {
 
 type Receipt struct {
 	Credit
-	SHA string `json:"sha256"`
+	SHA  string `json:"sha256"`
+	Role string `json:"role,omitempty"`
+}
+
+// ValidRole accepts the unset role and the two confirmed cabinet roles.
+func ValidRole(role string) bool {
+	return role == "" || role == "amp_cab" || role == "amp_head"
 }
 
 func (c Credit) Valid() bool {
@@ -71,28 +77,35 @@ func StrictJSON(data []byte, v any) bool {
 	return true
 }
 
+// Read returns only the credit of a verified receipt.
 func Read(asset, hash string) (Credit, State) {
+	r, state := ReadReceipt(asset, hash)
+	return r.Credit, state
+}
+
+// ReadReceipt returns the whole receipt only when it is bound to hash.
+func ReadReceipt(asset, hash string) (Receipt, State) {
 	path := asset + ".credit"
 	st, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return Credit{}, Missing
+		return Receipt{}, Missing
 	}
 	if err != nil || !st.Mode().IsRegular() || st.Size() > MaxJSON {
-		return Credit{}, Invalid
+		return Receipt{}, Invalid
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return Credit{}, Invalid
+		return Receipt{}, Invalid
 	}
 	defer f.Close()
 	actual, err := f.Stat()
 	if err != nil || !actual.Mode().IsRegular() || actual.Size() > MaxJSON || !os.SameFile(st, actual) {
-		return Credit{}, Invalid
+		return Receipt{}, Invalid
 	}
 	var r Receipt
 	data, err := io.ReadAll(io.LimitReader(f, MaxJSON+1))
-	if err != nil || int64(len(data)) != actual.Size() || !StrictJSON(data, &r) || len(hash) != 64 || r.SHA != hash || !r.Valid() {
-		return Credit{}, Invalid
+	if err != nil || int64(len(data)) != actual.Size() || !StrictJSON(data, &r) || len(hash) != 64 || r.SHA != hash || !r.Valid() || !ValidRole(r.Role) {
+		return Receipt{}, Invalid
 	}
-	return r.Credit, Verified
+	return r, Verified
 }

@@ -321,3 +321,45 @@ func TestSetupPublication(t *testing.T) {
 		t.Fatal(cfg, err)
 	}
 }
+
+func TestDownloadDir(t *testing.T) {
+	home := t.TempDir()
+	cfg := filepath.Join(home, "cfg")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("XDG_DOWNLOAD_DIR", "/abs/dl")
+	if got, err := DownloadDir(); err != nil || got != "/abs/dl" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	t.Setenv("XDG_DOWNLOAD_DIR", "")
+	if got, err := DownloadDir(); err != nil || got != filepath.Join(home, "Downloads") {
+		t.Fatalf("missing file: got %q, %v", got, err)
+	}
+	if err := os.MkdirAll(cfg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(cfg, "user-dirs.dirs"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOWNLOAD_DIR=\"$HOME/ダウンロード\"\n")
+	if got, err := DownloadDir(); err != nil || got != filepath.Join(home, "ダウンロード") {
+		t.Fatalf("user-dirs: got %q, %v", got, err)
+	}
+	write("XDG_DOWNLOAD_DIR=\"relative/dl\"\n")
+	if got, err := DownloadDir(); err != nil || got != filepath.Join(home, "Downloads") {
+		t.Fatalf("relative: got %q, %v", got, err)
+	}
+	t.Setenv("XDG_DOWNLOAD_DIR", "relative")
+	if got, err := DownloadDir(); err != nil || got != filepath.Join(home, "Downloads") {
+		t.Fatalf("relative env: got %q, %v", got, err)
+	}
+	t.Setenv("XDG_DOWNLOAD_DIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	if got, err := DownloadDir(); err == nil {
+		t.Fatalf("no home: got %q", got)
+	}
+}

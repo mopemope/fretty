@@ -142,7 +142,7 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 | Screen | Keys |
 |---|---|
 | Amp, Rig edit, Tuner, Compare | `?` opens read-only Help. `?` or Esc closes it. `m` mutes, `q` quits and Ctrl+C exits immediately, including in Help. Close Help before using `u` to unmute. |
-| Amp | ↑/↓ or Tab selects a gain, ←/→ adjusts it, `0` resets it. `r` clears peaks. With effects, `b` toggles bypass and `a` swaps gain memories. |
+| Amp | ↑/↓ or Tab selects a gain, ←/→ adjusts it, `0` resets it. `r` clears peaks. With effects, `b` toggles bypass and `a` swaps gain memories. `w` switches to the next AI candidate live when the assets match and each EQ and amp input gain rises by at most 3 dB. Otherwise it reloads muted. |
 | Amp with recording | Unmute with `u` before recording. `v` starts or stops recording. Entering edit or Tuner stops recording. |
 | Rig edit | `e` cycles Rig → Gate → EQ → Master → Amp. ↑/↓ or Tab selects a field, ←/→ changes it immediately, `j`/`l` selects a stage. |
 | Real input | `t` enters the dry Tuner or returns. F6 selects a guide, `0` selects chromatic mode, 1–6 lock a string and `d` selects Drop D. F7/F8 adjust A4, F9 resets it. |
@@ -160,7 +160,9 @@ With your devices [set up](#play-through-your-own-hardware), run `fretty tui`. Y
 3. Stop recording with `v` on Amp and wait for saving to finish. **Enter** on a capture or completed path mutes playback, stops the click and checks the file. Esc during preparation leaves the old sound muted. A successful load restarts Amp muted with the same devices, block size, gain targets and tempo. Verify silence and PRE at low volume before pressing **u**. Levels can change substantially.
 4. Press `b` for temporary dry monitoring or choose **Use dry input** to unload the model. Choose again at any time. The choice leaves `model_file`, Rigs and slots untouched. Gain memories reset on restart. A failed replacement open can return to the previous sound muted.
 
-For a download, use Tab to reach **Get NAM**. Visit the displayed [TONE3000](https://www.tone3000.com/) URL, check the terms and download one NAM Capture yourself. Enter opens the local path field. Only the specified file is tried. [Keeping a copy](#keep-a-model-in-the-library) is optional.
+After the AI stages proposals (see [Tone planning](docs/tone.md#optional-f4-handoff)), press `o` then Tab to **AI**. It lists the newest set; Enter loads the selected candidate muted. In Library sessions use F4.
+
+For a download, use Tab to reach **Get NAM**. Visit the displayed [TONE3000](https://www.tone3000.com/) URL, check the terms and download one NAM Capture in your browser yourself. **Get NAM** lists the newest `.nam` files (up to 10) in your download folder (`XDG_DOWNLOAD_DIR`, else `~/Downloads`). Pick one and press Enter to try it muted; F5 rescans, and a `.zip` must be unzipped first. **Open local .nam…** still takes any path. Nothing is fetched or copied automatically. After a trial, press `o` then `k` to [keep a copy](#keep-a-model-in-the-library), which is optional.
 
 **Edit Rig** opens an existing Rig Library session. In that session, choosing a NAM opens the F6 stage picker muted. Confirm the target stage there. If the Library snapshot is stale, close Tones and press `i` then F5 to refresh it.
 
@@ -232,7 +234,7 @@ Add `--file PATH` immediately after `tui` if you use an explicit device configur
 
 If `model_dir` is unset, use `./bin/fretty config paths` to find your device config. Create a `models` directory beside that file and set `model_dir = "models"` above `[audio]` in TOML. Press F5 in Library after editing the config to reload its paths and scan for files.
 
-After trying **Open local .nam…**, mute and reopen Tones. Press **k** for **Keep in My Tones**. Check the author, public TONE3000 tone page and terms against the original listing. Review the destination and confirm. Keep requires an existing `model_dir` and all three fields. A name conflict gets a numbered filename. A changed file needs another trial. The saved copy becomes the selection and playback stays muted. The original file stays in place.
+After trying **Open local .nam…**, mute and reopen Tones. Press **k** for **Keep in My Tones**. Fields are pre-filled from the file's metadata where possible; check the author, public TONE3000 tone page and terms against the original listing and confirm each one. Then choose Amp+Cab or Head once so the AI guide does not ask again. Review the destination and confirm. Keep requires an existing `model_dir` and all three fields. A name conflict gets a numbered filename. A changed file needs another trial. The saved copy becomes the selection and playback stays muted. The original file stays in place.
 
 - For manual TONE3000 import, keep the download in its original folder until import. In an interactive terminal, run `./bin/fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE` with the downloaded file, author, capture page and license as separate arguments. Import checks compatibility, records the SHA256 and provenance, and refuses to overwrite an existing file.
 - For other sources, confirm that the distribution terms permit local use, keep the author, page, license and SHA256, then place the checked `.nam` in `models`.

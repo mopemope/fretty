@@ -25,6 +25,7 @@ type GuideResult struct {
 	Candidates []Asset `json:"candidates"`
 	HasMore    bool    `json:"has_more"`
 	PlanResult *Result `json:"plan_result,omitempty"`
+	Link       string  `json:"link,omitempty"`
 }
 
 var digestPattern = regexp.MustCompile("^[0-9a-f]{64}$")
@@ -54,7 +55,7 @@ func guideError(err error, action, message string) Result {
 	return r
 }
 
-// Guide uses a fresh snapshot for each call. A role is never remembered.
+// Guide uses a fresh snapshot for each call. Only verified receipts supply a saved role.
 func Guide(ctx context.Context, data []byte) Result {
 	var q guideRequest
 	if Decode(data, &q) != nil || !q.valid() {
@@ -105,6 +106,9 @@ func selectedGuide(c *library.Catalog, q guideRequest, audio config.Audio) Resul
 	}
 	if q.Query != "" && relevance(searchFields(e, audio), strings.Fields(strings.ToLower(q.Query))) == 0 {
 		return broaden()
+	}
+	if (amp.Role == "" || amp.Role == "要確認") && e.Role != "" {
+		amp.Role = e.Role
 	}
 	if amp.Role == "" || amp.Role == "要確認" {
 		return confirmRole()
@@ -188,13 +192,17 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 		return guidance(Changed.Error(), "check_import", "Check the matching NAM and its import record before searching again.")
 	}
 	if !available {
-		return guidance("no_nam", "add_model", "Review the capture terms, download manually, run fretty model check, then import or place the NAM in model_dir and refresh with F5.")
+		r := guidance("no_nam", "find_online", "No local NAM. Open link, check the terms and download one Amp + Cab NAM. In fretty tui choose it under o Tones, Get NAM. Press Enter to load muted, then o and k to keep it.")
+		r.Link = SearchLink(query, audio)
+		return r
 	}
 	if len(matches) == 0 {
-		return broaden()
+		r := broaden()
+		r.Link = SearchLink(query, audio)
+		return r
 	}
 	r := confirmRole()
-	if len(matches) > 1 {
+	if len(matches) > 1 || matches[0].Role != "要確認" {
 		r = guidance("candidates", "select_model", "Choose a metadata match. Playback has not been checked.")
 	}
 	r.Count = min(3, len(matches))

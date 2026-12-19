@@ -25,6 +25,7 @@ func TestTonesTabsAndSearch(t *testing.T) {
 			panelView(t, p, "Selected", "SHA256", " │ ")
 		}
 		sendLibrary(&p, tea.KeyTab)
+		sendLibrary(&p, tea.KeyTab)
 		panelView(t, p, "[Get NAM]", "tone3000.com", "Open local .nam")
 		sendLibrary(&p, tea.KeyTab)
 		sendLibrary(&p, tea.KeyEnter)

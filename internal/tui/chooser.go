@@ -19,11 +19,14 @@ import (
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
-	tone3000Fixture           *tone3000Fixture
-	tone3000Retry             time.Time
-	Audio                     config.Audio
-	Audition                  Audition
-	Dir, Disabled, Notice     string
+	tone3000Fixture       *tone3000Fixture
+	tone3000Retry         time.Time
+	Audio                 config.Audio
+	Audition              Audition
+	Dir, Disabled, Notice string
+	DownloadDir           string
+	// AI is the staged proposal set of the last AI load. Every other load clears it.
+	AI                        *AIProposal
 	IRDir, ModelFile, CabFile string
 	RigDir                    string
 	Blocks                    []dsp.Block
@@ -37,6 +40,7 @@ type AmpPort struct {
 
 type AmpRestart struct {
 	PreviousRig config.Preset
+	PreviousAI  *AIProposal
 	Audition    Audition
 	Preset      config.Preset
 	Mono        *dsp.Mono
@@ -89,6 +93,12 @@ type chooser struct {
 	list                                 rows[namChoice]
 	wait                                 spinner.Model
 	tab                                  int
+	dl                                   downloadList
+	ai                                   *AIProposal
+	aiErr                                string
+	aiRow                                int
+	aiScanned, aiScanning                bool
+	aiID                                 uint64
 	rig, scanned, cab, hasCab, hasRigs   bool
 	cache                                library.NAMCache
 	scanning, loading                    bool
@@ -106,6 +116,7 @@ type captureResult struct {
 	owner *chooser
 	id    uint64
 	next  AmpRestart
+	ai    *AIProposal
 	err   error
 }
 
@@ -303,7 +314,7 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	}
 	if msg.err != nil {
 		c.status = cleanLabel(msg.err.Error())
-		if c.selected.hash != "" {
+		if c.tab == tabMine && c.selected.hash != "" {
 			c.status = "F5 Rescan · " + c.status
 		}
 		return p, nil
@@ -311,7 +322,9 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	if p.rig != nil {
 		msg.next.PreviousRig = p.rigSource
 	}
+	msg.next.PreviousAI = p.amp.AI
 	p.amp.Next = &msg.next
+	p.amp.AI = msg.ai
 	p.quitting = true
 	return p, tea.Quit
 }
@@ -444,12 +457,19 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			c.tab = (c.tab + step + len(toneTabs)) % len(toneTabs)
-			return p, nil
+			return p, tea.Batch(p.scanDownloadsOnce(), p.scanAIOnce())
 		case "f5":
 			if p.demoTick != nil {
 				return p, nil
 			}
-			c.tab = 0
+			if c.tab == tabGet && !c.rig {
+				return p, p.scanDownloads()
+			}
+			if c.tab == tabAI && !c.rig {
+				c.aiScanned = false
+				return p, p.scanAIOnce()
+			}
+			c.tab = tabMine
 			return p, p.scanChoices()
 		}
 	}
@@ -457,7 +477,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.demoChoiceKey(msg)
 		return p, nil
 	}
-	if c.scanning && c.tab == 0 {
+	if c.scanning && c.tab == tabMine {
 		return p, nil
 	}
 	if key == "enter" && c.editing != "Search" {
@@ -467,7 +487,18 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 	}
-	if c.tab == 1 && !c.rig && !c.scanning && !msg.IsRepeat && p.amp.tone3000Fixture != nil && (key == "1" || key == "2" || key == "3") {
+	if c.tab == tabAI && !c.rig {
+		return p.aiKey(msg)
+	}
+	if c.tab == tabGet && !c.rig && !c.scanning && p.amp.tone3000Fixture == nil {
+		if c.dl.scanning {
+			return p, nil
+		}
+		if m, cmd, ok := p.downloadKey(msg); ok {
+			return m, cmd
+		}
+	}
+	if c.tab == tabGet && !c.rig && !c.scanning && !msg.IsRepeat && p.amp.tone3000Fixture != nil && (key == "1" || key == "2" || key == "3") {
 		p.refreshRecording()
 		if p.take.Busy() {
 			return p, nil
@@ -482,11 +513,11 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, c.get.authorize()
 	}
-	if c.tab == 1 && key == "enter" && !c.rig && !c.scanning {
-		c.tab, c.selected = 0, localNAM
+	if c.tab == tabGet && key == "enter" && !c.rig && !c.scanning {
+		c.tab, c.selected = tabMine, localNAM
 	}
-	if c.tab != 0 {
-		if c.tab == 2 && key == "enter" && c.rig {
+	if c.tab != tabMine {
+		if c.tab == tabEdit && key == "enter" && c.rig {
 			p.closeChooser()
 			p.openLibrary(false)
 		}
@@ -703,7 +734,14 @@ func (p panel) openRigTone(choice namChoice) (tea.Model, tea.Cmd) {
 	return p, nil
 }
 
-var toneTabs = [...]string{"My Tones", "Get NAM", "Edit Rig"}
+const (
+	tabMine = 0
+	tabAI   = 1
+	tabGet  = 2
+	tabEdit = 3
+)
+
+var toneTabs = [...]string{"My Tones", "AI", "Get NAM", "Edit Rig"}
 
 func toneLabel(e namChoice, w int) string {
 	if e.hash == "" {
@@ -764,7 +802,7 @@ func (p panel) chooserLines(w int, state string) []string {
 		}
 	}
 	if p.pendingInput != nil {
-		if c.tab == 1 {
+		if c.tab == tabGet {
 			return append(lines, "m Mute for Select", "Enter / Esc Cancel")
 		}
 		return append(lines, "m Mute before typing", "Enter / Esc Cancel")
@@ -808,22 +846,26 @@ func (p panel) chooserLines(w int, state string) []string {
 		lines = append(lines, strings.Join(tabs[:], " ")+"  Tab")
 	}
 	switch c.tab {
-	case 1:
+	case tabAI:
+		if p.take.Busy() {
+			return append(lines, "Stop recording and wait for save", "Esc Back")
+		}
+		return p.aiLines(lines, w)
+	case tabGet:
 		if p.take.Busy() {
 			return append(lines, "https://www.tone3000.com", "Stop recording and wait for save", "Esc Back")
 		}
-		lines = append(lines, "https://www.tone3000.com", "Download one .nam · Check terms", "Try muted without copying")
 		if c.rig {
-			return append(lines, "Use fretty tui for local trials", "Esc Back")
+			return append(lines, "https://www.tone3000.com", "Download one .nam · Check terms", "Try muted without copying", "Use fretty tui for local trials", "Esc Back")
 		}
 		if c.scanning {
-			return append(lines, "Scanning…", "Esc Back")
+			return append(lines, "https://www.tone3000.com", "Scanning…", "Esc Back")
 		}
 		if p.amp.tone3000Fixture != nil {
-			return append(lines, "Fixture · Select in browser", "1 Clean  2 Crunch  3 High Gain", "Enter Open local .nam…  Esc Back")
+			return append(lines, "https://www.tone3000.com", "Download one .nam · Check terms", "Try muted without copying", "Fixture · Select in browser", "1 Clean  2 Crunch  3 High Gain", "Enter Open local .nam…  Esc Back")
 		}
-		return append(lines, "Enter Open local .nam…", "After trial: o then k to keep", "Esc Back")
-	case 2:
+		return p.downloadLines(append(lines, "https://www.tone3000.com"), w)
+	case tabEdit:
 		if !p.take.Busy() && p.take.Err == nil {
 			lines = append(lines, "Example · Input → Gate → Head NAM", "→ Cab IR → EQ → Output")
 		}

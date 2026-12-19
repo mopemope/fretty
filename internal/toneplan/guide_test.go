@@ -132,3 +132,110 @@ func TestGuideHead(t *testing.T) {
 	s.Amp.Role = "amp_cab"
 	check(Invalid.Error())
 }
+
+func TestSearchLink(t *testing.T) {
+	const want = "https://www.tone3000.com/search?format=nam&gear=amp-cab"
+	for _, tc := range []struct {
+		query string
+		audio config.Audio
+		want  string
+	}{
+		{"", config.Audio{}, want},
+		{"warm clean", config.Audio{}, want + "&q=warm+clean"},
+		{"TestInput clean", config.Audio{InputDevice: "TestInput"}, want},
+		{"bad\x00", config.Audio{}, want},
+	} {
+		if got := SearchLink(tc.query, tc.audio); got != tc.want {
+			t.Errorf("%q: %q", tc.query, got)
+		}
+	}
+}
+
+func guideModelDir(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, err := config.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append([]byte("model_dir = '"+dir+"'\n"), data...), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGuideFindOnline(t *testing.T) {
+	const want = "https://www.tone3000.com/search?format=nam&gear=amp-cab"
+	dir := t.TempDir()
+	guideModelDir(t, dir)
+	r := Guide(t.Context(), []byte(`{"query":"warm clean"}`))
+	if r.Status != "no_nam" || r.NextAction != "find_online" || r.Link != want+"&q=warm+clean" {
+		t.Fatalf("%+v", r.GuideResult)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.nam"), []byte(`{"metadata":{"name":"Crunch","gear_type":"Full Rig"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r = Guide(t.Context(), []byte(`{"query":"warm"}`))
+	if r.Status != "no_matching_asset" || r.NextAction != "broaden_search" || r.Link != want+"&q=warm" {
+		t.Fatalf("%+v", r.GuideResult)
+	}
+	a := Guide(t.Context(), []byte(`{"query":"crunch"}`)).Candidates[0]
+	sel := fmt.Sprintf(`{"query":"absent","amp":{"id":%q,"sha256":%q}}`, a.ID, a.SHA)
+	if r := Guide(t.Context(), []byte(sel)); r.Status != NoMatch.Error() || r.Link != "" {
+		t.Fatalf("%+v", r.GuideResult)
+	}
+}
+
+func TestGuideRecordedRole(t *testing.T) {
+	dir, _, _ := fixture(t)
+	guideModelDir(t, dir)
+	creditFile := ""
+	files, _ := filepath.Glob(filepath.Join(dir, "*.credit"))
+	if len(files) != 1 {
+		t.Fatal(files)
+	}
+	creditFile = files[0]
+	name := strings.TrimSuffix(filepath.Base(creditFile), ".credit")
+	candidates := func() Asset {
+		t.Helper()
+		r := Guide(t.Context(), []byte(`{"query":""}`))
+		if len(r.Candidates) != 1 {
+			t.Fatalf("%+v", r.GuideResult)
+		}
+		return r.Candidates[0]
+	}
+	// Without a recorded role the guide still asks.
+	a := candidates()
+	sel := fmt.Sprintf(`{"amp":{"id":%q,"sha256":%q}}`, a.ID, a.SHA)
+	if r := Guide(t.Context(), []byte(sel)); r.NextAction != "confirm_role" || r.Status != Unknown.Error() {
+		t.Fatalf("%+v", r.GuideResult)
+	}
+	raw, err := os.ReadFile(creditFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["role"] = "amp_cab"
+	raw, err = json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(creditFile, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := Guide(t.Context(), []byte(fmt.Sprintf(`{"query":%q}`, strings.TrimSuffix(name, ".nam"))))
+	if r.Status != "candidates" || len(r.Candidates) != 1 || r.Candidates[0].Role != "amp_cab" {
+		t.Fatalf("%+v", r.GuideResult)
+	}
+	a = r.Candidates[0]
+	sel = fmt.Sprintf(`{"amp":{"id":%q,"sha256":%q}}`, a.ID, a.SHA)
+	if r := Guide(t.Context(), []byte(sel)); r.Status != "ready" || r.PlanResult == nil {
+		t.Fatalf("%+v", r.GuideResult)
+	}
+}

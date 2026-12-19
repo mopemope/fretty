@@ -79,7 +79,7 @@ func TestKeepNAM(t *testing.T) {
 			case "no terms":
 				c.License = ""
 			}
-			e, err := KeepNAM(ctx, cfg, src, dest, hash, c)
+			e, err := KeepNAM(ctx, cfg, src, dest, hash, c, "")
 			switch mode {
 			case "collision", "orphan":
 				if err != nil || e.Hash != hash || dest != filepath.Join(dir, "head-2.nam") {
@@ -129,5 +129,45 @@ func TestKeepSameDirectoryRelativeSpelling(t *testing.T) {
 	}
 	if _, err := KeepDestination(dir, dir+"/./test.nam"); err == nil {
 		t.Fatal("offered duplicate copy")
+	}
+}
+
+func TestKeepNAMRole(t *testing.T) {
+	data, err := os.ReadFile("../nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := fmt.Sprintf("%x", sha256.Sum256(data))
+	src := filepath.Join(t.TempDir(), "head.nam")
+	if err := os.WriteFile(src, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cr := Credit{"Creator", "https://tone3000.com/tones/demo", "Personal use"}
+	for _, role := range []string{"amp_head", "pedal"} {
+		t.Run(role, func(t *testing.T) {
+			cfg := config.Config{ModelDir: t.TempDir()}
+			dest, err := KeepDestination(cfg.ModelDir, src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = KeepNAM(t.Context(), cfg, src, dest, hash, cr, role)
+			if role == "pedal" {
+				if err == nil {
+					t.Fatal("accepted")
+				}
+				for _, p := range []string{dest, dest + ".credit"} {
+					if _, e := os.Lstat(p); !os.IsNotExist(e) {
+						t.Fatal(p, e)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e, err := library.InspectKeptNAM(dest, hash); err != nil || e.Role != "amp_head" {
+				t.Fatal(e, err)
+			}
+		})
 	}
 }

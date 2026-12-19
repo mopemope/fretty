@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -14,8 +15,8 @@ import (
 //go:embed example.toml
 var example []byte
 
-// UserPath returns the XDG user configuration path irrespective of existence.
-func UserPath() (string, error) {
+// configHome is the XDG config base: an absolute XDG_CONFIG_HOME, else $HOME/.config.
+func configHome() (string, error) {
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(dir) {
 		home, err := os.UserHomeDir()
@@ -24,7 +25,61 @@ func UserPath() (string, error) {
 		}
 		dir = filepath.Join(home, ".config")
 	}
+	return dir, nil
+}
+
+// UserPath returns the XDG user configuration path irrespective of existence.
+func UserPath() (string, error) {
+	dir, err := configHome()
+	if err != nil {
+		return "", err
+	}
 	return filepath.Join(dir, "fretty", "config.toml"), nil
+}
+
+// DownloadDir returns the user's download folder without checking that it exists.
+// An absolute XDG_DOWNLOAD_DIR wins, then user-dirs.dirs, then $HOME/Downloads.
+func DownloadDir() (string, error) {
+	if dir := os.Getenv("XDG_DOWNLOAD_DIR"); filepath.IsAbs(dir) {
+		return filepath.Clean(dir), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		home = ""
+	}
+	if cfg, err := configHome(); err == nil {
+		if data, err := os.ReadFile(filepath.Join(cfg, "user-dirs.dirs")); err == nil {
+			if dir := userDirsDownload(string(data), home); dir != "" {
+				return dir, nil
+			}
+		}
+	}
+	if home == "" {
+		return "", errors.New("Set XDG_DOWNLOAD_DIR or HOME to an absolute path")
+	}
+	return filepath.Join(home, "Downloads"), nil
+}
+
+func userDirsDownload(text, home string) string {
+	dir := ""
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		value, ok := strings.CutPrefix(line, "XDG_DOWNLOAD_DIR=")
+		if !ok {
+			continue
+		}
+		dir = strings.Trim(strings.TrimSpace(value), `"'`)
+	}
+	if rest, ok := strings.CutPrefix(dir, "$HOME"); ok && (rest == "" || rest[0] == '/') {
+		if home == "" {
+			return ""
+		}
+		dir = home + rest
+	}
+	if !filepath.IsAbs(dir) {
+		return ""
+	}
+	return filepath.Clean(dir)
 }
 
 // Init creates a private template without replacing an existing configuration.
