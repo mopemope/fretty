@@ -282,11 +282,16 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 }
 
 func (p panel) clickLines(w int) []string {
-	status := fmt.Sprintf("k Click %s %d BPM", on(p.clicking), p.click.BPM)
+	status := fmt.Sprintf("k Click / d Drums OFF %d BPM", p.click.BPM)
 	switch {
 	case p.muted:
-		status = fmt.Sprintf("Click OFF %d BPM  u then k", p.click.BPM)
+		status = fmt.Sprintf("u then k Click/d Drums %d BPM", p.click.BPM)
 	case p.clicking:
+		label := "k Click"
+		if p.drums {
+			label = "d Drums"
+		}
+		status = fmt.Sprintf("%s ON %d BPM", label, p.click.BPM)
 		if beat := p.controls.ClickBeat(); beat != 0 {
 			status += fmt.Sprintf("  Beat %d/4", beat)
 		}
@@ -297,10 +302,10 @@ func (p panel) clickLines(w int) []string {
 	if p.stageMix.chain {
 		tempo = ""
 	}
-	if full := status + "  " + tempo + "  " + level + " " + volume; len(full) <= w {
+	if full := status + " " + tempo + " " + level + " " + volume; len(full) <= w {
 		return []string{full}
 	}
-	return []string{status + "  " + level, strings.TrimSpace(tempo + "  " + volume)}
+	return []string{status + " " + level, strings.TrimSpace(tempo + "  " + volume)}
 }
 
 func (p panel) playingLines(w int, state string) []string {

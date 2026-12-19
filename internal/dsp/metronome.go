@@ -17,6 +17,7 @@ var clicks = func() [2][240]float32 {
 }()
 
 type metronome struct {
+	rock             rockPattern
 	session          uint32
 	level            float32
 	phase, beat, pos int
@@ -30,6 +31,10 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 		*m = metronome{session: session}
 	}
 	bpm := int(play & tempoMask)
+	if play&rockMode != 0 {
+		m.mixRock(dst, right, bpm, gain, &rockKit)
+		return
+	}
 	// Most blocks are entirely between clicks. Advance only the clock.
 	if m.pos == len(clicks[0]) && len(dst) <= (beatUnits-m.phase)/bpm {
 		m.phase += len(dst) * bpm

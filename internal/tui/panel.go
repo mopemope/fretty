@@ -39,6 +39,7 @@ type panel struct {
 	pendingInput             *tea.KeyPressMsg
 	click                    *library.ClickSettings
 	clicking, clickHint      bool
+	drums                    bool
 	otherInput, otherOutput  int
 	memoryB                  bool
 	latest                   func() tuner.Reading
@@ -601,15 +602,17 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !msg.IsRepeat {
 				p.toggleRecording()
 			}
-		case "k", "[", "]", ",", ".":
+		case "k", "d", "[", "]", ",", ".":
 			if p.latest != nil {
 				p.clickHint = true
 				switch key {
-				case "k":
+				case "k", "d":
 					if msg.IsRepeat || p.muted {
 						return p, nil
 					}
-					p.clicking = !p.clicking
+					drums := key == "d"
+					p.clicking = !p.clicking || p.drums != drums
+					p.drums = drums
 				case ",":
 					p.click.GainDB = max(dsp.MinGainDB, p.click.GainDB-1)
 				case ".":
@@ -621,7 +624,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				if p.clicking {
 					p.controls.SetClickGain(p.click.GainDB)
-					p.controls.SetMetronome(p.click.BPM)
+					if p.drums {
+						p.controls.SetRockDrums(p.click.BPM)
+					} else {
+						p.controls.SetMetronome(p.click.BPM)
+					}
 				} else {
 					p.controls.SetMetronome(0)
 				}

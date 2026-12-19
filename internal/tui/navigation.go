@@ -121,11 +121,11 @@ func (p panel) helpBody(w int) []string {
 			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 Reset")
 		}
 		if p.latest != nil {
-			lines = append(lines, "u Unmute then k Click on/off (4/4)")
+			lines = append(lines, "u Unmute then k Click / d Rock drums")
 			if !p.stageMix.chain {
 				lines = append(lines, "[ Slower   ] Faster  (40–240 BPM)")
 			}
-			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volume auto-save on exit")
+			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volume auto-save on exit", "4/4 · Same key stops, other swaps")
 		}
 		if p.hasGainMemory() {
 			lines = append(lines, "a Switch gain A/B · [ ] marks active", "Only INPUT and OUTPUT switch.")
