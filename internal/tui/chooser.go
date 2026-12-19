@@ -61,9 +61,10 @@ type searchableNAM struct {
 	label  string
 }
 
-func newSearchableNAM(path, hash string) searchableNAM {
-	label := filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
-	return searchableNAM{namChoice{path, hash}, strings.ToLower(label)}
+func newSearchableNAM(e library.Entry) searchableNAM {
+	label := filepath.Base(filepath.Dir(e.Path)) + "/" + filepath.Base(e.Path)
+	fields := []string{label, e.Kind, e.Name, e.Author, e.Make, e.Model, e.Gear}
+	return searchableNAM{namChoice{e.Path, e.Hash}, strings.ToLower(strings.Join(fields, " "))}
 }
 
 type namStage string
@@ -88,7 +89,8 @@ type chooser struct {
 	cancel                               context.CancelFunc
 	entries                              []searchableNAM
 	visible                              []namChoice
-	selected                             namChoice
+	selected, beforeSearch               namChoice
+	matches                              int
 	query, editing, text, status, folder string
 	input                                fieldInput
 	list                                 rows[namChoice]
@@ -243,22 +245,37 @@ func (p panel) scanChoices() tea.Cmd {
 }
 
 func (r *scanResult) add(e library.Entry) {
-	item := newSearchableNAM(e.Path, e.Hash)
-	if e.Kind == "rig" {
-		item.label += " " + strings.ToLower(e.Name)
-	}
+	item := newSearchableNAM(e)
 	r.info[item.choice] = e
 	r.entries = append(r.entries, item)
 }
 
 func (c *chooser) filter() {
 	c.visible = slices.Grow(c.visible[:0], len(c.entries)+2)
-	query := strings.ToLower(c.query)
-	for _, e := range c.entries {
-		if strings.Contains(e.label, query) {
-			c.visible = append(c.visible, e.choice)
-		}
+	query := c.query
+	if c.editing == "Search" {
+		query = c.text
 	}
+	words := strings.Fields(strings.ToLower(query))
+entries:
+	for _, e := range c.entries {
+		for _, word := range words {
+			if !strings.Contains(e.label, word) {
+				continue entries
+			}
+		}
+		c.visible = append(c.visible, e.choice)
+	}
+	c.matches = len(c.visible)
+	if c.editing != "Search" {
+		c.appendActions()
+	}
+	if !slices.Contains(c.visible, c.selected) {
+		c.selected = namChoice{}
+	}
+}
+
+func (c *chooser) appendActions() {
 	if c.cab {
 		c.visible = append(c.visible, localCab)
 		if c.hasCab {
@@ -272,9 +289,31 @@ func (c *chooser) filter() {
 	} else if !c.rig {
 		c.visible = append(c.visible, localNAM, dryNAM)
 	}
-	if !slices.Contains(c.visible, c.selected) {
-		c.selected = namChoice{}
+}
+
+func (c *chooser) editText(msg tea.Msg, limit int) {
+	text := c.input.edit(c.text, msg, limit)
+	if text == c.text {
+		return
 	}
+	c.text = text
+	if c.editing == "Search" {
+		c.filter()
+		if c.selected.path == "" && c.matches > 0 {
+			c.selected = c.visible[0]
+		}
+	}
+}
+
+func (c *chooser) finishSearch(apply bool) {
+	if apply {
+		c.query, c.status = strings.TrimSpace(c.text), ""
+	} else {
+		c.selected = c.beforeSearch
+	}
+	c.editing = ""
+	c.filter()
+	c.list.reset(c.visible)
 }
 
 func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
@@ -375,6 +414,10 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p.keepKey(msg)
 	}
 	if key == "esc" {
+		if c.editing == "Search" {
+			c.finishSearch(false)
+			return p, nil
+		}
 		if c.editing != "" {
 			c.editing = ""
 			return p, nil
@@ -538,27 +581,42 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	choice := c.selected
+	if c.editing == "Search" {
+		switch key {
+		case "enter":
+			c.finishSearch(true)
+		case "ctrl+u":
+			c.input = fieldInput{}
+			c.text = ""
+			c.filter()
+			if c.matches > 0 {
+				c.selected = c.visible[0]
+			}
+		case "up", "down", "pgup", "pgdown":
+			if c.matches > 0 {
+				i := slices.Index(c.visible, c.selected)
+				if i < 0 {
+					i = 0
+				} else {
+					i = scrollTop(key, i, max(1, p.height-6), c.matches-1)
+				}
+				c.selected = c.visible[i]
+			}
+		default:
+			c.editText(msg, 4096)
+		}
+		return p, nil
+	}
 	if c.editing != "" {
 		switch key {
 		case "enter":
-			if c.editing == "Search" {
-				c.query = c.text
-				c.filter()
-				c.list.reset(c.visible)
-				c.selected = namChoice{}
-				if len(c.visible) > 0 && c.visible[0].hash != "" {
-					c.selected = c.visible[0]
-				}
-				c.editing = ""
-				return p, nil
-			}
 			if c.text == "" {
 				return p, nil
 			}
 			c.editing = ""
 			return p.loadCapture(c.text, "")
 		default:
-			c.text = c.input.edit(c.text, msg, 4096)
+			c.editText(msg, 4096)
 		}
 		return p, nil
 	}
@@ -572,7 +630,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-	case "up", "down", "home", "end":
+	case "up", "down", "home", "end", "pgup", "pgdown":
 		if len(c.visible) > 0 {
 			i := c.list.move(msg, slices.Index(c.visible, c.selected), max(1, p.height-6))
 			c.selected = c.visible[i]
@@ -604,7 +662,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			p.pendingInput = &msg
 			return p, nil
 		}
-		c.editing, c.text, c.status = "Search", c.query, ""
+		c.beforeSearch = c.selected
+		c.editing, c.text, c.input = "Search", c.query, fieldInput{}
+		c.filter()
 	case "enter":
 		if choice == localNAM || choice == localCab {
 			if !p.muted {
@@ -807,7 +867,8 @@ func (p panel) chooserLines(w int, state string) []string {
 		title += "  Bypass"
 	}
 	lines := []string{title, "Loaded: " + current}
-	if c.hasCab && !c.cab && c.stage == "" && p.height >= 11 {
+	searching := c.editing == "Search"
+	if !searching && c.hasCab && !c.cab && c.stage == "" && p.height >= 11 {
 		lines = append(lines, "Replaces current Cab: "+p.cabName())
 	}
 	if p.amp != nil && p.amp.Disabled != "" {
@@ -835,7 +896,12 @@ func (p panel) chooserLines(w int, state string) []string {
 	}
 	tabs := toneTabs
 	tabs[c.tab] = accent.Render("[" + tabs[c.tab] + "]")
-	if c.stage != "" {
+	if searching {
+		// Keep three header rows so the field and page size stay fixed.
+		if len(lines) == 2 {
+			lines = append(lines, "Match all words in any order")
+		}
+	} else if c.stage != "" {
 		target := c.pedalPosition()
 		if c.stage == ampStage {
 			target = "Add amp"
@@ -891,21 +957,17 @@ func (p panel) chooserLines(w int, state string) []string {
 		}
 		return append(lines, "Edit stages in Rig Library", "F8 Signal flow · Advanced editing", "Enter Open muted  Esc Back")
 	}
-	if c.editing != "" {
-		action := "Enter Search  Esc Cancel"
-		if c.editing == "Path" {
-			action = "Enter Load muted  Esc Cancel"
-			if c.stage == ampStage {
-				lines = append(lines, "Choose an amp .nam")
-			} else if c.stage == pedalStage {
-				lines = append(lines, "Choose a pedal .nam")
-			} else if !c.cab {
-				lines = append(lines, "Cabinet unknown · no IR added")
-			} else {
-				lines = append(lines, "48 kHz WAV · up to 4096 samples")
-			}
+	if c.editing == "Path" {
+		if c.stage == ampStage {
+			lines = append(lines, "Choose an amp .nam")
+		} else if c.stage == pedalStage {
+			lines = append(lines, "Choose a pedal .nam")
+		} else if !c.cab {
+			lines = append(lines, "Cabinet unknown · no IR added")
+		} else {
+			lines = append(lines, "48 kHz WAV · up to 4096 samples")
 		}
-		return append(lines, c.editing, c.input.view(c.text, w), action)
+		return append(lines, c.editing, c.input.view(c.text, w), "Enter Load muted  Esc Cancel")
 	}
 	status := "Cabinet unknown · no IR added"
 	if c.stage == ampStage {
@@ -919,7 +981,11 @@ func (p panel) chooserLines(w int, state string) []string {
 	} else if e, ok := c.info[c.selected]; ok {
 		status = "NAM Capture · " + assetRole(e) + " · no IR added"
 	}
+	count := fmt.Sprintf("%d/%d", c.matches, len(c.entries))
 	switch {
+	case searching:
+		prefix := "Search " + count + "  "
+		status = prefix + c.input.view(c.text, max(1, w-len(prefix)))
 	case c.scanning || c.loading:
 		status = c.wait.View() + " " + c.status
 	case c.status != "":
@@ -927,12 +993,12 @@ func (p panel) chooserLines(w int, state string) []string {
 	case c.folder != "":
 		status = c.folder
 	case c.query != "":
-		status = "Search: " + cleanLabel(c.query)
-		if len(c.visible) == 0 || c.visible[0].hash == "" {
-			status = "No matches · / Search"
+		status = "Search " + count + "  " + cleanLabel(c.query)
+		if c.matches == 0 {
+			status = "No matches · / Search  " + cleanLabel(c.query)
 		}
 	}
-	if !c.cab && c.stage == "" && !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
+	if !searching && !c.cab && c.stage == "" && !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
 		lines = append(lines, "k Keep in My Tones · current NAM")
 	}
 	lines = append(lines, status)
@@ -942,7 +1008,15 @@ func (p panel) chooserLines(w int, state string) []string {
 		if w >= minPaneWidth {
 			width = (w - 3) / 2
 		}
-		left := c.list.lines(slices.Index(c.visible, c.selected), width, n, c.toneLabel)
+		cursor := slices.Index(c.visible, c.selected)
+		list := c.list
+		if searching {
+			// Only build rows for the current page while the filter is changing.
+			start := max(0, cursor) / n * n
+			list.reset(c.visible[start:min(start+n, c.matches)])
+			cursor -= start
+		}
+		left := list.lines(cursor, width, n, c.toneLabel)
 		if width < w && len(c.selected.hash) == 64 {
 			e := c.info[c.selected]
 			right := []string{"Selected NAM Capture", cleanLabel(filepath.Base(c.selected.path)), cleanLabel(filepath.Dir(c.selected.path)), "SHA256", c.selected.hash[:32], c.selected.hash[32:], "Role " + assetRole(e), "Author " + known(e.Author), "Source " + known(e.Source), "Terms " + known(e.License)}
@@ -961,6 +1035,13 @@ func (p panel) chooserLines(w int, state string) []string {
 			left = joinPanes(left, right, width, w-width-3)
 		}
 		lines = append(lines, left...)
+	}
+	if searching {
+		if c.matches == 0 {
+			lines = append(lines, "No matches")
+		}
+		lines = append(lines, make([]string, max(0, p.height-len(lines)-2))...)
+		return append(lines, "↑↓ Select  PgUp/PgDn  Ctrl+U Clear", strong.Render("Enter Apply filter  Esc Cancel"))
 	}
 	if c.loading || c.scanning {
 		return append(lines, "Esc Cancel")
