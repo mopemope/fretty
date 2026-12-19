@@ -144,3 +144,13 @@ func TestDemoStandalone(t *testing.T) {
 	}
 	panelView(t, p, "Ember 45.nam")
 }
+
+func TestCompactTonesHints(t *testing.T) {
+	p := ampPanel(t.TempDir())
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	for _, p.width = range []int{38, 39, 40, 80} {
+		if view := panelView(t, p, "F5 Rescan", "Enter Type path", "Esc Back"); strings.Contains(view, "a I") {
+			t.Fatal(view)
+		}
+	}
+}

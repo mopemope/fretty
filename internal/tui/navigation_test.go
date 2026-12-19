@@ -301,3 +301,79 @@ func TestContextHelpScroll(t *testing.T) {
 		t.Fatal(p.helpTop)
 	}
 }
+
+func TestAmpFocusHints(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.browser = nil
+	port := ampPanel(t.TempDir())
+	p.amp, p.latest = port.amp, port.latest
+	key := func(k rune) { sendLibrary(&p, k) }
+	for _, p.width = range []int{38, 39, 40, 53, 54, 67, 68, 80} {
+		p.height = 10
+		panelView(t, p, "Enter Chain", "1–4 Knobs", "PRE", "POST", "m Mute", "6 Amp ON")
+		key('6')
+		panelView(t, p, "6 Amp OFF", "Enter Chain")
+		key('6')
+		key('b')
+		panelView(t, p, "b Resume Rig")
+		key('?')
+		panelView(t, p, "b Resume Rig")
+		if body := strings.Join(p.helpBody(p.contentWidth()), "\n"); strings.Contains(body, "Enter Chain") || strings.Contains(body, "x Mix") || strings.Contains(body, "6 Amp") {
+			t.Fatal(body)
+		}
+		key(tea.KeyEsc)
+		key('b')
+		key(tea.KeyEnter)
+		p.held.Input = 1
+		if view := panelView(t, p, "Esc Done", "CLIP", "m Mute"); strings.Contains(view, "x Mix") {
+			t.Fatal(view)
+		}
+		key('r')
+		key('?')
+		panelView(t, p, "Help / Chain", "←→ Stage", "↑↓ Adjust", "Esc Done")
+		key(tea.KeyEsc)
+		key(tea.KeyEsc)
+		key('x')
+		key('?')
+		panelView(t, p, "Help / Mix", "↑↓ Stage", "←→ Adjust", "Esc Done")
+		key(tea.KeyEsc)
+		key(tea.KeyEsc)
+		key('2')
+		panelView(t, p, "Esc Quit")
+		key(tea.KeyUp)
+		key('e')
+		key('?')
+		panelView(t, p, "Esc Back to Amp")
+		for _, hint := range []string{"n Amp", "s Save", "p Pedal", "c Cab", "w Next AI"} {
+			if strings.Contains(strings.Join(p.helpBody(p.contentWidth()), "\n"), hint) {
+				t.Fatal(hint)
+			}
+		}
+		key(tea.KeyEsc)
+		key(tea.KeyEsc)
+	}
+}
+
+func TestAvailableActionHints(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, "[ ] Move")
+	sendLibrary(&p, tea.KeyRight)
+	if view := panelView(t, p, "Enter Replace"); strings.Contains(view, "[ ] Move") {
+		t.Fatal(view)
+	}
+	sendLibrary(&p, '?')
+	if view := panelView(t, p, "Help / Chain"); strings.Contains(view, "[ ] Move pedal") {
+		t.Fatal(view)
+	}
+
+	p = aiPanel(t)
+	panelView(t, p, "w Next AI")
+	p.amp.AI.Presets[1].Rig = nil
+	for _, p.help = range []bool{false, true} {
+		if view := panelView(t, p); strings.Contains(view, "w Next AI") {
+			t.Fatal(view)
+		}
+	}
+}

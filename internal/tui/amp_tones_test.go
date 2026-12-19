@@ -27,6 +27,9 @@ func TestAmpTonesRig(t *testing.T) {
 	p.width, p.height = 80, 24
 	deliverAmp(t, &p, sendLibrary(&p, 'o'))
 	panelView(t, p, "NAM   Full Rig.nam", "RIG   Club Lead")
+	p.width, p.height = 38, 10
+	panelView(t, p, "r Rigs", "a Info", "Esc Back")
+	p.width, p.height = 80, 24
 	sendLibrary(&p, 'r')
 	panelView(t, p, "Selected Rig", "one.toml", "saved gains IN +4 OUT -13 dB")
 	sendLibrary(&p, 'a')

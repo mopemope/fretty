@@ -991,12 +991,17 @@ func (p panel) chooserLines(w int, state string) []string {
 		lines = append(lines, make([]string, room-1)...)
 		lines = append(lines, section("KEYS", w))
 	}
-	help := shortHelp(binding("↑↓", "Select"), binding("/", "Search"), binding("F5", "Rescan"), binding("a", "Info"))
+	info := ""
+	if _, ok := c.info[c.selected]; ok && !p.take.Busy() {
+		info = "  a Info"
+	}
+	rigs := ""
 	if c.hasRigs {
-		help = "↑↓ Select  r Rigs  / Search  F5 Rescan  a Info"
-		if w < ansi.StringWidth(help) {
-			help = "↑↓ r Rigs  / Search  F5 Scan  a Info"
-		}
+		rigs = "  r Rigs"
+	}
+	help := "↑↓ Select" + rigs + "  / Search  F5 Rescan" + info
+	if ansi.StringWidth(help) > w {
+		help = "↑↓" + rigs + " / Search  F5 Scan" + info
 	}
 	lines = append(lines, help)
 	return append(lines, strong.Render(footer))
