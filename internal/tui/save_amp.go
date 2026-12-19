@@ -69,7 +69,17 @@ func (p panel) saveRigLines(w int, state string) []string {
 		}
 	}
 	lines := []string{accent.Render(title) + "  " + state}
-	if w >= 54 && p.height >= 19 && p.hasKnobs() {
+	if len(c.changes) > 0 {
+		page, _ := p.changePage(w, "")
+		spare := p.changeRoom() - len(page)
+		if w >= 54 && spare >= 6 && p.hasKnobs() {
+			lines = append(lines, p.signalRack(w, 6)...)
+		} else if spare > 0 {
+			lines = append(lines, cleanLabel(model))
+		}
+		lines = append(lines, page...)
+		lines = append(lines, section("DESTINATION", w))
+	} else if w >= 54 && p.height >= 19 && p.hasKnobs() {
 		lines = append(lines, p.signalRack(w, 6)...)
 		p.knob = 0
 		p.stageMix = stageMixFocus{}
@@ -125,7 +135,7 @@ func (p panel) saveRigLines(w int, state string) []string {
 
 func (p *panel) openAmpSave(overwrite bool) {
 	p.muteFor("Save")
-	p.chooser = &chooser{saveRig: true, overwrite: overwrite}
+	p.chooser = &chooser{saveRig: true, overwrite: overwrite, changes: p.saveChanges()}
 	if !overwrite {
 		p.chooser.editing = "Name"
 	}
@@ -137,6 +147,10 @@ func (p panel) saveRigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	key := msg.Keystroke()
+	if len(c.changes) > 0 && (key == "up" || key == "down" || key == "pgup" || key == "pgdown") {
+		_, c.changeTop = p.changePage(p.contentWidth(), key)
+		return p, nil
+	}
 	if key == "esc" {
 		p.cancelChooser()
 		return p, nil

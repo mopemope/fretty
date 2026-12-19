@@ -48,12 +48,12 @@ func (p *panel) attachAmp(port *AmpPort) {
 
 func (p *panel) markAmpClean() {
 	p.chainChanged = false
-	base := &ampBaseline{memory: p.savedGainMemory(), input: p.input, output: p.output}
+	base := &ampBaseline{memory: p.savedGainMemory(), input: p.input, output: p.output, edit: p.ampState().edit}
 	if p.demoTick != nil {
 		base.demo = p.demoSnapshot(p.demoSource)
+		base.rig = &dsp.Rig{Blocks: p.demoBlocks()}
 	} else {
 		base.rig = p.ampSnapshot().Rig
-		base.edit = p.controls.Settings()
 	}
 	p.baseline = base
 }
