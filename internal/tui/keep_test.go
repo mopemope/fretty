@@ -3,12 +3,14 @@ package tui
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty.go/internal/assetcredit"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
@@ -59,6 +61,7 @@ func TestLocalAuditionKeep(t *testing.T) {
 	panelView(t, p, "Public TONE3000")
 	field("https://tone3000.com/tones/demo")
 	field("Personal use")
+	field("") // role
 	panelView(t, p, "Confirm and save")
 	sendLibrary(&p, tea.KeyEnd)
 	panelView(t, p, "Personal use")
@@ -71,6 +74,7 @@ func TestLocalAuditionKeep(t *testing.T) {
 		field("Creator")
 		field("https://tone3000.com/tones/demo")
 		field("Personal use")
+		field("")
 		cmd := sendLibrary(&p, tea.KeyEnter)
 		if sendLibrary(&p, tea.KeyEnter) != nil {
 			t.Fatal("duplicate write")
@@ -231,6 +235,94 @@ func TestHeadGuideRejectsExplicitCombinedCapture(t *testing.T) {
 		sendLibrary(&p, tea.KeyEsc)
 		if p.browser.unsaved() {
 			t.Fatal("added second cabinet")
+		}
+	}
+}
+
+// keepPanel loads a synthetic capture with the given metadata muted, then
+// opens Tones with the trial still staged, ready for k.
+func keepPanel(t *testing.T, meta map[string]any) (p panel, dir, hash string) {
+	t.Helper()
+	path, data := testCapture(t, t.TempDir())
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["metadata"] = meta
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir = t.TempDir()
+	p = ampPanel(dir)
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	sendLibrary(&p, tea.KeyTab)
+	sendLibrary(&p, tea.KeyEnter)
+	applyPackMessage(&p, tea.PasteMsg{Content: path})
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	audition := p.amp.Next.Audition
+	p = ampPanel(dir)
+	p.amp.Audition = audition
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	deliverAmp(t, &p, sendLibrary(&p, 'k'))
+	return p, dir, audition.Hash
+}
+
+func TestKeepPrefillAndRole(t *testing.T) {
+	p, dir, hash := keepPanel(t, map[string]any{"modeled_by": "Test Author", "license": "CC BY 4.0", "gear_type": "Full Rig"})
+	panelView(t, p, "Test Author")
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, "Source")
+	applyPackMessage(&p, tea.PasteMsg{Content: "https://www.tone3000.com/tones/test-1"})
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, "CC BY 4.0")
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, "Role", "> 1 Amp+Cab", "2 Head", "3 Unknown")
+	sendLibrary(&p, 'x')
+	applyPackMessage(&p, tea.PasteMsg{Content: "zzz"})
+	sendLibrary(&p, '2')
+	panelView(t, p, "> 2 Head")
+	sendLibrary(&p, '1')
+	panelView(t, p, "> 1 Amp+Cab")
+	sendLibrary(&p, tea.KeyEnter)
+	sendLibrary(&p, tea.KeyEnd)
+	panelView(t, p, "Role Amp+Cab", "Confirm and save")
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	dest := p.chooser.selected.path
+	r, state := assetcredit.ReadReceipt(dest, hash)
+	if state != assetcredit.Verified || r.Role != "amp_cab" || r.Author != "Test Author" || r.License != "CC BY 4.0" {
+		t.Fatal(r, state)
+	}
+	if filepath.Dir(dest) != dir {
+		t.Fatal(dest)
+	}
+}
+
+func TestKeepRoleUnknownAndCancel(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		p, dir, hash := keepPanel(t, map[string]any{"modeled_by": "Test Author", "license": "Personal use", "gear_type": "amp"})
+		sendLibrary(&p, tea.KeyEnter)
+		applyPackMessage(&p, tea.PasteMsg{Content: "https://www.tone3000.com/tones/test-1"})
+		sendLibrary(&p, tea.KeyEnter)
+		sendLibrary(&p, tea.KeyEnter)
+		panelView(t, p, "Role", "> 3 Unknown")
+		if cancel {
+			sendLibrary(&p, tea.KeyEsc)
+			if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+				t.Fatal(files, err)
+			}
+			continue
+		}
+		sendLibrary(&p, tea.KeyEnter)
+		sendLibrary(&p, tea.KeyEnd)
+		panelView(t, p, "Role Unknown")
+		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+		r, state := assetcredit.ReadReceipt(p.chooser.selected.path, hash)
+		if state != assetcredit.Verified || r.Role != "" {
+			t.Fatal(r, state)
 		}
 	}
 }

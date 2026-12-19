@@ -475,3 +475,21 @@ func TestCombinedRoots(t *testing.T) {
 		t.Fatal(only, err)
 	}
 }
+
+func TestInspectNAMRejectsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "a.nam")
+	if err := os.WriteFile(real, []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "b.nam")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if e, err := InspectNAM(real); err != nil || len(e.Hash) != 64 || e.Author != "A" {
+		t.Fatal(e, err)
+	}
+	if _, err := InspectNAM(link); err == nil {
+		t.Fatal("symlink accepted")
+	}
+}

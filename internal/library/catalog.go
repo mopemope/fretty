@@ -451,6 +451,23 @@ func InspectKeptNAM(path, hash string) (Entry, error) {
 	return e, nil
 }
 
+// InspectNAM reads a regular, non-symlink NAM file without any receipt of its own.
+func InspectNAM(path string) (Entry, error) {
+	e := Entry{Kind: "nam", Path: path, Name: filepath.Base(path)}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return Entry{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return Entry{}, errors.New("not a regular file")
+	}
+	if err := e.inspect(); err != nil {
+		return Entry{}, err
+	}
+	e.Bytes = info.Size()
+	return e, nil
+}
+
 // CheckMetadata verifies that the catalog can inspect an incoming NAM.
 func CheckMetadata(data []byte) error {
 	var e Entry
