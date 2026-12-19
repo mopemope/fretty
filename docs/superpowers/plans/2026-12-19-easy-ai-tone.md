@@ -42,7 +42,7 @@
 ### Task 1: Record a confirmed role in the import receipt
 
 **Files:**
-- Modify: `internal/assetcredit/credit.go`, `internal/library/catalog.go`, `internal/toneplan/import.go`, `internal/tui/keep.go` (call site only)
+- Modify: `internal/assetcredit/credit.go`, `internal/library/catalog.go`, `internal/toneplan/import.go`, `internal/tui/keep.go` and `internal/tui/get_nam_test.go` (`KeepNAM` call sites only)
 - Create: `internal/assetcredit/credit_test.go`
 - Test: `internal/toneplan/keep_test.go`
 
@@ -83,7 +83,7 @@ Expected: FAIL to compile (`ReadReceipt`, `Role` undefined, wrong `KeepNAM` arit
   - It returns `Invalid` for `!assetcredit.ValidRole(role)` before touching disk.
   - It writes `assetcredit.Receipt{Credit: …, SHA: hash, Role: role}`.
   - `Import` passes `""`. `KeepNAM` passes its new `role`.
-  - `internal/tui/keep.go` passes `""` until Task 4.
+  - `internal/tui/keep.go` and `internal/tui/get_nam_test.go` pass `""`. Task 4 changes `keep.go` to pass the confirmed role.
 
 - [ ] **Step 4: Run the tests and confirm they pass**
 
@@ -93,7 +93,7 @@ Expected: PASS. Check that the `-run` filter from Step 2 matched both tests (`-v
 - [ ] **Step 5: Commit**
 
 ```bash
-git add internal/assetcredit internal/library/catalog.go internal/toneplan/import.go internal/toneplan/keep_test.go internal/tui/keep.go
+git add internal/assetcredit internal/library/catalog.go internal/toneplan/import.go internal/toneplan/keep_test.go internal/tui/keep.go internal/tui/get_nam_test.go
 git commit -m "Record a user-confirmed cabinet role in import receipts"
 ```
 
@@ -134,7 +134,7 @@ SearchLink("bad\x00", config.Audio{}) == want
 - Write one NAM plus a Verified receipt with `"role":"amp_cab"`.
 - `{"query":"<its name>"}` returns `Status == "candidates"` and `Candidates[0].Role == "amp_cab"`.
 - Resubmitting `{"amp":{"id":…,"sha256":…}}` with no role returns `Status == "ready"` and a non-nil `PlanResult`.
-- The same file without a role in the receipt still returns `confirm_role` (status `unknown_role`, the existing value).
+- The same file without a role in the receipt still returns `NextAction == "confirm_role"` with `Status == "role_confirmation_required"` (the existing `Unknown` code).
 
 - [ ] **Step 2: Run the tests and confirm they fail**
 
