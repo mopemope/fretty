@@ -24,6 +24,10 @@ func (p *panel) attachAmp(port *AmpPort) {
 	if port == nil {
 		return
 	}
+	if port.Notice != "" {
+		p.saveNotice, port.Notice = port.Notice, ""
+		p.muteReason = "Load"
+	}
 	// The stream opened. Consume the handoff even when the last stage
 	// was removed, so a later load from dry never inherits stale edits.
 	resume := port.resume

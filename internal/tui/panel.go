@@ -61,7 +61,7 @@ type panel struct {
 	baseline                 *ampBaseline
 	chainChanged             bool
 	rigSource                config.Preset
-	saveNotice               string
+	saveNotice, muteReason   string
 	pendingAI                string
 	aiTicks                  int
 	knob                     int
@@ -78,7 +78,9 @@ type panel struct {
 
 func newPanel(controls *dsp.Controls, name string, preset config.Preset) panel {
 	controls.SetMuted(true)
-	return panelFor(controls, name, preset, true)
+	p := panelFor(controls, name, preset, true)
+	p.muteReason = "Startup"
+	return p
 }
 
 func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted bool) panel {
@@ -172,8 +174,22 @@ func (p *panel) mute(on bool) {
 			b.pending.fade.Mono.SetMuted(true)
 		}
 	}
+	p.muteReason = ""
 	p.muted = on
 	p.controls.SetMuted(on)
+}
+
+func (p *panel) muteFor(reason string) {
+	p.mute(true)
+	p.muteReason = reason
+}
+
+// Interruptions still stop recording and click when already muted.
+func (p *panel) interruptMute(reason string) {
+	if p.muted {
+		reason = p.muteReason
+	}
+	p.muteFor(reason)
 }
 
 func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -300,7 +316,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.browser.closeTone3000()
 			p.browser.interruptSwitch()
 			p.editNotice = ""
-			p.mute(true)
+			p.interruptMute("Window too small")
 		}
 	case tea.FocusMsg:
 		p.blurred = false
@@ -310,7 +326,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.chooser == nil && !p.menuOpen && p.rigSlots == nil && p.browser.inactive() {
 			p.stopRecording()
 		} else {
-			p.mute(true)
+			p.interruptMute("Focus lost")
 		}
 		p.help, p.menuOpen = false, false
 		p.rigSlots = nil
@@ -331,7 +347,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.browser.closeTone3000()
 		}
 		if p.blurred && key == "m" {
-			p.mute(true)
+			p.muteFor("Manual")
 			return p, nil
 		}
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
@@ -355,7 +371,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			case "m":
 				p.pendingInput = nil
-				p.mute(true)
+				p.muteFor("Text entry")
 				return p.Update(*pending)
 			default:
 				return p, nil
@@ -374,7 +390,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.saveNotice = "Stop recording and wait for save"
 				return p, nil
 			}
-			p.mute(true)
+			p.muteFor("Save")
 			p.chooser = &chooser{saveRig: true, editing: "Name", overwrite: key == "s" && p.hasSavedRig()}
 			if p.chooser.overwrite {
 				p.chooser.editing = ""
@@ -464,9 +480,6 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		p.clearSwitchNotice()
-		if p.amp != nil {
-			p.amp.Notice = ""
-		}
 		if key == rigSlotsKey && !msg.IsRepeat && p.canOpenRigSlots() {
 			p.openRigSlots()
 			return p, nil
@@ -625,7 +638,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.meterModeChanged = true
 			}
 		case "m":
-			p.mute(true)
+			p.muteFor("Manual")
 		case "u":
 			if !msg.IsRepeat {
 				p.mute(false)

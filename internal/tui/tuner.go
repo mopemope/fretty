@@ -221,6 +221,9 @@ func (p panel) tunerLines(w int, state string) []string {
 	if p.height == 10 && clip != "" {
 		gauge = tunerGauge(pitch, w-ansi.StringWidth(clip)-2) + "  " + clip
 	}
+	if pitch.Hz == 0 && p.interrupted() {
+		hint = "Muted · " + p.muteReason
+	}
 	lines = append(lines, center(gauge), center(hint))
 	if p.height >= 12 || (p.height == 11 && clip != "") {
 		lines = append(lines, center(clip))

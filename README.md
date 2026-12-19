@@ -189,6 +189,8 @@ On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with 
 
 **Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes input and output gain, Gate, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
 
+Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. The result stays visible until the next key. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.
+
 **o Tones** warns before a full load replaces your edits. Press Esc to go back and save with `s` or Shift+S. Loading and quitting still work without a confirmation prompt. Changes to individual stages keep the current edit session.
 
 - **n Amp** replaces just the amp NAM. Choose a capture from `model_dir` or **Open local .nam…**. The list includes all usable NAMs. Use Tab to select the target if the Rig has multiple amp stages. Unclassified NAMs are eligible too. Press Enter to apply muted or Esc to cancel. The pedal, Cab IR, Gate, EQ, gains and stage settings stay in place. Check whether the new capture already includes a cabinet and check levels before unmuting. Use **o Tones** to switch the entire sound.

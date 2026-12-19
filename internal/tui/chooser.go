@@ -42,6 +42,7 @@ type AmpPort struct {
 }
 
 type AmpRestart struct {
+	Notice      string
 	PreviousRig config.Preset
 	PreviousAI  *AIProposal
 	Audition    Audition
@@ -142,8 +143,21 @@ func (p *panel) openChooser(cab bool) tea.Cmd {
 // A confirmed disk write owns the save dialog until its result arrives.
 func (p *panel) interruptChooser() {
 	if c := p.chooser; c == nil || !c.saveRig || !c.loading {
-		p.closeChooser()
+		p.cancelChooser()
 	}
+}
+
+const loadCanceled = "Load canceled · previous tone kept"
+
+func (p *panel) cancelChooser() {
+	if c := p.chooser; c != nil {
+		if c.saveRig {
+			p.saveNotice = "Save canceled"
+		} else if c.loading {
+			p.saveNotice = loadCanceled
+		}
+	}
+	p.closeChooser()
 }
 
 func (p *panel) closeChooser() {
@@ -354,6 +368,9 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	}
 	c.loading = false
 	p.refreshRecording()
+	if p.take.Busy() || msg.err != nil {
+		p.saveNotice = "Load failed · previous tone kept"
+	}
 	if p.take.Busy() {
 		c.status = "Stop recording and wait for save"
 		return p, nil
@@ -378,11 +395,31 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	if c.stage != "" || c.cab || c.removeAt > 0 {
 		p.amp.resume = p.baseline
 	}
+	msg.next.Notice = c.loadNotice(msg.next.Preset)
 	msg.next.PreviousAI = p.amp.AI
 	p.amp.Next = &msg.next
 	p.amp.AI = msg.ai
 	p.quitting = true
 	return p, tea.Quit
+}
+
+func (c *chooser) loadNotice(q config.Preset) string {
+	switch {
+	case c.removeAt > 0:
+		return "Stage removed"
+	case c.cab:
+		return "Cab updated"
+	case c.stage == pedalStage:
+		return "Pedal chain updated"
+	case c.stage == ampStage:
+		return "Amp updated"
+	case q.Rig != nil:
+		return "Loaded Rig · " + cleanLabel(q.Name)
+	case q.ModelFile != "":
+		return "Loaded NAM · " + cleanLabel(filepath.Base(q.ModelFile))
+	default:
+		return "Loaded dry input"
+	}
 }
 
 func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -404,7 +441,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if key == "esc" {
 			c.details = nil
 		} else if key == "m" {
-			p.mute(true)
+			p.muteFor("Manual")
 		} else {
 			c.details.move(key, p.contentWidth(), p.height)
 		}
@@ -429,11 +466,11 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.editing = ""
 			return p, nil
 		}
-		p.closeChooser()
+		p.cancelChooser()
 		return p, nil
 	}
 	if key == "m" && c.editing == "" {
-		p.mute(true)
+		p.muteFor("Manual")
 		if c.scanning {
 			c.cancel()
 			c.cancel = nil
@@ -443,6 +480,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if c.loading {
 			c.loading = false
 			c.status = "Canceled"
+			p.saveNotice = loadCanceled
 		}
 		return p, nil
 	}
@@ -696,7 +734,8 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (p *panel) beginCapture() captureResult {
 	c := p.chooser
-	p.mute(true)
+	p.muteFor("Load")
+	p.saveNotice = ""
 	c.id++
 	c.loading, c.status = true, "Preparing…  Esc Cancel"
 	in, out := p.controls.GainTargets()

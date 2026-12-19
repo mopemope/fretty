@@ -119,7 +119,8 @@ func (p panel) removeBlock() (tea.Model, tea.Cmd) {
 	i := c.removeAt - 1
 	blocks := p.switchBlocks()
 	if p.demoTick != nil {
-		p.mute(true)
+		p.muteFor("Load")
+		p.saveNotice = "Stage removed"
 		p.removeDemoBlock(i)
 		p.stageMix = stageMixFocus{}
 		p.closeChooser()
