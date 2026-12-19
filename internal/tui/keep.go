@@ -140,7 +140,7 @@ func (p panel) keepKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		src, dest, credit := p.amp.Audition, f.dest, toneplan.Credit(f.credit)
 		return p, func() tea.Msg {
 			defer cancel()
-			e, err := toneplan.KeepNAM(ctx, cfg, src.Path, dest, src.Hash, credit)
+			e, err := toneplan.KeepNAM(ctx, cfg, src.Path, dest, src.Hash, credit, "")
 			return keepResult{form: f, saved: e, err: err}
 		}
 	}

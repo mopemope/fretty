@@ -31,15 +31,15 @@ type SavedStage struct {
 }
 
 type Entry struct {
-	InputDB, OutputDB                                                  int // Saved gains for the Rig preview.
-	CreditState                                                        assetcredit.State
-	dirs                                                               config.AssetDirs // Reopen a Rig with the same bases used during inspection.
-	Stages                                                             []SavedStage
-	Path, Kind, Name, Author, Make, Gear, Model, Source, License, Hash string
-	Tags                                                               []string
-	Bytes                                                              int64
-	Favorite                                                           bool
-	Recent                                                             int
+	InputDB, OutputDB                                                        int // Saved gains for the Rig preview.
+	CreditState                                                              assetcredit.State
+	dirs                                                                     config.AssetDirs // Reopen a Rig with the same bases used during inspection.
+	Stages                                                                   []SavedStage
+	Path, Kind, Name, Author, Make, Gear, Model, Source, License, Hash, Role string
+	Tags                                                                     []string
+	Bytes                                                                    int64
+	Favorite                                                                 bool
+	Recent                                                                   int
 }
 
 type Exclusion struct {
@@ -433,10 +433,10 @@ func (e *Entry) inspect() error {
 
 // ReadCredit overlays only receipts bound to this snapshot.
 func (e *Entry) ReadCredit() {
-	cr, state := assetcredit.Read(e.Path, e.Hash)
-	e.CreditState = state
+	r, state := assetcredit.ReadReceipt(e.Path, e.Hash)
+	e.CreditState, e.Role = state, ""
 	if state == assetcredit.Verified {
-		e.Author, e.Source, e.License = cr.Author, cr.Source, cr.License
+		e.Author, e.Source, e.License, e.Role = r.Author, r.Source, r.License, r.Role
 	}
 }
 

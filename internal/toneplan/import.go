@@ -34,7 +34,7 @@ var importFailed = errors.New("import_failed")
 
 // Import is a human-only operation. Publish the asset last, with no replacement.
 func Import(cfg config.Config, path string, cr Credit) Result {
-	e, err := importAsset(context.Background(), cfg, path, "", "", cr)
+	e, err := importAsset(context.Background(), cfg, path, "", "", cr, "")
 	if err != nil {
 		return Failure(err)
 	}
@@ -74,7 +74,7 @@ func KeepDestination(dir, path string) (string, error) {
 
 // KeepNAM checks the exact bytes to be published against the stopped-switch
 // audition. A destination change requires another confirmation.
-func KeepNAM(ctx context.Context, cfg config.Config, path, dest, hash string, cr Credit) (library.Entry, error) {
+func KeepNAM(ctx context.Context, cfg config.Config, path, dest, hash string, cr Credit, role string) (library.Entry, error) {
 	var empty library.Entry
 	if len(hash) != 64 || ctx.Err() != nil {
 		return empty, Changed
@@ -86,7 +86,7 @@ func KeepNAM(ctx context.Context, cfg config.Config, path, dest, hash string, cr
 	if target != dest {
 		return empty, errors.New("Name changed · retry Keep")
 	}
-	_, err = importAsset(ctx, cfg, path, dest, hash, cr)
+	_, err = importAsset(ctx, cfg, path, dest, hash, cr, role)
 	switch err {
 	case nil:
 		return library.InspectKeptNAM(dest, hash)
@@ -100,7 +100,7 @@ func KeepNAM(ctx context.Context, cfg config.Config, path, dest, hash string, cr
 	return empty, errors.New("Check model_dir access or name")
 }
 
-func importAsset(ctx context.Context, cfg config.Config, path, dest, expected string, cr Credit) (library.Entry, error) {
+func importAsset(ctx context.Context, cfg config.Config, path, dest, expected string, cr Credit, role string) (library.Entry, error) {
 	var empty library.Entry
 	dir, kind := cfg.ModelDir, "nam"
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -110,7 +110,7 @@ func importAsset(ctx context.Context, cfg config.Config, path, dest, expected st
 	default:
 		return empty, Invalid
 	}
-	if !assetcredit.Credit(cr).Valid() || dir == "" || mentionsDevice(cr.Author, cfg.Audio) || mentionsDevice(cr.Source, cfg.Audio) || mentionsDevice(cr.License, cfg.Audio) {
+	if !assetcredit.ValidRole(role) || !assetcredit.Credit(cr).Valid() || dir == "" || mentionsDevice(cr.Author, cfg.Audio) || mentionsDevice(cr.Source, cfg.Audio) || mentionsDevice(cr.License, cfg.Audio) {
 		return empty, Invalid
 	}
 	if !dsp.DirectAssetPath(dir) {
@@ -149,7 +149,7 @@ func importAsset(ctx context.Context, cfg config.Config, path, dest, expected st
 	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
 		return empty, importFailed
 	}
-	meta, err := json.Marshal(assetcredit.Receipt{Credit: assetcredit.Credit(cr), SHA: hash})
+	meta, err := json.Marshal(assetcredit.Receipt{Credit: assetcredit.Credit(cr), SHA: hash, Role: role})
 	if err != nil {
 		return empty, importFailed
 	}

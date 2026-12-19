@@ -62,7 +62,7 @@ func fixturePublisher(dir, scratch string) func(context.Context, tone3000.Artifa
 		if err = errors.Join(err, f.Close()); err != nil {
 			return library.Entry{}, err
 		}
-		return toneplan.KeepNAM(ctx, cfg, path, filepath.Join(dir, filepath.Base(path)), a.SHA256, toneplan.Credit{Author: a.Author, Source: a.Source, License: a.License})
+		return toneplan.KeepNAM(ctx, cfg, path, filepath.Join(dir, filepath.Base(path)), a.SHA256, toneplan.Credit{Author: a.Author, Source: a.Source, License: a.License}, "")
 	}
 }
 
