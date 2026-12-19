@@ -70,7 +70,7 @@ func (r *rockPattern) strike(beat int, gain float32, kit *drumKit) {
 		if beat == 0 {
 			wave = 0
 		}
-		r.hats[0] = drumVoice{clicks[wave][:], gain}
+		r.hats[0] = drumVoice{countInClicks[wave][:], gain}
 		r.next = beatUnits
 		return
 	}

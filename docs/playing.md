@@ -33,6 +33,7 @@ Press `c` in Rhythm for a one-bar count-in before the next drum start. Four clic
 
 - Without saved settings, the tempo starts at 120 BPM and the click uses the initial OUTPUT gain capped at 0 dB.
 - Adjust tempo (40–240 BPM) and volume (−60 to +12 dB) even while muted. Leave Chain before changing tempo because the bracket keys move pedals there.
+- The standalone click is now about 16 dB louder at the same setting. Start low and use `,` to reduce the volume. The drum kit and its count-in retain their previous levels.
 - The filled dot in `●○○○` marks the current beat. The click accents the first beat. If the click is hard to hear, pause your playing and watch POST.
 - Volume changes apply on the next hit and affect recordings too. OUTPUT and gain A/B affect only the guitar.
 - Muting, shrinking below 38×10 or entering Tuner stops both rhythms. Neither key starts playback while muted. Once live again, press `k` or `d` to restart on beat one.
