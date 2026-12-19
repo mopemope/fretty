@@ -483,3 +483,68 @@ func TestLibraryPlayingAndDraftSameName(t *testing.T) {
 	m, _ := p.Update(cmd())
 	checkLibraryView(t, m.(panel), "Saved new.toml")
 }
+
+func TestLibraryKeyRows(t *testing.T) {
+	p, s := testLibrary(t)
+	sendLibrary(&p, 'i')
+	for _, s.Offline = range []bool{false, true} {
+		for _, size := range [][2]int{{38, 10}, {74, 10}, {80, 24}, {140, 35}} {
+			p.width, p.height = size[0], size[1]
+			view := checkLibraryView(t, p, "Enter Replace stage in draft", "+ Add", "n Role", "z Size", "s Save As")
+			for _, line := range strings.Split(view, "\n") {
+				left, _, _ := strings.Cut(line, " │ ")
+				if strings.Contains(left, "n Role") && strings.Contains(left, "…") {
+					t.Fatal(view)
+				}
+			}
+			if strings.Contains(view, "c Mix") || strings.Contains(view, "v Preview") == s.Offline || strings.Contains(view, "p Apply") == s.Offline {
+				t.Fatal(view)
+			}
+			if p.height >= 24 {
+				checkLibraryView(t, p, "w Branch", "? / role")
+			}
+		}
+	}
+	sendLibrary(&p, 's')
+	if p.browser.prompt != "Save As" {
+		t.Fatal(p.View().Content)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, '?')
+	for _, k := range "/role" {
+		sendLibrary(&p, k)
+	}
+	checkLibraryView(t, p, "NAM role")
+}
+
+func TestLibraryUnavailableKeys(t *testing.T) {
+	p, s := testLibrary(t)
+	sendLibrary(&p, 'i')
+	p.width, p.height = 80, 24
+	b := p.browser
+	b.reselect = true
+	if v := checkLibraryView(t, p, "↑↓ to select"); strings.Contains(v, "Enter Replace") || strings.Contains(v, "+ Add") {
+		t.Fatal(v)
+	}
+	sendLibrary(&p, tea.KeyDown)
+	checkLibraryView(t, p, "Enter Replace")
+	for range 7 {
+		sendLibrary(&p, 'd')
+	}
+	if v := checkLibraryView(t, p, "Enter Replace"); strings.Contains(v, "+ Add") || strings.Contains(v, "d Copy") {
+		t.Fatal(v)
+	}
+	s.Dir = ""
+	if v := checkLibraryView(t, p, "F2 Paths"); strings.Contains(v, "s Save") {
+		t.Fatal(v)
+	}
+	b.draft.Preset.Rig.Blocks = []dsp.Block{{Kind: "ir"}}
+	b.draft.Index = 0
+	if v := checkLibraryView(t, p, "z Role"); strings.Contains(v, "n Role") || strings.Contains(v, "z Size") {
+		t.Fatal(v)
+	}
+	b.draft.Preset.Rig.Blocks = nil
+	if v := checkLibraryView(t, p, "Enter Add to draft"); strings.Contains(v, "x Del") || strings.Contains(v, "w Branch") || strings.Contains(v, "n Role") {
+		t.Fatal(v)
+	}
+}

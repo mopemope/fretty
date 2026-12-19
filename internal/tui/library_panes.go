@@ -239,6 +239,43 @@ func (b *browser) rigRows(compact bool) []string {
 
 const candidateHeading = "↑↓ Selected"
 
+// Keep each key with its label. The selected stage can differ from the
+// candidate in the file list, and only a complete split opens the mixer.
+func (b *browser) stageKeys(width int) string {
+	blocks := b.draft.Preset.Rig.Blocks
+	if len(blocks) == 0 {
+		return ""
+	}
+	stage := blocks[b.draft.Index]
+	mix := ""
+	if b.canOpenMixer() {
+		mix = " c Mix"
+	}
+	keys := "z Role"
+	if stage.Kind == "nam" {
+		size := stage.Size
+		if size == "" {
+			size = "default"
+		}
+		detail := strings.TrimSpace(size + " " + stage.Role)
+		keys = "n Role z Size"
+		for _, label := range []string{"n Role z Size " + detail, "n Role z " + detail, "n Role z Size " + size} {
+			if ansi.StringWidth(label+mix) <= width {
+				keys = label
+				break
+			}
+		}
+	}
+	keys += mix
+	if ansi.StringWidth(keys) > width {
+		return ""
+	}
+	if ansi.StringWidth(keys+" w Branch") <= width {
+		keys += " w Branch"
+	}
+	return keys
+}
+
 func (b *browser) listLines(title, selection, status, warning string, controls []string, width, height, w int, muted bool) []string {
 	e := b.entry()
 	header := []string{title, b.tabBar(width)}
@@ -314,12 +351,17 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		}
 		left = append(left, rig...)
 	}
+	// Keep the history shortcuts visible when there is only one spare row.
+	const keyRows = 2 + 1 + 1 // primary actions, stage keys, library keys
+	sharedStage := false
 	if route != "" {
 		if important && len(left)+len(alerts)+3 == bodyHeight {
 			route = ansi.Truncate(route, 14, "…") + "  " + status
-		} else if muted || b.session.Offline {
-			route += "  " + controls[2]
-			controls = append(controls[:2], controls[3:]...)
+		} else if (muted || b.session.Offline) && len(left)+len(alerts)+2+keyRows > bodyHeight {
+			if keys := b.stageKeys(w - ansi.StringWidth(route) - 2); keys != "" {
+				route += "  " + keys
+				sharedStage = true
+			}
 		}
 		left = append(left, route)
 	}
@@ -328,6 +370,11 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		left = append(left, status)
 	}
 	left = append(left, controls[:2]...)
+	if !sharedStage && len(left) < bodyHeight {
+		if stage := b.stageKeys(w); stage != "" {
+			left = append(left, stage)
+		}
+	}
 	for _, line := range controls[2:] {
 		if len(left) >= bodyHeight {
 			break

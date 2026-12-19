@@ -1554,7 +1554,10 @@ func (b *browser) lines(w, height int, muted bool) []string {
 	if len(blocks) > 0 {
 		x := blocks[b.draft.Index]
 		detail := x.Size
-		selectionHelp = "Enter Replace stage in draft  + Add"
+		selectionHelp = "Enter Replace stage in draft"
+		if len(blocks) < 8 {
+			selectionHelp += "  + Add"
+		}
 		if x.Kind == "ir" {
 			stageAction = "z Role"
 			detail = "IR " + x.Role
@@ -1567,9 +1570,6 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			}
 			if x.Role != "" {
 				detail += " " + x.Role
-			}
-			if b.showList() {
-				stageAction = "n Role z " + detail
 			}
 		}
 		stage = fmt.Sprintf("%d/%d %s %s %q %q", b.draft.Index+1, len(blocks), branchLabel(x.Branch), detail, x.ID, filepath.Base(x.File))
@@ -1604,10 +1604,10 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			hint += " Ctrl+R Redo"
 		}
 	}
-	status = ansi.Truncate(status, max(0, w-ansi.StringWidth(hint)), "…") + hint
-	if b.reselect && b.status == "" {
-		status = "Changed · ↑↓ to select"
+	if hint != "" && ansi.StringWidth(status+hint) > w && s.Skipped+len(b.loadFailures) == 0 {
+		status = "/ Search " + strconv.Quote(view.Query)
 	}
+	status = ansi.Truncate(status, max(0, w-ansi.StringWidth(hint)), "…") + hint
 	if b.status != "" {
 		status = strconv.Quote(b.status)
 	}
@@ -1662,16 +1662,39 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			warning = "Cannot load candidate · F3 details"
 		}
 
-		if !s.Offline {
-			help = "v Preview p Apply s Save Esc Back ?"
-		} else {
-			help = "s Save As Esc Quit a Info ?"
+		save := "s Save As"
+		if s.Dir == "" {
+			save = "F2 Paths"
 		}
-		if len(b.ids) == 0 {
+		help = "v Preview p Apply " + save + " Esc Back"
+		if s.Offline {
+			help = save + " Esc Quit a Info ?"
+		}
+		switch {
+		case len(b.ids) == 0:
 			selectionHelp = "Tab Next tab  / Search  F5 Refresh"
 			help = strings.Replace(help, " a Info", "", 1)
+			libraryHelp = strings.Replace(libraryHelp, " f★", "", 1)
+		case b.reselect:
+			selectionHelp = "Changed · ↑↓ to select"
 		}
-		controls := []string{selectionHelp, help, strings.TrimSpace(stageAction + " c Mix w Branch"), libraryHelp, "x Del d Copy h/l Move r Name j Pitch"}
+		edit := ""
+		if len(blocks) > 0 {
+			edit = "x Del "
+			if len(blocks) < 8 {
+				edit += "d Copy "
+			}
+			if len(blocks) > 1 {
+				edit += "h/l Move "
+			}
+		}
+		edit += "r Name j Pitch"
+		controls := []string{selectionHelp, help, libraryHelp, edit}
+		if muted || s.Offline {
+			controls = append(controls, "? / role  Search key bindings")
+		} else {
+			controls = append(controls, "? 4  Draft Rig keys")
+		}
 		return b.listLines(title, selection, status, warning, controls, fullWidth, height, w, muted)
 	}
 	lines := []string{title, selection, fmt.Sprintf("%q %q %q %d B", e.Name, e.Author, e.Make, e.Bytes), fmt.Sprintf("RIG  %q", q.Name), stage, status,
