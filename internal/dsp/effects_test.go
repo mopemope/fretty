@@ -184,3 +184,44 @@ func TestConcurrentEffects(t *testing.T) {
 		t.Fatal(a)
 	}
 }
+
+// A new target during the first fade must start at the next sample after
+// that fade, independent of how the backend divides the same input.
+func TestEQQueuedEdit(t *testing.T) {
+	var boost, cut filters
+	for f, db := range map[*filters]float64{&boost: 12, &cut: -12} {
+		if err := f.add(Band{"bell", 440, db, 1, true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	render := func(step int) []float32 {
+		var e equalizer
+		x := tone(640)
+		for i := range x {
+			x[i] /= 8
+		}
+		if !e.process(x[:1], &filters{}) || !e.process(x[1:65], &boost) {
+			t.Fatal("prime")
+		}
+		for i := 65; i < len(x); i += step {
+			if !e.process(x[i:min(i+step, len(x))], &cut) {
+				t.Fatal("process")
+			}
+		}
+		if e.remaining != 0 || e.active.filters != cut {
+			t.Fatal("queued edit did not settle")
+		}
+		return x
+	}
+	ref := render(1)
+	for _, step := range []int{17, 64, 128, 256, 512} {
+		got := render(step)
+		var peak float64
+		for i, v := range got {
+			peak = max(peak, math.Abs(float64(v-ref[i])))
+		}
+		if peak != 0 {
+			t.Errorf("block %d: peak difference %g", step, peak)
+		}
+	}
+}
