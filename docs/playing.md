@@ -2,9 +2,21 @@
 
 After [muted startup](../README.md#play-through-your-own-hardware), Tab or ↑/↓ selects input or output. ←/→ changes it by 1 dB from −60 to +12. Press 0 for unity. The bars show recent peaks. Max and clip indicators persist until reset with r. Use a to alternate gain settings for the same NAM. Session edits expire on exit.
 
-Press t for the tuner. When live, you hear dry sound with gains. F6 cycles standard, Drop D and half-step down. Select strings with 1–6. F7/F8 change A4 within 430–450 Hz and F9 restores 440 Hz. For live practice k toggles a 4/4 click and [ and ] change tempo from 40 to 240 BPM.
+Press t for the tuner. When live, you hear dry sound with gains. F6 cycles standard, Drop D and half-step down. Select strings with 1–6. F7/F8 change A4 within 430–450 Hz and F9 restores 440 Hz.
+
+## Click
+
+On Amp with real input, check silence and PRE at low volume, then press `u` to unmute and `k` to start. Press `k` again to stop. The silent demo, riff playback and Compare have no click. In Tones, `k` keeps a NAM. Close Tones to control the click.
+
+- The tempo starts at 120 BPM. Use `[` to slow down or `]` to speed up by 1 BPM (40–240), even while muted. Leave Chain first, where these keys move pedals.
+- `Beat 1/4` through `Beat 4/4` follow the audio processor. The first beat is accented. If the click is hard to hear, pause your playing and watch POST. Lower OUTPUT settings also attenuate the click.
+- Muting, losing focus, shrinking below 38×10 or entering Tuner stops the click. Pressing `k` while muted leaves it off. Once live again, press `k` to restart on beat one.
+
+## Recording
 
 On the normal live screen with fixed bypass, NAM or Rig, tap v and wait for REC. Tap again to stop. The final stereo signal includes any click and is saved as 48 kHz 16-bit PCM under `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support O_TMPFILE and hard links. Mute, focus loss, a terminal below minimum size, tuner, editing, exit or ten minutes stop recording. Check the save result. In the library v previews a Rig.
+
+## Compare
 
 For a repeated synthetic phrase, `bin/fretty tui --riff --compare first.nam second.nam` opens **real output** and starts muted. Use the same volume precautions. The comparison renders both models before playback and cannot log diagnostics.
 

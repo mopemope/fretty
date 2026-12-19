@@ -26,7 +26,7 @@ func TestClickPanel(t *testing.T) {
 	key('m')
 	p.latest = func() tuner.Reading { return tuner.Reading{} }
 	key('k')
-	if p.clicking || !strings.Contains(p.View().Content, "OFF 120 BPM") {
+	if p.clicking || !m.Muted() || !strings.Contains(p.View().Content, "OFF 120 BPM") {
 		t.Fatal(p.View())
 	}
 	for range 300 {
@@ -77,4 +77,47 @@ func TestClickPanel(t *testing.T) {
 			t.Fatal("automatic restart", stop)
 		}
 	}
+}
+
+func TestClickFeedback(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Amp", config.Preset{ModelFile: "amp"})
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	p.amp = &AmpPort{}
+	p.width, p.height = 38, 10
+	key := func(k rune) { next, _ := p.Update(tea.KeyPressMsg{Code: k}); p = next.(panel) }
+	check := func(label string) {
+		t.Helper()
+		view := ansi.Strip(p.View().Content)
+		if !strings.Contains(view, label) || !strings.Contains(view, "m Mute") || strings.Count(view, "\n") >= p.height {
+			t.Fatal(label, view)
+		}
+	}
+	key('?')
+	check("u Unmute then k")
+	check("[ ] Tempo")
+	key('?')
+	key('k')
+	check("u then k")
+	check("[ ]")
+	key('u')
+	key('k')
+	check("Click ON")
+	var block [240]float32
+	m.Process(block[:], nil)
+	check("Beat 1/4")
+	for range 100 {
+		m.Process(block[:], nil)
+	}
+	check("Beat 2/4")
+	key(']')
+	check("121 BPM")
+	key('k')
+	check("OFF 121 BPM")
+	key('k')
+	if strings.Contains(p.View().Content, "Beat 2/4") {
+		t.Fatal("stale beat after restart")
+	}
+	m.Process(block[:], nil)
+	check("Beat 1/4")
 }

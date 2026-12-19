@@ -26,8 +26,8 @@ func TestClickClock(t *testing.T) {
 					if beat%4 == 0 {
 						want = clicks[0][0]
 					}
-					if x != want {
-						t.Fatalf("%d BPM beat %d at %d: %g", bpm, beat, pos, x)
+					if x != want || m.ClickBeat() != beat%4+1 {
+						t.Fatalf("%d BPM beat %d at %d: %g, displayed %d/4", bpm, beat, pos, x, m.ClickBeat())
 					}
 					beat++
 					next = int((int64(beat)*beatUnits + int64(bpm) - 1) / int64(bpm))
@@ -172,7 +172,7 @@ func TestClickRestart(t *testing.T) {
 		m.Process(out[:], nil)
 		stop()
 		m.Process(out[:], nil)
-		if out != [17]float32{} {
+		if out != [17]float32{} || m.ClickBeat() != 0 {
 			t.Fatal("restarted without request", out)
 		}
 		m.SetMetronome(137)

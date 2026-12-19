@@ -181,8 +181,12 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 			clear(right)
 		}
 	}
-	if enabled && generation%2 == 0 && play&tempoMask != 0 {
+	if enabled && generation%2 == 0 && play&tempoMask != 0 && len(dst) > 0 {
+		session, beat := m.click.session, m.click.beat
 		m.click.mix(dst, right, play, clickGain)
+		if session != m.click.session || beat != m.click.beat {
+			m.clickBeat.Store(m.click.session*newBeat | uint32(m.click.beat+1))
+		}
 	}
 	return true, !enabled
 }

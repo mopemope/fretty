@@ -177,12 +177,8 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		loads[last] = packed[0]
 		keys = packed[1:]
 	}
-	if p.latest != nil {
-		click := fmt.Sprintf("k Click %s %3d BPM", on(p.clicking), p.bpm)
-		if w >= 52 {
-			click += "  [ ] Tempo"
-		}
-		keys = append(keys, click)
+	if p.latest != nil && !p.clicking && !p.clickHint {
+		keys = append(keys, p.clickLine(w))
 	}
 	if p.stageMix.chain {
 		keys = []string{"←→ Stage  Space On/Off  Enter Replace  Del Remove", "Tab IN/OUT/MIX  ↑↓ Adjust  [ ] Move pedal  Esc Done"}
@@ -222,6 +218,25 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		}
 	}
 	return
+}
+
+func (p panel) clickLine(w int) string {
+	line := fmt.Sprintf("k Click %s %3d BPM", on(p.clicking), p.bpm)
+	switch {
+	case p.muted:
+		line = fmt.Sprintf("Click OFF %3d BPM  u then k", p.bpm)
+	case p.clicking:
+		if beat := p.controls.ClickBeat(); beat != 0 {
+			line += fmt.Sprintf("  Beat %d/4", beat)
+		}
+	}
+	if !p.stageMix.chain {
+		line += "  [ ]"
+		if len(line+" Tempo") <= w {
+			line += " Tempo"
+		}
+	}
+	return line
 }
 
 func (p panel) playingLines(w int, state string) []string {
@@ -305,6 +320,12 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 		room--
 		return row
+	}
+	// Keep click feedback ahead of optional shortcuts, including in Chain and Rig edit.
+	if p.latest != nil && (p.clicking || p.clickHint) {
+		if row := take(p.clickLine(w)); row != "" {
+			required = append(required, accent.Render(row))
+		}
 	}
 	if row := take(switchDetail); row != "" {
 		required = append(required, row)

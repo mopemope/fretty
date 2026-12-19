@@ -37,7 +37,7 @@ type panel struct {
 
 	pendingInput             *tea.KeyPressMsg
 	bpm                      int
-	clicking                 bool
+	clicking, clickHint      bool
 	otherInput, otherOutput  int
 	memoryB                  bool
 	latest                   func() tuner.Reading
@@ -309,6 +309,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.blurred = true
 		p.mute(true)
 	case tea.KeyPressMsg:
+		p.clickHint = false
 		key := msg.Keystroke()
 		if key == "m" && p.browser != nil && p.browser.tone3000 != nil {
 			p.mute(true)
@@ -570,6 +571,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "k", "[", "]":
 			if p.latest != nil {
+				p.clickHint = true
 				switch key {
 				case "k":
 					if msg.IsRepeat || p.muted {

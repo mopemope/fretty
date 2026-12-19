@@ -86,6 +86,12 @@ func (p panel) helpLines(w int, state string) []string {
 	case p.tuning():
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
 	default:
+		if p.latest != nil {
+			lines = append(lines, "u Unmute then k Click on/off (4/4)")
+			if !p.stageMix.chain {
+				lines = append(lines, "[ ] Tempo 40–240 BPM  m stops click")
+			}
+		}
 		if p.page != 0 {
 			lines = append(lines, "e Next  Esc Back  j/l Stage", "↑↓ / Tab Select  ←→ Change")
 		} else {
@@ -129,9 +135,6 @@ func (p panel) helpLines(w int, state string) []string {
 		lines = append(lines, "u Unmute  r Clear peaks")
 		if p.hasEffects {
 			lines = append(lines, "b Bypass  a Gain A/B")
-		}
-		if p.latest != nil {
-			lines = append(lines, "k Click (live)  [ ] Tempo")
 		}
 		if p.amp == nil && p.page == 0 && (!p.hasEffects || p.controls.Bypassed()) {
 			lines = append(lines, "No NAM needed for dry play", "Add your first NAM (README)")

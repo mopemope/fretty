@@ -145,6 +145,7 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 |---|---|
 | Amp, Rig edit, Tuner, Compare | `?` opens read-only Help. `?` or Esc closes it. `m` mutes, `q` quits and Ctrl+C exits immediately, including in Help. Close Help before using `u` to unmute. |
 | Amp | ↑/↓ or Tab selects a gain, ←/→ adjusts it, `0` resets it. `r` clears peaks. With effects, `b` toggles bypass and `a` swaps gain memories. `w` switches to the next AI candidate live when the assets and Gate settings match and the increases in EQ and amp input gain total at most 3 dB. Otherwise it reloads muted. |
+| Amp with real input | After the startup checks, press `u` to unmute, then `k` to start the 4/4 click. Press `k` again to stop. Outside Chain, `[` slows down and `]` speeds up. See [Click](docs/playing.md#click). |
 | Amp with recording | Unmute with `u` before recording. `v` starts or stops recording. Entering edit or Tuner stops recording. |
 | Rig edit | `e` cycles Rig → Gate → EQ → Master → Amp. ↑/↓ or Tab selects a field, ←/→ changes it immediately, `j`/`l` selects a stage. |
 | Real input | `t` enters the dry Tuner or returns. F6 selects a guide, `0` selects chromatic mode, 1–6 lock a string and `d` selects Drop D. F7/F8 adjust A4, F9 resets it. |
