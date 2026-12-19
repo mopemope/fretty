@@ -27,35 +27,54 @@ type gateParams struct {
 	hold                        int
 }
 type gateState struct {
-	gain float64
-	hold int
-	open bool
+	gain, opening       float64
+	below               int
+	open                bool
+	floor, target, step float64
+	remaining           int
 }
 
 func (g *gateState) process(x []float32, p gateParams) {
-	if p.floor == 1 {
-		g.gain = 1
-		return
+	// The attenuation floor is always positive. Apply it directly at
+	// startup, then ramp from the current value even on a rapid reversal.
+	if g.target != p.floor {
+		if g.target == 0 {
+			g.floor = p.floor
+		} else {
+			g.remaining = fadeSamples
+			g.step = (p.floor - g.floor) / fadeSamples
+		}
+		g.target = p.floor
 	}
 	for i, v := range x {
+		if g.remaining > 0 {
+			g.floor += g.step
+			g.remaining--
+			if g.remaining == 0 {
+				g.floor = g.target
+			}
+		}
 		level := math.Abs(float64(v))
 		if level >= p.open {
 			g.open = true
 		}
 		if g.open {
 			if level >= p.close {
-				g.hold = p.hold
-			} else if g.hold > 0 {
-				g.hold--
+				g.below = 0
+			} else if g.below < p.hold {
+				g.below++
 			} else {
 				g.open = false
 			}
 		}
 		if g.open {
-			g.gain = min(1, g.gain+.1)
+			g.opening = min(1, g.opening+.1)
 		} else {
-			g.gain = max(p.floor, g.gain-p.release)
+			g.opening = max(0, g.opening-p.release)
 		}
+		// Keep detecting at zero range. A depth edit must not restart
+		// the note or inherit a full release from the previous floor.
+		g.gain = g.floor + (1-g.floor)*g.opening
 		x[i] *= float32(g.gain)
 	}
 }
@@ -92,7 +111,7 @@ func (e Edit) compile(n int) (*plan, error) {
 		return nil, errors.New("Invalid Gate range")
 	}
 	floor := linear(-float64(g.Range))
-	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - 5), floor, (1 - floor) / float64(g.Release*48), g.Hold * 48}
+	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - 5), floor, 1 / float64(g.Release*48), g.Hold * 48}
 	m := e.Master
 	if m.DC {
 		// First-order high-pass, 10 Hz.

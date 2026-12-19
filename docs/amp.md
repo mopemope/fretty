@@ -40,6 +40,14 @@ Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model 
 
 **Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for Bass, `3` for Middle or `4` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
 
+### Adjust the noise gate
+
+On a Rig, press `e` until you reach Gate. Set Threshold just above the idle noise and check that quiet notes still open the gate. The detector follows the signal after INPUT gain. It starts counting Hold once the level drops 5 dB below Threshold.
+
+- Increase Hold if low notes break up. Changing Hold uses the time already spent below the closing level.
+- Increase Release for a longer fade after Hold. Shorten it for tighter stops.
+- Range sets the final attenuation. Try a smaller value if complete silence sounds abrupt. At 0 dB the signal passes unchanged while detection continues. Live Range changes blend over 5 ms.
+
 ## Mix
 
 **x Mix** on the standard Amp screen and in the demo replaces the knob strip with the loaded pedal, amp and Cab IR stages. Each stage has its own IN gain, OUT gain and wet MIX. The main INPUT and OUTPUT gains stay independent. Turn off global bypass first.
