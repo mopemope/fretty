@@ -83,15 +83,15 @@ func (p panel) signalRack(w, room int) []string {
 	}
 	if p.demoTick != nil {
 		d := demoRigs[p.demoIndex]
-		center = stageCard("AMP  /  NAM", d.amp, p.demoBypass[ampSwitch])
+		center = stageCard("AMP  /  NAM", d.amp, p.demoStages[ampSwitch].Bypass)
 		if p.demoNAM {
 			center.title, center.name = "NAM", d.amp+".nam"
 		}
 		if p.demoCab != "" {
-			out = stageCard("CAB / IR", p.demoCab, p.demoBypass[cabSwitch])
+			out = stageCard("CAB / IR", p.demoCab, p.demoStages[cabSwitch].Bypass)
 		}
 		if p.demoPedal != "" {
-			in = stageCard("PEDAL", p.demoPedal, p.demoBypass[pedalSwitch])
+			in = stageCard("PEDAL", p.demoPedal, p.demoStages[pedalSwitch].Bypass)
 		}
 	}
 	stages := []rackStage{in, center, out}

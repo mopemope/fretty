@@ -67,6 +67,7 @@ Or run `make build` and then `./bin/fretty tui --demo`. Neither opens audio devi
 
 Press **o Tones** and use ↑/↓ and Enter to choose a fictional standalone NAM or a complete Rig. At 80×24 you can see the signal chain and [Amp knobs](#panel-keys) together.
 
+- Press **x Mix** on **Sunset Crunch**. Press ↓ to select Amp, then Tab twice to reach MIX. Hold ← to blend in the dry signal. Press Shift+S to save a copy. Recall it with `o` → End → Enter and press `x` to check the values.
 - Try `5` and `7` on **Sunset Crunch**. The pedal and cabinet turn gray. Press Shift+S to name a copy, then `o` → End → Enter to recall it with both stages off. Use `6` to toggle the amp.
 - On **Sunset Crunch**, press **n Amp** → ↓ → Enter to replace Ember 45 with **Pearl 22**. Gold Drive, the cabinet and the knob settings stay in place. Press `s` → `y` to overwrite the demo Rig or Shift+S to name a copy.
 - Try `o` → Enter for **Ember 45.nam**, then `c` → Enter to add a Cab IR. Press `c` → ↓ → Enter to replace it, or `c` → End → Enter to remove it. Esc cancels. Cab changes keep your knob settings.
@@ -99,6 +100,12 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
 
 **Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for Bass, `3` for Middle or `4` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
+
+**x Mix** on the standard Amp screen and in the demo replaces the knob strip with the loaded pedal, amp and Cab IR stages. Each stage has its own IN gain, OUT gain and wet MIX. The main INPUT and OUTPUT gains stay independent. Turn off global bypass first.
+
+- Choose a row with ↑/↓ and a column with Tab or Shift+Tab. Adjust with ←/→ in 1 dB steps (−60 to +12 dB) or 1 percentage point (0–100%). Press `0` to reset the selected gain to 0 dB or MIX to 100%.
+- Changes apply immediately. At 0% MIX the stage passes dry audio through its OUT gain. Bypassing the stage skips that gain too. You can edit a bypassed stage before turning it back on.
+- Press `s` to save the Rig or Shift+S to save a copy directly from the table. Press `x`, Enter or Esc to return to the knobs. This keeps your edits in the current session.
 
 **Stage switches** on the standard Amp screen and in the demo work independently. Press `5` for a pedal NAM, `6` for an amp NAM or `7` for a Cab IR. Only loaded stages appear. Press again to restore a bypassed stage. Changes apply immediately, so start at low volume. When several stages share a key, the screen shows the number enabled (for example, `1/2`). Choose a stage with ↑/↓ and press Enter to toggle it or Esc to cancel.
 
@@ -181,7 +188,7 @@ Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096
 From a standalone NAM on Amp, press **s Save Rig**. This mutes the session. Check the chain, knobs and destination, type a new name and press Enter. Esc cancels before confirmation. Finish recording and wait for any recording save first.
 
 - FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Save As refuses existing filenames.
-- The Rig keeps the amp NAM, optional pedal NAM and Cab IR, each stage’s bypass state, Gate, master EQ and current input/output gains. Global bypass, mute, the other gain memory and click settings are temporary. The NAM role stays unknown because a standalone capture may already include a cabinet.
+- The Rig keeps the amp NAM, optional pedal NAM and Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, master EQ and current input/output gains. Global bypass, mute, the other gain memory and click settings are temporary. The NAM role stays unknown because a standalone capture may already include a cabinet.
 - Keep the original assets in place. The Rig stores relative references and SHA256 hashes. Saving fails if a loaded file changed. Saving leaves the current session muted and does not switch models.
 
 Check the file offline with `fretty rig check --file /path/to/name.json`. See [Rigs and the library](docs/rig.md) for editing and recall.

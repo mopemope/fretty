@@ -150,6 +150,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		}
 		load += save
 	}
+	if p.hasKnobs() && (p.demoTick != nil || len(p.mixStages()) > 0) && ansi.StringWidth(load+"  x Mix") <= w {
+		load += "  x Mix"
+	}
 	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
 		load = "LOAD    " + load
 	}
@@ -169,11 +172,19 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		}
 		keys = append(keys, click)
 	}
-	keys = append(keys, shortHelp(binding("↑↓ Tab", "Select"), binding("←→", "1 dB"), binding("0", "Reset")), reset)
+	if p.stageMix.active {
+		hint := "↑↓ Stage  Tab Field  ←→ Adjust  0 Reset  x Done"
+		if w < ansi.StringWidth(hint) {
+			hint = "↑↓ Stage Tab Field ←→ Adjust x Done"
+		}
+		keys = append([]string{hint}, keys...)
+	} else {
+		keys = append(keys, shortHelp(binding("↑↓ Tab", "Select"), binding("←→", "1 dB"), binding("0", "Reset")), reset)
+	}
 	if p.hasEffects {
 		keys = append(keys, shortHelp(binding("b", "Bypass"), binding("a", "Gain A/B")))
 	}
-	if p.hasKnobs() {
+	if p.hasKnobs() && !p.stageMix.active {
 		keys = append(keys, "1–4 Knobs", "1→Enter Gate on/off")
 	}
 	keys = packKeys(w, keys...)
@@ -195,7 +206,8 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 
 func (p panel) playingLines(w int, state string) []string {
 	header, footer, reset := p.playingFrame(w, state)
-	input, output := gainRow("INPUT", p.input, !p.outputSelected && p.knob == 0, w), gainRow("OUTPUT", p.output, p.outputSelected && p.knob == 0, w)
+	gainFocus := p.knob == 0 && !p.stageMix.active
+	input, output := gainRow("INPUT", p.input, !p.outputSelected && gainFocus, w), gainRow("OUTPUT", p.output, p.outputSelected && gainFocus, w)
 	clip := p.clipHint()
 	required := p.recordingLines(w)
 	var model, summary, switchDetail string
@@ -255,11 +267,14 @@ func (p panel) playingLines(w int, state string) []string {
 	// Reserve the header, both gain/meter pairs and transport before hints.
 	room := p.height - 6 - len(required)
 	// Reserve a visible focus indicator even when the terminal shrinks.
-	focused := p.hasKnobs() && p.knob != 0
+	focused := p.hasKnobs() && (p.knob != 0 || p.stageMix.active)
 	reserve := 0
 	if focused {
 		reserve = 1
-		room--
+		if p.stageMix.active && room >= 3 {
+			reserve = 2
+		}
+		room -= reserve
 	}
 	take := func(row string) string {
 		if row == "" || room <= 0 {
@@ -270,6 +285,10 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	if row := take(switchDetail); row != "" {
 		required = append(required, row)
+	}
+	if p.stageMix.active && room < 5 {
+		loads = nil
+		model = ""
 	}
 	var top []string
 	for i, row := range loads {
@@ -282,7 +301,7 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	model = take(model)
 	var switches string
-	if p.page == 0 && !p.controls.Bypassed() {
+	if p.page == 0 && !p.controls.Bypassed() && (!p.stageMix.active || room > 1) {
 		switches = p.stageSummary()
 	}
 	if switches != "" {
@@ -307,7 +326,15 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	room += reserve
 	// Fit the dials and signal path before spending spare rows on headings.
-	if p.hasKnobs() && w >= 54 && room >= 5 {
+	if p.stageMix.active {
+		reserve = min(room, len(p.mixStages())+1)
+		if room-reserve >= 5 && w >= 54 {
+			reserve += 5
+			if p.rig != nil && room > reserve {
+				reserve++
+			}
+		}
+	} else if p.hasKnobs() && w >= 54 && room >= 5 {
 		reserve = 5
 		if room >= 10 {
 			reserve = 10
@@ -348,7 +375,9 @@ func (p panel) playingLines(w int, state string) []string {
 		room--
 	}
 	var strip []string
-	if p.hasKnobs() {
+	if p.stageMix.active {
+		strip = p.stageMixLines(w, room)
+	} else if p.hasKnobs() {
 		switch {
 		case w >= 54 && room >= 5:
 			strip = p.knobStrip(w, true)

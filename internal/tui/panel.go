@@ -49,7 +49,8 @@ type panel struct {
 	demoIndex                int
 	demoNAM                  bool
 	demoPedal                string
-	demoBypass               [switchCount]bool
+	demoStages               [switchCount]dsp.BlockEdit
+	stageMix                 stageMixFocus
 	demoCab                  string
 	demoKnobs                knobSettings
 	demoSaved                []demoSnapshot
@@ -471,6 +472,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return p, nil
 			}
+			if p.stageMixKey(key, msg.IsRepeat) {
+				return p, nil
+			}
 			if p.knobKey(key, msg.IsRepeat) {
 				return p, nil
 			}
@@ -539,6 +543,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "b":
 			if p.hasEffects && !msg.IsRepeat {
 				p.knob = 0
+				p.stageMix = stageMixFocus{}
 				p.controls.SetBypass(!p.controls.Bypassed())
 				p.meterModeChanged = true
 			}

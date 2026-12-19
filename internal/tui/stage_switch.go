@@ -54,7 +54,7 @@ func (p panel) demoHasStage(k int) bool {
 func (p *panel) switchStage(k int) {
 	if p.demoTick != nil {
 		if p.demoHasStage(k) {
-			p.demoBypass[k] = !p.demoBypass[k]
+			p.demoStages[k].Bypass = !p.demoStages[k].Bypass
 		}
 		return
 	}
@@ -116,7 +116,7 @@ func (p panel) stageSummary() string {
 		for k := range switchNames {
 			if p.demoHasStage(k) {
 				count[k] = 1
-				if !p.demoBypass[k] {
+				if !p.demoStages[k].Bypass {
 					enabled[k]++
 				}
 			}

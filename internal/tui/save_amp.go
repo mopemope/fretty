@@ -65,6 +65,10 @@ func (p panel) saveRigLines(w int, state string) []string {
 	if w >= 54 && p.height >= 19 && p.hasKnobs() {
 		lines = append(lines, p.signalRack(w, 6)...)
 		p.knob = 0
+		p.stageMix.active = false
+		if p.height >= 23 {
+			lines = append(lines, p.stageMixLines(w, p.height-19)...)
+		}
 		lines = append(lines, p.knobStrip(w, true)...)
 		lines = append(lines, fmt.Sprintf("INPUT %+d dB   OUTPUT %+d dB", p.input, p.output), section("DESTINATION", w))
 	} else {

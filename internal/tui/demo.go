@@ -19,8 +19,9 @@ func RunDemo(in io.Reader, out io.Writer) error {
 func newDemo() panel {
 	var mono dsp.Mono
 	p := newPanel(&mono.Controls, "DEMO (silent) / BYPASS", config.Preset{})
+	p.demoStages = defaultDemoStages()
 	for i, d := range demoRigs {
-		p.demoSaved = append(p.demoSaved, demoSnapshot{name: d.name, index: i, cab: d.cab + ".wav", knobs: d.knobs(), pedal: d.pedal})
+		p.demoSaved = append(p.demoSaved, demoSnapshot{stages: p.demoStages, name: d.name, index: i, cab: d.cab + ".wav", knobs: d.knobs(), pedal: d.pedal})
 	}
 	p.demoPedal = demoRigs[0].pedal
 	p.demoSource, p.demoCab, p.demoKnobs = p.demoSaved[0].name, p.demoSaved[0].cab, p.demoSaved[0].knobs
@@ -54,8 +55,16 @@ func (d demoRig) knobs() knobSettings {
 	return knobSettings{true, [4]int{d.gate, d.bass, d.middle, d.treble}}
 }
 
+func defaultDemoStages() [switchCount]dsp.BlockEdit {
+	var stages [switchCount]dsp.BlockEdit
+	for i := range stages {
+		stages[i].Mix = 1
+	}
+	return stages
+}
+
 type demoSnapshot struct {
-	bypass        [switchCount]bool
+	stages        [switchCount]dsp.BlockEdit
 	pedal         string
 	hasGains      bool
 	name          string
@@ -123,6 +132,7 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 	case "enter":
 		p.mute(true)
 		p.applyDemoChoice(i)
+		p.stageMix = stageMixFocus{}
 		p.controls.SetGains(p.input, p.output)
 		p.closeChooser()
 	}
@@ -135,17 +145,17 @@ func (p *panel) applyDemoChoice(i int) {
 		p.demoIndex = i
 	case c.selected == removePedal:
 		p.demoPedal = ""
-		p.demoBypass[pedalSwitch] = false
+		p.demoStages[pedalSwitch] = dsp.BlockEdit{Mix: 1}
 	case c.stage == pedalStage:
 		p.demoNAM, p.demoPedal = false, demoRigs[i].pedal
 	case c.selected == removeCab:
 		p.demoCab = ""
-		p.demoBypass[cabSwitch] = false
+		p.demoStages[cabSwitch] = dsp.BlockEdit{Mix: 1}
 	case c.cab:
 		p.demoCab = c.selected.path
 	case i >= len(demoRigs):
 		d := p.demoSaved[i-len(demoRigs)]
-		p.demoBypass = d.bypass
+		p.demoStages = d.stages
 		p.demoSource, p.demoPedal = d.name, d.pedal
 		p.demoNAM, p.demoIndex, p.demoCab, p.demoKnobs = false, d.index, d.cab, d.knobs
 		if d.hasGains {
@@ -153,7 +163,7 @@ func (p *panel) applyDemoChoice(i int) {
 		}
 	default:
 		p.demoSource, p.demoCab, p.demoPedal = "", "", ""
-		p.demoBypass = [switchCount]bool{}
+		p.demoStages = defaultDemoStages()
 		p.demoNAM, p.demoIndex = true, i
 		p.demoKnobs = knobSettings{db: [4]int{-55}}
 	}
@@ -206,7 +216,7 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 }
 
 func (p *panel) saveDemo(name string, overwrite bool) {
-	d := demoSnapshot{bypass: p.demoBypass, pedal: p.demoPedal, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
+	d := demoSnapshot{stages: p.demoStages, pedal: p.demoPedal, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
 	i := slices.IndexFunc(p.demoSaved, func(s demoSnapshot) bool { return s.name == name })
 	if overwrite && i >= 0 {
 		p.demoSaved[i] = d

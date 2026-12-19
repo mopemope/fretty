@@ -95,7 +95,7 @@ func (p panel) helpLines(w int, state string) []string {
 			lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate")
 		}
 		if p.page == 0 && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
-			lines = append(lines, "5 Pedal  6 Amp  7 Cab IR · On/off")
+			lines = append(lines, "5 Pedal  6 Amp  7 Cab IR · On/off", "x Mix · ↑↓ Stage  Tab IN/OUT/MIX", "←→ Adjust  0 Reset  x Done")
 		}
 		if p.demoTick != nil {
 			lines = append(lines, "o Tones · Demo NAM or Rig")

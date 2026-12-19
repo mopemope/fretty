@@ -63,7 +63,7 @@ func TestSessionCab(t *testing.T) {
 	}
 }
 
-func TestSessionCabBypass(t *testing.T) {
+func TestSessionCabSettings(t *testing.T) {
 	m, err := LoadSessionNAM("../nam/testdata/synthetic.nam", "", true)
 	if err != nil {
 		t.Fatal(err)
@@ -75,16 +75,17 @@ func TestSessionCabBypass(t *testing.T) {
 	}
 	edit := m.Settings()
 	edit.Blocks[1].Bypass = true
+	edit.Blocks[1].InDB, edit.Blocks[1].OutDB, edit.Blocks[1].Mix = 2, -3, 0
 	if err := m.UpdateEffects(edit); err != nil {
 		t.Fatal(err)
 	}
 	next, err := m.RestartNAM()
 	if err != nil || next.Settings() != edit {
-		t.Fatal("lost bypass on rollback", err)
+		t.Fatal("lost settings on rollback", err)
 	}
 	other := cabWave(t, "Other", "cab", []float32{.25})
 	next, err = m.WithCabIR(other.File, "")
 	if err != nil || next.Settings() != edit {
-		t.Fatal("lost bypass on replacement", err)
+		t.Fatal("lost settings on replacement", err)
 	}
 }

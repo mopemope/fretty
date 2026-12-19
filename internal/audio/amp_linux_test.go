@@ -236,7 +236,7 @@ func TestAmpRestart(t *testing.T) {
 					}
 				} else {
 					if mode == "pedal" {
-						send("5s")
+						send("5x\x1b[C\t\x1b[D\t\x1b[Ds")
 						wait("Enter Save")
 						send("Drive\r")
 						wait("Saved Drive.json")
@@ -255,6 +255,9 @@ func TestAmpRestart(t *testing.T) {
 						swapped, err := cfg.LoadRig("Drive.json")
 						if err != nil || len(swapped.Rig.Blocks) != 2 || swapped.Rig.Blocks[0].Role != "pedal" || !swapped.Rig.Blocks[0].Bypass || filepath.Clean(swapped.Rig.Blocks[1].File) != file {
 							t.Fatal(swapped, err)
+						}
+						if pedal := swapped.Rig.Blocks[0]; pedal.InDB != 1 || pedal.OutDB != -1 || pedal.Mix != .99 {
+							t.Fatal("lost pedal settings", pedal)
 						}
 						send("p")
 						wait("Remove Pedal NAM")
