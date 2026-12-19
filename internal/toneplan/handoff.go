@@ -31,9 +31,18 @@ func private(info os.FileInfo) bool {
 	return ok && st.Uid == uint32(os.Geteuid()) && info.Mode().Perm()&0077 == 0
 }
 
+type queueMode int
+
+const (
+	peekQueue queueMode = iota
+	readQueue
+	maintainQueue
+)
+
 // Serialize expiry and publication across CLI processes. Neither the user
 // request nor the proposal supplies a filesystem path.
-func queue(maintain bool) (*os.File, []os.FileInfo, error) {
+func queue(mode queueMode) (*os.File, []os.FileInfo, error) {
+	maintain := mode == maintainQueue
 	base, err := os.UserCacheDir()
 	if err != nil {
 		return nil, nil, err
@@ -64,7 +73,7 @@ func queue(maintain bool) (*os.File, []os.FileInfo, error) {
 		return nil, nil, err
 	}
 	opened, err := dir.Stat()
-	if err != nil || !os.SameFile(st, opened) || syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if err != nil || !os.SameFile(st, opened) || mode != peekQueue && syscall.Flock(int(dir.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		dir.Close()
 		return nil, nil, unavailable
 	}
@@ -113,7 +122,7 @@ func queue(maintain bool) (*os.File, []os.FileInfo, error) {
 	return dir, live, nil
 }
 func store(plans []PlanSpec) (string, error) {
-	dir, files, err := queue(true)
+	dir, files, err := queue(maintainQueue)
 	if err != nil {
 		return "", err
 	}
@@ -135,8 +144,27 @@ func Batches() ([]Batch, error) {
 	return readBatches(true)
 }
 
+// LatestBatchID checks the queue without expiring files or scanning assets.
+func LatestBatchID() string {
+	// A notification is only a hint. Never hold the nonblocking writer
+	// lock or open plan contents during polling. The chooser validates both.
+	dir, files, err := queue(peekQueue)
+	if err != nil {
+		return ""
+	}
+	defer dir.Close()
+	if len(files) == 0 {
+		return ""
+	}
+	return strings.TrimSuffix(files[0].Name(), ".plan")
+}
+
 func readBatches(maintain bool) ([]Batch, error) {
-	dir, files, err := queue(maintain)
+	mode := readQueue
+	if maintain {
+		mode = maintainQueue
+	}
+	dir, files, err := queue(mode)
 	if err != nil {
 		return nil, unavailable
 	}

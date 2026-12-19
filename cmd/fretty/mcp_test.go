@@ -241,6 +241,21 @@ func TestMCPParity(t *testing.T) {
 			t.Fatal(r)
 		}
 	}
+	id++
+	send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"tone_prepare","arguments":%s}}`, id, selection))
+	var prepared struct {
+		Result struct {
+			Data toneplan.Result `json:"structuredContent"`
+		} `json:"result"`
+	}
+	if !scan.Scan() || json.Unmarshal(scan.Bytes(), &prepared) != nil {
+		t.Fatal(scan.Text())
+	}
+	got := prepared.Result.Data
+	batchCount++
+	if got.Batch == "" || got.Batch != toneplan.LatestBatchID() || len(got.Measurements) != 3 || got.Measurements[0].Slot != 1 || !reflect.DeepEqual(got.Plans, plans.Plans) {
+		t.Fatal(got)
+	}
 	if err := os.Chmod(queue, 0755); err != nil {
 		t.Fatal(err)
 	}

@@ -57,6 +57,10 @@ func guideError(err error, action, message string) Result {
 
 // Guide uses a fresh snapshot for each call. Only verified receipts supply a saved role.
 func Guide(ctx context.Context, data []byte) Result {
+	return guide(ctx, data, false)
+}
+
+func guide(ctx context.Context, data []byte, prepare bool) Result {
 	var q guideRequest
 	if Decode(data, &q) != nil || !q.valid() {
 		return InvalidRequest("guide")
@@ -79,7 +83,7 @@ func Guide(ctx context.Context, data []byte) Result {
 		if !available {
 			return reselect()
 		}
-		return selectedGuide(c, q, cfg.Audio)
+		return selectedGuide(ctx, c, q, cfg.Audio, prepare)
 	}
 	if cfg.ModelDir == "" {
 		return guidance("model_dir_unset", "configure_folder", "Set model_dir in the device configuration and refresh with F5.")
@@ -87,7 +91,16 @@ func Guide(ctx context.Context, data []byte) Result {
 	if !available {
 		return guidance("model_dir_missing", "check_folder", "Create or correct the configured NAM folder and refresh with F5.")
 	}
-	return rankedGuide(ctx, c, q.Query, cfg.Audio)
+	r := rankedGuide(ctx, c, q.Query, cfg.Audio)
+	if !prepare || len(r.Candidates) != 1 || r.Status != "candidates" {
+		return r
+	}
+	a := r.Candidates[0]
+	if a.Role != "amp_cab" || !exactName(a.Name, q.Query) {
+		return r
+	}
+	q.Amp = &a.Ref
+	return selectedGuide(ctx, c, q, cfg.Audio, true)
 }
 
 func reselect() Result {
@@ -98,17 +111,20 @@ func confirmRole() Result {
 	return guidance(Unknown.Error(), "confirm_role", "Does the selected capture include a cabinet (Full Rig), or is it a Head?")
 }
 
-func selectedGuide(c *library.Catalog, q guideRequest, audio config.Audio) Result {
+func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audio config.Audio, prepare bool) Result {
 	amp := *q.Amp
 	e, _, err := referencedEntry(c, amp, "nam")
 	if err != nil {
 		return reselect()
 	}
-	if q.Query != "" && relevance(searchFields(e, audio), strings.Fields(strings.ToLower(q.Query))) == 0 {
+	if rank, _ := relevance(searchFields(e, audio), q.Query); rank == 0 {
 		return broaden()
 	}
 	if (amp.Role == "" || amp.Role == "要確認") && e.Role != "" {
 		amp.Role = e.Role
+	}
+	if prepare && e.Role != "" && amp.Role != e.Role {
+		return guidance("role_conflict", "check_import", "The selected role conflicts with the verified import. Check the capture and its receipt.")
 	}
 	if amp.Role == "" || amp.Role == "要確認" {
 		return confirmRole()
@@ -119,7 +135,11 @@ func selectedGuide(c *library.Catalog, q guideRequest, audio config.Audio) Resul
 	base := PlanSpec{Version: 1, Amp: amp, Cab: q.Cab}
 	bass, treble := base, base
 	bass.Bass, treble.Treble = -2, -2
-	plan := Plan(c, []PlanSpec{base, bass, treble})
+	specs := []PlanSpec{base, bass, treble}
+	if prepare {
+		return evaluate(ctx, c, specs)
+	}
+	plan := Plan(c, specs)
 	if plan.Code == Changed.Error() {
 		return reselect()
 	}
@@ -135,34 +155,63 @@ func broaden() Result {
 	return guidance(NoMatch.Error(), "broaden_search", "Try fewer terms or an empty query.")
 }
 
-// All query words must match. Whole fields outrank whole words, then substrings.
-func relevance(fields, words []string) int {
+// Only a literal name can authorize automatic selection. Translations,
+// partial matches and other metadata are suggestions.
+func exactName(name, query string) bool {
+	query = strings.TrimSpace(query)
+	return query != "" && name != "" && (strings.EqualFold(name, query) || strings.EqualFold(name, query+".nam") || strings.EqualFold(name+".nam", query))
+}
+
+var toneTerms = strings.NewReplacer(
+	"クリーン", "clean", "クランチ", "crunch", "ハイゲイン", "high gain", "メタル", "metal",
+	"ロック", "rock", "ブルース", "blues", "ジャズ", "jazz", "ウォーム", "warm", "暖かい", "warm", "温かい", "warm",
+	"ブライト", "bright", "明るい", "bright", "ディストーション", "distortion", "オーバードライブ", "overdrive",
+	"high-gain", "high gain", "highgain", "high gain",
+)
+
+func normalized(s string) string { return toneTerms.Replace(strings.ToLower(s)) }
+
+// Whole fields outrank words, then substrings. Keep the matched word count
+// separately so we can suggest the closest alternatives on a miss.
+func relevance(fields []string, query string) (rank, matched int) {
+	if exactName(fields[0], query) {
+		return 4, 0
+	}
+	words := strings.Fields(normalized(query))
 	if len(words) == 0 {
-		return 1
+		return 1, 0
 	}
 	phrase := strings.Join(words, " ")
+	var textFields strings.Builder
 	for _, field := range fields {
-		if strings.EqualFold(field, phrase) || strings.EqualFold(field, phrase+".nam") {
-			return 3
+		field = normalized(field)
+		if field == phrase || field == phrase+".nam" {
+			return 3, len(words)
 		}
+		textFields.WriteString(field)
+		textFields.WriteByte(' ')
 	}
-	text := strings.ToLower(strings.Join(fields, " "))
+	text := textFields.String()
 	tokens := strings.Fields(text)
-	score := 2
+	rank = 2
 	for _, word := range words {
-		if !strings.Contains(text, word) {
-			return 0
-		}
-		if !slices.Contains(tokens, word) {
-			score = 1
+		if strings.Contains(text, word) {
+			matched++
+			if !slices.Contains(tokens, word) {
+				rank = 1
+			}
 		}
 	}
-	return score
+	if matched < len(words) {
+		rank = 0
+	}
+	return rank, matched
 }
 
 func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio config.Audio) Result {
-	words := strings.Fields(strings.ToLower(query))
-	var ranks [4][]Asset
+	var ranks [5][]Asset
+	bestPartial := 0
+	var alternatives []Asset
 	available, changedMatch := false, false
 	for _, e := range c.Entries {
 		if ctx.Err() != nil {
@@ -172,8 +221,8 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 			continue
 		}
 		fields := searchFields(e, audio)
-		score := relevance(fields, words)
-		if score == 0 && available {
+		score, matched := relevance(fields, query)
+		if score == 0 && (matched < bestPartial || matched == bestPartial && len(alternatives) >= 4) {
 			continue
 		}
 		a, err := candidate(e, fields[0], audio)
@@ -182,12 +231,20 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 			continue
 		}
 		available = true
+		if score == 0 {
+			if matched > bestPartial {
+				bestPartial = matched
+				alternatives = nil
+			}
+			alternatives = append(alternatives, a)
+			continue
+		}
 		// ScanConfig already orders ties by path. Keep just one overflow item per rank.
-		if score > 0 && len(ranks[score]) < 4 {
+		if len(ranks[score]) < 4 {
 			ranks[score] = append(ranks[score], a)
 		}
 	}
-	matches := slices.Concat(ranks[3], ranks[2], ranks[1])
+	matches := slices.Concat(ranks[4], ranks[3], ranks[2], ranks[1])
 	if len(matches) == 0 && changedMatch {
 		return guidance(Changed.Error(), "check_import", "Check the matching NAM and its import record before searching again.")
 	}
@@ -197,6 +254,13 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 		return r
 	}
 	if len(matches) == 0 {
+		if bestPartial > 0 || len(alternatives) == 1 {
+			r := guidance("alternatives", "select_model", "No full match. Ask before using an alternative. Resubmit the chosen amp without query.")
+			if bestPartial == 0 {
+				r.Message = "No match. This is the only local candidate. Ask before using it and resubmit amp without query."
+			}
+			return withCandidates(r, alternatives)
+		}
 		r := broaden()
 		r.Link = SearchLink(query, audio)
 		return r
@@ -205,6 +269,10 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 	if len(matches) > 1 || matches[0].Role != "要確認" {
 		r = guidance("candidates", "select_model", "Choose a metadata match. Playback has not been checked.")
 	}
+	return withCandidates(r, matches)
+}
+
+func withCandidates(r Result, matches []Asset) Result {
 	r.Count = min(3, len(matches))
 	r.HasMore = len(matches) > r.Count
 	r.Candidates = matches[:r.Count]
