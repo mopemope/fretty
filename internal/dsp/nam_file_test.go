@@ -113,3 +113,32 @@ func TestReadNAMInto(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNAMRejectsOversizedConfig(t *testing.T) {
+	// Each of these would make nam.Parse size buffers from the declared
+	// dimensions and end the process with an out-of-memory error or panic.
+	for name, cfg := range map[string]string{
+		"lstm":     `"architecture":"LSTM","config":{"num_layers":1,"input_size":1,"hidden_size":100000000000}`,
+		"linear":   `"architecture":"Linear","config":{"receptive_field":100000000000,"bias":true}`,
+		"wavenet":  `"architecture":"WaveNet","config":{"layers":[{"input_size":1,"condition_size":1,"channels":2,"head_size":1,"kernel_size":3,"dilations":[2000000000000],"activation":"Tanh","gated":false,"head_bias":false}],"head_scale":0.02}`,
+		"nested":   `"architecture":"Sequential","config":{"models":[{"version":"0.7.0","architecture":"LSTM","config":{"num_layers":1,"input_size":1,"hidden_size":1e11},"weights":[]}]}`,
+		"channels": `"architecture":"WaveNet","config":{"layers":[{"input_size":1,"condition_size":1,"channels":100000,"head_size":1,"kernel_size":1,"dilations":[1],"activation":"Tanh","gated":false,"head_bias":false}],"head_scale":0.02}`,
+		"overflow": `"architecture":"LSTM","config":{"num_layers":1,"input_size":1,"hidden_size":1e400}`,
+	} {
+		data := []byte(`{"version":"0.5.4","sample_rate":48000,` + cfg + `,"weights":[]}`)
+		if _, err := NewNAM(data); !errors.Is(err, errNAMConfig) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if err := CheckNAMBytes(data); !errors.Is(err, errNAMConfig) {
+			t.Errorf("%s check: %v", name, err)
+		}
+	}
+	// Sane sizes still reach the parser and its own weight count check.
+	data := []byte(`{"version":"0.5.4","sample_rate":48000,"architecture":"LSTM","config":{"num_layers":2,"input_size":1,"hidden_size":64},"weights":[]}`)
+	if _, err := NewNAM(data); err == nil || errors.Is(err, errNAMConfig) || !strings.Contains(err.Error(), "weights") {
+		t.Fatal(err)
+	}
+	if _, err := LoadNAM("../nam/testdata/synthetic.nam"); err != nil {
+		t.Fatal(err)
+	}
+}
