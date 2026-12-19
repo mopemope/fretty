@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -67,13 +68,30 @@ func queue(maintain bool) (*os.File, []os.FileInfo, error) {
 		dir.Close()
 		return nil, nil, unavailable
 	}
-	files, err := dir.Readdir(maxBatches + 1)
-	if err != nil && err != io.EOF || len(files) > maxBatches {
+	// Leave room for a few staging files left by an interrupted store.
+	files, err := dir.Readdir(2*maxBatches + 1)
+	if err != nil && err != io.EOF || len(files) > 2*maxBatches {
 		dir.Close()
 		return nil, nil, unavailable
 	}
 	var live []os.FileInfo
+	plans := 0
 	for _, f := range files {
+		// store stages and links only while holding this lock, so a staging
+		// file seen here belongs to a process that stopped before cleanup.
+		if strings.HasPrefix(f.Name(), ".tone-") && f.Mode().IsRegular() && private(f) && f.Size() <= MaxJSON {
+			if maintain {
+				if err := os.Remove(filepath.Join(path, f.Name())); err != nil {
+					dir.Close()
+					return nil, nil, err
+				}
+			}
+			continue
+		}
+		if plans++; plans > maxBatches {
+			dir.Close()
+			return nil, nil, unavailable
+		}
 		age := time.Since(f.ModTime())
 		if !f.Mode().IsRegular() || !private(f) || !batchName.MatchString(f.Name()) || f.Size() > MaxJSON || age < 0 {
 			dir.Close()
