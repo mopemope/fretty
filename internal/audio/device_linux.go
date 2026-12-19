@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -91,6 +92,16 @@ func reportPeriod(w io.Writer, name string, actual, want uint32) {
 	}
 }
 
+// Only opt in for live duplex. miniaudio creates the worker before
+// playback and retries with normal scheduling on Linux EPERM.
+func duplexContext(riff bool) malgo.ContextConfig {
+	var cfg malgo.ContextConfig
+	if !riff && os.Getenv("FRETTY_AUDIO_RT") == "1" {
+		cfg.ThreadPriority = malgo.ThreadPriorityRealtime
+	}
+	return cfg
+}
+
 func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source riffSource, analysis *analysis, rec *recorder) (*stream, error) {
 	riff := source != nil
 	in, err := pulseID(a.InputDevice)
@@ -101,7 +112,7 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 	if err != nil {
 		return nil, fmt.Errorf("output_device: %w", err)
 	}
-	ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendPulseaudio}, malgo.ContextConfig{}, nil)
+	ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendPulseaudio}, duplexContext(riff), nil)
 	if err != nil {
 		return nil, fmt.Errorf("PulseAudio: %w", err)
 	}

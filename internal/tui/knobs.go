@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"math"
+	"sync/atomic"
 
 	"charm.land/lipgloss/v2"
 	"github.com/mopemope/fretty.go/internal/dsp"
@@ -131,8 +132,24 @@ func dial(fraction float64) [3]string {
 	return lines
 }
 
+// Panel values share one immutable rendering, bounded across resizes.
+// Callers append the strings to their own slice before layout.
+type knobCache = atomic.Pointer[knobRendering]
+
+type knobRendering struct {
+	settings        knobSettings
+	width, selected int
+	full            bool
+	rows            []string
+}
+
 func (p panel) knobStrip(w int, full bool) []string {
 	k := p.knobs()
+	if p.knobCache != nil {
+		if c := p.knobCache.Load(); c != nil && c.settings == k && c.width == w && c.selected == p.knob && c.full == full {
+			return c.rows
+		}
+	}
 	rows := make([]string, 2)
 	if full {
 		rows = make([]string, 5)
@@ -168,6 +185,9 @@ func (p panel) knobStrip(w int, full bool) []string {
 			}
 		}
 		rows[len(rows)-1] += cell.Render(k.value(i))
+	}
+	if p.knobCache != nil {
+		p.knobCache.Store(&knobRendering{k, w, p.knob, full, rows})
 	}
 	return rows
 }

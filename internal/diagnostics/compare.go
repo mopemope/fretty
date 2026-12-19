@@ -116,6 +116,7 @@ func (n oversampling) String() string {
 }
 
 type report struct {
+	thread                           threadLoad
 	nam                              oversampling
 	ui, mode                         string
 	request, min, max                uint32
@@ -142,7 +143,7 @@ func (r *report) parse(data []byte) error {
 		return errors.New("Unsupported diagnostics version")
 	}
 	fields := map[string]any{
-		"version": &header.Version, "started_at": &start, "ui": &r.ui, "mode": &r.mode,
+		"thread": &r.thread, "version": &header.Version, "started_at": &start, "ui": &r.ui, "mode": &r.mode,
 		"requested_frames": &r.request, "input_period_frames": &r.in, "output_period_frames": &r.out,
 		"callbacks": &r.count, "min_frames": &r.min, "max_frames": &r.max,
 		"go_max_ns": &r.peak, "go_max_at_ns": &peakAt, "go_p99_ns": &r.p99, "go_over_budget": &r.over,
@@ -153,7 +154,7 @@ func (r *report) parse(data []byte) error {
 	if header.Version == 3 {
 		fields["nam_oversampling"] = &r.nam
 	}
-	if err := object(data, fields); err != nil {
+	if err := object(data, fields, "thread"); err != nil {
 		return err
 	}
 	switch header.Version {
@@ -175,7 +176,7 @@ func (r *report) parse(data []byte) error {
 	default:
 		return invalid
 	}
-	if (r.ui != "line" && r.ui != "tui") || (r.mode != "rig" && r.mode != "nam" && r.mode != "bypass") ||
+	if !r.thread.valid(r.count, r.over, r.peak) || (r.ui != "line" && r.ui != "tui") || (r.mode != "rig" && r.mode != "nam" && r.mode != "bypass") ||
 		min(r.p99, r.peak, r.gap, r.end, peakAt, gapAt) < 0 || r.p99 > r.peak || peakAt > r.end || gapAt > r.end ||
 		r.over > r.count || r.gaps > 0 && r.gaps >= r.count || r.min > r.max || r.max > r.request ||
 		r.peak > peakAt || r.gap > gapAt || (r.count < 2 && r.gap != 0) ||
@@ -273,7 +274,7 @@ func (r report) unmuted() string {
 func Compare(w io.Writer, paths []string) error {
 	var buf bytes.Buffer
 	t := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(t, "UI/mode\treq\tIN\tOUT\tcallbacks\tframes\tGo_p99_ms\tGo_max_ms\tGo_over\tGo_%\tgap_max_ms\tgap_over\tunmute_~ms\tevents_lost\tmute_lost\tfirst_error@ms\tNAM_req→applied\tfile")
+	fmt.Fprintln(t, "UI/mode\treq\tIN\tOUT\tcallbacks\tframes\tGo_p99_ms\tGo_max_ms\tGo_over\tGo_%\tgap_max_ms\tgap_over\tunmute_~ms\tevents_lost\tmute_lost\tfirst_error@ms\t"+threadColumns+"\tNAM_req→applied\tfile")
 	for _, path := range paths {
 		name := strconv.QuoteToASCII(path)
 		r, err := read(path)
@@ -292,7 +293,7 @@ func Compare(w io.Writer, paths []string) error {
 		if r.fault != nil {
 			fault = r.fault.kind + "@" + ms(time.Duration(r.fault.at))
 		}
-		fmt.Fprintf(t, "%s/%s\t%d\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n", r.ui, r.mode, r.request, period(r.in), period(r.out), r.count, stats, gap, r.unmuted(), r.dropped, r.lost, fault, r.nam, name)
+		fmt.Fprintf(t, "%s/%s\t%d\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%s\t%s\t%s\t%s\n", r.ui, r.mode, r.request, period(r.in), period(r.out), r.count, stats, gap, r.unmuted(), r.dropped, r.lost, fault, r.thread.columns(r.peak), r.nam, name)
 	}
 	if err := t.Flush(); err != nil {
 		return err

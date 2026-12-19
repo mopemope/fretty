@@ -43,7 +43,8 @@ func (n *namOversampling) prepared(cfg config.Config, delay int, result admissio
 }
 
 type diagnosticReport struct {
-	NAM *namOversampling `json:"nam_oversampling,omitempty"`
+	Thread threadLoad       `json:"thread,omitzero"`
+	NAM    *namOversampling `json:"nam_oversampling,omitempty"`
 
 	Version       int           `json:"version"`
 	Started       time.Time     `json:"started_at"`
@@ -76,6 +77,7 @@ type diagnostics struct {
 	live *streamReport
 	diagnosticReport
 	now            func() time.Duration
+	cpu            func() time.Duration
 	histogram      [2048]uint64
 	previous       time.Duration
 	previousFrames uint32
@@ -90,7 +92,7 @@ func newDiagnostics(cfg config.Config, interactive bool) *diagnostics {
 	d := &diagnostics{diagnosticReport: diagnosticReport{
 		Version: 1, Started: start, UI: "line", Mode: "bypass", Requested: cfg.Audio.BlockFrames,
 		Mute: make([]event, 0, 256), Events: make([]event, 0, 1024),
-	}, now: func() time.Duration { return time.Since(start) }}
+	}, cpu: threadCPU, now: func() time.Duration { return time.Since(start) }}
 	if interactive {
 		d.UI = "tui"
 	}
@@ -120,13 +122,16 @@ func (d *diagnostics) wrap(r *route) malgo.DataProc {
 	return func(out, in []byte, frames uint32) {
 		capture := r.beginRecording(frames)
 		start := d.now()
+		cpuStart := d.cpu()
 		var obs fadeObservation
 		ok, muted := r.processBlock(out, in, frames, &obs, capture)
+		cpuEnd := d.cpu()
 		end := d.now()
 		if ok && frames != 0 {
 			if d.live != nil {
-				d.recordLibrary(obs, start, end, frames)
+				d.recordLibrary(obs, start, end, frames, cpuStart, cpuEnd)
 			} else {
+				d.Thread.observe(cpuStart, cpuEnd, end-start, d.GoMax, budget(frames))
 				d.record(start, end, frames, muted)
 			}
 		} else {

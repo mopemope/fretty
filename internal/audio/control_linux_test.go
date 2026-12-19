@@ -241,6 +241,28 @@ func TestTunerWorkerLifetime(t *testing.T) {
 		a := &analysis{}
 		join := a.start()
 		synctest.Wait()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if !a.lastPoll.IsZero() {
+			t.Fatal("idle tuner woke up")
+		}
+		for range 2 {
+			a.setActive(true)
+			synctest.Wait()
+			time.Sleep(15 * time.Millisecond)
+			synctest.Wait()
+			if time.Since(a.lastPoll) != 5*time.Millisecond {
+				t.Fatal("active tuner missed tick")
+			}
+			a.setActive(false)
+			synctest.Wait()
+			last := a.lastPoll
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if a.lastPoll != last {
+				t.Fatal("inactive tuner polled")
+			}
+		}
 		join()
 		// A leaked ticker loop would keep changing lastPoll or race with this read.
 		last := a.lastPoll

@@ -502,6 +502,7 @@ func (p panel) adopt(msg libraryResult) panel {
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
 	// Workers started after the switch must still stop with the program.
 	next.scanCtx = p.scanCtx
+	next.setTuning = p.setTuning
 	next.pedalDown = p.pedalDown
 	next.clicking, next.drums = p.clicking && !p.muted && !next.controls.Muted(), p.drums
 	next.recorder, next.take, next.recLostFocus = p.recorder, p.take, p.recLostFocus

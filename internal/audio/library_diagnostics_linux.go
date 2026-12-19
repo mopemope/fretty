@@ -80,12 +80,14 @@ func (l *libraryReport) request(d *diagnostics) func(context.Context, bool) cont
 
 // Data owns the counters until stream.close joins it. An untracked fade
 // after the detail cap must not contaminate the steady-path sample.
-func (d *diagnostics) recordLibrary(obs fadeObservation, start, end time.Duration, n uint32) {
+func (d *diagnostics) recordLibrary(obs fadeObservation, start, end time.Duration, n uint32, cpuStart, cpuEnd time.Duration) {
 	s := d.live
 	if !obs.pending {
+		s.Regular.Thread.observe(cpuStart, cpuEnd, end-start, s.Regular.Max, budget(n))
 		s.Regular.add(start, end, n, d.previous, d.previousFrames)
 	} else if obs.trace != nil {
 		r := &obs.trace.record
+		r.Load.Thread.observe(cpuStart, cpuEnd, end-start, r.Load.Max, budget(n))
 		r.Load.add(start, end, n, d.previous, d.previousFrames)
 		if obs.fading && r.FadeStart == 0 {
 			r.FadeStart = start

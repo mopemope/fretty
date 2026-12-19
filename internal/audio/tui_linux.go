@@ -14,7 +14,6 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/tui"
-	"github.com/mopemope/fretty.go/internal/tuner"
 )
 
 // Bubble Tea treats EOF as the end of its reader, leaving its event loop
@@ -69,16 +68,16 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 	defer cancel()
 	done := make(chan error, 1)
 	disconnected := make(chan error, 1)
-	var latest func() tuner.Reading
+	var pitch tui.Tuner
 	if r.analysis != nil {
-		latest = r.analysis.latest
+		pitch = tui.Tuner{Latest: r.analysis.latest, SetActive: r.analysis.setActive}
 	}
 	var port tui.Recorder
 	if r.recording != nil {
 		port = r.recording
 	}
 	go func() {
-		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, latest, session, comparison, port, amp, click)
+		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, pitch, session, comparison, port, amp, click)
 	}()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
