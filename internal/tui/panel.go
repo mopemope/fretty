@@ -263,16 +263,24 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case captureResult:
 		return p.finishCapture(msg)
 	case tea.PasteMsg:
-		if p.confirm != nil {
+		if p.confirm != nil || !p.muted || p.blurred || p.small() || p.pendingInput != nil {
 			return p, nil
 		}
-		if c := p.chooser; c != nil && c.editing != "" && p.muted && !p.blurred && !p.small() {
+		if c := p.chooser; c != nil {
+			if c.editing == "" {
+				return p, nil
+			}
 			limit := 4096
 			if c.saveRig {
 				limit = 255
 				c.status = ""
 			}
 			c.editText(msg, limit)
+		} else if b := p.browser; b != nil && b.visible && !b.busy && b.exitAction == "" && b.clearHistoryTabs == nil {
+			switch b.prompt {
+			case "Filter", "Name", "Save As", "Pitch":
+				b.editPrompt(msg)
+			}
 		}
 	case midiEvent:
 		if msg.playPedal() {

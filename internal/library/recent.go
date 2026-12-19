@@ -14,7 +14,7 @@ type recentDeletion struct {
 }
 
 func (s *Session) MarkRecent(id int) {
-	s.files.forget(func(d recentDeletion) bool { return d.id == id })
+	s.files.forget(func(d *recentDeletion) bool { return d.id == id })
 	s.Clock++
 	s.Entries[id].Recent = s.Clock
 	s.selection.dirty = true
@@ -87,7 +87,7 @@ func (s *Session) restoreRecent(state *selectionFile, ids map[string]int) {
 		}
 		return true
 	})
-	s.files.forget(func(d recentDeletion) bool { return d.id < 0 })
+	s.files.forget(func(d *recentDeletion) bool { return d.id < 0 })
 	// Legacy files and saves without outstanding deletions need only the
 	// newest-first list. Redo references entries already in that list.
 	ranks := state.RecentRanks

@@ -10,7 +10,7 @@ type deletionHistory[T any] struct {
 
 // Initial deletion and redo use the same application path.
 func (h *deletionHistory[T]) remove(s *Session, step []T, apply func(*T, bool) bool) bool {
-	step = applyStep(step, true, apply)
+	step = filterStep(step, func(item *T) bool { return apply(item, true) })
 	if len(step) == 0 {
 		return false
 	}
@@ -32,7 +32,7 @@ func (h *deletionHistory[T]) replay(s *Session, redo bool, apply func(*T, bool) 
 	last := len(*from) - 1
 	step := (*from)[last]
 	*from = slices.Delete(*from, last, last+1)
-	kept := applyStep(step, redo, apply)
+	kept := filterStep(step, func(item *T) bool { return apply(item, redo) })
 	if len(kept) > 0 {
 		*to = push(*to, kept)
 	}
@@ -40,10 +40,10 @@ func (h *deletionHistory[T]) replay(s *Session, redo bool, apply func(*T, bool) 
 	return true
 }
 
-func applyStep[T any](step []T, redo bool, apply func(*T, bool) bool) []T {
+func filterStep[T any](step []T, keep func(*T) bool) []T {
 	kept := step[:0]
 	for i := range step {
-		if apply(&step[i], redo) {
+		if keep(&step[i]) {
 			kept = append(kept, step[i])
 		}
 	}
@@ -70,10 +70,10 @@ func (h *deletionHistory[T]) restore(undo, redo [][]T, valid func([]T, bool) boo
 
 // Re-selecting an item supersedes its old deletion in either direction.
 // Keep the rest of each bulk operation intact.
-func (h *deletionHistory[T]) forget(remove func(T) bool) {
+func (h *deletionHistory[T]) forget(remove func(*T) bool) {
 	for _, stack := range []*[][]T{&h.undo, &h.redo} {
 		for i, step := range *stack {
-			(*stack)[i] = slices.DeleteFunc(step, remove)
+			(*stack)[i] = filterStep(step, func(item *T) bool { return !remove(item) })
 		}
 		*stack = slices.DeleteFunc(*stack, func(step []T) bool { return len(step) == 0 })
 	}

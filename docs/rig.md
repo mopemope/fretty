@@ -34,7 +34,11 @@ These commands run offline. Check [configured folders](../README.md#keep-a-model
 
 Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
 
-The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`). Deleted entries can remain while undoable. Ctrl+P then y permanently clears selection history including undo. Check unsaved changes before quitting.
+The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`).
+
+In the `/` search field, type or paste a single line, browse matching history with ↑/↓ and press Enter to apply. Delete removes a selected query. Ctrl+Z and Ctrl+Y undo and redo deletions. Repeating a search protects that term from earlier deletions in the same tab.
+
+Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
 
 ## Rig slots
 

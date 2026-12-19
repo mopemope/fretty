@@ -2510,3 +2510,90 @@ func TestAdoptKeepsScanContext(t *testing.T) {
 		t.Fatal("adopt dropped the program context")
 	}
 }
+
+func TestLibraryRepeatSearchAfterUndo(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	p := openOfflineLibrary(t, root)
+	s := p.browser.session
+	for _, tab := range []string{"all", "nam"} {
+		s.SetView(tab, library.TabView{QueryHistory: []string{"a", "b"}})
+	}
+	s.DeleteQueries([]string{"all", "nam"}, "")
+	s.UndoQueryDeletion()
+	for _, key := range []rune{'/', 'b', tea.KeyEnter} {
+		sendLibrary(&p, key)
+	}
+	p = openOfflineLibrary(t, root)
+	s = p.browser.session
+	if !s.RedoQueryDeletion() || strings.Join(s.View("all").QueryHistory, ",") != "b" || len(s.View("nam").QueryHistory) != 0 {
+		t.Fatalf("redo after reusing b: all=%+v nam=%+v", s.View("all"), s.View("nam"))
+	}
+	if !s.UndoQueryDeletion() || strings.Join(s.View("all").QueryHistory, ",") != "b,a" {
+		t.Fatal(s.View("all"))
+	}
+}
+
+func TestLibraryFilterPaste(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	p := openOfflineLibrary(t, t.TempDir())
+	b := p.browser
+	b.session.SetView("all", library.TabView{QueryHistory: []string{"春Clean", "Drive"}})
+	sendLibrary(&p, '/')
+	paste := func(text string) { applyPackMessage(&p, tea.PasteMsg{Content: text}) }
+	paste("春")
+	if b.text != "春" || b.searchDraft != "春" || len(b.historyMatches) != 1 || b.view().Query != "" {
+		t.Fatalf("paste %q, draft %q, matches %v", b.text, b.searchDraft, b.historyMatches)
+	}
+	sendLibrary(&p, tea.KeyUp)
+	paste("\n")
+	paste(strings.Repeat("a", library.QueryInputLimit))
+	if b.historyPos != 1 || b.text != "春Clean" {
+		t.Fatal(b.text, b.historyPos)
+	}
+	paste(" Boost")
+	if b.historyPos != 0 || b.text != "春Clean Boost" || len(b.historyMatches) != 0 {
+		t.Fatal(b.text, b.historyMatches)
+	}
+	applyPackMessage(&p, tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
+	paste("ignored")
+	if b.clearHistoryTabs == nil || b.text != "春Clean Boost" {
+		t.Fatal("paste changed a confirmation")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, tea.KeyEnter)
+	if b.view().Query != "春Clean Boost" {
+		t.Fatal(b.view())
+	}
+}
+
+func TestLibraryPasteRequiresActiveField(t *testing.T) {
+	p, _ := livePanel(t, true)
+	b := p.browser
+	paste := func(text string) { applyPackMessage(&p, tea.PasteMsg{Content: text}) }
+	sendLibrary(&p, '/')
+	paste("ignored")
+	if p.muted || p.pendingInput == nil || b.text != "" {
+		t.Fatal("paste bypassed mute confirmation")
+	}
+	sendLibrary(&p, 'm')
+	applyPackMessage(&p, tea.BlurMsg{})
+	paste("blurred")
+	applyPackMessage(&p, tea.FocusMsg{})
+	applyPackMessage(&p, tea.WindowSizeMsg{Width: 20, Height: 8})
+	paste("small")
+	applyPackMessage(&p, tea.WindowSizeMsg{Width: 80, Height: 24})
+	paste("clean")
+	if !p.muted || b.text != "clean" {
+		t.Fatal(b.text, p.muted)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	for _, key := range "rjs" {
+		sendLibrary(&p, key)
+		paste("12")
+		if b.text != "12" || b.prompt == "" {
+			t.Fatalf("key %c: prompt %q text %q", key, b.prompt, b.text)
+		}
+		sendLibrary(&p, tea.KeyEsc)
+	}
+}

@@ -93,14 +93,38 @@ func (v *TabView) SetQuery(query string) {
 	v.QueryHistory = cleanQueryHistory(append([]string{query}, v.QueryHistory...))
 }
 
+// CommitQuery records a new search even if the same text was just restored.
+// A previous deletion must not remove that new search on redo.
+func (s *Session) CommitQuery(tab, query string) {
+	v := s.View(tab)
+	v.SetQuery(query)
+	if query != "" {
+		s.queries.forget(func(d *queryDeletion) bool {
+			if d.Tab == tab {
+				d.Queries = slices.DeleteFunc(d.Queries, func(q string) bool { return q == query })
+			}
+			return len(d.Queries) == 0
+		})
+	}
+	s.SetView(tab, v)
+}
+
+func validQuery(q string) bool {
+	// Legacy input could finish a rune started just before the byte limit.
+	if len(q) > QueryInputLimit {
+		_, size := utf8.DecodeLastRuneInString(q)
+		if len(q)-size >= QueryInputLimit {
+			return false
+		}
+	}
+	return strings.IndexFunc(q, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}
+
 // Recalled text is displayed directly in the prompt.
 func cleanQueryHistory(queries []string) []string {
 	history := make([]string, 0, queryHistoryLimit)
 	for _, q := range queries {
-		if q == "" || len(q) > QueryInputLimit+utf8.UTFMax-1 || slices.Contains(history, q) {
-			continue
-		}
-		if strings.IndexFunc(q, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		if q == "" || !validQuery(q) || slices.Contains(history, q) {
 			continue
 		}
 		history = append(history, q)
@@ -354,6 +378,9 @@ func (s *Session) readSelection() error {
 		return errors.New("Invalid state file")
 	}
 	for tab, view := range state.Views {
+		if !validQuery(view.Query) {
+			view.Query = ""
+		}
 		// Only legacy state lacks the field. An explicit [] means the
 		// last entry was deleted, even if its filter is still active.
 		if view.QueryHistory == nil {
