@@ -10,8 +10,11 @@ import (
 )
 
 var (
-	accent = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(6))
-	strong = lipgloss.NewStyle().Bold(true)
+	accent       = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(6))
+	strong       = lipgloss.NewStyle().Bold(true)
+	titleStripes = strong.Foreground(brass).Render("╱╱") +
+		strong.Foreground(coral).Render("╱╱") +
+		strong.Foreground(violet).Render("╱╱")
 )
 
 func (p panel) interrupted() bool {
@@ -112,11 +115,17 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 		state = "Save mutes  " + state
 	}
 	gap := max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))
-	space := strings.Repeat(" ", gap)
-	if gap >= 5 {
+	// Use only the existing gap so status and shortcuts never move.
+	var space string
+	switch {
+	case gap >= 10:
+		space = " " + titleStripes + border.Render(strings.Repeat("─", gap-8)) + " "
+	case gap >= 5:
 		space = border.Render(" " + strings.Repeat("─", gap-2) + " ")
+	default:
+		space = strings.Repeat(" ", gap)
 	}
-	header = accent.Render(title) + space + state
+	header = badgeStyle.Background(mint).Render(title) + space + state
 
 	return
 }
