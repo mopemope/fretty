@@ -28,7 +28,8 @@ func (r *rhythmPanel) tap(now time.Time) int {
 		if gap < (time.Minute/dsp.MaxBPM)*9/10 {
 			return 0
 		}
-		if gap > time.Minute/dsp.MinBPM {
+		// Allow the same margin for a late tap at the slowest tempo.
+		if gap > (time.Minute/dsp.MinBPM)*11/10 {
 			r.taps = nil
 		}
 		if len(r.taps) == 5 {
@@ -41,7 +42,7 @@ func (r *rhythmPanel) tap(now time.Time) int {
 	}
 	elapsed := now.Sub(r.taps[0])
 	bpm := int((time.Minute*time.Duration(len(r.taps)-1) + elapsed/2) / elapsed)
-	return min(bpm, dsp.MaxBPM)
+	return max(dsp.MinBPM, min(bpm, dsp.MaxBPM))
 }
 
 func (p *panel) syncRhythm() {

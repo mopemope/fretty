@@ -143,3 +143,21 @@ func TestIndependentRhythmVolumes(t *testing.T) {
 	key(tea.KeyF10)
 	panelView(t, p, "Click -20dB", "[Drums -15dB]")
 }
+
+func TestTapNearMinimumTempo(t *testing.T) {
+	var r rhythmPanel
+	start := time.Now()
+	r.tap(start)
+	// Alternating 1530 and 1470 ms gaps average exactly 40 BPM.
+	for _, ms := range []int{1530, 3000, 4530, 6000} {
+		if got := r.tap(start.Add(time.Duration(ms) * time.Millisecond)); got != 40 {
+			t.Fatalf("tap at %d ms: got %d BPM", ms, got)
+		}
+	}
+	if got := r.tap(start.Add(8 * time.Second)); got != 0 {
+		t.Fatal("pause did not clear taps", got)
+	}
+	if got := r.tap(start.Add(8500 * time.Millisecond)); got != 120 {
+		t.Fatal("previous taps affected new tempo", got)
+	}
+}
