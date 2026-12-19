@@ -126,7 +126,7 @@ func aiPanel(t *testing.T) panel {
 	}
 	p := newPanel(&ready.Mono.Controls, "RIG", ready.Preset)
 	p.width, p.height = 80, 24
-	p.amp = ampPanel(dir).amp
+	p.attachAmp(ampPanel(dir).amp)
 	ai.baseline = ready.Mono.Settings()
 	p.amp.AI = ai
 	return p
@@ -145,6 +145,7 @@ func TestAINextLive(t *testing.T) {
 				t.Fatal(p.View().Content)
 			}
 			panelView(t, p, "w Next AI", fmt.Sprintf("AI trial %d/2", slot+1))
+			checkUnsaved(t, p, false)
 		}
 	}
 }

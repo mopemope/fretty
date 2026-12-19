@@ -52,9 +52,11 @@ func TestEditLoadedRig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	port := &AmpPort{RigDir: dir, IRDir: dir}
 	start := func(q config.Preset, m *dsp.Mono) panel {
 		p := newPanel(&m.Controls, "RIG", q)
-		p.amp = &AmpPort{RigDir: dir, IRDir: dir}
+		port.Next = nil
+		p.attachAmp(port)
 		p.width, p.height = 80, 24
 		return p
 	}
@@ -76,17 +78,24 @@ func TestEditLoadedRig(t *testing.T) {
 		}
 		p = start(next.Preset, next.Mono)
 	}
+	checkUnsaved(t, p, false)
+	choose(tea.KeyDown)
+	checkUnsaved(t, p, true)
+	choose(tea.KeyHome)
+	checkUnsaved(t, p, false)
 	keys('1', tea.KeyEnter, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight)
 	choose(tea.KeyDown)
-	panelView(t, p, "B.wav", "+1 dB")
+	panelView(t, p, "B.wav", "+1 dB", "Unsaved")
 	keys('s')
 	panelView(t, p, "Overwrite", "lead.toml")
 	keys(tea.KeyEsc)
+	checkUnsaved(t, p, true)
 	if read(src).RigHash != m.Preset.RigHash {
 		t.Fatal("cancel wrote file")
 	}
 	keys('s')
 	deliverAmp(t, &p, sendLibrary(&p, 'y'))
+	checkUnsaved(t, p, false)
 	v := read(src)
 	b := v.Rig.Blocks
 	if !v.Rig.Gate.Enabled || v.Rig.Master.Bass != 1 || v.Rig.Master.Middle != -1 || v.Rig.Master.Treble != 1 || len(b) != 3 || b[0].Mix != .6 || b[2].ID != "speaker" || filepath.Base(b[2].File) != "B.wav" || b[2].Mix != .8 || b[2].OutDB != -2 || v.InputDB != 2 || v.OutputDB != -12 {
@@ -101,6 +110,7 @@ func TestEditLoadedRig(t *testing.T) {
 	keys('S')
 	applyPackMessage(&p, tea.PasteMsg{Content: "Bare"})
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	checkUnsaved(t, p, false)
 	copyPath := filepath.Join(dir, "Bare.json")
 	if len(read(copyPath).Rig.Blocks) != 2 || len(read(src).Rig.Blocks) != 3 {
 		t.Fatal("save as")
@@ -111,11 +121,14 @@ func TestEditLoadedRig(t *testing.T) {
 	if len(read(copyPath).Rig.Blocks) != 3 || filepath.Base(read(src).Rig.Blocks[2].File) != "B.wav" {
 		t.Fatal("wrong overwrite target")
 	}
+	keys(tea.KeyRight)
 	external := []byte("external change")
 	keys('s')
 	write(copyPath, external)
 	deliverAmp(t, &p, sendLibrary(&p, 'y'))
 	panelView(t, p, "changed")
+	keys(tea.KeyEsc)
+	checkUnsaved(t, p, true)
 	if got, err := os.ReadFile(copyPath); err != nil || !bytes.Equal(got, external) {
 		t.Fatal("overwrote external edit")
 	}

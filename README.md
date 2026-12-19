@@ -187,6 +187,10 @@ Open **o Tones** again to switch back to a **NAM** row. A standalone NAM inherit
 
 On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with `1`–`4` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
 
+**Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes input and output gain, Gate, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
+
+**o Tones** warns before a full load replaces your edits. Press Esc to go back and save with `s` or Shift+S. Loading and quitting still work without a confirmation prompt. Changes to individual stages keep the current edit session.
+
 - **n Amp** replaces just the amp NAM. Choose a capture from `model_dir` or **Open local .nam…**. The list includes all usable NAMs. Use Tab to select the target if the Rig has multiple amp stages. Unclassified NAMs are eligible too. Press Enter to apply muted or Esc to cancel. The pedal, Cab IR, Gate, EQ, gains and stage settings stay in place. Check whether the new capture already includes a cabinet and check levels before unmuting. Use **o Tones** to switch the entire sound.
 - **c Cab IR** opens the WAV list. If the Rig has multiple cabinets, Tab selects the target stage. Choose a WAV to replace it or **Remove Cab IR** to remove that stage. Press Enter to apply muted. Other stages and current knob settings are kept. The Rig file stays unchanged until you save.
 - **s Save** mutes and shows the loaded file. Press **y** to replace it, **a** for Save As or Esc to cancel. The file is rewritten from the Rig settings, so comments and formatting are lost. A changed, missing or symlinked file cannot be overwritten.

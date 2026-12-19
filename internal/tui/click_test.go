@@ -42,7 +42,7 @@ func TestClickPanel(t *testing.T) {
 		t.Fatal(p.click.BPM)
 	}
 	key('u')
-	for _, stop := range []tea.Msg{tea.KeyPressMsg{Code: 'm'}, tea.BlurMsg{}, tea.WindowSizeMsg{Width: 37, Height: 10}, tea.KeyPressMsg{Code: 't'}, tea.KeyPressMsg{Code: 'k'}} {
+	for _, stop := range []tea.Msg{tea.KeyPressMsg{Code: 'm'}, tea.WindowSizeMsg{Width: 37, Height: 10}, tea.KeyPressMsg{Code: 't'}, tea.KeyPressMsg{Code: 'k'}} {
 		key('k')
 		send(tea.KeyPressMsg{Code: 'k', IsRepeat: true})
 		key(']')
@@ -60,6 +60,12 @@ func TestClickPanel(t *testing.T) {
 				t.Fatal(l)
 			}
 		}
+		send(tea.BlurMsg{})
+		m.Process(out[:], nil)
+		if !p.clicking || out[0] == 0 {
+			t.Fatal("background click stopped")
+		}
+		send(tea.FocusMsg{})
 		send(stop)
 		m.Process(out[:], nil)
 		if p.clicking || out[0] != 0 {

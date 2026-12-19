@@ -8,8 +8,11 @@ import (
 )
 
 func (p panel) canHelp() bool {
-	b := p.browser
-	return !p.small() && !p.blurred && (b == nil || !b.visible && !b.busy && !b.switching && b.exitAction == "" && b.showList() && b.session.Return == nil)
+	return !p.small() && !p.blurred && p.browser.inactive()
+}
+
+func (b *browser) inactive() bool {
+	return b == nil || !b.visible && !b.busy && !b.switching && b.exitAction == "" && b.showList() && b.session.Return == nil
 }
 
 func (p panel) canGoBack() bool {

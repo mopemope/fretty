@@ -107,7 +107,11 @@ func (p panel) removeLines(state string) []string {
 	if c.loading {
 		hint = "Esc Cancel"
 	}
-	return []string{accent.Render("CHAIN") + "  " + state, question, cleanLabel(filepath.Base(b.File)), c.status, hint}
+	lines := []string{accent.Render("CHAIN") + "  " + state, question, cleanLabel(filepath.Base(b.File))}
+	if len(blocks) == 1 && p.ampUnsaved() {
+		lines = append(lines, "Unsaved · Dry discards edits")
+	}
+	return append(lines, c.status, hint)
 }
 
 func (p panel) removeBlock() (tea.Model, tea.Cmd) {

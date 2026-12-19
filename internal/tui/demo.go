@@ -37,6 +37,7 @@ func newDemo() panel {
 			level = 0.5
 		}
 	}
+	p.markAmpClean()
 	return p
 }
 
@@ -142,9 +143,10 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 		p.mute(true)
 		p.applyDemoChoice(i)
 		// A newly loaded tone starts with two identical gain memories.
-		if c.stage == "" && !c.cab {
+		if !c.cab && c.stage == "" {
 			p.memoryB = false
 			p.otherInput, p.otherOutput = p.input, p.output
+			p.markAmpClean()
 		}
 		p.stageMix = stageMixFocus{}
 		p.controls.SetGains(p.input, p.output)
@@ -236,6 +238,9 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 	if !c.cab && c.stage == "" && len(p.demoSaved) > len(demoRigs) {
 		hint = "End · Newest Rig"
 	}
+	if !c.cab && c.stage == "" && p.ampUnsaved() {
+		hint = unsavedLoadWarning
+	}
 	lines := []string{accent.Render(title) + "  DEMO (silent)  " + state, hint}
 	i := slices.Index(c.visible, c.selected)
 	if keys := c.pedalHint(); keys != "" {
@@ -259,8 +264,12 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 	return append(lines, section("KEYS", w), strong.Render(shortHelp(selectKey, binding("Enter", action), binding("Esc", "Back"))))
 }
 
+func (p panel) demoSnapshot(name string) demoSnapshot {
+	return demoSnapshot{stages: p.demoStages, pre: p.demoPre, noAmp: p.demoNoAmp, pedals: p.demoPedals, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
+}
+
 func (p *panel) saveDemo(name string, overwrite bool) {
-	d := demoSnapshot{stages: p.demoStages, pre: p.demoPre, noAmp: p.demoNoAmp, pedals: p.demoPedals, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
+	d := p.demoSnapshot(name)
 	i := slices.IndexFunc(p.demoSaved, func(s demoSnapshot) bool { return s.name == name })
 	if overwrite && i >= 0 {
 		p.demoSaved[i] = d
@@ -273,6 +282,7 @@ func (p *panel) saveDemo(name string, overwrite bool) {
 	if !p.demoNAM {
 		p.demoSource = name
 	}
+	p.markAmpClean()
 	p.saveNotice = "Saved · o Tones → " + name
 	p.closeChooser()
 }

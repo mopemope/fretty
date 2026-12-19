@@ -196,6 +196,7 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 		p.rigSource, p.rig = msg.saved, msg.saved.Rig
 		p.name = cleanLabel(msg.saved.Name) + " / RIG"
 	}
+	p.markAmpClean()
 	p.saveNotice = "Saved " + cleanLabel(msg.file)
 	p.closeChooser()
 	return p, nil
