@@ -22,7 +22,9 @@ type rhythmPanel struct {
 func (r *rhythmPanel) tap(now time.Time) int {
 	if n := len(r.taps); n > 0 {
 		gap := now.Sub(r.taps[n-1])
-		if gap < time.Minute/dsp.MaxBPM {
+		// Allow 10% timing variation near the fastest beat. Dropping
+		// a slightly early tap would halve the estimated tempo.
+		if gap < (time.Minute/dsp.MaxBPM)*9/10 {
 			return 0
 		}
 		if gap > time.Minute/dsp.MinBPM {
@@ -37,7 +39,8 @@ func (r *rhythmPanel) tap(now time.Time) int {
 		return 0
 	}
 	elapsed := now.Sub(r.taps[0])
-	return int((time.Minute*time.Duration(len(r.taps)-1) + elapsed/2) / elapsed)
+	bpm := int((time.Minute*time.Duration(len(r.taps)-1) + elapsed/2) / elapsed)
+	return min(bpm, dsp.MaxBPM)
 }
 
 func (p *panel) syncRhythm() {

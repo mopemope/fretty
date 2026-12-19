@@ -102,3 +102,15 @@ func TestRhythmView(t *testing.T) {
 		t.Fatal("quit")
 	}
 }
+
+func TestTapNearMaximumTempo(t *testing.T) {
+	var r rhythmPanel
+	start := time.Now()
+	r.tap(start)
+	// A 240 BPM performance can alternate slightly early and late taps.
+	for _, ms := range []int{249, 500, 749, 1000} {
+		if got := r.tap(start.Add(time.Duration(ms) * time.Millisecond)); got != 240 {
+			t.Fatalf("tap at %d ms gave %d BPM", ms, got)
+		}
+	}
+}
