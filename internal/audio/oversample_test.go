@@ -65,6 +65,20 @@ func TestOversampleAdmission(t *testing.T) {
 	}
 }
 
+// The budget probe must accept every input channel the device layout can
+// carry, not only the first two of a stereo capture.
+func TestOversampleInputChannel(t *testing.T) {
+	for _, ch := range []int{0, 1, 2, 3, 31} {
+		// A loaded host may miss the budget. Only an unassessed result is wrong.
+		if result, err := checkSingle(t.Context(), &dsp.Mono{}, config.Audio{SampleRateHz: 48000, BlockFrames: 128, InputChannel: ch}); err != nil || result == unassessed {
+			t.Fatal(ch, result, err)
+		}
+	}
+	if result, err := checkSingle(t.Context(), &dsp.Mono{}, config.Audio{SampleRateHz: 48000, BlockFrames: 128, InputChannel: 32}); err != nil || result != unassessed {
+		t.Fatal("channel beyond the capture limit", result, err)
+	}
+}
+
 func TestOversampleTransition(t *testing.T) {
 	spec := testRig(t, 1, 1)
 	p, err := library.Pin(config.Preset{Rig: &spec})

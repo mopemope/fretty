@@ -30,8 +30,9 @@ const (
 )
 
 func checkSingle(ctx context.Context, m *dsp.Mono, a config.Audio) (admission, error) {
-	// Before opening the device, simulate the fixed stereo capture layout.
-	probe, err := newRoute(2, a.InputChannel, a.BlockFrames, m)
+	// Before opening the device, simulate a stereo capture layout, widened to
+	// carry the selected input channel of a multichannel interface.
+	probe, err := newRoute(max(2, a.InputChannel+1), a.InputChannel, a.BlockFrames, m)
 	if err != nil {
 		return unassessed, nil
 	}
