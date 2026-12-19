@@ -170,7 +170,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if mixAvailable && ansi.StringWidth(load+"  x Mix") <= w {
 		load += "  x Mix"
 	}
-	if p.amp != nil && p.amp.AI != nil {
+	if p.hasNextAI() {
 		if ansi.StringWidth(load+"  w Next AI") <= w {
 			load += "  w Next AI"
 		} else {
@@ -193,9 +193,11 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		keys = packed[1:]
 	}
 	if p.stageMix.chain {
-		keys = []string{"←→ Stage  Tab IN/OUT/MIX  ↑↓ Adjust  Esc Done", "Space On/Off  Enter Replace  Del Remove  [ ] Move"}
+		keys = []string{"←→ Stage  Tab IN/OUT/MIX  ↑↓ Adjust  Esc Done", "Space On/Off  Enter Replace  Del Remove"}
 		if w < 52 {
 			keys = []string{"←→ Stage ↑↓ Edit Tab Field Esc Done", "Space On/Off  Enter Replace"}
+		} else if p.chainPedalSelected() {
+			keys[1] += "  [ ] Move"
 		}
 	} else if p.stageMix.active {
 		hint := "↑↓ Stage  Tab Field  ←→ Adjust  0 Reset  x Done"
@@ -389,9 +391,6 @@ func (p panel) playingLines(w int, state string) []string {
 		shortcuts = append(shortcuts, take(keys[0]))
 		keys = keys[1:]
 	}
-	if p.latest != nil && !p.clicking && !p.clickHint && p.page == 0 && !p.stageMix.active {
-		showClick()
-	}
 	var switches string
 	if room > 0 && p.page == 0 && !p.controls.Bypassed() && !p.stageMix.chain {
 		switches = p.stageSummary()
@@ -406,6 +405,9 @@ func (p panel) playingLines(w int, state string) []string {
 			summary += "    "
 		}
 		summary = take(summary + accent.Render(switches))
+	}
+	if p.latest != nil && !p.clicking && !p.clickHint && p.page == 0 && !p.stageMix.active {
+		showClick()
 	}
 	for _, key := range keys {
 		if row := take(key); row != "" {

@@ -103,7 +103,10 @@ func (p panel) helpBody(w int) []string {
 		case p.page != 0:
 			lines = append(lines, "e Next  Esc Back to Amp  j/l Stage", "↑↓ / Tab Select  ←→ Change")
 		case p.stageMix.chain:
-			lines = append(lines, "←→ Stage  Tab Field  ↑↓ Adjust", "Space On/Off  Enter Replace", "Del Remove  [ ] Move pedal", "0 Reset  Esc Done")
+			lines = append(lines, "←→ Stage  Tab Field  ↑↓ Adjust", "Space On/Off  Enter Replace", "Del Remove  0 Reset  Esc Done")
+			if p.chainPedalSelected() {
+				lines = append(lines, "[ ] Move pedal")
+			}
 		case p.stageMix.active:
 			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", "0 Reset  x / Enter / Esc Done")
 		case p.knob != 0:
@@ -145,6 +148,28 @@ func (p panel) helpBody(w int) []string {
 	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), w, ""), "\n")
 }
 
+func (p panel) chainPedalSelected() bool {
+	stages := p.mixStages()
+	row := p.stageMix.row
+	return row >= 0 && row < len(stages) && switchKind(p.switchBlocks()[stages[row].index]) == pedalSwitch
+}
+
+func (p panel) hasNextAI() bool {
+	if !p.canEditAmp() || p.amp.AI == nil {
+		return false
+	}
+	ai := p.amp.AI
+	if ai.Slot < 0 || ai.Slot >= len(ai.Presets) {
+		return false
+	}
+	for i, candidate := range ai.Presets {
+		if i != ai.Slot && candidate.Rig != nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (p panel) ampHelp() []string {
 	var lines []string
 	demo := p.demoTick != nil
@@ -167,13 +192,13 @@ func (p panel) ampHelp() []string {
 		lines = append(lines, "o Tones · No Rig needed")
 		if p.watchAI() {
 			lines = append(lines, "Shift+A AI  [ Older  ] Newer", "↑↓ Select  Enter Load muted  F5 Scan")
-			if p.amp.AI != nil {
+			if p.hasNextAI() {
 				lines = append(lines, "w Next AI · Loaded set only")
 			}
 		}
 	}
 	if demo && !p.demoNoAmp || p.canChoosePedal() {
-		lines = append(lines, "p Pedal · 1 Add PRE  2 Add POST", "Tab Target  [ ] Move across amp")
+		lines = append(lines, "p Pedal · 1 Add PRE  2 Add POST", "Pedal picker · Tab Target  [ ] Move")
 	}
 	if p.canSwapAmp() {
 		lines = append(lines, "n Amp · Add or replace amp NAM")

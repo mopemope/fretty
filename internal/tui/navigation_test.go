@@ -310,7 +310,10 @@ func TestAmpFocusHints(t *testing.T) {
 	key := func(k rune) { sendLibrary(&p, k) }
 	for _, p.width = range []int{38, 39, 40, 53, 54, 67, 68, 80} {
 		p.height = 10
-		panelView(t, p, "Enter Chain", "1–4 Knobs", "PRE", "POST", "m Mute")
+		panelView(t, p, "Enter Chain", "1–4 Knobs", "PRE", "POST", "m Mute", "6 Amp ON")
+		key('6')
+		panelView(t, p, "6 Amp OFF", "Enter Chain")
+		key('6')
 		key('b')
 		panelView(t, p, "b Resume Rig")
 		key('?')
@@ -348,5 +351,29 @@ func TestAmpFocusHints(t *testing.T) {
 		}
 		key(tea.KeyEsc)
 		key(tea.KeyEsc)
+	}
+}
+
+func TestAvailableActionHints(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, "[ ] Move")
+	sendLibrary(&p, tea.KeyRight)
+	if view := panelView(t, p, "Enter Replace"); strings.Contains(view, "[ ] Move") {
+		t.Fatal(view)
+	}
+	sendLibrary(&p, '?')
+	if view := panelView(t, p, "Help / Chain"); strings.Contains(view, "[ ] Move pedal") {
+		t.Fatal(view)
+	}
+
+	p = aiPanel(t)
+	panelView(t, p, "w Next AI")
+	p.amp.AI.Presets[1].Rig = nil
+	for _, p.help = range []bool{false, true} {
+		if view := panelView(t, p); strings.Contains(view, "w Next AI") {
+			t.Fatal(view)
+		}
 	}
 }
