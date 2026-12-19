@@ -36,8 +36,7 @@ type panel struct {
 	tunerDisplay
 
 	pendingInput             *tea.KeyPressMsg
-	bpm                      int
-	clickDB                  *int
+	click                    *library.ClickSettings
 	clicking, clickHint      bool
 	otherInput, otherOutput  int
 	memoryB                  bool
@@ -97,22 +96,18 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	// Match the old attenuation at startup, then keep click gain independent.
 	return panel{
 		tunerNow: time.Now, tunerA4: tuner.DefaultA4,
-		rigSource: preset, editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
-		input: preset.InputDB, output: preset.OutputDB, clickDB: new(min(0, preset.OutputDB)),
+		rigSource: preset, editor: editor{rig: preset.Rig}, click: new(library.DefaultClick(preset.OutputDB)), controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
+		input: preset.InputDB, output: preset.OutputDB,
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings) error {
 	model := newPanel(controls, name, preset)
 	model.latest = latest
 	model.amp = amp
-	if amp != nil {
-		model.bpm = amp.BPM
-		if amp.ClickDB == nil {
-			amp.ClickDB = model.clickDB
-		}
-		model.clickDB = amp.ClickDB
+	if click != nil {
+		model.click = click
 	}
 	if session == nil && comparison == nil {
 		model.recorder = rec
@@ -585,17 +580,17 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 					p.clicking = !p.clicking
 				case ",":
-					*p.clickDB = max(dsp.MinGainDB, *p.clickDB-1)
+					p.click.GainDB = max(dsp.MinGainDB, p.click.GainDB-1)
 				case ".":
-					*p.clickDB = min(dsp.MaxGainDB, *p.clickDB+1)
+					p.click.GainDB = min(dsp.MaxGainDB, p.click.GainDB+1)
 				case "[":
-					p.bpm = max(dsp.MinBPM, p.bpm-1)
+					p.click.BPM = max(dsp.MinBPM, p.click.BPM-1)
 				case "]":
-					p.bpm = min(dsp.MaxBPM, p.bpm+1)
+					p.click.BPM = min(dsp.MaxBPM, p.click.BPM+1)
 				}
 				if p.clicking {
-					p.controls.SetClickGain(*p.clickDB)
-					p.controls.SetMetronome(p.bpm)
+					p.controls.SetClickGain(p.click.GainDB)
+					p.controls.SetMetronome(p.click.BPM)
 				} else {
 					p.controls.SetMetronome(0)
 				}

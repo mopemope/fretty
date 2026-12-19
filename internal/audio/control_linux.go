@@ -96,13 +96,30 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 			defer func() { err = errors.Join(err, writeDiagnostics(f, 2*time.Second, report)) }()
 		}
 	}
+	var click *library.ClickSettings
+	if interactive && !cfg.Riff {
+		initial, loadErr := library.LoadClick(cfg.OutputDB)
+		settings := initial
+		click = &settings
+		if loadErr != nil {
+			_ = writeStartup(ctx, w, fmt.Sprintf("Cannot load click settings, using defaults: %v\n", loadErr))
+		}
+		// All replacement streams and callbacks have joined before saving.
+		defer func() {
+			if settings != initial {
+				if saveErr := settings.Save(); saveErr != nil {
+					_ = writeStartup(ctx, w, fmt.Sprintf("Cannot save click settings: %v\n", saveErr))
+				}
+			}
+		}()
+	}
 	if !withLibrary {
 		standalone := cfg.Rig == nil && (cfg.Name == "" || cfg.ModelFile != "" && d == nil && !cfg.Oversample)
 		savedRig := cfg.Rig != nil && cfg.RigPath != "" && d == nil && !cfg.Oversample
 		if interactive && !cfg.Riff && (standalone || savedRig) && cfg.MIDIDevice == "" {
-			return runAmp(ctx, cfg, in, w, d, prepared, start)
+			return runAmp(ctx, cfg, in, w, d, prepared, start, click)
 		}
-		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil)
+		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil, click)
 	}
 	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
 	session.RestoreSelection()
@@ -132,7 +149,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 			d = report.stream(cfg)
 			session.BeginSwitch = report.request(d)
 		}
-		err = runStream(ctx, cfg, in, w, true, d, session, ready.Mono, start, nil)
+		err = runStream(ctx, cfg, in, w, true, d, session, ready.Mono, start, nil, click)
 		// If a Pack candidate could not open its stream, retry the
 		// still-unplayed return Rig once, with the editor handoff intact.
 		h := session.PackRestart
@@ -159,7 +176,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	return nil
 }
 
-func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream, amp *ampSession) (err error) {
+func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream, amp *ampSession, click *library.ClickSettings) (err error) {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -291,7 +308,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 				}
 			}()
 		}
-		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison, port)
+		return controlTUI(ctx, s.route, in, w, report.String(), cfg.Preset, session, comparison, port, click)
 	}
 	return control(ctx, s.route, in, w, report.String())
 }

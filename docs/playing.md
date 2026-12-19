@@ -8,10 +8,19 @@ Press t for the tuner. When live, you hear dry sound with gains. F6 cycles stand
 
 On Amp with real input, check silence and PRE at low volume, then press `u` to unmute and `k` to start. Press `k` again to stop. The silent demo, riff playback and Compare have no click. In Tones, `k` keeps a NAM. Close Tones to control the click.
 
-- The tempo starts at 120 BPM. Use `[` to slow down or `]` to speed up by 1 BPM (40–240), even while muted. Leave Chain first, where these keys move pedals.
+| Key | Action |
+|---|---|
+| `u` then `k` | Unmute, then start the click |
+| `k` | Toggle the click while live |
+| `[` / `]` | Slower / faster by 1 BPM |
+| `,` / `.` | Quieter / louder by 1 dB |
+
+**Tempo and volume save automatically on exit.** The next live-input session restores both across amps and Rigs, with the click off and audio muted. No Rig save is needed. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`).
+
+- Without saved settings, the tempo starts at 120 BPM and the click uses the initial OUTPUT gain capped at 0 dB.
+- Adjust tempo (40–240 BPM) and volume (−60 to +12 dB) even while muted. Leave Chain before changing tempo because the bracket keys move pedals there.
 - `Beat 1/4` through `Beat 4/4` follow the audio processor. The first beat is accented. If the click is hard to hear, pause your playing and watch POST.
-- Press `,` to lower the click or `.` to raise it by 1 dB (−60 to +12 dB). You can set it while muted. During playback the next beat uses the new level.
-- The click starts at the initial OUTPUT gain, capped at 0 dB. After startup, OUTPUT and gain A/B affect only the guitar. The click level lasts until you exit and applies to recordings too.
+- Volume changes apply on the next beat and affect recordings too. OUTPUT and gain A/B affect only the guitar.
 - Muting, losing focus, shrinking below 38×10 or entering Tuner stops the click. Pressing `k` while muted leaves it off. Once live again, press `k` to restart on beat one.
 
 ## Recording

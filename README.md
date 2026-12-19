@@ -145,7 +145,7 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 |---|---|
 | Amp, Rig edit, Tuner, Compare | `?` opens read-only Help. `?` or Esc closes it. `m` mutes, `q` quits and Ctrl+C exits immediately, including in Help. Close Help before using `u` to unmute. |
 | Amp | ↑/↓ or Tab selects a gain, ←/→ adjusts it, `0` resets it. `r` clears peaks. With effects, `b` toggles bypass and `a` swaps gain memories. `w` switches to the next AI candidate live when the assets and Gate settings match and the increases in EQ and amp input gain total at most 3 dB. Otherwise it reloads muted. |
-| Amp with real input | After the startup checks, press `u` to unmute, then `k` to start the 4/4 click. Press `k` again to stop. `,` lowers the click volume and `.` raises it independently of guitar OUTPUT. Outside Chain, `[` slows down and `]` speeds up. See [Click](docs/playing.md#click). |
+| Amp with real input | After the startup checks, press `u` to unmute, then `k` to start the 4/4 click. Press `k` again to stop. `,` lowers the click volume and `.` raises it independently of guitar OUTPUT. Outside Chain, `[` slows down and `]` speeds up. [Tempo and click volume](docs/playing.md#click) save automatically on exit. |
 | Amp with recording | Unmute with `u` before recording. `v` starts or stops recording. Entering edit or Tuner stops recording. |
 | Rig edit | `e` cycles Rig → Gate → EQ → Master → Amp. ↑/↓ or Tab selects a field, ←/→ changes it immediately, `j`/`l` selects a stage. |
 | Real input | `t` enters the dry Tuner or returns. F6 selects a guide, `0` selects chromatic mode, 1–6 lock a string and `d` selects Drop D. F7/F8 adjust A4, F9 resets it. |
@@ -214,7 +214,7 @@ Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096
 From a standalone NAM on Amp, press **s Save Rig**. This mutes the session. Check the chain, knobs and destination, type a new name and press Enter. Esc cancels before confirmation. Finish recording and wait for any recording save first.
 
 - FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Save As refuses existing filenames.
-- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, master EQ and current input/output gains. Global bypass, mute, the other gain memory and click settings are temporary. The NAM role stays unknown because a standalone capture may already include a cabinet.
+- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, master EQ and current input/output gains. Global bypass, mute and the other gain memory are temporary. The app stores click volume and tempo separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
 - Keep the original assets in place. The Rig stores relative references and SHA256 hashes. Saving fails if a loaded file changed. Saving leaves the current session muted and does not switch models.
 
 Check the file offline with `fretty rig check --file /path/to/name.json`. See [Rigs and the library](docs/rig.md) for editing and recall.

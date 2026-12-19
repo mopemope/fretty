@@ -25,8 +25,8 @@ type ampSession struct {
 	previous *dsp.Mono
 }
 
-func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d *diagnostics, mono *dsp.Mono, start openStream) error {
-	port := &tui.AmpPort{StartAI: cfg.StartAI, Dir: cfg.ModelDir, IRDir: cfg.IRDir, RigDir: cfg.RigDir, Audio: cfg.Audio, BPM: 120}
+func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d *diagnostics, mono *dsp.Mono, start openStream, click *library.ClickSettings) error {
+	port := &tui.AmpPort{StartAI: cfg.StartAI, Dir: cfg.ModelDir, IRDir: cfg.IRDir, RigDir: cfg.RigDir, Audio: cfg.Audio}
 	port.DownloadDir, _ = config.DownloadDir()
 	amp := &ampSession{port: port}
 	if d != nil || cfg.Oversample {
@@ -36,7 +36,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		if cfg.Oversample {
 			port.Disabled += " --oversample 2"
 		}
-		return runStream(ctx, cfg, in, w, true, d, nil, mono, start, amp)
+		return runStream(ctx, cfg, in, w, true, d, nil, mono, start, amp, click)
 	}
 	if cfg.Rig != nil {
 		// Pin the initial --rig assets too, so rollback cannot silently load changed files.
@@ -68,7 +68,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		port.ModelFile, port.CabFile = cfg.ModelFile, mono.SessionCabFile()
 		port.PrepareCab = mono.WithCabIR
 		port.Blocks = mono.SessionBlocks(cfg.ModelFile)
-		err := runStream(ctx, cfg, in, w, true, nil, nil, mono, start, amp)
+		err := runStream(ctx, cfg, in, w, true, nil, nil, mono, start, amp, click)
 		if err != nil {
 			if failed != nil {
 				return errors.Join(failed, err)
@@ -109,7 +109,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		previous, port.Audition = port.Audition, port.Next.Audition
 		old.InputDB, old.OutputDB = mono.GainTargets()
 		cfg.Preset, mono = port.Next.Preset, port.Next.Mono
-		port.BPM, port.Notice, failed = port.Next.BPM, "", nil
+		port.Notice, failed = "", nil
 	}
 	return nil
 }

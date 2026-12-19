@@ -172,7 +172,7 @@ func TestPreviewCancelRestoresBypass(t *testing.T) {
 	sendLibrary(&p, 'b')
 	sendLibrary(&p, tea.KeyLeft)
 	sendLibrary(&p, 'a')
-	p.bpm = 96
+	p.click.BPM = 96
 	sendLibrary(&p, 'i')
 	cmd := sendLibrary(&p, 'v')
 	if _, quit := p.Update(cmd()); quit == nil {
@@ -184,7 +184,7 @@ func TestPreviewCancelRestoresBypass(t *testing.T) {
 		t.Fatal("cancel lost manual bypass")
 	}
 	p = sessionPanel(s.Next, s)
-	if !p.memoryB || p.otherInput != -1 || p.bpm != 96 || !p.muted || p.clicking {
+	if !p.memoryB || p.otherInput != -1 || p.click.BPM != 96 || !p.muted || p.clicking {
 		t.Fatal("lost performance state")
 	}
 }

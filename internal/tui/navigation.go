@@ -87,10 +87,11 @@ func (p panel) helpLines(w int, state string) []string {
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
 	default:
 		if p.latest != nil {
-			lines = append(lines, "u Unmute then k Click on/off (4/4)", ", Lower click  . Raise click (1 dB)")
+			lines = append(lines, "u Unmute then k Click on/off (4/4)")
 			if !p.stageMix.chain {
-				lines = append(lines, "[ ] Tempo 40–240 BPM  m stops click")
+				lines = append(lines, "[ Slower   ] Faster  (40–240 BPM)")
 			}
+			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volume auto-save on exit")
 		}
 		if p.page != 0 {
 			lines = append(lines, "e Next  Esc Back  j/l Stage", "↑↓ / Tab Select  ←→ Change")

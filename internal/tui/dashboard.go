@@ -177,9 +177,6 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		loads[last] = packed[0]
 		keys = packed[1:]
 	}
-	if p.latest != nil && !p.clicking && !p.clickHint {
-		keys = append(keys, p.clickLine(w))
-	}
 	if p.stageMix.chain {
 		keys = []string{"←→ Stage  Space On/Off  Enter Replace  Del Remove", "Tab IN/OUT/MIX  ↑↓ Adjust  [ ] Move pedal  Esc Done"}
 		if w < 52 {
@@ -220,32 +217,26 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	return
 }
 
-func (p panel) clickLine(w int) string {
-	line := fmt.Sprintf("k Click %s %3d BPM", on(p.clicking), p.bpm)
+func (p panel) clickLines(w int) []string {
+	status := fmt.Sprintf("k Click %s %d BPM", on(p.clicking), p.click.BPM)
 	switch {
 	case p.muted:
-		line = fmt.Sprintf("Click OFF %3d BPM  u then k", p.bpm)
+		status = fmt.Sprintf("Click OFF %d BPM  u then k", p.click.BPM)
 	case p.clicking:
 		if beat := p.controls.ClickBeat(); beat != 0 {
-			line += fmt.Sprintf("  Beat %d/4", beat)
+			status += fmt.Sprintf("  Beat %d/4", beat)
 		}
 	}
-	level := fmt.Sprintf("%+ddB", *p.clickDB)
-	tempo := "  [ ] Tempo"
+	level := fmt.Sprintf("%+ddB", p.click.GainDB)
+	tempo := "[ Slower ] Faster"
+	volume := ", Vol- . Vol+"
 	if p.stageMix.chain {
 		tempo = ""
 	}
-	if full := line + tempo + "  , . Vol " + level; len(full) <= w {
-		return full
+	if full := status + "  " + tempo + "  " + level + " " + volume; len(full) <= w {
+		return []string{full}
 	}
-	line = strings.ReplaceAll(line, "  ", " ")
-	if !p.stageMix.chain && !p.clicking {
-		line += " [ ]"
-	}
-	if len(line+" ,. "+level) <= w {
-		return line + " ,. " + level
-	}
-	return line + " " + level
+	return []string{status + "  " + level, strings.TrimSpace(tempo + "  " + volume)}
 }
 
 func (p panel) playingLines(w int, state string) []string {
@@ -330,11 +321,16 @@ func (p panel) playingLines(w int, state string) []string {
 		room--
 		return row
 	}
-	// Keep click feedback ahead of optional shortcuts, including in Chain and Rig edit.
-	if p.latest != nil && (p.clicking || p.clickHint) {
-		if row := take(p.clickLine(w)); row != "" {
-			required = append(required, accent.Render(row))
+	// Prioritize active beats and key feedback. Idle hints leave room for the model and Tones.
+	showClick := func() {
+		for _, line := range p.clickLines(w) {
+			if row := take(line); row != "" {
+				required = append(required, accent.Render(row))
+			}
 		}
+	}
+	if p.latest != nil && (p.clicking || p.clickHint) {
+		showClick()
 	}
 	if row := take(switchDetail); row != "" {
 		required = append(required, row)
@@ -353,6 +349,9 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	model = take(model)
+	if p.latest != nil && !p.clicking && !p.clickHint && p.page == 0 && !p.stageMix.active {
+		showClick()
+	}
 	var switches string
 	if p.page == 0 && !p.controls.Bypassed() && (!p.stageMix.active || room > 1) && !p.stageMix.chain {
 		switches = p.stageSummary()

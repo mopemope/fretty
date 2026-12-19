@@ -32,14 +32,14 @@ func TestClickPanel(t *testing.T) {
 	for range 300 {
 		key(']')
 	}
-	if p.bpm != 240 {
-		t.Fatal(p.bpm)
+	if p.click.BPM != 240 {
+		t.Fatal(p.click.BPM)
 	}
 	for range 300 {
 		key('[')
 	}
-	if p.bpm != 40 {
-		t.Fatal(p.bpm)
+	if p.click.BPM != 40 {
+		t.Fatal(p.click.BPM)
 	}
 	key('u')
 	for _, stop := range []tea.Msg{tea.KeyPressMsg{Code: 'm'}, tea.BlurMsg{}, tea.WindowSizeMsg{Width: 37, Height: 10}, tea.KeyPressMsg{Code: 't'}, tea.KeyPressMsg{Code: 'k'}} {
@@ -93,19 +93,26 @@ func TestClickFeedback(t *testing.T) {
 			t.Fatal(label, view)
 		}
 	}
+	check("[ Slower ] Faster")
+	check(", Vol- . Vol+")
 	key('?')
 	check("u Unmute then k")
-	check("[ ] Tempo")
+	check("[ Slower   ] Faster")
+	check(", Quieter  . Louder")
+	check("auto-save on exit")
 	key('?')
 	key('k')
 	check("u then k")
-	check("[ ]")
+	check("[ Slower ] Faster")
+	check(", Vol- . Vol+")
 	key('u')
 	key('k')
 	check("Click ON")
 	var block [240]float32
 	m.Process(block[:], nil)
 	check("Beat 1/4")
+	check("[ Slower ] Faster")
+	check(", Vol- . Vol+")
 	for range 100 {
 		m.Process(block[:], nil)
 	}
@@ -134,8 +141,8 @@ func TestClickVolume(t *testing.T) {
 		if view := ansi.Strip(p.View().Content); !strings.Contains(view, label) {
 			t.Fatal(label, view)
 		}
-		if in, out := m.GainTargets(); in != 3 || out != -18 || p.bpm != 120 {
-			t.Fatal(in, out, p.bpm)
+		if in, out := m.GainTargets(); in != 3 || out != -18 || p.click.BPM != 120 {
+			t.Fatal(in, out, p.click.BPM)
 		}
 	}
 	check("-18dB")

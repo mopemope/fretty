@@ -215,7 +215,7 @@ func TestTunerGuide(t *testing.T) {
 			now = now.Add(100 * time.Millisecond)
 			send(meterTick{})
 			view := ansi.Strip(p.View().Content)
-			if strings.Contains(view, "OK") != ok || !m.Muted() || !m.Bypassed() || p.input != -12 || p.output != -6 || p.clicking || p.bpm != 120 {
+			if strings.Contains(view, "OK") != ok || !m.Muted() || !m.Bypassed() || p.input != -12 || p.output != -6 || p.clicking || p.click.BPM != 120 {
 				t.Fatal(view)
 			}
 			for _, s := range append(want, "Muted", "Pitch "+pitch.Note, "Target", "F6", "0 Chromatic", "1–6", "d Drop D", "m Mute", "u Unmute", "t Back", "q Quit") {
