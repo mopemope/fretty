@@ -35,7 +35,7 @@ Use `,` and `.` to adjust the sound playing, or the last sound selected when sto
 
 - Without saved settings, the tempo starts at 120 BPM and both levels start at the initial OUTPUT gain capped at 0 dB. A previously saved shared level initializes both volumes.
 - Adjust tempo (40–240 BPM) and volume (−60 to +12 dB) even while muted. Leave Chain before changing tempo because the bracket keys move pedals there.
-- The standalone click is about 16 dB louder than the count-in at equal settings. Start low and use `,` to reduce the volume.
+- The click now lasts 20 ms with the same peak level. Drums and the count-in have 12 dB more gain than before. If you saved a high drum level, lower it in F10 while muted before playing. At equal settings the standalone click peaks about 3.5 dB above the count-in.
 - The filled dot in `●○○○` marks the current beat. The click accents the first beat. If the click is hard to hear, pause your playing and watch POST.
 - Volume changes apply on the next hit and affect recordings too. OUTPUT and gain A/B affect only the guitar.
 - Muting, shrinking below 38×10 or entering Tuner stops both rhythms. Neither key starts playback while muted. Once live again, press `k` or `d` to restart on beat one.

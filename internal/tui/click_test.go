@@ -164,7 +164,7 @@ func TestClickVolume(t *testing.T) {
 	}
 	key('u')
 	key('k')
-	var out [240]float32
+	var out [960]float32 // One complete 20 ms click at 48 kHz.
 	m.Process(out[:], nil)
 	if out[0] != float32(.192)*float32(.1) {
 		t.Fatal(out[0])

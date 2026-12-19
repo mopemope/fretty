@@ -2,16 +2,20 @@ package dsp
 
 import "math"
 
-const beatUnits = 48000 * 60
+const (
+	beatUnits    = 48000 * 60
+	clickSamples = 960 // 20 ms at 48 kHz
+	drumLevel    = 4   // +12 dB for the kit and its count-in
+)
 
 // Boost the standalone click by 15.6 dB. Keep the lead-in matched to the
 // drum kit at the selected drum level.
 var clicks = clickWaves(6)
 var countInClicks = clickWaves(1)
 
-// A 5 ms cosine burst with a decaying envelope. Index zero is the downbeat.
-func clickWaves(level float64) [2][240]float32 {
-	var waves [2][240]float32
+// A cosine burst with a decaying envelope. Index zero is the downbeat.
+func clickWaves(level float64) [2][clickSamples]float32 {
+	var waves [2][clickSamples]float32
 	for k, hz := range []float64{1800, 1200} {
 		for i := range waves[k] {
 			decay := 1 - float64(i)/float64(len(waves[k]))
@@ -29,7 +33,7 @@ type metronome struct {
 }
 
 // Carry fractional beat overshoot across blocks and tempo changes.
-// Latch gain per beat so a block boundary cannot split a 5 ms burst.
+// Latch gain per beat so a block boundary cannot split a burst.
 func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 	session := play / newBeat
 	if session != m.session {
@@ -38,7 +42,7 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 	}
 	bpm := int(play & tempoMask)
 	if play&rockMode != 0 {
-		m.mixRock(dst, right, bpm, gain, &rockKit, DrumPattern((play&patternMask)/patternUnit))
+		m.mixRock(dst, right, bpm, gain*drumLevel, &rockKit, DrumPattern((play&patternMask)/patternUnit))
 		return
 	}
 	// Most blocks are entirely between clicks. Advance only the clock.
