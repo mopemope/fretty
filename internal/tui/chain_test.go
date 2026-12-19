@@ -74,6 +74,47 @@ func TestDemoChainFocus(t *testing.T) {
 	}
 }
 
+// Like the real Amp chooser, a pedal chosen from the chain without an amp can
+// only be replaced or removed. PRE and POST have no meaning there.
+func TestDemoChainPedalWithoutAmp(t *testing.T) {
+	keys := func(p *panel, keys ...rune) {
+		t.Helper()
+		for _, k := range keys {
+			if sendLibrary(p, k) != nil {
+				t.Fatal("unexpected IO")
+			}
+			p.View()
+		}
+	}
+	p := newDemo()
+	p.width, p.height = 80, 24
+	p.demoStages[2].Mix = .97
+	p.removeDemoBlock(1)
+	if len(p.demoBlocks()) != 2 || p.demoStages[1].Mix != .97 {
+		t.Fatal(p.demoBlocks(), p.demoStages)
+	}
+	keys(&p, tea.KeyEnter, tea.KeyEnter)
+	panelView(t, p, "Enter Replace")
+	keys(&p, '2', '+', '1', tea.KeyDown, tea.KeyEnter)
+	if blocks := p.demoBlocks(); len(blocks) != 2 || blocks[0].ID != "Silk Comp" || p.demoStages[1].Mix != .97 || p.demoStages[0].Mix != 1 {
+		t.Fatal(blocks, p.demoStages)
+	}
+
+	// Seven pedals fill all but one stage. POST once indexed past the end.
+	p = newDemo()
+	p.width, p.height = 80, 24
+	p.demoCab = ""
+	p.removeDemoBlock(1)
+	for range 6 {
+		p.demoPedals = append(p.demoPedals, p.demoPedals[0])
+	}
+	p.demoPre = len(p.demoPedals)
+	keys(&p, tea.KeyEnter, tea.KeyEnter, '2', tea.KeyEnter)
+	if len(p.demoBlocks()) != 7 {
+		t.Fatal(p.demoBlocks())
+	}
+}
+
 func TestChainFocus(t *testing.T) {
 	dir := t.TempDir()
 	model, data := testCapture(t, dir)
