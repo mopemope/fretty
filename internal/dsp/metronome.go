@@ -29,10 +29,11 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 	session := play / newBeat
 	if session != m.session {
 		*m = metronome{session: session}
+		m.rock.counting = play&countIn != 0
 	}
 	bpm := int(play & tempoMask)
 	if play&rockMode != 0 {
-		m.mixRock(dst, right, bpm, gain, &rockKit)
+		m.mixRock(dst, right, bpm, gain, &rockKit, DrumPattern((play&patternMask)/patternUnit))
 		return
 	}
 	// Most blocks are entirely between clicks. Advance only the clock.

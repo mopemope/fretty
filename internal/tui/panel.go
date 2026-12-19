@@ -24,6 +24,7 @@ type panel struct {
 	scanCtx    context.Context
 	amp        *AmpPort
 	chooser    *chooser
+	rhythm     *rhythmPanel
 	menuOpen   bool
 	menuIndex  int
 	help       bool
@@ -39,6 +40,7 @@ type panel struct {
 	pendingInput             *tea.KeyPressMsg
 	click                    *library.ClickSettings
 	clicking, clickHint      bool
+	patternHint              bool
 	drums                    bool
 	otherInput, otherOutput  int
 	memoryB                  bool
@@ -330,6 +332,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, p.helpTop = p.helpPage(p.contentWidth(), "", "")
 		}
 		if p.small() {
+			p.rhythm = nil
 			p.help, p.menuOpen = false, false
 			p.rigSlots = nil
 			p.pendingInput = nil
@@ -349,6 +352,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			p.interruptMute("Focus lost")
 		}
+		p.rhythm = nil
 		p.help, p.menuOpen = false, false
 		p.rigSlots = nil
 		p.browser.interruptSwitch()
@@ -357,7 +361,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.browser.closeTone3000()
 		p.blurred = true
 	case tea.KeyPressMsg:
-		p.clickHint = false
+		p.clickHint, p.patternHint = false, false
 		key := msg.Keystroke()
 		if key == "m" && p.browser != nil && p.browser.tone3000 != nil {
 			p.mute(true)
@@ -400,6 +404,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.chooser != nil {
 			return p.chooserKey(msg)
+		}
+		if p.rhythm != nil && key != "q" && key != "ctrl+c" {
+			p.rhythmPanelKey(msg)
+			return p, nil
+		}
+		if key == "f10" && !msg.IsRepeat && p.latest != nil && p.page == 0 && !p.menuOpen && p.rigSlots == nil && p.canNavigate() {
+			p.rhythm = &rhythmPanel{}
+			return p, nil
 		}
 		p.saveNotice = ""
 		if key == "w" && !msg.IsRepeat && p.canEditAmp() && p.rigSlots == nil {
@@ -622,36 +634,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !msg.IsRepeat {
 				p.toggleRecording()
 			}
-		case "k", "d", "[", "]", ",", ".":
+		case "k", "d", "D", "shift+d", "[", "]", "{", "}", "shift+[", "shift+]", ",", ".":
 			if p.latest != nil {
-				p.clickHint = true
-				switch key {
-				case "k", "d":
-					if msg.IsRepeat || p.muted {
-						return p, nil
-					}
-					drums := key == "d"
-					p.clicking = !p.clicking || p.drums != drums
-					p.drums = drums
-				case ",":
-					p.click.GainDB = max(dsp.MinGainDB, p.click.GainDB-1)
-				case ".":
-					p.click.GainDB = min(dsp.MaxGainDB, p.click.GainDB+1)
-				case "[":
-					p.click.BPM = max(dsp.MinBPM, p.click.BPM-1)
-				case "]":
-					p.click.BPM = min(dsp.MaxBPM, p.click.BPM+1)
-				}
-				if p.clicking {
-					p.controls.SetClickGain(p.click.GainDB)
-					if p.drums {
-						p.controls.SetRockDrums(p.click.BPM)
-					} else {
-						p.controls.SetMetronome(p.click.BPM)
-					}
-				} else {
-					p.controls.SetMetronome(0)
-				}
+				p.rhythmKey(key, msg.IsRepeat)
 			}
 		case "a":
 			if p.hasGainMemory() && !msg.IsRepeat {
@@ -788,6 +773,10 @@ func (p panel) View() tea.View {
 	}
 	if p.chooser != nil {
 		v.SetContent(p.layout(p.chooserLines(w, state)))
+		return v
+	}
+	if p.rhythm != nil {
+		v.SetContent(p.layout(p.rhythmLines(w, state)))
 		return v
 	}
 	if p.menuOpen && p.canNavigate() {

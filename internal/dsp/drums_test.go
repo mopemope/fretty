@@ -13,7 +13,7 @@ func TestRockClock(t *testing.T) {
 		step := 0
 		for start := 0; step < 32; start += len(buf) {
 			clear(buf[:])
-			m.mixRock(buf[:], nil, bpm, 1, &kit)
+			m.mixRock(buf[:], nil, bpm, 1, &kit, Rock8)
 			for i, x := range buf {
 				want := float32(0)
 				if start+i == (step*(beatUnits/2)+bpm-1)/bpm {
@@ -80,9 +80,85 @@ func TestRockTempoAndGain(t *testing.T) {
 	kick[8999] = 1
 	kit := drumKit{kick: kick, hat: []float32{1}}
 	var left, right [9001]float32
-	m.mixRock(left[:6000], right[:6000], 120, 1, &kit)
-	m.mixRock(left[6000:], right[6000:], 240, .5, &kit)
+	m.mixRock(left[:6000], right[:6000], 120, 1, &kit, Rock8)
+	m.mixRock(left[6000:], right[6000:], 240, .5, &kit, Rock8)
 	if left != right || left[8999] != .032 || left[9000] != float32(.009)*.5*.65 {
 		t.Fatal(left[8999:], right[8999:])
+	}
+}
+
+func TestDrumPatterns(t *testing.T) {
+	kit := drumKit{kick: []float32{1}, snare: []float32{1}, hat: []float32{1}}
+	for pattern, want := range map[DrumPattern][]int{
+		Rock8:   {0, 12000, 24000, 36000, 48000, 60000, 72000, 84000},
+		Heavy:   {0, 12000, 24000, 36000, 48000, 60000, 72000, 84000},
+		Rock16:  {0, 6000, 12000, 18000, 24000, 30000, 36000, 42000, 48000, 54000, 60000, 66000, 72000, 78000, 84000, 90000},
+		Shuffle: {0, 16000, 24000, 40000, 48000, 64000, 72000, 88000},
+	} {
+		var m metronome
+		out := make([]float32, 96000)
+		m.mixRock(out, nil, 120, 1, &kit, pattern)
+		var hits []int
+		for i, x := range out {
+			if x != 0 {
+				hits = append(hits, i)
+			}
+		}
+		if !slices.Equal(hits, want) || (out[12000] > .03) != (pattern == Heavy) {
+			t.Fatal(pattern, hits, out[12000])
+		}
+	}
+}
+
+func TestDrumCountIn(t *testing.T) {
+	var m Mono
+	m.SetMuted(false)
+	m.SetDrums(120, Shuffle, true)
+	var block [24000]float32
+	for beat := 1; beat <= 4; beat++ {
+		m.Process(block[:], nil)
+		if !m.CountingIn() || m.ClickBeat() != beat || block[0] == 0 || block[16000] != 0 {
+			t.Fatal(beat)
+		}
+	}
+	m.Process(block[:], nil)
+	if m.CountingIn() || m.ClickBeat() != 1 || block[16000] == 0 {
+		t.Fatal("missing shuffle")
+	}
+	m.SetDrums(120, Rock16, true)
+	m.Process(block[:], nil)
+	if m.CountingIn() || m.ClickBeat() != 2 || block[6000] == 0 {
+		t.Fatal("pattern change restarted clock")
+	}
+}
+
+func TestFastHatTails(t *testing.T) {
+	var m metronome
+	hat := make([]float32, 5760)
+	hat[0], hat[3000] = 1, 1
+	kit := drumKit{hat: hat}
+	var out [3001]float32
+	m.mixRock(out[:], nil, 240, 1, &kit, Rock16)
+	if out[3000] != float32(.009)+float32(.009)*.65 {
+		t.Fatal(out[3000])
+	}
+}
+
+func TestPatternChangeBetweenBeats(t *testing.T) {
+	// Switching from shuffle halfway through a beat must keep its late hat.
+	// The first sixteenth should arrive one quarter beat into beat two.
+	kit := drumKit{hat: []float32{1}}
+	var m metronome
+	var out [36000]float32
+	m.mixRock(out[:12000], nil, 120, 1, &kit, Shuffle)
+	m.mixRock(out[12000:], nil, 120, 1, &kit, Rock16)
+	var hits []int
+	for i, x := range out {
+		if x != 0 {
+			hits = append(hits, i)
+		}
+	}
+	if !slices.Equal(hits, []int{0, 16000, 24000, 30000}) {
+		t.Fatal(hits)
 	}
 }

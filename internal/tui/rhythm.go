@@ -1,0 +1,257 @@
+package tui
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/dsp"
+)
+
+var drumNames = [dsp.PatternCount]string{"Rock 8", "Rock 8 Heavy", "Rock 16", "Shuffle"}
+
+type rhythmPanel struct {
+	digits string
+	taps   []time.Time
+}
+
+// Average the last four intervals. A long pause starts a fresh estimate.
+func (r *rhythmPanel) tap(now time.Time) int {
+	if n := len(r.taps); n > 0 {
+		gap := now.Sub(r.taps[n-1])
+		if gap < time.Minute/dsp.MaxBPM {
+			return 0
+		}
+		if gap > time.Minute/dsp.MinBPM {
+			r.taps = nil
+		}
+		if len(r.taps) == 5 {
+			r.taps = r.taps[1:]
+		}
+	}
+	r.taps = append(r.taps, now)
+	if len(r.taps) < 2 {
+		return 0
+	}
+	elapsed := now.Sub(r.taps[0])
+	return int((time.Minute*time.Duration(len(r.taps)-1) + elapsed/2) / elapsed)
+}
+
+func (p *panel) syncRhythm() {
+	p.clickHint = true
+	if !p.clicking {
+		p.controls.SetMetronome(0)
+		return
+	}
+	p.controls.SetClickGain(p.click.GainDB)
+	if p.drums {
+		p.controls.SetDrums(p.click.BPM, p.click.Pattern, p.click.CountIn)
+	} else {
+		p.controls.SetMetronome(p.click.BPM)
+	}
+}
+
+func (p *panel) rhythmKey(key string, repeat bool) {
+	c := p.click
+	switch key {
+	case "k", "d":
+		p.clickHint = true
+		if repeat || p.muted {
+			return
+		}
+		drums := key == "d"
+		p.clicking = !p.clicking || p.drums != drums
+		p.drums = drums
+	case "D", "shift+d", "right", "left":
+		if repeat {
+			return
+		}
+		p.patternHint = true
+		delta := dsp.DrumPattern(1)
+		if key == "left" {
+			delta = dsp.PatternCount - 1
+		}
+		c.Pattern = (c.Pattern + delta) % dsp.PatternCount
+	case ",":
+		c.GainDB = max(dsp.MinGainDB, c.GainDB-1)
+	case ".":
+		c.GainDB = min(dsp.MaxGainDB, c.GainDB+1)
+	case "[", "down":
+		c.BPM = max(dsp.MinBPM, c.BPM-1)
+	case "]", "up":
+		c.BPM = min(dsp.MaxBPM, c.BPM+1)
+	case "{", "shift+[":
+		c.BPM = max(dsp.MinBPM, c.BPM-10)
+	case "}", "shift+]":
+		c.BPM = min(dsp.MaxBPM, c.BPM+10)
+	default:
+		return
+	}
+	p.syncRhythm()
+}
+
+func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
+	r, key := p.rhythm, msg.Keystroke()
+	switch key {
+	case "esc", "f10":
+		if !msg.IsRepeat {
+			if key == "esc" && r.digits != "" {
+				r.digits = ""
+				return
+			}
+			p.rhythm = nil
+			p.clickHint = true
+		}
+	case "m":
+		p.muteFor("Manual")
+		r.digits = ""
+	case "u":
+		if !msg.IsRepeat && r.digits == "" {
+			p.mute(false)
+		}
+	case "v":
+		if !msg.IsRepeat && (p.take.Active || p.take.Preparing) {
+			p.stopRecording()
+		}
+	case "c":
+		if !msg.IsRepeat {
+			p.click.CountIn = !p.click.CountIn
+		}
+	case "backspace":
+		if len(r.digits) > 0 {
+			r.digits = r.digits[:len(r.digits)-1]
+		}
+	case "enter":
+		if bpm, _ := strconv.Atoi(r.digits); bpm >= dsp.MinBPM && bpm <= dsp.MaxBPM {
+			p.click.BPM = bpm
+			r.digits = ""
+			p.syncRhythm()
+		}
+	case "space", " ":
+		if !msg.IsRepeat {
+			r.digits = ""
+			if bpm := r.tap(time.Now()); bpm != 0 {
+				p.click.BPM = bpm
+				p.syncRhythm()
+			}
+		}
+	default:
+		if len(key) == 1 && key[0] >= '0' && key[0] <= '9' {
+			if !msg.IsRepeat && len(r.digits) < 3 {
+				r.digits += key
+				r.taps = nil
+			}
+			return
+		}
+		if r.digits != "" && key != "d" && key != "k" {
+			return
+		}
+		r.taps = nil
+		p.rhythmKey(key, msg.IsRepeat)
+	}
+}
+
+func (p panel) pulse() string {
+	dots := []rune("○○○○")
+	if beat := p.controls.ClickBeat(); beat > 0 {
+		dots[beat-1] = '●'
+	}
+	return string(dots)
+}
+
+func (p panel) rhythmLines(w int, state string) []string {
+	r, c := p.rhythm, p.click
+	transport := "k Click    d Drums"
+	if p.clicking {
+		if p.drums {
+			transport = "k Click    d Stop drums"
+		} else {
+			transport = "k Stop click    d Drums"
+		}
+	}
+	count := "OFF"
+	if c.CountIn {
+		count = "1 bar"
+	}
+	tempo := fmt.Sprintf("%d BPM   %s   %+d dB", c.BPM, p.pulse(), c.GainDB)
+	if p.controls.CountingIn() {
+		tempo += "  COUNT"
+	}
+	edit := "Type BPM + Enter   Space Tap"
+	if r.digits != "" {
+		edit = "BPM " + r.digits + "_  Enter Set  Esc Cancel"
+		if n, _ := strconv.Atoi(r.digits); n < dsp.MinBPM || n > dsp.MaxBPM {
+			edit = "BPM " + r.digits + "_  40–240 only  Esc Cancel"
+		}
+	} else if len(r.taps) > 0 {
+		edit = "Space Tap again   Type BPM + Enter"
+	}
+	lines := []string{accent.Render("RHYTHM") + "   " + state, strong.Render(tempo)}
+	if p.height >= 16 {
+		lines = append(lines, section("PATTERN   ← →", w))
+		descriptions := []string{"Straight eighths", "Extra kicks", "Sixteenth hats", "Swing eighths"}
+		for i, name := range drumNames {
+			row := fmt.Sprintf("%-14s %s", name, descriptions[i])
+			if dsp.DrumPattern(i) == c.Pattern {
+				row = accent.Render("› " + row)
+			} else {
+				row = "  " + row
+			}
+			lines = append(lines, row)
+		}
+		lines = append(lines, section("CONTROLS", w))
+	} else {
+		lines = append(lines, "← → Pattern   "+accent.Render(drumNames[c.Pattern]))
+	}
+	lines = append(lines,
+		"↑ ↓ BPM ±1   { } ±10   , . Volume",
+		edit,
+		"c Drum count-in   "+count,
+		transport,
+	)
+	if clip := p.clipHint(); clip != "" {
+		lines = append(lines, clip)
+	}
+	if p.take.Busy() || p.take.Err != nil {
+		lines = append(lines, p.recordingLines(w)...)
+	}
+	return append(lines, p.muteKey()+"   Esc Back   q Quit")
+}
+
+func (p panel) clickLines(w int) []string {
+	c := p.click
+	status := fmt.Sprintf("k Click/d Drums OFF %d BPM", c.BPM)
+	switch {
+	case p.muted:
+		status = fmt.Sprintf("u → k Click/d Drums %d BPM", c.BPM)
+	case p.clicking:
+		label := "k Click ON"
+		if p.drums {
+			label = "d " + drumNames[c.Pattern]
+		}
+		if p.controls.CountingIn() {
+			label = "d Count-in"
+		}
+		status = fmt.Sprintf("%s %d BPM %s", label, c.BPM, p.pulse())
+	}
+	status += fmt.Sprintf(" %+ddB", c.GainDB)
+	tempo := "[] BPM"
+	if p.stageMix.chain {
+		tempo = ""
+	}
+	hints := strings.TrimSpace(tempo + "  ,. Vol")
+	if p.page == 0 {
+		if p.patternHint && (!p.clicking || !p.drums) {
+			hints = "D " + drumNames[c.Pattern] + "  F10 Rhythm"
+		} else {
+			hints += "  D Next  F10 Rhythm"
+		}
+	}
+	if ansi.StringWidth(status+" "+hints) <= w {
+		return []string{status + " " + hints}
+	}
+	return []string{status, hints}
+}

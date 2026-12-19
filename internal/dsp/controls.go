@@ -50,22 +50,39 @@ func (c *Controls) SetMuted(muted bool) {
 	}
 }
 
-// The low byte holds BPM (zero means off), followed by unmute and drum mode.
+// Playback packs BPM (zero means off), audible, drums, two pattern bits,
+// count-in and a session number. Publish them together at block boundaries.
 // Increment the upper bits on start so even a rapid off/on resets the beat.
 const (
-	tempoMask uint32 = 255
-	audible   uint32 = 256
-	rockMode  uint32 = 512
-	newBeat   uint32 = 1024
-	MinBPM           = 40
-	MaxBPM           = 240
+	tempoMask   uint32 = 255
+	audible     uint32 = 256
+	rockMode    uint32 = 512
+	patternUnit uint32 = 1024
+	patternMask uint32 = 3 * patternUnit
+	countIn     uint32 = 4096
+	newBeat     uint32 = 8192
+	MinBPM             = 40
+	MaxBPM             = 240
 )
 
 // SetMetronome runs on the control side. Zero stops the click.
 func (c *Controls) SetMetronome(bpm int) { c.setRhythm(bpm, 0) }
 
 // SetRockDrums selects the eighth-note rock pattern at the shared tempo.
-func (c *Controls) SetRockDrums(bpm int) { c.setRhythm(bpm, rockMode) }
+func (c *Controls) SetRockDrums(bpm int) { c.SetDrums(bpm, Rock8, false) }
+
+// SetDrums keeps the beat clock across pattern changes. The count-in
+// setting is sampled only at the start of a new drum session.
+func (c *Controls) SetDrums(bpm int, pattern DrumPattern, count bool) {
+	if pattern >= PatternCount {
+		return
+	}
+	mode := rockMode | uint32(pattern)*patternUnit
+	if count {
+		mode |= countIn
+	}
+	c.setRhythm(bpm, mode)
+}
 
 func (c *Controls) setRhythm(bpm int, mode uint32) {
 	if bpm < MinBPM || bpm > MaxBPM {
@@ -77,8 +94,8 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 		if old&audible == 0 || c.Generation()%2 != 0 {
 			return
 		}
-		next := old&^(tempoMask|rockMode) | uint32(bpm) | mode
-		if old&tempoMask == 0 || old&rockMode != mode {
+		next := old&^(tempoMask|rockMode|patternMask|countIn) | uint32(bpm) | mode
+		if old&tempoMask == 0 || old&rockMode != mode&rockMode {
 			next += newBeat
 		}
 		if c.playback.CompareAndSwap(old, next) {
@@ -101,6 +118,12 @@ func (c *Controls) ClickBeat() int {
 		return 0
 	}
 	return int(beat & tempoMask)
+}
+
+// CountingIn reports the audible lead-in, independent of the next start setting.
+func (c *Controls) CountingIn() bool {
+	play, beat := c.playback.Load(), c.clickBeat.Load()
+	return play&tempoMask != 0 && beat/newBeat == play/newBeat && beat&countIn != 0
 }
 
 // SetGains applies both gains immediately on the next block.

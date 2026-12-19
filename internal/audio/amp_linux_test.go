@@ -218,7 +218,7 @@ func TestAmpRestart(t *testing.T) {
 			}
 			firstFrame := wait("o Tones")
 			if mode == "load" {
-				for _, label := range []string{"Muted", "k Click/d Drums 119 BPM", "-1dB", "[ Slower ] Faster", ", Vol- . Vol+"} {
+				for _, label := range []string{"Muted", "k Click/d Drums 119 BPM", "-1dB", "[] BPM", ",. Vol"} {
 					if !strings.Contains(firstFrame, label) {
 						t.Fatalf("missing %s %q", label, firstFrame)
 					}
@@ -238,7 +238,13 @@ func TestAmpRestart(t *testing.T) {
 				wait("Clean amp.nam")
 			} else {
 				send("o")
-				wait("Clean amp.nam")
+				if mode == "rig" {
+					// The active Rig already shows Clean amp.nam while changing
+					// gains. Wait for the scanned chooser before sending Enter.
+					wait("Enter Load muted")
+				} else {
+					wait("Clean amp.nam")
+				}
 			}
 			if mode == "changed" {
 				write(file, doubleGainModel+" ")

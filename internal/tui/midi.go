@@ -52,6 +52,9 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 	}
 	on := e.value >= 64
 	selectRig := e.program || (e.number == 80 || e.number == 81) && on
+	if p.rhythm != nil && (selectRig || e.number == 64) {
+		return p, nil
+	}
 	// Only another preset selection can supersede MIDI preparation. Once
 	// published to the callback, the fade owns both processors until ack.
 	canReplace := selectRig && b.midiTarget != nil && b.cancel != nil && !b.interrupted && b.poll == nil

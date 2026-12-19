@@ -10,21 +10,28 @@ Press t for the tuner. When live, you hear dry sound with gains. F6 cycles stand
 
 On Amp with real input, check silence and PRE at low volume, then press `u` to unmute and choose `k` for the click or `d` for rock drums. Press the same key again to stop. The other key switches sounds and starts on beat one. The silent demo, riff playback and Compare have neither rhythm. In Tones, `k` keeps a NAM. Close Tones to control the rhythm.
 
-The 4/4 rock beat uses [acoustic drum samples](../internal/dsp/drums/README.md). The kick plays on 1 and 3, the snare on 2 and 4, and the closed hi-hat plays eighth notes with softer offbeats. Both modes share tempo and volume. Changing BPM preserves pitch.
+Press **Shift+D** to cycle through four 4/4 patterns using the same [acoustic drum samples](../internal/dsp/drums/README.md). A live change takes effect on the next quarter note, keeping your place in the bar. The snare stays on 2 and 4. Rock 8 plays eighth-note hats with kick on 1 and 3. Rock 8 Heavy adds kicks on the offbeats after 1 and 3. Rock 16 doubles the hat rate. Shuffle delays the offbeat to the last triplet. Changing BPM preserves pitch.
+
+**F10 Rhythm** opens the controls on Amp. Choose a pattern with ←/→, type 40–240 and press Enter, or tap Space at least twice in time. The tempo follows the last four intervals. Pause longer than 1.5 seconds to start tapping again. Esc cancels a pending number or returns to Amp. Bracket keys in Rhythm always control tempo.
+
+Press `c` in Rhythm for a one-bar count-in before the next drum start. Four clicks precede the drums. This leaves the guitar live and does not delay recording. Count-in defaults to off. Recordings include the count-in when it plays.
 
 | Key | Action |
 |---|---|
 | `u` then `k` | Unmute, then start the click |
 | `k` | Toggle the click while live |
-| `d` | Toggle rock drums while live |
+| `d` | Toggle the selected drums while live |
+| Shift+D | Next pattern |
+| F10 | Open or close Rhythm |
+| `{` / `}` | Slower / faster by 10 BPM |
 | `[` / `]` | Slower / faster by 1 BPM |
 | `,` / `.` | Quieter / louder by 1 dB |
 
-**Tempo and volume save automatically on exit.** The next live-input session restores both across amps and Rigs, with both rhythms off and audio muted. No Rig save is needed. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`).
+**Tempo, volume, drum pattern and count-in save automatically on exit.** The next live-input session restores them across amps and Rigs, with both rhythms off and audio muted. No Rig save is needed. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`).
 
 - Without saved settings, the tempo starts at 120 BPM and the click uses the initial OUTPUT gain capped at 0 dB.
 - Adjust tempo (40–240 BPM) and volume (−60 to +12 dB) even while muted. Leave Chain before changing tempo because the bracket keys move pedals there.
-- `Beat 1/4` through `Beat 4/4` follow the audio processor. The click accents the first beat. If the click is hard to hear, pause your playing and watch POST.
+- The filled dot in `●○○○` marks the current beat. The click accents the first beat. If the click is hard to hear, pause your playing and watch POST.
 - Volume changes apply on the next hit and affect recordings too. OUTPUT and gain A/B affect only the guitar.
 - Muting, shrinking below 38×10 or entering Tuner stops both rhythms. Neither key starts playback while muted. Once live again, press `k` or `d` to restart on beat one.
 

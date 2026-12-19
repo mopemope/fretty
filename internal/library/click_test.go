@@ -11,11 +11,11 @@ func TestClickSettings(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", "relative")
-	if got, err := LoadClick(-18); err != nil || got != (ClickSettings{120, -18}) {
+	if got, err := LoadClick(-18); err != nil || got != (ClickSettings{BPM: 120, GainDB: -18}) {
 		t.Fatal(got, err)
 	}
 	path := filepath.Join(home, ".local", "state", "fretty", "click.json")
-	for _, want := range []ClickSettings{{40, -60}, {240, 12}, {137, 0}} {
+	for _, want := range []ClickSettings{{BPM: 40, GainDB: -60}, {BPM: 240, GainDB: 12, Pattern: 3, CountIn: true}, {BPM: 137}} {
 		if err := want.Save(); err != nil {
 			t.Fatal(err)
 		}
@@ -26,11 +26,11 @@ func TestClickSettings(t *testing.T) {
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal(info, err)
 	}
-	for _, data := range []string{"{", `{"bpm":120}`, `{"bpm":120,"gain_db":null}`, `{"bpm":241,"gain_db":0}`, `{"bpm":100,"gain_db":13}`, strings.Repeat(" ", 1025)} {
+	for _, data := range []string{"{", `{"bpm":120}`, `{"bpm":120,"gain_db":null}`, `{"bpm":120,"gain_db":0,"pattern":4}`, `{"bpm":241,"gain_db":0}`, `{"bpm":100,"gain_db":13}`, strings.Repeat(" ", 1025)} {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := LoadClick(6); err == nil || got != (ClickSettings{120, 0}) {
+		if got, err := LoadClick(6); err == nil || got != (ClickSettings{BPM: 120}) {
 			t.Fatal(got, err)
 		}
 	}
