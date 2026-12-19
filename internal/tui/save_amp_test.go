@@ -38,7 +38,7 @@ func TestSaveAmpRig(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := newPanel(&m.Controls, "Amp", config.Preset{ModelFile: model})
-	p.amp = &AmpPort{ModelFile: model, CabFile: path, PrepareCab: m.WithCabIR, RigDir: dir, Blocks: m.SessionBlocks(model)}
+	p.attachAmp(&AmpPort{ModelFile: model, CabFile: path, PrepareCab: m.WithCabIR, RigDir: dir, Blocks: m.SessionBlocks(model)})
 	p.width, p.height = 80, 24
 	panelView(t, p, "s Save Rig")
 	p.take = recording.Status{Saving: true}
@@ -75,6 +75,11 @@ func TestSaveAmpRig(t *testing.T) {
 	}
 	save()
 	panelView(t, p, "Saved", "Stage.toml")
+	checkUnsaved(t, p, false)
+	sendLibrary(&p, tea.KeyRight)
+	checkUnsaved(t, p, true)
+	sendLibrary(&p, tea.KeyLeft)
+	checkUnsaved(t, p, false)
 	q, err := config.LoadRig(dest)
 	if err != nil {
 		t.Fatal(err)

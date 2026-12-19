@@ -19,6 +19,7 @@ import (
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
+	resume, rollback      *ampBaseline
 	tone3000Fixture       *tone3000Fixture
 	tone3000Retry         time.Time
 	Audio                 config.Audio
@@ -331,6 +332,12 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	}
 	if p.rig != nil {
 		msg.next.PreviousRig = p.rigSource
+	}
+	// A stage edit continues this sound. A full load starts a new one.
+	// Either can fail during open, before the next panel is attached.
+	p.amp.resume, p.amp.rollback = nil, p.baseline
+	if c.stage != "" || c.cab || c.removeAt > 0 {
+		p.amp.resume = p.baseline
 	}
 	msg.next.PreviousAI = p.amp.AI
 	p.amp.Next = &msg.next
@@ -806,7 +813,19 @@ func (p panel) chooserLines(w int, state string) []string {
 	if p.hasEffects && p.controls.Bypassed() {
 		title += "  Bypass"
 	}
-	lines := []string{title, "Loaded: " + current}
+	loaded := "Loaded: " + current
+	if p.ampUnsaved() {
+		loaded = "Loaded: * " + current
+		if !c.cab && c.stage == "" && c.tab != tabEdit {
+			if w >= 54 {
+				suffix := " · " + unsavedLoadWarning
+				loaded = ansi.Truncate(loaded, w-ansi.StringWidth(suffix), "…") + suffix
+			} else {
+				loaded = unsavedLoadWarning
+			}
+		}
+	}
+	lines := []string{title, loaded}
 	if c.hasCab && !c.cab && c.stage == "" && p.height >= 11 {
 		lines = append(lines, "Replaces current Cab: "+p.cabName())
 	}

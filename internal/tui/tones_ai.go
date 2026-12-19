@@ -441,6 +441,9 @@ func (p panel) nextAI() (tea.Model, tea.Cmd) {
 		// A live switch keeps the stream but starts a separate, unsaved trial.
 		p.rigSource.Name, p.rigSource.RigPath, p.rigSource.RigHash = target.Name, "", ""
 		p.name = cleanLabel(target.Name) + " / RIG"
+		// Preserve user edits carried into the new candidate (e.g. output gain).
+		p.markAmpClean()
+		p.baseline.edit, p.baseline.input, p.baseline.output = ai.baseline, ai.input, ai.output
 		return p, nil
 	}
 	p.chooser = &chooser{wait: spinner.New(), tab: tabAI, ai: ai, aiScanned: true, aiSlot: next + 1, aiBatch: ai.Batch}
