@@ -10,6 +10,9 @@ import (
 	"github.com/mopemope/fretty.go/internal/a2"
 )
 
+// NAMBuild identifies the build even when a model falls back to Go.
+const NAMBuild = "A2 SIMD"
+
 // The ordinary loader has already validated the complete file, including
 // unselected submodels. Only optimize the exact WaveNet selected by NewSized.
 func tryA2(data []byte, value float64) (namProcessor, string) {

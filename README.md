@@ -21,6 +21,8 @@ Use `make install-offline` for the silent demo and local tone tools without a C 
 
 By default, `make install` verifies the engine and installs `fretty.LICENSE` and `fretty.NOTICE` alongside the executable. Compatible models use A2 SIMD on supported CPUs. Other supported models and CPUs use Go. For audio without the engine checkout, use `make install-go`.
 
+Run `fretty version` to see `NAM build: A2 SIMD` or `NAM build: Go`. To check which backend a specific model uses, run `fretty model check --file PATH.nam`.
+
 ## Play through your own hardware
 
 Start with **BYPASS** to hear your dry guitar. This uses local audio and needs no NAM model, network connection or AI. Build with a C compiler on Linux and use an interactive terminal, `pactl` from PulseAudio 16 or newer with JSON support and a running PulseAudio server or PipeWire with PulseAudio compatibility. The first build may need to download Go modules. Both source-checkout builds write to `bin/fretty`. If you already installed and ran setup above, skip the next block and use the installed binary in place of `./bin/fretty` throughout this guide.

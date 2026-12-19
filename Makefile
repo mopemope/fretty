@@ -124,6 +124,7 @@ check-a2:
 	@set -eu; root=$$(mktemp -d); trap 'rm -rf -- "$$root"' EXIT; \
 		$(MAKE) install DESTDIR="$$root" BINDIR=/bin; \
 		go version -m "$$root/bin/fretty" | grep -F -- '-tags=a2simd'; \
+		"$$root/bin/fretty" version | grep -Fx 'NAM build: A2 SIMD'; \
 		cmp "$(NAM_A2)/LICENSE" "$$root/bin/fretty.LICENSE"; \
 		cmp "$(NAM_A2)/NOTICE" "$$root/bin/fretty.NOTICE"
 	go vet -tags a2simd ./...
