@@ -188,8 +188,9 @@ func TestRigReferenceBackupRejectsUnsafeDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := filepath.Join(t.TempDir(), "never")
 	for _, tc := range []struct{ name, data string }{
+		{"missing input", strings.Replace(string(data), `"input_db":0,`, "", 1)},
+		{"missing output", strings.Replace(string(data), `"output_db":-18,`, "", 1)},
 		{"version", strings.Replace(string(data), `"version":1`, `"version":2`, 1)},
 		{"corrupt", string(data[1:])},
 		{"absolute", strings.Replace(string(data), `"file":"test.nam"`, `"file":"/home/person/test.nam"`, 1)},
@@ -199,16 +200,21 @@ func TestRigReferenceBackupRejectsUnsafeDocument(t *testing.T) {
 		{"unknown", strings.Replace(string(data), `"format":`, `"access_token":"private","format":`, 1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "never")
 			target := filepath.Join(t.TempDir(), "bad.json")
 			writeBackupFixture(t, target, []byte(tc.data))
+			if _, err := RestoreRigs(cfg.AssetDirs, target, ""); err == nil {
+				t.Error("check accepted invalid backup")
+			}
 			if _, err := RestoreRigs(cfg.AssetDirs, target, out); err == nil {
 				t.Fatal("accepted unsafe backup")
 			}
+			if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("partial output", err)
+			}
 		})
 	}
-	if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("partial output", err)
-	}
+	out := filepath.Join(t.TempDir(), "linked")
 	if err := os.Symlink(backup, out); err != nil {
 		t.Fatal(err)
 	}
@@ -259,5 +265,31 @@ func TestRigReferenceBackupInsideRigDir(t *testing.T) {
 	}
 	if err := BackupRigs(cfg, "", filepath.Join(dir, "fourth.json")); err == nil || !strings.Contains(err.Error(), `"private"`) {
 		t.Fatal(err)
+	}
+}
+
+func TestRigBackupRejectsRestoredFileAsDirectory(t *testing.T) {
+	dir, p := fixture(t)
+	cfg := config.Config{RigDir: t.TempDir(), AssetDirs: config.AssetDirs{ModelDir: dir}}
+	if err := SaveAs(cfg.RigDir, "clean.json", p); err != nil {
+		t.Fatal(err)
+	}
+	// Legacy .rig files gain a .json suffix during restore.
+	if err := os.Rename(filepath.Join(cfg.RigDir, "clean.json"), filepath.Join(cfg.RigDir, "clean.rig")); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(cfg.RigDir, "clean.rig.json")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAs(nested, "other.json", p); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "backup.json")
+	if err := BackupRigs(cfg, "", out); err == nil || !strings.Contains(err.Error(), "clean.rig.json") {
+		t.Fatalf("expected restore path conflict, got %v", err)
+	}
+	if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unexpected backup file", err)
 	}
 }
