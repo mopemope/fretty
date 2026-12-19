@@ -584,6 +584,9 @@ func (p panel) playingLines(w int, state string) []string {
 	if spare >= 2 {
 		heading := p.keysHeading()
 		if p.canNavigate() {
+			if p.canCompareTone() && p.ampUnsaved() && ansi.StringWidth(heading+"   z Tone A/B")+3 <= w {
+				heading += "   z Tone A/B"
+			}
 			const undo, redo = "   Ctrl+Z Undo", "   Ctrl+Y Redo"
 			if len(p.edits.undo) > 0 && ansi.StringWidth(heading+undo)+3 <= w {
 				heading += undo

@@ -67,6 +67,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		port.Next = nil
 		port.ModelFile, port.CabFile = cfg.ModelFile, mono.SessionCabFile()
 		port.PrepareCab = mono.WithCabIR
+		port.RestartNAM = mono.RestartNAM
 		port.Blocks = mono.SessionBlocks(cfg.ModelFile)
 		err := runStream(ctx, cfg, in, w, true, nil, nil, mono, start, amp, click)
 		if err != nil {

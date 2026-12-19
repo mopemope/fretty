@@ -22,6 +22,9 @@ const recordingBlocked = "Stop recording and wait for save"
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
 	resume, rollback      *ampBaseline
+	toneNext              *toneCompare
+	toneRollback          *toneCompare
+	RestartNAM            func() (*dsp.Mono, error)
 	tone3000Fixture       *tone3000Fixture
 	tone3000Retry         time.Time
 	Audio                 config.Audio

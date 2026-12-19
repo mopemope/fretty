@@ -132,9 +132,12 @@ func (p panel) changeRoom() int {
 }
 
 func (p panel) changePage(w int, key string) ([]string, int) {
-	c := p.chooser
+	return p.chooser.changes.page(w, p.changeRoom()-1, p.chooser.changeTop, key)
+}
+
+func (changes saveChanges) page(w, room, offset int, key string) ([]string, int) {
 	var rows []string
-	for _, row := range c.changes {
+	for _, row := range changes {
 		if ansi.StringWidth(row) > w {
 			// Break long asset comparisons before the arrow when possible.
 			row = strings.Replace(row, " → ", "\n  → ", 1)
@@ -142,11 +145,10 @@ func (p panel) changePage(w int, key string) ([]string, int) {
 		}
 		rows = append(rows, strings.Split(row, "\n")...)
 	}
-	room := p.changeRoom() - 1 // Changes divider
 	last := max(0, len(rows)-room)
-	top := scrollTop(key, min(c.changeTop, last), room, last)
+	top := scrollTop(key, min(offset, last), room, last)
 	end := min(top+room, len(rows))
-	title := fmt.Sprintf("CHANGES · %d", len(c.changes))
+	title := fmt.Sprintf("CHANGES · %d", len(changes))
 	if last > 0 {
 		title += fmt.Sprintf(" ↑↓ PgUp/PgDn %d/%d", end, len(rows))
 	}
