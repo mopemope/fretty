@@ -11,10 +11,14 @@ import (
 )
 
 var (
-	steel = lipgloss.NewStyle().Background(lipgloss.Color("#19202b")).Foreground(lipgloss.Color("#efe9da"))
-	brass = lipgloss.Color("#f6c678")
-	mint  = lipgloss.Color("#83dfc5")
-	blue  = lipgloss.Color("#a8caff")
+	steel      = lipgloss.NewStyle().Background(lipgloss.Color("#19202b")).Foreground(lipgloss.Color("#efe9da"))
+	brass      = lipgloss.Color("#f6c678")
+	mint       = lipgloss.Color("#83dfc5")
+	blue       = lipgloss.Color("#a8caff")
+	coral      = lipgloss.Color("#ff967f")
+	violet     = lipgloss.Color("#c5a4ff")
+	ink        = lipgloss.Color("#151a24")
+	badgeStyle = lipgloss.NewStyle().Foreground(ink).Bold(true)
 )
 
 // Keep the stages aligned even with wide filenames and no color.
@@ -37,13 +41,13 @@ func (stage rackStage) view(w int, color lipgloss.Style) string {
 		color = steel.Background(lipgloss.Color("#939ba6"))
 		center = center.Foreground(lipgloss.Color("#aeb7c3"))
 	}
-	badge := color.Width(w - 2).Align(lipgloss.Center).Bold(true).Foreground(lipgloss.Color("#151a24"))
+	badge := badgeStyle.Background(color.GetBackground()).Width(w - 2).Align(lipgloss.Center)
 	body := strings.Join([]string{
 		badge.Render(ansi.Truncate(stage.title, w-2, "…")),
 		center.Bold(true).Render(ansi.Truncate(stage.name, w-2, "…")),
-		center.Render(stage.detail),
+		center.Foreground(color.GetBackground()).Render(stage.detail),
 	}, "\n")
-	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder())
+	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(color.GetBackground())
 	if strings.HasPrefix(stage.title, "›") {
 		frame = frame.Border(lipgloss.ThickBorder()).BorderForeground(mint)
 	}
@@ -68,7 +72,7 @@ func coloredStageRow(w int, stages []rackStage, colors []lipgloss.Style) []strin
 	var parts []string
 	for i, stage := range stages {
 		if i > 0 {
-			parts = append(parts, link)
+			parts = append(parts, strong.Foreground(brass).Render(link))
 		}
 		width := side
 		if len(stages) > 4 {
