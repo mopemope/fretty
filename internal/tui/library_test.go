@@ -2453,3 +2453,56 @@ func TestLibraryHelpSearch(t *testing.T) {
 		t.Fatal(p.View().Content)
 	}
 }
+
+func TestLibraryPromptForwardDelete(t *testing.T) {
+	p, s := testLibrary(t)
+	s.Offline = true
+	p.browser.visible = true
+	for _, k := range "rabc" {
+		sendLibrary(&p, k)
+	}
+	sendLibrary(&p, tea.KeyLeft)
+	sendLibrary(&p, tea.KeyLeft)
+	sendLibrary(&p, tea.KeyDelete)
+	if p.browser.text != "ac" {
+		t.Fatalf("Delete in Name: %q", p.browser.text)
+	}
+	m, _ := p.Update(tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
+	p = m.(panel)
+	if p.browser.text != "a" {
+		t.Fatalf("Ctrl+D in Name: %q", p.browser.text)
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	if p.browser.draft.Preset.Name != "a" {
+		t.Fatal(p.browser.draft.Preset.Name)
+	}
+	// Without a selected search, Delete edits the Filter text too.
+	for _, k := range "/xyz" {
+		sendLibrary(&p, k)
+	}
+	sendLibrary(&p, tea.KeyLeft)
+	sendLibrary(&p, tea.KeyDelete)
+	if p.browser.prompt != "Filter" || p.browser.text != "xy" {
+		t.Fatalf("Delete in Filter: %q %q", p.browser.prompt, p.browser.text)
+	}
+}
+
+func TestAdoptKeepsScanContext(t *testing.T) {
+	p, _ := livePanel(t, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	p.scanCtx = ctx
+	cmd := sendLibrary(&p, 'p')
+	if cmd == nil {
+		t.Fatal("no switch")
+	}
+	m, _ := p.Update(cmd())
+	m, _ = m.Update(meterTick{})
+	p = m.(panel)
+	if p.browser.poll != nil || p.browser.busy {
+		t.Fatal("fade not adopted")
+	}
+	if p.scanCtx != ctx {
+		t.Fatal("adopt dropped the program context")
+	}
+}
