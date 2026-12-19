@@ -198,7 +198,7 @@ func (p panel) tunerLines(w int, state string) []string {
 		for i := 6; i >= 1; i-- {
 			notes = append(notes, fmt.Sprintf("%d:%s", i, tuner.NoteName(set.strings[i-1])))
 		}
-		lines = append(lines, center(strings.Join(notes, " ")), "")
+		lines = append(lines, center(strings.Join(notes, " ")), section("PITCH", w))
 	}
 
 	value, hint := "Pitch  Waiting for input", "Play one string at a time"
@@ -226,7 +226,11 @@ func (p panel) tunerLines(w int, state string) []string {
 	}
 	lines = append(lines, center(gauge), center(hint))
 	if p.height >= 12 || (p.height == 11 && clip != "") {
-		lines = append(lines, center(clip))
+		if clip == "" {
+			lines = append(lines, section("LEVELS", w))
+		} else {
+			lines = append(lines, center(clip))
+		}
 	}
 	keys := p.muteKey()
 	if w >= 52 {

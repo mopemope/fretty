@@ -735,11 +735,14 @@ func gainScale(label string, db int, selected bool, width int, values string) st
 }
 
 func (p panel) contentWidth() int {
-	if p.chooser != nil || p.browser != nil && p.browser.pack != nil && p.browser.details == nil {
-		return min(139, p.width-2)
+	// Keep the last terminal column clear. Preserve the minimum editor width
+	// and the two-pane breakpoint even when only a left rail fits.
+	wide := p.chooser != nil || p.browser != nil && p.browser.pack != nil && p.browser.details == nil
+	if b := p.browser; p.rigSlots == nil && b != nil && b.visible && b.showList() && !p.tuning() && p.comparison == nil {
+		wide = true
 	}
-	if b := p.browser; p.rigSlots == nil && b != nil && b.visible && b.showList() && p.width-2 >= minPaneWidth && !p.tuning() && p.comparison == nil {
-		return min(139, p.width-2)
+	if wide && p.width >= minPaneWidth+2 {
+		return min(139, max(minPaneWidth, p.width-5))
 	}
 	return max(0, min(68, p.width-2))
 }
@@ -850,15 +853,6 @@ func (p panel) ampLines(w int, state string) []string {
 		return lines
 	}
 	return p.playingLines(w, state)
-}
-
-func (p panel) layout(lines []string) string {
-	w := p.contentWidth()
-	for i, line := range lines {
-		lines[i] = ansi.Truncate(line, w, "…")
-	}
-	pad := strings.Repeat(" ", max(0, (p.width-w)/2))
-	return strings.Repeat("\n", max(0, min(3, (p.height-len(lines))/2))) + pad + strings.Join(lines, "\n"+pad)
 }
 
 func (p panel) tuning() bool { return p.generation%2 != 0 }

@@ -23,8 +23,9 @@ func detailScreen(t *testing.T, p panel) []string {
 	if len(rows) > p.height {
 		t.Fatalf("height %d", len(rows))
 	}
-	for _, row := range rows {
-		if ansi.StringWidth(row) > p.width || strings.ContainsAny(row, "\r\t\x1b") {
+	for i, row := range rows {
+		rows[i] = withoutFrame(row)
+		if ansi.StringWidth(row) > p.width || strings.ContainsAny(rows[i], "\r\t\x1b") {
 			t.Fatalf("bad row %q", row)
 		}
 	}
