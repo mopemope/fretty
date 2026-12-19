@@ -8,6 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 )
 
 type stageMixFocus struct {
@@ -22,10 +23,16 @@ type mixStage struct {
 
 func (p panel) mixStages() []mixStage {
 	var stages []mixStage
-	for i, b := range p.switchBlocks() {
+	blocks := p.switchBlocks()
+	amp, pedals := library.PedalTargets(blocks)
+	hasPost := len(pedals) > 0 && pedals[len(pedals)-1] > amp
+	for i, b := range blocks {
 		if k := switchKind(b); k >= 0 {
 			name := switchNames[k]
-			if p.rig != nil || len(p.demoPedals) > 1 {
+			if k == pedalSwitch && hasPost && i <= pedals[len(pedals)-1] {
+				name = pedalSide(i, amp)
+			}
+			if p.rig != nil || len(p.demoPedals) > 1 || hasPost {
 				name = fmt.Sprintf("%d %s · %s", i+1, name, cleanLabel(b.ID))
 			}
 			stages = append(stages, mixStage{i, name})

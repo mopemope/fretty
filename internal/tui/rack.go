@@ -40,7 +40,7 @@ func (stage rackStage) view(w int, color lipgloss.Style) string {
 	badge := color.Width(w - 2).Align(lipgloss.Center).Bold(true).Foreground(lipgloss.Color("#151a24"))
 	body := strings.Join([]string{
 		badge.Render(ansi.Truncate(stage.title, w-2, "…")),
-		center.Bold(true).Render(ansi.Truncate(stage.name, w-4, "…")),
+		center.Bold(true).Render(ansi.Truncate(stage.name, w-2, "…")),
 		center.Render(stage.detail),
 	}, "\n")
 	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Render(body)
@@ -48,13 +48,17 @@ func (stage rackStage) view(w int, color lipgloss.Style) string {
 
 func stageRow(w int, stages []rackStage) []string {
 	colors := []lipgloss.Style{steel.Background(mint), steel.Background(brass), steel.Background(blue)}
-	if len(stages) == 4 {
-		colors = append([]lipgloss.Style{steel.Background(mint)}, colors...)
+	return coloredStageRow(w, stages, colors)
+}
+
+func coloredStageRow(w int, stages []rackStage, colors []lipgloss.Style) []string {
+	link := "──▶"
+	if len(stages) > 4 {
+		link = "▶"
 	}
-	const link = "──▶"
 	available := w - (len(stages)-1)*ansi.StringWidth(link)
 	side := available / len(stages)
-	if len(stages) == 3 {
+	if len(stages) == 3 && w >= 54 {
 		side--
 	}
 	var parts []string
@@ -63,7 +67,11 @@ func stageRow(w int, stages []rackStage) []string {
 			parts = append(parts, link)
 		}
 		width := side
-		if i == 1 {
+		if len(stages) > 4 {
+			if i < available%len(stages) {
+				width++
+			}
+		} else if i == 1 {
 			width = available - side*(len(stages)-1)
 		}
 		parts = append(parts, stage.view(width, colors[i]))
@@ -73,11 +81,14 @@ func stageRow(w int, stages []rackStage) []string {
 
 func (p panel) pedalRack(w, room int) []string {
 	blocks := p.switchBlocks()
-	if _, pedals := library.PedalTargets(blocks); len(pedals) < 2 {
+	amp, pedals := library.PedalTargets(blocks)
+	if len(pedals) == 0 || len(pedals) == 1 && pedals[0] < amp {
 		return nil
 	}
 	edit := p.stageSettings()
-	cards := room >= 5 && w >= len(blocks)*17 && len(blocks) <= 4
+	cards := room >= 5 && w >= len(blocks)*13
+	var colors []lipgloss.Style
+	palette := [switchCount]lipgloss.Style{steel.Background(mint), steel.Background(brass), steel.Background(blue)}
 	var stages []rackStage
 	for i, b := range blocks {
 		k := switchKind(b)
@@ -88,10 +99,15 @@ func (p panel) pedalRack(w, room int) []string {
 		if p.demoTick != nil {
 			name = strings.TrimSuffix(b.ID, ".wav")
 		}
-		stages = append(stages, stageCard(fmt.Sprintf("%d %s", i+1, strings.ToUpper(switchNames[k])), name, edit.Blocks[i].Bypass))
+		title := strings.ToUpper(switchNames[k])
+		if k == pedalSwitch {
+			title = pedalSide(i, amp)
+		}
+		colors = append(colors, palette[k])
+		stages = append(stages, stageCard(fmt.Sprintf("%d %s", i+1, title), name, edit.Blocks[i].Bypass))
 	}
 	if cards {
-		return stageRow(w, stages)
+		return coloredStageRow(w, stages, colors)
 	}
 
 	var lines []string
@@ -136,7 +152,7 @@ func (p panel) signalRack(w, room int) []string {
 	}
 	if p.demoTick != nil {
 		d := demoRigs[p.demoIndex]
-		center = stageCard("AMP  /  NAM", d.amp, p.demoStages[len(p.demoPedals)].Bypass)
+		center = stageCard("AMP  /  NAM", d.amp, p.demoStages[p.demoPre].Bypass)
 		if p.demoNAM {
 			center.title, center.name = "NAM", d.amp+".nam"
 		}

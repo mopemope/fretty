@@ -57,8 +57,8 @@ func PrepareAmpEdit(p config.Preset, index int, e Entry) (*Ready, error) {
 	return Prepare(p)
 }
 
-// PedalTargets returns the first amp and the explicitly classified pedals
-// feeding it. An unclassified standalone capture is an amp, never a pedal.
+// PedalTargets includes the pedals feeding the first amp and its contiguous
+// output pedals. Stop at a cabinet, another effect or a routing boundary.
 func PedalTargets(blocks []dsp.Block) (int, []int) {
 	for i, amp := range blocks {
 		if !IsAmp(amp) {
@@ -70,14 +70,21 @@ func PedalTargets(blocks []dsp.Block) (int, []int) {
 				targets = append(targets, j)
 			}
 		}
+		for j := i + 1; j < len(blocks); j++ {
+			b := blocks[j]
+			if b.Kind != "nam" || b.Role != "pedal" || b.Branch != amp.Branch {
+				break
+			}
+			targets = append(targets, j)
+		}
 		return i, targets
 	}
 	return -1, nil
 }
 
-// PreparePedalEdit inserts immediately before the amp or edits one existing
+// PreparePedalEdit appends to the chosen side of the amp or edits an existing
 // pedal. Size and credits belong to the capture, not the stage.
-func PreparePedalEdit(p config.Preset, index int, e Entry) (*Ready, error) {
+func PreparePedalEdit(p config.Preset, index int, e Entry, after bool) (*Ready, error) {
 	if p.Rig == nil {
 		return nil, errors.New("Rig required")
 	}
@@ -85,7 +92,7 @@ func PreparePedalEdit(p config.Preset, index int, e Entry) (*Ready, error) {
 	blocks := p.Rig.Blocks
 	amp, targets := PedalTargets(blocks)
 	if amp < 0 || (index != -1 && !slices.Contains(targets, index)) {
-		return nil, errors.New("Select a pre-amp pedal stage")
+		return nil, errors.New("Select a pedal stage")
 	}
 	if e.Path == "" {
 		if index < 0 {
@@ -102,7 +109,14 @@ func PreparePedalEdit(p config.Preset, index int, e Entry) (*Ready, error) {
 			}
 			b := e.Block(newID(blocks))
 			b.Role, b.Branch = "pedal", blocks[amp].Branch
-			p.Rig.Blocks = slices.Insert(blocks, amp, b)
+			pos := amp
+			if after {
+				pos = amp + 1
+				if len(targets) > 0 {
+					pos = max(pos, targets[len(targets)-1]+1)
+				}
+			}
+			p.Rig.Blocks = slices.Insert(blocks, pos, b)
 		} else {
 			blocks[index] = replaceNAM(blocks[index], e, "pedal")
 		}

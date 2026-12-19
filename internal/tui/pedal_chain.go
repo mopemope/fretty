@@ -1,28 +1,57 @@
 package tui
 
 import (
+	"fmt"
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
+func (c *chooser) pedalPosition() string {
+	if c.afterAmp {
+		return "Add after amp · POST"
+	}
+	return "Add before amp · PRE"
+}
+
+func pedalSide(i, amp int) string {
+	if i > amp {
+		return "POST"
+	}
+	return "PRE"
+}
+
+func pedalLabel(i, amp int, name string) string {
+	return fmt.Sprintf("Pedal #%d · %s · %s", i+1, pedalSide(i, amp), name)
+}
+
 func (c *chooser) pedalHint() string {
-	if c.stage != pedalStage || len(c.namTargets) == 0 {
+	if c.stage != pedalStage {
 		return ""
 	}
+	if len(c.namTargets) == 0 {
+		return "1 Add PRE · 2 Add POST"
+	}
 	if c.addPedal {
-		return "Tab Replace · Enter Add muted"
+		return "1 PRE · 2 POST · Tab Replace"
 	}
-	if len(c.namTargets) == 1 {
-		return "+ Add · End Remove"
-	}
-	return "+ Add · Tab Target · [ ] Move muted"
+	return "1/+ PRE  2 POST  Tab  [ ] Move muted"
 }
 
 func (p *panel) setPedalAdd(add bool) {
 	c := p.chooser
-	c.addPedal, c.status = add, ""
+	c.afterAmp = false
+	if c.scanning {
+		// finishScan rebuilds the list using the requested side.
+		c.addPedal = add && len(c.namTargets) > 0
+		return
+	}
+	c.status = ""
+	if c.addPedal == add || len(c.namTargets) == 0 {
+		return
+	}
+	c.addPedal = add
 	if p.demoTick == nil {
 		c.filter()
 	} else if add {
@@ -40,16 +69,28 @@ func (p *panel) setPedalAdd(add bool) {
 // Never swap pedals between parallel paths or across a split or merge.
 func (p panel) movePedal(step int) (tea.Model, tea.Cmd) {
 	c := p.chooser
+	amp, _ := library.PedalTargets(p.switchBlocks())
+	i := c.namTargets[c.namRow]
 	next := c.namRow + step
-	if next < 0 || next >= len(c.namTargets) {
-		c.status = "No pedal in that direction"
+	j := amp
+	if next >= 0 && next < len(c.namTargets) {
+		other := c.namTargets[next]
+		if (i < amp) == (other < amp) {
+			j = other
+		}
+	}
+	if j == amp && i+step != amp {
+		c.status = "No adjacent pedal or amp"
 		return p, nil
 	}
-	i, j := c.namTargets[c.namRow], c.namTargets[next]
 	if p.demoTick != nil {
 		p.mute(true)
-		p.demoPedals = slices.Clone(p.demoPedals)
-		p.demoPedals[i], p.demoPedals[j] = p.demoPedals[j], p.demoPedals[i]
+		if j == amp {
+			p.demoPre -= step
+		} else {
+			p.demoPedals = slices.Clone(p.demoPedals)
+			p.demoPedals[c.namRow], p.demoPedals[next] = p.demoPedals[next], p.demoPedals[c.namRow]
+		}
 		p.demoStages[i], p.demoStages[j] = p.demoStages[j], p.demoStages[i]
 		p.stageMix = stageMixFocus{}
 		p.closeChooser()

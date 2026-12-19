@@ -99,6 +99,24 @@ func TestAmpPedal(t *testing.T) {
 		deliverAmp(t, &p, sendLibrary(&p, 'y'))
 		check(step.name)
 	}
+	// Choose POST while the scanner is still running. The active PRE pedal
+	// must not be replaced, and both new pedals belong before the existing IR.
+	for range 2 {
+		scan := sendLibrary(&p, 'p')
+		sendLibrary(&p, '2')
+		deliverAmp(t, &p, scan)
+		panelView(t, p, "Add after amp")
+		sendLibrary(&p, tea.KeyDown)
+		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+		if p.amp.Next == nil {
+			t.Fatal(p.View().Content)
+		}
+		p = start(p.amp.Next.Preset, p.amp.Next.Mono)
+	}
+	b := p.rig.Blocks
+	if len(b) != 5 || filepath.Base(b[0].File) != "A.nam" || b[1].File != model || filepath.Base(b[2].File) != "B.nam" || b[2].File != b[3].File || b[2].ID == b[3].ID || b[4].File != cab || p.rig.Master.Bass != 1 {
+		t.Fatal(b)
+	}
 }
 
 func TestDemoPedal(t *testing.T) {
@@ -153,6 +171,8 @@ func TestLoadedPedalTarget(t *testing.T) {
 	panelView(t, p, "Tab · Pedal #1")
 	sendLibrary(&p, tea.KeyTab)
 	panelView(t, p, "Tab · Pedal #2")
+	sendLibrary(&p, tea.KeyTab)
+	panelView(t, p, "Tab · Pedal #4 · POST")
 	sendLibrary(&p, tea.KeyTab)
 	panelView(t, p, "Tab · Pedal #1")
 	sendLibrary(&p, tea.KeyTab)

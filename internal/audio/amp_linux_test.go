@@ -261,9 +261,29 @@ func TestAmpRestart(t *testing.T) {
 						}
 						send("p")
 						wait("Remove Pedal NAM")
+						send("]")
+						wait("o Tones")
+						send("p")
+						wait("Remove Pedal NAM")
+						send("2\r")
+						wait("o Tones")
+						send("s")
+						wait("Overwrite Rig?")
+						send("y")
+						wait("Saved Drive.json")
+						post, err := cfg.LoadRig("Drive.json")
+						if err != nil || len(post.Rig.Blocks) != 3 {
+							t.Fatal(post, err)
+						}
+						blocks := post.Rig.Blocks
+						if blocks[0].ID != swapped.Rig.Blocks[1].ID || blocks[1].ID != swapped.Rig.Blocks[0].ID || blocks[1].Mix != .99 || !blocks[1].Bypass || blocks[2].Role != "pedal" || blocks[2].Bypass {
+							t.Fatal("post-amp order or settings", blocks)
+						}
+						send("p")
+						wait("Remove Pedal NAM")
 						send("\x1b[F\r")
 						wait("o Tones")
-						want = 5
+						want = 7
 					} else if !strings.Contains(frame, "Clean amp.nam") {
 						t.Fatal(frame)
 					}

@@ -73,7 +73,7 @@ type chooser struct {
 	stage                                namStage
 	namTargets                           []int
 	namRow                               int
-	addPedal                             bool
+	addPedal, afterAmp                   bool
 	saveRig, overwrite                   bool
 	cabIndex                             int
 	get                                  *tone3000View
@@ -380,15 +380,21 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.pickerKey(msg)
 		return p, nil
 	}
-	if c.stage == pedalStage && c.editing == "" && !c.scanning && len(c.namTargets) > 0 {
+	if c.stage == pedalStage && c.editing == "" {
 		switch key {
-		case "+", "shift+=":
+		case "1", "2":
 			if !msg.IsRepeat {
+				p.setPedalAdd(true)
+				c.afterAmp = key == "2"
+			}
+			return p, nil
+		case "+", "shift+=":
+			if !msg.IsRepeat && len(c.namTargets) > 0 {
 				p.setPedalAdd(!c.addPedal)
 			}
 			return p, nil
 		case "[", "]":
-			if !msg.IsRepeat && !c.addPedal {
+			if !c.scanning && !msg.IsRepeat && !c.addPedal && len(c.namTargets) > 0 {
 				step := 1
 				if key == "[" {
 					step = -1
@@ -601,9 +607,14 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 			kind := "ir"
 			bypass, index := p.controls.Bypassed(), c.cabIndex
 			if c.stage != "" {
-				prepare, kind, index = library.PreparePedalEdit, "nam", -1
+				kind, index = "nam", -1
 				if c.stage == ampStage {
 					prepare = library.PrepareAmpEdit
+				} else {
+					after := c.afterAmp
+					prepare = func(q config.Preset, index int, e library.Entry) (*library.Ready, error) {
+						return library.PreparePedalEdit(q, index, e, after)
+					}
 				}
 				if len(c.namTargets) > 0 && !c.addPedal {
 					index = c.namTargets[c.namRow]
@@ -761,10 +772,16 @@ func (p panel) chooserLines(w int, state string) []string {
 	tabs := toneTabs
 	tabs[c.tab] = accent.Render("[" + tabs[c.tab] + "]")
 	if c.stage != "" {
-		target := "Add before amp"
+		target := c.pedalPosition()
 		if len(c.namTargets) > 0 && !c.addPedal {
 			i := c.namTargets[c.namRow]
-			target = fmt.Sprintf("%s #%d · %s", c.stage, i+1, cleanLabel(filepath.Base(p.rig.Blocks[i].File)))
+			name := cleanLabel(filepath.Base(p.rig.Blocks[i].File))
+			if c.stage == pedalStage {
+				amp, _ := p.pedalTargets()
+				target = pedalLabel(i, amp, name)
+			} else {
+				target = fmt.Sprintf("%s #%d · %s", c.stage, i+1, name)
+			}
 			if len(c.namTargets) > 1 {
 				target = "Tab · " + target
 			}

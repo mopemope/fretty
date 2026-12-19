@@ -96,6 +96,32 @@ func TestPedalChain(t *testing.T) {
 	if len(b) != 3 || filepath.Base(b[0].File) != "A.nam" || filepath.Base(b[1].File) != "C.nam" || b[2].File != model {
 		t.Fatal(b)
 	}
+	// Move C across the amp, append B, edit B and swap the post pedals.
+	open()
+	keys(tea.KeyTab)
+	apply(']')
+	open()
+	keys('2', tea.KeyDown)
+	panelView(t, p, "Add after amp")
+	apply(tea.KeyEnter)
+	keys('5', tea.KeyEnd, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft)
+	open()
+	keys(tea.KeyTab, tea.KeyTab)
+	apply('[')
+	keys('s')
+	deliverAmp(t, &p, sendLibrary(&p, 'y'))
+	load("Y")
+	b = p.rig.Blocks
+	if len(b) != 4 || filepath.Base(b[0].File) != "A.nam" || b[1].File != model || filepath.Base(b[2].File) != "B.nam" || !b[2].Bypass || b[2].InDB != 1 || b[2].OutDB != -1 || b[2].Mix != .99 || filepath.Base(b[3].File) != "C.nam" {
+		t.Fatal(b)
+	}
+	open()
+	keys(tea.KeyTab)
+	apply('[')
+	b = p.rig.Blocks
+	if b[1].ID == "" || !b[1].Bypass || b[1].Mix != .99 || b[2].File != model {
+		t.Fatal(b)
+	}
 }
 
 func TestDemoPedalChain(t *testing.T) {
@@ -145,4 +171,46 @@ func TestPedalMoveGuards(t *testing.T) {
 		}
 		p.chooser.status = ""
 	}
+}
+
+func TestDemoPostPedals(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	keys := func(keys ...rune) {
+		t.Helper()
+		for _, k := range keys {
+			if sendLibrary(&p, k) != nil {
+				t.Fatal("unexpected IO")
+			}
+		}
+	}
+	keys('6', 'x', tea.KeyDown, tea.KeyRight, 'x', 'p', '2', tea.KeyDown, tea.KeyEnter, 'p', '2', tea.KeyDown, tea.KeyDown, tea.KeyEnter)
+	keys('5', tea.KeyEnd, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyTab, tea.KeyTab, tea.KeyLeft, 'x', 'p', tea.KeyTab, tea.KeyTab, '[', 'S', 'Z', tea.KeyEnter)
+	keys('p', tea.KeyTab, '[', 'o', tea.KeyEnd, tea.KeyEnter)
+	check := func(names ...string) {
+		t.Helper()
+		blocks := p.demoBlocks()
+		if len(blocks) != len(names) {
+			t.Fatal(blocks)
+		}
+		for i, name := range names {
+			if blocks[i].ID != name {
+				t.Fatal(blocks)
+			}
+		}
+	}
+	check("Gold Drive", "Ember 45", "Red Boost", "Silk Comp", "2×12 Open.wav")
+	if !p.demoStages[1].Bypass || p.demoStages[1].InDB != 1 || !p.demoStages[2].Bypass || p.demoStages[2].Mix != .99 || p.demoStages[4].Bypass {
+		t.Fatal(p.demoStages)
+	}
+	keys('p', tea.KeyTab, '[', 'p', '1', tea.KeyEnter)
+	check("Gold Drive", "Red Boost", "Gold Drive", "Ember 45", "Silk Comp", "2×12 Open.wav")
+	keys('p', tea.KeyTab, tea.KeyTab, tea.KeyTab, tea.KeyEnd, tea.KeyEnter)
+	check("Gold Drive", "Red Boost", "Gold Drive", "Ember 45", "2×12 Open.wav")
+	keys('o', tea.KeyEnter, 'p', '2', tea.KeyEnter, 'c', tea.KeyEnter)
+	check("Ember 45", "Gold Drive", "2×12 Open.wav")
+	keys('p', '[')
+	check("Gold Drive", "Ember 45", "2×12 Open.wav")
+	keys('p', ']')
+	check("Ember 45", "Gold Drive", "2×12 Open.wav")
 }

@@ -49,6 +49,7 @@ type panel struct {
 	demoIndex                int
 	demoNAM                  bool
 	demoPedals               []string
+	demoPre                  int // Number of pedals before the amp, also its block index.
 	demoStages               [8]dsp.BlockEdit
 	stageMix                 stageMixFocus
 	demoCab                  string
