@@ -24,6 +24,21 @@ type terminalInput struct {
 	disconnected chan<- error
 }
 
+// Bubble Tea bounds its shutdown wait. A late cancelreader wakeup can
+// still look up the descriptor while the owner closes the input pipe.
+// Pin the file during lookup and report an invalid descriptor after close.
+func (in terminalInput) Fd() uintptr {
+	conn, err := in.File.SyscallConn()
+	if err != nil {
+		return ^uintptr(0)
+	}
+	var fd uintptr
+	if err := conn.Control(func(n uintptr) { fd = n }); err != nil {
+		return ^uintptr(0)
+	}
+	return fd
+}
+
 func (in terminalInput) Read(buf []byte) (int, error) {
 	n, err := in.File.Read(buf)
 	if err != nil {

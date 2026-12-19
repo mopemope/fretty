@@ -250,7 +250,11 @@ func (p panel) aiKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "end":
 		c.aiSlot = len(c.ai.Presets)
 	case "enter":
-		return p.loadAI(c.ai, c.aiSlot-1)
+		ai, slot := c.ai, c.aiSlot-1
+		if p.ampUnsaved() {
+			return p.askEdits("Load AI candidate", func(p panel) (tea.Model, tea.Cmd) { return p.loadAI(ai, slot) })
+		}
+		return p.loadAI(ai, slot)
 	default:
 		return p, nil
 	}
@@ -402,7 +406,7 @@ func liveRiseOK(current, target config.Preset) bool {
 	return current.Rig.Gate == target.Rig.Gate && rise <= aiLiveRiseDB
 }
 
-func (p panel) nextAI() (tea.Model, tea.Cmd) {
+func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 	ai := p.amp.AI
 	if ai == nil || len(ai.Presets) < 2 || ai.Slot < 0 || ai.Slot >= len(ai.Presets) {
 		return p, nil
@@ -426,7 +430,15 @@ func (p panel) nextAI() (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	target := ai.Presets[next]
-	if sameAssets(current, target) && liveRiseOK(current, target) {
+	live := sameAssets(current, target) && liveRiseOK(current, target)
+	if !confirmed && p.ampUnsaved() {
+		// A live switch preserves gains, gate and the other stage settings.
+		v, b := p.controls.Settings(), p.baseline.edit
+		if !live || v.Master != b.Master || v.Blocks[0].InDB != b.Blocks[0].InDB {
+			return p.askEdits("Next AI candidate", func(p panel) (tea.Model, tea.Cmd) { return p.nextAI(true) })
+		}
+	}
+	if live {
 		v := p.controls.Settings()
 		m := target.Rig.Master
 		v.Master.Bass, v.Master.Middle, v.Master.Treble = m.Bass, m.Middle, m.Treble

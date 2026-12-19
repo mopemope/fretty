@@ -166,7 +166,7 @@ func TestClickVolume(t *testing.T) {
 	key('k')
 	var out [240]float32
 	m.Process(out[:], nil)
-	if out[0] != float32(.032)*float32(.1) {
+	if out[0] != float32(.192)*float32(.1) {
 		t.Fatal(out[0])
 	}
 	for range 80 {

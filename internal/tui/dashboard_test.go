@@ -69,6 +69,9 @@ func TestDemoRigPreview(t *testing.T) {
 			sendLibrary(&p, tea.KeyUp)
 		}
 		sendLibrary(&p, tea.KeyEnter)
+		if i == 0 {
+			sendLibrary(&p, 'd')
+		}
 		panelView(t, p, "DEMO (silent)", d.name, d.amp, d.pedal, d.cab, "GATE", "BASS", "TREBLE", "Muted", "o Tones")
 		if p.demoIndex != i || p.output != -1 || !p.controls.Muted() || p.rig != nil || p.chooser != nil || p.hasEffects {
 			t.Fatal("preview changed playback")
@@ -138,7 +141,7 @@ func TestDemoStandalone(t *testing.T) {
 	panelView(t, p, "Enter Remove muted")
 	keys(tea.KeyEnter)
 	panelView(t, p, "OUT", "Pearl 22.nam", "+1 dB")
-	keys('c', tea.KeyEnter, 'o', tea.KeyEnter)
+	keys('c', tea.KeyEnter, 'o', tea.KeyEnter, 'd')
 	if p.demoCab != "" || p.demoKnobs.db[1] != 0 || p.amp != nil || p.hasEffects {
 		t.Fatal("tone reset")
 	}

@@ -162,7 +162,7 @@ func TestDemoSaveRig(t *testing.T) {
 	panelView(t, p, "already exists")
 	keys(tea.KeyEsc, 'o', tea.KeyDown, tea.KeyEnter, tea.KeyUp, tea.KeyLeft, 'o', tea.KeyEnd)
 	panelView(t, p, "SAVED quiet")
-	keys(tea.KeyEnter)
+	keys(tea.KeyEnter, 'd')
 	checkUnsaved(t, p, false)
 	if !p.memoryB || p.otherInput != -1 {
 		t.Fatal(p.View().Content)

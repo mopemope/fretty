@@ -20,7 +20,7 @@ func TestClickRoute(t *testing.T) {
 	r.data(out, in, 256)
 	peaks := r.active.Load().TakePeaks()
 	first := math.Float32frombits(binary.NativeEndian.Uint32(out))
-	if first != .25+float32(.032) || peaks.Input != .125 || peaks.Output != first || r.analysis.write.Load() != 0 {
+	if first != .25+float32(.192) || peaks.Input != .125 || peaks.Output != first || r.analysis.write.Load() != 0 {
 		t.Fatal(first, peaks)
 	}
 	for i := range 256 {
