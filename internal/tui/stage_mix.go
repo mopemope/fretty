@@ -137,16 +137,29 @@ func (p panel) stageMixLines(w, room int) []string {
 	}
 	f := p.stageMix
 	fieldWidth := min(14, (w-12)/3)
-	labelWidth := w - 3*fieldWidth
+	separator := ""
+	if w >= 54 {
+		separator = rail
+		// Keep the stage label wide enough for the selection and ON/OFF.
+		fieldWidth = min(fieldWidth, (w-15)/3)
+	}
+	labelWidth := w - 3*(fieldWidth+ansi.StringWidth(separator))
 	label := func(s string) string { return steel.Width(labelWidth).Render(ansi.Truncate(s, labelWidth, "…")) }
 	cell := steel.Width(fieldWidth).Align(lipgloss.Center)
 	var lines []string
 	fields := [...]string{"IN", "OUT", "MIX"}
 	compact := room == 1
 	if !compact {
-		header := label(" STAGE")
+		title := " STAGE"
+		if f.active {
+			title = " MIX"
+			if f.chain {
+				title = " CHAIN"
+			}
+		}
+		header := label(title)
 		for _, s := range fields {
-			header += cell.Foreground(brass).Bold(true).Render(s)
+			header += separator + cell.Foreground(brass).Bold(true).Render(s)
 		}
 		lines = append(lines, header)
 		room--
@@ -182,7 +195,7 @@ func (p panel) stageMixLines(w, room int) []string {
 				style = style.Background(mint).Foreground(lipgloss.Color("#151a24")).Bold(true)
 				s = "[" + s + "]"
 			}
-			line += style.Render(s)
+			line += separator + style.Render(s)
 		}
 		lines = append(lines, line)
 	}

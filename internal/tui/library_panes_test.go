@@ -290,6 +290,7 @@ func TestLibraryAssetLabels(t *testing.T) {
 		for _, size := range [][2]int{{38, 10}, {73, 18}, {74, 18}, {160, 24}} {
 			p.width, p.height = size[0], size[1]
 			view := checkLibraryView(t, p, "Selected "+label)
+			view = withoutFrame(view)
 			_, body, _ := strings.Cut(view, "Selected")
 			if strings.Contains(view, dir) || strings.ContainsAny(body, "\x1b\t") {
 				t.Fatal(view)

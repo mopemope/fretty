@@ -395,7 +395,7 @@ func TestToneSummaryScrollAndSlots(t *testing.T) {
 			break
 		}
 	}
-	got := strings.ReplaceAll(detail.String(), " ", "")
+	got := strings.ReplaceAll(withoutFrame(detail.String()), " ", "")
 	for _, want := range []string{staged.Batch, author, "Compare amp drive", "roles are self-reported", one.Amp.SHA} {
 		if !strings.Contains(got, strings.ReplaceAll(want, " ", "")) {
 			t.Fatal(want, got)

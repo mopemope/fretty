@@ -11,12 +11,7 @@ import (
 var (
 	accent = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(6))
 	strong = lipgloss.NewStyle().Bold(true)
-	rule   = lipgloss.NewStyle().Faint(true)
 )
-
-func section(label string, w int) string {
-	return accent.Render(label) + rule.Render(" "+strings.Repeat("─", max(0, w-ansi.StringWidth(label)-1)))
-}
 
 func (p panel) interrupted() bool {
 	return p.muteReason == "Focus lost" || p.muteReason == "Window too small"
@@ -101,7 +96,12 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 	if !p.muted && p.page == 0 && p.canSaveRig() && ansi.StringWidth(title+" Save mutes  "+state) <= w {
 		state = "Save mutes  " + state
 	}
-	header = accent.Render(title) + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state
+	gap := max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))
+	space := strings.Repeat(" ", gap)
+	if gap >= 5 {
+		space = border.Render(" " + strings.Repeat("─", gap-2) + " ")
+	}
+	header = accent.Render(title) + space + state
 
 	return
 }
@@ -363,10 +363,11 @@ func (p panel) playingLines(w int, state string) []string {
 		return row
 	}
 	// Prioritize active beats and key feedback. Idle hints leave room for the model and Tones.
+	var rhythm []string
 	showClick := func() {
 		for _, line := range p.clickLines(w) {
 			if row := take(line); row != "" {
-				required = append(required, accent.Render(row))
+				rhythm = append(rhythm, accent.Render(row))
 			}
 		}
 	}
@@ -462,8 +463,8 @@ func (p panel) playingLines(w int, state string) []string {
 		lines = append(lines, section("SOUND", w))
 		room--
 	}
-	if spare >= 4 {
-		shortcuts = append(shortcuts, "")
+	stripHeading := spare >= 4 && p.hasKnobs() && reserve > 0
+	if stripHeading {
 		room--
 	}
 	lines = append(lines, top...)
@@ -477,6 +478,7 @@ func (p panel) playingLines(w int, state string) []string {
 		shortcuts = append([]string{section("KEYS", w)}, shortcuts...)
 		room--
 	}
+	var levels []string
 	if spare >= 1 {
 		label := "LEVELS"
 		if p.page != 0 {
@@ -484,7 +486,7 @@ func (p panel) playingLines(w int, state string) []string {
 		} else if p.hasGainMemory() && p.height >= 18 {
 			label += "   " + p.gainMemory() + "   a Switch A/B"
 		}
-		required = append(required, section(label, w))
+		levels = append(levels, section(label, w))
 		room--
 	}
 	var strip []string
@@ -511,6 +513,13 @@ func (p panel) playingLines(w int, state string) []string {
 		lines = append(lines, rack...)
 		room -= len(rack)
 	}
+	if stripHeading {
+		label := "GATE & EQ"
+		if p.stageMix.active {
+			label = "STAGES"
+		}
+		lines = append(lines, section(label, w))
+	}
 	lines = append(lines, strip...)
 	if room >= 3 && p.page == 0 && !focused {
 		hint := "←→ Adjust input before effects"
@@ -520,12 +529,18 @@ func (p panel) playingLines(w int, state string) []string {
 		if p.amp != nil && !p.hasEffects && p.canNavigate() && p.amp.Disabled == "" {
 			hint = "o Tones → Choose a NAM → Enter"
 		}
-		required = append(required, hint)
+		levels = append(levels, hint)
 		shortcuts = append([]string{""}, shortcuts...)
 		room -= 2
 	}
+	if len(rhythm) > 0 && room > 0 {
+		rhythm = append([]string{section("RHYTHM", w)}, rhythm...)
+		room--
+	}
 	lines = append(lines, make([]string, max(0, room))...)
 	lines = append(lines, required...)
+	lines = append(lines, rhythm...)
+	lines = append(lines, levels...)
 	lines = append(lines, input, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w))
 	lines = append(lines, shortcuts...)
 	return append(lines, strong.Render(footer))
