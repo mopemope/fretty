@@ -57,6 +57,25 @@ func readAIProposal(modelDir, irDir string, fullScale *float64) (*AIProposal, er
 	return ai, nil
 }
 
+type aiNotice string
+
+func pollAI() tea.Msg { return aiNotice(toneplan.LatestBatchID()) }
+
+func (p panel) watchAI() bool {
+	return p.amp != nil && p.amp.Disabled == "" && p.demoTick == nil && p.browser == nil && p.comparison == nil
+}
+
+func (p *panel) startAI() {
+	if p.watchAI() && p.amp.StartAI {
+		p.amp.StartAI = false // The same port survives a muted restart.
+		p.showAI()
+	}
+}
+
+func (p *panel) showAI() {
+	p.chooser = &chooser{tab: tabAI, wait: spinner.New()}
+}
+
 // scanAIOnce starts the first scan when the AI tab is shown.
 func (p panel) scanAIOnce() tea.Cmd {
 	c := p.chooser
@@ -90,6 +109,9 @@ func (p panel) finishAI(msg aiResult) (tea.Model, tea.Cmd) {
 	c.ai, c.aiErr, c.aiRow = msg.ai, "", 0
 	if msg.err != nil || msg.ai == nil || len(msg.ai.Presets) == 0 {
 		c.ai, c.aiErr = nil, "No AI proposals"
+	} else {
+		p.amp.seenAI = msg.ai.Batch
+		p.pendingAI = ""
 	}
 	return p, nil
 }
@@ -155,8 +177,11 @@ func (p panel) aiLines(lines []string, w int) []string {
 	if c.scanning || c.aiScanning || !c.aiScanned {
 		return append(lines, "Scanning…", "Esc Back")
 	}
+	if p.pendingAI != "" {
+		lines = append(lines, "New AI set · F5 Rescan")
+	}
 	if c.ai == nil {
-		return append(lines, c.aiErr, "Ask the AI for a sound", "Esc Back")
+		return append(lines, c.aiErr, "Ask the AI · F5 Rescan", "Esc Back")
 	}
 	footer := []string{"Enter Load muted  F5 Rescan"}
 	if c.status != "" {

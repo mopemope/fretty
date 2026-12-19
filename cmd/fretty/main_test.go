@@ -591,3 +591,27 @@ func TestAmpCLISelection(t *testing.T) {
 		}
 	}
 }
+
+func TestTUIAI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("schema_version = 1\n[audio]\ninput_device = 'in'\noutput_device = 'out'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	play := func(c config.Config, _ io.Writer, terminal bool, report string, m *dsp.Mono) error {
+		calls++
+		if !c.StartAI || !terminal || report != "" || m != nil {
+			t.Fatal("unexpected playback options")
+		}
+		return nil
+	}
+	base := []string{"tui", "--file", path}
+	if runCLI(append(base, "--ai"), io.Discard, io.Discard, play) != 0 || calls != 1 {
+		t.Fatal(calls)
+	}
+	for _, args := range [][]string{{"nam", "--ai"}, {"tui", "--library", "--ai"}, {"tui", "--ai", "--diagnostics", "a"}, {"tui", "--ai", "--rig", "a"}} {
+		if runCLI(args, io.Discard, io.Discard, play) != 2 || calls != 1 {
+			t.Fatal(args)
+		}
+	}
+}

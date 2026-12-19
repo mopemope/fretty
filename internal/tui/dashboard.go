@@ -247,6 +247,9 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	} else {
 		model, summary, loads, keys = p.ampControls(w, reset)
+		if p.pendingAI != "" && p.saveNotice == "" && p.amp.Notice == "" {
+			required = append(required, "AI ready · Shift+A")
+		}
 		if p.saveNotice != "" {
 			required = append(required, p.saveNotice)
 		}

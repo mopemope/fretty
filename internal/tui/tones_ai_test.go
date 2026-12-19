@@ -286,3 +286,52 @@ func TestTonesAIPartialBatch(t *testing.T) {
 		t.Fatal(loaded.View().Content)
 	}
 }
+
+func TestTonesAIStartupAndNotice(t *testing.T) {
+	p := ampPanel(stageAI(t))
+	p.amp.StartAI = true
+	p.startAI()
+	if p.amp.StartAI || !p.muted || p.amp.Next != nil {
+		t.Fatal("startup must only open the chooser once")
+	}
+	deliverAmp(t, &p, p.scanAIOnce())
+	panelView(t, p, "[AI]", "› 1 ")
+	sendLibrary(&p, tea.KeyEsc)
+	p.startAI()
+	if p.chooser != nil {
+		t.Fatal("reopened after restart")
+	}
+	notice := func(id string) {
+		p.aiTicks = 29
+		m, cmd := p.Update(meterTick{})
+		p = m.(panel)
+		if p.aiTicks != -1 || cmd == nil {
+			t.Fatal("no poll scheduled")
+		}
+		m, _ = p.Update(aiNotice(id))
+		if m.(panel).aiTicks != 0 {
+			t.Fatal("polling stopped")
+		}
+		p = m.(panel)
+	}
+	notice(toneplan.LatestBatchID())
+	if p.pendingAI != "" {
+		t.Fatal("duplicate notice")
+	}
+	sendLibrary(&p, 'u')
+	notice("another")
+	panelView(t, p, "AI ready")
+	if p.muted || p.chooser != nil || p.amp.Next != nil {
+		t.Fatal("notice interrupted playback")
+	}
+	deliverAmp(t, &p, sendLibrary(&p, 'A'))
+	panelView(t, p, "[AI]")
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyLeft))
+	panelView(t, p, "[My Tones]")
+	sendLibrary(&p, tea.KeyEsc)
+	deliverAmp(t, &p, sendLibrary(&p, 'A'))
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	if p.amp.Next == nil || !p.muted {
+		t.Fatal("expected muted handoff")
+	}
+}

@@ -26,7 +26,7 @@ type ampSession struct {
 }
 
 func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d *diagnostics, mono *dsp.Mono, start openStream) error {
-	port := &tui.AmpPort{Dir: cfg.ModelDir, IRDir: cfg.IRDir, RigDir: cfg.RigDir, Audio: cfg.Audio, BPM: 120}
+	port := &tui.AmpPort{StartAI: cfg.StartAI, Dir: cfg.ModelDir, IRDir: cfg.IRDir, RigDir: cfg.RigDir, Audio: cfg.Audio, BPM: 120}
 	port.DownloadDir, _ = config.DownloadDir()
 	amp := &ampSession{port: port}
 	if d != nil || cfg.Oversample {

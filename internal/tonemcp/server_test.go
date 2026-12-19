@@ -72,7 +72,7 @@ func TestBoundary(t *testing.T) {
 			case 3:
 				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_guide"}
 				if stage {
-					want = append(want, "tone_stage")
+					want = append(want, "tone_stage", "tone_prepare")
 				}
 				if len(r.Result.Tools) != len(want) {
 					t.Fatal(line)
@@ -131,7 +131,8 @@ func TestShutdown(t *testing.T) {
 	testShutdown(t, "tone_stage", "evaluate")
 }
 
-func TestShutdownGuide(t *testing.T) { testShutdown(t, "tone_guide", "guide") }
+func TestShutdownPrepare(t *testing.T) { testShutdown(t, "tone_prepare", "prepare") }
+func TestShutdownGuide(t *testing.T)   { testShutdown(t, "tone_guide", "guide") }
 
 func TestShutdownRefine(t *testing.T) {
 	testShutdown(t, "tone_refine", "refine")
@@ -148,7 +149,7 @@ func testShutdown(t *testing.T, tool, operation string) {
 			var out bytes.Buffer
 			done := make(chan error, 1)
 			go func() {
-				done <- serve(r, &out, tool == "tone_stage", func(ctx context.Context, op string, _ []byte) toneplan.Result {
+				done <- serve(r, &out, tool == "tone_stage" || tool == "tone_prepare", func(ctx context.Context, op string, _ []byte) toneplan.Result {
 					if op != operation {
 						t.Error(op)
 					}

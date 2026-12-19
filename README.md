@@ -162,7 +162,7 @@ With your devices [set up](#play-through-your-own-hardware), run `fretty tui`. Y
 3. Stop recording with `v` on Amp and wait for saving to finish. **Enter** on a capture or completed path mutes playback, stops the click and checks the file. Esc during preparation leaves the old sound muted. A successful load restarts Amp muted with the same devices, block size, gain targets and tempo. Verify silence and PRE at low volume before pressing **u**. Levels can change substantially.
 4. Press `b` for temporary dry monitoring or choose **Use dry input** to unload the model. Choose again at any time. The choice leaves `model_file`, Rigs and slots untouched. Gain memories reset on restart. A failed replacement open can return to the previous sound muted.
 
-After the AI stages proposals (see [Tone planning](docs/tone.md#optional-f4-handoff)), press `o` then Tab to **AI**. It lists the newest set; Enter loads the selected candidate muted. In Library sessions use F4.
+After the AI stages proposals (see [Tone planning](docs/tone.md#optional-f4-handoff)), start muted with `fretty tui --ai` or press **Shift+A** on Amp. The AI tab also opens with `o` then Tab. New proposals trigger a notice within a few seconds. Press F5 to refresh an open AI tab. It lists the newest set; Enter loads the selected candidate muted. In Library sessions use F4.
 
 For a download, use Tab to reach **Get NAM**. Visit the displayed [TONE3000](https://www.tone3000.com/) URL, check the terms and download one NAM Capture in your browser yourself. **Get NAM** lists the newest `.nam` files (up to 10) in your download folder (`XDG_DOWNLOAD_DIR`, else `~/Downloads`). Pick one and press Enter to try it muted; F5 rescans, and a `.zip` must be unzipped first. **Open local .nam…** still takes any path. Nothing is fetched or copied automatically. After a trial, press `o` then `k` to [keep a copy](#keep-a-model-in-the-library), which is optional.
 
@@ -252,7 +252,9 @@ To keep a chain of stages and settings, [create a saved Rig](docs/rig.md#make-a-
 
 ## Create your first tone with AI
 
-[Find tone candidates with AI](docs/tone.md) and compare settings on a synthetic riff. The default tools are read-only and silent. Model metadata may reach the host.
+[OpenCode で音作りを始める（日本語）](docs/opencode-ja.md) · MCP の登録、依頼文の例、NAM のロードと聴き比べ
+
+[Find tone candidates with AI](docs/tone.md) and compare settings on a synthetic riff. The default tools are read-only and silent. Model metadata may reach the host. With explicit staging approval, [prepare a local NAM](docs/tone.md#prepare-a-local-nam-in-one-request) with `tone_prepare` and open `fretty tui --ai` after the hardware checks. Press Enter to load muted and `w` to compare.
 
 [Set up the host, copy a prompt or check your Library from the CLI](docs/tone.md).
 

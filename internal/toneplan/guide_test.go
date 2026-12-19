@@ -62,7 +62,14 @@ func TestGuideCatalog(t *testing.T) {
 		t.Fatal(old)
 	}
 	check(`{"query":"glassy"}`, "candidates")
-	check(`{"query":"clean absent"}`, "no_matching_asset")
+	check(`{"query":"clean absent"}`, "alternatives")
+	if r := check(`{"query":"クリーン"}`, "candidates"); r.Candidates[0].Name != "Clean" {
+		t.Fatal(r)
+	}
+	if r := check(`{"query":"warm clean deluxe"}`, "alternatives"); len(r.Candidates) != 1 || r.Candidates[0].Name != "Clean Deluxe" {
+		t.Fatal(r)
+	}
+	check(`{"query":"metal"}`, "no_matching_asset")
 	miss := Execute(t.Context(), "search", []byte(`{"query":"clean absent"}`))
 	if len(miss.Hints) == 0 || strings.Contains(strings.Join(miss.Hints, " "), "metal") {
 		t.Fatal(miss)
@@ -127,7 +134,20 @@ func TestGuideHead(t *testing.T) {
 			t.Fatal(p)
 		}
 	}
+	prepare := func() Result {
+		data, err := json.Marshal(guideRequest{Amp: &s.Amp, Cab: &cab})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Execute(t.Context(), "prepare", data)
+	}
+	if x := prepare(); x.Code != "ok" || len(x.Measurements) != 3 || x.Batch != "" {
+		t.Fatal(x)
+	}
 	cab.SHA = strings.Repeat("0", 64)
+	if x := prepare(); x.Code != Changed.Error() || len(x.Measurements) > 0 {
+		t.Fatal(x)
+	}
 	check(Changed.Error())
 	s.Amp.Role = "amp_cab"
 	check(Invalid.Error())
@@ -179,7 +199,7 @@ func TestGuideFindOnline(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = Guide(t.Context(), []byte(`{"query":"warm"}`))
-	if r.Status != "no_matching_asset" || r.NextAction != "broaden_search" || r.Link != want+"&q=warm" {
+	if r.Status != "alternatives" || r.NextAction != "select_model" || r.Link != "" || len(r.Candidates) != 1 {
 		t.Fatalf("%+v", r.GuideResult)
 	}
 	a := Guide(t.Context(), []byte(`{"query":"crunch"}`)).Candidates[0]
@@ -237,5 +257,31 @@ func TestGuideRecordedRole(t *testing.T) {
 	sel = fmt.Sprintf(`{"amp":{"id":%q,"sha256":%q}}`, a.ID, a.SHA)
 	if r := Guide(t.Context(), []byte(sel)); r.Status != "ready" || r.PlanResult == nil {
 		t.Fatalf("%+v", r.GuideResult)
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	prepare := func(query string) Result {
+		return Execute(t.Context(), "prepare", fmt.Appendf(nil, `{"query":%q}`, query))
+	}
+	for _, q := range []string{"", "absent", "synthe"} {
+		if x := prepare(q); len(x.Measurements) != 0 || len(x.Candidates) != 1 {
+			t.Fatal(x)
+		}
+	}
+	x := prepare(a.Name)
+	if x.Code != "ok" || len(x.Measurements) != 3 || x.Batch != "" || LatestBatchID() != "" {
+		t.Fatal(a.Name, x)
+	}
+	x.Stage()
+	if x.Batch == "" || LatestBatchID() != x.Batch {
+		t.Fatal(x)
+	}
+	if x := Execute(t.Context(), "prepare", []byte(strings.Replace(sel, "}}", `,"role":"amp_head"}}`, 1))); x.Status != "role_conflict" {
+		t.Fatal(x)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "other.nam"), []byte(`{"metadata":{"name":"synthetic"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if x := prepare(a.Name); len(x.Measurements) != 0 || len(x.Candidates) != 2 {
+		t.Fatal(x)
 	}
 }

@@ -25,6 +25,8 @@ type AmpPort struct {
 	Audition              Audition
 	Dir, Disabled, Notice string
 	DownloadDir           string
+	StartAI               bool
+	seenAI                string
 	// AI is the staged proposal set of the last AI load. Every other load clears it.
 	AI                        *AIProposal
 	IRDir, ModelFile, CabFile string
@@ -457,6 +459,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			c.tab = (c.tab + step + len(toneTabs)) % len(toneTabs)
+			if c.tab == tabMine && !c.scanned && !c.scanning && p.demoTick == nil {
+				return p, p.scanChoices()
+			}
 			return p, tea.Batch(p.scanDownloadsOnce(), p.scanAIOnce())
 		case "f5":
 			if p.demoTick != nil {

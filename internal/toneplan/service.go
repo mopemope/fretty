@@ -12,7 +12,7 @@ import (
 
 // InvalidRequest keeps transport-level rejections in the operation's wire format.
 func InvalidRequest(operation string) Result {
-	if operation == "guide" {
+	if operation == "guide" || operation == "prepare" {
 		return guideError(Invalid, "check_request", "Check the query and confirmed references.")
 	}
 	return Failure(Invalid)
@@ -33,6 +33,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
+	case "prepare":
+		return guide(ctx, data, true)
 	case "guide":
 		return Guide(ctx, data)
 	case "search":

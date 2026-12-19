@@ -59,6 +59,8 @@ type panel struct {
 	demoSource               string
 	rigSource                config.Preset
 	saveNotice               string
+	pendingAI                string
+	aiTicks                  int
 	knob                     int
 	hasEffects               bool
 	name                     string
@@ -118,6 +120,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	model.scanCtx = ctx
+	model.startAI()
 	p := tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithoutSignalHandler(),
 		tea.WithWindowSize(80, 24)) // Fallback for non-TTY tests. A terminal supplies its own size.
 	if session != nil && session.MIDIDevice != "" {
@@ -144,6 +147,9 @@ type meterTick struct{}
 func (p panel) Init() tea.Cmd {
 	if p.browser != nil {
 		p.browser.session.EnableAsyncSelection()
+	}
+	if p.watchAI() {
+		return tea.Batch(nextMeterTick(), p.scanAIOnce())
 	}
 	return nextMeterTick()
 }
@@ -179,6 +185,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p.finishScan(msg)
 	case downloadResult:
 		return p.finishDownloads(msg)
+	case aiNotice:
+		if !p.watchAI() {
+			return p, nil
+		}
+		p.pendingAI = ""
+		if string(msg) != p.amp.seenAI {
+			p.pendingAI = string(msg)
+		}
+		p.aiTicks = 0
+		return p, nil
 	case aiResult:
 		return p.finishAI(msg)
 	case captureResult:
@@ -260,6 +276,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				!p.tuning() && !p.controls.Bypassed() && p.comparison == nil
 		}
 		p.meterModeChanged = false
+		// Reuse the meter tick so no long-lived timer retains the old Amp on restart.
+		if p.watchAI() && p.aiTicks >= 0 {
+			p.aiTicks++
+			if p.aiTicks == 30 {
+				p.aiTicks = -1
+				return p, tea.Batch(nextMeterTick(), pollAI)
+			}
+		}
 		return p, nextMeterTick()
 	case tea.WindowSizeMsg:
 		p.width, p.height = msg.Width, msg.Height
@@ -361,6 +385,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, cmd
 		}
 		if p.hasTones() && p.rigSlots == nil && !msg.IsRepeat && p.canNavigate() {
+			if (key == "A" || key == "shift+a") && !p.menuOpen && p.watchAI() {
+				p.showAI()
+				return p, p.scanAIOnce()
+			}
 			if key == "o" && !p.menuOpen || p.menuOpen && p.menuIndex == menuNAM && key == "enter" {
 				cmd := p.openChooser(false)
 				return p, cmd
