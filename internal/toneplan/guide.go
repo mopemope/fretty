@@ -69,7 +69,11 @@ func guide(ctx context.Context, data []byte, prepare bool) Result {
 	if Decode(data, &q) != nil || !q.valid() {
 		return InvalidRequest("guide")
 	}
-	cfg, c, err := catalog(ctx)
+	kind := "nam"
+	if q.Cab != nil {
+		kind = ""
+	}
+	cfg, c, err := catalog(ctx, kind)
 	switch err {
 	case nil, NoMatch:
 	case ConfigError:
@@ -251,7 +255,7 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 			alternatives = append(alternatives, a)
 			continue
 		}
-		// ScanConfig already orders ties by path. Keep just one overflow item per rank.
+		// The catalog already orders ties by path. Keep just one overflow item per rank.
 		if len(ranks[score]) < 4 {
 			ranks[score] = append(ranks[score], a)
 		}
