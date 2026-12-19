@@ -206,3 +206,32 @@ func TestTonesSearchMetadata(t *testing.T) {
 		t.Fatal(c.visible)
 	}
 }
+
+func TestToneExclusions(t *testing.T) {
+	c := &chooser{editing: "Search"}
+	for _, e := range []library.Entry{
+		{Path: "Studio/Twin.nam", Author: "春"},
+		{Path: "Live/Twin.nam", Model: "Bright"},
+		{Path: "Studio/!Demo.nam"},
+	} {
+		c.entries = append(c.entries, newSearchableNAM(e))
+	}
+	for _, tc := range []struct {
+		query string
+		count int
+		first string
+	}{
+		{"twin !BRIGHT !demo", 1, "Studio/Twin.nam"},
+		{"!春 !studio", 1, "Live/Twin.nam"},
+		{"!live", 2, "Studio/Twin.nam"},
+		{"!", 1, "Studio/!Demo.nam"},
+		{"!!demo", 1, "Studio/!Demo.nam"},
+		{"twin !twin", 0, ""},
+	} {
+		c.text = tc.query
+		c.filter()
+		if c.matches != tc.count || c.matches > 0 && c.visible[0].path != tc.first {
+			t.Errorf("%q: %v", tc.query, c.visible)
+		}
+	}
+}

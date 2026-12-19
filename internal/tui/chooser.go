@@ -288,10 +288,18 @@ func (c *chooser) filter() {
 		query = c.text
 	}
 	words := strings.Fields(strings.ToLower(query))
+	exclude := make([]bool, len(words))
+	for i, word := range words {
+		if len(word) > 1 && word[0] == '!' {
+			// A lone ! is literal. Double the prefix to search for !word.
+			exclude[i] = word[1] != '!'
+			words[i] = word[1:]
+		}
+	}
 entries:
 	for _, e := range c.entries {
-		for _, word := range words {
-			if !strings.Contains(e.label, word) {
+		for i, word := range words {
+			if strings.Contains(e.label, word) == exclude[i] {
 				continue entries
 			}
 		}
@@ -1125,7 +1133,11 @@ func (p panel) chooserLines(w int, state string) []string {
 			lines = append(lines, "No matches")
 		}
 		lines = append(lines, make([]string, max(0, p.height-len(lines)-2))...)
-		return append(lines, "↑↓ Select  PgUp/PgDn  Ctrl+U Clear", strong.Render("Enter Apply filter  Esc Cancel"))
+		help := "↑↓ Select  PgUp/PgDn  Ctrl+U Clear"
+		if w >= 52 {
+			help += "  !word Exclude"
+		}
+		return append(lines, help, strong.Render("Enter Apply filter  Esc Cancel"))
 	}
 	if c.loading || c.scanning {
 		return append(lines, "Esc Cancel")
