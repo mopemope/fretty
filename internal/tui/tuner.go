@@ -255,7 +255,8 @@ func (p panel) tunerLines(w int, state string) []string {
 		meterRow("POST", p.current.Output, p.held.Output, w),
 	)
 	hints := []string{center("F6 Guide 0 Chromatic 1–6 Lock"), center("F7− F8+ F9=440 Hz d Drop D  t Back")}
-	if p.take.Path != "" && p.take.Err == nil && !p.take.Busy() && p.recorder != nil {
+	// A preview needs its own return instructions on compact terminals.
+	if p.take.Path != "" && p.take.Err == nil && !p.take.Busy() && p.recorder != nil && (p.browser == nil || p.browser.session.Return == nil) {
 		saved := p.recordingLines(w)
 		lines = append(lines, saved[1:]...)
 		if len(lines)+2 <= p.height {

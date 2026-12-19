@@ -37,7 +37,7 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 	if p.playingView() {
 		title = "PLAY"
 		footer += " Esc Back"
-		if p.recorder != nil && !p.take.Busy() && !p.muted && p.height <= 12 {
+		if p.canRecord() && !p.take.Busy() && !p.muted && p.height <= 12 {
 			footer += " v Record"
 		}
 	}
@@ -337,6 +337,9 @@ func (p panel) playingLines(w int, state string) []string {
 			keys = packKeys(w, append(p.playActions(), "↑↓ Gain  ←→ 1 dB", reset)...)
 			if p.hasEffects {
 				keys = append(keys, "b Bypass  a Gain A/B")
+				if p.browser != nil && p.browser.session.MIDIDevice != "" && p.browser.inactive() {
+					keys = append(keys, "CC85 Drums  86 Click  87 Record")
+				}
 			}
 			summary = ""
 		}
@@ -462,6 +465,11 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 		if hint := take(row); hint != "" {
 			top = append(top, accent.Render(hint))
+		}
+	}
+	if play && room > 1 {
+		if slots := take(p.playSlots(w)); slots != "" {
+			top = append(top, accent.Render(slots))
 		}
 	}
 	model = take(model)

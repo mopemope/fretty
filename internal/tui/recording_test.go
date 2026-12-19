@@ -17,7 +17,7 @@ type testRecorder struct{ event recording.Status }
 
 func (r *testRecorder) Status() recording.Status { return r.event }
 
-func (r *testRecorder) Start() {
+func (r *testRecorder) Start(...string) {
 	r.event = recording.Status{Generation: r.event.Generation + 1, Preparing: true}
 }
 

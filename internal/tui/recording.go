@@ -9,7 +9,7 @@ import (
 )
 
 type Recorder interface {
-	Start()
+	Start(extraDirs ...string)
 	Stop()
 	Status() recording.Status
 }
@@ -29,8 +29,12 @@ func (p *panel) stopRecording() {
 	}
 }
 
+func (p panel) canRecord() bool {
+	return p.recorder != nil && p.page == 0 && p.demoTick == nil && (p.browser == nil || p.browser.session.MIDIDevice != "" && p.browser.inactive())
+}
+
 func (p *panel) toggleRecording() {
-	if p.recorder == nil || p.muted || p.page != 0 || p.browser != nil || p.demoTick != nil {
+	if !p.canRecord() || p.muted {
 		return
 	}
 	if p.take.Busy() {
@@ -38,7 +42,20 @@ func (p *panel) toggleRecording() {
 		return
 	}
 	p.recLostFocus = false
-	p.recorder.Start()
+	// A live Rig change can introduce assets outside the stream's initial roots.
+	var dirs []string
+	if p.browser != nil && p.rig != nil {
+		dirs = append(dirs, p.browser.session.Dir)
+		if path := p.browser.original.RigPath; path != "" {
+			dirs = append(dirs, filepath.Dir(path))
+		}
+		for _, block := range p.rig.Blocks {
+			if block.File != "" {
+				dirs = append(dirs, filepath.Dir(block.File))
+			}
+		}
+	}
+	p.recorder.Start(dirs...)
 	p.refreshRecording()
 }
 
@@ -69,7 +86,7 @@ func (p panel) recordingLines(w int) []string {
 		return []string{ansi.Truncate(fmt.Sprintf("%sWAV error %q", reason, s.Err.Error()), w, "…")}
 	case s.Path != "":
 		file := cleanLabel(filepath.Base(s.Path))
-		if !p.help && !p.menuOpen && !p.tuning() && p.page == 0 {
+		if !p.help && !p.menuOpen && !p.tuning() && (p.page == 0 || p.browser != nil && p.browser.session.Return != nil) {
 			prefix := reason + "Saved "
 			return []string{prefix + ansi.TruncateLeft(file, max(0, ansi.StringWidth(file)+len(prefix)-w+1), "…")}
 		}

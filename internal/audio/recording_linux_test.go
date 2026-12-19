@@ -152,7 +152,7 @@ func TestRecordingAbort(t *testing.T) {
 			r := newRecorder(64)
 			route.recording = r
 			pause := make(chan struct{})
-			r.open = func() (sink, error) {
+			r.open = func(...string) (sink, error) {
 				if mode == "preparing" {
 					<-pause
 				}
@@ -252,20 +252,24 @@ func TestRecordingSupervisor(t *testing.T) {
 }
 
 func TestRecordingModes(t *testing.T) {
-	for _, mode := range []string{"line", "riff", "midi", "library", "fixed"} {
+	for _, mode := range []string{"line", "riff", "midi", "library", "fixed", "midiLibrary"} {
 		t.Run(mode, func(t *testing.T) {
 			cfg := config.Config{Audio: config.Audio{BlockFrames: 128}, Riff: mode == "riff"}
 			if mode == "midi" {
 				cfg.MIDIDevice = "test"
 			}
 			var session *library.Session
+			if mode == "midiLibrary" {
+				cfg.MIDIDevice = "test"
+				session = &library.Session{MIDIDevice: cfg.MIDIDevice}
+			}
 			if mode == "library" {
 				session = &library.Session{}
 			}
 			called := false
 			start := func(_ config.Audio, _ *dsp.Mono, _ io.Writer, _ *diagnostics, _ riffSource, _ *analysis, r *recorder) (*stream, error) {
 				called = true
-				if (r != nil) != (mode == "fixed") {
+				if (r != nil) != (mode == "fixed" || mode == "midiLibrary") {
 					t.Fatal(mode)
 				}
 				return nil, errors.New("before device")
@@ -459,7 +463,7 @@ func pauseRecording(t *testing.T, stage string) (*recorder, chan struct{}) {
 	t.Helper()
 	r := newRecorder(64)
 	entered, resume := make(chan struct{}), make(chan struct{})
-	r.open = func() (sink, error) {
+	r.open = func(...string) (sink, error) {
 		w, e := recording.New()
 		if stage == "write" {
 			return stalled{w, resume, false}, e
@@ -576,7 +580,7 @@ func TestRecordingUnsupportedRecovery(t *testing.T) {
 	r := newRecorder(64)
 	route.recording = r
 	open := r.open
-	r.open = func() (sink, error) { return nil, syscall.EOPNOTSUPP }
+	r.open = func(...string) (sink, error) { return nil, syscall.EOPNOTSUPP }
 	r.Start()
 	failed := waitRecording(t, r, false)
 	if !errors.Is(failed.Err, syscall.EOPNOTSUPP) || failed.Path != "" || r.begin() != nil {
@@ -595,5 +599,15 @@ func TestRecordingUnsupportedRecovery(t *testing.T) {
 	next := waitRecording(t, r, false)
 	if next.Generation != failed.Generation+1 || next.Path == "" || next.Err != nil || next.Frames != 1 {
 		t.Fatal(next)
+	}
+}
+
+func TestRecordingLiveRigExclusions(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", root)
+	r := newRecorder(64, t.TempDir())
+	r.Start(root)
+	if result := waitRecording(t, r, false); result.Err == nil || result.Path != "" {
+		t.Fatal(result)
 	}
 }
