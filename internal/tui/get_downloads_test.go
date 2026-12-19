@@ -33,9 +33,10 @@ func downloadsDir(t *testing.T, files map[string][]byte) string {
 func openGetNAM(t *testing.T, p *panel) {
 	t.Helper()
 	deliverAmp(t, p, sendLibrary(p, 'o'))
-	cmd := sendLibrary(p, tea.KeyTab)
-	if cmd != nil {
-		deliverAmp(t, p, cmd)
+	for range 2 {
+		if cmd := sendLibrary(p, tea.KeyTab); cmd != nil {
+			deliverAmp(t, p, cmd)
+		}
 	}
 }
 

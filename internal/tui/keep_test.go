@@ -39,6 +39,7 @@ func TestLocalAuditionKeep(t *testing.T) {
 	}
 	deliverAmp(t, &p, sendLibrary(&p, 'o'))
 	sendLibrary(&p, tea.KeyTab)
+	sendLibrary(&p, tea.KeyTab)
 	sendLibrary(&p, tea.KeyEnter)
 	panelView(t, p, "Enter Load muted", "Path")
 	deliverAmp(t, &p, field(path))
@@ -259,6 +260,7 @@ func keepPanel(t *testing.T, meta map[string]any) (p panel, dir, hash string) {
 	dir = t.TempDir()
 	p = ampPanel(dir)
 	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	sendLibrary(&p, tea.KeyTab)
 	sendLibrary(&p, tea.KeyTab)
 	sendLibrary(&p, tea.KeyEnter)
 	applyPackMessage(&p, tea.PasteMsg{Content: path})

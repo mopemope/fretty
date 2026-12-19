@@ -217,6 +217,7 @@ func TestGetNAMFixture(t *testing.T) {
 			}()
 			deliverAmp(t, &p, sendLibrary(&p, 'o'))
 			sendLibrary(&p, tea.KeyTab)
+			sendLibrary(&p, tea.KeyTab)
 			checkLibraryView(t, p, "1 Clean", "2 Crunch", "3 High Gain")
 			pick, wantTag := '2', "Crunch"
 			switch mode {
@@ -317,7 +318,7 @@ func TestGetNAMFixture(t *testing.T) {
 				sendLibrary(&p, 'm')
 				close(resume)
 				applyPackMessage(&p, <-done)
-				if p.chooser.get != nil || p.chooser.tab != 1 {
+				if p.chooser.get != nil || p.chooser.tab != tabGet {
 					t.Fatal("applied canceled save")
 				}
 			case "before save":
@@ -351,6 +352,7 @@ func TestGetNAMFixture(t *testing.T) {
 func TestGetNAMReleaseIsManual(t *testing.T) {
 	p := ampPanel(t.TempDir())
 	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	sendLibrary(&p, tea.KeyTab)
 	sendLibrary(&p, tea.KeyTab)
 	for _, key := range "123" {
 		if sendLibrary(&p, key) != nil || p.chooser.get != nil {

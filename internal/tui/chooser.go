@@ -19,12 +19,14 @@ import (
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
-	tone3000Fixture           *tone3000Fixture
-	tone3000Retry             time.Time
-	Audio                     config.Audio
-	Audition                  Audition
-	Dir, Disabled, Notice     string
-	DownloadDir               string
+	tone3000Fixture       *tone3000Fixture
+	tone3000Retry         time.Time
+	Audio                 config.Audio
+	Audition              Audition
+	Dir, Disabled, Notice string
+	DownloadDir           string
+	// AI is the staged proposal set of the last AI load. Every other load clears it.
+	AI                        *AIProposal
 	IRDir, ModelFile, CabFile string
 	RigDir                    string
 	Blocks                    []dsp.Block
@@ -91,6 +93,11 @@ type chooser struct {
 	wait                                 spinner.Model
 	tab                                  int
 	dl                                   downloadList
+	ai                                   *AIProposal
+	aiErr                                string
+	aiRow                                int
+	aiScanned, aiScanning                bool
+	aiID                                 uint64
 	rig, scanned, cab, hasCab, hasRigs   bool
 	cache                                library.NAMCache
 	scanning, loading                    bool
@@ -108,6 +115,7 @@ type captureResult struct {
 	owner *chooser
 	id    uint64
 	next  AmpRestart
+	ai    *AIProposal
 	err   error
 }
 
@@ -314,6 +322,7 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 		msg.next.PreviousRig = p.rigSource
 	}
 	p.amp.Next = &msg.next
+	p.amp.AI = msg.ai
 	p.quitting = true
 	return p, tea.Quit
 }
@@ -446,13 +455,17 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			c.tab = (c.tab + step + len(toneTabs)) % len(toneTabs)
-			return p, p.scanDownloadsOnce()
+			return p, tea.Batch(p.scanDownloadsOnce(), p.scanAIOnce())
 		case "f5":
 			if p.demoTick != nil {
 				return p, nil
 			}
 			if c.tab == tabGet && !c.rig {
 				return p, p.scanDownloads()
+			}
+			if c.tab == tabAI && !c.rig {
+				c.aiScanned = false
+				return p, p.scanAIOnce()
 			}
 			c.tab = tabMine
 			return p, p.scanChoices()
@@ -471,6 +484,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.status = "Stop recording and wait for save"
 			return p, nil
 		}
+	}
+	if c.tab == tabAI && !c.rig {
+		return p.aiKey(msg)
 	}
 	if c.tab == tabGet && !c.rig && !c.scanning && !c.dl.scanning {
 		if m, cmd, ok := p.downloadKey(msg); ok {
@@ -715,11 +731,12 @@ func (p panel) openRigTone(choice namChoice) (tea.Model, tea.Cmd) {
 
 const (
 	tabMine = 0
-	tabGet  = 1
-	tabEdit = 2
+	tabAI   = 1
+	tabGet  = 2
+	tabEdit = 3
 )
 
-var toneTabs = [...]string{"My Tones", "Get NAM", "Edit Rig"}
+var toneTabs = [...]string{"My Tones", "AI", "Get NAM", "Edit Rig"}
 
 func toneLabel(e namChoice, w int) string {
 	if e.hash == "" {
@@ -824,6 +841,11 @@ func (p panel) chooserLines(w int, state string) []string {
 		lines = append(lines, strings.Join(tabs[:], " ")+"  Tab")
 	}
 	switch c.tab {
+	case tabAI:
+		if p.take.Busy() {
+			return append(lines, "Stop recording and wait for save", "Esc Back")
+		}
+		return p.aiLines(lines, w)
 	case tabGet:
 		if p.take.Busy() {
 			return append(lines, "https://www.tone3000.com", "Stop recording and wait for save", "Esc Back")

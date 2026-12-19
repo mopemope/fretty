@@ -95,7 +95,9 @@ Only after explicit approval, enable `["mcp","--stdio","--allow-stage"]` and cal
 printf '%s\n' "$planned" | bin/fretty tone evaluate --json --stage
 ```
 
-Open `fretty tui --library` with the same user, XDG configuration and cache within 24 hours. In [Library](rig.md), press **F4** and use Tab to find the batch. Press the number from the selected measurement's **stage_slot** (1–3). Candidate numbers can differ. If no slot was returned, that candidate is unavailable. Confirm any requested replacement.
+Open `fretty tui` with the same user, XDG configuration and cache within 24 hours, press `o` and Tab to **AI**. It lists the newest staged set; a row reads `unavailable` when its NAM moved. Enter loads the selected candidate muted, like a saved Rig. Repeat the [muted startup checks](../README.md#play-through-your-own-hardware) before playing.
+
+In a Library session, use F4 instead. In [Library](rig.md), press **F4** and use Tab to find the batch. Press the number from the selected measurement's **stage_slot** (1–3). Candidate numbers can differ. If no slot was returned, that candidate is unavailable. Confirm any requested replacement.
 
 **F4 changes the draft only.** Preview, apply and save are separate user actions. Preview and apply require a live-input Library session. Repeat the [muted startup checks](../README.md#play-through-your-own-hardware) before playing.
 
