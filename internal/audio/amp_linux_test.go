@@ -102,7 +102,12 @@ func TestAmpRestart(t *testing.T) {
 			}
 			defer in.Close()
 			defer keys.Close()
-			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+			timeout := 6 * time.Second
+			if mode == "cab" {
+				// Nine stream opens, including two rollbacks and repeated discard prompts.
+				timeout = 15 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), timeout)
 			frames := make(ampFrames, 128)
 			done := make(chan struct{})
 			var result error
@@ -216,6 +221,11 @@ func TestAmpRestart(t *testing.T) {
 					}
 				}
 			}
+			discard := func() {
+				t.Helper()
+				wait("d Discard edits")
+				send("d")
+			}
 			firstFrame := wait("o Tones")
 			if mode == "load" {
 				for _, label := range []string{"Muted", "k Click/d Drums 119 BPM", "-1dB", "[] BPM", ",. Vol"} {
@@ -250,6 +260,9 @@ func TestAmpRestart(t *testing.T) {
 				write(file, doubleGainModel+" ")
 			}
 			send("\r\r")
+			if rollback || mode == "rig" || mode == "replace" {
+				discard()
+			}
 			want := 2
 			switch mode {
 			case "both fail":
@@ -345,12 +358,14 @@ func TestAmpRestart(t *testing.T) {
 						send("2\x1b[C\x1b[A\x1b[D" + "a\x1b[Dao")
 						wait("RIG   Club")
 						send("\x1b[B\r")
+						discard()
 						if frame := wait("restored muted"); !strings.Contains(frame, "Unsaved") || !strings.Contains(frame, "[A  +2 dB]  B  -1 dB") {
 							t.Fatal(frame)
 						}
 						send("o")
 						wait("RIG   Club")
 						send("\x1b[B\r")
+						discard()
 						wait("Club / RIG")
 						send("S")
 						wait("Save Rig As")
@@ -360,6 +375,7 @@ func TestAmpRestart(t *testing.T) {
 						send("2\x1b[Co")
 						wait("RIG   Club")
 						send("\r")
+						discard()
 						wait("restored muted")
 						send("s")
 						wait("Overwrite Rig?")
@@ -390,11 +406,17 @@ func TestAmpRestart(t *testing.T) {
 					send("o")
 					wait("Rescan")
 					send("\x1b[F\r")
+					if mode == "pedal" {
+						discard()
+					}
 					if f := wait("o Tones"); !strings.Contains(f, "Dry") {
 						t.Fatal(f)
 					}
 				}
 				send("q")
+				if rollback {
+					discard()
+				}
 			}
 			<-done
 			if mode == "load" {

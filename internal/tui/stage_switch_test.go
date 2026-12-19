@@ -157,6 +157,6 @@ func TestDemoStageSwitches(t *testing.T) {
 	keys('c', tea.KeyEnd, tea.KeyEnter, 'c', tea.KeyEnter)
 	p.width, p.height = 38, 10
 	panelView(t, p, "5 Pedal ON", "6 Amp OFF", "7 Cab ON", "q Quit")
-	keys('o', tea.KeyEnter)
+	keys('o', tea.KeyEnter, 'd')
 	panelView(t, p, "6 Amp ON")
 }

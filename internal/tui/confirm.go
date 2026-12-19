@@ -1,0 +1,134 @@
+package tui
+
+import (
+	"fmt"
+	"path/filepath"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// The continuation receives the current panel, never a snapshot of its
+// transport, focus or recording state. Only an explicit discard or a
+// successful save can run it.
+type editPrompt struct {
+	action string
+	source *chooser
+	resume func(panel) (tea.Model, tea.Cmd)
+}
+
+const quitAction = "Quit"
+
+func (p panel) askEdits(action string, resume func(panel) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
+	p.muteFor("Confirm")
+	p.confirm = &editPrompt{action: action, resume: resume}
+	return p, nil
+}
+
+func (p panel) requestQuit(force bool) (tea.Model, tea.Cmd) {
+	if !force && p.ampUnsaved() {
+		// A pending capture must not finish behind the question.
+		if p.chooser != nil && p.chooser.loading {
+			p.cancelChooser()
+		}
+		return p.askEdits(quitAction, panel.quitAmp)
+	}
+	return p.quitAmp()
+}
+
+func (p panel) quitAmp() (tea.Model, tea.Cmd) {
+	p.mute(true)
+	p.closeChooser()
+	p.quitting = true
+	return p, tea.Quit
+}
+
+func (p panel) confirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := msg.Keystroke()
+	if key == "ctrl+c" {
+		return p.quitAmp()
+	}
+	if key == "m" {
+		p.muteFor("Manual")
+	}
+	if msg.IsRepeat || p.blurred || p.small() {
+		return p, nil
+	}
+	ask := p.confirm
+	switch key {
+	case "esc":
+		p.confirm = nil
+	case "d":
+		p.confirm = nil
+		return ask.resume(p)
+	case "s":
+		p.refreshRecording()
+		if p.take.Busy() || (p.demoTick != nil && ask.action == quitAction) {
+			return p, nil
+		}
+		// Retain the exact selection, including a manually entered path.
+		ask.source = p.chooser
+		p.closeChooser()
+		p.confirm = nil
+		p.openAmpSave(p.hasSavedRig())
+		p.chooser.afterSave = ask
+	}
+	return p, nil
+}
+
+func (p panel) resumeAfterSave(ask *editPrompt) (tea.Model, tea.Cmd) {
+	if ask == nil {
+		return p, nil
+	}
+	p.chooser = ask.source
+	return ask.resume(p)
+}
+
+func (p panel) confirmLines(w int, state string) []string {
+	action := p.confirm.action
+	lines := []string{accent.Render("Unsaved changes") + "  " + state, strong.Render(action + "?"), section("CHANGED", w)}
+	b := p.baseline
+	changed := p.changedControls()
+	var changes []string
+	if changed.input {
+		changes = append(changes, fmt.Sprintf("Input %+d → %+d dB", b.input, p.input))
+	}
+	if changed.output {
+		changes = append(changes, fmt.Sprintf("Output %+d → %+d dB", b.output, p.output))
+	}
+	if changed.memory {
+		changes = append(changes, "Gain A/B")
+	}
+	if changed.knobs {
+		changes = append(changes, "Gate / EQ")
+	}
+	if changed.stages {
+		changes = append(changes, "Stages")
+	}
+	lines = append(lines, packKeys(w, changes...)...)
+	lines = append(lines, section("OPTIONS", w))
+	switch {
+	case p.demoTick != nil && action == quitAction:
+		lines = append(lines, "Demo saves end with this session")
+	case p.take.Busy():
+		lines = append(lines, "Waiting for recording to finish")
+	case action == quitAction:
+		lines = append(lines, "s Save then quit")
+	default:
+		lines = append(lines, "s Save then continue")
+	}
+	return append(lines, "d Discard edits  Esc Cancel")
+}
+
+func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
+	c := p.chooser
+	full := c.stage == "" && !c.cab
+	last := path == "" && len(p.switchBlocks()) == 1
+	if c.removeAt == 0 && (full || last) && p.ampUnsaved() {
+		action := "Switch to dry"
+		if path != "" {
+			action = "Load " + cleanLabel(filepath.Base(path))
+		}
+		return p.askEdits(action, func(p panel) (tea.Model, tea.Cmd) { return p.prepareCapture(path, hash) })
+	}
+	return p.prepareCapture(path, hash)
+}

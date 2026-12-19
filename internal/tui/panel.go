@@ -24,6 +24,7 @@ type panel struct {
 	scanCtx    context.Context
 	amp        *AmpPort
 	chooser    *chooser
+	confirm    *editPrompt
 	rhythm     *rhythmPanel
 	menuOpen   bool
 	menuIndex  int
@@ -244,6 +245,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case captureResult:
 		return p.finishCapture(msg)
 	case tea.PasteMsg:
+		if p.confirm != nil {
+			return p, nil
+		}
 		if c := p.chooser; c != nil && c.editing != "" && p.muted && !p.blurred && !p.small() {
 			limit := 4096
 			if c.saveRig {
@@ -264,7 +268,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		p.resetUntil = time.Time{}
-		if p.chooser != nil {
+		if p.confirm != nil || p.chooser != nil {
 			return p, nil
 		}
 		return p.midi(msg)
@@ -413,6 +417,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "esc" && msg.IsRepeat && (p.browser == nil || !p.browser.visible) {
 			return p, nil
 		}
+		if p.confirm != nil {
+			return p.confirmKey(msg)
+		}
 		// A rejected live search must not turn the following text or Enter
 		// into an apply, preview, or load request.
 		if pending := p.pendingInput; pending != nil {
@@ -454,7 +461,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		p.saveNotice = ""
 		if key == "w" && !msg.IsRepeat && p.canEditAmp() && p.rigSlots == nil {
-			return p.nextAI()
+			return p.nextAI(false)
 		}
 		if (key == "s" || key == "S" || key == "shift+s") && !msg.IsRepeat && p.canSaveRig() {
 			p.refreshRecording()
@@ -462,11 +469,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.saveNotice = "Stop recording and wait for save"
 				return p, nil
 			}
-			p.muteFor("Save")
-			p.chooser = &chooser{saveRig: true, editing: "Name", overwrite: key == "s" && p.hasSavedRig()}
-			if p.chooser.overwrite {
-				p.chooser.editing = ""
-			}
+			p.openAmpSave(key == "s" && p.hasSavedRig())
 			return p, nil
 		}
 		if key == "n" && !msg.IsRepeat && p.canSwapAmp() {
@@ -669,9 +672,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch key {
 		case "q", "ctrl+c", "esc":
-			p.mute(true)
-			p.quitting = true
-			return p, tea.Quit
+			return p.requestQuit(key == "ctrl+c")
 		case "r":
 			p.controls.TakePeaks()
 			p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
@@ -825,7 +826,11 @@ func (p panel) View() tea.View {
 		return v
 	}
 	if p.small() {
-		v.SetContent(ansi.Truncate("Muted • Resize to 38×10  q Quit", max(0, p.width), ""))
+		hint := "Muted • Resize to 38×10  q Quit"
+		if p.ampUnsaved() {
+			hint = "Muted • Unsaved • Resize to 38×10"
+		}
+		v.SetContent(ansi.Truncate(hint, max(0, p.width), ""))
 		return v
 	}
 	w := p.contentWidth()
@@ -835,6 +840,10 @@ func (p panel) View() tea.View {
 	}
 	if p.muted {
 		state = "\x1b[1;33m■  Muted\x1b[0m"
+	}
+	if p.confirm != nil {
+		v.SetContent(p.layout(p.confirmLines(w, state)))
+		return v
 	}
 	if p.pendingInput != nil && p.chooser == nil {
 		v.SetContent(p.layout([]string{"Library  " + state, "m Mute before typing", "Enter / Esc Cancel"}))

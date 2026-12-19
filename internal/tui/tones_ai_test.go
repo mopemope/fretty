@@ -171,7 +171,12 @@ func TestAINextMutedOnRise(t *testing.T) {
 			t.Fatal(p.View().Content)
 		}
 		p.take.Saving = false
-		deliverAmp(t, &p, sendLibrary(&p, 'w'))
+		cmd := sendLibrary(&p, 'w')
+		if knob {
+			panelView(t, p, "Unsaved changes", "Next AI")
+			cmd = sendLibrary(&p, 'd')
+		}
+		deliverAmp(t, &p, cmd)
 		if p.amp.Next == nil || !p.muted || !p.amp.Next.Mono.Muted() {
 			t.Fatal(p.View().Content)
 		}

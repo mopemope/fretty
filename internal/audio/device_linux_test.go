@@ -471,3 +471,38 @@ func TestNullTuner(t *testing.T) {
 		})
 	}
 }
+
+func TestTerminalInputConcurrentClose(t *testing.T) {
+	in, keys, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer keys.Close()
+	input := terminalInput{File: in}
+	fd := in.Fd()
+	if input.Fd() != fd {
+		t.Fatal("wrong terminal descriptor")
+	}
+	start := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		<-start
+		done <- in.Close()
+	}()
+	close(start)
+	for range 100 {
+		got := input.Fd()
+		if got == ^uintptr(0) {
+			break
+		}
+		if got != fd {
+			t.Fatalf("unexpected descriptor %d", got)
+		}
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if input.Fd() != ^uintptr(0) {
+		t.Fatal("returned closed descriptor")
+	}
+}

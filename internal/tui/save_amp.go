@@ -61,6 +61,13 @@ func (p panel) saveRigLines(w int, state string) []string {
 	} else if p.hasSavedRig() {
 		title = "Save Rig As"
 	}
+	if c.afterSave != nil {
+		if c.afterSave.action == quitAction {
+			title += " → Quit"
+		} else {
+			title += " → Load"
+		}
+	}
 	lines := []string{accent.Render(title) + "  " + state}
 	if w >= 54 && p.height >= 19 && p.hasKnobs() {
 		lines = append(lines, p.signalRack(w, 6)...)
@@ -116,6 +123,14 @@ func (p panel) saveRigLines(w int, state string) []string {
 	return append(lines, hint, "Enter Save  Esc Cancel")
 }
 
+func (p *panel) openAmpSave(overwrite bool) {
+	p.muteFor("Save")
+	p.chooser = &chooser{saveRig: true, overwrite: overwrite}
+	if !overwrite {
+		p.chooser.editing = "Name"
+	}
+}
+
 func (p panel) saveRigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := p.chooser
 	if c.loading {
@@ -165,6 +180,9 @@ func (p panel) saveRigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			name = p.demoSource
 		}
 		p.saveDemo(name, c.overwrite)
+		if p.chooser == nil {
+			return p.resumeAfterSave(c.afterSave)
+		}
 		return p, nil
 	}
 	preset := p.ampSnapshot()
@@ -204,7 +222,7 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 		p.saveNotice += " · New Rig"
 	}
 	p.closeChooser()
-	return p, nil
+	return p.resumeAfterSave(c.afterSave)
 }
 
 func (p panel) ampSnapshot() config.Preset {

@@ -61,6 +61,7 @@ func TestAmpResultFeedback(t *testing.T) {
 	panelView(t, p, "Save canceled", "Muted", "Unsaved", "u Unmute")
 	sendLibrary(&p, 'o')
 	sendLibrary(&p, tea.KeyEnter)
+	sendLibrary(&p, 'd')
 	view := panelView(t, p, "Loaded NAM", "Ember 45", "Muted", "u Unmute")
 	if strings.Contains(view, "Save canceled") || strings.Contains(view, "Unsaved") {
 		t.Fatal(view)
