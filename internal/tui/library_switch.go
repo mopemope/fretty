@@ -79,7 +79,11 @@ func (p panel) switchLines(w int) []string {
 		}
 		keys += "m Mute"
 	}
-	return []string{state, phase, ansi.Truncate(strconv.Quote(req.Target), w, "…"), keys}
+	lines := []string{state, phase, ansi.Truncate(strconv.Quote(req.Target), w, "…")}
+	if p.clicking && !muted {
+		lines = append(lines, p.clickLines(w)[0])
+	}
+	return append(lines, keys)
 }
 
 func (p panel) clearSwitchNotice() {

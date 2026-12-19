@@ -66,8 +66,11 @@ func TestPlayMIDILiveRig(t *testing.T) {
 	}
 	sendLibrary(&p, 'u')
 	sendLibrary(&p, tea.KeyF12)
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	sendLibrary(&p, 'd')
 	old := p.controls
 	m, cmd := p.Update(midiEvent{number: 84, value: 127})
+	panelView(t, m.(panel), "Rock 8", "BPM")
 	if cmd == nil || old.Muted() {
 		t.Fatal("expected live evaluation")
 	}
@@ -77,7 +80,7 @@ func TestPlayMIDILiveRig(t *testing.T) {
 	}
 	m, _ = m.Update(meterTick{})
 	p = m.(panel)
-	if p.controls == old || p.muted || p.controls.Muted() || !p.playingView() || p.recorder != rec || p.browser.original.RigPath != entry.Path {
+	if !p.clicking || !p.drums || p.controls == old || p.muted || p.controls.Muted() || !p.playingView() || p.recorder != rec || p.browser.original.RigPath != entry.Path {
 		t.Fatal(p.View().Content)
 	}
 	if _, cmd := p.Update(midiEvent{number: 84, value: 127}); cmd != nil {
@@ -182,4 +185,44 @@ func TestPlayMIDITakeAndPreview(t *testing.T) {
 	}
 	sendLibrary(&p, 't')
 	panelView(t, p, "Preview", "q Quit")
+}
+
+func TestPlayRhythmDeclined(t *testing.T) {
+	for _, key := range []rune{tea.KeyF2, tea.KeyF11, 'g'} {
+		p, s, e := rigSlotPanel(t)
+		if err := s.AssignRigSlot(0, e); err != nil {
+			t.Fatal(err)
+		}
+		s.Evaluate = func(context.Context, config.Preset, *library.Ready) (*library.Fade, error) { return nil, nil }
+		p.latest = func() tuner.Reading { return tuner.Reading{} }
+		for _, k := range []rune{'u', 'd', tea.KeyF12} {
+			sendLibrary(&p, k)
+		}
+		old := p.controls
+		cmd := sendLibrary(&p, key)
+		switch key {
+		case tea.KeyF11:
+			cmd = sendLibrary(&p, tea.KeyEnter)
+		case 'g':
+			cmd = sendLibrary(&p, 'p')
+		}
+		if cmd == nil || !p.clicking || p.controls.Muted() {
+			t.Fatal("stopped during preparation", key)
+		}
+		m, _ := p.Update(cmd())
+		p = m.(panel)
+		if !p.clicking || p.muted || p.quitting || s.Next != nil || p.controls != old {
+			t.Fatal("interrupted on declined fade", key)
+		}
+		panelView(t, p, "Rig unchanged")
+		if key != 'g' {
+			if p.browser.visible {
+				t.Fatal("left Play after declined slot")
+			}
+			sendLibrary(&p, 'm')
+			if !p.controls.Muted() || p.clicking {
+				t.Fatal("mute ignored")
+			}
+		}
+	}
 }

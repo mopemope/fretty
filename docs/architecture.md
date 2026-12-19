@@ -34,7 +34,7 @@ Loaded Rig cabinet edits prepare a private snapshot through Library and use the 
 
 ## Switching
 
-Library selection reloads and checks content against scanned hashes before editing. Draft changes never directly publish processors. [Transitions](../internal/audio/transition.go) use separate probes and playback instances. Keep both generations until acknowledgement. A live 20 ms fade requires compatible latency and sufficient measured dual-processing budget. Warm up delay lines first. Reject faulty candidates. Missing measurements or insufficient budget use a stopped swap. On short blocks or overrun during a fade, mute and fall back to restart. Restart muted. Losing focus never restores sound automatically.
+Library selection reloads and checks content against scanned hashes before editing. Draft changes never directly publish processors. [Transitions](../internal/audio/transition.go) use separate probes and playback instances. Keep both generations until acknowledgement. A live 20 ms fade requires compatible latency and sufficient measured dual-processing budget. Warm up delay lines first. Reject faulty candidates. During a fade, mix the rhythm once after the guitar crossfade. The callback transfers the running beat and voices at handoff. The separate admission probe reads only atomic rhythm settings. Missing measurements or insufficient budget use a stopped swap unless an active rhythm keeps the current Rig playing on a normal Library change. On short blocks or overrun during a fade, mute and fall back to restart. Restart muted. Losing focus never restores sound automatically.
 
 ## NAM 2x
 

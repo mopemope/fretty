@@ -108,6 +108,7 @@ func TestTransitionFallback(t *testing.T) {
 			r, _ := newBypassRoute(1, 0, 128)
 			old := r.active.Load()
 			old.SetMuted(false)
+			old.SetRockDrums(137)
 			next, err := dsp.NewNAM([]byte(doubleGainModel))
 			if err != nil {
 				t.Fatal(err)
@@ -147,6 +148,7 @@ func TestTransitionFallback(t *testing.T) {
 func TestTransitionAllocs(t *testing.T) {
 	r, _ := newBypassRoute(1, 0, 128)
 	r.active.Load().SetMuted(false)
+	r.active.Load().SetRockDrums(137)
 	next := &dsp.Mono{}
 	next.SetMuted(false)
 	c := r.candidate(next)
@@ -243,5 +245,56 @@ func TestTransitionMixerDelay(t *testing.T) {
 		if done, applied := poll(); done != (i+128 >= delay+overlapSamples) || applied != done {
 			t.Fatal("ack", i, done, applied)
 		}
+	}
+}
+
+// Compare both output channels to an uninterrupted stream, including the
+// crossfade, fractional beat boundaries and voices still ringing at handoff.
+func TestTransitionRhythm(t *testing.T) {
+	for _, mode := range []string{"click", "drums", "count-in"} {
+		t.Run(mode, func(t *testing.T) {
+			const n = 128
+			// Equal one-tap stereo Rigs isolate any change in the accompaniment
+			// while still processing a nonzero guitar signal on both paths.
+			spec := stereoRig(t, 1, -1)
+			newStream := func() *route {
+				r, err := newRoute(1, 0, n, prepared(t, spec))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			r, ref := newStream(), newStream()
+			for _, m := range []*dsp.Mono{r.active.Load(), ref.active.Load()} {
+				m.SetMuted(false)
+				m.SetClickGain(-11)
+				if mode == "click" {
+					m.SetMetronome(173)
+				} else {
+					m.SetDrums(173, dsp.Rock16, mode == "count-in")
+				}
+			}
+			in, out, want := bytes.Repeat(pcm(.125), n), make([]byte, n*8), make([]byte, n*8)
+			switches := 0
+			for block := range 720 {
+				if block == 1 || block == 126 || block == 517 {
+					next := prepared(t, spec)
+					if r.startFade(t.Context(), r.active.Load(), next) == nil {
+						t.Fatal("start")
+					}
+					r.pending.Load().deadline = time.Second
+					switches++
+				}
+				r.data(out, in, n)
+				ref.data(want, in, n)
+				a, b := r.active.Load(), ref.active.Load()
+				if !bytes.Equal(out, want) || a.ClickBeat() != b.ClickBeat() || a.CountingIn() != b.CountingIn() {
+					t.Fatalf("block %d beat %d/%d count-in %t/%t", block, a.ClickBeat(), b.ClickBeat(), a.CountingIn(), b.CountingIn())
+				}
+			}
+			if r.completed.Load() != uint64(switches) || r.active.Load().ClickBeat() == 0 {
+				t.Fatal("missing handoff")
+			}
+		})
 	}
 }

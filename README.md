@@ -100,7 +100,7 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 
 | Area | What to look for |
 |---|---|
-| **SOUND** | Open **o Tones** to select a model. In a Rig Library session, **F11 Rigs** recalls a slot muted, **F12 Play** enables [F2–F4 quick recall](docs/rig.md#rig-slots) and **i** opens Library muted. The model name stays visible during bypass. **Dry BYPASS** means you hear the dry signal when live. |
+| **SOUND** | Open **o Tones** to select a model. In a Rig Library session, **F11 Rigs** recalls a slot live during a rhythm or muted otherwise, **F12 Play** enables [F2–F4 quick recall](docs/rig.md#rig-slots) and **i** opens Library muted. The model name stays visible during bypass. **Dry BYPASS** means you hear the dry signal when live. |
 | **RIG** | Follow the signal from left to right. Longer chains and parallel branches can use a list. Check on/off state, Mix and, when space allows, Gate and master EQ. Use `e` to edit. |
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
 | **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |

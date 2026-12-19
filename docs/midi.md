@@ -25,4 +25,4 @@ During Program Change preparation the last valid PC or next/previous selection w
 
 The six switches act only on the Play screen. Close menus, Help, Tuner and Rhythm first. Unmute manually before starting rhythm or recording. Selecting the other rhythm switches to it. Check **REC** before playing. On Amp, `v` also controls recording with `--library --midi`. Inside Library, `v` still previews a Rig.
 
-Stop recording and wait for saving to finish before a Rig change. Slot recall and MIDI Rig changes are ignored while a take is busy. Entering Library or Tuner stops recording. A Rig switch stops the rhythm and may restart muted. Check the loaded Rig before resuming.
+Stop recording and wait for saving to finish before a Rig change. Slot recall and MIDI Rig changes are ignored while a take is busy. Entering Library or Tuner stops recording. A [live Rig change](rig.md#rig-slots) keeps the rhythm playing. If the fade is unavailable during accompaniment, the previous Rig stays live. Press `m` and retry for a muted switch.

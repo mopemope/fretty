@@ -104,6 +104,14 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 	}
 }
 
+// ProbeRhythm configures a private admission probe from atomic controls
+// only. Measure the full pattern even during the quieter count-in.
+func (c *Controls) ProbeRhythm(source *Controls) {
+	play := source.playback.Load()
+	c.playback.Store(play &^ (audible | countIn))
+	c.clickDB.Store(source.clickDB.Load())
+}
+
 // SetClickGain sets the gain of the next click burst independently of the guitar.
 func (c *Controls) SetClickGain(db int) {
 	c.clickDB.Store(int32(max(MinGainDB, min(MaxGainDB, db))))
