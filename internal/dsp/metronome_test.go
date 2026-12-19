@@ -6,6 +6,33 @@ import (
 	"testing"
 )
 
+func TestClickLevels(t *testing.T) {
+	var m Mono
+	m.SetMuted(false)
+	for _, db := range []int{-18, 0, MaxGainDB} {
+		m.SetClickGain(db)
+		for _, countIn := range []bool{false, true} {
+			m.SetMetronome(0)
+			if countIn {
+				m.SetDrums(240, Rock8, true)
+			} else {
+				m.SetMetronome(240)
+			}
+			for i, base := range []float64{.032, .020, .020, .020} {
+				var beat [12000]float32
+				m.Process(beat[:], nil)
+				want := base * math.Pow(10, float64(db)/20)
+				if !countIn {
+					want *= 6
+				}
+				if math.Abs(float64(beat[0])-want) > 1e-7 || beat[0] >= 1 {
+					t.Fatalf("gain %d, count-in %t, beat %d: got %g, want %g", db, countIn, i+1, beat[0], want)
+				}
+			}
+		}
+	}
+}
+
 func TestClickClock(t *testing.T) {
 	for _, bpm := range []int{40, 120, 137, 240} {
 		var m Mono

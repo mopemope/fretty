@@ -4,17 +4,22 @@ import "math"
 
 const beatUnits = 48000 * 60
 
+// Boost the standalone click by 15.6 dB. Keep the lead-in matched to the
+// drum kit because the two modes share the same user volume control.
+var clicks = clickWaves(6)
+var countInClicks = clickWaves(1)
+
 // A 5 ms cosine burst with a decaying envelope. Index zero is the downbeat.
-var clicks = func() [2][240]float32 {
+func clickWaves(level float64) [2][240]float32 {
 	var waves [2][240]float32
 	for k, hz := range []float64{1800, 1200} {
 		for i := range waves[k] {
 			decay := 1 - float64(i)/float64(len(waves[k]))
-			waves[k][i] = float32((.032 - .012*float64(k)) * decay * decay * math.Cos(2*math.Pi*hz*float64(i)/48000))
+			waves[k][i] = float32(level * (.032 - .012*float64(k)) * decay * decay * math.Cos(2*math.Pi*hz*float64(i)/48000))
 		}
 	}
 	return waves
-}()
+}
 
 type metronome struct {
 	rock             rockPattern
