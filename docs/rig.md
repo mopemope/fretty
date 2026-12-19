@@ -2,9 +2,9 @@
 
 ## Make a saved tone
 
-Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](../README.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
+Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](amp.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
 
-1. Run `fretty tui --library` for the silent editor. For a single file you can [play immediately](../README.md#play-one-local-file).
+1. Run `fretty tui --library` for the silent editor. For a single file you can [play immediately](models.md#play-one-local-file).
 2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. On the IR step, **h** leaves the head alone. Esc cancels the selection.
 3. Check **F8 Signal flow**. Press **s** and give the Rig a new `.toml` or `.json` filename. Save As keeps relative asset references and refuses overwrites.
 
@@ -12,7 +12,7 @@ A **NAM Capture** is one `.nam` model of equipment. A **Cab IR** is a cabinet re
 
 ## Edit a saved Rig on Amp
 
-Use [Amp’s save controls](../README.md#edit-and-save-a-loaded-rig) for a Rig loaded from Tones or `--rig`. Cabinet replacement keeps the stage ID, branch, Mix, bypass, gains and EQ. The new WAV supplies its own file reference and credits. IR stages with the cab role or an unspecified role are selectable. Room and reverb stages are excluded. Without a cabinet, adding one places it before trailing shared room or reverb stages. A stereo cabinet must be the final stage. Invalid edits leave the previous sound muted.
+Use [Amp’s save controls](amp.md#edit-and-save-a-loaded-rig) for a Rig loaded from Tones or `--rig`. Cabinet replacement keeps the stage ID, branch, Mix, bypass, gains and EQ. The new WAV supplies its own file reference and credits. IR stages with the cab role or an unspecified role are selectable. Room and reverb stages are excluded. Without a cabinet, adding one places it before trailing shared room or reverb stages. A stereo cabinet must be the final stage. Invalid edits leave the previous sound muted.
 
 Rig files keep the selected pair in `input_db` and `output_db`. The optional `gain_memory` table records `active` (A or B), `other_input_db` and `other_output_db`. Without it, A is selected and B starts with the same gains. Older versions that reject unknown fields cannot open files containing this table.
 
@@ -20,7 +20,7 @@ Overwriting changes the Rig file’s hash. Reassign Library slots that report **
 
 ## Build a Rig
 
-**Playing** identifies the current sound. **Selected** is the highlighted file. **Unsaved draft** marks changes to the editable Rig. Signal flow separates global processing from stages, shows bypassed stages and groups parallel paths by channel. For [real input](../README.md#keep-a-model-in-the-library), F11 opens Rigs from Amp when slot recall is available. Use `v` to preview the draft, `n` to revert and `y` to keep the preview. Use `p` to apply directly. Neither operation saves a file.
+**Playing** identifies the current sound. **Selected** is the highlighted file. **Unsaved draft** marks changes to the editable Rig. Signal flow separates global processing from stages, shows bypassed stages and groups parallel paths by channel. For [real input](#files-and-playback), F11 opens Rigs from Amp when slot recall is available. Use `v` to preview the draft, `n` to revert and `y` to keep the preview. Use `p` to apply directly. Neither operation saves a file.
 
 Leave the device config's model_file empty for presets and Rigs. Use [configured folders](../README.md#configuration-paths) or pass a directory to limit scanning and saving.
 
@@ -30,7 +30,7 @@ bin/fretty tui --library
 bin/fretty rig check --file ./clean.toml
 ```
 
-These commands run offline. Check [configured folders](../README.md#keep-a-model-in-the-library) before adding files. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
+These commands run offline. Check [configured folders](../README.md#configuration-paths) before adding files. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
 
 Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
 
