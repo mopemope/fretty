@@ -2,32 +2,35 @@
 
 After [muted startup](../README.md#play-through-your-own-hardware), Tab or ↑/↓ selects input or output. ←/→ changes it by 1 dB from −60 to +12. Press 0 for unity. The bars show recent peaks. Max and clip indicators persist until reset with r. Use a to alternate gain settings for the same NAM. Session edits expire on exit.
 
-On the main Amp screen, switching to another window keeps the guitar and click playing. Press `m` before switching away if you want silence. Returning to the terminal never unmutes it. Shrinking the terminal below 38×10 still mutes audio.
+On the main Amp screen, switching to another window keeps the guitar and selected rhythm playing. Press `m` before switching away if you want silence. Returning to the terminal never unmutes it. Shrinking the terminal below 38×10 still mutes audio.
 
 Press t for the tuner. When live, you hear dry sound with gains. F6 cycles standard, Drop D and half-step down. Select strings with 1–6. F7/F8 change A4 within 430–450 Hz and F9 restores 440 Hz.
 
 ## Click
 
-On Amp with real input, check silence and PRE at low volume, then press `u` to unmute and `k` to start. Press `k` again to stop. The silent demo, riff playback and Compare have no click. In Tones, `k` keeps a NAM. Close Tones to control the click.
+On Amp with real input, check silence and PRE at low volume, then press `u` to unmute and choose `k` for the click or `d` for rock drums. Press the same key again to stop. The other key switches sounds and starts on beat one. The silent demo, riff playback and Compare have neither rhythm. In Tones, `k` keeps a NAM. Close Tones to control the rhythm.
+
+The 4/4 rock beat uses [acoustic drum samples](../internal/dsp/drums/README.md). The kick plays on 1 and 3, the snare on 2 and 4, and the closed hi-hat plays eighth notes with softer offbeats. Both modes share tempo and volume. Changing BPM preserves pitch.
 
 | Key | Action |
 |---|---|
 | `u` then `k` | Unmute, then start the click |
 | `k` | Toggle the click while live |
+| `d` | Toggle rock drums while live |
 | `[` / `]` | Slower / faster by 1 BPM |
 | `,` / `.` | Quieter / louder by 1 dB |
 
-**Tempo and volume save automatically on exit.** The next live-input session restores both across amps and Rigs, with the click off and audio muted. No Rig save is needed. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`).
+**Tempo and volume save automatically on exit.** The next live-input session restores both across amps and Rigs, with both rhythms off and audio muted. No Rig save is needed. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`).
 
 - Without saved settings, the tempo starts at 120 BPM and the click uses the initial OUTPUT gain capped at 0 dB.
 - Adjust tempo (40–240 BPM) and volume (−60 to +12 dB) even while muted. Leave Chain before changing tempo because the bracket keys move pedals there.
-- `Beat 1/4` through `Beat 4/4` follow the audio processor. The first beat is accented. If the click is hard to hear, pause your playing and watch POST.
-- Volume changes apply on the next beat and affect recordings too. OUTPUT and gain A/B affect only the guitar.
-- Muting, shrinking below 38×10 or entering Tuner stops the click. Pressing `k` while muted leaves it off. Once live again, press `k` to restart on beat one.
+- `Beat 1/4` through `Beat 4/4` follow the audio processor. The click accents the first beat. If the click is hard to hear, pause your playing and watch POST.
+- Volume changes apply on the next hit and affect recordings too. OUTPUT and gain A/B affect only the guitar.
+- Muting, shrinking below 38×10 or entering Tuner stops both rhythms. Neither key starts playback while muted. Once live again, press `k` or `d` to restart on beat one.
 
 ## Recording
 
-On the normal live screen with fixed bypass, NAM or Rig, tap v and wait for REC. Tap again to stop. The final stereo signal includes any click and is saved as 48 kHz 16-bit PCM under `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support O_TMPFILE and hard links. Mute, focus loss, a terminal below minimum size, tuner, editing, exit or ten minutes stop recording. Check the save result. In the library v previews a Rig.
+On the normal live screen with fixed bypass, NAM or Rig, tap v and wait for REC. Tap again to stop. The final stereo signal includes any click or drums and is saved as 48 kHz 16-bit PCM under `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support O_TMPFILE and hard links. Mute, focus loss, a terminal below minimum size, tuner, editing, exit or ten minutes stop recording. Check the save result. In the library v previews a Rig.
 
 ## Compare
 

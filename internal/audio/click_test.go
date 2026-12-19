@@ -80,3 +80,29 @@ func BenchmarkClickRoute(b *testing.B) {
 		run()
 	}
 }
+
+func TestRockRoute(t *testing.T) {
+	r, err := newNAMRoute(2, 0, 256, []byte(doubleGainModel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := r.active.Load()
+	m.SetMuted(false)
+	m.SetRockDrums(137)
+	in, out := make([]byte, 256*8), make([]byte, 256*8)
+	r.data(out, in, 256)
+	peaks := m.TakePeaks()
+	if peaks.Input != 0 || peaks.Output <= 0 || peaks.Output > .042 {
+		t.Fatal(peaks)
+	}
+	for i := range 256 {
+		if !bytes.Equal(out[i*8:i*8+4], out[i*8+4:i*8+8]) {
+			t.Fatal(i)
+		}
+	}
+	m.SetMuted(true)
+	r.data(out, in, 256)
+	if !bytes.Equal(out, make([]byte, len(out))) {
+		t.Fatal("drums after mute")
+	}
+}

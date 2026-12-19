@@ -26,7 +26,7 @@ func TestClickPanel(t *testing.T) {
 	key('m')
 	p.latest = func() tuner.Reading { return tuner.Reading{} }
 	key('k')
-	if p.clicking || !m.Muted() || !strings.Contains(p.View().Content, "OFF 120 BPM") {
+	if p.clicking || !m.Muted() || !strings.Contains(p.View().Content, "u then k Click/d Drums 120 BPM") {
 		t.Fatal(p.View())
 	}
 	for range 300 {
@@ -180,4 +180,56 @@ func TestClickVolume(t *testing.T) {
 	}
 	key('m')
 	check("+12dB")
+}
+
+func TestRockPanel(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "Amp", config.Preset{OutputDB: -18})
+	p.width, p.height = 38, 10
+	send := func(msg tea.Msg) { v, _ := p.Update(msg); p = v.(panel) }
+	key := func(k rune) { send(tea.KeyPressMsg{Code: k}) }
+	key('u')
+	key('d')
+	if p.clicking {
+		t.Fatal("riff")
+	}
+	key('m')
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	key('d')
+	panelView(t, p, "u then k Click/d Drums 120 BPM", "-18dB")
+	if p.clicking || !m.Muted() {
+		t.Fatal("muted")
+	}
+	key('u')
+	key('k')
+	key('d')
+	send(tea.KeyPressMsg{Code: 'd', IsRepeat: true})
+	var buf [256]float32
+	m.Process(buf[:], nil)
+	panelView(t, p, "d Drums ON 120 BPM", "Beat 1/4", "-18dB")
+	if buf == [256]float32{} {
+		t.Fatal("silent drums")
+	}
+	key(']')
+	key(',')
+	send(tea.BlurMsg{})
+	panelView(t, p, "d Drums ON 121 BPM", "-19dB")
+	send(tea.FocusMsg{})
+	key('k')
+	if m.ClickBeat() != 0 {
+		t.Fatal("stale beat")
+	}
+	panelView(t, p, "k Click ON 121 BPM")
+	key('d')
+	key('d')
+	m.Process(buf[:], nil)
+	if p.clicking || buf != [256]float32{} {
+		t.Fatal("drums did not stop")
+	}
+	key('d')
+	key('t')
+	key('t')
+	if p.clicking {
+		t.Fatal("tuner")
+	}
 }

@@ -218,7 +218,7 @@ func TestAmpRestart(t *testing.T) {
 			}
 			firstFrame := wait("o Tones")
 			if mode == "load" {
-				for _, label := range []string{"Muted", "Click OFF 119 BPM", "-1dB", "[ Slower ] Faster", ", Vol- . Vol+"} {
+				for _, label := range []string{"Muted", "k Click/d Drums 119 BPM", "-1dB", "[ Slower ] Faster", ", Vol- . Vol+"} {
 					if !strings.Contains(firstFrame, label) {
 						t.Fatalf("missing %s %q", label, firstFrame)
 					}

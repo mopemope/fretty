@@ -50,18 +50,24 @@ func (c *Controls) SetMuted(muted bool) {
 	}
 }
 
-// The low byte holds BPM (zero means off), followed by the unmute bit.
+// The low byte holds BPM (zero means off), followed by unmute and drum mode.
 // Increment the upper bits on start so even a rapid off/on resets the beat.
 const (
 	tempoMask uint32 = 255
 	audible   uint32 = 256
-	newBeat   uint32 = 512
+	rockMode  uint32 = 512
+	newBeat   uint32 = 1024
 	MinBPM           = 40
 	MaxBPM           = 240
 )
 
 // SetMetronome runs on the control side. Zero stops the click.
-func (c *Controls) SetMetronome(bpm int) {
+func (c *Controls) SetMetronome(bpm int) { c.setRhythm(bpm, 0) }
+
+// SetRockDrums selects the eighth-note rock pattern at the shared tempo.
+func (c *Controls) SetRockDrums(bpm int) { c.setRhythm(bpm, rockMode) }
+
+func (c *Controls) setRhythm(bpm int, mode uint32) {
 	if bpm < MinBPM || bpm > MaxBPM {
 		c.playback.And(^tempoMask)
 		return
@@ -71,8 +77,8 @@ func (c *Controls) SetMetronome(bpm int) {
 		if old&audible == 0 || c.Generation()%2 != 0 {
 			return
 		}
-		next := old&^tempoMask | uint32(bpm)
-		if old&tempoMask == 0 {
+		next := old&^(tempoMask|rockMode) | uint32(bpm) | mode
+		if old&tempoMask == 0 || old&rockMode != mode {
 			next += newBeat
 		}
 		if c.playback.CompareAndSwap(old, next) {
