@@ -51,6 +51,8 @@ func TestDemoUnsaved(t *testing.T) {
 		keys(tea.KeyRight)
 		check(true)
 		keys('o', tea.KeyEnter)
+		panelView(t, p, "Unsaved changes", "s Save", "d Discard", "Esc Cancel")
+		keys('d')
 		check(false)
 		keys(tea.KeyLeft)
 		check(true)
@@ -101,7 +103,7 @@ func TestAmpUnsaved(t *testing.T) {
 		key('a')
 		key('b')
 		deliverAmp(t, &p, sendLibrary(&p, 'o'))
-		panelView(t, p, "Unsaved · Load discards edits", "Esc Back")
+		panelView(t, p, "Unsaved · Confirm before load", "Esc Back")
 		if width == 80 {
 			panelView(t, p, "Loaded: * original")
 		}

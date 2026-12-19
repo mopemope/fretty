@@ -79,6 +79,7 @@ const (
 )
 
 type chooser struct {
+	afterSave                            *editPrompt
 	bypass                               *stagePicker
 	stage                                namStage
 	namTargets                           []int
@@ -148,6 +149,10 @@ func (p *panel) openChooser(cab bool) tea.Cmd {
 
 // A confirmed disk write owns the save dialog until its result arrives.
 func (p *panel) interruptChooser() {
+	p.confirm = nil
+	if p.chooser != nil {
+		p.chooser.afterSave = nil
+	}
 	if c := p.chooser; c == nil || !c.saveRig || !c.loading {
 		p.cancelChooser()
 	}
@@ -434,10 +439,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := p.chooser
 	key := msg.Keystroke()
 	if key == "ctrl+c" || key == "q" && c.editing == "" && !c.saveRig {
-		p.mute(true)
-		p.closeChooser()
-		p.quitting = true
-		return p, tea.Quit
+		return p.requestQuit(key == "ctrl+c")
 	}
 	if c.saveRig {
 		return p.saveRigKey(msg)
@@ -497,6 +499,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if c.removeAt > 0 {
 		if key == "y" && !msg.IsRepeat {
+			if len(p.switchBlocks()) == 1 && p.ampUnsaved() {
+				return p.askEdits("Switch to dry", panel.removeBlock)
+			}
 			return p.removeBlock()
 		}
 		return p, nil
@@ -584,6 +589,14 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if p.demoTick != nil {
+		last := (c.selected == removeCab || c.selected == removePedal) && len(p.demoBlocks()) == 1
+		if key == "enter" && (last || !c.cab && c.stage == "") && p.ampUnsaved() {
+			action := "Load " + cleanLabel(c.selected.path)
+			if last {
+				action = "Switch to dry"
+			}
+			return p.askEdits(action, func(p panel) (tea.Model, tea.Cmd) { p.demoChoiceKey(msg); return p, nil })
+		}
 		p.demoChoiceKey(msg)
 		return p, nil
 	}
@@ -666,7 +679,6 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if c.text == "" {
 				return p, nil
 			}
-			c.editing = ""
 			return p.loadCapture(c.text, "")
 		default:
 			c.editText(msg, 4096)
@@ -750,8 +762,9 @@ func (p *panel) beginCapture() captureResult {
 	return captureResult{owner: c, id: c.id, next: AmpRestart{Preset: config.Preset{InputDB: in, OutputDB: out}}}
 }
 
-func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
+func (p panel) prepareCapture(path, hash string) (tea.Model, tea.Cmd) {
 	c := p.chooser
+	c.editing = ""
 	result := p.beginCapture()
 	if e := c.info[namChoice{path, hash}]; e.Kind == "rig" {
 		fullScale := p.amp.FullScale

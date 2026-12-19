@@ -8,7 +8,7 @@ import (
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
-const unsavedLoadWarning = "Unsaved · Load discards edits"
+const unsavedLoadWarning = "Unsaved · Confirm before load"
 
 // Only the TUI owns these values. Never retain the previous processor or its
 // callbacks just to compare a sound after a stopped switch.
@@ -58,22 +58,32 @@ func (p *panel) markAmpClean() {
 	p.baseline = base
 }
 
+type ampChanges struct {
+	input, output, memory, knobs, stages bool
+}
+
 func (p panel) ampUnsaved() bool {
+	return p.changedControls() != (ampChanges{})
+}
+
+// Keep the header marker and the discard summary in sync.
+func (p panel) changedControls() ampChanges {
 	b := p.baseline
-	if b == nil {
-		return false
+	if b == nil || p.demoTick != nil && p.demoNoAmp && p.demoCab == "" && len(p.demoPedals) == 0 {
+		return ampChanges{}
 	}
-	gainsChanged := p.input != b.input || p.output != b.output || p.savedGainMemory() != b.memory
+	changes := ampChanges{input: p.input != b.input, output: p.output != b.output, memory: p.savedGainMemory() != b.memory}
 	if p.demoTick != nil {
-		if p.demoNoAmp && p.demoCab == "" && len(p.demoPedals) == 0 {
-			return false
-		}
 		d := b.demo
-		return gainsChanged || p.demoKnobs != d.knobs ||
-			p.demoStages != d.stages || p.demoCab != d.cab || p.demoNoAmp != d.noAmp ||
+		changes.knobs = p.demoKnobs != d.knobs
+		changes.stages = p.demoStages != d.stages || p.demoCab != d.cab || p.demoNoAmp != d.noAmp ||
 			!p.demoNoAmp && p.demoIndex != d.index || p.demoPre != d.pre || !slices.Equal(p.demoPedals, d.pedals)
+	} else {
+		v := p.controls.Settings()
+		changes.knobs = v.Gate != b.edit.Gate || v.Master != b.edit.Master
+		changes.stages = p.chainChanged || v.Blocks != b.edit.Blocks
 	}
-	return p.chainChanged || gainsChanged || p.controls.Settings() != b.edit
+	return changes
 }
 
 // RestoreAmpEdits runs only when opening the replacement stream failed.

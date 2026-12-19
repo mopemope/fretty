@@ -145,7 +145,7 @@ An 80×24 terminal fits the main sections. Compact layouts down to 38×10 priori
 
 **For Help**, press `?` to read the current panel’s keys. Close Help with `?` or Esc before navigating.
 
-Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. Applied changes stay in effect. In Amp, Esc releases a knob selection or leaves **F12 Play** without ending the session. In standalone Compare, Esc quits. Use `q` to quit directly outside text entry. Library and Preview keep their own controls.
+Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. Applied changes stay in effect. In Amp, Esc releases a knob selection or leaves **F12 Play** without ending the session. In standalone Compare, Esc quits. Use `q` to quit outside text entry. Amp asks before discarding unsaved edits. Library and Preview keep their own controls.
 
 | Screen | Keys |
 |---|---|
@@ -181,7 +181,7 @@ For switching, start without `--diagnostics` or `--oversample 2`. The chooser is
 
 In a standard `fretty tui` session (including `--model` or `--rig`), press **o Tones**. Press **r** to jump to the first **RIG** row or use ↑/↓. Search by Rig name or filename with `/` while muted. Check the saved input and output gains and press `a` for stage details. Press Enter to load the entire Rig muted, including its Gate, EQ and stage settings. Check silence and levels before unmuting.
 
-Open **o Tones** again to switch back to a **NAM** row. A standalone NAM inherits the current gain targets and starts without a separate Cab IR. Switching discards unsaved edits. In a `--library` session Tones retains its stage selection workflow. Use the Library to load complete Rigs there.
+Open **o Tones** again to switch back to a **NAM** row. A standalone NAM inherits the current gain targets and starts without a separate Cab IR. Confirm how to handle unsaved edits before switching. In a `--library` session Tones retains its stage selection workflow. Use the Library to load complete Rigs there.
 
 ### Edit and save a loaded Rig
 
@@ -191,7 +191,11 @@ On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with 
 
 Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. The result stays visible until the next key. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.
 
-**o Tones** warns before a full load replaces your edits. Press Esc to go back and save with `s` or Shift+S. Loading and quitting still work without a confirmation prompt. Changes to individual stages keep the current edit session.
+With **Unsaved** edits, quitting, loading a full tone, removing the last stage or switching to an AI candidate that replaces edits opens a muted confirmation. Individual stage replacements keep the edit session. Library drafts have their own confirmation.
+
+- **s Save** opens the usual save dialog. The requested action continues only after a successful save. Canceling the save, losing focus or shrinking below 38×10 cancels the pending action. An already confirmed write can still finish.
+- **d Discard** continues without saving. **Esc** cancels and keeps your edits muted. Press **u** on Amp when ready to play again.
+- **Ctrl+C** exits immediately without asking. Demo saves last only until exit, so the demo quit prompt offers discard and cancel.
 
 - **n Amp** replaces just the amp NAM. Choose a capture from `model_dir` or **Open local .nam…**. The list includes all usable NAMs. Use Tab to select the target if the Rig has multiple amp stages. Unclassified NAMs are eligible too. Press Enter to apply muted or Esc to cancel. The pedal, Cab IR, Gate, EQ, gains and stage settings stay in place. Check whether the new capture already includes a cabinet and check levels before unmuting. Use **o Tones** to switch the entire sound.
 - **c Cab IR** opens the WAV list. If the Rig has multiple cabinets, Tab selects the target stage. Choose a WAV to replace it or **Remove Cab IR** to remove that stage. Press Enter to apply muted. Other stages and current knob settings are kept. The Rig file stays unchanged until you save.

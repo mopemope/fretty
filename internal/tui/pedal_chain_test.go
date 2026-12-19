@@ -142,7 +142,7 @@ func TestDemoPedalChain(t *testing.T) {
 	panelView(t, p, "Silk Comp", "Gold Drive", "5 Pedal 1/2", "99%")
 	keys('p', tea.KeyEnd)
 	_ = p.View()
-	keys(tea.KeyEsc, 'p', ']', 'o', tea.KeyEnd, tea.KeyEnter, '5')
+	keys(tea.KeyEsc, 'p', ']', 'o', tea.KeyEnd, tea.KeyEnter, 'd', '5')
 	panelView(t, p, "1 OFF Silk Comp", "2 ON  Gold Drive")
 	keys(tea.KeyEsc, 'p', tea.KeyTab, tea.KeyEnd, tea.KeyEnter, 's', 'y', 'o', tea.KeyEnd, tea.KeyEnter)
 	panelView(t, p, "Silk Comp", "5 Pedal OFF")
@@ -186,7 +186,7 @@ func TestDemoPostPedals(t *testing.T) {
 	}
 	keys('6', 'x', tea.KeyDown, tea.KeyRight, 'x', 'p', '2', tea.KeyDown, tea.KeyEnter, 'p', '2', tea.KeyDown, tea.KeyDown, tea.KeyEnter)
 	keys('5', tea.KeyEnd, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyTab, tea.KeyTab, tea.KeyLeft, 'x', 'p', tea.KeyTab, tea.KeyTab, '[', 'S', 'Z', tea.KeyEnter)
-	keys('p', tea.KeyTab, '[', 'o', tea.KeyEnd, tea.KeyEnter)
+	keys('p', tea.KeyTab, '[', 'o', tea.KeyEnd, tea.KeyEnter, 'd')
 	check := func(names ...string) {
 		t.Helper()
 		blocks := p.demoBlocks()
@@ -207,7 +207,7 @@ func TestDemoPostPedals(t *testing.T) {
 	check("Gold Drive", "Red Boost", "Gold Drive", "Ember 45", "Silk Comp", "2×12 Open.wav")
 	keys('p', tea.KeyTab, tea.KeyTab, tea.KeyTab, tea.KeyEnd, tea.KeyEnter)
 	check("Gold Drive", "Red Boost", "Gold Drive", "Ember 45", "2×12 Open.wav")
-	keys('o', tea.KeyEnter, 'p', '2', tea.KeyEnter, 'c', tea.KeyEnter)
+	keys('o', tea.KeyEnter, 'd', 'p', '2', tea.KeyEnter, 'c', tea.KeyEnter)
 	check("Ember 45", "Gold Drive", "2×12 Open.wav")
 	keys('p', '[')
 	check("Gold Drive", "Ember 45", "2×12 Open.wav")

@@ -67,6 +67,7 @@ func TestDemoKnobEdits(t *testing.T) {
 	sendLibrary(&p, tea.KeyEnd)
 	sendLibrary(&p, tea.KeyUp)
 	sendLibrary(&p, tea.KeyEnter)
+	sendLibrary(&p, 'd')
 	panelView(t, p, "Pearl 22", "-60 dB")
 	if !p.muted || p.input != 0 || p.output != 0 || p.rig != nil {
 		t.Fatal(p.View().Content)

@@ -165,6 +165,7 @@ func TestDemoGainMemory(t *testing.T) {
 	key('a')
 	key('o')
 	key(tea.KeyEnter)
+	key('d')
 	check("[A -20 dB]  B -20 dB", "Muted")
 	checkUnsaved(t, p, false)
 }
