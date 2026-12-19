@@ -175,6 +175,13 @@ func TestChooseRigCabStage(t *testing.T) {
 	p := newPanel(&ready.Mono.Controls, "RIG", ready.Preset)
 	p.amp = &AmpPort{IRDir: dir}
 	p.width, p.height = 38, 10
+	// The final room IR is not a Cab target. Wrap to the second cabinet.
+	sendLibrary(&p, tea.KeyEnter)
+	sendLibrary(&p, tea.KeyLeft)
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	panelView(t, p, "Tab · #3 b.wav")
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, tea.KeyEsc)
 	deliverAmp(t, &p, sendLibrary(&p, 'c'))
 	panelView(t, p, "Tab · #2 a.wav")
 	sendLibrary(&p, tea.KeyTab)

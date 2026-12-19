@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -12,8 +13,8 @@ import (
 )
 
 type stageMixFocus struct {
-	active     bool
-	row, field int
+	active, chain bool
+	row, field    int
 }
 
 type mixStage struct {
@@ -25,7 +26,7 @@ func (p panel) mixStages() []mixStage {
 	var stages []mixStage
 	blocks := p.switchBlocks()
 	amp, pedals := library.PedalTargets(blocks)
-	hasPost := len(pedals) > 0 && pedals[len(pedals)-1] > amp
+	hasPost := amp >= 0 && len(pedals) > 0 && pedals[len(pedals)-1] > amp
 	for i, b := range blocks {
 		if k := switchKind(b); k >= 0 {
 			name := switchNames[k]
@@ -34,6 +35,13 @@ func (p panel) mixStages() []mixStage {
 			}
 			if p.rig != nil || len(p.demoPedals) > 1 || hasPost {
 				name = fmt.Sprintf("%d %s · %s", i+1, name, cleanLabel(b.ID))
+			}
+			if p.stageMix.chain {
+				label := cleanLabel(filepath.Base(b.File))
+				if p.demoTick != nil {
+					label = b.ID
+				}
+				name = fmt.Sprintf("%d %s", i+1, label)
 			}
 			stages = append(stages, mixStage{i, name})
 		}
@@ -149,6 +157,9 @@ func (p panel) stageMixLines(w, room int) []string {
 		stage := stages[i]
 		b := edit.Blocks[stage.index]
 
+		if f.chain {
+			stage.name = fmt.Sprintf("%-3s %s", on(!b.Bypass), stage.name)
+		}
 		marker := "  "
 		if f.active && f.row == i {
 			marker = "› "

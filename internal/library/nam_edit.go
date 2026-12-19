@@ -40,15 +40,33 @@ func replaceNAM(old dsp.Block, e Entry, role string) dsp.Block {
 	return b
 }
 
-// PrepareAmpEdit changes only the selected amp on a private Rig snapshot.
+// PrepareAmpEdit replaces the target, or inserts an amp after the leading
+// pedals if the last amp was removed from the Rig.
 func PrepareAmpEdit(p config.Preset, index int, e Entry) (*Ready, error) {
-	if p.Rig == nil || index < 0 || index >= len(p.Rig.Blocks) || !IsAmp(p.Rig.Blocks[index]) {
+	if p.Rig == nil || index < -1 || index >= len(p.Rig.Blocks) || index >= 0 && !IsAmp(p.Rig.Blocks[index]) {
 		return nil, errors.New("Select an amp stage")
 	}
 	if e.Kind != "nam" || e.Path == "" {
 		return nil, errors.New("Select an amp NAM")
 	}
 	p = Clone(p)
+	if index == -1 {
+		blocks := p.Rig.Blocks
+		if len(AmpTargets(blocks)) != 0 {
+			return nil, errors.New("Select an amp stage")
+		}
+		if len(blocks) >= 8 {
+			return nil, errors.New("Maximum of 8 stages")
+		}
+		pos := 0
+		for pos < len(blocks) && blocks[pos].Role == "pedal" && blocks[pos].Branch == "" {
+			pos++
+		}
+		b := e.Block(newID(blocks))
+		b.Role = "unknown"
+		p.Rig.Blocks = slices.Insert(blocks, pos, b)
+		return Prepare(p)
+	}
 	old := p.Rig.Blocks[index]
 	if old.File != e.Path || old.SHA256 != e.Hash {
 		// The previous capture's head/cab classification may no longer apply.
@@ -79,7 +97,13 @@ func PedalTargets(blocks []dsp.Block) (int, []int) {
 		}
 		return i, targets
 	}
-	return -1, nil
+	var pedals []int
+	for i, b := range blocks {
+		if b.Kind == "nam" && b.Role == "pedal" {
+			pedals = append(pedals, i)
+		}
+	}
+	return -1, pedals
 }
 
 // PreparePedalEdit appends to the chosen side of the amp or edits an existing
@@ -91,7 +115,7 @@ func PreparePedalEdit(p config.Preset, index int, e Entry, after bool) (*Ready, 
 	p = Clone(p)
 	blocks := p.Rig.Blocks
 	amp, targets := PedalTargets(blocks)
-	if amp < 0 || (index != -1 && !slices.Contains(targets, index)) {
+	if index == -1 && amp < 0 || index != -1 && (index < 0 || index >= len(blocks) || blocks[index].Kind != "nam" || blocks[index].Role != "pedal") {
 		return nil, errors.New("Select a pedal stage")
 	}
 	if e.Path == "" {

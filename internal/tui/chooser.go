@@ -72,8 +72,8 @@ type chooser struct {
 	bypass                               *stagePicker
 	stage                                namStage
 	namTargets                           []int
-	namRow                               int
-	addPedal, afterAmp                   bool
+	namRow, removeAt                     int
+	addPedal, afterAmp, replaceOnly      bool
 	saveRig, overwrite                   bool
 	cabIndex                             int
 	get                                  *tone3000View
@@ -376,11 +376,17 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.loading || p.amp != nil && p.amp.Disabled != "" || msg.IsRepeat && key == "enter" {
 		return p, nil
 	}
+	if c.removeAt > 0 {
+		if key == "y" && !msg.IsRepeat {
+			return p.removeBlock()
+		}
+		return p, nil
+	}
 	if c.bypass != nil {
 		p.pickerKey(msg)
 		return p, nil
 	}
-	if c.stage == pedalStage && c.editing == "" {
+	if c.stage == pedalStage && c.editing == "" && !c.replaceOnly {
 		switch key {
 		case "1", "2":
 			if !msg.IsRepeat {
@@ -399,7 +405,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				if key == "[" {
 					step = -1
 				}
-				return p.movePedal(step)
+				return p.movePedal(c, step)
 			}
 			return p, nil
 		}
@@ -720,6 +726,9 @@ func (c *chooser) toneLabel(choice namChoice, w int) string {
 
 func (p panel) chooserLines(w int, state string) []string {
 	c := p.chooser
+	if c.removeAt > 0 {
+		return p.removeLines(state)
+	}
 	if c.bypass != nil {
 		return p.pickerLines(w, state)
 	}
@@ -773,9 +782,12 @@ func (p panel) chooserLines(w int, state string) []string {
 	tabs[c.tab] = accent.Render("[" + tabs[c.tab] + "]")
 	if c.stage != "" {
 		target := c.pedalPosition()
+		if c.stage == ampStage {
+			target = "Add amp"
+		}
 		if len(c.namTargets) > 0 && !c.addPedal {
 			i := c.namTargets[c.namRow]
-			name := cleanLabel(filepath.Base(p.rig.Blocks[i].File))
+			name := cleanLabel(filepath.Base(p.switchBlocks()[i].File))
 			if c.stage == pedalStage {
 				amp, _ := p.pedalTargets()
 				target = pedalLabel(i, amp, name)
@@ -904,6 +916,8 @@ func (p panel) chooserLines(w int, state string) []string {
 		action = ""
 	case c.selected == localNAM || c.selected == localCab:
 		action = "Type path"
+	case c.stage == ampStage && len(c.namTargets) == 0:
+		action = "Add muted"
 	case c.stage == ampStage || c.stage == pedalStage && !c.addPedal && len(c.namTargets) > 0:
 		action = "Replace muted"
 	}
@@ -985,13 +999,13 @@ func (p panel) canChoosePedal() bool {
 	return amp >= 0
 }
 
-func (p panel) hasRigAmp() bool {
+func (p panel) hasAmpEditor() bool {
 	if p.demoTick != nil {
 		return !p.demoNAM
 	}
-	return p.amp != nil && p.amp.Disabled == "" && p.rig != nil && len(library.AmpTargets(p.rig.Blocks)) > 0
+	return p.amp != nil && p.amp.Disabled == "" && (p.rig != nil || len(library.AmpTargets(p.amp.Blocks)) > 0)
 }
 
 func (p panel) canSwapAmp() bool {
-	return p.page == 0 && !p.menuOpen && p.canNavigate() && p.hasRigAmp()
+	return p.page == 0 && !p.menuOpen && p.canNavigate() && p.hasAmpEditor()
 }

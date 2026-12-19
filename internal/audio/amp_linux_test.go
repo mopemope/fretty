@@ -55,8 +55,24 @@ func TestAmpRestart(t *testing.T) {
 				cfg.IRDir = filepath.Dir(stereoRig(t, .5, -.25).Blocks[0].File)
 			}
 			if mode == "pedal" {
-				cfg.ModelFile = filepath.Join(t.TempDir(), "Head.nam")
-				write(cfg.ModelFile, doubleGainModel)
+				// Exercise the exact demo-guitar preset with an isolated synthetic NAM.
+				root := t.TempDir()
+				for _, sub := range []string{"presets", "models.local"} {
+					if err := os.Mkdir(filepath.Join(root, sub), 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				raw, err := os.ReadFile("../../presets/demo.json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				preset := filepath.Join(root, "presets", "demo.json")
+				write(preset, string(raw))
+				write(filepath.Join(root, "models.local", "jcm800-sc20.nam"), doubleGainModel)
+				cfg.Preset, err = cfg.LoadPreset(preset)
+				if err != nil {
+					t.Fatal(err)
+				}
 				cfg.RigDir = t.TempDir()
 			}
 			if mode == "rig" {
@@ -236,12 +252,12 @@ func TestAmpRestart(t *testing.T) {
 					}
 				} else {
 					if mode == "pedal" {
-						send("5x\x1b[C\t\x1b[D\t\x1b[Ds")
+						send("\r \x1b[A\t\x1b[B\t\x1b[Bs")
 						wait("Enter Save")
 						send("Drive\r")
 						wait("Saved Drive.json")
 						saved, err := config.LoadRig(filepath.Join(cfg.RigDir, "Drive.json"))
-						if err != nil || len(saved.Rig.Blocks) != 2 || saved.Rig.Blocks[0].Role != "pedal" || !saved.Rig.Blocks[0].Bypass || filepath.Clean(saved.Rig.Blocks[1].File) != cfg.ModelFile {
+						if err != nil || len(saved.Rig.Blocks) != 2 || saved.Rig.Blocks[0].Role != "pedal" || !saved.Rig.Blocks[0].Bypass || filepath.Clean(saved.Rig.Blocks[1].File) != filepath.Clean(cfg.ModelFile) {
 							t.Fatal(saved, err)
 						}
 						send("n")

@@ -95,6 +95,7 @@ func (p panel) helpLines(w int, state string) []string {
 			lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate")
 		}
 		if p.page == 0 && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
+			lines = append(lines, "Enter Chain  ←→ Stage  Space On/Off", "Enter Replace  Del Remove  [ ] Move", "Tab Field  ↑↓ Adjust  Esc Done")
 			lines = append(lines, "5 Pedal  6 Amp  7 Cab IR · On/off", "x Mix · ↑↓ Stage  Tab IN/OUT/MIX", "←→ Adjust  0 Reset  x Done")
 		}
 		if p.demoTick != nil {
@@ -109,8 +110,8 @@ func (p panel) helpLines(w int, state string) []string {
 		if p.demoTick != nil || p.amp != nil && p.amp.Disabled == "" && (p.rig != nil || len(p.amp.Blocks) > 0) {
 			lines = append(lines, "p Pedal · 1 Add PRE  2 Add POST", "Tab Target  [ ] Move across amp")
 		}
-		if p.hasRigAmp() {
-			lines = append(lines, "n Amp · Replace amp NAM only")
+		if p.hasAmpEditor() {
+			lines = append(lines, "n Amp · Add or replace amp NAM")
 		}
 		if p.hasSavedRig() && (p.amp != nil || p.demoTick != nil) {
 			lines = append(lines, "c Cab IR  s Overwrite  S Save As")

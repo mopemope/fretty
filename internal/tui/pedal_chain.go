@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
@@ -16,6 +17,9 @@ func (c *chooser) pedalPosition() string {
 }
 
 func pedalSide(i, amp int) string {
+	if amp < 0 {
+		return "No amp"
+	}
 	if i > amp {
 		return "POST"
 	}
@@ -29,6 +33,9 @@ func pedalLabel(i, amp int, name string) string {
 func (c *chooser) pedalHint() string {
 	if c.stage != pedalStage {
 		return ""
+	}
+	if c.replaceOnly {
+		return "Enter Replace · End Remove"
 	}
 	if len(c.namTargets) == 0 {
 		return "1 Add PRE · 2 Add POST"
@@ -67,8 +74,15 @@ func (p *panel) setPedalAdd(add bool) {
 
 // Move the complete stage, including its ID and the latest live edits.
 // Never swap pedals between parallel paths or across a split or merge.
-func (p panel) movePedal(step int) (tea.Model, tea.Cmd) {
-	c := p.chooser
+func (p panel) movePedal(c *chooser, step int) (tea.Model, tea.Cmd) {
+	reject := func(reason string) (tea.Model, tea.Cmd) {
+		if p.chooser == nil {
+			p.saveNotice = reason
+		} else {
+			c.status = reason
+		}
+		return p, nil
+	}
 	amp, _ := library.PedalTargets(p.switchBlocks())
 	i := c.namTargets[c.namRow]
 	next := c.namRow + step
@@ -79,9 +93,8 @@ func (p panel) movePedal(step int) (tea.Model, tea.Cmd) {
 			j = other
 		}
 	}
-	if j == amp && i+step != amp {
-		c.status = "No adjacent pedal or amp"
-		return p, nil
+	if j == amp && (amp < 0 || i+step != amp) {
+		return reject("No adjacent pedal or amp")
 	}
 	if p.demoTick != nil {
 		p.mute(true)
@@ -98,16 +111,19 @@ func (p panel) movePedal(step int) (tea.Model, tea.Cmd) {
 	}
 	p.refreshRecording()
 	if p.take.Busy() {
-		c.status = "Stop recording and wait for save"
-		return p, nil
+		return reject("Stop recording and wait for save")
 	}
 	q := p.ampSnapshot()
 	blocks := q.Rig.Blocks
 	if blocks[i].Branch != blocks[j].Branch {
-		c.status = "Cannot move between branches"
-		return p, nil
+		return reject("Cannot move between branches")
 	}
 	blocks[i], blocks[j] = blocks[j], blocks[i]
+	p.chooser = c
+	return p.prepareSnapshot(q)
+}
+
+func (p panel) prepareSnapshot(q config.Preset) (tea.Model, tea.Cmd) {
 	result := p.beginCapture()
 	bypass := p.controls.Bypassed()
 	return p, func() tea.Msg {

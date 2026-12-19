@@ -123,10 +123,19 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			}
 		}
 	}
+	if p.demoNoAmp {
+		model = "DEMO (silent)  No amp · " + p.demoSource
+		if len(p.demoBlocks()) == 0 {
+			model = "DEMO (silent)  Dry"
+		}
+	}
 	swap := p.canSwapAmp()
 	pedal := p.demoTick != nil || p.canChoosePedal()
 	if swap {
 		load = "o Tones  p Pedal  n Amp  c Cab IR"
+		if p.demoNoAmp || p.rig != nil && !pedal {
+			load = "o Tones  n Add amp  c Cab IR"
+		}
 	} else if pedal {
 		load += "  p Pedal"
 	}
@@ -150,7 +159,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		}
 		load += save
 	}
-	if p.hasKnobs() && (p.demoTick != nil || len(p.mixStages()) > 0) && ansi.StringWidth(load+"  x Mix") <= w {
+	if p.hasKnobs() && len(p.mixStages()) > 0 && ansi.StringWidth(load+"  x Mix") <= w {
 		load += "  x Mix"
 	}
 	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
@@ -172,7 +181,12 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		}
 		keys = append(keys, click)
 	}
-	if p.stageMix.active {
+	if p.stageMix.chain {
+		keys = []string{"←→ Stage  Space On/Off  Enter Replace  Del Remove", "Tab IN/OUT/MIX  ↑↓ Adjust  [ ] Move pedal  Esc Done"}
+		if w < 52 {
+			keys = []string{"←→ Stage Space On/Off Enter Replace", "Tab Field ↑↓ Edit Del Remove [ ] Move"}
+		}
+	} else if p.stageMix.active {
 		hint := "↑↓ Stage  Tab Field  ←→ Adjust  0 Reset  x Done"
 		if w < ansi.StringWidth(hint) {
 			hint = "↑↓ Stage Tab Field ←→ Adjust x Done"
@@ -181,8 +195,11 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	} else {
 		keys = append(keys, shortHelp(binding("↑↓ Tab", "Select"), binding("←→", "1 dB"), binding("0", "Reset")), reset)
 	}
-	if p.hasEffects {
+	if p.hasEffects && !p.stageMix.chain {
 		keys = append(keys, shortHelp(binding("b", "Bypass"), binding("a", "Gain A/B")))
+	}
+	if p.knob == 0 && !p.stageMix.active && !p.controls.Bypassed() && len(p.mixStages()) > 0 {
+		keys = append([]string{"Enter Chain"}, keys...)
 	}
 	if p.hasKnobs() && !p.stageMix.active {
 		keys = append(keys, "1–4 Knobs", "1→Enter Gate on/off")
@@ -286,7 +303,7 @@ func (p panel) playingLines(w int, state string) []string {
 	if row := take(switchDetail); row != "" {
 		required = append(required, row)
 	}
-	if p.stageMix.active && room < 5 {
+	if p.stageMix.active && room < 5 || p.stageMix.chain && room < 8 {
 		loads = nil
 		model = ""
 	}
@@ -301,7 +318,7 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	model = take(model)
 	var switches string
-	if p.page == 0 && !p.controls.Bypassed() && (!p.stageMix.active || room > 1) {
+	if p.page == 0 && !p.controls.Bypassed() && (!p.stageMix.active || room > 1) && !p.stageMix.chain {
 		switches = p.stageSummary()
 	}
 	if switches != "" {
@@ -321,6 +338,9 @@ func (p panel) playingLines(w int, state string) []string {
 			shortcuts = append(shortcuts, row)
 		}
 	}
+	if p.stageMix.chain {
+		summary = ""
+	}
 	if switches == "" {
 		summary = take(summary)
 	}
@@ -328,6 +348,9 @@ func (p panel) playingLines(w int, state string) []string {
 	// Fit the dials and signal path before spending spare rows on headings.
 	if p.stageMix.active {
 		reserve = min(room, len(p.mixStages())+1)
+		if p.stageMix.chain && room >= 7 {
+			reserve = min(reserve, room-5)
+		}
 		if room-reserve >= 5 && w >= 54 {
 			reserve += 5
 			if p.rig != nil && room > reserve {
@@ -376,7 +399,11 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	var strip []string
 	if p.stageMix.active {
-		strip = p.stageMixLines(w, room)
+		rows := room
+		if p.stageMix.chain && room >= 7 {
+			rows -= 5
+		}
+		strip = p.stageMixLines(w, rows)
 	} else if p.hasKnobs() {
 		switch {
 		case w >= 54 && room >= 5:

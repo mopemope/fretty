@@ -88,6 +88,8 @@ For live guitar, complete the [hardware checks](#play-through-your-own-hardware)
 - Create `config.local.json` from [examples/config.json](examples/config.json) if it does not already exist. Set the exact input and output device names and input channel. Leave `model_file` empty.
 - Supply your own JCM800 SC20 capture at `models.local/jcm800-sc20.nam` for the [demo preset](presets/demo.json).
 
+The guitar preset supports the same Amp editor as a standalone NAM. Use **Enter Chain** to edit the active path, **p** to add pedals, **n** to replace the amp and **c** to load a Cab IR. Set `model_dir`, `ir_dir` and `rig_dir` in your device config for local lists and Rig saves. Without these directories, use the local file options and save in the current directory. Only the silent fallback uses fictional models and in-memory saves.
+
 With both files present, `make demo-guitar` opens the configured devices muted with the preset and 128-frame blocks. Check for silence before pressing `u`. Invalid settings or models still report errors. `make demo-riff` requires both files. Use `make demo` for a guaranteed silent run.
 
 ## Panel keys
@@ -97,9 +99,23 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | Area | What to look for |
 |---|---|
 | **SOUND** | Open **o Tones** to select a model. In a Rig Library session, **F11 Rigs** recalls a slot and **i** opens Library muted. The model name stays visible during bypass. **Dry BYPASS** means you hear the dry signal when live. |
-| **RIG** | Follow up to three serial stages from left to right. Longer chains and parallel branches use a list with branch labels. Check on/off state, Mix and, when space allows, Gate and master EQ. Use `e` to edit. |
+| **RIG** | Follow the signal from left to right. Longer chains and parallel branches can use a list. Check on/off state, Mix and, when space allows, Gate and master EQ. Use `e` to edit. |
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
 | **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
+
+**Enter Chain** from INPUT or OUTPUT selects the first loaded stage. From a knob, press ↑ first. The highlighted card and the marked row identify the same stage. This works on Amp, including `make demo` and `make demo-guitar`.
+
+| In Chain | Action |
+|---|---|
+| ← / → | Select a pedal, amp or Cab IR in signal order. |
+| Space | Toggle only that stage. |
+| Tab / Shift+Tab | Select IN, OUT or MIX. Use ↑/↓ to adjust and `0` to reset. |
+| Enter | Pick a replacement for the selected stage. |
+| Delete then `y` | Remove the stage from the chain. Esc cancels. Files stay on disk. |
+| `[` / `]` | Move a pedal earlier or later, including across the amp. |
+| Esc | Return to the main controls. |
+
+Topology changes restart muted. Stop recording first. Replacing a standalone amp keeps its settings in an unsaved Rig. Removing the only amp keeps the remaining stages in order. Press `n` to add an amp after the leading pedals. Removing the final stage returns to dry input. Save edits with `s` or Shift+S. Outside Chain and the pedal picker, `[` and `]` still adjust the metronome.
 
 **Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for Bass, `3` for Middle or `4` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
 
@@ -148,7 +164,7 @@ For a download, use Tab to reach **Get NAM**. Visit the displayed [TONE3000](htt
 
 **Edit Rig** opens an existing Rig Library session. In that session, choosing a NAM opens the F6 stage picker muted. Confirm the target stage there. If the Library snapshot is stale, close Tones and press `i` then F5 to refresh it.
 
-For switching, start without `--diagnostics` or `--oversample 2`. The chooser is also available when starting with `--model`.
+For switching, start without `--diagnostics` or `--oversample 2`. The chooser is also available when starting with `--model` or a NAM `--preset` without `--riff`.
 
 ### Load a saved Rig from Amp
 

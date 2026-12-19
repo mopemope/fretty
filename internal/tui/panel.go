@@ -49,6 +49,7 @@ type panel struct {
 	demoIndex                int
 	demoNAM                  bool
 	demoPedals               []string
+	demoNoAmp                bool
 	demoPre                  int // Number of pedals before the amp, also its block index.
 	demoStages               [8]dsp.BlockEdit
 	stageMix                 stageMixFocus
@@ -338,7 +339,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.openDemoChoices(key)
 				return p, nil
 			}
-			p.chooser = &chooser{stage: ampStage, namTargets: library.AmpTargets(p.rig.Blocks), wait: spinner.New()}
+			p.chooser = &chooser{stage: ampStage, namTargets: library.AmpTargets(p.switchBlocks()), wait: spinner.New()}
 			cmd := p.scanChoices()
 			return p, cmd
 		}
@@ -473,6 +474,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return p, nil
 			}
+			if p.page == 0 && p.canNavigate() && !p.controls.Bypassed() && len(p.mixStages()) > 0 {
+				if p.stageMix.chain {
+					switch key {
+					case "enter", "space", " ", "delete", "[", "]", "left", "right", "up", "down":
+						return p.chainKey(msg)
+					}
+				} else if key == "enter" && p.knob == 0 && !p.stageMix.active {
+					return p.chainKey(msg)
+				}
+			}
 			if p.stageMixKey(key, msg.IsRepeat) {
 				return p, nil
 			}
@@ -512,6 +523,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "o", "c", "p":
 			if p.demoTick != nil && !msg.IsRepeat {
+				if key == "p" && p.demoNoAmp {
+					p.saveNotice = "n Add amp first"
+					return p, nil
+				}
 				p.openDemoChoices(key)
 			}
 		case "v":

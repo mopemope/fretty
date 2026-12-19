@@ -43,7 +43,11 @@ func (stage rackStage) view(w int, color lipgloss.Style) string {
 		center.Bold(true).Render(ansi.Truncate(stage.name, w-2, "…")),
 		center.Render(stage.detail),
 	}, "\n")
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Render(body)
+	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder())
+	if strings.HasPrefix(stage.title, "›") {
+		frame = frame.Border(lipgloss.ThickBorder()).BorderForeground(brass)
+	}
+	return frame.Render(body)
 }
 
 func stageRow(w int, stages []rackStage) []string {
@@ -82,7 +86,11 @@ func coloredStageRow(w int, stages []rackStage, colors []lipgloss.Style) []strin
 func (p panel) pedalRack(w, room int) []string {
 	blocks := p.switchBlocks()
 	amp, pedals := library.PedalTargets(blocks)
-	if len(pedals) == 0 || len(pedals) == 1 && pedals[0] < amp {
+	selected := -1
+	if p.stageMix.chain && p.chooser == nil {
+		selected = p.mixStages()[p.stageMix.row].index
+	}
+	if len(blocks) == 0 || selected < 0 && !p.demoNoAmp && (len(pedals) == 0 || len(pedals) == 1 && pedals[0] < amp) {
 		return nil
 	}
 	edit := p.stageSettings()
@@ -93,18 +101,28 @@ func (p panel) pedalRack(w, room int) []string {
 	for i, b := range blocks {
 		k := switchKind(b)
 		if b.Branch != "" || k < 0 {
-			return nil
+			if selected < 0 {
+				return nil
+			}
+			cards = false
+			if k < 0 {
+				continue
+			}
 		}
 		name := cleanLabel(filepath.Base(b.File))
 		if p.demoTick != nil {
 			name = strings.TrimSuffix(b.ID, ".wav")
 		}
 		title := strings.ToUpper(switchNames[k])
-		if k == pedalSwitch {
+		if k == pedalSwitch && amp >= 0 {
 			title = pedalSide(i, amp)
 		}
+		title = fmt.Sprintf("%d %s", i+1, title)
+		if i == selected {
+			title = "› " + title
+		}
 		colors = append(colors, palette[k])
-		stages = append(stages, stageCard(fmt.Sprintf("%d %s", i+1, title), name, edit.Blocks[i].Bypass))
+		stages = append(stages, stageCard(title, name, edit.Blocks[i].Bypass))
 	}
 	if cards {
 		return coloredStageRow(w, stages, colors)
@@ -120,6 +138,9 @@ func (p panel) pedalRack(w, room int) []string {
 		label := fmt.Sprintf(" %-8s %-5s %s", stage.title, stage.detail, stage.name)
 		if width < 27 {
 			label = fmt.Sprintf("%d %-3s %s", i+1, on(!stage.off), stage.name)
+		}
+		if strings.HasPrefix(stage.title, "›") {
+			style = style.Background(brass).Foreground(lipgloss.Color("#151a24")).Bold(true)
 		}
 		cell := style.Width(width).Render(ansi.Truncate(label, width, "…"))
 		if i%2 == 0 {
@@ -150,7 +171,7 @@ func (p panel) signalRack(w, room int) []string {
 			out = stageCard("CAB / IR", p.cabName(), edit.Blocks[1].Bypass)
 		}
 	}
-	if p.demoTick != nil {
+	if p.demoTick != nil && !p.demoNoAmp {
 		d := demoRigs[p.demoIndex]
 		center = stageCard("AMP  /  NAM", d.amp, p.demoStages[p.demoPre].Bypass)
 		if p.demoNAM {

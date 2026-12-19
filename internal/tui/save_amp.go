@@ -26,7 +26,7 @@ func (p panel) hasSavedRig() bool {
 
 func (p panel) canSaveRig() bool {
 	if p.demoTick != nil {
-		return p.canNavigate() && !p.menuOpen
+		return p.canNavigate() && !p.menuOpen && len(p.demoBlocks()) > 0
 	}
 	return p.canEditAmp() && (p.rig != nil || len(p.amp.Blocks) > 0)
 }
@@ -45,7 +45,7 @@ func (p panel) saveRigLines(w int, state string) []string {
 	c := p.chooser
 	var model, cab string
 	if p.demoTick != nil {
-		model, cab = demoRigs[p.demoIndex].amp+".nam", p.demoCab
+		model, cab = p.demoAmpLabel(), p.demoCab
 	} else if p.rig != nil {
 		model = p.rigSource.Name
 	} else {
@@ -65,7 +65,7 @@ func (p panel) saveRigLines(w int, state string) []string {
 	if w >= 54 && p.height >= 19 && p.hasKnobs() {
 		lines = append(lines, p.signalRack(w, 6)...)
 		p.knob = 0
-		p.stageMix.active = false
+		p.stageMix = stageMixFocus{}
 		if p.height >= 23 {
 			lines = append(lines, p.stageMixLines(w, p.height-19)...)
 		}

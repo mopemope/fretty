@@ -97,7 +97,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 	}
 	if !withLibrary {
-		standalone := cfg.Rig == nil && cfg.Name == ""
+		standalone := cfg.Rig == nil && (cfg.Name == "" || cfg.ModelFile != "" && d == nil && !cfg.Oversample)
 		savedRig := cfg.Rig != nil && cfg.RigPath != "" && d == nil && !cfg.Oversample
 		if interactive && !cfg.Riff && (standalone || savedRig) && cfg.MIDIDevice == "" {
 			return runAmp(ctx, cfg, in, w, d, prepared, start)
