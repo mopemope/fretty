@@ -111,3 +111,44 @@ func TestGetNAMDownloadMissing(t *testing.T) {
 		}
 	}
 }
+
+func TestGetNAMHiddenRows(t *testing.T) {
+	p := ampPanel(t.TempDir())
+	p.amp.DownloadDir = downloadsDir(t, map[string][]byte{"hidden.nam": []byte("{")})
+	openGetNAM(t, &p)
+	cmd := sendLibrary(&p, tea.KeyF5)
+	if sendLibrary(&p, tea.KeyEnter) != nil || p.chooser.editing != "" {
+		t.Fatal("Enter opened path while scanning")
+	}
+	deliverAmp(t, &p, cmd)
+	p.amp.tone3000Fixture = &tone3000Fixture{}
+	if sendLibrary(&p, tea.KeyEnter) != nil || p.chooser.editing != "Path" {
+		t.Fatal("loaded hidden download")
+	}
+}
+
+func TestGetNAMBrokenMatchesPath(t *testing.T) {
+	dir := t.TempDir()
+	testCapture(t, dir)
+	dl := downloadsDir(t, map[string][]byte{"broken.nam": []byte("{")})
+	try := func(manual bool) string {
+		p := ampPanel(dir)
+		p.amp.DownloadDir = dl
+		p.mute(false)
+		openGetNAM(t, &p)
+		if manual {
+			sendLibrary(&p, 'm')
+			sendLibrary(&p, tea.KeyEnd)
+			sendLibrary(&p, tea.KeyEnter)
+			applyPackMessage(&p, tea.PasteMsg{Content: filepath.Join(dl, "broken.nam")})
+		}
+		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+		if !p.muted || p.amp.Next != nil || p.chooser.status == "" {
+			t.Fatal(p.View().Content)
+		}
+		return p.chooser.status
+	}
+	if got, want := try(false), try(true); got != want {
+		t.Fatalf("download %q, manual %q", got, want)
+	}
+}

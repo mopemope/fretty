@@ -67,6 +67,7 @@ func (p panel) scanAIOnce() tea.Cmd {
 	if parent == nil {
 		parent = context.Background()
 	}
+	c.status = ""
 	c.aiScanning = true
 	c.aiID++
 	id := c.aiID
@@ -96,7 +97,7 @@ func (p panel) finishAI(msg aiResult) (tea.Model, tea.Cmd) {
 // aiKey handles the AI tab list keys.
 func (p panel) aiKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := p.chooser
-	if c.ai == nil {
+	if c.scanning || c.aiScanning || c.ai == nil {
 		return p, nil
 	}
 	switch msg.Keystroke() {
@@ -151,7 +152,7 @@ func (p panel) aiLines(lines []string, w int) []string {
 	if c.rig {
 		return append(lines, "Use F4 in Library", "Esc Back")
 	}
-	if c.aiScanning || !c.aiScanned {
+	if c.scanning || c.aiScanning || !c.aiScanned {
 		return append(lines, "Scanning…", "Esc Back")
 	}
 	if c.ai == nil {
@@ -168,7 +169,7 @@ func (p panel) aiLines(lines []string, w int) []string {
 		if i == c.aiRow {
 			prefix = "› "
 		}
-		lines = append(lines, prefix+ansi.Truncate(c.ai.Labels[i], max(1, w-2), "…"))
+		lines = append(lines, prefix+ansi.Truncate(cleanLabel(c.ai.Labels[i]), max(1, w-2), "…"))
 	}
 	return append(lines, footer...)
 }

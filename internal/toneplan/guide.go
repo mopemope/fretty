@@ -55,7 +55,7 @@ func guideError(err error, action, message string) Result {
 	return r
 }
 
-// Guide uses a fresh snapshot for each call. A role is never remembered.
+// Guide uses a fresh snapshot for each call. Only verified receipts supply a saved role.
 func Guide(ctx context.Context, data []byte) Result {
 	var q guideRequest
 	if Decode(data, &q) != nil || !q.valid() {
@@ -192,7 +192,7 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 		return guidance(Changed.Error(), "check_import", "Check the matching NAM and its import record before searching again.")
 	}
 	if !available {
-		r := guidance("no_nam", "find_online", "No local NAM. Open link, check the terms and download one Amp + Cab NAM. In fretty tui choose it under o Tones, Get NAM, then press k to keep it.")
+		r := guidance("no_nam", "find_online", "No local NAM. Open link, check the terms and download one Amp + Cab NAM. In fretty tui choose it under o Tones, Get NAM. Press Enter to load muted, then o and k to keep it.")
 		r.Link = SearchLink(query, audio)
 		return r
 	}

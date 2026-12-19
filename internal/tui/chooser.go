@@ -40,6 +40,7 @@ type AmpPort struct {
 
 type AmpRestart struct {
 	PreviousRig config.Preset
+	PreviousAI  *AIProposal
 	Audition    Audition
 	Preset      config.Preset
 	Mono        *dsp.Mono
@@ -313,7 +314,7 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	}
 	if msg.err != nil {
 		c.status = cleanLabel(msg.err.Error())
-		if c.selected.hash != "" {
+		if c.tab == tabMine && c.selected.hash != "" {
 			c.status = "F5 Rescan · " + c.status
 		}
 		return p, nil
@@ -321,6 +322,7 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	if p.rig != nil {
 		msg.next.PreviousRig = p.rigSource
 	}
+	msg.next.PreviousAI = p.amp.AI
 	p.amp.Next = &msg.next
 	p.amp.AI = msg.ai
 	p.quitting = true
@@ -488,7 +490,10 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.tab == tabAI && !c.rig {
 		return p.aiKey(msg)
 	}
-	if c.tab == tabGet && !c.rig && !c.scanning && !c.dl.scanning {
+	if c.tab == tabGet && !c.rig && !c.scanning && p.amp.tone3000Fixture == nil {
+		if c.dl.scanning {
+			return p, nil
+		}
 		if m, cmd, ok := p.downloadKey(msg); ok {
 			return m, cmd
 		}

@@ -34,9 +34,10 @@ type downloadResult struct {
 // means unavailable and is never scanned.
 func (p panel) scanDownloads() tea.Cmd {
 	c := p.chooser
-	if c == nil || c.rig || c.dl.scanning {
+	if c == nil || c.rig || c.dl.scanning || p.amp.tone3000Fixture != nil {
 		return nil
 	}
+	c.status = ""
 	dir := p.amp.DownloadDir
 	if dir == "" {
 		c.dl = downloadList{downloadsScanned: true, downloadErr: "Download folder unavailable"}

@@ -61,6 +61,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 	}
 	var old config.Preset
 	var previous tui.Audition
+	var previousAI *tui.AIProposal
 	var failed error
 	for ctx.Err() == nil {
 		port.Next = nil
@@ -77,7 +78,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 			}
 			failed = err
 			cfg.Preset = old
-			port.Audition = previous
+			port.Audition, port.AI = previous, previousAI
 			if old.ModelFile == "" {
 				mono, err = prepare(old)
 				if err == nil && old.Rig != nil {
@@ -104,6 +105,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		if port.Next.PreviousRig.Rig != nil {
 			old = port.Next.PreviousRig
 		}
+		previousAI = port.Next.PreviousAI
 		previous, port.Audition = port.Audition, port.Next.Audition
 		old.InputDB, old.OutputDB = mono.GainTargets()
 		cfg.Preset, mono = port.Next.Preset, port.Next.Mono

@@ -32,7 +32,7 @@ Open `fretty tui --library` to [build the draft](rig.md) yourself or use the [op
 
 ## I need a model
 
-If you have no local model, ask the AI for a tone and it shows a TONE3000 search link. Open it, check the terms and download one Amp + Cab NAM yourself. FretTTY never downloads for you. In `fretty tui` press `o`, choose Tones, Get NAM, pick the file and press `k` to keep it. For the manual route see the [model folder and import guide](../README.md#keep-a-model-in-the-library). Check [Library paths and exclusions](rig.md#build-a-rig), then ask again.
+If your [Library](rig.md#build-a-rig) is empty or only has IRs, ask the AI for a tone to get a TONE3000 search link. Open it, check the terms and download one Amp + Cab NAM yourself. In `fretty tui`, press `o`, Tab to **Get NAM**, select the file and press Enter to load it muted. Press `o` then `k` to [keep a copy](../README.md#keep-a-model-in-the-library), then ask again.
 
 ## I want a small change
 

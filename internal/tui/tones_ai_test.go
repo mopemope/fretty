@@ -201,3 +201,88 @@ func TestAINextChainChanged(t *testing.T) {
 		t.Fatal(p.View().Content)
 	}
 }
+
+func TestTonesAIRescanBlocksStaleLoad(t *testing.T) {
+	p := ampPanel(stageAI(t))
+	openAI(t, &p)
+	cmd := sendLibrary(&p, tea.KeyF5)
+	if sendLibrary(&p, tea.KeyEnter) != nil || p.chooser.loading {
+		t.Fatal("loaded hidden candidate")
+	}
+	deliverAmp(t, &p, cmd)
+	panelView(t, p, "› 1 ")
+}
+
+func TestAINextRollback(t *testing.T) {
+	p := aiPanel(t)
+	old := p.amp.AI
+	old.Presets[1].Rig.Master.Middle = 4
+	deliverAmp(t, &p, sendLibrary(&p, 'w'))
+	if p.amp.Next == nil || p.amp.Next.PreviousAI != old || p.amp.AI.Slot != 1 || old.Slot != 0 {
+		t.Fatal("missing previous AI selection for rollback")
+	}
+}
+
+func TestTonesAIWhileLibraryScanning(t *testing.T) {
+	p := ampPanel(stageAI(t))
+	scan := sendLibrary(&p, 'o')
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyTab))
+	if sendLibrary(&p, tea.KeyEnter) != nil {
+		t.Fatal("load invalidated pending library scan")
+	}
+	deliverAmp(t, &p, scan)
+	p.chooser.ai.Labels[0] = "1 bad\nname.nam"
+	panelView(t, p, "1 bad�name.nam")
+}
+
+func TestTonesAIPartialBatch(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	dir := t.TempDir()
+	_, data := testCapture(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "second.nam"), append(data, ' '), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.ScanConfig(config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assets := toneplan.Search(c, toneplan.Query{}).Assets
+	if len(assets) != 2 {
+		t.Fatal(assets)
+	}
+	a, b := toneplan.PlanSpec{Version: 1, Amp: assets[0].Ref}, toneplan.PlanSpec{Version: 1, Amp: assets[1].Ref}
+	a.Amp.Role, b.Amp.Role = "amp_cab", "amp_cab"
+	low := a
+	low.Bass = -2
+	if r := toneplan.Evaluate(c, []toneplan.PlanSpec{a, b, low}, true); r.Batch == "" {
+		t.Fatal(r)
+	}
+	q, err := toneplan.Resolve(c, b, config.Preset{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(q.Rig.Blocks[0].File, filepath.Join(dir, "moved.nam")); err != nil {
+		t.Fatal(err)
+	}
+	p := ampPanel(dir)
+	openAI(t, &p)
+	panelView(t, p, "2 unavailable")
+	sendLibrary(&p, tea.KeyDown)
+	if sendLibrary(&p, tea.KeyEnter) != nil || p.amp.Next != nil {
+		t.Fatal("loaded missing asset")
+	}
+	sendLibrary(&p, tea.KeyUp)
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	n := p.amp.Next
+	if n == nil || !n.Mono.Muted() {
+		t.Fatal("valid row did not load muted")
+	}
+	loaded := newPanel(&n.Mono.Controls, "RIG", n.Preset)
+	loaded.amp, loaded.width, loaded.height = p.amp, 38, 10
+	loaded.amp.Next = nil
+	sendLibrary(&loaded, 'w')
+	if loaded.amp.AI.Slot != 2 || loaded.controls.Settings().Master.Bass != -2 {
+		t.Fatal(loaded.View().Content)
+	}
+}
