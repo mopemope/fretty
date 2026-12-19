@@ -112,7 +112,11 @@ func candidate(e library.Entry, name string, audio config.Audio) (Asset, error) 
 	if mentionsDevice(cr.Source, audio) {
 		cr.Source = ""
 	}
-	return Asset{Ref: Ref{id(e), e.Hash, "要確認"}, Kind: e.Kind, Name: name, Credit: cr}, nil
+	role := "要確認"
+	if e.Role != "" {
+		role = e.Role
+	}
+	return Asset{Ref: Ref{id(e), e.Hash, role}, Kind: e.Kind, Name: name, Credit: cr}, nil
 }
 
 // SearchLocal excludes device names even when copied into model metadata.
