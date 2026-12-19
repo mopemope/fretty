@@ -369,7 +369,7 @@ func (p panel) aiTrial() string {
 		return ""
 	}
 	label, action := "trial", "s Save Rig"
-	if p.controls.Settings() != ai.baseline || p.input != ai.input || p.output != ai.output {
+	if p.controls.Settings() != ai.baseline || p.input != ai.input || p.output != ai.output || p.savedGainMemory() != (config.GainMemory{}) {
 		label = "edited"
 	}
 	if p.hasSavedRig() {
@@ -443,6 +443,7 @@ func (p panel) nextAI() (tea.Model, tea.Cmd) {
 		p.name = cleanLabel(target.Name) + " / RIG"
 		// Preserve user edits carried into the new candidate (e.g. output gain).
 		p.markAmpClean()
+		p.baseline.memory = config.GainMemory{}
 		p.baseline.edit, p.baseline.input, p.baseline.output = ai.baseline, ai.input, ai.output
 		return p, nil
 	}

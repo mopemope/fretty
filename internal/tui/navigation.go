@@ -130,7 +130,7 @@ func (p panel) helpBody(w int) []string {
 		if p.hasGainMemory() {
 			lines = append(lines, "a Switch gain A/B · [ ] marks active", "Only INPUT and OUTPUT switch.")
 			if p.page == 0 && !p.stageMix.active {
-				lines = append(lines, "Both start equal. Select B with a.", "↓ then ← lowers OUTPUT. a compares.")
+				lines = append(lines, "Rigs save both pairs and selection.", "↓ then ← lowers OUTPUT. a compares.")
 			}
 		}
 		if p.page == 0 {

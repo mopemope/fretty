@@ -109,6 +109,7 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 		previousAI = port.Next.PreviousAI
 		previous, port.Audition = port.Audition, port.Next.Audition
 		old.InputDB, old.OutputDB = mono.GainTargets()
+		old.GainMemory = port.Next.PreviousRig.GainMemory
 		cfg.Preset, mono = port.Next.Preset, port.Next.Mono
 		port.Notice, failed = port.Next.Notice, nil
 	}

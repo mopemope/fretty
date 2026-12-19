@@ -231,7 +231,7 @@ func TestAmpRestart(t *testing.T) {
 			}
 			send("uk],," + strings.Repeat("\x1b[C", 3) + "\t" + strings.Repeat("\x1b[D", 18))
 			if mode == "cab" {
-				send("c")
+				send("a\x1b[Dac") // Edit B, return to A, then add a cabinet.
 				wait("cab.wav")
 			} else if mode == "pedal" {
 				send("p")
@@ -330,15 +330,16 @@ func TestAmpRestart(t *testing.T) {
 						send("Club\r")
 						wait("Saved Club.json")
 						saved, err := config.LoadRig(filepath.Join(cfg.RigDir, "Club.json"))
-						if err != nil || saved.InputDB != 3 || saved.OutputDB != -18 || len(saved.Rig.Blocks) != 2 || saved.Rig.Master.Bass != 1 {
+						wantMemory := config.GainMemory{Active: "A", OtherInput: 0, OtherOutput: -1}
+						if err != nil || saved.GainMemory != wantMemory || saved.InputDB != 3 || saved.OutputDB != -18 || len(saved.Rig.Blocks) != 2 || saved.Rig.Master.Bass != 1 {
 							t.Fatal(saved, err)
 						}
 						// Change both the EQ and the gain before loading the saved Rig.
 						// The first failed open must restore these unsaved edits.
-						send("2\x1b[C\x1b[A\x1b[Do")
+						send("2\x1b[C\x1b[A\x1b[D" + "a\x1b[Dao")
 						wait("RIG   Club")
 						send("\x1b[B\r")
-						if frame := wait("restored muted"); !strings.Contains(frame, "Unsaved") {
+						if frame := wait("restored muted"); !strings.Contains(frame, "Unsaved") || !strings.Contains(frame, "[A  +2 dB]  B  -1 dB") {
 							t.Fatal(frame)
 						}
 						send("o")
@@ -359,7 +360,7 @@ func TestAmpRestart(t *testing.T) {
 						send("y")
 						wait("Saved Encore.json")
 						edited, err := config.LoadRig(filepath.Join(cfg.RigDir, "Encore.json"))
-						if err != nil || edited.Rig.Master.Bass != 2 {
+						if err != nil || edited.GainMemory != wantMemory || edited.Rig.Master.Bass != 2 {
 							t.Fatal(edited, err)
 						}
 						send("o")

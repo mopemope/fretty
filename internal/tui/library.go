@@ -544,6 +544,7 @@ func (p panel) currentPreset() config.Preset {
 func (p panel) snapshotRig(base config.Preset) config.Preset {
 	q := library.Clone(base)
 	q.InputDB, q.OutputDB = p.input, p.output
+	q.GainMemory = p.savedGainMemory()
 	edit := p.controls.Settings()
 	q.Rig.Gate, q.Rig.Master = edit.Gate, edit.Master
 	for i := range q.Rig.Blocks {

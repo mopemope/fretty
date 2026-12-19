@@ -97,7 +97,7 @@ func TestAmpUnsaved(t *testing.T) {
 			key('e')
 		}
 		key('a')
-		checkUnsaved(t, p, false)
+		checkUnsaved(t, p, true)
 		key('a')
 		key('b')
 		deliverAmp(t, &p, sendLibrary(&p, 'o'))

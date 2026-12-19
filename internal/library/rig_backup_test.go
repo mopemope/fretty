@@ -30,6 +30,7 @@ func TestRigReferenceBackupRoundTrip(t *testing.T) {
 	if err := os.Mkdir(cfg.RigDir, 0700); err != nil {
 		t.Fatal(err)
 	}
+	p.GainMemory = config.GainMemory{Active: "B", OtherInput: -60, OtherOutput: 12}
 	p.Rig.Blocks[0].Role = "preamp"
 	p.Rig.Pitch = dsp.Pitch{Semitones: -2, Mix: .8}
 	p.Rig.Blocks[0].Source = "https://example.org/tones/3"
@@ -110,6 +111,9 @@ func TestRigReferenceBackupRoundTrip(t *testing.T) {
 		b, err := config.LoadRig(filepath.Join(out, path))
 		if err != nil {
 			t.Fatal(err)
+		}
+		if a.GainMemory != p.GainMemory || b.GainMemory != p.GainMemory {
+			t.Fatal(a.GainMemory, b.GainMemory)
 		}
 		for i := range a.Rig.Blocks {
 			want := filepath.Join(dstDirs.ModelDir, "renamed.nam")

@@ -55,6 +55,8 @@ func TestDraftRecovery(t *testing.T) {
 func TestLiveDraftRecovery(t *testing.T) {
 	p, s := testLibrary(t)
 	s.EnableBackup()
+	sendLibrary(&p, tea.KeyLeft)
+	sendLibrary(&p, 'a')
 	sendLibrary(&p, 'i')
 	sendLibrary(&p, 'd')
 	reopen := func() panel {
@@ -68,6 +70,9 @@ func TestLiveDraftRecovery(t *testing.T) {
 		t.Fatal(q.View().Content)
 	}
 	sendLibrary(&q, 'y')
+	if g := q.browser.draft.Preset.GainMemory; g.Active != "B" || g.OtherInput != -1 {
+		t.Fatal(g)
+	}
 	if !q.muted || s.Next != nil || len(q.browser.draft.Preset.Rig.Blocks) != 2 || q.browser.draft.Index != 1 {
 		t.Fatal(q.View().Content)
 	}

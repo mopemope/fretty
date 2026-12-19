@@ -71,6 +71,7 @@ type demoSnapshot struct {
 	pre           int
 	noAmp         bool
 	hasGains      bool
+	memory        config.GainMemory
 	name          string
 	index         int
 	cab           string
@@ -150,9 +151,6 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 			} else {
 				p.saveNotice = "Loaded Rig · " + cleanLabel(p.demoSource)
 			}
-			// A newly loaded tone starts with two identical gain memories.
-			p.memoryB = false
-			p.otherInput, p.otherOutput = p.input, p.output
 			p.markAmpClean()
 		}
 		p.stageMix = stageMixFocus{}
@@ -205,7 +203,9 @@ func (p *panel) applyDemoChoice(i int) {
 		if d.hasGains {
 			p.input, p.output = d.input, d.output
 		}
+		p.restoreGainMemory(d.memory)
 	default:
+		p.restoreGainMemory(config.GainMemory{})
 		p.demoSource, p.demoCab, p.demoPedals, p.demoPre = "", "", nil, 0
 		p.demoStages = defaultDemoStages()
 		p.demoNAM, p.demoIndex, p.demoNoAmp = true, i, false
@@ -272,7 +272,7 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 }
 
 func (p panel) demoSnapshot(name string) demoSnapshot {
-	return demoSnapshot{stages: p.demoStages, pre: p.demoPre, noAmp: p.demoNoAmp, pedals: p.demoPedals, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
+	return demoSnapshot{stages: p.demoStages, pre: p.demoPre, noAmp: p.demoNoAmp, pedals: p.demoPedals, hasGains: true, memory: p.savedGainMemory(), name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
 }
 
 func (p *panel) saveDemo(name string, overwrite bool) {
