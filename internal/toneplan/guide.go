@@ -31,15 +31,15 @@ type GuideResult struct {
 var digestPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 
 func (q guideRequest) valid() bool {
-	if clean(q.Query) != q.Query {
+	if clean(q.Query) != q.Query || q.Query != "" && q.Amp != nil && q.Amp.downloaded() {
 		return false
 	}
 	for _, r := range []*Ref{q.Amp, q.Cab} {
-		if r != nil && (!digestPattern.MatchString(r.ID) || !digestPattern.MatchString(r.SHA)) {
+		if r != nil && (!digestPattern.MatchString(strings.TrimPrefix(r.ID, downloadPrefix)) || !digestPattern.MatchString(r.SHA)) {
 			return false
 		}
 	}
-	if q.Cab != nil && (q.Amp == nil || q.Amp.Role != "amp_head" || q.Cab.Role != "cab") {
+	if q.Cab != nil && (q.Cab.downloaded() || q.Amp == nil || q.Amp.Role != "amp_head" || q.Cab.Role != "cab") {
 		return false
 	}
 	return q.Amp == nil || slices.Contains([]string{"", "要確認", "amp_cab", "amp_head"}, q.Amp.Role)
@@ -80,13 +80,13 @@ func guide(ctx context.Context, data []byte, prepare bool) Result {
 		_, available = c.NAMFolder()
 	}
 	if q.Amp != nil {
-		if !available {
+		if !available && !q.Amp.downloaded() {
 			return reselect()
 		}
 		return selectedGuide(ctx, c, q, cfg.Audio, prepare)
 	}
 	if cfg.ModelDir == "" {
-		return guidance("model_dir_unset", "configure_folder", "Set model_dir in the device configuration and refresh with F5.")
+		return guidance("model_dir_unset", "configure_folder", "For Library set model_dir in the device configuration. For a new NAM use tone_discover or ask to check tone_downloads.")
 	}
 	if !available {
 		return guidance("model_dir_missing", "check_folder", "Create or correct the configured NAM folder and refresh with F5.")
@@ -113,21 +113,28 @@ func confirmRole() Result {
 
 func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audio config.Audio, prepare bool) Result {
 	amp := *q.Amp
-	e, _, err := referencedEntry(c, amp, "nam")
+	a := Resolver{Catalog: c}
+	e, _, err := a.referencedEntry(ctx, amp, "nam")
+	if ctx.Err() != nil {
+		return guideError(cancelled, "retry", "Request cancelled.")
+	}
 	if err != nil {
+		if amp.downloaded() {
+			return guidance(Changed.Error(), "reselect", "Run tone_downloads again and confirm the current file.")
+		}
 		return reselect()
 	}
 	if rank, _ := relevance(searchFields(e, audio), q.Query); rank == 0 {
 		return broaden()
 	}
-	if (amp.Role == "" || amp.Role == "要確認") && e.Role != "" {
+	if amp.Role == "" || amp.Role == "要確認" {
+		if amp.downloaded() || e.Role == "" {
+			return confirmRole()
+		}
 		amp.Role = e.Role
 	}
-	if prepare && e.Role != "" && amp.Role != e.Role {
+	if (prepare || amp.downloaded()) && e.Role != "" && amp.Role != e.Role {
 		return guidance("role_conflict", "check_import", "The selected role conflicts with the verified import. Check the capture and its receipt.")
-	}
-	if amp.Role == "" || amp.Role == "要確認" {
-		return confirmRole()
 	}
 	if amp.Role == "amp_head" && q.Cab == nil {
 		return guidance(Missing.Error(), "select_cab", "Search local IRs with tone_search and confirm a cabinet IR, or add one manually.")
@@ -137,9 +144,9 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 	bass.Bass, treble.Treble = -2, -2
 	specs := []PlanSpec{base, bass, treble}
 	if prepare {
-		return evaluate(ctx, c, specs)
+		return a.evaluate(ctx, specs)
 	}
-	plan := Plan(c, specs)
+	plan, _ := a.resolvePlans(ctx, specs)
 	if plan.Code == Changed.Error() {
 		return reselect()
 	}
@@ -249,7 +256,7 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 		return guidance(Changed.Error(), "check_import", "Check the matching NAM and its import record before searching again.")
 	}
 	if !available {
-		r := guidance("no_nam", "find_online", "No local NAM. Open link, check the terms and download one Amp + Cab NAM. In fretty tui choose it under o Tones, Get NAM. Press Enter to load muted, then o and k to keep it.")
+		r := guidance("no_nam", "find_online", "No local NAM. Open link, check the terms and download one Amp + Cab NAM. Then run tone_downloads to choose it without importing.")
 		r.Link = SearchLink(query, audio)
 		return r
 	}

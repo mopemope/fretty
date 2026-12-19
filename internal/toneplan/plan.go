@@ -2,6 +2,7 @@
 package toneplan
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ var (
 
 type Result struct {
 	*GuideResult `json:",inline"`
+	Downloads    []Download    `json:"downloads,omitempty"`
 	Measurements []Measurement `json:"measurements,omitempty"`
 	Batch        string        `json:"batch,omitempty"`
 	Version      int           `json:"version"`
@@ -175,7 +177,31 @@ func Decode(data []byte, v any) error {
 	return nil
 }
 
-func referencedEntry(c *library.Catalog, ref Ref, kind string) (library.Entry, Credit, error) {
+// Resolver belongs to one request or chooser scan. Reuse the selected
+// download across EQ variants. Rig preparation still verifies each SHA.
+type Resolver struct {
+	Catalog  *library.Catalog
+	download library.Entry
+}
+
+func (a *Resolver) referencedEntry(ctx context.Context, ref Ref, kind string) (library.Entry, Credit, error) {
+	if kind == "nam" && ref.downloaded() {
+		e := a.download
+		if e.Path == "" || e.Hash != ref.SHA || downloadID(e.Path) != ref.ID {
+			var err error
+			e, err = downloadedEntry(ctx, ref)
+			if err != nil {
+				return library.Entry{}, Credit{}, err
+			}
+			a.download = e
+		}
+		cr, err := credit(e)
+		return e, cr, err
+	}
+	c := a.Catalog
+	if c == nil {
+		return library.Entry{}, Credit{}, NoMatch
+	}
 	for _, e := range c.Entries {
 		if e.Kind == kind && e.Hash == ref.SHA && ref.SHA != "" && id(e) == ref.ID && dsp.DirectAssetPath(e.Path) {
 			cr, err := credit(e)
@@ -185,10 +211,13 @@ func referencedEntry(c *library.Catalog, ref Ref, kind string) (library.Entry, C
 	return library.Entry{}, Credit{}, Changed
 }
 
-func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
-	e, cr, err := referencedEntry(c, ref, kind)
+func (a *Resolver) block(ctx context.Context, ref Ref, kind string) (dsp.Block, error) {
+	e, cr, err := a.referencedEntry(ctx, ref, kind)
 	if err != nil {
 		return dsp.Block{}, err
+	}
+	if ref.downloaded() && e.Role != "" && e.Role != ref.Role {
+		return dsp.Block{}, Unknown
 	}
 	b := e.Block(kind)
 	b.Role = ref.Role
@@ -201,7 +230,14 @@ func block(c *library.Catalog, ref Ref, kind string) (dsp.Block, error) {
 
 // Resolve constructs a fresh serial chain. Caller-supplied prose is never displayed.
 func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset, error) {
+	return (&Resolver{Catalog: c}).Resolve(context.Background(), s, base)
+}
+
+func (a *Resolver) Resolve(ctx context.Context, s PlanSpec, base config.Preset) (config.Preset, error) {
 	var zero config.Preset
+	if ctx.Err() != nil {
+		return zero, cancelled
+	}
 	master, gain, _, err := s.Settings()
 	if err != nil {
 		return zero, err
@@ -221,7 +257,7 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 	default:
 		return zero, Unknown
 	}
-	amp, err := block(c, s.Amp, "nam")
+	amp, err := a.block(ctx, s.Amp, "nam")
 	if err != nil {
 		return zero, err
 	}
@@ -239,7 +275,7 @@ func Resolve(c *library.Catalog, s PlanSpec, base config.Preset) (config.Preset,
 		}
 	}
 	if s.Cab != nil {
-		cab, err := block(c, *s.Cab, "ir")
+		cab, err := a.block(ctx, *s.Cab, "ir")
 		if err != nil {
 			return zero, err
 		}
@@ -265,10 +301,10 @@ func (s PlanSpec) annotated() (PlanSpec, error) {
 }
 
 func Plan(c *library.Catalog, specs []PlanSpec) Result {
-	r, _ := resolvePlans(c, specs)
+	r, _ := (&Resolver{Catalog: c}).resolvePlans(context.Background(), specs)
 	return r
 }
-func resolvePlans(c *library.Catalog, specs []PlanSpec) (Result, []config.Preset) {
+func (a *Resolver) resolvePlans(ctx context.Context, specs []PlanSpec) (Result, []config.Preset) {
 	if len(specs) < 1 || len(specs) > 3 {
 		return Failure(Invalid), nil
 	}
@@ -279,7 +315,7 @@ func resolvePlans(c *library.Catalog, specs []PlanSpec) (Result, []config.Preset
 		if err != nil {
 			return Failure(err), nil
 		}
-		p, err := Resolve(c, s, config.Preset{})
+		p, err := a.Resolve(ctx, s, config.Preset{})
 		if err != nil {
 			return Failure(err), nil
 		}
