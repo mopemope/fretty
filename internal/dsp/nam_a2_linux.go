@@ -78,13 +78,22 @@ func a2Weights(data []byte, value float64) (int, []float32) {
 		Head   any              `json:"head"`
 		Scale  float64          `json:"head_scale"`
 	}
-	if json.Unmarshal(spec.Config, &cfg, strict) != nil || len(cfg.Layers) != 1 || cfg.Head != nil || cfg.Scale != .01 {
+	if json.Unmarshal(spec.Config, &cfg, strict) != nil || len(cfg.Layers) != 1 || cfg.Head != nil {
 		return 0, nil
 	}
 	layer := cfg.Layers[0]
 	width, ok := layer["channels"].(float64)
 	if !ok || (width != 3 && width != 8) || !matchesA2(layer, width) {
 		return 0, nil
+	}
+	// Both engines read the final float32 weight as the output scale.
+	// Keep legacy .01 exports. Calibrated Lite captures exceeded the
+	// cross-engine peak error limit, so extend dispatch only for Full.
+	if cfg.Scale != .01 {
+		scale := float32(cfg.Scale)
+		if width != 8 || len(spec.Weights) == 0 || scale <= 0 || scale != spec.Weights[len(spec.Weights)-1] {
+			return 0, nil
+		}
 	}
 	// New also checks the exact weight count before crossing into C.
 	return int(width), spec.Weights
