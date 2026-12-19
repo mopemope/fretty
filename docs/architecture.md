@@ -2,7 +2,7 @@
 
 ## Configuration
 
-[Configuration](../internal/config) accepts UTF-8 TOML (.toml) or legacy JSON up to 64 KiB. Schema 1 requires explicit source, sink, input index, sample rate and block size. Unknown, duplicate, mis-cased, mistyped and null fields fail. See [lookup rules](../README.md#configuration-paths). Keep hardware configuration separate from portable [Rigs](rig.md).
+[Configuration](../internal/config) accepts UTF-8 TOML (.toml) or legacy JSON up to 64 KiB. Schema 1 requires an explicit source and sink. Legacy JSON also requires the input index, sample rate and block size. TOML defaults them to 0, 48 kHz and 128 frames. Unknown, duplicate, mis-cased, mistyped and null fields fail. See [lookup rules](../README.md#configuration-paths). Keep hardware configuration separate from portable [Rigs](rig.md).
 
 ## Audio contract
 
