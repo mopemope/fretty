@@ -71,6 +71,9 @@ func (p panel) saveRigLines(w int, state string) []string {
 		lines = append(lines, cleanLabel(model),
 			fmt.Sprintf("IN %+d  OUT %+d  GATE %s", p.input, p.output, k.value(0)),
 			fmt.Sprintf("BASS %+d  MIDDLE %+d  TREBLE %+d", k.db[1], k.db[2], k.db[3]))
+		if stages := p.stageSummary(); stages != "" {
+			lines = append(lines, stages)
+		}
 	}
 	if c.overwrite {
 		name, dir := p.demoSource, "Demo session only"
@@ -101,7 +104,7 @@ func (p panel) saveRigLines(w int, state string) []string {
 	if p.demoTick != nil {
 		hint = "Temporary · no files written"
 	} else if p.controls.Bypassed() {
-		hint = "Saves active chain without bypass"
+		hint = "Global bypass is temporary"
 	}
 	if c.status != "" {
 		hint = cleanLabel(c.status)

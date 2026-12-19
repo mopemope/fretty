@@ -49,6 +49,7 @@ type panel struct {
 	demoIndex                int
 	demoNAM                  bool
 	demoPedal                string
+	demoBypass               [switchCount]bool
 	demoCab                  string
 	demoKnobs                knobSettings
 	demoSaved                []demoSnapshot
@@ -463,6 +464,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if p.browser.visible || key == "i" || key == "g" || p.browser.session.Return != nil && (key == "y" || key == "n") {
 					return p.libraryKey(msg)
 				}
+			}
+			if (key == "5" || key == "6" || key == "7") && p.page == 0 && p.canNavigate() && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
+				if !msg.IsRepeat && !p.controls.Bypassed() {
+					p.switchStage(int(key[0] - '5'))
+				}
+				return p, nil
 			}
 			if p.knobKey(key, msg.IsRepeat) {
 				return p, nil

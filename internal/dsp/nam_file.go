@@ -66,7 +66,7 @@ func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
 		}
 		c.stages = append(c.stages, cab)
 		c.partitionCabs(partitionBudget)
-		edit.Blocks[1] = BlockEdit{Mix: 1, EQ: DefaultEQ()}
+		edit.Blocks[1] = BlockEdit{Mix: 1, EQ: DefaultEQ(), Bypass: edit.Blocks[1].Bypass}
 	} else {
 		edit.Blocks[1] = BlockEdit{}
 	}

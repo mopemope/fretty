@@ -69,6 +69,7 @@ const (
 )
 
 type chooser struct {
+	bypass                               *stagePicker
 	stage                                namStage
 	namTargets                           []int
 	namRow                               int
@@ -374,6 +375,10 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if c.loading || p.amp != nil && p.amp.Disabled != "" || msg.IsRepeat && key == "enter" {
 		return p, nil
 	}
+	if c.bypass != nil {
+		p.pickerKey(msg)
+		return p, nil
+	}
 	if p.demoTick != nil {
 		p.demoChoiceKey(msg)
 		return p, nil
@@ -663,6 +668,9 @@ func (c *chooser) toneLabel(choice namChoice, w int) string {
 
 func (p panel) chooserLines(w int, state string) []string {
 	c := p.chooser
+	if c.bypass != nil {
+		return p.pickerLines(w, state)
+	}
 	if c.saveRig {
 		return p.saveRigLines(w, state)
 	}
@@ -876,7 +884,7 @@ func (p panel) nextCab(after, step int) int {
 	for n := range blocks {
 		i := (after + len(blocks) + step*(1+n)) % len(blocks)
 		b := blocks[i]
-		if b.Kind == "ir" && (b.Role == "cab" || b.Role == "" || b.Role == "unknown") {
+		if switchKind(b) == cabSwitch {
 			return i
 		}
 	}

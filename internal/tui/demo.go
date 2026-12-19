@@ -55,6 +55,7 @@ func (d demoRig) knobs() knobSettings {
 }
 
 type demoSnapshot struct {
+	bypass        [switchCount]bool
 	pedal         string
 	hasGains      bool
 	name          string
@@ -134,14 +135,17 @@ func (p *panel) applyDemoChoice(i int) {
 		p.demoIndex = i
 	case c.selected == removePedal:
 		p.demoPedal = ""
+		p.demoBypass[pedalSwitch] = false
 	case c.stage == pedalStage:
 		p.demoNAM, p.demoPedal = false, demoRigs[i].pedal
 	case c.selected == removeCab:
 		p.demoCab = ""
+		p.demoBypass[cabSwitch] = false
 	case c.cab:
 		p.demoCab = c.selected.path
 	case i >= len(demoRigs):
 		d := p.demoSaved[i-len(demoRigs)]
+		p.demoBypass = d.bypass
 		p.demoSource, p.demoPedal = d.name, d.pedal
 		p.demoNAM, p.demoIndex, p.demoCab, p.demoKnobs = false, d.index, d.cab, d.knobs
 		if d.hasGains {
@@ -149,6 +153,7 @@ func (p *panel) applyDemoChoice(i int) {
 		}
 	default:
 		p.demoSource, p.demoCab, p.demoPedal = "", "", ""
+		p.demoBypass = [switchCount]bool{}
 		p.demoNAM, p.demoIndex = true, i
 		p.demoKnobs = knobSettings{db: [4]int{-55}}
 	}
@@ -201,7 +206,7 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 }
 
 func (p *panel) saveDemo(name string, overwrite bool) {
-	d := demoSnapshot{pedal: p.demoPedal, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
+	d := demoSnapshot{bypass: p.demoBypass, pedal: p.demoPedal, hasGains: true, name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
 	i := slices.IndexFunc(p.demoSaved, func(s demoSnapshot) bool { return s.name == name })
 	if overwrite && i >= 0 {
 		p.demoSaved[i] = d

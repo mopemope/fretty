@@ -17,10 +17,25 @@ var (
 )
 
 // Keep the three stages aligned even with wide filenames and no color.
-type rackStage struct{ title, name, detail string }
+type rackStage struct {
+	title, name, detail string
+	off                 bool
+}
+
+func stageCard(title, name string, off bool) rackStage {
+	detail := "● ON"
+	if off {
+		detail = "○ OFF"
+	}
+	return rackStage{title, name, detail, off}
+}
 
 func (stage rackStage) view(w int, color lipgloss.Style) string {
 	center := steel.Width(w - 2).Align(lipgloss.Center)
+	if stage.off {
+		color = steel.Background(lipgloss.Color("#939ba6"))
+		center = center.Foreground(lipgloss.Color("#aeb7c3"))
+	}
 	badge := color.Width(w - 2).Align(lipgloss.Center).Bold(true).Foreground(lipgloss.Color("#151a24"))
 	body := strings.Join([]string{
 		badge.Render(ansi.Truncate(stage.title, w-2, "…")),
@@ -56,32 +71,30 @@ func (p panel) signalRack(w, room int) []string {
 	if p.rig != nil && !p.controls.Bypassed() {
 		return p.rigRack(w, room)
 	}
-	in := rackStage{"IN", fmt.Sprintf("%+d dB", p.input), "Gain"}
-	out := rackStage{"OUT", fmt.Sprintf("%+d dB", p.output), "Gain"}
-	center := rackStage{"DRY", "Direct", "BYPASS"}
+	in := rackStage{"IN", fmt.Sprintf("%+d dB", p.input), "Gain", false}
+	out := rackStage{"OUT", fmt.Sprintf("%+d dB", p.output), "Gain", false}
+	center := rackStage{"DRY", "Direct", "BYPASS", false}
 	if p.hasEffects && !p.controls.Bypassed() {
-		center = rackStage{"NAM", p.name, "● ACTIVE"}
+		edit := p.controls.Settings()
+		center = stageCard("NAM", p.name, edit.Blocks[0].Bypass)
 		if p.amp != nil && p.amp.CabFile != "" {
-			out = rackStage{"CAB / IR", p.cabName(), "● ON"}
+			out = stageCard("CAB / IR", p.cabName(), edit.Blocks[1].Bypass)
+		}
+	}
+	if p.demoTick != nil {
+		d := demoRigs[p.demoIndex]
+		center = stageCard("AMP  /  NAM", d.amp, p.demoBypass[ampSwitch])
+		if p.demoNAM {
+			center.title, center.name = "NAM", d.amp+".nam"
+		}
+		if p.demoCab != "" {
+			out = stageCard("CAB / IR", p.demoCab, p.demoBypass[cabSwitch])
+		}
+		if p.demoPedal != "" {
+			in = stageCard("PEDAL", p.demoPedal, p.demoBypass[pedalSwitch])
 		}
 	}
 	stages := []rackStage{in, center, out}
-
-	if p.demoNAM {
-		stages[1] = rackStage{"NAM", demoRigs[p.demoIndex].amp + ".nam", "● ACTIVE"}
-		if p.demoCab != "" {
-			stages[2] = rackStage{"CAB / IR", p.demoCab, "● ON"}
-		}
-	} else if p.demoTick != nil {
-		d := demoRigs[p.demoIndex]
-		stages[1] = rackStage{"AMP  /  NAM", d.amp, "● ON"}
-		if p.demoCab != "" {
-			stages[2] = rackStage{"CAB  /  IR", p.demoCab, "● ON"}
-		}
-	}
-	if p.demoPedal != "" {
-		stages[0] = rackStage{"PEDAL", p.demoPedal, "● ON"}
-	}
 	if w < 54 || room < 5 {
 		if p.demoTick == nil {
 			return nil
@@ -126,7 +139,7 @@ func (p panel) rigRack(w, room int) []string {
 				title += " · " + name
 				name = cleanLabel(filepath.Base(b.File))
 			}
-			stages = append(stages, rackStage{title, name, fmt.Sprintf("%s  Mix %.0f%%", on(!s.Bypass), 100*s.Mix)})
+			stages = append(stages, rackStage{title, name, fmt.Sprintf("%s  Mix %.0f%%", on(!s.Bypass), 100*s.Mix), s.Bypass})
 		}
 		lines = append(lines, section(fmt.Sprintf("RIG  %d of %d", len(blocks), len(blocks)), w))
 		lines = append(lines, stageRow(w, stages)...)

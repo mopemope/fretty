@@ -281,13 +281,30 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	model = take(model)
+	var switches string
+	if p.page == 0 && !p.controls.Bypassed() {
+		switches = p.stageSummary()
+	}
+	if switches != "" {
+		if p.demoTick != nil {
+			summary = "Demo · Dry meters"
+		}
+		if ansi.StringWidth(summary+"    "+switches) > w {
+			summary = ""
+		} else {
+			summary += "    "
+		}
+		summary = take(summary + accent.Render(switches))
+	}
 	var shortcuts []string
 	for _, key := range keys {
 		if row := take(key); row != "" {
 			shortcuts = append(shortcuts, row)
 		}
 	}
-	summary = take(summary)
+	if switches == "" {
+		summary = take(summary)
+	}
 	room += reserve
 	// Fit the dials and signal path before spending spare rows on headings.
 	if p.hasKnobs() && w >= 54 && room >= 5 {

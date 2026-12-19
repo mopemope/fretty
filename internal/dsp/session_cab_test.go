@@ -62,3 +62,29 @@ func TestSessionCab(t *testing.T) {
 		t.Fatal("Cab response or rollback")
 	}
 }
+
+func TestSessionCabBypass(t *testing.T) {
+	m, err := LoadSessionNAM("../nam/testdata/synthetic.nam", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cab := cabWave(t, "Cab", "cab", []float32{.5, -.25})
+	m, err = m.WithCabIR(cab.File, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := m.Settings()
+	edit.Blocks[1].Bypass = true
+	if err := m.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	next, err := m.RestartNAM()
+	if err != nil || next.Settings() != edit {
+		t.Fatal("lost bypass on rollback", err)
+	}
+	other := cabWave(t, "Other", "cab", []float32{.25})
+	next, err = m.WithCabIR(other.File, "")
+	if err != nil || next.Settings() != edit {
+		t.Fatal("lost bypass on replacement", err)
+	}
+}

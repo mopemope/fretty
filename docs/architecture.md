@@ -22,6 +22,8 @@ The first pedal on a standalone NAM converts the current settings and pinned amp
 
 Amp Tones reads Rig metadata on the scan worker, then rechecks the selected file hash and uses Library preparation for a muted restart. Saved gains belong to the candidate. Rollback uses the previous gain targets and edits. A previous Rig is rebuilt from its pinned files, so missing or changed assets can prevent rollback. The standalone NAM and Cab IR use retained bytes.
 
+[Amp stage switches](../internal/tui/stage_switch.go) map the loaded blocks to pedal NAM, amp NAM and Cab IR controls. Each toggle updates one bypass flag in the current effects snapshot. A standalone session keeps the cabinet flag across IR replacement and rollback. Removing the cabinet clears that flag. The demo stores the three switches in its in-memory Rig snapshots.
+
 For an Amp save, `SessionBlocks` describes the retained assets in processing order before streaming. Amp and Library use the same snapshot function to copy the ordered blocks and overlay each stage’s gain, mix, bypass and EQ by index. Keep that order aligned with the processor when adding stages. The save worker checks the original hashes and probes the serialized Rig through Library Save As. The callback never accesses the file or editor.
 
 Loaded Rig cabinet edits prepare a private snapshot through Library and use the same muted restart. A save worker probes a temporary file in the destination directory. Save As uses a new hard link. Overwrite locks the directory for the final version check and rename so cooperating Amp writers cannot both replace the same revision. A successful save returns the published path and hash to the panel. The panel passes that identity along for rollback if the next device open fails.

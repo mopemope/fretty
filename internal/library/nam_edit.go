@@ -8,7 +8,8 @@ import (
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
-func isAmp(b dsp.Block) bool {
+// IsAmp reports whether a stage can serve as an amp on the main panel.
+func IsAmp(b dsp.Block) bool {
 	if b.Kind != "nam" {
 		return false
 	}
@@ -23,7 +24,7 @@ func isAmp(b dsp.Block) bool {
 func AmpTargets(blocks []dsp.Block) []int {
 	var targets []int
 	for i, b := range blocks {
-		if isAmp(b) {
+		if IsAmp(b) {
 			targets = append(targets, i)
 		}
 	}
@@ -41,7 +42,7 @@ func replaceNAM(old dsp.Block, e Entry, role string) dsp.Block {
 
 // PrepareAmpEdit changes only the selected amp on a private Rig snapshot.
 func PrepareAmpEdit(p config.Preset, index int, e Entry) (*Ready, error) {
-	if p.Rig == nil || index < 0 || index >= len(p.Rig.Blocks) || !isAmp(p.Rig.Blocks[index]) {
+	if p.Rig == nil || index < 0 || index >= len(p.Rig.Blocks) || !IsAmp(p.Rig.Blocks[index]) {
 		return nil, errors.New("Select an amp stage")
 	}
 	if e.Kind != "nam" || e.Path == "" {
@@ -60,7 +61,7 @@ func PrepareAmpEdit(p config.Preset, index int, e Entry) (*Ready, error) {
 // feeding it. An unclassified standalone capture is an amp, never a pedal.
 func PedalTargets(blocks []dsp.Block) (int, []int) {
 	for i, amp := range blocks {
-		if !isAmp(amp) {
+		if !IsAmp(amp) {
 			continue
 		}
 		var targets []int

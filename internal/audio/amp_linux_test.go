@@ -236,12 +236,12 @@ func TestAmpRestart(t *testing.T) {
 					}
 				} else {
 					if mode == "pedal" {
-						send("s")
+						send("5s")
 						wait("Enter Save")
 						send("Drive\r")
 						wait("Saved Drive.json")
 						saved, err := config.LoadRig(filepath.Join(cfg.RigDir, "Drive.json"))
-						if err != nil || len(saved.Rig.Blocks) != 2 || saved.Rig.Blocks[0].Role != "pedal" || filepath.Clean(saved.Rig.Blocks[1].File) != cfg.ModelFile {
+						if err != nil || len(saved.Rig.Blocks) != 2 || saved.Rig.Blocks[0].Role != "pedal" || !saved.Rig.Blocks[0].Bypass || filepath.Clean(saved.Rig.Blocks[1].File) != cfg.ModelFile {
 							t.Fatal(saved, err)
 						}
 						send("n")
@@ -253,7 +253,7 @@ func TestAmpRestart(t *testing.T) {
 						send("y")
 						wait("Saved Drive.json")
 						swapped, err := cfg.LoadRig("Drive.json")
-						if err != nil || len(swapped.Rig.Blocks) != 2 || swapped.Rig.Blocks[0].Role != "pedal" || filepath.Clean(swapped.Rig.Blocks[1].File) != file {
+						if err != nil || len(swapped.Rig.Blocks) != 2 || swapped.Rig.Blocks[0].Role != "pedal" || !swapped.Rig.Blocks[0].Bypass || filepath.Clean(swapped.Rig.Blocks[1].File) != file {
 							t.Fatal(swapped, err)
 						}
 						send("p")
