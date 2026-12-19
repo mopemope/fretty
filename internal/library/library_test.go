@@ -493,3 +493,33 @@ func TestInspectNAMRejectsSymlink(t *testing.T) {
 		t.Fatal("symlink accepted")
 	}
 }
+
+func TestDraftUnchangedEditKeepsRedo(t *testing.T) {
+	_, p := fixture(t)
+	for _, edit := range []string{"rename", "snapshot"} {
+		t.Run(edit, func(t *testing.T) {
+			d := Draft{Preset: p}
+			d.Rename("new name")
+			d.Undo(false)
+			switch edit {
+			case "rename":
+				d.Rename(p.Name)
+			case "snapshot":
+				d.Change(Clone(p))
+			}
+			if len(d.undo) != 0 || d.Preset.Rig != p.Rig {
+				t.Error("unchanged edit replaced the draft or added an undo step")
+			}
+			d.Undo(true)
+			if d.Preset.Name != "new name" {
+				t.Fatal("lost redo after unchanged edit")
+			}
+			d.Undo(false)
+			d.Rename("different")
+			d.Undo(true)
+			if d.Preset.Name != "different" {
+				t.Fatal("a real edit must clear redo")
+			}
+		})
+	}
+}

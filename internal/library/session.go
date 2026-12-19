@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -189,6 +190,10 @@ func push[T any](stack []T, p T) []T {
 }
 
 func (d *Draft) Change(p config.Preset) {
+	// A reload can produce a new Rig pointer with identical settings.
+	if reflect.DeepEqual(d.Preset, p) {
+		return
+	}
 	d.undo = push(d.undo, d.Preset)
 	d.Preset = p
 	d.Index = min(d.Index, max(0, len(p.Rig.Blocks)-1))
