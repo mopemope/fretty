@@ -56,16 +56,29 @@ func TestQueue(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", base)
 	dir := filepath.Join(base, "fretty-tone")
-	var id string
-	for range maxBatches {
-		var err error
-		id, err = store([]PlanSpec{{Version: 1}})
+	var ids []string
+	for i := range maxBatches {
+		id, err := store([]PlanSpec{{Version: 1}})
 		if err != nil {
 			t.Fatal(err)
 		}
+		// File times can tie within a clock tick. Make the order explicit.
+		at := time.Now().Add(time.Duration(i-maxBatches) * time.Minute)
+		if err := os.Chtimes(filepath.Join(dir, id+".plan"), at, at); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
 	}
-	if _, err := store(nil); err == nil {
-		t.Fatal("full")
+	// A full queue keeps the newest sets instead of refusing until expiry.
+	id, err := store([]PlanSpec{{Version: 1}})
+	if err != nil {
+		t.Fatal("full", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ids[0]+".plan")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("oldest set kept", err)
+	}
+	if latest, err := PeekBatchIDs(); err != nil || len(latest) != maxBatches || latest[0] != id || latest[len(latest)-1] != ids[1] {
+		t.Fatal(latest, err)
 	}
 	// A store interrupted between staging and cleanup must not disable the
 	// queue. Refine reads without maintenance and skips the leftover.

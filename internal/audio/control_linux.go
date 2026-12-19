@@ -136,6 +136,9 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		return library.Prepare(p)
 	}
 	ready, err := session.PreparePlayback(ctx, cfg.Preset)
+	if ctx.Err() != nil {
+		return nil
+	}
 	if err != nil {
 		if report != nil {
 			report.SetupError = "model"
@@ -208,14 +211,15 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	if mono == nil {
 		mono, err = prepareFixed(ctx, cfg, d, checkSingle)
 	}
+	// Ctrl+C during the 2x timing run is a cancellation, not a model fault.
+	if ctx.Err() != nil {
+		return nil
+	}
 	if err != nil {
 		if d != nil {
 			d.fail("model", d.now())
 		}
 		return err
-	}
-	if ctx.Err() != nil {
-		return nil
 	}
 	// Collect the device report without blocking device initialization on stdout.
 	var report strings.Builder

@@ -85,6 +85,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			return 2
 		}
 		if err := tonemcp.Serve(os.Stdin, stdout, stage); err != nil {
+			// stdout carries only protocol messages. Hosts log stderr.
+			fmt.Fprintln(stderr, "mcp:", err)
 			return 1
 		}
 		return 0

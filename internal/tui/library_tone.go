@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -41,10 +42,22 @@ func describePreset(p config.Preset) []string {
 	return lines
 }
 
+// detachedCatalog gives a proposal worker its own entries. Esc releases
+// busy before the worker returns, and the UI keeps updating Favorite and
+// Recent on the shared entries meanwhile.
+func detachedCatalog(c *library.Catalog) *library.Catalog {
+	if c == nil {
+		return nil
+	}
+	snapshot := *c
+	snapshot.Entries = slices.Clone(c.Entries)
+	return &snapshot
+}
+
 // Use the same cancellation identity as draft validation, without adding
 // an undo step or retaining a prepared processor while reviewing.
 func (b *browser) reviewProposals(after string) tea.Cmd {
-	c := b.session.Catalog
+	c := detachedCatalog(b.session.Catalog)
 	token := &library.Draft{Preset: b.draft.Preset}
 	b.validating, b.busy = token, true
 	b.paths = nil
@@ -246,7 +259,7 @@ func (b *browser) proposalKey(key string) tea.Cmd {
 
 func (b *browser) acceptProposal(v *proposalView, i int) tea.Cmd {
 	b.paths = nil
-	c := b.session.Catalog
+	c := detachedCatalog(b.session.Catalog)
 	return b.validateEdit(false, func(d *library.Draft) error {
 		batches, err := toneplan.Batches()
 		if err != nil {

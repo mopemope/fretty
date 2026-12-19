@@ -17,6 +17,10 @@ type midiEvent struct {
 	number, value byte
 }
 
+// midiLost reports that the RawMIDI input could not be opened or stopped
+// delivering. The session keeps running without MIDI until the next start.
+type midiLost struct{}
+
 // Listen on channel 1 only. Realtime messages may split any message,
 // even when running status omits the status byte.
 type midiParser struct {

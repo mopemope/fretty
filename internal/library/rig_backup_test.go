@@ -212,3 +212,48 @@ func TestRigReferenceBackupRejectsUnsafeDocument(t *testing.T) {
 		t.Fatal("accepted a linked backup")
 	}
 }
+
+func TestRigReferenceBackupInsideRigDir(t *testing.T) {
+	dir, p := fixture(t)
+	cfg := config.Config{RigDir: filepath.Join(dir, "rigs"), AssetDirs: config.AssetDirs{ModelDir: dir}}
+	if err := os.Mkdir(cfg.RigDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAs(cfg.RigDir, "clean.json", p); err != nil {
+		t.Fatal(err)
+	}
+	// docs/rig.md writes the backup to the working directory, which may be rig_dir.
+	first := filepath.Join(cfg.RigDir, "my-rigs.fretty.json")
+	if err := BackupRigs(cfg, "", first); err != nil {
+		t.Fatal(err)
+	}
+	second := filepath.Join(dir, "second.json")
+	if err := BackupRigs(cfg, "", second); err != nil {
+		t.Fatal(err)
+	}
+	b, err := readRigBackup(second)
+	if err != nil || len(b.Rigs) != 1 || b.Rigs[0].Path != "clean.json" {
+		t.Fatal(b, err)
+	}
+	// Any other file that does not load as a Rig still stops the backup.
+	writeBackupFixture(t, filepath.Join(cfg.RigDir, "broken.json"), []byte(`{"format":"other"}`))
+	if err := BackupRigs(cfg, "", filepath.Join(dir, "third.json")); err == nil || !strings.Contains(err.Error(), `"broken.json"`) {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(cfg.RigDir, "broken.json")); err != nil {
+		t.Fatal(err)
+	}
+	// An unreadable folder could hold Rigs, so a full backup refuses it.
+	private := filepath.Join(cfg.RigDir, "private")
+	if err := os.Mkdir(private, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(private, 0700) })
+	if f, err := os.Open(private); err == nil {
+		f.Close()
+		t.Skip("directory permissions are not enforced for this user")
+	}
+	if err := BackupRigs(cfg, "", filepath.Join(dir, "fourth.json")); err == nil || !strings.Contains(err.Error(), `"private"`) {
+		t.Fatal(err)
+	}
+}

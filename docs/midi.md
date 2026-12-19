@@ -1,6 +1,6 @@
 # Linux MIDI
 
-After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately after `--library [DIR]` and before oversampling, block size or diagnostics. This opens real audio and the specified ALSA RawMIDI input on channel 1. Omit the flag to leave MIDI closed. Start at low volume. MIDI cannot unmute.
+After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately after `--library [DIR]` and before oversampling, block size or diagnostics. This opens real audio and the specified ALSA RawMIDI input on channel 1. Omit the flag to leave MIDI closed. Start at low volume. MIDI cannot unmute. If the device cannot be opened or stops delivering input, Library shows **MIDI unavailable** and playback continues without MIDI. Reconnect the device and restart FretTTY to use it again.
 
 | Message | Action |
 |---|---|

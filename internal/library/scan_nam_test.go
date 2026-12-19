@@ -113,3 +113,37 @@ func TestNAMCacheLimitsAndCancellation(t *testing.T) {
 		t.Fatal(c, err, calls)
 	}
 }
+
+func TestScanSkipsUnreadableDirectory(t *testing.T) {
+	dir, _ := fixture(t)
+	private := filepath.Join(dir, "lost+found")
+	if err := os.Mkdir(private, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(private, "hidden.nam"), []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(private, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(private, 0700) })
+	if f, err := os.Open(private); err == nil {
+		f.Close()
+		t.Skip("directory permissions are not enforced for this user")
+	}
+	c, err := Scan(dir)
+	if err != nil || len(c.Entries) != 1 || c.Entries[0].Path != filepath.Join(dir, "test.nam") {
+		t.Fatal(c, err)
+	}
+	if len(c.Exclusions) != 1 || c.Exclusions[0].Path != private || c.Exclusions[0].Reason != unreadableDirectory || c.Exclusions[0].Kind != "" {
+		t.Fatal(c.Exclusions)
+	}
+	// The scan root itself is still required.
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0700) })
+	if _, err := Scan(dir); !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+}

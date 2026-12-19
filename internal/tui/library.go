@@ -489,6 +489,8 @@ func (p panel) adopt(msg libraryResult) panel {
 	p.savePreview(msg)
 	next := panelFor(&msg.fade.Mono.Controls, "RIG", msg.next.Preset, p.muted)
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
+	// Workers started after the switch must still stop with the program.
+	next.scanCtx = p.scanCtx
 	next.attachLibrary(p.browser.session, msg.next.Preset)
 	if msg.packAction != "" {
 		next.page, next.block, next.field, next.band = p.page, p.block, p.field, p.band
@@ -920,7 +922,12 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		case "ctrl+d", "ctrl+x":
-			if b.prompt == "Filter" && !msg.IsRepeat {
+			if b.prompt != "Filter" {
+				// Name, Save As and Pitch keep the text field's forward delete.
+				b.text = b.input.edit(b.text, msg, library.QueryInputLimit)
+				break
+			}
+			if !msg.IsRepeat {
 				tabs := libraryKinds[b.tab : b.tab+1]
 				if key == "ctrl+x" {
 					tabs = libraryKinds[:]
@@ -941,7 +948,12 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		case "delete":
-			if b.prompt == "Filter" && !msg.IsRepeat && b.historyPos > 0 {
+			if b.prompt != "Filter" || b.historyPos == 0 {
+				// Delete removes a search only while one is selected.
+				b.text = b.input.edit(b.text, msg, library.QueryInputLimit)
+				break
+			}
+			if !msg.IsRepeat {
 				b.finishHistoryChange(s.DeleteQueries(libraryKinds[b.tab:b.tab+1], b.historyMatches[b.historyPos-1]))
 			}
 			return p, nil

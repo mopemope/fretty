@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,10 @@ import (
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
+
+// unreadableDirectory marks a subfolder the scan could not open. Rig backup
+// refuses it because Rigs inside would otherwise be omitted silently.
+const unreadableDirectory = "Unreadable directory"
 
 const (
 	MaxEntries = 4096
@@ -278,6 +283,14 @@ func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, edit
 	var walk func(string, int) error
 	walk = func(path string, depth int) error {
 		f, err := os.Open(path)
+		if depth > 0 && errors.Is(err, fs.ErrNotExist) {
+			return nil // Removed after its parent was listed.
+		}
+		if depth > 0 && errors.Is(err, fs.ErrPermission) {
+			// One private subfolder, such as lost+found, must not hide the rest.
+			c.skip(path, "", unreadableDirectory)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -335,6 +348,9 @@ func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, edit
 					continue
 				}
 				info, err := d.Info()
+				if errors.Is(err, fs.ErrNotExist) {
+					continue // Removed after the directory was listed.
+				}
 				if err != nil {
 					return err
 				}

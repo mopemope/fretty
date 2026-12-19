@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -28,10 +29,17 @@ func TestMIDIStream(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		var events []midiEvent
+		lost := false
 		go func() {
 			defer close(done)
 			defer syscall.Close(pipe[0])
-			readMIDI(ctx, pipe[0], func(m tea.Msg) { events = append(events, m.(midiEvent)) })
+			readMIDI(ctx, pipe[0], func(m tea.Msg) {
+				if _, ok := m.(midiLost); ok {
+					lost = true
+					return
+				}
+				events = append(events, m.(midiEvent))
+			})
 		}()
 		if idle {
 			cancel()
@@ -51,6 +59,31 @@ func TestMIDIStream(t *testing.T) {
 		if !idle && !slices.Equal(events, []midiEvent{{false, 20, 127}, {false, 21, 0}, {true, 2, 0}, {true, 3, 0}}) {
 			t.Fatal(events)
 		}
+		// The closed writer ends input like an unplugged device. Shutdown does not.
+		if lost == idle {
+			t.Fatal("loss reported", lost, "idle", idle)
+		}
+	}
+}
+
+func TestMIDIUnavailableNotice(t *testing.T) {
+	// An invalid path never reaches open, so no device is touched.
+	got := make(chan tea.Msg, 1)
+	stop := startMIDI(t.Context(), "/dev/snd/pcmC0D0p", func(m tea.Msg) { got <- m })
+	defer stop()
+	select {
+	case m := <-got:
+		if _, ok := m.(midiLost); !ok {
+			t.Fatal(m)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no loss report")
+	}
+	p, _ := testLibrary(t)
+	m, _ := p.Update(midiLost{})
+	p = m.(panel)
+	if !strings.Contains(p.View().Content, "MIDI unavailable") {
+		t.Fatal(p.View().Content)
 	}
 }
 func TestMIDIControls(t *testing.T) {
