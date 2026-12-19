@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/toneplan"
 )
@@ -19,11 +20,13 @@ import (
 // AIProposal is a staged batch as full presets. Presets[i].Rig == nil
 // marks a row whose assets can no longer be resolved. Slot is -1 until loaded.
 type AIProposal struct {
-	Batch   string
-	plans   []toneplan.PlanSpec
-	Presets []config.Preset
-	Labels  []string
-	Slot    int
+	Batch         string
+	plans         []toneplan.PlanSpec
+	Presets       []config.Preset
+	Labels        []string
+	Slot          int
+	baseline      dsp.Edit
+	input, output int
 }
 
 var errExpired = errors.New("Expired · F5 Refresh")
@@ -87,6 +90,7 @@ func (r *aiResult) read(ctx context.Context, modelDir, irDir string, fullScale *
 			continue
 		}
 		preset.Rig.FullScale = fullScale
+		preset.Name = cleanLabel(filepath.Base(preset.Rig.Blocks[0].File))
 		m, amp := preset.Rig.Master, preset.Rig.Blocks[0]
 		ai.Presets = append(ai.Presets, preset)
 		label := fmt.Sprintf("%d %s EQ %+d/%+d/%+d IN %+d", i+1, filepath.Base(amp.File), m.Bass, m.Middle, m.Treble, amp.InDB)
@@ -284,6 +288,8 @@ func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 			result.err = err
 			return result
 		}
+		loaded.baseline = ready.Mono.Settings()
+		loaded.input, loaded.output = preset.InputDB, preset.OutputDB
 		result.next.Preset, result.next.Mono = ready.Preset, ready.Mono
 		return result
 	}
@@ -320,16 +326,56 @@ func (p panel) aiLines(lines []string, w int) []string {
 	if c.status != "" {
 		footer = append([]string{c.status}, footer...)
 	}
+	if hint := p.clipHint(); hint != "" && len(lines)+len(footer)+2 <= p.height {
+		lines = append(lines, "CLIP "+hint)
+	}
+	if r := c.ai.Presets[c.aiSlot-1].Rig; r != nil && len(lines)+len(footer)+2 <= p.height {
+		role := "Amp+Cab"
+		if len(r.Blocks) > 1 {
+			role = "Head+IR"
+		}
+		gate := "off"
+		if r.Gate.Enabled {
+			gate = fmt.Sprint(r.Gate.Threshold)
+		}
+		detail := fmt.Sprintf("%s IN%+d dB Gate %s", role, r.Blocks[0].InDB, gate)
+		if len(lines)+len(footer)+3 <= p.height {
+			footer = append([]string{detail, fmt.Sprintf("EQ %+d/%+d/%+d dB", r.Master.Bass, r.Master.Middle, r.Master.Treble)}, footer...)
+		} else {
+			footer = append([]string{detail}, footer...)
+		}
+	}
 	room := max(1, p.height-len(lines)-len(footer))
 	start := max(0, min(c.aiSlot-room, len(c.ai.Labels)-room))
 	for i := start; i < min(start+room, len(c.ai.Labels)); i++ {
-		prefix := "  "
+		prefix, mark := "  ", ""
 		if i+1 == c.aiSlot {
-			prefix = "› "
+			prefix, mark = "› ", " Selected"
 		}
-		lines = append(lines, prefix+ansi.Truncate(cleanLabel(c.ai.Labels[i]), max(1, w-2), "…"))
+		if loaded := p.amp.AI; loaded != nil && loaded.Batch == c.aiBatch && loaded.Slot == i {
+			mark += " Loaded"
+		}
+		lines = append(lines, prefix+ansi.Truncate(cleanLabel(c.ai.Labels[i]), w-2-len(mark), "…")+mark)
 	}
 	return append(lines, footer...)
+}
+
+func (p panel) aiTrial() string {
+	if p.amp == nil || p.amp.AI == nil {
+		return ""
+	}
+	ai := p.amp.AI
+	if ai.Slot < 0 || ai.Slot >= len(ai.Presets) {
+		return ""
+	}
+	label, action := "trial", "s Save Rig"
+	if p.controls.Settings() != ai.baseline || p.input != ai.input || p.output != ai.output {
+		label = "edited"
+	}
+	if p.hasSavedRig() {
+		action = "s Overwrite S As"
+	}
+	return fmt.Sprintf("AI %s %d/%d · %s", label, ai.Slot+1, len(ai.Presets), action)
 }
 
 const aiLiveRiseDB = 3
@@ -361,6 +407,11 @@ func (p panel) nextAI() (tea.Model, tea.Cmd) {
 	if ai == nil || len(ai.Presets) < 2 || ai.Slot < 0 || ai.Slot >= len(ai.Presets) {
 		return p, nil
 	}
+	p.refreshRecording()
+	if p.take.Busy() {
+		p.saveNotice = "Stop recording and wait for save"
+		return p, nil
+	}
 	current := p.ampSnapshot()
 	if !sameAssets(current, ai.Presets[ai.Slot]) {
 		p.saveNotice = "AI set changed · o Tones"
@@ -385,12 +436,11 @@ func (p panel) nextAI() (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		ai.Slot = next
-		p.saveNotice = fmt.Sprintf("AI %d/%d", next+1, n)
-		return p, nil
-	}
-	p.refreshRecording()
-	if p.take.Busy() {
-		p.saveNotice = "Stop recording and wait for save"
+		ai.baseline.Master.Bass, ai.baseline.Master.Middle, ai.baseline.Master.Treble = m.Bass, m.Middle, m.Treble
+		ai.baseline.Blocks[0].InDB = v.Blocks[0].InDB
+		// A live switch keeps the stream but starts a separate, unsaved trial.
+		p.rigSource.Name, p.rigSource.RigPath, p.rigSource.RigHash = target.Name, "", ""
+		p.name = cleanLabel(target.Name) + " / RIG"
 		return p, nil
 	}
 	p.chooser = &chooser{wait: spinner.New(), tab: tabAI, ai: ai, aiScanned: true, aiSlot: next + 1, aiBatch: ai.Batch}

@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/toneplan"
@@ -125,6 +127,7 @@ func aiPanel(t *testing.T) panel {
 	p := newPanel(&ready.Mono.Controls, "RIG", ready.Preset)
 	p.width, p.height = 80, 24
 	p.amp = ampPanel(dir).amp
+	ai.baseline = ready.Mono.Settings()
 	p.amp.AI = ai
 	return p
 }
@@ -141,7 +144,7 @@ func TestAINextLive(t *testing.T) {
 			if cmd != nil || p.amp.Next != nil || ai.Slot != slot || got.Master != want.Master || got.Blocks[0].InDB != want.Blocks[0].InDB || p.controls.Muted() != muted {
 				t.Fatal(p.View().Content)
 			}
-			panelView(t, p, "w Next AI", fmt.Sprintf("AI %d/2", slot+1))
+			panelView(t, p, "w Next AI", fmt.Sprintf("AI trial %d/2", slot+1))
 		}
 	}
 }
@@ -604,5 +607,52 @@ func TestAIInvalidatedLoad(t *testing.T) {
 				t.Fatal(p.View().Content)
 			}
 		})
+	}
+}
+
+func TestAISelectionAndSave(t *testing.T) {
+	for _, size := range [][2]int{{38, 10}, {80, 24}} {
+		p := aiPanel(t)
+		p.width, p.height = size[0], size[1]
+		p.amp.RigDir = t.TempDir()
+		p.take.Saving = true
+		sendLibrary(&p, 'w')
+		if p.amp.AI.Slot != 0 {
+			t.Fatal("switched while saving recording")
+		}
+		p.take.Saving = false
+		p.name = strings.Repeat("長い音色", 20)
+		sendLibrary(&p, 'b')
+		deliverAmp(t, &p, sendLibrary(&p, 'A'))
+		p.chooser.ai.Labels[0] = "1 " + p.name
+		p.chooser.ai.Labels[1] = "2 " + p.name
+		panelView(t, p, "Loaded: 長い音色", "Bypass", "Muted", "Selected Loaded", "Enter Load muted", "F5", "Esc")
+		sendLibrary(&p, tea.KeyDown)
+		view := ansi.Strip(panelView(t, p, "› 2 ", "Selected", "Amp+Cab", "Gate", "-2", "dB"))
+		if strings.Contains(view, "Selected Loaded") || p.amp.AI.Slot != 0 {
+			t.Fatal(view)
+		}
+		sendLibrary(&p, tea.KeyEsc)
+		sendLibrary(&p, 'b')
+		panelView(t, p, "AI trial 1/2", "s Save Rig", "w Next AI")
+		sendLibrary(&p, tea.KeyRight)
+		panelView(t, p, "AI edited 1/2")
+		sendLibrary(&p, 's')
+		applyPackMessage(&p, tea.PasteMsg{Content: "試奏"})
+		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+		panelView(t, p, "Saved 試奏.json")
+		sendLibrary(&p, 's')
+		panelView(t, p, "Overwrite Rig?", "試奏.json", "y Overwrite")
+		sendLibrary(&p, tea.KeyEsc)
+		sendLibrary(&p, 'w')
+		if p.hasSavedRig() || strings.Contains(panelView(t, p, "AI edited 2/2"), "試奏") {
+			t.Fatal(p.View().Content)
+		}
+		sendLibrary(&p, 's')
+		applyPackMessage(&p, tea.PasteMsg{Content: "試奏"})
+		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+		if strings.Contains(panelView(t, p, "File exists"), "Saved 試奏") {
+			t.Fatal(p.View().Content)
+		}
 	}
 }

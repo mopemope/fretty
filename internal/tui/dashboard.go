@@ -162,8 +162,15 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if p.hasKnobs() && len(p.mixStages()) > 0 && ansi.StringWidth(load+"  x Mix") <= w {
 		load += "  x Mix"
 	}
-	if p.amp != nil && p.amp.AI != nil && ansi.StringWidth(load+"  w Next AI") <= w {
-		load += "  w Next AI"
+	if p.amp != nil && p.amp.AI != nil {
+		if ansi.StringWidth(load+"  w Next AI") <= w {
+			load += "  w Next AI"
+		} else {
+			load = "o Tones  w Next AI  s Save Rig"
+			if p.hasSavedRig() {
+				load = "o Tones  w Next AI  S Save As"
+			}
+		}
 	}
 	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
 		load = "LOAD    " + load
@@ -308,6 +315,11 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	if row := take(switchDetail); row != "" {
 		required = append(required, row)
+	}
+	if p.page == 0 && p.saveNotice == "" && !p.take.Busy() && !p.stageMix.active && room > 1 {
+		if trial := take(p.aiTrial()); trial != "" {
+			required = append(required, trial)
+		}
 	}
 	if p.stageMix.active && room < 5 || p.stageMix.chain && room < 8 {
 		loads = nil

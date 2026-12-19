@@ -792,8 +792,8 @@ func (p panel) chooserLines(w int, state string) []string {
 	if p.demoTick != nil {
 		return p.demoChoiceLines(w, state)
 	}
-	current := p.name
-	if !p.hasEffects || p.controls.Bypassed() {
+	current := cleanLabel(p.name)
+	if !p.hasEffects {
 		current = "Dry"
 	}
 	title := "Tones  " + state
@@ -805,7 +805,10 @@ func (p panel) chooserLines(w int, state string) []string {
 	if c.editing == "" && p.pendingInput == nil {
 		title += "  m Mute"
 	}
-	lines := []string{title, "Playing: " + current}
+	if p.hasEffects && p.controls.Bypassed() {
+		title += "  Bypass"
+	}
+	lines := []string{title, "Loaded: " + current}
 	if c.hasCab && !c.cab && c.stage == "" && p.height >= 11 {
 		lines = append(lines, "Replaces current Cab: "+p.cabName())
 	}
