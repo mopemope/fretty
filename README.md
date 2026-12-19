@@ -105,11 +105,11 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
 | **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
 
-**Gain A/B** works with a NAM, a Rig or the silent demo. Both memories start with the same INPUT and OUTPUT. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
+**Gain A/B** works with a NAM, a Rig or the silent demo. A saved Rig restores both INPUT/OUTPUT pairs and selects the one active at save time. Older Rigs without A/B data start on A with identical values in B. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
 
-1. On Amp, press `a` to select B. Press ↓ for OUTPUT and tap ← six times to lower B by 6 dB.
+1. On Amp, press `a` if needed to select B. Press ↓ for OUTPUT and tap ← six times to lower B by 6 dB.
 2. Press `a` again to compare with A. Use ↑ to adjust INPUT before the effects. Gate, EQ and stage settings stay the same.
-3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Only the active pair is saved with a Rig.
+3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Demo saves last for the session.
 
 **Enter Chain** from INPUT or OUTPUT selects the first loaded stage. From a knob, press ↑ first. The highlighted card and the marked row identify the same stage. This works on Amp, including `make demo` and `make demo-guitar`.
 
@@ -167,7 +167,7 @@ With your devices [set up](#play-through-your-own-hardware), run `fretty tui`. Y
 1. Open **Tones** as above or via **F1 → Tones → Enter**. **Playing** identifies the current sound. **Selected** follows the arrow. Press **a** for details and credits. My Tones lists standalone NAM captures from `model_dir` and saved Rigs from `rig_dir`. If `rig_dir` is unset, it looks for Rigs directly in the working directory. Press F5 to refresh both. A changed or missing selection needs a new choice.
 2. While muted, use `/` to search the list or select **Open local .nam…** and enter a path relative to the working directory or an absolute path. If you request a text field while live, press `m` to mute and open it or Enter or Esc to cancel. Results and the match count update as you type or paste. Use space-separated words in any order, for example `clean twin`. All words must match, ignoring case, across the filename, parent folder, Rig name or available metadata such as author, make and model. Use ↑/↓ or PgUp/PgDn to browse while typing. Ctrl+U clears the field. Enter applies the filter without loading. Esc restores the previous filter and selection. Inside the field, `m` and `q` are text.
 3. Stop recording with `v` on Amp and wait for saving to finish. **Enter** on a capture or completed path mutes playback, stops the click and checks the file. Esc during preparation leaves the old sound muted. A successful load restarts Amp muted with the same devices, block size, gain targets and tempo. Verify silence and PRE at low volume before pressing **u**. Levels can change substantially.
-4. Press `b` for temporary dry monitoring or choose **Use dry input** to unload the model. Choose again at any time. The choice leaves `model_file`, Rigs and slots untouched. Gain memories reset on restart. A failed replacement open can return to the previous sound muted.
+4. Press `b` for temporary dry monitoring or choose **Use dry input** to unload the model. Choose again at any time. The choice leaves `model_file`, Rigs and slots untouched. Loading a standalone NAM starts A and B at the same gains. A failed replacement open can return to the previous sound muted.
 
 After the AI stages proposals (see [Tone planning](docs/tone.md#optional-f4-handoff)), start muted with `fretty tui --ai` or press **Shift+A** on Amp. The AI tab also opens with `o` then Tab. New proposals trigger a notice within a few seconds. The AI tab opens on the newest set. Use `[` for older sets, `]` for newer ones and ↑↓ for candidates. F5 refreshes without moving your selection. Enter loads muted for a trial. Compare within the loaded set with `w` and save a Rig with `s`. Library F4 puts a proposal into the draft only.
 
@@ -187,7 +187,7 @@ Open **o Tones** again to switch back to a **NAM** row. A standalone NAM inherit
 
 On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with `1`–`4` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
 
-**Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes input and output gain, Gate, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
+**Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes both gain pairs, the A/B selection, Gate, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
 
 Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. The result stays visible until the next key. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.
 
@@ -226,7 +226,7 @@ Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096
 From a standalone NAM on Amp, press **s Save Rig**. This mutes the session. Check the chain, knobs and destination, type a new name and press Enter. Esc cancels before confirmation. Finish recording and wait for any recording save first.
 
 - FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Save As refuses existing filenames.
-- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, master EQ and current input/output gains. Global bypass, mute and the other gain memory are temporary. The app stores click volume and tempo separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
+- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, master EQ and both gain memories with the active selection. Global bypass and mute are temporary. The app stores click volume and tempo separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
 - Keep the original assets in place. The Rig stores relative references and SHA256 hashes. Saving fails if a loaded file changed. Saving leaves the current session muted and does not switch models.
 
 Check the file offline with `fretty rig check --file /path/to/name.json`. See [Rigs and the library](docs/rig.md) for editing and recall.

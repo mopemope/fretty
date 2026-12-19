@@ -14,6 +14,7 @@ const unsavedLoadWarning = "Unsaved · Load discards edits"
 // callbacks just to compare a sound after a stopped switch.
 type ampBaseline struct {
 	input, output int
+	memory        config.GainMemory
 	edit          dsp.Edit
 	rig           *dsp.Rig
 	demo          demoSnapshot
@@ -47,7 +48,7 @@ func (p *panel) attachAmp(port *AmpPort) {
 
 func (p *panel) markAmpClean() {
 	p.chainChanged = false
-	base := &ampBaseline{input: p.input, output: p.output}
+	base := &ampBaseline{memory: p.savedGainMemory(), input: p.input, output: p.output}
 	if p.demoTick != nil {
 		base.demo = p.demoSnapshot(p.demoSource)
 	} else {
@@ -62,16 +63,17 @@ func (p panel) ampUnsaved() bool {
 	if b == nil {
 		return false
 	}
+	gainsChanged := p.input != b.input || p.output != b.output || p.savedGainMemory() != b.memory
 	if p.demoTick != nil {
 		if p.demoNoAmp && p.demoCab == "" && len(p.demoPedals) == 0 {
 			return false
 		}
 		d := b.demo
-		return p.input != b.input || p.output != b.output || p.demoKnobs != d.knobs ||
+		return gainsChanged || p.demoKnobs != d.knobs ||
 			p.demoStages != d.stages || p.demoCab != d.cab || p.demoNoAmp != d.noAmp ||
 			!p.demoNoAmp && p.demoIndex != d.index || p.demoPre != d.pre || !slices.Equal(p.demoPedals, d.pedals)
 	}
-	return p.chainChanged || p.input != b.input || p.output != b.output || p.controls.Settings() != b.edit
+	return p.chainChanged || gainsChanged || p.controls.Settings() != b.edit
 }
 
 // RestoreAmpEdits runs only when opening the replacement stream failed.

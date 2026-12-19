@@ -54,7 +54,7 @@ func TestSaveAmpRig(t *testing.T) {
 	}
 	panelView(t, p, "without a path")
 	sendLibrary(&p, tea.KeyEsc)
-	for _, key := range []rune{tea.KeyRight, tea.KeyDown, tea.KeyLeft, '1', tea.KeyEnter, tea.KeyRight, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight, 'u', 's'} {
+	for _, key := range []rune{tea.KeyLeft, tea.KeyDown, tea.KeyLeft, tea.KeyLeft, 'a', tea.KeyUp, tea.KeyRight, tea.KeyDown, tea.KeyLeft, '1', tea.KeyEnter, tea.KeyRight, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight, 'u', 's'} {
 		sendLibrary(&p, key)
 	}
 	panelView(t, p, "Save Rig", "Open.wav", "Muted")
@@ -84,6 +84,18 @@ func TestSaveAmpRig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	loaded := newPanel(&dsp.Controls{}, "RIG", q)
+	loaded.width, loaded.height = 80, 24
+	loaded.attachAmp(&AmpPort{RigDir: dir})
+	checkUnsaved(t, loaded, false)
+	panelView(t, loaded, "A  -1 dB  [B  +1 dB]", "A  -2 dB  [B  -1 dB]")
+	sendLibrary(&loaded, 'a')
+	if in, out := loaded.controls.GainTargets(); in != -1 || out != -2 {
+		t.Fatal(in, out)
+	}
+	checkUnsaved(t, loaded, true)
+	sendLibrary(&loaded, 'a')
+	checkUnsaved(t, loaded, false)
 	v := m.Settings()
 	if q.Name != "Stage" || q.InputDB != 1 || q.OutputDB != -1 || q.Rig.Gate != v.Gate || q.Rig.Master != v.Master || len(q.Rig.Blocks) != 2 || q.Rig.Blocks[0].SHA256 != m.SessionNAMHash() || q.Rig.Blocks[1].SHA256 != p.amp.Blocks[1].SHA256 {
 		t.Fatal(q, q.Rig)
@@ -139,7 +151,7 @@ func TestDemoSaveRig(t *testing.T) {
 			}
 		}
 	}
-	keys('o', tea.KeyEnter, 'c', tea.KeyDown, tea.KeyEnter, tea.KeyRight, '1', tea.KeyEnter, '2', tea.KeyRight, 'u', 's')
+	keys('o', tea.KeyEnter, 'c', tea.KeyDown, tea.KeyEnter, tea.KeyLeft, 'a', tea.KeyRight, '1', tea.KeyEnter, '2', tea.KeyRight, 'u', 's')
 	panelView(t, p, "Save Rig", "Demo session only", "Muted")
 	keys('q', 'u', 'i', 'e', 't', tea.KeyEnter)
 	panelView(t, p, "Saved", "quiet")
@@ -151,6 +163,10 @@ func TestDemoSaveRig(t *testing.T) {
 	keys(tea.KeyEsc, 'o', tea.KeyDown, tea.KeyEnter, tea.KeyUp, tea.KeyLeft, 'o', tea.KeyEnd)
 	panelView(t, p, "SAVED quiet")
 	keys(tea.KeyEnter)
+	checkUnsaved(t, p, false)
+	if !p.memoryB || p.otherInput != -1 {
+		t.Fatal(p.View().Content)
+	}
 	if p.demoIndex != 0 || p.demoCab != "1×12 Alnico.wav" || p.input != 1 || !p.demoKnobs.enabled || p.demoKnobs.db[1] != 1 {
 		t.Fatal(p.View().Content)
 	}

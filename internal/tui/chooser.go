@@ -389,10 +389,12 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	if p.rig != nil {
 		msg.next.PreviousRig = p.rigSource
 	}
+	msg.next.PreviousRig.GainMemory = p.savedGainMemory()
 	// A stage edit continues this sound. A full load starts a new one.
 	// Either can fail during open, before the next panel is attached.
 	p.amp.resume, p.amp.rollback = nil, p.baseline
 	if c.stage != "" || c.cab || c.removeAt > 0 {
+		msg.next.Preset.GainMemory = p.savedGainMemory()
 		p.amp.resume = p.baseline
 	}
 	msg.next.Notice = c.loadNotice(msg.next.Preset)

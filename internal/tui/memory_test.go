@@ -141,7 +141,7 @@ func TestDemoGainMemory(t *testing.T) {
 	check("[A  +0 dB]  B  +0 dB", "› INPUT")
 	panelView(t, p, "a Switch A/B")
 	key('?')
-	panelView(t, p, "Both start equal", "Only INPUT and OUTPUT switch.")
+	panelView(t, p, "Rigs save both pairs", "Only INPUT and OUTPUT switch.")
 	key('?')
 	key('a')
 	key(tea.KeyDown)
@@ -167,4 +167,24 @@ func TestDemoGainMemory(t *testing.T) {
 	key(tea.KeyEnter)
 	check("[A -20 dB]  B -20 dB", "Muted")
 	checkUnsaved(t, p, false)
+}
+
+func TestUnsavedOtherGain(t *testing.T) {
+	rig, _ := testLibrary(t)
+	rig.browser = nil
+	rig.attachAmp(&AmpPort{RigDir: t.TempDir()})
+	for _, p := range []panel{rig, newDemo()} {
+		p.width, p.height = 80, 24
+		key := func(k rune) { sendLibrary(&p, k) }
+		checkUnsaved(t, p, false)
+		key('a')
+		checkUnsaved(t, p, true)
+		key(tea.KeyRight)
+		key('a')
+		checkUnsaved(t, p, true)
+		key('a')
+		key(tea.KeyLeft)
+		key('a')
+		checkUnsaved(t, p, false)
+	}
 }

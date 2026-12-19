@@ -34,6 +34,8 @@ type rigBackup struct {
 }
 
 type rigReference struct {
+	Memory config.GainMemory `json:"gain_memory,omitzero"`
+
 	Path     string  `json:"path"`
 	Name     string  `json:"name"`
 	InputDB  int     `json:"input_db"`
@@ -102,7 +104,7 @@ func BackupRigs(cfg config.Config, name, out string) error {
 		if err != nil {
 			return err
 		}
-		ref := rigReference{Path: name, Name: p.Name, InputDB: p.InputDB, OutputDB: p.OutputDB, Rig: *p.Rig}
+		ref := rigReference{Memory: p.GainMemory, Path: name, Name: p.Name, InputDB: p.InputDB, OutputDB: p.OutputDB, Rig: *p.Rig}
 		ref.Rig.FullScale = nil
 		for i, block := range ref.Rig.Blocks {
 			ref.Rig.Blocks[i], err = backupBlock(dirs, block)
@@ -242,7 +244,7 @@ func RestoreRigs(dirs config.AssetDirs, file, outDir string) ([]RestoreReference
 	unresolved := false
 	var rigErrs []error
 	for i, ref := range backup.Rigs {
-		p := config.Preset{Name: ref.Name, InputDB: ref.InputDB, OutputDB: ref.OutputDB, Rig: &ref.Rig}
+		p := config.Preset{GainMemory: ref.Memory, Name: ref.Name, InputDB: ref.InputDB, OutputDB: ref.OutputDB, Rig: &ref.Rig}
 		valid := true
 		for j, b := range p.Rig.Blocks {
 			root, err := backupAssetRoot(dirs, b.Kind)

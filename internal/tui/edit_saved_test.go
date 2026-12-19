@@ -83,7 +83,7 @@ func TestEditLoadedRig(t *testing.T) {
 	checkUnsaved(t, p, true)
 	choose(tea.KeyHome)
 	checkUnsaved(t, p, false)
-	keys('1', tea.KeyEnter, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight)
+	keys('a', tea.KeyLeft, 'a', '1', tea.KeyEnter, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight)
 	choose(tea.KeyDown)
 	panelView(t, p, "B.wav", "+1 dB", "Unsaved")
 	keys('s')
@@ -97,6 +97,10 @@ func TestEditLoadedRig(t *testing.T) {
 	deliverAmp(t, &p, sendLibrary(&p, 'y'))
 	checkUnsaved(t, p, false)
 	v := read(src)
+	wantMemory := config.GainMemory{Active: "A", OtherInput: 1, OtherOutput: -12}
+	if v.GainMemory != wantMemory {
+		t.Fatal(v.GainMemory)
+	}
 	b := v.Rig.Blocks
 	if !v.Rig.Gate.Enabled || v.Rig.Master.Bass != 1 || v.Rig.Master.Middle != -1 || v.Rig.Master.Treble != 1 || len(b) != 3 || b[0].Mix != .6 || b[2].ID != "speaker" || filepath.Base(b[2].File) != "B.wav" || b[2].Mix != .8 || b[2].OutDB != -2 || v.InputDB != 2 || v.OutputDB != -12 {
 		t.Fatal(v.Rig)
@@ -112,7 +116,7 @@ func TestEditLoadedRig(t *testing.T) {
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
 	checkUnsaved(t, p, false)
 	copyPath := filepath.Join(dir, "Bare.json")
-	if len(read(copyPath).Rig.Blocks) != 2 || len(read(src).Rig.Blocks) != 3 {
+	if read(copyPath).GainMemory != wantMemory || len(read(copyPath).Rig.Blocks) != 2 || len(read(src).Rig.Blocks) != 3 {
 		t.Fatal("save as")
 	}
 	choose(tea.KeyHome)

@@ -16,6 +16,7 @@ import (
 // Drafts may be empty or have an incomplete split. They are never playback
 // presets. Save and playback still perform their own asset validation.
 type backup struct {
+	Memory                   config.GainMemory `json:"gain_memory,omitzero"`
 	Version                  int
 	Name                     string
 	InputDB, OutputDB, Index int
@@ -60,7 +61,7 @@ func (s *Session) BackupDraft(d *Draft) error {
 			b.Source = ""
 		}
 	}
-	data, err := json.Marshal(backup{1, q.Name, q.InputDB, q.OutputDB, d.Index, *q.Rig})
+	data, err := json.Marshal(backup{q.GainMemory, 1, q.Name, q.InputDB, q.OutputDB, d.Index, *q.Rig})
 	if err != nil {
 		return err
 	}
@@ -105,5 +106,5 @@ func (s *Session) ReadBackup() (config.Preset, int, error) {
 			return empty, 0, bad
 		}
 	}
-	return config.Preset{Name: v.Name, InputDB: v.InputDB, OutputDB: v.OutputDB, Rig: &v.Rig}, v.Index, nil
+	return config.Preset{Name: v.Name, GainMemory: v.Memory, InputDB: v.InputDB, OutputDB: v.OutputDB, Rig: &v.Rig}, v.Index, nil
 }

@@ -99,12 +99,32 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 		return r
 	}, name)
 	// Match the old attenuation at startup, then keep click gain independent.
-	return panel{
+	p := panel{
 		tunerNow: time.Now, tunerA4: tuner.DefaultA4,
 		rigSource: preset, editor: editor{rig: preset.Rig}, click: new(library.DefaultClick(preset.OutputDB)), controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
 		input: preset.InputDB, output: preset.OutputDB,
-		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
+	p.restoreGainMemory(preset.GainMemory)
+	return p
+}
+
+func (p *panel) restoreGainMemory(g config.GainMemory) {
+	p.memoryB = g.Active == "B"
+	if g.Active == "" {
+		p.otherInput, p.otherOutput = p.input, p.output
+	} else {
+		p.otherInput, p.otherOutput = g.OtherInput, g.OtherOutput
+	}
+}
+
+func (p panel) savedGainMemory() config.GainMemory {
+	active := "A"
+	if p.memoryB {
+		active = "B"
+	} else if p.input == p.otherInput && p.output == p.otherOutput {
+		return config.GainMemory{}
+	}
+	return config.GainMemory{Active: active, OtherInput: p.otherInput, OtherOutput: p.otherOutput}
 }
 
 func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, latest func() tuner.Reading, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings) error {
