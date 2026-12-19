@@ -626,6 +626,14 @@ func (b *browser) filterQueryHistory() {
 	}
 }
 
+func (b *browser) editPrompt(msg tea.Msg) {
+	before := b.text
+	b.text = b.input.edit(before, msg, library.QueryInputLimit)
+	if b.prompt == "Filter" && before != b.text {
+		b.filterQueryHistory()
+	}
+}
+
 func (b *browser) moveQueryHistory(key string) {
 	history := b.historyMatches
 	if key == "up" {
@@ -925,7 +933,6 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if msg.IsRepeat && (key == "enter" || key == "esc") {
 			return p, nil
 		}
-		before := b.text
 		switch key {
 		case "up", "down":
 			if b.prompt == "Filter" {
@@ -942,7 +949,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "ctrl+d", "ctrl+x":
 			if b.prompt != "Filter" {
 				// Name, Save As and Pitch keep the text field's forward delete.
-				b.text = b.input.edit(b.text, msg, library.QueryInputLimit)
+				b.editPrompt(msg)
 				break
 			}
 			if !msg.IsRepeat {
@@ -968,7 +975,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "delete":
 			if b.prompt != "Filter" || b.historyPos == 0 {
 				// Delete removes a search only while one is selected.
-				b.text = b.input.edit(b.text, msg, library.QueryInputLimit)
+				b.editPrompt(msg)
 				break
 			}
 			if !msg.IsRepeat {
@@ -980,9 +987,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			b.prompt = ""
 			switch action {
 			case "Filter":
-				view := b.view()
-				view.SetQuery(value)
-				s.SetView(libraryKinds[b.tab], view)
+				s.CommitQuery(libraryKinds[b.tab], value)
 				b.filter()
 				b.saveSelection("")
 			case "Pitch":
@@ -1001,10 +1006,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return p, func() tea.Msg { return libraryResult{saved: value, err: library.SaveAs(dir, value, q)} }
 			}
 		default:
-			b.text = b.input.edit(b.text, msg, library.QueryInputLimit)
-		}
-		if b.prompt == "Filter" && before != b.text {
-			b.filterQueryHistory()
+			b.editPrompt(msg)
 		}
 		return p, nil
 	}

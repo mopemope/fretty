@@ -695,3 +695,51 @@ func TestRigSlotsSelection(t *testing.T) {
 	check(1, RigSlotEmpty, "")
 	check(2, RigSlotChanged, "")
 }
+
+func TestRestoreInvalidActiveQuery(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	c := &Catalog{roots: []string{t.TempDir()}}
+	s := &Session{Catalog: c}
+	s.SetView("nam", TabView{Query: "bad\nfilter", QueryHistory: []string{"clean"}, FavoritesOnly: true})
+	s.SetView("ir", TabView{Query: strings.Repeat("x", QueryInputLimit+1), RecentFirst: true})
+	legacy := strings.Repeat("x", QueryInputLimit-1) + "春"
+	s.SetView("rig", TabView{Query: legacy})
+	if err := s.SaveSelection(); err != nil {
+		t.Fatal(err)
+	}
+	next := &Session{Catalog: c}
+	if err := next.readSelection(); err != nil {
+		t.Fatal(err)
+	}
+	if v := next.View("nam"); v.Query != "" || !v.FavoritesOnly || !slices.Equal(v.QueryHistory, []string{"clean"}) {
+		t.Errorf("current format: %+v", v)
+	}
+	if v := next.View("ir"); v.Query != "" || !v.RecentFirst || len(v.QueryHistory) != 0 {
+		t.Errorf("legacy format: %+v", v)
+	}
+	if v := next.View("rig"); v.Query != legacy || !slices.Equal(v.QueryHistory, []string{legacy}) {
+		t.Error("lost final multibyte character", v)
+	}
+}
+
+func TestCommitQueryPrunesOnlyMatchingDeletion(t *testing.T) {
+	s := &Session{}
+	tabs := []string{"nam"}
+	s.CommitQuery("nam", "clean")
+	s.DeleteQueries(tabs, "clean")
+	s.CommitQuery("nam", "clean")
+	if s.CanUndoQueryDeletion() {
+		t.Fatal("repeated search left an empty undo step")
+	}
+	s.DeleteQueries(tabs, "clean")
+	s.UndoQueryDeletion()
+	s.CommitQuery("nam", "")
+	s.CommitQuery("ir", "clean")
+	if !s.CanRedoQueryDeletion() {
+		t.Fatal("clearing a filter or searching another tab discarded redo")
+	}
+	s.CommitQuery("nam", "clean")
+	if s.CanRedoQueryDeletion() {
+		t.Fatal("repeated search left an empty redo step")
+	}
+}
