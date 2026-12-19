@@ -53,7 +53,19 @@ func readAIProposal(ctx context.Context, modelDir, irDir string, fullScale *floa
 		preset.Rig.FullScale = fullScale
 		m, amp := preset.Rig.Master, preset.Rig.Blocks[0]
 		ai.Presets = append(ai.Presets, preset)
-		ai.Labels = append(ai.Labels, fmt.Sprintf("%d %s EQ %+d/%+d/%+d IN %+d", i+1, filepath.Base(amp.File), m.Bass, m.Middle, m.Treble, amp.InDB))
+		label := fmt.Sprintf("%d %s EQ %+d/%+d/%+d IN %+d", i+1, filepath.Base(amp.File), m.Bass, m.Middle, m.Treble, amp.InDB)
+		if spec.Version == 3 {
+			variant := spec.Variant
+			if variant == "" {
+				variant = "Custom"
+			}
+			gate := "off"
+			if preset.Rig.Gate.Enabled {
+				gate = fmt.Sprint(preset.Rig.Gate.Threshold)
+			}
+			label = fmt.Sprintf("%d %s IN%+d EQ%+d/%+d/%+d G%s %s", i+1, variant, amp.InDB, m.Bass, m.Middle, m.Treble, gate, filepath.Base(amp.File))
+		}
+		ai.Labels = append(ai.Labels, label)
 	}
 	return ai, nil
 }
@@ -217,8 +229,11 @@ func sameAssets(a, b config.Preset) bool {
 
 func liveRiseOK(current, target config.Preset) bool {
 	a, b := current.Rig.Master, target.Rig.Master
-	return b.Bass-a.Bass <= aiLiveRiseDB && b.Middle-a.Middle <= aiLiveRiseDB &&
-		b.Treble-a.Treble <= aiLiveRiseDB && target.Rig.Blocks[0].InDB-current.Rig.Blocks[0].InDB <= aiLiveRiseDB
+	// Never open a closed gate live. Count simultaneous boosts together
+	// without assuming that cuts elsewhere will cancel them out.
+	rise := max(0, b.Bass-a.Bass) + max(0, b.Middle-a.Middle) + max(0, b.Treble-a.Treble) +
+		max(0, target.Rig.Blocks[0].InDB-current.Rig.Blocks[0].InDB)
+	return current.Rig.Gate == target.Rig.Gate && rise <= aiLiveRiseDB
 }
 
 func (p panel) nextAI() (tea.Model, tea.Cmd) {

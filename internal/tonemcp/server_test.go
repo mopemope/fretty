@@ -401,8 +401,8 @@ func TestDownloadTools(t *testing.T) {
 				t.Fatal(list)
 			}
 			a := list.Downloads[0].Amp
-			args := fmt.Sprintf(`{"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, a.ID, a.SHA)
-			if r := call("tone_guide", args); r.PlanResult == nil || toneplan.LatestBatchID() != "" {
+			args := fmt.Sprintf(`{"style":"metal","amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, a.ID, a.SHA)
+			if r := call("tone_guide", args); r.PlanResult == nil || r.PlanResult.Plans[0].Variant != "Tight" || toneplan.LatestBatchID() != "" {
 				t.Fatal(r)
 			}
 			r := call("tone_prepare", args)

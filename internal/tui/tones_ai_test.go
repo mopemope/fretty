@@ -357,17 +357,33 @@ func TestTonesAIDownload(t *testing.T) {
 		t.Fatal(files)
 	}
 	a := files.Downloads[0].Amp
-	r := toneplan.Execute(t.Context(), "prepare", fmt.Appendf(nil, `{"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, a.ID, a.SHA))
+	r := toneplan.Execute(t.Context(), "prepare", fmt.Appendf(nil, `{"style":"metal","amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, a.ID, a.SHA))
 	r.Stage()
 	if r.Batch == "" {
 		t.Fatal(r)
 	}
 	p := ampPanel("")
 	deliverAmp(t, &p, sendLibrary(&p, 'A'))
-	panelView(t, p, "trial.nam")
+	p.width = 80
+	panelView(t, p, "trial.nam", "Tight", "G-48")
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
 	if !p.muted || p.amp.Next == nil || p.amp.Next.Preset.Rig.Blocks[0].File != file {
 		t.Fatal("no muted Downloads load")
+	}
+	rig := p.amp.Next.Preset.Rig
+	if !rig.Gate.Enabled || rig.Gate.Threshold != -48 || rig.Blocks[0].InDB != 3 || rig.Master.Middle != -1 {
+		t.Fatal(rig)
+	}
+	catalog, err := library.ScanConfig(config.Config{AssetDirs: config.AssetDirs{ModelDir: t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := readProposals(catalog, p.amp.Next.Preset, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.losses[0]) != 0 || len(view.losses[2]) != 1 || view.losses[2][0] != "Gate" {
+		t.Fatal(view.losses)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
 		t.Fatal(entries, err)
@@ -384,4 +400,23 @@ func TestTonesAIDownload(t *testing.T) {
 	p = ampPanel("")
 	deliverAmp(t, &p, sendLibrary(&p, 'A'))
 	panelView(t, p, "unavailable")
+}
+
+func TestAINextMutedOnGateOrCombinedRise(t *testing.T) {
+	for _, gate := range []bool{true, false} {
+		p := aiPanel(t)
+		p.mute(false)
+		target := p.amp.AI.Presets[1].Rig
+		if gate {
+			target.Gate.Enabled = true
+			target.Gate.Threshold = -48
+		} else {
+			target.Master.Bass = 2
+			target.Blocks[0].InDB = 2
+		}
+		deliverAmp(t, &p, sendLibrary(&p, 'w'))
+		if !p.muted || p.amp.Next == nil || !p.amp.Next.Mono.Muted() || p.amp.Next.Preset.Rig.Gate != target.Gate {
+			t.Fatal(p.View().Content)
+		}
+	}
 }

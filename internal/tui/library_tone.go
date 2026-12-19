@@ -17,7 +17,7 @@ type proposalView struct {
 	*libraryPaths
 	batch   toneplan.Batch
 	presets []config.Preset
-	losses  []string
+	losses  [][]string
 	confirm int // 1-based slot, zero while browsing
 }
 
@@ -74,12 +74,14 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 	for i, s := range batch.Plans {
 		p, err := toneplan.Resolve(c, s, base)
 		view.presets = append(view.presets, p)
+		var losses []string
 		status := "OK"
 		if err != nil {
 			status = "No"
-		} else if view.losses == nil {
-			view.losses = proposalLosses(base, p)
+		} else {
+			losses = proposalLosses(base, p)
 		}
+		view.losses = append(view.losses, losses)
 		nam, cab := "N", "None"
 		if s.Amp.ID != "" {
 			nam = "Y"
@@ -91,7 +93,7 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 		}
 
 		// Batches already validated the settings, including all refinement steps.
-		next, gain, _, settingsErr := s.Settings()
+		next, gain, gate, _, settingsErr := s.Settings()
 		if settingsErr != nil {
 			return nil, settingsErr
 		}
@@ -113,6 +115,8 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 			step := s.Steps[len(s.Steps)-1]
 			label, value := "NAM input", gain
 			switch step.Field {
+			case "gate_threshold_db":
+				label, value = "Gate threshold", gate.Threshold
 			case "bass_db":
 				label, value = "Final EQ bass", next.Bass
 			case "middle_db":
@@ -121,6 +125,10 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 				label, value = "Final EQ treble", next.Treble
 			}
 			reason = fmt.Sprintf("%s %+d dB (now %+d dB)", label, step.Delta, value)
+		case s.Style != "":
+			reason = s.Style + " / " + s.Variant
+		case s.Version == 3:
+			reason = "Custom gain, EQ and Gate"
 		case s.Bass != 0:
 			reason = "Compare bass in the final EQ"
 		case s.Treble != 0:
@@ -129,6 +137,9 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 			reason = "Compare amp drive"
 		}
 		view.text = append(view.text, fmt.Sprintf("%d %s", i+1, reason))
+		if gate.Enabled {
+			view.text = append(view.text, fmt.Sprintf("Gate threshold %+d dB", gate.Threshold))
+		}
 		if len(s.Warnings) > 0 {
 			view.text = append(view.text, "Warning: roles are self-reported. Check volume and tone separately.")
 		}
@@ -192,10 +203,10 @@ func (v *proposalView) confirmation(title string, dirty bool, width int) []strin
 		question = "Lose unsaved changes? " + question
 	}
 	lines := []string{title, fmt.Sprintf("Proposal %d", v.confirm), question, v.fixed[0], v.fixed[v.confirm]}
-	if len(v.losses) > 0 {
+	if losses := v.losses[v.confirm-1]; len(losses) > 0 {
 		lines = append(lines, "These settings will be lost")
-		row := v.losses[0]
-		for _, name := range v.losses[1:] {
+		row := losses[0]
+		for _, name := range losses[1:] {
 			if ansi.StringWidth(row+" / "+name) > width {
 				lines = append(lines, row)
 				row = name
@@ -226,7 +237,7 @@ func (b *browser) proposalKey(key string) tea.Cmd {
 	if i >= len(v.presets) || v.presets[i].Rig == nil {
 		return nil
 	}
-	if b.unsaved() || len(v.losses) > 0 {
+	if b.unsaved() || len(v.losses[i]) > 0 {
 		v.confirm = i + 1
 		return nil
 	}

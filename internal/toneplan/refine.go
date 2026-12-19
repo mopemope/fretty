@@ -64,7 +64,9 @@ func Refine(c *library.Catalog, r Refinement) Result {
 	specs := []PlanSpec{base}
 	for _, d := range r.Deltas {
 		next := base
-		next.Version = 2
+		if base.Version != 3 {
+			next.Version = 2
+		}
 		next.Steps = append(slices.Clip(base.Steps), Adjustment{r.Field, d})
 		next.Reason, next.Warnings = "", nil
 		specs = append(specs, next)
@@ -72,28 +74,42 @@ func Refine(c *library.Catalog, r Refinement) Result {
 	return Plan(c, specs)
 }
 
-// Settings returns final EQ, NAM input gain and reason without resolving assets. Validate
+// Settings returns final EQ, NAM input gain, Gate and reason without resolving assets. Validate
 // intermediate settings too, including steps supplied via evaluate or F4.
-func (s PlanSpec) Settings() (dsp.Master, int, string, error) {
-	m := dsp.Master{Bass: s.Bass, Treble: s.Treble}
+func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
+	m := dsp.Master{Bass: s.Bass, Middle: s.Middle, Treble: s.Treble}
+	gate := dsp.DefaultGate()
 	gain := s.Gain
 	switch s.Version {
 	case 1:
 		if s.Steps != nil {
-			return m, gain, "", Invalid
+			return m, gain, gate, "", Invalid
 		}
 	case 2:
 		if len(s.Steps) == 0 || len(s.Steps) > MaxSteps {
-			return m, gain, "", Invalid
+			return m, gain, gate, "", Invalid
+		}
+	case 3:
+		if !s.validVoice() || len(s.Steps) > MaxSteps {
+			return m, gain, gate, "", Invalid
+		}
+		if s.GateDB != 0 {
+			gate.Enabled = true
+			gate.Threshold = s.GateDB
 		}
 	default:
-		return m, gain, "", Invalid
+		return m, gain, gate, "", Invalid
 	}
-	if s.Bass != 0 && s.Treble != 0 || gain != 0 && (s.Bass != 0 || s.Treble != 0) {
-		return m, gain, "", Invalid
+	if s.Version != 3 && (s.Middle != 0 || s.GateDB != 0 || s.Style != "" || s.Variant != "" ||
+		s.Bass != 0 && s.Treble != 0 || gain != 0 && (s.Bass != 0 || s.Treble != 0)) {
+		return m, gain, gate, "", Invalid
 	}
 	reason := "基準"
 	switch {
+	case s.Style != "":
+		reason = s.Style + " / " + s.Variant
+	case s.Version == 3:
+		reason = "Gain・EQ・Gate の組み合わせ"
 	case s.Bass != 0:
 		reason = "最終 EQ で低域の量を比較"
 	case s.Treble != 0:
@@ -103,14 +119,14 @@ func (s PlanSpec) Settings() (dsp.Master, int, string, error) {
 	}
 	valid := func() bool {
 		return m.Bass >= -15 && m.Bass <= 15 && m.Middle >= -15 && m.Middle <= 15 &&
-			m.Treble >= -15 && m.Treble <= 15 && gain >= dsp.MinGainDB && gain <= dsp.MaxGainDB
+			m.Treble >= -15 && m.Treble <= 15 && gain >= dsp.MinGainDB && gain <= dsp.MaxGainDB && gate.Threshold >= -100 && gate.Threshold < 0
 	}
 	if !valid() {
-		return m, gain, "", Unsupported
+		return m, gain, gate, "", Unsupported
 	}
 	for _, step := range s.Steps {
 		if step.Delta == 0 || step.Delta < -3 || step.Delta > 3 {
-			return m, gain, "", Invalid
+			return m, gain, gate, "", Invalid
 		}
 		var target *int
 		var label string
@@ -121,25 +137,30 @@ func (s PlanSpec) Settings() (dsp.Master, int, string, error) {
 			target, label = &m.Middle, "最終 EQ 中域"
 		case "treble_db":
 			target, label = &m.Treble, "最終 EQ 高域"
+		case "gate_threshold_db":
+			if !gate.Enabled {
+				return m, gain, gate, "", Invalid
+			}
+			target, label = &gate.Threshold, "Gate 閾値"
 		case "amp_gain_db":
 			target, label = &gain, "NAM 入力"
 		default:
-			return m, gain, "", Invalid
+			return m, gain, gate, "", Invalid
 		}
 		*target += step.Delta
 		if !valid() {
-			return m, gain, "", outOfRange
+			return m, gain, gate, "", outOfRange
 		}
 		reason = fmt.Sprintf("%s %+d dB（調整後 %+d dB）", label, step.Delta, *target)
 	}
-	return m, gain, reason, nil
+	return m, gain, gate, reason, nil
 }
 
-// A v2 comparison must have the shape returned by Refine. Individual
+// A refined comparison must have the shape returned by Refine. Individual
 // validation cannot catch a swapped control or an edit to an earlier step.
 // Check before measurement, since Stage later removes ineligible slots.
 func validComparison(plans []PlanSpec) bool {
-	if !slices.ContainsFunc(plans, func(s PlanSpec) bool { return s.Version == 2 }) {
+	if !slices.ContainsFunc(plans, func(s PlanSpec) bool { return len(s.Steps) > 0 }) {
 		return true
 	}
 	if len(plans) < 2 {
@@ -147,10 +168,12 @@ func validComparison(plans []PlanSpec) bool {
 	}
 	base := plans[0]
 	n := len(base.Steps)
+	version := max(2, base.Version)
 	var first Adjustment
 	for i, p := range plans[1:] {
-		if p.Version != 2 || p.Amp != base.Amp || (p.Cab == nil) != (base.Cab == nil) ||
+		if p.Version != version || p.Amp != base.Amp || (p.Cab == nil) != (base.Cab == nil) ||
 			p.Cab != nil && *p.Cab != *base.Cab ||
+			p.Style != base.Style || p.Variant != base.Variant || p.GateDB != base.GateDB || p.Middle != base.Middle ||
 			p.Bass != base.Bass || p.Treble != base.Treble || p.Gain != base.Gain ||
 			len(p.Steps) != n+1 || !slices.Equal(p.Steps[:n], base.Steps) {
 			return false

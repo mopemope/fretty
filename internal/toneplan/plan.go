@@ -162,6 +162,10 @@ type PlanSpec struct {
 	Version  int          `json:"version"`
 	Amp      Ref          `json:"amp"`
 	Cab      *Ref         `json:"cab,omitempty"`
+	Style    string       `json:"style,omitempty"`
+	Variant  string       `json:"variant,omitempty"`
+	Middle   int          `json:"middle_db,omitzero"`
+	GateDB   int          `json:"gate_threshold_db,omitzero"`
 	Bass     int          `json:"bass_db,omitzero"`
 	Treble   int          `json:"treble_db,omitzero"`
 	Gain     int          `json:"amp_gain_db,omitzero"`
@@ -238,7 +242,7 @@ func (a *Resolver) Resolve(ctx context.Context, s PlanSpec, base config.Preset) 
 	if ctx.Err() != nil {
 		return zero, cancelled
 	}
-	master, gain, _, err := s.Settings()
+	master, gain, gate, _, err := s.Settings()
 	if err != nil {
 		return zero, err
 	}
@@ -262,7 +266,7 @@ func (a *Resolver) Resolve(ctx context.Context, s PlanSpec, base config.Preset) 
 		return zero, err
 	}
 	amp.InDB = gain
-	rig := &dsp.Rig{Blocks: []dsp.Block{amp}, Gate: dsp.DefaultGate(), Master: master}
+	rig := &dsp.Rig{Blocks: []dsp.Block{amp}, Gate: gate, Master: master}
 	if base.Rig != nil {
 		rig.FullScale = base.Rig.FullScale
 		for i, old := range base.Rig.Blocks {
@@ -288,7 +292,7 @@ func (a *Resolver) Resolve(ctx context.Context, s PlanSpec, base config.Preset) 
 	return p, nil
 }
 func (s PlanSpec) annotated() (PlanSpec, error) {
-	_, _, reason, err := s.Settings()
+	_, _, _, reason, err := s.Settings()
 	if err != nil {
 		return PlanSpec{}, err
 	}
