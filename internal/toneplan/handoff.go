@@ -132,8 +132,12 @@ func store(plans []PlanSpec) (string, error) {
 		return "", err
 	}
 	defer dir.Close()
-	if len(files) >= maxBatches {
-		return "", unavailable
+	// Keep the newest sets. Waiting for expiry would block every new
+	// proposal for up to a day. The AI tab reports a removed set as expired.
+	for _, old := range files[min(len(files), maxBatches-1):] {
+		if err := os.Remove(filepath.Join(dir.Name(), old.Name())); err != nil {
+			return "", err
+		}
 	}
 	b := Batch{ID: rand.Text(), Plans: plans}
 	data, err := json.Marshal(b)
