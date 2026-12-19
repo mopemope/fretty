@@ -108,7 +108,8 @@ type Session struct {
 	PackRestart   *PackRestart
 	BeforePreview *Performance
 	Clock         int
-	TunerA4       int `json:"-"` // UI only, carried across Rig switches
+	TunerA4       int  `json:"-"` // UI only, carried across Rig switches
+	ClickDB       *int `json:"-"` // UI only, carried across Rig switches
 	writer        *selectionWriter
 }
 

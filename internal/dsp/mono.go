@@ -102,7 +102,6 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 	enabled := play&audible != 0
 	dry := generation%2 != 0 || m.Bypassed()
 	m.applyGains(m.gains.Load(), enabled)
-	clickGain := m.outputGain
 	if enabled {
 		for i := range dst {
 			gain := m.inputGain.next()
@@ -183,7 +182,7 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 	}
 	if enabled && generation%2 == 0 && play&tempoMask != 0 && len(dst) > 0 {
 		session, beat := m.click.session, m.click.beat
-		m.click.mix(dst, right, play, clickGain)
+		m.click.mix(dst, right, play, coefficients[int(m.clickDB.Load())-MinGainDB])
 		if session != m.click.session || beat != m.click.beat {
 			m.clickBeat.Store(m.click.session*newBeat | uint32(m.click.beat+1))
 		}

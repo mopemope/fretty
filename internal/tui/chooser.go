@@ -35,6 +35,7 @@ type AmpPort struct {
 	FullScale                 *float64
 	PrepareCab                func(string, string) (*dsp.Mono, error)
 	BPM                       int
+	ClickDB                   *int
 	Prepare                   func(config.Preset, string) (*dsp.Mono, error)
 	Next                      *AmpRestart
 	cache                     library.NAMCache

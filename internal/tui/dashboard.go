@@ -230,13 +230,22 @@ func (p panel) clickLine(w int) string {
 			line += fmt.Sprintf("  Beat %d/4", beat)
 		}
 	}
-	if !p.stageMix.chain {
-		line += "  [ ]"
-		if len(line+" Tempo") <= w {
-			line += " Tempo"
-		}
+	level := fmt.Sprintf("%+ddB", *p.clickDB)
+	tempo := "  [ ] Tempo"
+	if p.stageMix.chain {
+		tempo = ""
 	}
-	return line
+	if full := line + tempo + "  , . Vol " + level; len(full) <= w {
+		return full
+	}
+	line = strings.ReplaceAll(line, "  ", " ")
+	if !p.stageMix.chain && !p.clicking {
+		line += " [ ]"
+	}
+	if len(line+" ,. "+level) <= w {
+		return line + " ,. " + level
+	}
+	return line + " " + level
 }
 
 func (p panel) playingLines(w int, state string) []string {
@@ -452,7 +461,7 @@ func (p panel) playingLines(w int, state string) []string {
 	if room >= 3 && p.page == 0 && !focused {
 		hint := "←→ Adjust input before effects"
 		if p.outputSelected {
-			hint = "←→ Adjust final output level"
+			hint = "←→ Adjust guitar output level"
 		}
 		if p.amp != nil && !p.hasEffects && p.canNavigate() && p.amp.Disabled == "" {
 			hint = "o Tones → Choose a NAM → Enter"

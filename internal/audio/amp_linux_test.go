@@ -214,7 +214,7 @@ func TestAmpRestart(t *testing.T) {
 				write(cfg.ModelFile, "broken")
 				send("b")
 			}
-			send("uk]" + strings.Repeat("\x1b[C", 3) + "\t" + strings.Repeat("\x1b[D", 18))
+			send("uk],," + strings.Repeat("\x1b[C", 3) + "\t" + strings.Repeat("\x1b[D", 18))
 			if mode == "cab" {
 				send("c")
 				wait("cab.wav")
@@ -240,7 +240,7 @@ func TestAmpRestart(t *testing.T) {
 				send("q")
 			default:
 				frame := wait("o Tones")
-				for _, label := range []string{"Muted", "u Unmute", "+3 dB", "-18 dB", "121 BPM"} {
+				for _, label := range []string{"Muted", "u Unmute", "+3 dB", "-18 dB", "121 BPM", "-2dB"} {
 					if !strings.Contains(frame, label) {
 						t.Fatalf("missing %s %q", label, frame)
 					}

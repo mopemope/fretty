@@ -9,7 +9,9 @@ Press t for the tuner. When live, you hear dry sound with gains. F6 cycles stand
 On Amp with real input, check silence and PRE at low volume, then press `u` to unmute and `k` to start. Press `k` again to stop. The silent demo, riff playback and Compare have no click. In Tones, `k` keeps a NAM. Close Tones to control the click.
 
 - The tempo starts at 120 BPM. Use `[` to slow down or `]` to speed up by 1 BPM (40–240), even while muted. Leave Chain first, where these keys move pedals.
-- `Beat 1/4` through `Beat 4/4` follow the audio processor. The first beat is accented. If the click is hard to hear, pause your playing and watch POST. Lower OUTPUT settings also attenuate the click.
+- `Beat 1/4` through `Beat 4/4` follow the audio processor. The first beat is accented. If the click is hard to hear, pause your playing and watch POST.
+- Press `,` to lower the click or `.` to raise it by 1 dB (−60 to +12 dB). You can set it while muted. During playback the next beat uses the new level.
+- The click starts at the initial OUTPUT gain, capped at 0 dB. After startup, OUTPUT and gain A/B affect only the guitar. The click level lasts until you exit and applies to recordings too.
 - Muting, losing focus, shrinking below 38×10 or entering Tuner stops the click. Pressing `k` while muted leaves it off. Once live again, press `k` to restart on beat one.
 
 ## Recording

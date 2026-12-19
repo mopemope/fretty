@@ -121,3 +121,50 @@ func TestClickFeedback(t *testing.T) {
 	m.Process(block[:], nil)
 	check("Beat 1/4")
 }
+
+func TestClickVolume(t *testing.T) {
+	var m dsp.Mono
+	m.SetGains(3, -18)
+	p := newPanel(&m.Controls, "Amp", config.Preset{InputDB: 3, OutputDB: -18})
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	p.width, p.height = 38, 10
+	key := func(k rune) { next, _ := p.Update(tea.KeyPressMsg{Code: k}); p = next.(panel) }
+	check := func(label string) {
+		t.Helper()
+		if view := ansi.Strip(p.View().Content); !strings.Contains(view, label) {
+			t.Fatal(label, view)
+		}
+		if in, out := m.GainTargets(); in != 3 || out != -18 || p.bpm != 120 {
+			t.Fatal(in, out, p.bpm)
+		}
+	}
+	check("-18dB")
+	for range 80 {
+		key(',')
+	}
+	check("-60dB")
+	if !m.Muted() || p.clicking {
+		t.Fatal("volume started playback")
+	}
+	for range 40 {
+		key('.')
+	}
+	key('u')
+	key('k')
+	var out [240]float32
+	m.Process(out[:], nil)
+	if out[0] != float32(.032)*float32(.1) {
+		t.Fatal(out[0])
+	}
+	for range 80 {
+		key('.')
+	}
+	check("+12dB")
+	check("Beat 1/4")
+	m.Process(out[:], nil)
+	if out[0] != 0 {
+		t.Fatal("volume restarted beat")
+	}
+	key('m')
+	check("+12dB")
+}

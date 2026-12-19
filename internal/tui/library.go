@@ -102,6 +102,10 @@ type browser struct {
 
 func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	p.browser = newBrowser(s, q)
+	if s.ClickDB == nil {
+		s.ClickDB = p.clickDB
+	}
+	p.clickDB = s.ClickDB
 	p.resumePack()
 	if s.TunerA4 != 0 {
 		p.tunerA4 = s.TunerA4

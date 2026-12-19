@@ -37,6 +37,7 @@ type panel struct {
 
 	pendingInput             *tea.KeyPressMsg
 	bpm                      int
+	clickDB                  *int
 	clicking, clickHint      bool
 	otherInput, otherOutput  int
 	memoryB                  bool
@@ -93,10 +94,11 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 		}
 		return r
 	}, name)
+	// Match the old attenuation at startup, then keep click gain independent.
 	return panel{
 		tunerNow: time.Now, tunerA4: tuner.DefaultA4,
 		rigSource: preset, editor: editor{rig: preset.Rig}, bpm: 120, controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
-		input: preset.InputDB, output: preset.OutputDB,
+		input: preset.InputDB, output: preset.OutputDB, clickDB: new(min(0, preset.OutputDB)),
 		otherInput: preset.InputDB, otherOutput: preset.OutputDB,
 	}
 }
@@ -107,6 +109,10 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	model.amp = amp
 	if amp != nil {
 		model.bpm = amp.BPM
+		if amp.ClickDB == nil {
+			amp.ClickDB = model.clickDB
+		}
+		model.clickDB = amp.ClickDB
 	}
 	if session == nil && comparison == nil {
 		model.recorder = rec
@@ -569,7 +575,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !msg.IsRepeat {
 				p.toggleRecording()
 			}
-		case "k", "[", "]":
+		case "k", "[", "]", ",", ".":
 			if p.latest != nil {
 				p.clickHint = true
 				switch key {
@@ -578,12 +584,17 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						return p, nil
 					}
 					p.clicking = !p.clicking
+				case ",":
+					*p.clickDB = max(dsp.MinGainDB, *p.clickDB-1)
+				case ".":
+					*p.clickDB = min(dsp.MaxGainDB, *p.clickDB+1)
 				case "[":
 					p.bpm = max(dsp.MinBPM, p.bpm-1)
 				case "]":
 					p.bpm = min(dsp.MaxBPM, p.bpm+1)
 				}
 				if p.clicking {
+					p.controls.SetClickGain(*p.clickDB)
 					p.controls.SetMetronome(p.bpm)
 				} else {
 					p.controls.SetMetronome(0)
