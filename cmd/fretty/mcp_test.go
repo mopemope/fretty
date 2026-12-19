@@ -391,3 +391,23 @@ func snapshotToneFiles(t *testing.T, models string) map[string]string {
 	}
 	return files
 }
+
+func TestMCPReportsInputError(t *testing.T) {
+	in, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	stdin := os.Stdin
+	os.Stdin = in
+	defer func() { os.Stdin = stdin }()
+	go func() {
+		// A line over the 32 KiB limit ends the session.
+		fmt.Fprintln(w, strings.Repeat("x", 40<<10))
+		w.Close()
+	}()
+	var out, stderr bytes.Buffer
+	if code := run([]string{"mcp", "--stdio"}, &out, &stderr); code != 1 || out.Len() != 0 || !strings.HasPrefix(stderr.String(), "mcp: ") {
+		t.Fatalf("code=%d out=%q stderr=%q", code, out.String(), stderr.String())
+	}
+}
