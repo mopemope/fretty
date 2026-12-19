@@ -67,8 +67,8 @@ func probeWith(p config.Preset, builder *dsp.RigBuilder) error {
 
 // Performance is transient UI state. Mute and metronome playback never resume.
 type Performance struct {
-	OtherInput, OtherOutput, BPM int
-	MemoryB, OutputSelected      bool
+	OtherInput, OtherOutput int
+	MemoryB, OutputSelected bool
 }
 
 // Evaluate runs on a preparation worker. Only a measured pair returns a
@@ -108,7 +108,8 @@ type Session struct {
 	PackRestart   *PackRestart
 	BeforePreview *Performance
 	Clock         int
-	TunerA4       int `json:"-"` // UI only, carried across Rig switches
+	TunerA4       int            `json:"-"` // UI only, carried across Rig switches
+	Click         *ClickSettings `json:"-"` // UI only, carried across Rig switches
 	writer        *selectionWriter
 }
 

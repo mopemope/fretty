@@ -18,19 +18,19 @@ var clicks = func() [2][240]float32 {
 
 type metronome struct {
 	session          uint32
+	level            float32
 	phase, beat, pos int
 }
 
 // Carry fractional beat overshoot across blocks and tempo changes.
-// Replay a copy of the block's output ramp so the click tracks attenuation.
-func (m *metronome) mix(dst, right []float32, play uint32, gain gainRamp) {
+// Latch gain per beat so a block boundary cannot split a 5 ms burst.
+func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 	session := play / newBeat
 	if session != m.session {
 		*m = metronome{session: session}
 	}
 	bpm := int(play & tempoMask)
-	// Most blocks are entirely between clicks. Advance only the clock;
-	// the output ramp here is a disposable copy of the guitar ramp.
+	// Most blocks are entirely between clicks. Advance only the clock.
 	if m.pos == len(clicks[0]) && len(dst) <= (beatUnits-m.phase)/bpm {
 		m.phase += len(dst) * bpm
 		return
@@ -42,7 +42,9 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain gainRamp) {
 			m.pos = 0
 		}
 		m.phase += bpm
-		level := min(float32(1), gain.next())
+		if m.pos == 0 {
+			m.level = gain
+		}
 		if m.pos >= len(clicks[0]) {
 			continue
 		}
@@ -50,7 +52,7 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain gainRamp) {
 		if m.beat == 0 {
 			wave = 0
 		}
-		click := clicks[wave][m.pos] * level
+		click := clicks[wave][m.pos] * m.level
 		m.pos++
 		dst[i] = addClick(x, click)
 		if right != nil {

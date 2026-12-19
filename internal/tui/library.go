@@ -102,12 +102,16 @@ type browser struct {
 
 func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	p.browser = newBrowser(s, q)
+	if s.Click == nil {
+		s.Click = p.click
+	}
+	p.click = s.Click
 	p.resumePack()
 	if s.TunerA4 != 0 {
 		p.tunerA4 = s.TunerA4
 	}
 	if state := s.BeforePreview; state != nil && s.Return == nil {
-		p.otherInput, p.otherOutput, p.bpm = state.OtherInput, state.OtherOutput, state.BPM
+		p.otherInput, p.otherOutput = state.OtherInput, state.OtherOutput
 		p.memoryB, p.outputSelected = state.MemoryB, state.OutputSelected
 		s.BeforePreview = nil
 	}
@@ -506,7 +510,7 @@ func (p panel) savePreview(msg libraryResult) {
 	if msg.backup != nil {
 		msg.backup.Mono.SetBypass(p.controls.Bypassed())
 		b.session.BeforePreview = &library.Performance{
-			OtherInput: p.otherInput, OtherOutput: p.otherOutput, BPM: p.bpm,
+			OtherInput: p.otherInput, OtherOutput: p.otherOutput,
 			MemoryB: p.memoryB, OutputSelected: p.outputSelected,
 		}
 	}

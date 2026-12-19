@@ -217,7 +217,7 @@ func TestRecordingSupervisor(t *testing.T) {
 			defer cancel()
 			done := make(chan error, 1)
 			screen := &screenProbe{name: "BYPASS", ready: make(chan struct{})}
-			go func() { done <- controlTUI(ctx, r, in, screen, "", config.Preset{}, nil, nil, nil) }()
+			go func() { done <- controlTUI(ctx, r, in, screen, "", config.Preset{}, nil, nil, nil, nil) }()
 			select {
 			case <-screen.ready:
 			case <-time.After(3 * time.Second):
@@ -270,7 +270,7 @@ func TestRecordingModes(t *testing.T) {
 				}
 				return nil, errors.New("before device")
 			}
-			runStream(context.Background(), cfg, nil, io.Discard, mode != "line", nil, session, &dsp.Mono{}, start, nil)
+			runStream(context.Background(), cfg, nil, io.Discard, mode != "line", nil, session, &dsp.Mono{}, start, nil, nil)
 			if !called {
 				t.Fatal("not reached")
 			}

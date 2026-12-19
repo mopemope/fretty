@@ -272,7 +272,7 @@ func fileKey(path string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
 }
 
-func (c *Catalog) selectionPath() (string, error) {
+func stateDir() (string, error) {
 	base := os.Getenv("XDG_STATE_HOME")
 	if !filepath.IsAbs(base) {
 		home, err := os.UserHomeDir()
@@ -281,7 +281,15 @@ func (c *Catalog) selectionPath() (string, error) {
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(base, "fretty", "library", c.selectionKey()+".json"), nil
+	return filepath.Join(base, "fretty"), nil
+}
+
+func (c *Catalog) selectionPath() (string, error) {
+	dir, err := stateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "library", c.selectionKey()+".json"), nil
 }
 
 func (c *Catalog) selectionKey() string {

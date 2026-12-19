@@ -26,8 +26,8 @@ func TestClickClock(t *testing.T) {
 					if beat%4 == 0 {
 						want = clicks[0][0]
 					}
-					if x != want {
-						t.Fatalf("%d BPM beat %d at %d: %g", bpm, beat, pos, x)
+					if x != want || m.ClickBeat() != beat%4+1 {
+						t.Fatalf("%d BPM beat %d at %d: %g, displayed %d/4", bpm, beat, pos, x, m.ClickBeat())
 					}
 					beat++
 					next = int((int64(beat)*beatUnits + int64(bpm) - 1) / int64(bpm))
@@ -80,27 +80,11 @@ func TestClickMix(t *testing.T) {
 		m.SetMetronome(0)
 		m.SetMetronome(120)
 		m.Process(out[:], nil)
-		scale := float32(1)
-		if db < 0 {
-			scale = .1
-		}
-		if out[0] != clicks[0][0]*scale {
-			t.Fatal(db, out[0])
+		if out[0] != clicks[0][0] {
+			t.Fatal("guitar gain changed click", db, out[0])
 		}
 	}
 	m.SetGains(0, 0)
-	m.Process(out[:], nil) // Apply unity before publishing the next target.
-	m.SetMetronome(0)
-	m.SetMetronome(120)
-	m.SetGainTarget(0, -20)
-	m.Process(out[:], nil)
-	for i, v := range clicks[0] {
-		if math.Abs(float64(out[i])-float64(v)*math.Pow(10, -float64(i+1)/240)) > 1e-8 {
-			t.Fatal(i)
-		}
-	}
-	m.SetGains(0, 0)
-	m.Process(out[:], nil) // Apply unity before publishing the next target.
 	m.SetMetronome(0)
 	m.SetMetronome(120)
 	in := []float32{.99, 1, -1, 1.1, -1.1}
@@ -136,26 +120,36 @@ func BenchmarkClick(b *testing.B) {
 	}
 }
 
-func TestClickRampAcrossBeat(t *testing.T) {
+func TestClickGain(t *testing.T) {
 	var m Mono
 	m.SetMuted(false)
+	m.SetClickGain(-20)
 	m.SetMetronome(120)
-	var out [256]float32
-	for range 93 {
+	var out [240]float32
+	m.Process(out[:80], nil)
+	m.SetGainTarget(0, -20)
+	m.SetClickGain(20) // Clamped, and deferred until beat two.
+	m.Process(out[80:], nil)
+	for i, v := range clicks[0] {
+		if out[i] != v*.1 {
+			t.Fatal("split burst", i, out[i])
+		}
+	}
+	for range 99 {
 		m.Process(out[:], nil)
 	}
-	// Next beat is 192 samples away. One silent block, then a partial block.
-	m.SetGainTarget(0, -20)
-	m.Process(out[:128], nil)
+	var guitar [240]float32
+	guitar[0] = .5
+	m.Process(out[:], guitar[:])
+	if want := float32(.05) + clicks[1][0]*coefficients[MaxGainDB-MinGainDB]; math.Abs(float64(out[0]-want)) > 1e-6 {
+		t.Fatal("independent mix", out[0], want)
+	}
+	m.SetClickGain(-100)
+	m.SetMetronome(0)
+	m.SetMetronome(120)
 	m.Process(out[:], nil)
-	for i, x := range out {
-		var want float64
-		if i >= 64 {
-			want = float64(clicks[1][i-64]) * math.Pow(10, -float64(min(240, 129+i))/240)
-		}
-		if math.Abs(float64(x)-want) > 1e-8 {
-			t.Fatal(i, x, want)
-		}
+	if out[0] != clicks[0][0]*coefficients[0] {
+		t.Fatal("minimum", out[0])
 	}
 }
 
@@ -172,7 +166,7 @@ func TestClickRestart(t *testing.T) {
 		m.Process(out[:], nil)
 		stop()
 		m.Process(out[:], nil)
-		if out != [17]float32{} {
+		if out != [17]float32{} || m.ClickBeat() != 0 {
 			t.Fatal("restarted without request", out)
 		}
 		m.SetMetronome(137)

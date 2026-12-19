@@ -19,6 +19,8 @@ type Controls struct {
 	peaks           atomic.Uint64
 	generation      atomic.Uint64
 	playback        atomic.Uint32
+	clickBeat       atomic.Uint32
+	clickDB         atomic.Int32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
 }
@@ -77,6 +79,22 @@ func (c *Controls) SetMetronome(bpm int) {
 			return
 		}
 	}
+}
+
+// SetClickGain sets the gain of the next click burst independently of the guitar.
+func (c *Controls) SetClickGain(db int) {
+	c.clickDB.Store(int32(max(MinGainDB, min(MaxGainDB, db))))
+}
+
+// ClickBeat returns the last rendered beat (1–4), or zero while stopped
+// or waiting for the first audio block of this start.
+func (c *Controls) ClickBeat() int {
+	play := c.playback.Load()
+	beat := c.clickBeat.Load()
+	if play&tempoMask == 0 || beat/newBeat != play/newBeat {
+		return 0
+	}
+	return int(beat & tempoMask)
 }
 
 // SetGains applies both gains immediately on the next block.

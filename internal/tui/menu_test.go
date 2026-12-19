@@ -204,7 +204,7 @@ func ampPanel(dir string) panel {
 	p := newPanel(&dsp.Controls{}, "BYPASS", config.Preset{})
 	p.width, p.height = 38, 10
 	p.latest = func() tuner.Reading { return tuner.Reading{} }
-	p.amp = &AmpPort{Dir: dir, BPM: 120, Prepare: func(q config.Preset, hash string) (*dsp.Mono, error) {
+	p.amp = &AmpPort{Dir: dir, Prepare: func(q config.Preset, hash string) (*dsp.Mono, error) {
 		if q.ModelFile == "" {
 			return &dsp.Mono{}, nil
 		}

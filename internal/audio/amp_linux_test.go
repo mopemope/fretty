@@ -19,6 +19,7 @@ import (
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 )
 
 type ampFrames chan string
@@ -34,6 +35,12 @@ func (f ampFrames) Write(b []byte) (int, error) {
 func TestAmpRestart(t *testing.T) {
 	for _, mode := range []string{"load", "cab", "pedal", "rig", "replace", "restore", "both fail", "changed", "invalid", "fault", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			if mode == "load" {
+				if err := (library.ClickSettings{BPM: 119, GainDB: -1}).Save(); err != nil {
+					t.Fatal(err)
+				}
+			}
 			dir := t.TempDir()
 			file := filepath.Join(dir, "Clean amp.nam")
 			write := func(path, data string) {
@@ -209,12 +216,20 @@ func TestAmpRestart(t *testing.T) {
 					}
 				}
 			}
-			wait("o Tones")
+			firstFrame := wait("o Tones")
+			if mode == "load" {
+				for _, label := range []string{"Muted", "Click OFF 119 BPM", "-1dB", "[ Slower ] Faster", ", Vol- . Vol+"} {
+					if !strings.Contains(firstFrame, label) {
+						t.Fatalf("missing %s %q", label, firstFrame)
+					}
+				}
+				send("].")
+			}
 			if rollback {
 				write(cfg.ModelFile, "broken")
 				send("b")
 			}
-			send("uk]" + strings.Repeat("\x1b[C", 3) + "\t" + strings.Repeat("\x1b[D", 18))
+			send("uk],," + strings.Repeat("\x1b[C", 3) + "\t" + strings.Repeat("\x1b[D", 18))
 			if mode == "cab" {
 				send("c")
 				wait("cab.wav")
@@ -240,7 +255,7 @@ func TestAmpRestart(t *testing.T) {
 				send("q")
 			default:
 				frame := wait("o Tones")
-				for _, label := range []string{"Muted", "u Unmute", "+3 dB", "-18 dB", "121 BPM"} {
+				for _, label := range []string{"Muted", "u Unmute", "+3 dB", "-18 dB", "121 BPM", "-2dB"} {
 					if !strings.Contains(frame, label) {
 						t.Fatalf("missing %s %q", label, frame)
 					}
@@ -367,6 +382,11 @@ func TestAmpRestart(t *testing.T) {
 				send("q")
 			}
 			<-done
+			if mode == "load" {
+				if got, err := library.LoadClick(-18); err != nil || got != (library.ClickSettings{BPM: 121, GainDB: -2}) {
+					t.Fatal(got, err)
+				}
+			}
 			if attempts != want || !last.closing.Load() || !last.active.Load().Muted() {
 				t.Fatal(attempts, result)
 			}

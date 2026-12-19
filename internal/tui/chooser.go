@@ -34,7 +34,6 @@ type AmpPort struct {
 	Blocks                    []dsp.Block
 	FullScale                 *float64
 	PrepareCab                func(string, string) (*dsp.Mono, error)
-	BPM                       int
 	Prepare                   func(config.Preset, string) (*dsp.Mono, error)
 	Next                      *AmpRestart
 	cache                     library.NAMCache
@@ -46,7 +45,6 @@ type AmpRestart struct {
 	Audition    Audition
 	Preset      config.Preset
 	Mono        *dsp.Mono
-	BPM         int
 }
 
 type namChoice struct{ path, hash string }
@@ -624,7 +622,7 @@ func (p *panel) beginCapture() captureResult {
 	c.id++
 	c.loading, c.status = true, "Preparing…  Esc Cancel"
 	in, out := p.controls.GainTargets()
-	return captureResult{owner: c, id: c.id, next: AmpRestart{BPM: p.bpm, Preset: config.Preset{InputDB: in, OutputDB: out}}}
+	return captureResult{owner: c, id: c.id, next: AmpRestart{Preset: config.Preset{InputDB: in, OutputDB: out}}}
 }
 
 func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {

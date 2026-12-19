@@ -1,0 +1,48 @@
+package library
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestClickSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", "relative")
+	if got, err := LoadClick(-18); err != nil || got != (ClickSettings{120, -18}) {
+		t.Fatal(got, err)
+	}
+	path := filepath.Join(home, ".local", "state", "fretty", "click.json")
+	for _, want := range []ClickSettings{{40, -60}, {240, 12}, {137, 0}} {
+		if err := want.Save(); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadClick(-18); err != nil || got != want {
+			t.Fatal(got, err)
+		}
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal(info, err)
+	}
+	for _, data := range []string{"{", `{"bpm":120}`, `{"bpm":120,"gain_db":null}`, `{"bpm":241,"gain_db":0}`, `{"bpm":100,"gain_db":13}`, strings.Repeat(" ", 1025)} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadClick(6); err == nil || got != (ClickSettings{120, 0}) {
+			t.Fatal(got, err)
+		}
+	}
+}
+
+func TestClickSaveFailure(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	if err := os.WriteFile(filepath.Join(dir, "fretty"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := DefaultClick(0).Save(); err == nil {
+		t.Fatal("missing write error")
+	}
+}
