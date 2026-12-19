@@ -37,6 +37,7 @@ func (p *panel) toggleRecording() {
 		p.stopRecording()
 		return
 	}
+	p.recLostFocus = false
 	p.recorder.Start()
 	p.refreshRecording()
 }
@@ -47,11 +48,13 @@ func (p panel) recordingLines(w int) []string {
 		return nil
 	}
 	stop := "  v Stop"
-	if p.menuOpen || p.help {
+	if p.pendingInput != nil || p.chooser != nil && p.chooser.editing != "" {
 		stop = ""
 	}
 	reason := ""
-	if s.Frames == recording.MaxFrames {
+	if p.recLostFocus {
+		reason = "Focus lost · "
+	} else if s.Frames == recording.MaxFrames {
 		reason = "10m max "
 	}
 	switch {

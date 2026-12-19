@@ -37,6 +37,10 @@ type panel struct {
 	editor
 	tunerDisplay
 
+	playView                 bool
+	resetUntil               time.Time
+	recLostFocus             bool
+	resumeBeat               bool
 	pendingInput             *tea.KeyPressMsg
 	click                    *library.ClickSettings
 	clicking, clickHint      bool
@@ -191,6 +195,8 @@ func (p panel) small() bool { return p.width < 38 || p.height < 10 }
 
 func (p *panel) mute(on bool) {
 	if on {
+		p.resumeBeat = p.resumeBeat || p.clicking
+		p.resetUntil = time.Time{}
 		p.stopRecording()
 		p.clicking = false
 		if b := p.browser; b != nil && b.poll != nil {
@@ -245,6 +251,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.editText(msg, limit)
 		}
 	case midiEvent:
+		p.resetUntil = time.Time{}
 		if p.chooser != nil {
 			return p, nil
 		}
@@ -327,6 +334,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return p, nextMeterTick()
 	case tea.WindowSizeMsg:
+		p.resetUntil = time.Time{}
 		p.width, p.height = msg.Width, msg.Height
 		if p.help && !p.small() {
 			_, p.helpTop = p.helpPage(p.contentWidth(), "", "")
@@ -345,6 +353,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		p.resetUntil = time.Time{}
+		if p.take.Active || p.take.Preparing {
+			p.recLostFocus = true
+		}
 		// Keep steady Amp playback running, but never record unattended.
 		if p.page == 0 && !p.tuning() && p.comparison == nil &&
 			p.chooser == nil && !p.menuOpen && p.rigSlots == nil && p.browser.inactive() {
@@ -363,6 +375,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		p.clickHint, p.patternHint = false, false
 		key := msg.Keystroke()
+		if key != "0" {
+			p.resetUntil = time.Time{}
+		}
 		if key == "m" && p.browser != nil && p.browser.tone3000 != nil {
 			p.mute(true)
 			p.browser.closeTone3000()
@@ -401,6 +416,15 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			default:
 				return p, nil
 			}
+		}
+		// Overlay shortcuts can stop an existing take, never start one.
+		if key == "v" && !msg.IsRepeat && (p.take.Active || p.take.Preparing) &&
+			(p.help || p.menuOpen || p.chooser != nil && p.chooser.editing == "") {
+			p.stopRecording()
+			if p.chooser != nil && p.chooser.status == recordingBlocked {
+				p.chooser.status = ""
+			}
+			return p, nil
 		}
 		if p.chooser != nil {
 			return p.chooserKey(msg)
@@ -513,6 +537,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		p.clearSwitchNotice()
+		if key == "f12" && p.page == 0 && p.canNavigate() {
+			if !msg.IsRepeat {
+				p.playView = !p.playView
+				p.knob = 0
+				p.stageMix = stageMixFocus{}
+			}
+			return p, nil
+		}
 		if key == rigSlotsKey && !msg.IsRepeat && p.canOpenRigSlots() {
 			p.openRigSlots()
 			return p, nil
@@ -609,6 +641,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		}
+		if key == "esc" && p.page == 0 && p.comparison == nil && p.canHelp() {
+			if p.knob != 0 {
+				p.knob = 0
+			} else {
+				p.playView = false
+			}
+			return p, nil
+		}
 		switch key {
 		case "q", "ctrl+c", "esc":
 			p.mute(true)
@@ -676,6 +716,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "right":
 				*gain = min(dsp.MaxGainDB, *gain+1)
 			case "0":
+				if !p.muted && p.comparison == nil && *gain < 0 {
+					now := time.Now()
+					if !now.Before(p.resetUntil) {
+						p.resetUntil = now.Add(2 * time.Second)
+						return p, nil
+					}
+				}
+				p.resetUntil = time.Time{}
 				*gain = 0
 			}
 			p.publishGains()

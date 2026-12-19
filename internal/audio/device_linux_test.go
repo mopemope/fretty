@@ -242,7 +242,7 @@ func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnos
 		keys  string
 		level int32
 	}{
-		{"u", 1}, {strings.Repeat("\x1b[D", 20), 2}, {"0", 1}, {"m", 0}, {"u", 1}, {"q", 0},
+		{"u", 1}, {strings.Repeat("\x1b[D", 20), 2}, {"00", 1}, {"m", 0}, {"u", 1}, {"q", 0},
 	} {
 		if _, err := keys.WriteString(step.keys); err != nil {
 			t.Fatal(err)

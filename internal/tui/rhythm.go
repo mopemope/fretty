@@ -68,6 +68,7 @@ func (p *panel) rhythmKey(key string, repeat bool) {
 		drums := key == "d"
 		p.clicking = !p.clicking || p.drums != drums
 		p.drums = drums
+		p.resumeBeat = false
 	case "D", "shift+d", "right", "left":
 		if repeat {
 			return
@@ -239,6 +240,16 @@ func (p panel) clickLines(w int) []string {
 			label = "d Count-in"
 		}
 		status = fmt.Sprintf("%s %d BPM %s", label, c.BPM, p.pulse())
+	}
+	if p.resumeBeat && !p.clicking && !p.patternHint {
+		key := "k Click"
+		if p.drums {
+			key = "d Drums"
+		}
+		if p.muted {
+			key = "u → " + key
+		}
+		status = fmt.Sprintf("%s resume %d BPM", key, c.BPM)
 	}
 	status += fmt.Sprintf(" %+ddB", c.GainDB)
 	tempo := "[] BPM"

@@ -16,6 +16,8 @@ import (
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
+const recordingBlocked = "Stop recording and wait for save"
+
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
@@ -376,7 +378,7 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 		p.saveNotice = "Load failed · previous tone kept"
 	}
 	if p.take.Busy() {
-		c.status = "Stop recording and wait for save"
+		c.status = recordingBlocked
 		return p, nil
 	}
 	if msg.err != nil {
@@ -591,7 +593,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key == "enter" && c.editing != "Search" {
 		p.refreshRecording()
 		if p.take.Busy() {
-			c.status = "Stop recording and wait for save"
+			c.status = recordingBlocked
 			return p, nil
 		}
 	}
@@ -940,7 +942,7 @@ func (p panel) chooserLines(w int, state string) []string {
 	}
 	if p.take.Busy() || p.take.Err != nil {
 		if rec := p.recordingLines(w); len(rec) > 0 {
-			lines = append(lines, strings.TrimSuffix(rec[0], "  v Stop"))
+			lines = append(lines, rec[0])
 		}
 	}
 	if p.pendingInput != nil {

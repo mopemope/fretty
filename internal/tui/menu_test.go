@@ -50,7 +50,7 @@ func TestMenuActions(t *testing.T) {
 		p, want := setup(), setup()
 		before := p.controls.Settings()
 		choosePanel(t, &p, index)
-		for _, key := range []rune{'u', 'v', 's', 't', 'i', 'g', 'e', '?', tea.KeyLeft, tea.KeyRight} {
+		for _, key := range []rune{'u', 's', 't', 'i', 'g', 'e', '?', tea.KeyLeft, tea.KeyRight} {
 			if sendLibrary(&p, key) != nil {
 				t.Fatal(key)
 			}
@@ -191,9 +191,7 @@ func TestMenuRecordingChanges(t *testing.T) {
 	for i := menuLibrary; i > 3; i-- {
 		sendLibrary(&p, tea.KeyUp)
 	}
-	if strings.Contains(panelView(t, p, "REC", "› Edit: EQ (stops recording)"), "v Stop") {
-		t.Fatal("inactive key")
-	}
+	panelView(t, p, "REC", "› Edit: EQ (stops recording)", "v Stop")
 	sendLibrary(&p, tea.KeyEnter)
 	if !p.take.Saving || p.page != 3 || p.menuOpen || p.controls.Muted() {
 		t.Fatal(p.View().Content)

@@ -204,16 +204,11 @@ func TestHelpRecordingActions(t *testing.T) {
 	panelView(t, p, "REC", "v Stop")
 	sendLibrary(&p, '?')
 	sendLibrary(&p, tea.KeyEnd)
-	if strings.Contains(panelView(t, p, "Help / Amp", "REC", "CLIP", "Esc", "m Mute", "Home/End"), "v Stop") {
-		t.Fatal(p.View().Content)
-	}
+	panelView(t, p, "Help / Amp", "REC", "CLIP", "Esc", "m Mute", "Home/End", "v Stop")
 	sendLibrary(&p, 'v')
-	if !rec.event.Active {
-		t.Fatal("Help handled the recording shortcut")
+	if !p.help {
+		t.Fatal("stopping closed Help")
 	}
-	sendLibrary(&p, tea.KeyEsc)
-	panelView(t, p, "v Stop")
-	sendLibrary(&p, 'v')
 	if !rec.event.Saving {
 		t.Fatal("recording could not be stopped after Help")
 	}
@@ -339,7 +334,7 @@ func TestAmpFocusHints(t *testing.T) {
 		key(tea.KeyEsc)
 		key(tea.KeyEsc)
 		key('2')
-		panelView(t, p, "Esc Quit")
+		panelView(t, p, "Esc Done")
 		key(tea.KeyUp)
 		key('e')
 		key('?')

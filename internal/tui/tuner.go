@@ -44,10 +44,11 @@ func (p *panel) switchTuner() {
 func (p *panel) toggleTuner() {
 	p.menuOpen = false
 	p.editNotice = ""
+	p.resumeBeat = p.resumeBeat || p.clicking
 	p.clicking = false
 	p.generation = p.controls.ToggleTuner()
 	p.meterModeChanged = true
-	p.tunerDisplay = tunerDisplay{}
+	p.tunerDisplay = tunerDisplay{set: p.set, target: p.target}
 }
 
 func (p *panel) selectTarget(target int) {
