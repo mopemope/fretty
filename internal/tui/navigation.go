@@ -124,8 +124,8 @@ func (p panel) helpBody(w int) []string {
 			}
 			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 → 0 dB", "Live gain increase: 0 twice in 2s", "F12 Play view · Esc Back")
 		}
-		if p.page == 0 && p.canToneDown() {
-			lines = append(lines, "j Tone Down  -1 / -2 st / Off")
+		if p.page == 0 && p.canToneDown() && !p.controls.Bypassed() {
+			lines = append(lines, "Tap j  Tone Down  Half → Full → Off", "Half step: E → E♭   Full step: E → D", "All strings shift together")
 		}
 		if p.latest != nil {
 			lines = append(lines, "u Unmute then k Click / d Rock drums")
