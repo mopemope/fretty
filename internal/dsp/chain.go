@@ -110,6 +110,7 @@ type stage struct {
 	active bool
 
 	model      namProcessor
+	resampler  resampledNAM
 	ir         *fir
 	pre, post  equalizer
 	correction float32
@@ -208,7 +209,15 @@ func (r Rig) Prepare() (*Mono, error) { return new(RigBuilder).Prepare(r) }
 // Prepare2x builds a private candidate. Playback requires a separate budget check.
 func (r Rig) Prepare2x() (*Mono, error) { return new(RigBuilder).Prepare2x(r) }
 
-func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
+// PrepareFactor builds a candidate off the audio thread. Measure before playback.
+func (builder *RigBuilder) PrepareFactor(r Rig, factor int) (*Mono, error) {
+	if factor != 1 && factor != 2 && factor != 4 {
+		return nil, fmt.Errorf("unsupported NAM factor %d", factor)
+	}
+	return builder.prepare(r, factor)
+}
+
+func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	var left, right int
 	if len(r.Blocks) < 1 || len(r.Blocks) > 8 {
 		return nil, fmt.Errorf("Specify 1 to 8 blocks")
@@ -339,12 +348,25 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 			}
 		}
 		// Align measures asset lag at 1x. Account for the fixed delay separately.
-		if doubled && s.model != nil {
-			odd, err := src.build(size)
-			if err != nil {
-				return nil, fmt.Errorf("%q: %w", b.ID, err)
+		if factor > 1 && s.model != nil {
+			models := make([]namProcessor, factor)
+			models[0] = s.model
+			for k := 1; k < factor; k++ {
+				next, err := src.build(size)
+				if err != nil {
+					return nil, fmt.Errorf("%q: %w", b.ID, err)
+				}
+				if next.info.Backend != info.Backend {
+					return nil, fmt.Errorf("%q: NAM backend changed across phases", b.ID)
+				}
+				models[k] = next.model
 			}
-			s.model = newDoubleNAM(s.model, odd.model, s.merged)
+			if factor == 2 {
+				s.resampler = newDoubleNAM(models[0], models[1], s.merged)
+			} else {
+				s.resampler = newHighNAM(models, s.merged)
+			}
+			s.model = s.resampler
 			if b.Branch != "right" {
 				left += namDelay
 			}
@@ -359,6 +381,7 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 		return nil, err
 	}
 	if max(left, right) > 0 {
+		mono.factor = factor
 		mono.oversampleDelay = max(left, right)
 		c.bypassDelay.delay = make([]float32, mono.oversampleDelay)
 	}
@@ -422,9 +445,8 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if s.right {
 			x = right
 		}
-		d, doubled := s.model.(*doubleNAM)
-		if doubled {
-			d.alignDry(x, right, c.dry[:len(x)], b.Bypass)
+		if s.resampler != nil {
+			s.resampler.alignDry(x, right, c.dry[:len(x)], b.Bypass)
 		}
 		if b.Bypass {
 			if s.second != nil && !s.merged {
@@ -453,14 +475,14 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 				return false
 			}
 		}
-		if !doubled && ramp.needsDry() {
+		if s.resampler == nil && ramp.needsDry() {
 			copy(dry, x)
 		}
 		var monoRight []float32
 		if s.merged && s.model != nil {
 			// Average once before mono processing. Keep R intact for dry Mix.
 			monoRight = right
-			if !doubled {
+			if s.resampler == nil {
 				for j, l := range x {
 					x[j] = float32((float64(l) + float64(right[j])) * .5)
 				}
@@ -551,7 +573,7 @@ func (s *stage) bypass(scratch []float32) bool {
 	if s.active {
 		s.active = false
 		s.pre, s.post = equalizer{}, equalizer{}
-		if d, ok := s.model.(*doubleNAM); ok {
+		if d := s.resampler; d != nil {
 			// Bypass still needs the continuously delayed dry signal.
 			d.resetFilters()
 		}

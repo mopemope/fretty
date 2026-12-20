@@ -20,7 +20,7 @@ My Tones lists captures from `model_dir` and saved Rigs from `rig_dir` (the work
 - Prefix a word with `!` to exclude matches. For example, `twin !bright !live` hides bright and live versions, and `!demo` works alone. Type `!!live` to match the literal text `!live`. A single `!` matches an exclamation mark.
 - Use ↑/↓ or PgUp/PgDn to browse. Ctrl+U clears the field. Enter applies the filter without loading. Esc restores the previous filter and selection.
 
-For switching, start without `--diagnostics` or `--oversample 2`. The chooser is also available when starting with `--model` or a NAM `--preset` without `--riff`.
+For switching, start without `--diagnostics` or `--oversample`. The chooser is also available when starting with `--model` or a NAM `--preset` without `--riff`.
 
 ## Try a download
 

@@ -14,6 +14,7 @@ import (
 // The audio writer is Linux+cgo only. Keep the reader usable without a backend.
 type session struct {
 	frames                    uint32
+	quality                   string
 	double                    bool
 	setup                     string
 	streams                   []stream
@@ -26,9 +27,9 @@ func (s *session) parse(data []byte) error {
 	var started time.Time
 	if !utf8.Valid(data) || !json.Valid(data) || object(data, map[string]any{
 		"version": &version, "mode": &mode, "started_at": &started, "requested_frames": &s.frames,
-		"requested_2x": &s.double, "setup_error": &s.setup, "streams": &s.streams,
+		"quality": &s.quality, "requested_2x": &s.double, "setup_error": &s.setup, "streams": &s.streams,
 		"streams_dropped": &s.lostStreams, "switches_dropped": &s.lostSwitches,
-	}, "setup_error") != nil || version != 4 || mode != "library" || len(s.streams) > 64 ||
+	}, "setup_error", "quality") != nil || s.quality != "" && (s.double || s.quality != "4") || version != 4 || mode != "library" || len(s.streams) > 64 ||
 		s.setup != "" && (s.setup != "model" || len(s.streams) != 0) {
 		return invalid
 	}
@@ -39,6 +40,13 @@ func (s *session) parse(data []byte) error {
 	}
 	requests := 0
 	for i, st := range s.streams {
+		if s.quality == "" {
+			if st.factor != 0 {
+				return invalid
+			}
+		} else if (st.factor != 1 && st.factor != 4) || (st.factor == 1) != (st.delay == 0) {
+			return invalid
+		}
 		requests += len(st.switches)
 		if requests > 128 || !st.normal.valid(st, s.frames) {
 			return invalid
@@ -64,7 +72,7 @@ func (s *session) parse(data []byte) error {
 type stream struct {
 	open, started, closing, closed, elapsed time.Duration
 	in, out                                 *uint32
-	delay                                   uint32
+	factor, delay                           uint32
 	fault                                   *event
 	normal                                  load
 	switches                                []change
@@ -74,10 +82,10 @@ type stream struct {
 func (s *stream) UnmarshalJSON(data []byte) error {
 	if object(data, map[string]any{
 		"open_at_ns": &s.open, "started_at_ns": &s.started, "closing_at_ns": &s.closing, "closed_at_ns": &s.closed,
-		"input_period_frames": &s.in, "output_period_frames": &s.out, "nam_delay_samples": &s.delay,
+		"input_period_frames": &s.in, "output_period_frames": &s.out, "nam_factor": &s.factor, "nam_delay_samples": &s.delay,
 		"first_audio_error": &s.fault, "non_transition": &s.normal, "switches": &s.switches,
 		"restart_requested": &s.restart, "restart_ns": &s.elapsed,
-	}, "started_at_ns", "closing_at_ns", "restart_ns") != nil ||
+	}, "started_at_ns", "closing_at_ns", "restart_ns", "nam_factor") != nil ||
 		s.open < 0 || s.closed < s.open || s.started != 0 && (s.started < s.open || s.started > s.closed) ||
 		s.closing != 0 && (s.closing < max(s.open, s.started) || s.closing > s.closed) ||
 		s.elapsed < 0 || s.elapsed != 0 && (!s.restart || s.closing == 0) {
@@ -116,7 +124,7 @@ func (x *change) UnmarshalJSON(data []byte) error {
 		return invalid
 	}
 	switch x.preflight {
-	case "not_evaluated", "admitted", "delay_mismatch", "inactive", "bypass", "unassessed", "over_budget", "probe_error":
+	case "not_evaluated", "admitted", "delay_mismatch", "factor_mismatch", "inactive", "bypass", "unassessed", "over_budget", "probe_error":
 	default:
 		return invalid
 	}
@@ -192,7 +200,11 @@ func Summary(w io.Writer, path string) error {
 		}
 	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "v4 library requested_frames=%d requested_2x=%t streams=%d streams_dropped=%d switches_dropped=%d\n", s.frames, s.double, len(s.streams), s.lostStreams, s.lostSwitches)
+	request := fmt.Sprintf("requested_2x=%t", s.double)
+	if s.quality != "" {
+		request = "quality=" + s.quality
+	}
+	fmt.Fprintf(&b, "v4 library requested_frames=%d %s streams=%d streams_dropped=%d switches_dropped=%d\n", s.frames, request, len(s.streams), s.lostStreams, s.lostSwitches)
 	if s.setup != "" {
 		fmt.Fprintf(&b, "setup_error=%s\n", s.setup)
 	}
@@ -216,6 +228,9 @@ func Summary(w io.Writer, path string) error {
 			fault = st.fault.kind + "@" + ms(time.Duration(st.fault.at))
 		}
 		fmt.Fprintf(&b, "\nstream %d IN=%s OUT=%s nam_delay_samples=%d first_error@ms=%s\n", i+1, period(st.in), period(st.out), st.delay, fault)
+		if st.factor != 0 {
+			fmt.Fprintf(&b, "NAM %dx\n", st.factor)
+		}
 		fmt.Fprintf(&b, "restart_requested=%t restart_ms=%s result=%s\n", st.restart, restart, result)
 		t := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(t, "group\tcallbacks\tframes\tGo_avg_ms\tGo_p99_ms\tGo_max_ms\tGo_over\tgap_max_ms\tgap_over\t"+threadColumns)

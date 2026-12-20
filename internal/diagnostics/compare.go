@@ -86,7 +86,7 @@ func (n *oversampling) UnmarshalJSON(data []byte) error {
 }
 
 func (n oversampling) valid(r *report) bool {
-	if n.requested != 1 && n.requested != 2 {
+	if n.requested != 1 && n.requested != 2 && n.requested != 4 {
 		return false
 	}
 	if r.fault != nil && r.fault.kind == "model" {
@@ -98,7 +98,7 @@ func (n oversampling) valid(r *report) bool {
 	if *n.applied == n.requested {
 		return n.reason == "none"
 	}
-	return n.requested == 2 && *n.applied == 1 && (n.reason == "unassessed" || n.reason == "over_budget")
+	return n.requested > 1 && *n.applied == 1 && (n.reason == "unassessed" || n.reason == "over_budget")
 }
 
 func (n oversampling) String() string {

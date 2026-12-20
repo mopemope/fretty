@@ -103,7 +103,7 @@ func TestCompareOversampling(t *testing.T) {
 	for _, change := range [][2]string{
 		{fields + ",", ""}, {fields, fields + "," + fields}, {`"version":3`, `"version":1`},
 		{`"mode":"nam"`, `"mode":"bypass"`}, {`"requested":2`, `"requested":1`},
-		{`"requested":2`, `"requested":4`}, {`"applied":1`, `"applied":2`},
+		{`"requested":2`, `"requested":8`}, {`"applied":1`, `"applied":2`},
 		{`"applied":1`, `"applied":null`}, {`"applied":1`, `"applied":1,"applied":1`},
 		{`"applied":1,`, ""}, {"over_budget", "none"}, {"over_budget", "unknown"},
 	} {

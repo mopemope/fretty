@@ -11,7 +11,7 @@ func highProbe(t *testing.T, data []byte, f int) *namProbe {
 	for k := range models {
 		models[k] = newNAMProbe(t, data, false, nil).model
 	}
-	return &namProbe{model: newHighNAM(models)}
+	return &namProbe{model: newHighNAM(models, false)}
 }
 
 // Reference: materialize the entire high-rate signal, including inserted
@@ -92,7 +92,7 @@ func TestHighNAMDelay(t *testing.T) {
 	}
 }
 
-// Exercise the same stage replacement as the budget benchmark. A nonzero
+// Exercise the same preparation as the budget benchmark. A nonzero
 // output and the delay alone cannot distinguish 2x from 4x or 8x.
 func TestHighNAMRig(t *testing.T) {
 	const file = "../nam/testdata/synthetic.nam"

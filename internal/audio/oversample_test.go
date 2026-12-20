@@ -32,7 +32,7 @@ func TestOversampleAdmission(t *testing.T) {
 			audio := a
 			audio.BlockFrames = tc.frames
 			var measured *dsp.Mono
-			ready, result, err := prepareOversample(t.Context(), p, audio, func(_ context.Context, m *dsp.Mono, got config.Audio) (admission, error) {
+			ready, result, err := prepareOversample(t.Context(), p, audio, "2", func(_ context.Context, m *dsp.Mono, got config.Audio) (admission, error) {
 				if got != audio || m.OversampleDelay() != 48 {
 					t.Fatal("wrong candidate")
 				}
@@ -51,11 +51,11 @@ func TestOversampleAdmission(t *testing.T) {
 		t.Fatal("modified source")
 	}
 	errDSP := errors.New("fault")
-	if _, _, err := prepareOversample(t.Context(), p, a, func(context.Context, *dsp.Mono, config.Audio) (admission, error) { return unassessed, errDSP }); !errors.Is(err, errDSP) {
+	if _, _, err := prepareOversample(t.Context(), p, a, "2", func(context.Context, *dsp.Mono, config.Audio) (admission, error) { return unassessed, errDSP }); !errors.Is(err, errDSP) {
 		t.Fatal("fault masked", err)
 	}
 	single := config.Preset{ModelFile: postNAM(t).File}
-	if _, _, err := prepareOversample(t.Context(), single, a, func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
+	if _, _, err := prepareOversample(t.Context(), single, a, "2", func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
 		if err := os.WriteFile(single.ModelFile, []byte(doubleGainModel+" "), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -102,6 +102,13 @@ func TestOversampleTransition(t *testing.T) {
 	ctx := context.WithValue(t.Context(), switchKey{}, trace)
 	if fade, err := r.evaluate(ctx, p, next); err != nil || fade != nil || !next.Mono.Muted() || trace.preflight.Load() != "delay_mismatch" {
 		t.Fatal("2x to 1x must restart", err)
+	}
+	next.Mono, err = new(dsp.RigBuilder).PrepareFactor(spec, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fade, err := r.evaluate(ctx, p, next); err != nil || fade != nil || !next.Mono.Muted() || trace.preflight.Load() != "factor_mismatch" {
+		t.Fatal("same delay with different factors must restart", err)
 	}
 	extra := spec.Blocks[0]
 	extra.ID = "extra"
