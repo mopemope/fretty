@@ -105,10 +105,12 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 			_ = writeStartup(ctx, w, fmt.Sprintf("Cannot load click settings, using defaults: %v\n", loadErr))
 		}
 		// All replacement streams and callbacks have joined before saving.
+		// A signal has usually cancelled ctx by now, so report a failed save
+		// without it; writeStartup still bounds the wait.
 		defer func() {
 			if settings != initial {
 				if saveErr := settings.Save(); saveErr != nil {
-					_ = writeStartup(ctx, w, fmt.Sprintf("Cannot save click settings: %v\n", saveErr))
+					_ = writeStartup(context.WithoutCancel(ctx), w, fmt.Sprintf("Cannot save click settings: %v\n", saveErr))
 				}
 			}
 		}()
@@ -125,7 +127,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 	session.RestoreSelection()
 	defer func() {
 		if saveErr := session.SaveSelection(); saveErr != nil {
-			_ = writeStartup(ctx, w, fmt.Sprintf("Cannot save library state: %v\n", saveErr))
+			_ = writeStartup(context.WithoutCancel(ctx), w, fmt.Sprintf("Cannot save library state: %v\n", saveErr))
 		}
 	}()
 	session.PreparePlayback = func(ctx context.Context, p config.Preset) (*library.Ready, error) {

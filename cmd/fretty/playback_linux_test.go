@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -48,6 +51,22 @@ func TestNAMCommand(t *testing.T) {
 				t.Fatalf("code=%d out=%q err=%q", code, out.String(), errs.String())
 			}
 		})
+	}
+}
+
+func TestStopSignals(t *testing.T) {
+	if signal.Ignored(syscall.SIGHUP) {
+		t.Skip("SIGHUP is ignored by the parent, as under nohup")
+	}
+	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
+		if !slices.Contains(stopSignals(), sig) {
+			t.Errorf("%v does not stop playback cleanly", sig)
+		}
+	}
+	signal.Ignore(syscall.SIGHUP)
+	defer signal.Reset(syscall.SIGHUP)
+	if slices.Contains(stopSignals(), os.Signal(syscall.SIGHUP)) {
+		t.Error("an ignored SIGHUP would be handled again")
 	}
 }
 
