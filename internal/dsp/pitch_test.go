@@ -260,3 +260,126 @@ func TestToneDownLowE(t *testing.T) {
 		}
 	}
 }
+
+// A single pick after a rest should not become two distinct attacks.
+// Compare energy outside a 1 ms window around the strongest impulse.
+func TestToneDownAttack(t *testing.T) {
+	for _, n := range []int{-1, -2} {
+		var worst float64
+		lo, hi := pitchHistory, 0
+		for phase := 0; phase < 1536; phase += 97 {
+			start := pitchHistory + phase
+			x := make([]float32, start+4096)
+			x[start] = 1
+			if !(Pitch{n, 1}).prepare().process(x) {
+				t.Fatal(n)
+			}
+			peak := start
+			for i, v := range x {
+				if math.Abs(float64(v)) > math.Abs(float64(x[peak])) {
+					peak = i
+				}
+			}
+			lo, hi = min(lo, peak-start), max(hi, peak-start)
+			var total, out float64
+			for i, v := range x {
+				e := float64(v) * float64(v)
+				total += e
+				if i < peak-24 || i > peak+24 {
+					out += e
+				}
+			}
+			if total < .1 {
+				t.Fatalf("%d phase %d lost attack", n, phase)
+			}
+			worst = max(worst, out/total)
+		}
+		t.Logf("%d delay %d..%d samples, secondary energy %.3f%%", n, lo, hi, 100*worst)
+		if worst > .01 || hi-lo > 1 {
+			t.Error("split or unstable attack")
+		}
+	}
+}
+
+func TestToneDownSustain(t *testing.T) {
+	for _, n := range []int{-1, -2} {
+		for _, notes := range [][]float64{{82.40689}, {82.40689, 123.47083, 164.81378}, {110, 138.5913, 164.81378}} {
+			x := make([]float32, 48000+pitchHistory)
+			var freqs []float64
+			for _, hz := range notes {
+				for h := 1; h <= 6; h++ {
+					f := hz * float64(h)
+					if !slices.Contains(freqs, f) {
+						freqs = append(freqs, f)
+					}
+					for i := range x {
+						x[i] += float32(.1 / float64(h) * math.Sin(2*math.Pi*f*float64(i)/48000))
+					}
+				}
+			}
+			if !(Pitch{n, 1}).prepare().process(x) {
+				t.Fatal(n)
+			}
+			y := x[pitchHistory:]
+			var energy, rest float64
+			for _, v := range y {
+				energy += float64(v) * float64(v)
+			}
+			for _, f := range freqs {
+				step := 2 * math.Pi * f * math.Exp2(float64(n)/12) / 48000
+				var re, im float64
+				for i, v := range y {
+					sn, cs := math.Sincos(float64(i) * step)
+					re += cs * float64(v)
+					im += sn * float64(v)
+				}
+				for i := range y {
+					sn, cs := math.Sincos(float64(i) * step)
+					y[i] -= float32(2 * (re*cs + im*sn) / 48000)
+				}
+			}
+			for _, v := range y {
+				rest += float64(v) * float64(v)
+			}
+			t.Logf("%d %v residual %.4f%%", n, notes, 100*rest/energy)
+			// Keep at least 90% of the chord energy at the shifted partials.
+			if energy < 1 || rest/energy > .10 {
+				t.Error("missing sustain or excessive chord modulation")
+			}
+			if len(notes) == 1 && rest/energy > .001 {
+				t.Error("sustained low E sidebands above -30 dB")
+			}
+		}
+	}
+}
+
+func TestToneDownRetarget(t *testing.T) {
+	var c chain
+	a, b := (Pitch{-1, 1}).prepare(), (Pitch{-2, 1}).prepare()
+	// The last input sample still belongs to the delay line. It must
+	// survive a change of interval and must not emerge at dry timing.
+	x := make([]float32, 512)
+	x[511] = 1
+	if !c.applyPitch(x, a) {
+		t.Fatal("prime")
+	}
+	clear(x)
+	x[0] = 1
+	if !c.applyPitch(x, b) || x[0] != 0 || slices.Max(x) < .5 || c.pitch != b || c.pitchFade != fadeSamples {
+		t.Fatal("lost history or dry leak")
+	}
+}
+
+func TestToneDownBound(t *testing.T) {
+	s := (Pitch{-2, 1}).prepare()
+	rng := rand.New(rand.NewPCG(3, 4))
+	var x [128]float32
+	for range 2000 {
+		for i := range x {
+			x[i] = rng.Float32() - .5
+		}
+		if !s.process(x[:]) || min(s.old, s.fresh) < s.start || max(s.old, s.fresh) > s.start+downMaxTravel+336 {
+			t.Fatal("delay escaped bounds", s.old, s.fresh)
+		}
+	}
+}
