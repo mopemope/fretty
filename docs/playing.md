@@ -14,6 +14,7 @@ The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yel
 | ←/→ | Adjust the selected gain by 1 dB (−60 to +12 dB). |
 | `0` | Reset to 0 dB. If this raises a live gain, press again within two seconds. Another key cancels. |
 | `a` | Alternate between two gain settings for the same sound. Save a Rig to keep both pairs. |
+| `j` | [Tone Down](pitch-shift.md) on Amp or Play. Cycle through −1 semitone, −2 semitones and off. |
 | `r` | Clear held peaks and clip indicators. |
 | F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. |
 | Esc | Release a selected knob, then leave Play view. |

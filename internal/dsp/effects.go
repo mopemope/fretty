@@ -108,6 +108,7 @@ type BlockEdit struct {
 	EQ          EQ
 }
 type Edit struct {
+	Pitch  Pitch
 	Gate   Gate
 	Master Master
 	Blocks [8]BlockEdit
@@ -117,6 +118,7 @@ type blockParams struct {
 	pre, post filters
 }
 type plan struct {
+	shift *shifter // prepared off-thread, history owned by processing only
 	Edit
 	gate   gateParams
 	master filters
@@ -180,9 +182,16 @@ func (c *Controls) UpdateEffects(e Edit) error {
 	if old == nil {
 		return errors.New("Missing Rig")
 	}
+	if err := e.Pitch.Validate(); err != nil {
+		return err
+	}
 	p, err := e.compile(old.count)
 	if err != nil {
 		return err
+	}
+	p.shift = old.shift
+	if e.Pitch != old.Pitch {
+		p.shift = e.Pitch.prepare()
 	}
 	c.effects.Store(p)
 	return nil

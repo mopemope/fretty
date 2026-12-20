@@ -111,7 +111,7 @@ func (m *Mono) WarmupSamples() int {
 		return 0
 	}
 	n := 0
-	if m.chain.pitch != nil {
+	if p := m.effects.Load(); p != nil && p.shift != nil {
 		n = pitchHistory
 	}
 	if b := m.chain.mixer; b != nil {

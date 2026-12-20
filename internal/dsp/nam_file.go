@@ -76,6 +76,7 @@ func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
 	}
 	m.chain = c
 	m.model = nil
+	p.shift = edit.Pitch.prepare()
 	m.effects.Store(p)
 	m.sessionNAM = data
 	return m, nil

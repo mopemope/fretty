@@ -167,6 +167,9 @@ func TestConcurrentEffects(t *testing.T) {
 		for i := range 300 {
 			v := m.Settings()
 			v.Master.Middle = i % 15
+			if i%30 == 0 {
+				v.Pitch = Pitch{Semitones: -(i / 30 % 3), Mix: 1}
+			}
 			v.Blocks[0].EQ.Bands[0].Enabled = i%2 == 0
 			if err := m.UpdateEffects(v); err != nil {
 				t.Error(err)

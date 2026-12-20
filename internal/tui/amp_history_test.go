@@ -235,3 +235,50 @@ func TestAmpHistoryRejectedEdit(t *testing.T) {
 		t.Fatal("reset at unity lost redo")
 	}
 }
+
+func TestToneDown(t *testing.T) {
+	p := dirtyAmp(t)
+	sendHistoryKey(&p, 'z')
+	for _, semi := range []int{-1, -2, 0} {
+		sendLibrary(&p, 'j')
+		applyPackMessage(&p, tea.KeyPressMsg{Code: 'j', IsRepeat: true})
+		want := dsp.Pitch{Semitones: semi}
+		if semi != 0 {
+			want.Mix = 1
+		}
+		if got := p.ampSnapshot().Rig.Pitch; got != want {
+			t.Fatalf("saved %+v want %+v", got, want)
+		}
+		checkUnsaved(t, p, semi != 0)
+	}
+	sendHistoryKey(&p, 'z')
+	panelView(t, p, "-2st")
+	if p.controls.Settings().Pitch.Semitones != -2 {
+		t.Fatal("undo")
+	}
+}
+
+func TestToneDownRig(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.width, p.height = 100, 24
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'j')
+	if p.controls.Muted() || p.currentPreset().Rig.Pitch != (dsp.Pitch{Semitones: -1, Mix: 1}) {
+		t.Fatal("live pitch")
+	}
+	sendLibrary(&p, 'b')
+	sendLibrary(&p, 'j')
+	if p.controls.Settings().Pitch.Semitones != -1 {
+		t.Fatal("edited bypass")
+	}
+	sendLibrary(&p, 'b')
+	edit := p.controls.Settings()
+	edit.Pitch = dsp.Pitch{Semitones: -2, Mix: .5}
+	if err := p.controls.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	sendLibrary(&p, 'j')
+	if p.controls.Settings() != edit {
+		t.Fatal("overwrote custom mix")
+	}
+}

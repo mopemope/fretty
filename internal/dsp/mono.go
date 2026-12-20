@@ -155,14 +155,6 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		if !enabled {
 			m.dryMix = target
 		}
-		if m.chain != nil && m.chain.pitch != nil {
-			s := m.chain.pitch
-			// Discard pending grains on entry to mute, even for a one-sample mute.
-			if !enabled && !s.muted {
-				clear(s.history[:])
-			}
-			s.muted = !enabled
-		}
 		if m.chain != nil && m.chain.mixer != nil {
 			b := m.chain.mixer
 			// Invalidate queued samples once on mute, independently of block size.

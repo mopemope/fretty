@@ -23,7 +23,7 @@ func (m *Mono) ProbeRig() bool {
 		}
 	}
 	remaining := len(x) + 2*m.OversampleDelay() + max(left, right)
-	if m.chain.pitch != nil {
+	if p := m.effects.Load(); p != nil && p.shift != nil {
 		remaining += pitchHistory
 	}
 	x[0] = .25
