@@ -74,6 +74,7 @@ func (e *event) UnmarshalJSON(data []byte) error {
 }
 
 type oversampling struct {
+	auto      bool
 	requested uint32
 	applied   *uint32
 	reason    string
@@ -81,12 +82,12 @@ type oversampling struct {
 
 func (n *oversampling) UnmarshalJSON(data []byte) error {
 	return object(data, map[string]any{
-		"requested": &n.requested, "applied": &n.applied, "fallback_reason": &n.reason,
-	})
+		"auto": &n.auto, "requested": &n.requested, "applied": &n.applied, "fallback_reason": &n.reason,
+	}, "auto")
 }
 
 func (n oversampling) valid(r *report) bool {
-	if n.requested != 1 && n.requested != 2 && n.requested != 4 {
+	if n.requested != 4 && (n.auto || n.requested != 1 && n.requested != 2) {
 		return false
 	}
 	if r.fault != nil && r.fault.kind == "model" {
@@ -97,6 +98,9 @@ func (n oversampling) valid(r *report) bool {
 	}
 	if *n.applied == n.requested {
 		return n.reason == "none"
+	}
+	if n.auto && *n.applied == 2 {
+		return n.reason == "over_budget"
 	}
 	return n.requested > 1 && *n.applied == 1 && (n.reason == "unassessed" || n.reason == "over_budget")
 }
@@ -111,6 +115,9 @@ func (n oversampling) String() string {
 	}
 	if n.reason != "none" {
 		applied += "/" + n.reason
+	}
+	if n.auto {
+		return "Auto→" + applied
 	}
 	return fmt.Sprintf("%dx→%s", n.requested, applied)
 }

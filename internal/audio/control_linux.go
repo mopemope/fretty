@@ -254,7 +254,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	}
 	if d != nil && d.live != nil {
 		d.live.Delay = mono.OversampleDelay()
-		if cfg.Oversample == "4" {
+		if cfg.Oversample == "4" || cfg.Oversample == "auto" {
 			d.live.Factor = mono.OversampleFactor()
 		}
 		d.live.Open = d.now()

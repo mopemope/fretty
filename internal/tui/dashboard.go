@@ -186,7 +186,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 		label = p.gainMemory() + "  MODEL "
 	}
 	if backend := p.controls.NAMBackend(); backend != "" {
-		label += "[" + backend + "] "
+		label += "[" + p.controls.QualityLabel() + " " + backend + "] "
 	}
 	model = label + p.name
 	if p.amp != nil && !p.hasEffects {

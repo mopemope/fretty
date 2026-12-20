@@ -324,6 +324,9 @@ func TestDiagnosticsCompareOversampling(t *testing.T) {
 		{"default", nam, "", unassessed, "1x→1x"},
 		{"high", nam, "4", admitted, "4x→4x"},
 		{"high fallback", nam, "4", overBudget, "4x→1x/over_budget"},
+		{"auto", nam, "auto", admitted, "Auto→4x"},
+		{"lower", nam, "auto", admitted, "Auto→2x/over_budget"},
+		{"fallback", nam, "auto", overBudget, "Auto→1x/over_budget"},
 		{"single", nam, "2", admitted, "2x→2x"},
 		{"rig", config.Preset{Rig: &rig}, "2", admitted, "2x→2x"},
 		{"budget", nam, "2", overBudget, "2x→1x/over_budget"},
@@ -334,6 +337,9 @@ func TestDiagnosticsCompareOversampling(t *testing.T) {
 			cfg := config.Config{Preset: tc.preset, Oversample: tc.request, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
 			d := newDiagnostics(cfg, true)
 			m, err := prepareFixed(t.Context(), cfg, d, func(_ context.Context, probe *dsp.Mono, _ config.Audio) (admission, error) {
+				if tc.name == "lower" && probe.OversampleFactor() == 4 {
+					return overBudget, nil
+				}
 				if tc.request == "" || tc.preset.Rig == &ir {
 					t.Fatal("unexpected budget check")
 				}

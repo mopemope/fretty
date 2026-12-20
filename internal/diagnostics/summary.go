@@ -29,7 +29,7 @@ func (s *session) parse(data []byte) error {
 		"version": &version, "mode": &mode, "started_at": &started, "requested_frames": &s.frames,
 		"quality": &s.quality, "requested_2x": &s.double, "setup_error": &s.setup, "streams": &s.streams,
 		"streams_dropped": &s.lostStreams, "switches_dropped": &s.lostSwitches,
-	}, "setup_error", "quality") != nil || s.quality != "" && (s.double || s.quality != "4") || version != 4 || mode != "library" || len(s.streams) > 64 ||
+	}, "setup_error", "quality") != nil || s.quality != "" && (s.double || s.quality != "4" && s.quality != "auto") || version != 4 || mode != "library" || len(s.streams) > 64 ||
 		s.setup != "" && (s.setup != "model" || len(s.streams) != 0) {
 		return invalid
 	}
@@ -44,7 +44,7 @@ func (s *session) parse(data []byte) error {
 			if st.factor != 0 {
 				return invalid
 			}
-		} else if (st.factor != 1 && st.factor != 4) || (st.factor == 1) != (st.delay == 0) {
+		} else if (st.factor != 1 && st.factor != 4 && !(st.factor == 2 && s.quality == "auto")) || (st.factor == 1) != (st.delay == 0) {
 			return invalid
 		}
 		requests += len(st.switches)

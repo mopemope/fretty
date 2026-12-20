@@ -41,6 +41,7 @@ func TestNullLibraryRestart(t *testing.T)        { nullLibrary(t, "restart") }
 func TestNullLibraryRestartFailure(t *testing.T) { nullLibrary(t, "failure") }
 func TestNullLibraryLive(t *testing.T)           { nullLibrary(t, "live") }
 
+func TestNullLibraryAuto(t *testing.T)       { nullLibrary(t, "auto") }
 func TestNullLibraryFourfold(t *testing.T)   { nullLibrary(t, "4") }
 func TestNullLibraryOversample(t *testing.T) { nullLibrary(t, "oversample") }
 
@@ -55,7 +56,7 @@ func nullLibrary(t *testing.T, mode string) {
 	pack := mode == "pack" || mode == "pack-failure"
 	live := !pack && mode != "restart" && mode != "off" && mode != "failure"
 	openErr := errors.New("replacement open failed")
-	oversample := mode == "oversample" || mode == "4"
+	oversample := mode == "oversample" || mode == "4" || mode == "auto"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "amp.nam")
 	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
@@ -63,8 +64,8 @@ func nullLibrary(t *testing.T, mode string) {
 	}
 	cfg := config.Config{LibraryDir: dir, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128},
 		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
-	if mode == "4" {
-		cfg.Oversample = "4"
+	if mode == "4" || mode == "auto" {
+		cfg.Oversample = mode
 	} else if oversample {
 		cfg.Oversample = "2"
 	}
@@ -278,7 +279,7 @@ func nullLibrary(t *testing.T, mode string) {
 	if err := compare.Summary(&summary, report); err != nil || bytes.Count(summary.Bytes(), []byte("non_transition")) != starts {
 		t.Fatal(err, string(raw), summary.String())
 	}
-	if mode == "4" && (!strings.Contains(summary.String(), "quality=4") || strings.Count(summary.String(), "NAM ") != starts) {
+	if (mode == "4" || mode == "auto") && (!strings.Contains(summary.String(), "quality="+mode) || strings.Count(summary.String(), "NAM ") != starts) {
 		t.Fatal(summary.String())
 	}
 	var log libraryReport
