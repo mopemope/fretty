@@ -402,7 +402,7 @@ func (s *Session) SwitchLibrary(next *Session) error {
 		return err
 	}
 	s.Catalog, s.selection, s.Clock = next.Catalog, next.selection, next.Clock
-	s.queries, s.files = next.queries, next.files
+	s.queries, s.files, s.offline = next.queries, next.files, next.offline
 	return nil
 }
 
@@ -428,9 +428,17 @@ func (s *Session) restoreEntries(state *selectionFile) {
 		pos.id = id
 		state.Positions[tab] = pos
 	}
+	s.offline = offlineSelection{}
 	for _, key := range state.Favorites {
 		if id, ok := ids[key]; ok {
 			s.Entries[id].Favorite = true
+		} else if !slices.Contains(s.offline.favorites, key) {
+			s.offline.favorites = append(s.offline.favorites, key)
+		}
+	}
+	for _, key := range state.Recent {
+		if _, ok := ids[key]; !ok && !slices.Contains(s.offline.recent, key) {
+			s.offline.recent = append(s.offline.recent, key)
 		}
 	}
 	s.Clock = 0
@@ -459,7 +467,67 @@ func (s *Session) selectionSnapshot() selectionFile {
 			}
 		}
 	}
+	if s.missingFolder() {
+		s.keepOffline(&state)
+	}
 	return state
+}
+
+// offlineSelection holds favorite and recent keys that the current catalog
+// cannot resolve. They are written back only while a configured folder is
+// missing, because that folder shares the state file with the full library.
+type offlineSelection struct {
+	favorites, recent []string
+}
+
+func (c *Catalog) missingFolder() bool {
+	for _, folder := range c.folders {
+		if folder != "" && !slices.Contains(c.roots, folder) {
+			return true
+		}
+	}
+	return false
+}
+
+// keepOffline appends the unresolved keys after the catalog's own entries.
+// Offline recent files become the oldest entries. With outstanding
+// deletions every rank, including the deletion orders, moves above them.
+func (s *Session) keepOffline(state *selectionFile) {
+	for _, key := range s.offline.favorites {
+		if len(state.Favorites) >= MaxEntries {
+			break
+		}
+		state.Favorites = append(state.Favorites, key)
+	}
+	recent := s.offline.recent[:min(len(s.offline.recent), MaxEntries-len(state.Recent))]
+	if len(recent) == 0 {
+		return
+	}
+	state.Recent = append(state.Recent, recent...)
+	if len(state.RecentUndo) == 0 {
+		return
+	}
+	shift := len(recent)
+	for i := range state.RecentRanks {
+		state.RecentRanks[i] += shift
+	}
+	for i := range recent {
+		state.RecentRanks = append(state.RecentRanks, shift-i)
+	}
+	state.RecentUndo = shiftOrders(state.RecentUndo, shift)
+	state.RecentRedo = shiftOrders(state.RecentRedo, shift)
+}
+
+// The live history keeps its own orders, so shift a copy.
+func shiftOrders(steps [][]recentDeletion, shift int) [][]recentDeletion {
+	out := make([][]recentDeletion, len(steps))
+	for i, step := range steps {
+		out[i] = slices.Clone(step)
+		for j := range out[i] {
+			out[i][j].Order += shift
+		}
+	}
+	return out
 }
 
 // SaveSelection publishes a complete private file after library changes or at shutdown.
@@ -473,7 +541,7 @@ func (s *Session) SaveSelection() error {
 		return err
 	}
 	state := s.selectionSnapshot()
-	data, err := json.Marshal(state)
+	data, err := json.Marshal(state, json.Deterministic(true))
 	if err != nil {
 		return err
 	}

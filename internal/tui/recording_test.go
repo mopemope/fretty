@@ -124,3 +124,17 @@ func TestRecordingDisplay(t *testing.T) {
 		}
 	}
 }
+
+// The focus-lost prefix contains a multibyte separator. The truncated file
+// name must still use the full width.
+func TestRecordingSavedWidthAfterFocusLoss(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "test", config.Preset{})
+	p.recorder = &testRecorder{}
+	p.recLostFocus = true
+	p.take = recording.Status{Generation: 2, Path: "/rec/20261217T000000Z-123456789abc-long-take-name.wav"}
+	lines := p.recordingLines(38)
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "Focus lost · Saved ") || ansi.StringWidth(lines[0]) != 38 {
+		t.Fatalf("%q width %d", lines, ansi.StringWidth(strings.Join(lines, "")))
+	}
+}

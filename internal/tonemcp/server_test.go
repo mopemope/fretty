@@ -122,6 +122,27 @@ func TestBoundary(t *testing.T) {
 		}
 	}
 }
+
+// Encoded map keys must not change order between replies or sessions.
+func TestDeterministicReplies(t *testing.T) {
+	input := strings.Join([]string{initLine, readyLine, listLine, `{"jsonrpc":"2.0","id":8,"method":"ping"}`, `{"jsonrpc":"2.0","id":9,"method":"play"}`}, "\n")
+	var first string
+	for i := range 20 {
+		var out bytes.Buffer
+		if err := serve(io.NopCloser(strings.NewReader(input)), &out, false, func(context.Context, string, []byte) toneplan.Result {
+			t.Error("unexpected dispatch")
+			return toneplan.Result{}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = out.String()
+		} else if out.String() != first {
+			t.Fatalf("replies differ:\n%s\n%s", first, out.String())
+		}
+	}
+}
+
 func TestLineLimit(t *testing.T) {
 	var out bytes.Buffer
 	if err := Serve(io.NopCloser(strings.NewReader(strings.Repeat("x", maxLine+1))), &out, false); err == nil || out.Len() != 0 {

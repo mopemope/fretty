@@ -37,7 +37,14 @@ func (s *Session) PurgeRecentHistory() {
 	}
 	s.Clock = 0
 	s.files = deletionHistory[recentDeletion]{}
+	s.offline.recent = nil
 	s.selection.dirty = true
+}
+
+// HasOfflineRecent reports recent files kept for a temporarily missing
+// folder. They are hidden from the tabs but still cleared by a purge.
+func (s *Session) HasOfflineRecent() bool {
+	return s.missingFolder() && len(s.offline.recent) > 0
 }
 
 func (s *Session) CanUndoRecentDeletion() bool { return len(s.files.undo) > 0 }

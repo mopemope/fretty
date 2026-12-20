@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -390,7 +391,7 @@ func sameAssets(a, b config.Preset) bool {
 	}
 	for i, x := range a.Rig.Blocks {
 		y := b.Rig.Blocks[i]
-		if x.Kind != y.Kind || x.SHA256 == "" || x.SHA256 != y.SHA256 {
+		if x.Kind != y.Kind || x.SHA256 == "" || !strings.EqualFold(x.SHA256, y.SHA256) {
 			return false
 		}
 	}

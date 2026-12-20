@@ -22,6 +22,12 @@ import (
 // refuses it because Rigs inside would otherwise be omitted silently.
 const unreadableDirectory = "Unreadable directory"
 
+// The scan skips these without inspecting their contents.
+const (
+	symbolicLink       = "Symbolic link"
+	depthLimitExceeded = "Directory depth limit exceeded"
+)
+
 const (
 	MaxEntries = 4096
 	MaxDepth   = 8
@@ -332,7 +338,7 @@ func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, edit
 					return errors.New("Scan exceeds 4096 entries")
 				}
 				if d.Type()&os.ModeSymlink != 0 {
-					c.skip(filepath.Join(path, d.Name()), "", "Symbolic link")
+					c.skip(filepath.Join(path, d.Name()), "", symbolicLink)
 					continue
 				}
 				name := filepath.Join(path, d.Name())
@@ -341,7 +347,7 @@ func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, edit
 						continue // This nested root gets its own traversal.
 					}
 					if depth >= opts.depth {
-						c.skip(name, "", "Directory depth limit exceeded")
+						c.skip(name, "", depthLimitExceeded)
 						continue
 					}
 					if err := walk(name, depth+1); err != nil {

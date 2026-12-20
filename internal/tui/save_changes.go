@@ -77,7 +77,7 @@ func (p panel) saveChanges() saveChanges {
 			l, r := stageAsset(left), stageAsset(right)
 			if l == r && left.File != right.File {
 				l, r = cleanLabel(left.File), cleanLabel(right.File)
-			} else if l == r && left.SHA256 != right.SHA256 {
+			} else if l == r && !strings.EqualFold(left.SHA256, right.SHA256) {
 				r += " (updated)"
 			}
 			d.add(label, l, r)

@@ -43,6 +43,15 @@ type rigReference struct {
 	Rig      dsp.Rig `json:"rig"`
 }
 
+// mayHoldRigs reports a symbolic link named like a Rig or pointing to a folder.
+func mayHoldRigs(path string) bool {
+	if isRigBackupName(path) {
+		return true
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
 type RestoreReference struct {
 	Rig, Stage, Path, Status, Source string
 }
@@ -70,8 +79,12 @@ func BackupRigs(cfg config.Config, name, out string) error {
 			return err
 		}
 		for _, excluded := range catalog.Exclusions {
-			if excluded.Reason == unreadableDirectory {
+			if excluded.Reason == unreadableDirectory || excluded.Reason == depthLimitExceeded {
 				return fmt.Errorf("Cannot inspect folder %q: %s", catalog.RelativePath(excluded.Path), excluded.Reason)
+			}
+			// A linked folder or Rig file would also be omitted silently.
+			if excluded.Reason == symbolicLink && mayHoldRigs(excluded.Path) {
+				return fmt.Errorf("Cannot inspect %q: %s", catalog.RelativePath(excluded.Path), excluded.Reason)
 			}
 			if excluded.Kind != "rig" {
 				continue

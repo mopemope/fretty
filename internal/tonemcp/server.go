@@ -115,7 +115,7 @@ func (s *session) toolReply(id any, r toneplan.Result) error {
 // prefix once Write returns. Always encode IDs with the JSON encoder.
 func (s *session) replyList(id any) error {
 	if s.listPrefix == nil {
-		data, err := json.Marshal(object{"tools": s.list})
+		data, err := json.Marshal(object{"tools": s.list}, json.Deterministic(true))
 		if err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func (s *session) replyList(id any) error {
 }
 
 func (s *session) reply(id any, field string, value any) error {
-	data, err := json.Marshal(object{"jsonrpc": "2.0", "id": id, field: value})
+	data, err := json.Marshal(object{"jsonrpc": "2.0", "id": id, field: value}, json.Deterministic(true))
 	if err != nil {
 		return err
 	}

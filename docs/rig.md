@@ -60,7 +60,7 @@ The preview starts from the current playing Rig. Esc or n restores it. Press y t
 
 ## Move Rigs to another machine
 
-Set `rig_dir`, `model_dir` and `ir_dir` in your FretTTY config. Back up the Rigs in `rig_dir` or add `--rig FILE` with a path relative to that directory to select one.
+Set `rig_dir`, `model_dir` and `ir_dir` in your FretTTY config. Back up the Rigs in `rig_dir` or add `--rig FILE` with a path relative to that directory to select one. A full backup stops at an unreadable folder, a folder past the scan depth or a symbolic link to a folder or Rig file instead of omitting the Rigs it could contain.
 
 ```sh
 fretty rig backup --out my-rigs.fretty.json

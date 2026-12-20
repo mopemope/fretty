@@ -96,6 +96,7 @@ type Session struct {
 	selection  selection
 	queries    deletionHistory[queryDeletion]
 	files      deletionHistory[recentDeletion]
+	offline    offlineSelection
 	MIDIDevice string
 	*Catalog
 	PreparePlayback func(context.Context, config.Preset) (*Ready, error)

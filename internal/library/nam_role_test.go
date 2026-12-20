@@ -1,6 +1,9 @@
 package library
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNAMRole(t *testing.T) {
 	_, p := fixture(t)
@@ -40,5 +43,21 @@ func TestNAMRole(t *testing.T) {
 		if d.Preset.Rig.Blocks[0].Role != "amp_cab" {
 			t.Fatal("undo lost role")
 		}
+	}
+}
+
+// Rig files may spell the hash in upper case. Picking the same capture
+// again must keep the stage's own classification and size.
+func TestPrepareAmpEditSameCaptureUpperHash(t *testing.T) {
+	_, p := fixture(t)
+	b := &p.Rig.Blocks[0]
+	same := Entry{Kind: "nam", Path: b.File, Hash: b.SHA256}
+	b.SHA256, b.Role, b.Size = strings.ToUpper(b.SHA256), "amp_head", "full"
+	r, err := PrepareAmpEdit(p, 0, same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Preset.Rig.Blocks[0]; got.Role != "amp_head" || got.Size != "full" {
+		t.Fatalf("role %q size %q", got.Role, got.Size)
 	}
 }

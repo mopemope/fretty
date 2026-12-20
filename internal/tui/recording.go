@@ -88,7 +88,7 @@ func (p panel) recordingLines(w int) []string {
 		file := cleanLabel(filepath.Base(s.Path))
 		if !p.help && !p.menuOpen && !p.tuning() && (p.page == 0 || p.browser != nil && p.browser.session.Return != nil) {
 			prefix := reason + "Saved "
-			return []string{prefix + ansi.TruncateLeft(file, max(0, ansi.StringWidth(file)+len(prefix)-w+1), "…")}
+			return []string{prefix + ansi.TruncateLeft(file, max(0, ansi.StringWidth(file)+ansi.StringWidth(prefix)-w+1), "…")}
 		}
 		file = ansi.Truncate(file, w, "…")
 		dir := cleanLabel(filepath.Dir(s.Path))
