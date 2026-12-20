@@ -89,8 +89,13 @@ func frontmatter(doc, name string) error {
 	if fields["name"] != name {
 		return fmt.Errorf("expected name: %s", name)
 	}
-	if strings.TrimSpace(strings.Trim(fields["description"], "\"'")) == "" || strings.HasPrefix(fields["description"], "#") {
+	description := fields["description"]
+	if strings.TrimSpace(strings.Trim(description, "\"'")) == "" || strings.HasPrefix(description, "#") {
 		return fmt.Errorf("missing description")
+	}
+	// A block scalar indicator (|, >, |-, >+, ...) starts a multiline value.
+	if strings.ContainsAny(description[:1], "|>") && strings.Trim(description[1:], "-+0123456789") == "" {
+		return fmt.Errorf("description must be on one line")
 	}
 	return nil
 }
