@@ -4,14 +4,15 @@ import "math"
 
 const (
 	beatUnits    = 48000 * 60
-	clickSamples = 960 // 20 ms at 48 kHz
-	drumLevel    = 4   // +12 dB for the kit and its count-in
+	clickSamples = 960  // 20 ms at 48 kHz
+	clickPeak    = .032 // Downbeat peak of clickWaves(1)
+	drumLevel    = 4    // +12 dB for the kit and its count-in
 )
 
 // Boost the standalone click by 15.6 dB. Keep the lead-in matched to the
-// drum kit at the selected drum level.
+// drum kit at the selected drum level: its downbeat peaks with the kick.
 var clicks = clickWaves(6)
-var countInClicks = clickWaves(1)
+var countInClicks = clickWaves(kickLevel / clickPeak)
 
 // A cosine burst with a decaying envelope. Index zero is the downbeat.
 func clickWaves(level float64) [2][clickSamples]float32 {
@@ -19,7 +20,7 @@ func clickWaves(level float64) [2][clickSamples]float32 {
 	for k, hz := range []float64{1800, 1200} {
 		for i := range waves[k] {
 			decay := 1 - float64(i)/float64(len(waves[k]))
-			waves[k][i] = float32(level * (.032 - .012*float64(k)) * decay * decay * math.Cos(2*math.Pi*hz*float64(i)/48000))
+			waves[k][i] = float32(level * (clickPeak - .012*float64(k)) * decay * decay * math.Cos(2*math.Pi*hz*float64(i)/48000))
 		}
 	}
 	return waves
