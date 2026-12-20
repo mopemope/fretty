@@ -298,3 +298,28 @@ func TestTransitionRhythm(t *testing.T) {
 		})
 	}
 }
+
+func TestOversampleBurstBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		guard  bool
+		blocks []time.Duration
+		want   bool
+	}{
+		{"1x unchanged", false, []time.Duration{81, 99}, true},
+		{"exact threshold", true, []time.Duration{80, 80, 80}, true},
+		{"isolated spikes", true, []time.Duration{81, 80, 100}, true},
+		{"adjacent spikes", true, []time.Duration{79, 81, 99}, false},
+		{"deadline", true, []time.Duration{101}, false},
+		{"p99", true, []time.Duration{51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			limit := fadeBudget{period: 100, guard2x: tc.guard}
+			for i, n := range tc.blocks {
+				if got := limit.accept(n); got != (tc.want || i+1 < len(tc.blocks)) {
+					t.Fatalf("block %d accepted=%v", i, got)
+				}
+			}
+		})
+	}
+}

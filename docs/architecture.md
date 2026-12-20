@@ -38,7 +38,7 @@ Library selection reloads and checks content against scanned hashes before editi
 
 ## NAM 2x
 
-Live tui and nam accept `--oversample 2` after any Rig, library and MIDI arguments and before block size or diagnostics. Default is 1×. Check requested and applied factors separately. Processing and latency limits can prevent use. Riff comparison renders two synchronized signals offline and applies common attenuation only if their maximum exceeds unity.
+Live tui and nam accept `--oversample 2` after any Rig, library and MIDI arguments and before block size or diagnostics. Default is 1×. Check requested and applied factors separately. Processing and latency limits can prevent use. In addition to the regular timing checks, two consecutive measured blocks above 80% of a period reject a 2× candidate to reserve scheduling headroom. A rejected single processor falls back to 1×. A rejected overlap follows the usual switching rules. Riff comparison renders two synchronized signals offline and applies common attenuation only if their maximum exceeds unity.
 
 ## Reference waveforms
 
