@@ -246,6 +246,9 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	if cfg.ModelFile != "" {
 		fmt.Fprintf(&report, "NAM %q\n", filepath.Base(cfg.ModelFile))
 	}
+	if backend := mono.NAMBackend(); backend != "" {
+		fmt.Fprintf(&report, "NAM backend: %s\n", backend)
+	}
 	var a *analysis
 	if interactive && !cfg.Riff {
 		a = &analysis{}

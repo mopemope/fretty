@@ -224,7 +224,7 @@ func (src *namSource) build(size string) (*Mono, error) {
 		Name: f.Metadata.Name, Architecture: f.Architecture,
 		Version: f.Version, SampleRate: f.SampleRate,
 	}
-	return &Mono{model: processor, info: info, dryGain: 1}, nil
+	return &Mono{Controls: Controls{backend: backend}, model: processor, info: info, dryGain: 1}, nil
 }
 
 // RigBuilder's zero value starts a single preparation job. Use it serially

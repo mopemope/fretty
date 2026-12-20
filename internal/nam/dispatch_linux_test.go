@@ -96,6 +96,14 @@ func TestA2Dispatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !strings.HasPrefix(m.NAMBackend(), "A2 "+s.name+" (") {
+			t.Fatal(m.NAMBackend())
+		}
+		mixed := dsp.Rig{Blocks: []dsp.Block{rig.Blocks[0], {ID: "other", Kind: "nam", File: "testdata/synthetic.nam", Mix: 1}}}
+		both, err := mixed.Prepare()
+		if err != nil || both.NAMBackend() != "Mixed" {
+			t.Fatal("mixed backend", err)
+		}
 		runtime.GC() // The temporary Mono used to construct this stage is gone.
 		m.SetMuted(false)
 		out := make([]float32, len(input))
