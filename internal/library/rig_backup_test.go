@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -267,6 +269,63 @@ func TestRigReferenceBackupInsideRigDir(t *testing.T) {
 		t.Skip("directory permissions are not enforced for this user")
 	}
 	if err := BackupRigs(cfg, "", filepath.Join(dir, "fourth.json")); err == nil || !strings.Contains(err.Error(), `"private"`) {
+		t.Fatal(err)
+	}
+}
+
+// The scan skips links and deep folders without reading them, so a full
+// backup refuses those that could hold Rigs instead of omitting them.
+func TestRigReferenceBackupRefusesSkippedRigs(t *testing.T) {
+	dir, p := fixture(t)
+	cfg := config.Config{RigDir: filepath.Join(dir, "rigs"), AssetDirs: config.AssetDirs{ModelDir: dir}}
+	if err := os.Mkdir(cfg.RigDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAs(cfg.RigDir, "clean.json", p); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(dir, "elsewhere")
+	if err := os.Mkdir(elsewhere, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAs(elsewhere, "live.json", p); err != nil {
+		t.Fatal(err)
+	}
+	// A link to something that is neither a folder nor a Rig is harmless.
+	if err := os.Symlink(filepath.Join(dir, "test.nam"), filepath.Join(cfg.RigDir, "notes.txt")); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out.json")
+	if err := BackupRigs(cfg, "", out); err != nil {
+		t.Fatal(err)
+	}
+	for i, link := range []struct{ target, name string }{
+		{elsewhere, "live"},
+		{filepath.Join(elsewhere, "live.json"), "live.json"},
+	} {
+		path := filepath.Join(cfg.RigDir, link.name)
+		if err := os.Symlink(link.target, path); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(dir, fmt.Sprintf("link%d.json", i))
+		if err := BackupRigs(cfg, "", out); err == nil || !strings.Contains(err.Error(), strconv.Quote(link.name)) {
+			t.Fatal(link.name, err)
+		}
+		if _, err := os.Lstat(out); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("refused backup was written", err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deep := cfg.RigDir
+	for range MaxDepth + 1 {
+		deep = filepath.Join(deep, "d")
+	}
+	if err := os.MkdirAll(deep, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := BackupRigs(cfg, "", filepath.Join(dir, "deep.json")); err == nil || !strings.Contains(err.Error(), depthLimitExceeded) {
 		t.Fatal(err)
 	}
 }
