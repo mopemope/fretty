@@ -32,6 +32,10 @@ Loaded Rig cabinet edits prepare a private snapshot through Library and use the 
 
 [The chain](../internal/dsp/chain.go) supports input gain, gate, [pitch](pitch-shift.md), serial NAM and FIR stages, EQ and output gain. Stage Mix blends dry and wet before output gain. Stage bypass skips that gain, clears FIR and EQ tails and advances NAM with silence. Global dry monitoring keeps the wet path warm. Output calibration and normalization are mutually exclusive. A mono chain duplicates output to both sides unless a final stereo IR separates them. Split chains share input, process independent branches and can [mix](branch-mixer.md) before shared post stages. A mono post IR still has separate histories per channel.
 
+## Live guitar processing
+
+The first stage qualifies for automatic trim when it is a serial NAM with `input_level_dbu`, zero manual IN and no explicit calibration. Subtract the model reference from `audio.auto_nam_dbu`. Skip automatic trim for missing or invalid references and when combined positive input and output corrections would exceed 12 dB. Preserve a measured 0 dBu. The stage ramp follows the effective target. PRE, the gate detector, dry Mix and later stages receive no extra input trim. The global INPUT knob remains independent.
+
 The [stereo room](../internal/audio/stereo_room.go) follows guitar output and any crossfade, before rhythm, recording and POST. Four feedback delays give a first reflection at about 15 ms and nominal low-frequency decay of 0.6 s. A mute invalidates the delay history. The live route and isolated timing probes use separate buffers.
 
 ## Switching

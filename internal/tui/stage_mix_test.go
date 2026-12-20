@@ -128,3 +128,38 @@ func TestDemoStageMix(t *testing.T) {
 	keys('0', tea.KeyEnter)
 	panelView(t, p, "GATE", "x Mix")
 }
+
+func TestAutoNAMLiveEdit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "amp.nam")
+	data := []byte(`{"metadata":{"input_level_dbu":15},"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[1]}`)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	spec := dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", Role: "amp_cab", File: path, Mix: 1}}}
+	m, err := spec.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.ApplyAutoNAM(new(11.))
+	p := newPanel(&m.Controls, "RIG", config.Preset{Rig: &spec})
+	p.amp = &AmpPort{RigDir: filepath.Dir(path)}
+	p.width, p.height = 100, 40
+	m.SetMuted(false)
+	const notice = "Mute before switching automatic NAM trim"
+	if !p.stageMixKey("x", false) || !p.stageMixKey("right", false) || p.saveNotice != notice {
+		t.Fatal(p.saveNotice)
+	}
+	p.goPage(1)
+	p.field = 1
+	if !p.editKey("left") || p.editNotice != notice || m.Settings().Blocks[0].InDB != 0 {
+		t.Fatal(p.editNotice)
+	}
+	m.SetMuted(true)
+	if !p.editKey("left") || m.Settings().Blocks[0].InDB != -1 || m.Correction(0).Input != 0 {
+		t.Fatal("muted manual override")
+	}
+	m.SetMuted(false)
+	if !p.editKey("right") || m.Settings().Blocks[0].InDB != -1 {
+		t.Fatal("live reset")
+	}
+}

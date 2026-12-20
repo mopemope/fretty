@@ -44,6 +44,7 @@ func (c *transition) mix(samples, right []float32) (bool, bool) {
 }
 
 func (r *route) candidate(next *dsp.Mono) *transition {
+	next.ApplyAutoNAM(r.autoNAMDBu)
 	n := len(r.scratch)
 	return &transition{next: next, pos: -next.WarmupSamples(), work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
 }
@@ -176,6 +177,7 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 	if r.room != nil {
 		probe.room = newRoom(r.room.mix)
 	}
+	probe.configureAutoNAM(r.autoNAMDBu)
 	a.ProbeRhythm(&r.active.Load().Controls)
 	pass, err := probe.measureBudget(ctx, b, r.halted)
 	if err != nil || ctx.Err() != nil || r.halted() {

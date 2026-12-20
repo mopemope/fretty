@@ -13,6 +13,7 @@ type Mono struct {
 	click                 metronome
 	inputGain, outputGain gainRamp
 	info                  NAMInfo
+	autoReference         *float64
 	model                 namProcessor
 	dry                   [512]float32
 	dryMix                int
