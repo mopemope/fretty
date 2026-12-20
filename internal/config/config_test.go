@@ -122,3 +122,32 @@ func TestGuitarDefaults(t *testing.T) {
 		t.Fatalf("frames=%d IN=%d OUT=%d", cfg.Audio.BlockFrames, preset.InputDB, preset.OutputDB)
 	}
 }
+
+func TestRoomPercent(t *testing.T) {
+	for _, v := range []string{`"room_percent":null`, `"room_percent":-1`, `"room_percent":101`} {
+		if _, err := loadText(t, strings.Replace(valid, `"block_frames"`, v+`,"block_frames"`, 1)); err == nil {
+			t.Fatal(v)
+		}
+	}
+	cfg, err := loadText(t, strings.Replace(valid, `"block_frames"`, `"room_percent":8,"block_frames"`, 1))
+	if err != nil || cfg.Audio.RoomPercent != 8 {
+		t.Fatal(cfg, err)
+	}
+}
+
+func TestRoomPercentTOML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "live.toml")
+	body := `schema_version = 1
+[audio]
+input_device = "in"
+output_device = "out"
+room_percent = 8
+`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.Audio.RoomPercent != 8 {
+		t.Fatal(cfg, err)
+	}
+}

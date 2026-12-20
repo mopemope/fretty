@@ -14,3 +14,6 @@ output_device = "YOUR_OUTPUT"
 input_channel = 0
 sample_rate_hz = 48000
 block_frames = 128
+
+# Optional live guitar settings. Start with a small room mix.
+# room_percent = 8

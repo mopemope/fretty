@@ -18,6 +18,7 @@ const (
 )
 
 type route struct {
+	room              *stereoRoom
 	recording         *recorder
 	analysis          *analysis
 	active            atomic.Pointer[dsp.Mono]
@@ -116,21 +117,28 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	}
 	right := r.right[:frames]
 	var rhythm dsp.RhythmBlock
-	if change == nil {
+	if change == nil && r.room == nil {
 		ok, muted = mono.ProcessStereoGeneration(samples, right, samples, gen)
 	} else {
 		ok, muted, rhythm = mono.ProcessStereoGuitar(samples, right, samples, gen)
 	}
 	if change != nil && ok && !muted {
 		ok, muted = change.mix(samples, right)
-		if ok && !muted {
-			rhythm.Mix(samples, right)
-		}
 		if muted || mono.Muted() || change.next.Muted() {
 			clear(samples)
 			clear(right)
 			muted = true
 		}
+	}
+	if r.room != nil {
+		if muted || !ok {
+			r.room.reset()
+		} else {
+			ok = r.room.process(samples, right, gen%2 != 0 || mono.Bypassed())
+		}
+	}
+	if ok && !muted {
+		rhythm.Mix(samples, right)
 	}
 	if !ok {
 		clear(out)

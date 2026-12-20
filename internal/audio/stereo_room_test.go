@@ -1,0 +1,132 @@
+package audio
+
+import (
+	"bytes"
+	"math"
+	"slices"
+	"testing"
+)
+
+func BenchmarkLiveNAM(b *testing.B) {
+	for _, mode := range []string{"1x", "2x", "2x-room"} {
+		b.Run(mode, func(b *testing.B) {
+			spec := testRig(b, 1, 1)
+			m := prepared(b, spec)
+			if mode != "1x" {
+				var err error
+				m, err = spec.Prepare2x()
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+			r, err := newRoute(2, 0, 256, m)
+			if err != nil {
+				b.Fatal(err)
+			}
+			if mode == "2x-room" {
+				r.configureRoom(8)
+			}
+			m.SetMuted(false)
+			in, out := make([]byte, 2048), make([]byte, 2048)
+			copy(in, pcm(.2))
+			b.ReportAllocs()
+			for b.Loop() {
+				r.data(out, in, 256)
+			}
+			if r.halted() {
+				b.Fatal("fault")
+			}
+		})
+	}
+}
+
+func TestStereoRoom(t *testing.T) {
+	render := func(n int) []float32 {
+		r := newRoom(.08)
+		x := make([]float32, 48000)
+		x[0] = 1
+		y := make([]float32, len(x))
+		y[0] = 1
+		for i := 0; i < len(x); i += n {
+			end := min(len(x), i+n)
+			if !r.process(x[i:end], y[i:end], false) {
+				t.Fatal("fault")
+			}
+		}
+		if x[0] != .92 || y[0] != .92 || slices.Equal(x, y) || slices.Max(x[1:600]) != 0 || slices.Max(x[600:4000]) <= 0 || slices.Max(x[40000:]) > 1e-5 {
+			t.Fatal("impulse response")
+		}
+		return append(x, y...)
+	}
+	if !slices.Equal(render(256), render(17)) {
+		t.Fatal("block dependence")
+	}
+}
+
+func TestLiveRoomMute(t *testing.T) {
+	r, _ := newBypassRoute(1, 0, 256)
+	r.configureRoom(8)
+	m := r.active.Load()
+	m.SetMuted(false)
+	in, out := make([]byte, 1024), make([]byte, 2048)
+	copy(in, pcm(.5))
+	r.data(out, in, 256)
+	clear(in)
+	m.SetMuted(true)
+	r.data(out, in, 256)
+	m.SetMuted(false)
+	if testing.AllocsPerRun(100, func() {
+		r.data(out, in, 256)
+		if !bytes.Equal(out, make([]byte, 2048)) || r.halted() {
+			t.Fatal("stale tail")
+		}
+	}) != 0 {
+		t.Fatal("allocations")
+	}
+}
+
+func TestLiveRoomRhythmAndFault(t *testing.T) {
+	r, _ := newBypassRoute(1, 0, 256)
+	r.configureRoom(100)
+	m := r.active.Load()
+	m.SetMuted(false)
+	m.SetMetronome(120)
+	in, out := make([]byte, 1024), make([]byte, 2048)
+	r.data(out, in, 256)
+	if !bytes.Equal(out[:8], pcm(.192, .192)) || m.TakePeaks().Output != .192 {
+		t.Fatal("wet click or POST")
+	}
+	m.ToggleTuner()
+	copy(in[255*4:], pcm(.25))
+	r.data(out, in, 256)
+	if !bytes.Equal(out[255*8:], pcm(.25, .25)) {
+		t.Fatal("wet tuner")
+	}
+	m.ToggleTuner()
+	copy(in, pcm(math.MaxFloat32, -math.MaxFloat32))
+	r.data(out, in, 256)
+	if r.fault.Load() != faultInference || !bytes.Equal(out, make([]byte, 2048)) {
+		t.Fatal("nonfinite room")
+	}
+}
+
+// A bypass fade can finish exactly at a block boundary. Returning to wet
+// immediately must never resurrect the old impulse.
+func TestStereoRoomBypassBoundary(t *testing.T) {
+	for _, n := range []int{1, 17, 240, 256} {
+		room := newRoom(.08)
+		var x, y [512]float32
+		x[0] = 1
+		room.process(x[:1], y[:1], false)
+		clear(x[:])
+		clear(y[:])
+		for pos := 0; pos < 240; pos += n {
+			room.process(x[:min(n, 240-pos)], y[:min(n, 240-pos)], true)
+		}
+		for range 4 {
+			if !room.process(x[:], y[:], false) || x != [512]float32{} || y != [512]float32{} {
+				t.Fatal("old room replayed", n)
+			}
+		}
+	}
+}

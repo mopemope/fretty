@@ -59,6 +59,12 @@ At the path printed by init, edit the [TOML template](internal/config/example.to
 
 Run `fretty config validate --playback` before following the [muted startup steps](#every-time-you-play). It checks file format and explicit device names without testing devices, stream formats, models or sound. Plain `config validate` checks the configuration format, including when the template still has placeholders for offline use.
 
+### Optional live guitar processing
+
+In `[audio]`, set `room_percent = 8` for a short stereo room without an IR file. The range is 0–100 and the default is dry. The room also affects dry input with no model. Global bypass and tuner monitoring fade it out. Click and drums stay dry.
+
+This option affects live input only. Rig files, riff comparisons and offline renders are unchanged.
+
 ### Configuration paths
 
 Setup and init use `$XDG_CONFIG_HOME/fretty/config.toml`, falling back to `~/.config/fretty/config.toml` for an empty, unset or relative base. If absent, lookup tries absolute entries in `$XDG_CONFIG_DIRS` (default `/etc/xdg`) in order. First match wins. Files are never merged. Pass `--file PATH` immediately after `tui`, `config validate`, `config validate --playback` or `config paths` to select TOML or [legacy JSON](examples/config.json) explicitly.
