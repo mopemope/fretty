@@ -227,6 +227,14 @@ func TestPublicFields(t *testing.T) {
 	if r := SearchLocal(c, Query{Query: "otherDevice"}, audio); r.Count != 0 {
 		t.Fatal(r)
 	}
+	// A device name in another case is still an identifier.
+	audio = config.Audio{InputDevice: "DEVICE123", OutputDevice: "OTHERDEVICE"}
+	if r := SearchLocal(c, Query{Query: "SC20"}, audio); r.Count != 1 || r.Assets[0].Name != "" {
+		t.Fatal(r)
+	}
+	if r := SearchLocal(c, Query{Query: "otherdevice"}, audio); r.Count != 0 {
+		t.Fatal(r)
+	}
 }
 func TestPlanLimits(t *testing.T) {
 	_, c, s := fixture(t)

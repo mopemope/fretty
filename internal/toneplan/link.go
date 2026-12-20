@@ -15,3 +15,9 @@ func SearchLink(query string, audio config.Audio) string {
 	}
 	return "https://www.tone3000.com/search?" + v.Encode()
 }
+
+// toneLink checks the query as typed before mapping its terms, because the
+// mapping can rewrite part of a device name and hide it from SearchLink.
+func toneLink(query string, audio config.Audio) string {
+	return SearchLink(normalized(safeField(query, audio)), audio)
+}

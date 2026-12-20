@@ -284,7 +284,7 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 	}
 	if !available {
 		r := guidance("no_nam", "find_online", "No local NAM. Open link, check the terms and download one Amp + Cab NAM. Then run tone_downloads to choose it without importing.")
-		r.Link = SearchLink(query, audio)
+		r.Link = toneLink(query, audio)
 		return r
 	}
 	if len(matches) == 0 {
@@ -296,7 +296,7 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 			return withCandidates(r, alternatives)
 		}
 		r := broaden()
-		r.Link = SearchLink(query, audio)
+		r.Link = toneLink(query, audio)
 		return r
 	}
 	r := confirmRole()
