@@ -196,9 +196,9 @@ func TestDrumVoicing(t *testing.T) {
 		raw, voiced   []float32
 		lift, minBody float64
 	}{
-		{"kick", drumSample("kick", 24000), rockKit.kick, 8, .5},
-		{"snare", drumSample("snare", 24000), rockKit.snare, 4, 1.5},
-		{"hat", drumSample("hat", 6000), rockKit.hat, 0, -.5},
+		{"kick", drumSample("kick", 24000), rockKit.kick, 12, 1.5},
+		{"snare", drumSample("snare", 24000), rockKit.snare, 6, 3},
+		{"hat", drumSample("hat", 6000), rockKit.hat, 0, 1},
 	} {
 		lift := presence(tc.voiced) - presence(tc.raw)
 		gain := body(tc.voiced) - body(tc.raw)
@@ -209,6 +209,33 @@ func TestDrumVoicing(t *testing.T) {
 		}
 		if len(tc.voiced) != len(tc.raw) || peak != 1 || tc.voiced[len(tc.voiced)-1] != 0 || lift < tc.lift || gain < tc.minBody {
 			t.Fatalf("%s: length %d/%d, peak %g, presence %+.1f dB, body %+.1f dB", tc.name, len(tc.voiced), len(tc.raw), peak, lift, gain)
+		}
+	}
+}
+
+// Heavy kicks can overlap more strongly below the fastest tempo.
+// Include the peak regions found by sweeping 40–240 BPM at maximum gain.
+func TestDrumOverlapHeadroom(t *testing.T) {
+	for pattern := Rock8; pattern < PatternCount; pattern++ {
+		for _, bpm := range []int{186, 187, 205, 212, 224, MaxBPM} {
+			var m Mono
+			m.SetMuted(false)
+			m.SetRhythmGains(0, MaxGainDB)
+			m.SetDrums(bpm, pattern, false)
+			var block [256]float32
+			var peak float64
+			for pos := 0; pos < 5*beatUnits/bpm; pos += len(block) {
+				if !m.Process(block[:], nil) {
+					t.Fatal("processing failed")
+				}
+				for _, x := range block {
+					peak = max(peak, math.Abs(float64(x)))
+				}
+			}
+			// Leave at least 1 dB of sample headroom on the solo kit.
+			if !(peak > 0 && peak < math.Pow(10, -1.0/20)) {
+				t.Fatalf("pattern %d at %d BPM: peak %g", pattern, bpm, peak)
+			}
 		}
 	}
 }

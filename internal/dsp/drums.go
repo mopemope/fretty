@@ -10,8 +10,7 @@ var drumFiles embed.FS
 
 type drumKit struct{ kick, snare, hat []float32 }
 
-// Peak levels of each hit before the rhythm gain. A bar of the voiced kit
-// peaks near -2.4 dBFS at the maximum drum level.
+// Peak levels of each hit before the rhythm gain.
 const (
 	kickLevel   = .043
 	snareLevel  = .036
@@ -25,16 +24,16 @@ const (
 // beater and the snare crack, and soft clip so the hits carry more body for
 // the same peak.
 var rockKit = drumKit{
-	kick: voiceDrum(drumSample("kick", 24000), 3,
+	kick: voiceDrum(drumSample("kick", 24000), 4.8, 2,
 		Band{Kind: "low_cut", Hz: 50},
 		Band{Kind: "bell", Hz: 380, DB: -4, Q: 1},
-		Band{Kind: "bell", Hz: 3500, DB: 10, Q: .9}),
-	snare: voiceDrum(drumSample("snare", 24000), 3,
+		Band{Kind: "bell", Hz: 3500, DB: 13, Q: .9}),
+	snare: voiceDrum(drumSample("snare", 24000), 5.2, 2,
 		Band{Kind: "low_cut", Hz: 90},
 		Band{Kind: "bell", Hz: 450, DB: -5, Q: 1},
-		Band{Kind: "bell", Hz: 2500, DB: 5, Q: .9},
+		Band{Kind: "bell", Hz: 2500, DB: 8, Q: .9},
 		Band{Kind: "high_shelf", Hz: 6000, DB: 4}),
-	hat: voiceDrum(drumSample("hat", 6000), 0, Band{Kind: "low_cut", Hz: 300}),
+	hat: voiceDrum(drumSample("hat", 6000), .75, .75, Band{Kind: "low_cut", Hz: 300}),
 }
 
 func drumSample(name string, limit int) []float32 {
@@ -49,10 +48,10 @@ func drumSample(name string, limit int) []float32 {
 	return channels[0]
 }
 
-// Filter, soft clip with tanh at the given drive (0 skips it) and
+// Filter, soft clip with separate attack and tail drive, and
 // normalize the peak to one. Fade the last 20 ms again, because the filters
 // leave a residue after the original fade that would click when the hit ends.
-func voiceDrum(samples []float32, drive float64, bands ...Band) []float32 {
+func voiceDrum(samples []float32, drive, tailDrive float64, bands ...Band) []float32 {
 	var b bank
 	for _, band := range bands {
 		band.Enabled = true
@@ -77,12 +76,14 @@ func voiceDrum(samples []float32, drive float64, bands ...Band) []float32 {
 		}
 	}
 	normalize()
-	if drive > 0 {
-		for i, v := range y {
-			y[i] = math.Tanh(drive * v)
-		}
-		normalize()
+	// Ease the extra drive out from 75 to 125 ms, before the next
+	// possible Heavy kick at 240 BPM. Keep the hat drive constant.
+	const start, end = 48000 * 75 / 1000, 48000 * 125 / 1000
+	for i, v := range y {
+		t := float64(min(end, max(start, i))-start) / (end - start)
+		y[i] = math.Tanh((drive + t*(tailDrive-drive)) * v)
 	}
+	normalize()
 	fade := min(len(y), clickSamples)
 	for i := range fade {
 		y[len(y)-1-i] *= float64(i) / float64(fade)

@@ -36,7 +36,9 @@ Press `t` with real input. The tuner stops recording and rhythm. If unmuted, you
 
 ## Click
 
-On Amp with real input, press **F10** while muted to check the click and drum volumes. If you saved a high drum level before the 12 dB increase to drums and count-in, or before the kit voicing that adds about 4.5 dB RMS to the drums and 2.6 dB to the count-in, lower it first. At +12 dB the drums alone peak near −2.4 dBFS. With a loud guitar the sum is held below full scale and clips, so lower the drum level if POST reaches the top. Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
+On Amp with real input, press **F10** while muted to check the click and drum volumes. Lower a high saved drum level before unmuting. Earlier versions increased drum and count-in levels. This update raises the kit by about 1.7 dB RMS at 120 BPM and leaves the count-in unchanged. At +12 dB the drums alone peak near −2 dBFS at 120 BPM and can peak higher on fast patterns. A loud guitar can push the mix into clipping. Lower the drum level if POST reaches the top.
+
+Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
 
 After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching sounds starts on beat one. The filled dot in `●○○○` marks the beat. The click accents beat one. If it is hard to hear, pause your playing and watch POST.
 
@@ -61,7 +63,7 @@ Muting, shrinking below 38×10 or entering Tuner stops the rhythm. After unmutin
 
 ### Choose a drum pattern
 
-Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep your place in the bar. All four patterns use the same [acoustic samples](../internal/dsp/drums/README.md) in 4/4 with snare on beats 2 and 4. The kit is voiced to cut through the guitar: less sub and boxy midrange, more beater and snare crack. Tempo changes preserve pitch.
+Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep your place in the bar. All four patterns use the same [acoustic samples](../internal/dsp/drums/README.md) in 4/4 with snare on beats 2 and 4. The kit emphasizes the kick beater and snare crack. The boost tapers off from 75 to 125 ms to keep fast hits distinct. Tempo changes preserve pitch.
 
 | Pattern | What you hear |
 |---|---|

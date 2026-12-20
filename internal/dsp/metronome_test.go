@@ -245,7 +245,7 @@ func TestRhythmHandoffMuteAndProbe(t *testing.T) {
 }
 
 // Measure a full 120 BPM bar without guitar. Keep the click audible between
-// its peak and decay, keep the voiced kit near -18 dBFS RMS, and leave
+// its peak and decay, keep the voiced kit at or above -16.5 dBFS RMS, and leave
 // headroom even with the drum level at maximum.
 func TestRhythmBarLevels(t *testing.T) {
 	for _, tc := range []struct {
@@ -256,10 +256,10 @@ func TestRhythmBarLevels(t *testing.T) {
 	}{
 		{"click", PatternCount, false, .01},
 		{"count-in", Rock8, true, .025},
-		{"rock", Rock8, false, .12},
-		{"heavy", Heavy, false, .12},
-		{"sixteenths", Rock16, false, .12},
-		{"shuffle", Shuffle, false, .12},
+		{"rock", Rock8, false, .15},
+		{"heavy", Heavy, false, .15},
+		{"sixteenths", Rock16, false, .15},
+		{"shuffle", Shuffle, false, .15},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var m Mono
