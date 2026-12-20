@@ -267,7 +267,7 @@ func TestToneDownAttack(t *testing.T) {
 	for _, n := range []int{-1, -2} {
 		var worst float64
 		lo, hi := pitchHistory, 0
-		for phase := 0; phase < 1536; phase += 97 {
+		for phase := 0; phase < 256; phase += 17 {
 			start := pitchHistory + phase
 			x := make([]float32, start+4096)
 			x[start] = 1
@@ -378,8 +378,81 @@ func TestToneDownBound(t *testing.T) {
 		for i := range x {
 			x[i] = rng.Float32() - .5
 		}
-		if !s.process(x[:]) || min(s.old, s.fresh) < s.start || max(s.old, s.fresh) > s.start+downMaxTravel+336 {
+		if !s.process(x[:]) || min(s.old, s.fresh) < s.start || max(s.old, s.fresh) > s.start+downMaxTravel+56 {
 			t.Fatal("delay escaped bounds", s.old, s.fresh)
+		}
+	}
+}
+
+// Measure the older read head, even when its crossfade weight is small.
+// Discard startup and sample every frame for two seconds at 48 kHz.
+func TestToneDownLatency(t *testing.T) {
+	for _, n := range []int{-1, -2} {
+		for _, notes := range [][]float64{{329.62756}, {82.40689}, {82.40689, 123.47083, 164.81378}, {110, 138.5913, 164.81378}, nil} {
+			s := (Pitch{n, 1}).prepare()
+			rng := rand.New(rand.NewPCG(3, 4))
+			var delays []float64
+			var sum float64
+			for i := range 144000 {
+				var x [1]float32
+				if notes == nil {
+					x[0] = rng.Float32() - .5
+				}
+				for _, hz := range notes {
+					for h := 1; h <= 6; h++ {
+						x[0] += float32(.1 / float64(h) * math.Sin(2*math.Pi*hz*float64(h)*float64(i)/48000))
+					}
+				}
+				if !s.process(x[:]) {
+					t.Fatal(n)
+				}
+				if i >= 48000 {
+					delay := (max(s.old, s.fresh) - s.drift) / 48
+					delays = append(delays, delay)
+					sum += delay
+				}
+			}
+			slices.Sort(delays)
+			peak := delays[len(delays)-1]
+			t.Logf("%d %v mean %.2f p99 %.2f max %.2f ms", n, notes, sum/float64(len(delays)), delays[len(delays)*99/100-1], peak)
+			if peak > 39 || (len(notes) <= 1 && peak > 16) {
+				t.Error("excess delay")
+			}
+		}
+	}
+}
+
+// Superimpose a sharp pick on an uninterrupted chord. The old chord
+// must not hold the next attack back while waiting for a long period.
+func TestToneDownRepick(t *testing.T) {
+	for _, n := range []int{-1, -2} {
+		var worst int
+		for phase := 0; phase < 16000; phase += 997 {
+			start := 48000 + phase
+			x := make([]float32, start+2400)
+			for i := range x {
+				for _, hz := range []float64{110, 138.5913, 164.81378} {
+					x[i] += .04 * float32(math.Sin(2*math.Pi*hz*float64(i)/48000))
+				}
+			}
+			x[start] += .75
+			if !(Pitch{n, 1}).prepare().process(x) {
+				t.Fatal(n)
+			}
+			peak := start
+			for i := start; i < len(x); i++ {
+				if x[i] > x[peak] {
+					peak = i
+				}
+			}
+			if x[peak] < .3 {
+				t.Fatal("lost attack")
+			}
+			worst = max(worst, peak-start)
+		}
+		t.Logf("%d worst repick %d samples", n, worst)
+		if worst > 96 {
+			t.Error("strong pick delayed by over 2 ms")
 		}
 	}
 }

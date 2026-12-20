@@ -23,9 +23,12 @@ const (
 	pitchMask    = pitchHistory - 1
 	pitchTaps    = 32
 	pitchSearch  = 1152
-	// At -2, each hop adds at most 168 samples. Even with one last
-	// overlap, both heads stay within 256+1750+2*168 samples.
-	downMaxTravel = 1750
+	// At -2 each hop adds less than 28 samples. Include the last
+	// overlap in the bound, even across interval changes.
+	downHop       = 256
+	downStart     = 56
+	downMaxTravel = 1746 // four A2 periods
+	downFade      = 40   // finish before the pick reaches the first sinc tap
 	downRest      = 2400 // 50 ms, longer than both heads plus filter support
 )
 
@@ -34,7 +37,7 @@ const (
 type shifter struct {
 	history                  *[pitchHistory]float32
 	down                     bool
-	quiet                    int
+	onset                    downState
 	kernel                   [256][pitchTaps]float32
 	pos, age, hop            int
 	mix                      float32
@@ -54,7 +57,7 @@ func (p Pitch) prepare() *shifter {
 	s.old, s.fresh = s.start+travel, s.start
 
 	if s.down {
-		s.old = s.start
+		s.start, s.old, s.fresh, s.hop = downStart, downStart, downStart, downHop
 	}
 
 	// Precompute windowed sinc interpolation with a lower cutoff for upward shifts.
@@ -88,10 +91,12 @@ func (s *shifter) read(delay float64) float32 {
 	return float32(y)
 }
 
-// Seek a similar waveform at the start of the overlap. Both heads have
-// at least 256 samples of lookahead in the ring. Compare a sparse grid,
+// Seek a similar waveform at the start of the overlap. Compare a sparse grid,
 // then refine near its minimum. Work is bounded independently of input.
 func (s *shifter) match() float64 {
+	if s.down {
+		return s.matchDown()
+	}
 	best, loss := 0, math.Inf(1)
 	a, b := s.pos-int(s.old+.5), s.pos-int(s.start+.5)
 	errorAt := func(k int, ceiling float64) float64 {
@@ -117,53 +122,104 @@ func (s *shifter) match() float64 {
 			}
 		}
 	}
-	if s.down {
-		// Keep a continuous read position until we can skip a whole bass period.
-		travel := s.old - s.start
-		if travel < 590 {
-			return s.old
-		}
-		// Search only forward. Rewinding can replay a pick attack.
-		limit := int(travel) - 240
-		scan(0, limit, 4)
-		scan(max(0, best-3), min(limit, best+3), 1)
-		// Wait for a better join on complex chords (up to four A2
-		// periods). At the cap always advance by at least 239 samples,
-		// faster than either drift, even for uncorrelated material.
-		if travel < downMaxTravel {
-			var energy float64
-			for j := -720; j < 240; j += 8 {
-				v := float64(s.history[(a+j)&pitchMask])
-				energy += v * v
-			}
-			if loss > energy*.01 {
-				return s.old
-			}
-		}
-		// Parabolic interpolation resolves fractional waveform periods.
-		l, r := errorAt(best-1, math.Inf(1)), errorAt(best+1, math.Inf(1))
-		var fraction float64
-		if curvature := l + r - 2*loss; curvature > 0 {
-			fraction = max(-.5, min(.5, .5*(l-r)/curvature))
-		}
-		return max(s.start, s.old+float64(best-(b-a))+fraction)
-	}
 	scan(0, pitchSearch, 4)
 	scan(max(0, best-3), min(pitchSearch, best+3), 1)
 	return s.start + float64(best)
 }
 
+// Find a period in past input, independently of current playback lag.
+func (s *shifter) matchDown() float64 {
+	travel := s.old - s.start
+	// Try a short period first (including an open high E). A new head
+	// must advance at least 119.5 samples, more than one hop of drift.
+	if travel < 176 || travel < float64(s.onset.wait) {
+		return s.old
+	}
+	s.onset.wait = 0
+	best, loss := 0, math.Inf(1)
+	var energy float64
+	for j := 0; j < 1536; j += 12 {
+		v := float64(s.history[(s.pos-j)&pitchMask])
+		energy += v * v
+	}
+	errorAt := func(lag int, ceiling float64) float64 {
+		var err float64
+		for j := 0; j < 1536; j += 12 {
+			d := float64(s.history[(s.pos-j)&pitchMask]) - float64(s.history[(s.pos-j-lag)&pitchMask])
+			err += d * d
+			if err >= ceiling {
+				break
+			}
+		}
+		return err
+	}
+	scan := func(lo, hi, step int) {
+		for k := lo; k <= hi; k += step {
+			if err := errorAt(k, loss); err < loss {
+				best, loss = k, err
+				if loss == 0 {
+					return
+				}
+			}
+		}
+	}
+	limit := int(travel - 1)
+	scan(120, limit, 4)
+	scan(max(120, best-3), min(limit, best+3), 1)
+	if loss > energy*.01 && travel < downMaxTravel {
+		// Allow one low E period before looking for a longer chord.
+		if travel < 584 {
+			s.onset.wait = 584
+			return s.old
+		}
+		// Defer the jump only if the longer period actually matches.
+		// Otherwise use the best available short lag even on noisy input.
+		short, shortLoss := best, loss
+		scan(limit+1, downMaxTravel, 4)
+		scan(max(120, best-3), min(downMaxTravel, best+3), 1)
+		if loss < energy*.1 && best > limit {
+			s.onset.wait = best
+			return s.old
+		}
+		best, loss = short, shortLoss
+	}
+	l, r := errorAt(best-1, math.Inf(1)), errorAt(best+1, math.Inf(1))
+	var fraction float64
+	if curvature := l + r - 2*loss; curvature > 0 {
+		fraction = max(-.5, min(.5, .5*(l-r)/curvature))
+	}
+	return max(s.start, s.old-float64(best)-fraction)
+}
+
+type downState struct {
+	quiet, wait, fade int
+	slope, delay      float64
+}
+
+// A new pick can arrive while a chord is still ringing. Compare the
+// incoming slope with a decaying peak, then fade to a short read position
+// before the transient arrives. Do not retrigger on the following samples.
+func (s *shifter) trackPick(v float32) {
+	d := &s.onset
+	delta := math.Abs(float64(v) - float64(s.history[(s.pos-1)&pitchMask]))
+	if v < .0001 && v > -.0001 {
+		d.quiet = min(downRest, d.quiet+1)
+	} else {
+		if d.quiet == downRest {
+			s.age, s.old, s.fresh = 0, s.start, s.start
+			d.wait, d.fade = 0, 0
+		} else if d.fade == 0 && delta > max(.002, 4*d.slope) && s.old > s.start+downFade {
+			d.fade, d.delay = downFade, s.start
+		}
+		d.quiet = 0
+	}
+	d.slope = max(delta, d.slope*.999)
+}
+
 func (s *shifter) process(x []float32) bool {
 	for i, v := range x {
 		if s.down {
-			if v < .0001 && v > -.0001 {
-				s.quiet = min(downRest, s.quiet+1)
-			} else {
-				if s.quiet == downRest {
-					s.age, s.old, s.fresh = 0, s.start, s.start
-				}
-				s.quiet = 0
-			}
+			s.trackPick(v)
 		}
 		s.history[s.pos] = v
 		if s.age == s.hop {
@@ -176,6 +232,16 @@ func (s *shifter) process(x []float32) bool {
 		wet := s.read(s.old)
 		if !s.down || s.old != s.fresh {
 			wet = wet*(1-w) + s.read(s.fresh)*w
+		}
+		if d := &s.onset; d.fade > 0 {
+			d.fade--
+			weight := float32(d.fade) / downFade
+			weight = weight * weight * (3 - 2*weight)
+			wet = wet*weight + s.read(d.delay)*(1-weight)
+			if d.fade == 0 {
+				s.age, s.old, s.fresh, d.wait = 0, d.delay, d.delay, 0
+			}
+			d.delay += s.drift
 		}
 		x[i] = v*(1-s.mix) + wet*s.mix
 		if !finite(x[i]) {
@@ -196,7 +262,7 @@ func (c *chain) applyPitch(x []float32, next *shifter) bool {
 		if c.pitch != nil {
 			clear(c.pitch.history[:])
 			if c.pitch.down {
-				c.pitch.old, c.pitch.fresh, c.pitch.age = c.pitch.start, c.pitch.start, 0
+				c.pitch.old, c.pitch.fresh, c.pitch.age, c.pitch.onset = c.pitch.start, c.pitch.start, 0, downState{}
 			}
 		}
 		c.pitch, c.pitchStarted = nil, false
@@ -208,13 +274,16 @@ func (c *chain) applyPitch(x []float32, next *shifter) bool {
 	if c.pitch != nil && next != nil && c.pitch != next && c.pitch.down && next.down && c.pitch.mix == 1 && next.mix == 1 {
 		// Change speed in place without passing through concert pitch.
 		prev := c.pitch
-		next.history, next.pos, next.age, next.quiet = prev.history, prev.pos, prev.age, prev.quiet
+		next.history, next.pos, next.age, next.onset = prev.history, prev.pos, prev.age, prev.onset
 		next.old, next.fresh = prev.old, prev.fresh
 		c.pitch = next
 	}
 	for len(x) > 0 {
 		if c.pitch != next && (c.pitch == nil || c.pitchFade == 0) {
 			c.pitch, c.pitchFade, c.pitchWait = next, 0, 512 // allow the initial delay and sinc filter to fill
+			if next != nil && next.down {
+				c.pitchWait = 96 // 2 ms covers downStart, drift and the sinc tail
+			}
 		}
 		if c.pitch == nil {
 			return true
