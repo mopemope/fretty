@@ -87,3 +87,14 @@ func TestSaveChangesStages(t *testing.T) {
 	sendLibrary(&p, 's')
 	panelView(t, p, "Stage 3", "Cab 2×12 Open.wav → Removed")
 }
+
+func TestRegressionSaveShowsPitch(t *testing.T) {
+	p, s := testLibrary(t)
+	p.attachAmp(&AmpPort{RigDir: s.Dir})
+	p.width, p.height = 80, 24
+	sendLibrary(&p, 'j')
+	sendLibrary(&p, 's')
+	if got := strings.Join(p.saveChanges(), "\n"); !strings.Contains(got, "Pitch") || !strings.Contains(got, "+0 → -1 st") {
+		t.Fatalf("pitch missing: %s", got)
+	}
+}

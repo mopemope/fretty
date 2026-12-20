@@ -174,3 +174,30 @@ func TestRoomDiffuserOverflow(t *testing.T) {
 		t.Fatal("invalid feedback stored")
 	}
 }
+
+func TestRegressionMutedRoomAlignsDry(t *testing.T) {
+	r, err := newBypassRoute(1, 0, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.configureRoom(100)
+	m := r.active.Load()
+	m.SetMuted(true)
+	in, out := make([]byte, 1024), make([]byte, 2048)
+	copy(in, pcm(.25))
+	m.ToggleTuner()
+	r.data(out, in, 256)
+	m.SetMuted(false)
+	r.data(out, in, 256)
+	if !bytes.Equal(out[:8], pcm(.25, .25)) {
+		t.Fatal("first unmuted tuner sample was not dry")
+	}
+	m.SetMuted(true)
+	m.ToggleTuner()
+	r.data(out, in, 256)
+	m.SetMuted(false)
+	r.data(out, in, 256)
+	if !bytes.Equal(out[:8], pcm(0, 0)) {
+		t.Fatal("first unmuted wet sample leaked dry Room input")
+	}
+}

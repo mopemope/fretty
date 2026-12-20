@@ -50,6 +50,11 @@ func (p panel) saveChanges() saveChanges {
 		d.db(label, x[i], y[i])
 	}
 	a, v := b.edit, p.ampState().edit
+	if a.Pitch.Semitones != v.Pitch.Semitones {
+		d = append(d, fmt.Sprintf("%-11s  %+d → %+d st", "Pitch", a.Pitch.Semitones, v.Pitch.Semitones))
+	}
+	mix := func(v float32) string { return fmt.Sprintf("%.2f%%", v*100) }
+	d.add("Pitch Mix", mix(a.Pitch.Mix), mix(v.Pitch.Mix))
 	d.add("Gate", on(a.Gate.Enabled), on(v.Gate.Enabled))
 	d.db("Threshold", a.Gate.Threshold, v.Gate.Threshold)
 	d.db("Range", a.Gate.Range, v.Gate.Range)
@@ -63,6 +68,9 @@ func (p panel) saveChanges() saveChanges {
 
 	// Stage numbers refer to positions in the chain, as in Rig edit.
 	from, to := b.rig.Blocks, p.switchBlocks()
+	if p.amp == nil && p.demoTick == nil && p.rig != nil {
+		to = p.rig.Blocks
+	}
 	for i := range max(len(from), len(to)) {
 		label := fmt.Sprintf("Stage %d", i+1)
 		switch {

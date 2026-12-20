@@ -50,6 +50,8 @@ For quick changes, press **F12** on Amp with Library enabled. In Play view, **F2
 
 **Playing with drums or click** keeps the rhythm running during preparation and the live crossfade, including count-in, beat position and ringing drum hits. This also works with MIDI Rig changes and live Library (`g`) apply, preview and revert. If the new Rig cannot fade in safely, **Rig unchanged** means the current Rig and rhythm are still playing. To switch anyway, mute with `m`, retry and check levels before pressing `u`. A stream fault or missed deadline during the fade still interrupts playback.
 
+Keyboard recall confirms unsaved Amp edits before replacing a Rig. While rhythm is running, save the edits or mute before retrying rather than interrupting playback with a prompt. MIDI Program Change remains immediate.
+
 Slots belong to the active Library and keep their numbers across restarts and rescans. A renamed or removed Rig shows **Missing** after a rescan. A modified Rig shows **Changed**. Press F5 in Library to rescan, then select the intended Rig and assign it again.
 
 ## Compare Folder Variants
