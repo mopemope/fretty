@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -252,9 +253,27 @@ func TestToneDown(t *testing.T) {
 		checkUnsaved(t, p, semi != 0)
 	}
 	sendHistoryKey(&p, 'z')
-	panelView(t, p, "-2st")
+	panelView(t, p, "j↓Full", "Unsaved", "u Unmute")
 	if p.controls.Settings().Pitch.Semitones != -2 {
 		t.Fatal("undo")
+	}
+}
+
+func TestToneDownHints(t *testing.T) {
+	p := dirtyAmp(t)
+	sendHistoryKey(&p, 'z')
+	for range 2 {
+		for _, step := range []string{"Off", "Half", "Full"} {
+			p.width, p.height = 38, 10
+			panelView(t, p, "j↓"+step, "u Unmute", "? Help", "POST")
+			sendLibrary(&p, '?')
+			panelView(t, p, "Half → Full → Off", "E → E♭", "E → D")
+			sendLibrary(&p, '?')
+			p.width, p.height = 80, 24
+			panelView(t, p, "j Tone Down  "+step)
+			sendLibrary(&p, 'j')
+		}
+		sendLibrary(&p, tea.KeyF12)
 	}
 }
 
@@ -267,6 +286,14 @@ func TestToneDownRig(t *testing.T) {
 		t.Fatal("live pitch")
 	}
 	sendLibrary(&p, 'b')
+	if strings.Contains(panelView(t, p, "Dry BYPASS"), "j Tone Down") {
+		t.Fatal("inactive shortcut during bypass")
+	}
+	sendLibrary(&p, '?')
+	if strings.Contains(panelView(t, p, "b Resume Rig"), "Tone Down") {
+		t.Fatal("inactive shortcut in help")
+	}
+	sendLibrary(&p, '?')
 	sendLibrary(&p, 'j')
 	if p.controls.Settings().Pitch.Semitones != -1 {
 		t.Fatal("edited bypass")
@@ -278,7 +305,7 @@ func TestToneDownRig(t *testing.T) {
 		t.Fatal(err)
 	}
 	sendLibrary(&p, 'j')
-	if p.controls.Settings() != edit {
-		t.Fatal("overwrote custom mix")
+	if p.controls.Settings() != edit || strings.Contains(panelView(t, p), "j Tone Down") {
+		t.Fatal("Tone Down available over custom mix")
 	}
 }

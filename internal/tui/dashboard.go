@@ -21,6 +21,33 @@ func (p panel) interrupted() bool {
 	return p.muteReason == "Focus lost" || p.muteReason == "Window too small"
 }
 
+// Keep the key and interval together even when the footer is full.
+func (p panel) toneDownLabel(space int) string {
+	step := "Off"
+	if pitch := p.controls.Settings().Pitch; pitch.Mix == 1 {
+		switch pitch.Semitones {
+		case -1:
+			step = "Half"
+		case -2:
+			step = "Full"
+		}
+	}
+	if p.page != 0 || !p.canNavigate() {
+		if step == "Off" {
+			return ""
+		}
+		return " ↓" + step
+	}
+	label := "  j Tone Down  " + step
+	if step != "Off" {
+		label += " step"
+	}
+	if len(label) <= space {
+		return label
+	}
+	return " j↓" + step
+}
+
 func (p panel) playingFrame(w int, state string) (header, footer, reset, reason string) {
 	title := "FRETTY  Amp"
 	if p.page != 0 {
@@ -31,11 +58,6 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 		mode = "NAM"
 		if p.rig != nil {
 			mode = "RIG"
-		}
-		if p.canToneDown() {
-			if pitch := p.controls.Settings().Pitch; pitch.Mix == 1 && pitch.Semitones != 0 {
-				mode += fmt.Sprintf(" %dst", pitch.Semitones)
-			}
 		}
 		if p.controls.Bypassed() {
 			mode = "Dry BYPASS"
@@ -81,8 +103,16 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 			state += " u Unmute"
 		}
 	}
-	if p.page == 0 && p.canToneDown() && !p.controls.Bypassed() && ansi.StringWidth(footer+" j Tone Down") <= w {
-		footer += " j Tone Down"
+	const marker = " * Unsaved"
+	unsaved := p.ampUnsaved()
+	// Reserve the full transport state, including u Unmute on short rows.
+	limit := w - ansi.StringWidth(state) - 1
+	if p.hasEffects && !p.controls.Bypassed() && p.canToneDown() {
+		space := limit - ansi.StringWidth(title+" "+mode)
+		if unsaved {
+			space -= len(marker)
+		}
+		mode += p.toneDownLabel(space)
 	}
 	if mode != "" {
 		if ansi.StringWidth(title+" "+mode+" "+state) > w {
@@ -94,10 +124,7 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 		}
 		title += " " + mode
 	}
-	if p.ampUnsaved() {
-		// Reserve the full transport state, including u Unmute on short rows.
-		limit := w - ansi.StringWidth(state) - 1
-		const marker = " * Unsaved"
+	if unsaved {
 		if ansi.StringWidth(title+marker) > limit {
 			title = p.screenName()
 			if p.page == 0 && mode != "" {

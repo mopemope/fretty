@@ -2,9 +2,17 @@
 
 ## Tone Down
 
-With a NAM or Rig on Amp or Play, press `j` to cycle through **−1 semitone → −2 semitones → off**. The header shows the active interval. Standard E becomes E♭ or D on every E string. All strings shift together and the rhythm stays unchanged. Use Ctrl+Z / Ctrl+Y to undo or redo and save the Rig to keep the setting.
+On **Amp** or **F12 Play** with a NAM or Rig, tap `j` to shift all strings together. The header shows the **current** setting. On a small screen, ↓ means lower pitch. Press only `j`.
 
-Both presets use 100% shifted guitar. Global bypass and the tuner give you dry sound. Leave bypass to edit. For a different active interval or a partial mix, use the Library editor below. This keeps `j` from replacing a custom harmony.
+| From Off | Header | Compact header | Standard E string |
+|---|---|---|---|
+| One tap | `j Tone Down  Half step` | `j↓Half` | E♭ (−1 semitone) |
+| Two taps | `j Tone Down  Full step` | `j↓Full` | D (−2 semitones) |
+| Three taps | `j Tone Down  Off` | `j↓Off` | E |
+
+Press `?` for the sequence and Esc to close Help. Use Ctrl+Z / Ctrl+Y to undo or redo and save the Rig to keep the setting. The rhythm stays unchanged.
+
+Both presets use 100% shifted guitar. Global bypass and the tuner give you dry sound. Press `b` to leave Dry BYPASS before editing. For a different active interval or a partial mix, use the Library editor below. This keeps `j` from replacing a custom harmony.
 
 Switching between −1 and −2 keeps the current sound in the delay line and changes its playback rate at the next block. Turning the effect on from dry fills 96 samples and fades in over 5 ms (7 ms total). Turning it off fades back to dry over 5 ms.
 
