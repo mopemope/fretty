@@ -44,6 +44,7 @@ func (c *transition) mix(samples, right []float32) (bool, bool) {
 }
 
 func (r *route) candidate(next *dsp.Mono) *transition {
+	next.ApplyAutoNAM(r.sound.reference)
 	n := len(r.scratch)
 	return &transition{next: next, pos: -next.WarmupSamples(), work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
 }
@@ -120,9 +121,18 @@ const (
 type fadeBudget struct {
 	period time.Duration
 	slow   int
+	// Repeated near-deadline blocks leave little time for the audio server.
+	guard2x, near bool
 }
 
 func (b *fadeBudget) accept(elapsed time.Duration) bool {
+	if b.guard2x {
+		near := elapsed > b.period*4/5
+		if near && b.near {
+			return false
+		}
+		b.near = near
+	}
 	if elapsed > b.period/2 {
 		b.slow++
 	}
@@ -163,6 +173,7 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 	if err != nil {
 		return unassessed, nil
 	}
+	probe.setSound(r.sound)
 	a.ProbeRhythm(&r.active.Load().Controls)
 	pass, err := probe.measureBudget(ctx, b, r.halted)
 	if err != nil || ctx.Err() != nil || r.halted() {
@@ -198,7 +209,7 @@ func (probe *route) measureBudget(ctx context.Context, b *dsp.Mono, halted func(
 		if c != nil {
 			c.pos = -warmup
 		}
-		limit := fadeBudget{period: period}
+		limit := fadeBudget{period: period, guard2x: a.OversampleDelay() > 0}
 		for i := -32 - (warmup+n-1)/n; i < budgetBlocks; i++ {
 			if ctx.Err() != nil || halted() {
 				return false, nil

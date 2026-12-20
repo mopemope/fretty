@@ -118,7 +118,8 @@ type blockParams struct {
 	pre, post filters
 }
 type plan struct {
-	shift *shifter // prepared off-thread, history owned by processing only
+	autoDB float64
+	shift  *shifter // prepared off-thread, history owned by processing only
 	Edit
 	gate   gateParams
 	master filters
@@ -170,6 +171,15 @@ func (e Edit) compile(n int) (*plan, error) {
 	return p, nil
 }
 
+// A nonzero manual trim overrides the automatic reference, including after
+// saving or undoing edits. Stage ramps smooth the change on the audio thread.
+func (p *plan) setAuto(db float64) {
+	p.autoDB = db
+	if p.Blocks[0].InDB == 0 {
+		p.params[0].in = float32(linear(db))
+	}
+}
+
 // Settings returns a value copy. Only the control side builds new snapshots.
 func (c *Controls) Settings() Edit {
 	if p := c.effects.Load(); p != nil {
@@ -188,6 +198,9 @@ func (c *Controls) UpdateEffects(e Edit) error {
 	p, err := e.compile(old.count)
 	if err != nil {
 		return err
+	}
+	if old.autoDB != 0 {
+		p.setAuto(old.autoDB)
 	}
 	p.shift = old.shift
 	if e.Pitch != old.Pitch {

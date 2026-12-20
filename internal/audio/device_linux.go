@@ -145,6 +145,12 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 	if err != nil {
 		return nil, err
 	}
+	if !riff {
+		trim := r.configure(a)
+		if a.AutoNAMDBu != nil || a.RoomPercent != 0 {
+			fmt.Fprintf(w, "Live NAM auto trim %+.2f dB, stereo room %d%%\n", trim, a.RoomPercent)
+		}
+	}
 	r.analysis = analysis
 	r.recording = rec
 	s.route = r
