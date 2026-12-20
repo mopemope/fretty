@@ -120,9 +120,19 @@ const (
 type fadeBudget struct {
 	period time.Duration
 	slow   int
+	// Repeated near-deadline blocks leave little time for the audio server.
+	guard2x              bool
+	previousNearDeadline bool
 }
 
 func (b *fadeBudget) accept(elapsed time.Duration) bool {
+	if b.guard2x {
+		near := elapsed > b.period*4/5
+		if near && b.previousNearDeadline {
+			return false
+		}
+		b.previousNearDeadline = near
+	}
 	if elapsed > b.period/2 {
 		b.slow++
 	}
@@ -198,7 +208,7 @@ func (probe *route) measureBudget(ctx context.Context, b *dsp.Mono, halted func(
 		if c != nil {
 			c.pos = -warmup
 		}
-		limit := fadeBudget{period: period}
+		limit := fadeBudget{period: period, guard2x: a.OversampleDelay() > 0}
 		for i := -32 - (warmup+n-1)/n; i < budgetBlocks; i++ {
 			if ctx.Err() != nil || halted() {
 				return false, nil
