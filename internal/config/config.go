@@ -58,16 +58,18 @@ type Audio struct {
 	SampleRateHz int
 	BlockFrames  int
 	RoomPercent  int
+	AutoNAMDBu   *float64
 }
 
 // A nil pointer represents a missing or null required field.
 type fileAudio struct {
-	InputDevice  *string `json:"input_device"`
-	OutputDevice *string `json:"output_device"`
-	InputChannel *int    `json:"input_channel"`
-	SampleRateHz *int    `json:"sample_rate_hz"`
-	BlockFrames  *int    `json:"block_frames"`
-	RoomPercent  *int    `json:"room_percent"`
+	InputDevice  *string   `json:"input_device"`
+	OutputDevice *string   `json:"output_device"`
+	InputChannel *int      `json:"input_channel"`
+	SampleRateHz *int      `json:"sample_rate_hz"`
+	BlockFrames  *int      `json:"block_frames"`
+	RoomPercent  *int      `json:"room_percent"`
+	AutoNAMDBu   **float64 `json:"auto_nam_dbu"`
 }
 
 type fileConfig struct {
@@ -193,9 +195,9 @@ func ValidBlockFrames(n int) bool {
 func Load(path string) (Config, error) {
 	// Missing model_file means bypass. Explicit null clears the pointer.
 	raw := fileConfig{
-		// Omission keeps the room dry. Explicit null
-		// is invalid.
-		Audio:     &fileAudio{RoomPercent: new(int)},
+		// Omission keeps the room dry and calibration disabled. Explicit null
+		// is invalid, and 0 dBu is a valid full-scale reference.
+		Audio:     &fileAudio{RoomPercent: new(int), AutoNAMDBu: new(*float64)},
 		ModelFile: new(string), ModelDir: new(string), IRDir: new(string),
 		PresetDir: new(string), RigDir: new(string),
 	}
@@ -239,6 +241,12 @@ func Load(path string) (Config, error) {
 	if a.RoomPercent == nil || *a.RoomPercent < 0 || *a.RoomPercent > 100 {
 		return Config{}, errors.New("Set audio.room_percent between 0 and 100")
 	}
+	if a.AutoNAMDBu == nil {
+		return Config{}, errors.New("Omit audio.auto_nam_dbu to disable calibration")
+	}
+	if v := *a.AutoNAMDBu; v != nil && !(*v >= -40 && *v <= 40) {
+		return Config{}, errors.New("Set audio.auto_nam_dbu between -40 and 40")
+	}
 	if !ValidBlockFrames(*a.BlockFrames) {
 		return Config{}, errors.New("Set audio.block_frames to 64, 128, 256 or 512")
 	}
@@ -268,6 +276,7 @@ func Load(path string) (Config, error) {
 			SampleRateHz: *a.SampleRateHz,
 			BlockFrames:  *a.BlockFrames,
 			RoomPercent:  *a.RoomPercent,
+			AutoNAMDBu:   *a.AutoNAMDBu,
 		},
 		Preset: Preset{ModelFile: *raw.ModelFile},
 	}, nil

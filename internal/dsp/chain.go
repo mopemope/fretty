@@ -268,6 +268,11 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 			}
 			s.model = m.model
 			info = m.info
+			// Only the first serial NAM sees the interface reference. Do not
+			// reinterpret a manual stage trim or an explicit correction.
+			if index == 0 && b.Branch == "" && !b.Calibrate {
+				mono.autoReference = info.InputLevelDBu
+			}
 			if len(r.Blocks) == 1 {
 				mono.info = info
 			}
@@ -524,7 +529,15 @@ func scale(x []float32, gain float32) bool {
 	}
 	return true
 }
-func (c *Controls) Correction(i int) Correction { return c.corrections[i] }
+func (c *Controls) Correction(i int) Correction {
+	adj := c.corrections[i]
+	if i == 0 {
+		if p := c.effects.Load(); p != nil && p.Blocks[0].InDB == 0 {
+			adj.Input += p.autoDB
+		}
+	}
+	return adj
+}
 
 // Drop pending FIR and EQ tails when a block leaves the signal path.
 // A previously active NAM must keep advancing with silence, even when
@@ -555,4 +568,24 @@ func (s *stage) bypass(scratch []float32) bool {
 		}
 	}
 	return true
+}
+
+// ApplyAutoNAM configures a prepared, stopped processor. Keep this independent
+// of saved Rig edits and never apply a capture reference to the dry path.
+func (m *Mono) ApplyAutoNAM(device *float64) float64 {
+	ref := m.autoReference
+	if ref == nil || device == nil && m.effects.Load().autoDB == 0 {
+		return 0
+	}
+	var db float64
+	if device != nil && *device >= -40 && *device <= 40 && *ref >= -40 && *ref <= 40 {
+		db = *device - *ref
+		if max(0, db)+max(0, m.corrections[0].Output) > 12 {
+			db = 0
+		}
+	}
+	p := *m.effects.Load()
+	p.setAuto(db)
+	m.effects.Store(&p)
+	return m.Correction(0).Input
 }

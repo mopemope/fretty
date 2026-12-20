@@ -19,6 +19,7 @@ const (
 
 type route struct {
 	room              *stereoRoom
+	autoNAMDBu        *float64
 	recording         *recorder
 	analysis          *analysis
 	active            atomic.Pointer[dsp.Mono]
@@ -46,6 +47,12 @@ func newRoute(channels, channel, frames int, mono *dsp.Mono) (*route, error) {
 	r := &route{channels: channels, channel: channel, scratch: make([]float32, frames), right: make([]float32, frames)}
 	r.active.Store(mono)
 	return r, nil
+}
+
+// Configure each processor before publishing it to a callback.
+func (r *route) configureAutoNAM(ref *float64) float64 {
+	r.autoNAMDBu = ref
+	return r.active.Load().ApplyAutoNAM(ref)
 }
 
 // data borrows malgo's native-endian F32 buffers for this call only.

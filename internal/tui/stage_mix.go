@@ -99,7 +99,7 @@ func (p *panel) stageMixKey(key string, repeat bool) bool {
 			v := p.controls.Settings()
 			adjustStage(&v.Blocks[i], f.field, key)
 			if err := p.controls.UpdateEffects(v); err != nil {
-				p.saveNotice = "Stage unchanged"
+				p.saveNotice = effectNotice(err, "Stage unchanged")
 			}
 		}
 	default:

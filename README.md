@@ -63,7 +63,9 @@ Run `fretty config validate --playback` before following the [muted startup step
 
 In `[audio]`, set `room_percent = 8` for a short stereo room without an IR file. The range is 0–100 and the default is dry. The room also affects dry input with no model. Global bypass and tuner monitoring fade it out. Click and drums stay dry.
 
-This option affects live input only. Rig files, riff comparisons and offline renders are unchanged.
+For automatic NAM input trim, set `auto_nam_dbu` in the same section to the measured analog level in dBu that reaches digital full scale at your current interface gain (−40 to +40). Omit it if unknown. A guitar peak in dBFS cannot supply this value. Check the startup trim while muted. A nonzero first-stage IN overrides auto trim. Returning IN to 0 dB restores it, which can change volume substantially. Mute before switching between manual and automatic IN. See [calibration rules](docs/architecture.md#live-guitar-processing).
+
+Both options apply to live input only. They leave Rig files, riff comparisons and offline renders unchanged.
 
 ### Configuration paths
 

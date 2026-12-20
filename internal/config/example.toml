@@ -17,3 +17,5 @@ block_frames = 128
 
 # Optional live guitar settings. Start with a small room mix.
 # room_percent = 8
+# Set auto_nam_dbu only to the measured full-scale input in dBu
+# at your current interface gain. Omit for manual trim.

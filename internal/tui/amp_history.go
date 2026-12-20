@@ -117,7 +117,7 @@ func (p *panel) applyHistory(key string) {
 			p.demoKnobs = knobSettings{v.Gate.Enabled, [4]int{v.Gate.Threshold, v.Master.Bass, v.Master.Middle, v.Master.Treble}}
 			p.demoStages = v.Blocks
 		} else if err := p.controls.UpdateEffects(v); err != nil {
-			h.notice = action + " failed · unchanged"
+			h.notice = effectNotice(err, action+" failed · unchanged")
 			return
 		}
 	}

@@ -10,6 +10,13 @@ import (
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
+func effectNotice(err error, fallback string) string {
+	if err == dsp.ErrAutoNAMLive {
+		return err.Error()
+	}
+	return fallback
+}
+
 type editor struct {
 	rig                      *dsp.Rig
 	editNotice               string
@@ -57,7 +64,7 @@ func (p *panel) editKey(key string) bool {
 		e.parameter(&v, d)
 		// Out-of-range steps leave the currently published snapshot unchanged.
 		if err := p.controls.UpdateEffects(v); err != nil {
-			e.editNotice = "Out of range, unchanged"
+			e.editNotice = effectNotice(err, "Out of range, unchanged")
 			return true
 		}
 	default:
