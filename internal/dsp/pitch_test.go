@@ -415,7 +415,7 @@ func TestToneDownLatency(t *testing.T) {
 			slices.Sort(delays)
 			peak := delays[len(delays)-1]
 			t.Logf("%d %v mean %.2f p99 %.2f max %.2f ms", n, notes, sum/float64(len(delays)), delays[len(delays)*99/100-1], peak)
-			if peak > 39 || (len(notes) <= 1 && peak > 16) {
+			if peak > 14.5 || (len(notes) > 1 && peak > 11) {
 				t.Error("excess delay")
 			}
 		}

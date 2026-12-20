@@ -27,7 +27,9 @@ const (
 	// overlap in the bound, even across interval changes.
 	downHop       = 256
 	downStart     = 56
-	downMaxTravel = 1746 // four A2 periods
+	downMaxTravel = 584  // one low E period plus interpolation margin
+	chordProbe    = 384  // begin tracking before the first forward jump
+	downPeriod    = 1746 // four A2 periods
 	downFade      = 40   // finish before the pick reaches the first sinc tap
 	downRest      = 2400 // 50 ms, longer than both heads plus filter support
 )
@@ -166,22 +168,41 @@ func (s *shifter) matchDown() float64 {
 	limit := int(travel - 1)
 	scan(120, limit, 4)
 	scan(max(120, best-3), min(limit, best+3), 1)
-	if loss > energy*.01 && travel < downMaxTravel {
-		// Allow one low E period before looking for a longer chord.
-		if travel < 584 {
-			s.onset.wait = 584
+	if loss > energy*.01 {
+		if travel < chordProbe {
+			s.onset.wait = chordProbe
 			return s.old
 		}
-		// Defer the jump only if the longer period actually matches.
-		// Otherwise use the best available short lag even on noisy input.
+		// Only a jump that fits in the current delay is playable. Search
+		// farther back for analysis alone, ruling out a simple low note first.
 		short, shortLoss := best, loss
-		scan(limit+1, downMaxTravel, 4)
-		scan(max(120, best-3), min(downMaxTravel, best+3), 1)
-		if loss < energy*.1 && best > limit {
-			s.onset.wait = best
-			return s.old
+		if limit < downMaxTravel {
+			scan(limit+1, downMaxTravel, 4)
+			scan(max(120, best-3), min(downMaxTravel, best+3), 1)
+		}
+		c := &s.onset.chord
+		if loss <= energy*.01 || s.onset.fade != 0 || s.onset.quiet >= downHop {
+			c.stop()
+		} else if c.period != 0 {
+			// Recheck the locked period directly. A wider exit threshold
+			// avoids switching the correction on and off during a sustain.
+			if errorAt(int(c.period), energy*.2) > energy*.2 {
+				c.stop()
+			}
+		} else {
+			scan(downMaxTravel+1, downPeriod, 4)
+			scan(max(downMaxTravel+1, best-3), min(downPeriod, best+3), 1)
+			if loss < energy*.1 && best > downMaxTravel {
+				c.follow(best, s.drift)
+			}
 		}
 		best, loss = short, shortLoss
+		if travel < downMaxTravel && (c.period == 0 || c.age < 4*downHop) {
+			s.onset.wait = downMaxTravel
+			return s.old
+		}
+	} else {
+		s.onset.chord.stop()
 	}
 	l, r := errorAt(best-1, math.Inf(1)), errorAt(best+1, math.Inf(1))
 	var fraction float64
@@ -192,6 +213,7 @@ func (s *shifter) matchDown() float64 {
 }
 
 type downState struct {
+	chord             chordBank
 	quiet, wait, fade int
 	slope, delay      float64
 }
@@ -204,10 +226,14 @@ func (s *shifter) trackPick(v float32) {
 	delta := math.Abs(float64(v) - float64(s.history[(s.pos-1)&pitchMask]))
 	if v < .0001 && v > -.0001 {
 		d.quiet = min(downRest, d.quiet+1)
+		if d.quiet == downHop {
+			d.chord.stop()
+		}
 	} else {
 		if d.quiet == downRest {
 			s.age, s.old, s.fresh = 0, s.start, s.start
 			d.wait, d.fade = 0, 0
+			d.chord.period = 0
 		} else if d.fade == 0 && delta > max(.002, 4*d.slope) && s.old > s.start+downFade {
 			d.fade, d.delay = downFade, s.start
 		}
@@ -226,12 +252,18 @@ func (s *shifter) process(x []float32) bool {
 			s.age = 0
 			s.old = s.fresh
 			s.fresh = s.match()
+			if s.down {
+				s.onset.chord.jump(s.old - s.fresh)
+			}
 		}
 		w := float32(s.age) / float32(s.hop)
 		w = w * w * (3 - 2*w)
 		wet := s.read(s.old)
 		if !s.down || s.old != s.fresh {
 			wet = wet*(1-w) + s.read(s.fresh)*w
+		}
+		if s.onset.chord.period != 0 {
+			wet = s.onset.chord.sample(wet, w)
 		}
 		if d := &s.onset; d.fade > 0 {
 			d.fade--
@@ -240,6 +272,7 @@ func (s *shifter) process(x []float32) bool {
 			wet = wet*weight + s.read(d.delay)*(1-weight)
 			if d.fade == 0 {
 				s.age, s.old, s.fresh, d.wait = 0, d.delay, d.delay, 0
+				d.chord.period = 0
 			}
 			d.delay += s.drift
 		}
@@ -276,6 +309,7 @@ func (c *chain) applyPitch(x []float32, next *shifter) bool {
 		prev := c.pitch
 		next.history, next.pos, next.age, next.onset = prev.history, prev.pos, prev.age, prev.onset
 		next.old, next.fresh = prev.old, prev.fresh
+		next.onset.chord.retune(next.drift)
 		c.pitch = next
 	}
 	for len(x) > 0 {
