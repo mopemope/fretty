@@ -130,3 +130,41 @@ func TestStereoRoomBypassBoundary(t *testing.T) {
 		}
 	}
 }
+
+// With a unit impulse, each channel's first reflection is followed by
+// echoes from both all-pass stages before the first feedback return.
+func TestStereoRoomDiffusion(t *testing.T) {
+	for ch, delays := range [2][2]int{{113, 173}, {127, 193}} {
+		var x, y [1200]float32
+		start := 727
+		if ch == 0 {
+			x[0] = 1
+		} else {
+			y[0] = 1
+			start = 911
+		}
+		if !newRoom(1).process(x[:], y[:], false) {
+			t.Fatal("fault")
+		}
+		if slices.IndexFunc(x[:], func(v float32) bool { return v != 0 }) != start {
+			t.Fatal("changed onset", ch)
+		}
+		for _, d := range delays {
+			// All-pass echo is opposite in polarity to the initial reflection.
+			if x[start+d] > -0.04 {
+				t.Fatal(ch, d, x[start+d])
+			}
+		}
+	}
+}
+
+// An overflowing delayed value must fault in the block that writes it.
+func TestRoomDiffuserOverflow(t *testing.T) {
+	room := newRoom(1)
+	p := &room.diffusers[0][0]
+	p.filled = len(p.data)
+	p.data[0] = math.MaxFloat32
+	if room.process([]float32{math.MaxFloat32}, []float32{0}, false) {
+		t.Fatal("invalid feedback stored")
+	}
+}
