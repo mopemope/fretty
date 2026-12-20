@@ -67,7 +67,7 @@ func (p *panel) markAmpClean() {
 }
 
 type ampChanges struct {
-	input, output, memory, knobs, stages bool
+	input, output, memory, pitch, knobs, stages bool
 }
 
 func (p panel) ampUnsaved() bool {
@@ -88,6 +88,7 @@ func (p panel) changedControls() ampChanges {
 			!p.demoNoAmp && p.demoIndex != d.index || p.demoPre != d.pre || !slices.Equal(p.demoPedals, d.pedals)
 	} else {
 		v := p.controls.Settings()
+		changes.pitch = v.Pitch != b.edit.Pitch
 		changes.knobs = v.Gate != b.edit.Gate || v.Master != b.edit.Master
 		changes.stages = p.chainChanged || v.Blocks != b.edit.Blocks
 	}

@@ -128,17 +128,19 @@ type rightChannel struct {
 }
 
 type chain struct {
-	bypassDelay laneState
-	muted       bool
-	pitch       *shifter
-	mixer       *branchMixer
-	right       *rightChannel
-	stereoIR    bool
-	splitAt     int
-	gate        gateSwitch
-	master      equalizer
-	stages      []stage
-	dry         [512]float32
+	bypassDelay          laneState
+	muted                bool
+	pitch                *shifter
+	pitchStarted         bool
+	pitchFade, pitchWait int
+	mixer                *branchMixer
+	right                *rightChannel
+	stereoIR             bool
+	splitAt              int
+	gate                 gateSwitch
+	master               equalizer
+	stages               []stage
+	dry                  [512]float32
 }
 
 // DirectAssetPath rejects symbolic links in the file or its parent directories.
@@ -228,11 +230,11 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 	}
 	remaining := partitionBudget
 	seen := map[string]bool{}
-	e := Edit{Gate: r.Gate, Master: r.Master}
+	e := Edit{Pitch: r.Pitch, Gate: r.Gate, Master: r.Master}
 	if e.Gate == (Gate{}) {
 		e.Gate = DefaultGate()
 	}
-	c.pitch = r.Pitch.prepare()
+
 	mono := &Mono{chain: c, dryGain: 1}
 	for index, b := range r.Blocks {
 		if b.ID == "" || seen[b.ID] {
@@ -364,6 +366,7 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 		c.mixer = mix.prepare(lag)
 	}
 	c.partitionCabs(remaining)
+	p.shift = r.Pitch.prepare()
 	mono.effects.Store(p)
 	return mono, nil
 }
@@ -390,7 +393,7 @@ func (m *Mono) wet(x, right []float32) bool {
 
 func (c *chain) process(left, right []float32, p *plan) bool {
 	c.gate.apply(left, c.dry[:len(left)], p.gate, p.Gate.Enabled)
-	if c.pitch != nil && !c.pitch.process(left) {
+	if !c.applyPitch(left, p.shift) {
 		return false
 	}
 	mixer := c.mixer

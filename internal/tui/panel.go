@@ -665,6 +665,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return p, nil
 			}
+			if key == "j" && p.page == 0 && p.canNavigate() && p.canToneDown() {
+				if !msg.IsRepeat && !p.controls.Bypassed() {
+					p.cycleToneDown()
+				}
+				return p, nil
+			}
 			if (key == "5" || key == "6" || key == "7") && p.page == 0 && p.canNavigate() && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
 				if !msg.IsRepeat && !p.controls.Bypassed() {
 					p.switchStage(int(key[0] - '5'))
@@ -982,3 +988,35 @@ func (p panel) ampLines(w int, state string) []string {
 }
 
 func (p panel) tuning() bool { return p.generation%2 != 0 }
+
+// Leave custom intervals and harmonizer mixes to the Library editor.
+func (p panel) canToneDown() bool {
+	if p.demoTick != nil || (p.rig == nil && len(p.switchBlocks()) == 0) {
+		return false
+	}
+	pitch := p.controls.Settings().Pitch
+	return pitch.Mix == 0 || pitch.Semitones == 0 || pitch.Mix == 1 && (pitch.Semitones == -1 || pitch.Semitones == -2)
+}
+
+func (p *panel) cycleToneDown() {
+	before := p.ampState()
+	v := before.edit
+	switch v.Pitch {
+	case dsp.Pitch{Semitones: -1, Mix: 1}:
+		v.Pitch = dsp.Pitch{Semitones: -2, Mix: 1}
+	case dsp.Pitch{Semitones: -2, Mix: 1}:
+		v.Pitch = dsp.Pitch{}
+		if p.baseline != nil {
+			if saved := p.baseline.edit.Pitch; saved.Mix == 0 || saved.Semitones == 0 {
+				v.Pitch = saved
+			}
+		}
+	default:
+		v.Pitch = dsp.Pitch{Semitones: -1, Mix: 1}
+	}
+	if err := p.controls.UpdateEffects(v); err != nil {
+		p.saveNotice = err.Error()
+	} else {
+		p.remember(before)
+	}
+}

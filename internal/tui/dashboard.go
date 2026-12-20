@@ -32,6 +32,11 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 		if p.rig != nil {
 			mode = "RIG"
 		}
+		if p.canToneDown() {
+			if pitch := p.controls.Settings().Pitch; pitch.Mix == 1 && pitch.Semitones != 0 {
+				mode += fmt.Sprintf(" %dst", pitch.Semitones)
+			}
+		}
 		if p.controls.Bypassed() {
 			mode = "Dry BYPASS"
 		}
@@ -75,6 +80,9 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 		} else if p.page == 0 {
 			state += " u Unmute"
 		}
+	}
+	if p.page == 0 && p.canToneDown() && !p.controls.Bypassed() && ansi.StringWidth(footer+" j Tone Down") <= w {
+		footer += " j Tone Down"
 	}
 	if mode != "" {
 		if ansi.StringWidth(title+" "+mode+" "+state) > w {

@@ -13,7 +13,7 @@ import (
 
 func BenchmarkPitch(b *testing.B) {
 	spec := testRig(b, 256, .5)
-	for _, semi := range []int{0, 24} {
+	for _, semi := range []int{0, -1, -2, 24} {
 		spec.Pitch = dsp.Pitch{Semitones: semi, Mix: 1}
 		for _, n := range []int{64, 128, 256, 512} {
 			for _, dual := range []bool{false, true} {

@@ -145,6 +145,8 @@ func (a *ampState) changeLabel(b *ampState) string {
 		return db("Input", a.input, b.input)
 	case a.output != b.output:
 		return db("Output", a.output, b.output)
+	case x.Pitch != y.Pitch:
+		return fmt.Sprintf("Pitch %+d → %+d st", x.Pitch.Semitones, y.Pitch.Semitones)
 	case x.Gate.Enabled != y.Gate.Enabled:
 		return "Gate " + on(y.Gate.Enabled)
 	case x.Gate.Threshold != y.Gate.Threshold:

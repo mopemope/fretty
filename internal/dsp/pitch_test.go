@@ -2,6 +2,7 @@ package dsp
 
 import (
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 )
@@ -42,7 +43,7 @@ func TestPitch(t *testing.T) {
 }
 
 func TestPitchChord(t *testing.T) {
-	for _, n := range []int{-24, -12, -7, 7, 12, 24} {
+	for _, n := range []int{-24, -12, -7, -2, -1, 7, 12, 24} {
 		impulse := make([]float32, 2*pitchHistory)
 		impulse[0] = 1
 		p := Pitch{n, 1}
@@ -153,5 +154,109 @@ func TestPitchOrder(t *testing.T) {
 		}
 	}); n != 0 {
 		t.Fatal(n)
+	}
+}
+
+func TestLiveToneDown(t *testing.T) {
+	// Unity input must stay at unity even while the new delay fills.
+	// Allow float32 interpolation and crossfade rounding only.
+	render := func(step int, constant bool) []float32 {
+		var c chain
+		var y []float32
+		for _, edit := range []struct{ semi, n int }{{0, 128}, {-1, 4000}, {-2, 5000}, {0, 800}, {-1, 600}, {-2, 100}, {0, 1000}} {
+			s := (Pitch{edit.semi, 1}).prepare()
+			for left := edit.n; left > 0; {
+				n := min(left, step)
+				x := make([]float32, n)
+				for i := range x {
+					x[i] = 1
+					if !constant {
+						x[i] = float32(math.Sin(.025 * float64(len(y)+i)))
+					}
+				}
+				if !c.applyPitch(x, s) {
+					t.Fatal("pitch fault")
+				}
+				for i, v := range x {
+					if constant && math.Abs(float64(v)-1) > 1e-6 {
+						t.Fatalf("drop at %d: %g", len(y)+i, v)
+					}
+					if !constant && edit.semi == 0 && edit.n-left+i >= fadeSamples && v != float32(math.Sin(.025*float64(len(y)+i))) {
+						t.Fatal("dry tail")
+					}
+				}
+				y = append(y, x...)
+				left -= n
+			}
+		}
+		return y
+	}
+	render(128, true)
+	if !slices.Equal(render(512, false), render(37, false)) {
+		t.Fatal("block-dependent pitch")
+	}
+}
+
+// Compare search cost separately from interpolation and the rest of the Rig.
+func BenchmarkPitchMatch(b *testing.B) {
+	for _, name := range []string{"chord", "noise", "silence"} {
+		b.Run(name, func(b *testing.B) {
+			s := (Pitch{-2, 1}).prepare()
+			rng := rand.New(rand.NewPCG(1, 2))
+			for i := range s.history {
+				switch name {
+				case "chord":
+					for _, hz := range []float64{82.41, 123.47, 164.81} {
+						s.history[i] += .2 * float32(math.Sin(2*math.Pi*hz*float64(i)/48000))
+					}
+				case "noise":
+					s.history[i] = rng.Float32() - .5
+				}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				s.pos = (s.pos + 1536) & pitchMask
+				s.old = s.match() + s.drift*float64(s.hop)
+			}
+		})
+	}
+}
+
+func TestToneDownLowE(t *testing.T) {
+	const lowE = 82.40689
+	for _, n := range []int{-1, -2} {
+		var c chain
+		c.applyPitch(make([]float32, 128), nil)
+		s := (Pitch{n, 1}).prepare()
+		x := make([]float32, pitchHistory+48000)
+		for i := range x {
+			x[i] = float32(.25 * math.Sin(2*math.Pi*lowE*float64(i)/48000))
+		}
+		for i := 0; i < len(x); i += 128 {
+			if !c.applyPitch(x[i:min(i+128, len(x))], s) {
+				t.Fatal("shift")
+			}
+		}
+		// Average complete periods over a second. Five cents allows small
+		// variations at grain joins but catches even a tenth of a semitone.
+		first, last, count := 0, 0, 0
+		for i := pitchHistory; i < len(x); i++ {
+			if x[i-1] <= 0 && x[i] > 0 {
+				if count == 0 {
+					first = i
+				}
+				last = i
+				count++
+			}
+		}
+		if count < 2 {
+			t.Fatal("missing cycles")
+		}
+		hz := 48000 * float64(count-1) / float64(last-first)
+		cents := 1200*math.Log2(hz/lowE) - 100*float64(n)
+		t.Logf("%+d low E %.3f Hz (%+.2f cents)", n, hz, cents)
+		if math.Abs(cents) > 5 {
+			t.Fatal("low E out of tune")
+		}
 	}
 }
