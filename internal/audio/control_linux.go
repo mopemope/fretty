@@ -116,8 +116,8 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}()
 	}
 	if !withLibrary {
-		standalone := cfg.Rig == nil && (cfg.Name == "" || cfg.ModelFile != "" && d == nil && !cfg.Oversample)
-		savedRig := cfg.Rig != nil && cfg.RigPath != "" && d == nil && !cfg.Oversample
+		standalone := cfg.Rig == nil && (cfg.Name == "" || cfg.ModelFile != "" && d == nil && cfg.Oversample == "")
+		savedRig := cfg.Rig != nil && cfg.RigPath != "" && d == nil && cfg.Oversample == ""
 		if interactive && !cfg.Riff && (standalone || savedRig) && cfg.MIDIDevice == "" {
 			return runAmp(ctx, cfg, in, w, d, prepared, start, click)
 		}
@@ -131,8 +131,8 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 	}()
 	session.PreparePlayback = func(ctx context.Context, p config.Preset) (*library.Ready, error) {
-		if cfg.Oversample {
-			ready, _, err := prepareOversample(ctx, p, cfg.Audio, checkSingle)
+		if cfg.Oversample != "" {
+			ready, _, err := prepareOversample(ctx, p, cfg.Audio, cfg.Oversample, checkSingle)
 			return ready, err
 		}
 		return library.Prepare(p)
@@ -213,7 +213,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	if mono == nil {
 		mono, err = prepareFixed(ctx, cfg, d, checkSingle)
 	}
-	// Ctrl+C during the 2x timing run is a cancellation, not a model fault.
+	// Ctrl+C during the oversampling timing run is a cancellation, not a model fault.
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -225,14 +225,10 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	}
 	// Collect the device report without blocking device initialization on stdout.
 	var report strings.Builder
-	if cfg.Oversample {
-		if !hasNAM(cfg.Preset) {
-			report.WriteString("No NAM (2x unavailable)\n")
-		} else if n := mono.OversampleDelay(); n > 0 {
-			fmt.Fprintf(&report, "NAM 2x (+%d samples)\n", n)
-		} else {
-			report.WriteString("NAM 1x (2x not applied)\n")
-		}
+	if backend := mono.NAMBackend(); backend != "" {
+		fmt.Fprintf(&report, "NAM %s / %s (+%d samples)\n", mono.QualityLabel(), backend, mono.OversampleDelay())
+	} else if cfg.Oversample != "" {
+		report.WriteString("No NAM (oversampling unavailable)\n")
 	}
 	if cfg.Rig != nil {
 		fmt.Fprintf(&report, "Rig %q\n", cfg.Name)
@@ -254,6 +250,9 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	}
 	if d != nil && d.live != nil {
 		d.live.Delay = mono.OversampleDelay()
+		if cfg.Oversample == "4" || cfg.Oversample == "auto" {
+			d.live.Factor = mono.OversampleFactor()
+		}
 		d.live.Open = d.now()
 	}
 	var rec *recorder
@@ -430,9 +429,9 @@ func prepareFixed(ctx context.Context, cfg config.Config, d *diagnostics, check 
 	var mono *dsp.Mono
 	var err error
 	var result admission
-	if cfg.Oversample {
+	if cfg.Oversample != "" {
 		var ready *library.Ready
-		ready, result, err = prepareOversample(ctx, cfg.Preset, cfg.Audio, check)
+		ready, result, err = prepareOversample(ctx, cfg.Preset, cfg.Audio, cfg.Oversample, check)
 		if err == nil {
 			mono = ready.Mono
 		}
@@ -440,7 +439,7 @@ func prepareFixed(ctx context.Context, cfg config.Config, d *diagnostics, check 
 		mono, err = prepare(cfg.Preset)
 	}
 	if err == nil && d != nil && d.NAM != nil {
-		d.NAM.prepared(cfg, mono.OversampleDelay(), result)
+		d.NAM.prepared(cfg, mono.OversampleFactor(), result)
 	}
 	return mono, err
 }

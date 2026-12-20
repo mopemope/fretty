@@ -224,7 +224,7 @@ func (src *namSource) build(size string) (*Mono, error) {
 		Name: f.Metadata.Name, Architecture: f.Architecture,
 		Version: f.Version, SampleRate: f.SampleRate,
 	}
-	return &Mono{model: processor, info: info, dryGain: 1}, nil
+	return &Mono{Controls: Controls{backend: backend}, model: processor, info: info, dryGain: 1}, nil
 }
 
 // RigBuilder's zero value starts a single preparation job. Use it serially
@@ -234,8 +234,8 @@ type RigBuilder struct {
 	files map[string]*nam.File
 }
 
-func (b *RigBuilder) Prepare(r Rig) (*Mono, error)   { return b.prepare(r, false) }
-func (b *RigBuilder) Prepare2x(r Rig) (*Mono, error) { return b.prepare(r, true) }
+func (b *RigBuilder) Prepare(r Rig) (*Mono, error)   { return b.prepare(r, 1) }
+func (b *RigBuilder) Prepare2x(r Rig) (*Mono, error) { return b.prepare(r, 2) }
 
 // ReadBlockAsset reopens and verifies the asset for each build. Only reuse
 // parsing for the actual SHA-256 of those bytes, independent of path or size.

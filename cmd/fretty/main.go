@@ -50,8 +50,8 @@ const usage = `Usage:
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam  (Linux + cgo, compare models, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
-  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
-  fretty nam [--file PATH] [--oversample 2] [--diagnostics PATH]     (Linux + cgo, requires model_file, starts muted)
+  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2|4|auto] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
+  fretty nam [--file PATH] [--oversample 2|4|auto] [--diagnostics PATH]     (Linux + cgo, requires model_file, starts muted)
   fretty bypass [--file PATH] [--diagnostics PATH]  (Linux + cgo, starts muted)
 `
 
@@ -283,8 +283,9 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			}
 			midi, opts = opts[1], opts[2:]
 		}
-		oversample := args[0] != "bypass" && len(opts) >= 2 && opts[0] == "--oversample" && opts[1] == "2"
-		if oversample {
+		var oversample string
+		if args[0] != "bypass" && len(opts) >= 2 && opts[0] == "--oversample" && (opts[1] == "2" || opts[1] == "4" || opts[1] == "auto") {
+			oversample = opts[1]
 			opts = opts[2:]
 		}
 		var frames int
@@ -351,8 +352,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		if frames != 0 {
 			cfg.Audio.BlockFrames = frames
 		}
-		if oversample && !cfg.HasEffects() {
-			fmt.Fprintln(stderr, "--oversample 2 requires a NAM or Rig")
+		if oversample != "" && !cfg.HasEffects() {
+			fmt.Fprintln(stderr, "--oversample requires a NAM or Rig")
 			return 2
 		}
 		cfg.StartAI = startAI

@@ -59,6 +59,11 @@ func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.
 		trace.decision("delay_mismatch")
 		return nil, nil
 	}
+	// 2x and 4x add the same delay, but have different processing costs.
+	if old.OversampleFactor() != next.Mono.OversampleFactor() {
+		trace.decision("factor_mismatch")
+		return nil, nil
+	}
 	if old.Bypassed() || next.Mono.Bypassed() {
 		trace.decision("bypass")
 		return nil, nil
@@ -81,12 +86,13 @@ func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.
 		return nil, err
 	}
 	// Never restart with input history from a partially completed fade.
-	live, err := prepareAtDelay(builder, next.Preset.Rig, old.OversampleDelay())
+	live, err := prepareAtDelay(builder, next.Preset.Rig, old.OversampleDelay(), old.OversampleFactor())
 	if err != nil || ctx.Err() != nil {
 		trace.decision("unassessed")
 		return nil, nil
 	}
 	trace.decision("admitted")
+	live.SetQualityRequest(next.Mono.QualityRequest())
 	live.SetGains(next.Preset.InputDB, next.Preset.OutputDB)
 	return &library.Fade{Mono: live, Start: func() library.PollFade {
 		return r.startFade(ctx, old, live)
@@ -142,7 +148,7 @@ func (b *fadeBudget) accept(elapsed time.Duration) bool {
 
 func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builder *dsp.RigBuilder) (admission, error) {
 	n := len(r.scratch)
-	delay := r.active.Load().OversampleDelay()
+	active := r.active.Load()
 	if !config.ValidBlockFrames(n) {
 		return unassessed, nil
 	}
@@ -155,7 +161,7 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 				return nil
 			}
 		}
-		m, err := prepareAtDelay(builder, p.Rig, delay)
+		m, err := prepareAtDelay(builder, p.Rig, active.OversampleDelay(), active.OversampleFactor())
 		if err != nil {
 			return nil
 		}

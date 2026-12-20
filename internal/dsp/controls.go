@@ -1,6 +1,7 @@
 package dsp
 
 import (
+	"fmt"
 	"math"
 	"sync/atomic"
 )
@@ -13,6 +14,9 @@ const (
 // Controls is the part of Mono shared with the UI. Its zero value is
 // muted at unity gain. Do not copy after first use.
 type Controls struct {
+	backend         string
+	factor          int
+	request         string
 	oversampleDelay int // immutable after preparation
 	effects         atomic.Pointer[plan]
 	corrections     [8]Correction
@@ -23,6 +27,24 @@ type Controls struct {
 	rhythmGains     atomic.Uint32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
+}
+
+func (c *Controls) NAMBackend() string     { return c.backend }
+func (c *Controls) OversampleFactor() int  { return max(1, c.factor) }
+func (c *Controls) QualityRequest() string { return c.request }
+
+// SetQualityRequest is called on private playback instances before publication.
+func (c *Controls) SetQualityRequest(mode string) { c.request = mode }
+
+func (c *Controls) QualityLabel() string {
+	factor := c.OversampleFactor()
+	if c.request == "auto" {
+		return fmt.Sprintf("Auto→%dx", factor)
+	}
+	if c.request != "" && factor == 1 {
+		return c.request + "x→1x"
+	}
+	return fmt.Sprintf("%dx", factor)
 }
 
 // Each signed dB value occupies one byte. Zero represents immediate unity.

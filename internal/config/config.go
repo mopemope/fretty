@@ -36,7 +36,7 @@ type DirectorySetting struct {
 type Config struct {
 	directoryValues   [4]string
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
-	Oversample        bool      // CLI-only request, subject to the playback budget.
+	Oversample        string    `json:"-"` // CLI-only request, subject to the playback budget.
 	Compare           [2]string // CLI-only NAM files for playback-only riff comparison.
 	StartAI           bool      `json:"-"` // CLI-only, open the AI chooser once.
 	ConfiguredLibrary bool      // --library without an explicit folder.

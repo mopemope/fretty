@@ -41,6 +41,7 @@ func TestNullLibraryRestart(t *testing.T)        { nullLibrary(t, "restart") }
 func TestNullLibraryRestartFailure(t *testing.T) { nullLibrary(t, "failure") }
 func TestNullLibraryLive(t *testing.T)           { nullLibrary(t, "live") }
 
+func TestNullLibraryAuto(t *testing.T)       { nullLibrary(t, "auto") }
 func TestNullLibraryOversample(t *testing.T) { nullLibrary(t, "oversample") }
 
 func TestNullLibraryFallback(t *testing.T)           { nullLibrary(t, "bypass") }
@@ -54,14 +55,19 @@ func nullLibrary(t *testing.T, mode string) {
 	pack := mode == "pack" || mode == "pack-failure"
 	live := !pack && mode != "restart" && mode != "off" && mode != "failure"
 	openErr := errors.New("replacement open failed")
-	oversample := mode == "oversample"
+	oversample := mode == "oversample" || mode == "auto"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "amp.nam")
 	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{Oversample: oversample, LibraryDir: dir, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128},
+	cfg := config.Config{LibraryDir: dir, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128},
 		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
+	if mode == "auto" {
+		cfg.Oversample = "auto"
+	} else if oversample {
+		cfg.Oversample = "2"
+	}
 	if pack {
 		cfg.LibraryDir, cfg.ConfiguredLibrary = "", true
 		cfg.RigDir, cfg.ModelDir = t.TempDir(), dir
@@ -271,6 +277,9 @@ func nullLibrary(t *testing.T, mode string) {
 	var summary bytes.Buffer
 	if err := compare.Summary(&summary, report); err != nil || bytes.Count(summary.Bytes(), []byte("non_transition")) != starts {
 		t.Fatal(err, string(raw), summary.String())
+	}
+	if mode == "auto" && (!strings.Contains(summary.String(), "quality=auto") || strings.Count(summary.String(), "NAM ") != starts) {
+		t.Fatal(summary.String())
 	}
 	var log libraryReport
 	if err := json.Unmarshal(raw, &log); err != nil || log.Version != 4 || log.Mode != "library" || len(log.Streams) != starts {

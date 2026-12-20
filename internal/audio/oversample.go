@@ -9,12 +9,9 @@ import (
 	"github.com/mopemope/fretty.go/internal/library"
 )
 
-// Rebuild the measured topology, including the second independent model per NAM.
-func prepareAtDelay(builder *dsp.RigBuilder, r *dsp.Rig, delay int) (*dsp.Mono, error) {
-	if delay == 0 {
-		return builder.Prepare(*r)
-	}
-	m, err := builder.Prepare2x(*r)
+// Rebuild the measured topology, including all independent phases per NAM.
+func prepareAtDelay(builder *dsp.RigBuilder, r *dsp.Rig, delay, factor int) (*dsp.Mono, error) {
+	m, err := builder.PrepareFactor(*r, factor)
 	if err == nil && m.OversampleDelay() != delay {
 		return nil, errors.New("NAM processing delay changed")
 	}
@@ -51,9 +48,12 @@ func checkSingle(ctx context.Context, m *dsp.Mono, a config.Audio) (admission, e
 type singleBudget func(context.Context, *dsp.Mono, config.Audio) (admission, error)
 
 // The probe, the timing run and playback never share state with a live Rig.
-func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, check singleBudget) (*library.Ready, admission, error) {
+func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, mode string, check singleBudget) (*library.Ready, admission, error) {
 	fallback := func(result admission) (*library.Ready, admission, error) {
 		ready, err := library.Prepare(p)
+		if err == nil {
+			ready.Mono.SetQualityRequest(mode)
+		}
 		return ready, result, err
 	}
 	if ctx.Err() != nil {
@@ -70,32 +70,43 @@ func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, che
 		return nil, unassessed, err
 	}
 	builder := new(dsp.RigBuilder)
-	probe, err := builder.Prepare2x(*p.Rig)
-	if err != nil {
-		return nil, unassessed, err
+	factor := 2
+	if mode == "4" || mode == "auto" {
+		factor = 4
 	}
-	if probe.OversampleDelay() == 0 {
-		return fallback(unassessed)
+	for {
+		probe, err := builder.PrepareFactor(*p.Rig, factor)
+		if err != nil {
+			return nil, unassessed, err
+		}
+		if probe.OversampleDelay() == 0 {
+			return fallback(unassessed)
+		}
+		probe.SetGains(p.InputDB, p.OutputDB)
+		probe.SetMuted(false)
+		if !probe.ProbeRig() {
+			return nil, unassessed, errors.New("Non-finite oversampled Rig output")
+		}
+		result, err := check(ctx, probe, a)
+		if err != nil {
+			return nil, unassessed, err
+		}
+		if ctx.Err() != nil {
+			return nil, unassessed, ctx.Err()
+		}
+		if result == overBudget && mode == "auto" && factor == 4 {
+			factor = 2
+			continue
+		}
+		if result != admitted {
+			return fallback(result)
+		}
+		live, err := prepareAtDelay(builder, p.Rig, probe.OversampleDelay(), factor)
+		if err != nil {
+			return nil, unassessed, err
+		}
+		live.SetQualityRequest(mode)
+		live.SetGains(p.InputDB, p.OutputDB)
+		return &library.Ready{Preset: p, Mono: live}, admitted, nil
 	}
-	probe.SetGains(p.InputDB, p.OutputDB)
-	probe.SetMuted(false)
-	if !probe.ProbeRig() {
-		return nil, unassessed, errors.New("Non-finite 2x Rig output")
-	}
-	result, err := check(ctx, probe, a)
-	if err != nil {
-		return nil, unassessed, err
-	}
-	if ctx.Err() != nil {
-		return nil, unassessed, ctx.Err()
-	}
-	if result != admitted {
-		return fallback(result)
-	}
-	live, err := prepareAtDelay(builder, p.Rig, probe.OversampleDelay())
-	if err != nil {
-		return nil, unassessed, err
-	}
-	live.SetGains(p.InputDB, p.OutputDB)
-	return &library.Ready{Preset: p, Mono: live}, admitted, nil
 }

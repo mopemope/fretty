@@ -61,7 +61,9 @@ Run `fretty config validate --playback` before following the [muted startup step
 
 ### Optional live guitar processing
 
-In `[audio]`, set `room_percent = 8` for a short stereo room without an IR file. The range is 0–100 and the default is dry. The room also affects dry input with no model. Global bypass and tuner monitoring fade it out. Click and drums stay dry.
+For a saved Rig, use `fretty tui --rig NAME.json --oversample auto` after the [hardware checks](#every-time-you-play). Auto measures 4× before playback and tries 2× if 4× exceeds the budget. It uses the first candidate that passes, or 1× if neither passes. The default without this flag stays at 1×. Use `--oversample 4` or `--oversample 2` to test just one candidate. Both add 1 ms per serial NAM when applied. Preparation takes longer for complex Rigs. The MODEL row shows the applied factor and actual backend (Go, A2 or Mixed). Use `make build-a2` and `./bin/fretty-a2` for the optional SIMD build. See [processing details](docs/architecture.md#nam-2x).
+
+In `[audio]`, set `room_percent = 8` for a short stereo room without an IR file. The range is 0–100 and the default is dry. Two all-pass filters on each wet input spread early reflections. The room also affects dry input with no model. Global bypass and tuner monitoring fade it out. Click and drums stay dry.
 
 For automatic NAM input trim, set `auto_nam_dbu` in the same section to the measured analog level in dBu that reaches digital full scale at your current interface gain (−40 to +40). Omit it if unknown. A guitar peak in dBFS cannot supply this value. Check the startup trim while muted. A nonzero first-stage IN overrides auto trim. Returning IN to 0 dB restores it, which can change volume substantially. Mute before switching between manual and automatic IN. See [calibration rules](docs/architecture.md#live-guitar-processing).
 
