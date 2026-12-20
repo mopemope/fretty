@@ -268,6 +268,11 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 			}
 			s.model = m.model
 			info = m.info
+			if mono.backend == "" {
+				mono.backend = info.Backend
+			} else if mono.backend != info.Backend {
+				mono.backend = "Mixed"
+			}
 			// Only the first serial NAM sees the interface reference. Do not
 			// reinterpret a manual stage trim or an explicit correction.
 			if index == 0 && b.Branch == "" && !b.Calibrate {

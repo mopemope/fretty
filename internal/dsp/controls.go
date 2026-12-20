@@ -23,6 +23,7 @@ type Controls struct {
 	rhythmGains     atomic.Uint32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
+	backend         string // immutable after model preparation
 }
 
 // Each signed dB value occupies one byte. Zero represents immediate unity.
@@ -175,3 +176,6 @@ func (c *Controls) GainTargets() (inputDB, outputDB int) {
 	pair := c.gains.Load()
 	return int(int8(pair)), int(int8(pair >> 8))
 }
+
+// NAMBackend is empty for a signal path without a NAM.
+func (c *Controls) NAMBackend() string { return c.backend }

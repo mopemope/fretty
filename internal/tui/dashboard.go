@@ -185,6 +185,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if p.hasEffects && p.height < 18 {
 		label = p.gainMemory() + "  MODEL "
 	}
+	if backend := p.controls.NAMBackend(); backend != "" {
+		label += "[" + backend + "] "
+	}
 	model = label + p.name
 	if p.amp != nil && !p.hasEffects {
 		model = "Dry · BYPASS"
