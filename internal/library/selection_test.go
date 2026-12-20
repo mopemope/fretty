@@ -743,3 +743,145 @@ func TestCommitQueryPrunesOnlyMatchingDeletion(t *testing.T) {
 		t.Fatal("repeated search left an empty redo step")
 	}
 }
+
+// A configured folder that is temporarily missing shares the state file
+// with the full library. Its favorites and recent files must survive saves.
+func TestSelectionKeepsMissingFolderEntries(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	a, b := t.TempDir(), t.TempDir()
+	open := func(present ...string) *Session {
+		c := &Catalog{folders: []string{a, b}}
+		for _, root := range present {
+			c.roots = append(c.roots, root)
+			for _, name := range []string{"x", "y"} {
+				c.Entries = append(c.Entries, Entry{Path: filepath.Join(root, name+".nam"), Name: filepath.Base(root) + name})
+			}
+		}
+		s := &Session{Catalog: c}
+		s.RestoreSelection()
+		return s
+	}
+	recent := func(s *Session) (names []string) {
+		for _, id := range s.Filter("", false, true) {
+			if e := s.Entries[id]; e.Recent > 0 {
+				names = append(names, e.Name)
+			}
+		}
+		return names
+	}
+	save := func(s *Session) {
+		t.Helper()
+		if err := s.SaveSelection(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ax, ay, bx, by := filepath.Base(a)+"x", filepath.Base(a)+"y", filepath.Base(b)+"x", filepath.Base(b)+"y"
+
+	s := open(a, b)
+	s.ToggleFavorite(2) // bx
+	s.MarkRecent(2)     // bx
+	s.MarkRecent(3)     // by
+	s.MarkRecent(0)     // ax
+	save(s)
+
+	// b is unmounted: a new recent file and a pending deletion in a.
+	s = open(a)
+	if !s.HasOfflineRecent() {
+		t.Fatal("offline recent files are not reported for purge")
+	}
+	s.MarkRecent(1) // ay
+	s.RemoveRecent(0)
+	save(s)
+	if s = open(a); !slices.Equal(recent(s), []string{ay}) || !s.UndoRecentDeletion() || !slices.Equal(recent(s), []string{ay, ax}) {
+		t.Fatalf("offline session recent %v", recent(s))
+	}
+	save(s)
+
+	s = open(a, b)
+	if !s.Entries[2].Favorite || s.Entries[3].Favorite {
+		t.Fatalf("favorites %v %v", s.Entries[2].Favorite, s.Entries[3].Favorite)
+	}
+	if got, want := recent(s), []string{ay, ax, by, bx}; !slices.Equal(got, want) {
+		t.Fatalf("recent %v want %v", got, want)
+	}
+
+	// With every folder present, unresolved keys belong to deleted files.
+	var left []Entry
+	for _, e := range slices.Delete(slices.Clone(s.Entries), 2, 3) {
+		left = append(left, Entry{Path: e.Path, Name: e.Name})
+	}
+	gone := &Session{Catalog: &Catalog{folders: []string{a, b}, roots: []string{a, b}, Entries: left}}
+	gone.RestoreSelection()
+	if gone.HasOfflineRecent() {
+		t.Fatal("deleted file reported while every folder is present")
+	}
+	gone.Remember("nam", []int{0}, 0)
+	save(gone)
+	if s = open(a, b); s.Entries[2].Favorite || slices.Contains(recent(s), bx) {
+		t.Fatalf("deleted file kept: favorite %v recent %v", s.Entries[2].Favorite, recent(s))
+	}
+}
+
+// Only purge clears recent files of a missing folder, including when
+// nothing else is left to purge.
+func TestPurgeOfflineRecent(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	a, b := t.TempDir(), t.TempDir()
+	full := &Session{Catalog: &Catalog{folders: []string{a, b}, roots: []string{a, b}, Entries: []Entry{{Path: filepath.Join(a, "x.nam")}, {Path: filepath.Join(b, "y.nam")}}}}
+	full.MarkRecent(1)
+	if err := full.SaveSelection(); err != nil {
+		t.Fatal(err)
+	}
+	offline := &Session{Catalog: &Catalog{folders: []string{a, b}, roots: []string{a}, Entries: []Entry{{Path: filepath.Join(a, "x.nam")}}}}
+	offline.RestoreSelection()
+	if !offline.HasOfflineRecent() {
+		t.Fatal("nothing to purge")
+	}
+	offline.PurgeRecentHistory()
+	if offline.HasOfflineRecent() {
+		t.Fatal("purge kept offline recent files")
+	}
+	if err := offline.SaveSelection(); err != nil {
+		t.Fatal(err)
+	}
+	full = &Session{Catalog: &Catalog{folders: []string{a, b}, roots: []string{a, b}, Entries: []Entry{{Path: filepath.Join(a, "x.nam")}, {Path: filepath.Join(b, "y.nam")}}}}
+	full.RestoreSelection()
+	if full.Entries[1].Recent != 0 {
+		t.Fatal("purged recent file returned")
+	}
+}
+
+// Positions and views are maps. Saving the same state twice gives the same bytes.
+func TestSelectionFileDeterministic(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root := t.TempDir()
+	c := &Catalog{roots: []string{root}}
+	for _, name := range []string{"a", "b", "c", "d", "e"} {
+		c.Entries = append(c.Entries, Entry{Path: filepath.Join(root, name+".nam")})
+	}
+	s := &Session{Catalog: c}
+	for i, tab := range []string{"all", "nam", "ir", "rig", "fav"} {
+		s.Remember(tab, []int{i}, 0)
+		s.SetView(tab, TabView{Query: tab, RecentFirst: i%2 == 0})
+	}
+	path, err := s.selectionPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first []byte
+	for i := range 20 {
+		s.selection.dirty = true
+		if err := s.SaveSelection(); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = data
+		} else if !bytes.Equal(data, first) {
+			t.Fatalf("state differs:\n%s\n%s", first, data)
+		}
+	}
+}

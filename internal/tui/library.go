@@ -663,7 +663,7 @@ func (b *browser) historyCount(tabs []string) int {
 }
 
 func (b *browser) hasRecentData() bool {
-	return len(b.tabs[0].recentIDs) > 0 || b.session.CanUndoRecentDeletion() || b.session.CanRedoRecentDeletion()
+	return len(b.tabs[0].recentIDs) > 0 || b.session.CanUndoRecentDeletion() || b.session.CanRedoRecentDeletion() || b.session.HasOfflineRecent()
 }
 
 // Refresh the affected list and publish the change once per operation.
