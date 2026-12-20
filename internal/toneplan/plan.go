@@ -83,8 +83,11 @@ func clean(s string) string                     { return assetcredit.Clean(s) }
 func id(e library.Entry) string                 { return fmt.Sprintf("%x", sha256.Sum256([]byte(e.Path))) }
 func Search(c *library.Catalog, q Query) Result { return SearchLocal(c, q, config.Audio{}) }
 
+// Device names are compared without case so that a lowercased query or
+// metadata field cannot carry an identifier past the guard.
 func mentionsDevice(s string, a config.Audio) bool {
-	return a.InputDevice != "" && strings.Contains(s, a.InputDevice) || a.OutputDevice != "" && strings.Contains(s, a.OutputDevice)
+	s = strings.ToLower(s)
+	return a.InputDevice != "" && strings.Contains(s, strings.ToLower(a.InputDevice)) || a.OutputDevice != "" && strings.Contains(s, strings.ToLower(a.OutputDevice))
 }
 
 func safeField(s string, audio config.Audio) string {

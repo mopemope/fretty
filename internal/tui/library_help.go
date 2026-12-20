@@ -188,8 +188,12 @@ func (b *browser) searchHelp(msg tea.KeyPressMsg) {
 	case "up", "down":
 		s.cursor = s.list.move(msg, s.cursor, 1)
 	default:
+		// Moving the text cursor keeps the selected hit.
+		before := s.query
 		s.query = s.input.edit(s.query, msg, library.QueryInputLimit)
-		b.filterHelp()
+		if s.query != before {
+			b.filterHelp()
+		}
 	}
 }
 

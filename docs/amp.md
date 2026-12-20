@@ -135,7 +135,7 @@ Saving keeps the history. A new edit clears redo. Loading another sound, changin
 On **Amp**, press **z** with unsaved edits to compare the whole tone. **A** is the last loaded or saved sound. **B** is your current edit. The lowercase **a** shortcut on Amp still switches only the gain pair.
 
 - **z** opens on A and switches between A and B. Each switch mutes playback and stops the rhythm. Check levels before pressing **u** to listen. **m** mutes. Use ↑/↓ or PgUp/PgDn to review the changes from A to B.
-- **Esc** returns to B muted. Editing, saving and recording are disabled during comparison. Your edits and undo history survive the comparison.
+- **Esc** or **q** returns to B muted instead of quitting. Editing, saving and recording are disabled during comparison. Your edits and undo history survive the comparison.
 - Stop recording and wait for the write to finish before comparing. Turn off global bypass first. A different signal chain requires a muted stream restart. If preparation fails, your edited sound stays available.
 
 ## Unsaved edits

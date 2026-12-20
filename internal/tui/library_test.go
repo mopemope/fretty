@@ -2425,6 +2425,12 @@ func TestLibraryHelpSearch(t *testing.T) {
 	if !strings.Contains(p.View().Content, "Recent selections") {
 		t.Fatal(p.View().Content)
 	}
+	// Moving the text cursor does not reset the selected hit.
+	sendLibrary(&p, tea.KeyLeft)
+	sendLibrary(&p, tea.KeyRight)
+	if b.helpSearch.cursor != 1 {
+		t.Fatal(b.helpSearch.cursor, p.View().Content)
+	}
 	sendLibrary(&p, tea.KeyEnter)
 	if b.helpSearch != nil || b.helpPage != 3 || openOfflineLibrary(t, root).browser.session.HelpPage() != 3 {
 		t.Fatal(p.View().Content)

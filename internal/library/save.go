@@ -64,7 +64,7 @@ func pin(p config.Preset, checkSizes bool) (config.Preset, error) {
 				if b.Author == "" {
 					b.Author = e.Author
 				}
-				if b.Source == "" {
+				if b.Source == "" && savableSource(e.Source) {
 					b.Source = e.Source
 				}
 				if b.License == "" {
@@ -78,6 +78,17 @@ func pin(p config.Preset, checkSizes bool) (config.Preset, error) {
 		p.Rig.Blocks[i] = b
 	}
 	return p, nil
+}
+
+// A saved Rig never records credentials, a query or a fragment in a source.
+// Metadata embedded in a NAM is copied only when it already meets this rule,
+// because the user has no way to edit it before saving.
+func savableSource(source string) bool {
+	if source == "" {
+		return true
+	}
+	u, err := url.Parse(source)
+	return err == nil && u.User == nil && u.RawQuery == "" && u.Fragment == ""
 }
 
 func isTemporaryRig(name string) bool {
@@ -145,11 +156,8 @@ func writeRig(dir, filename string, p config.Preset, importMetadata bool, saved 
 		if saved == nil {
 			b.Calibrate, b.SendCalibrated = false, false
 		}
-		if b.Source != "" {
-			u, err := url.Parse(b.Source)
-			if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-				return errors.New("Remove credentials and query parameters from source")
-			}
+		if !savableSource(b.Source) {
+			return errors.New("Remove credentials and query parameters from source")
 		}
 		abs, err := filepath.Abs(b.File)
 		if err != nil {

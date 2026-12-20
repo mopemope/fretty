@@ -18,8 +18,9 @@ type Take struct {
 var takeName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\.wav$`)
 
 // Recent lists private takes by UTC filename, reading only their headers.
+// Listing writes nothing, so it works from any working directory.
 func Recent(limit int) ([]Take, error) {
-	path, err := destination(nil)
+	path, err := recordingsDir()
 	if err != nil {
 		return nil, err
 	}

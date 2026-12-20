@@ -22,6 +22,17 @@ import (
 
 const setupCGO = true
 
+// A terminal hangup must run the same shutdown as Ctrl+C so that a take is
+// published and diagnostics and settings are written before exit. Notify
+// would undo an inherited ignore, so leave SIGHUP alone under nohup.
+func stopSignals() []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	return signals
+}
+
 func playback(cfg config.Config, w io.Writer, interactive bool, diagnostics string, prepared *dsp.Mono) error {
 	if interactive {
 		out, ok := w.(*os.File)
@@ -29,7 +40,7 @@ func playback(cfg config.Config, w io.Writer, interactive bool, diagnostics stri
 			return errors.New("tui requires a terminal on stdin and stdout")
 		}
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, cancel := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer cancel()
 	return audio.Run(ctx, cfg, os.Stdin, w, interactive, diagnostics, prepared)
 }
@@ -44,7 +55,7 @@ func playRecording(file, path string, w io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, cancel := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer cancel()
 	p, err := recording.OpenPlayer(file)
 	if err != nil {

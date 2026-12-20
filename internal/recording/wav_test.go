@@ -337,4 +337,13 @@ func TestRecentSkipsInvalidTakesBeforeLimiting(t *testing.T) {
 	if err != nil || len(got) != 2 || got[1].Path != older {
 		t.Fatal(got, err)
 	}
+	// Listing from a folder that contains the takes, such as $HOME, still
+	// works. Only writing there is refused.
+	t.Chdir(filepath.Dir(dir))
+	if got, err := Recent(10); err != nil || len(got) != 2 {
+		t.Fatal(got, err)
+	}
+	if _, err := New(); err == nil {
+		t.Fatal("recorded inside the working directory")
+	}
 }
