@@ -619,7 +619,11 @@ func (e *Entry) matches(words []string) bool {
 }
 
 func (e Entry) Block(id string) dsp.Block {
-	return dsp.Block{ID: id, File: e.Path, Kind: e.Kind, Mix: 1, EQ: dsp.DefaultEQ(), SHA256: e.Hash, Author: e.Author, Source: e.Source, License: e.License, Tags: e.Tags}
+	b := dsp.Block{ID: id, File: e.Path, Kind: e.Kind, Mix: 1, EQ: dsp.DefaultEQ(), SHA256: e.Hash, Author: e.Author, License: e.License, Tags: e.Tags}
+	if savableSource(e.Source) {
+		b.Source = e.Source
+	}
+	return b
 }
 
 // IncludeSaved refreshes just the published file without rescanning model files.
@@ -635,6 +639,8 @@ func (c *Catalog) IncludeSaved(filename string) error {
 	}
 	for i, old := range c.Entries {
 		if old.Path == path {
+			// Refreshing the file keeps the user's history for this path.
+			e.Favorite, e.Recent = old.Favorite, old.Recent
 			c.Entries[i] = e
 			return nil
 		}

@@ -50,6 +50,39 @@ func TestCatalog(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+// A source with a query in NAM metadata cannot be edited before saving, so
+// it is left out instead of blocking every save of a Rig that uses the NAM.
+func TestSaveDropsUnsavableMetadataSource(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.nam")
+	data := strings.Replace(model, `"source":"https://example.org/test"`, `"source":"https://example.org/x?id=5#top"`, 1)
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Scan(dir)
+	if err != nil || len(c.Entries) != 1 || c.Entries[0].Source == "" {
+		t.Fatal(c, err)
+	}
+	for name, b := range map[string]dsp.Block{"entry.json": c.Entries[0].Block("amp"), "pinned.json": {ID: "amp", File: path, Kind: "nam", Mix: 1, EQ: dsp.DefaultEQ()}} {
+		p := config.Preset{Name: "test", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{b}}}
+		if err := SaveAs(dir, name, p); err != nil {
+			t.Fatal(name, err)
+		}
+		saved, err := config.LoadRig(filepath.Join(dir, name))
+		if err != nil || saved.Rig.Blocks[0].Source != "" || saved.Rig.Blocks[0].Author != "A" {
+			t.Fatal(name, saved.Rig, err)
+		}
+	}
+	// A source the user set explicitly is still rejected, not dropped.
+	b := c.Entries[0].Block("amp")
+	b.Source = "https://example.org/x?token=secret"
+	p := config.Preset{Name: "test", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{b}}}
+	if err := SaveAs(dir, "explicit.json", p); err == nil {
+		t.Fatal("saved a source with a query")
+	}
+}
+
 func TestSavedStageSnapshot(t *testing.T) {
 	dir, p := fixture(t)
 	c, err := Scan(dir)
@@ -67,6 +100,18 @@ func TestSavedStageSnapshot(t *testing.T) {
 	want := SavedStage{Path: b.File, Kind: "nam", Author: "Rig author", Source: "https://example.org/test", License: "local", SHA256: c.Entries[0].Hash}
 	if !slices.Equal(c.Entries[1].Stages, []SavedStage{want}) {
 		t.Fatal(c.Entries[1].Stages)
+	}
+	// Saving the same name again after the file was removed outside the app
+	// refreshes the entry without losing its favorite or recent rank.
+	c.Entries[1].Favorite, c.Entries[1].Recent = true, 3
+	if err := os.Remove(filepath.Join(dir, "saved.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAs(dir, "saved.json", p); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.IncludeSaved("saved.json"); err != nil || len(c.Entries) != 2 || !c.Entries[1].Favorite || c.Entries[1].Recent != 3 {
+		t.Fatal(c.Entries, err)
 	}
 	if err := os.Remove(b.File); err != nil {
 		t.Fatal(err)
