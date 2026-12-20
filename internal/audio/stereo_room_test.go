@@ -5,16 +5,22 @@ import (
 	"math"
 	"slices"
 	"testing"
+
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 func BenchmarkLiveNAM(b *testing.B) {
-	for _, mode := range []string{"1x", "2x", "2x-room"} {
+	for _, mode := range []string{"1x", "2x", "2x-room", "4x-room"} {
 		b.Run(mode, func(b *testing.B) {
 			spec := testRig(b, 1, 1)
 			m := prepared(b, spec)
 			if mode != "1x" {
 				var err error
-				m, err = spec.Prepare2x()
+				factor := 2
+				if mode == "4x-room" {
+					factor = 4
+				}
+				m, err = new(dsp.RigBuilder).PrepareFactor(spec, factor)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -23,7 +29,7 @@ func BenchmarkLiveNAM(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			if mode == "2x-room" {
+			if mode == "2x-room" || mode == "4x-room" {
 				r.configureRoom(8)
 			}
 			m.SetMuted(false)

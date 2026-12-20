@@ -7,12 +7,12 @@ const namDelay = 48
 // The two models each advance exactly once per 48 kHz frame.
 // Split the 96 kHz half-band FIR into its even and odd taps.
 type doubleNAM struct {
-	even, odd  namProcessor
-	up, down   phaseHistory
-	evenDelay  laneState
-	taps       [namDelay]float32
-	dry, right laneState
-	phase      [512]float32
+	even, odd namProcessor
+	up, down  phaseHistory
+	evenDelay laneState
+	taps      [namDelay]float32
+	alignedDry
+	phase [512]float32
 }
 
 func halfBand() []float32 {
@@ -38,10 +38,7 @@ func newDoubleNAM(even, odd namProcessor, merged bool) *doubleNAM {
 		d.taps[i] = h[2*i+1]
 	}
 	d.evenDelay.delay = make([]float32, namDelay/2)
-	d.dry.delay = make([]float32, namDelay)
-	if merged {
-		d.right.delay = make([]float32, namDelay)
-	}
+	d.alignedDry.init(merged)
 	return d
 }
 
@@ -110,9 +107,27 @@ func (p *doubleNAM) Process(in, x []float32) {
 	}
 }
 
+type resampledNAM interface {
+	namProcessor
+	alignDry([]float32, []float32, []float32, bool)
+	resetFilters()
+	resetDry()
+}
+
+type alignedDry struct{ dry, right laneState }
+
+func (d *alignedDry) init(merged bool) {
+	d.dry.delay = make([]float32, namDelay)
+	if merged {
+		d.right.delay = make([]float32, namDelay)
+	}
+}
+
+func (d *alignedDry) resetDry() { d.dry.filled, d.right.filled = 0, 0 }
+
 // Keep the dry histories running even at full wet and during block bypass.
 // Average the original stereo input before replacing R with its delayed dry.
-func (p *doubleNAM) alignDry(x, right, dry []float32, bypass bool) {
+func (p *alignedDry) alignDry(x, right, dry []float32, bypass bool) {
 	for i, l := range x {
 		dry[i] = p.dry.push(l)
 		if p.right.delay != nil {
@@ -137,8 +152,8 @@ func (p *doubleNAM) resetFilters() {
 func (c *chain) resetOversampling() {
 	c.bypassDelay.filled = 0
 	for i := range c.stages {
-		if d, ok := c.stages[i].model.(*doubleNAM); ok {
-			d.dry.filled, d.right.filled = 0, 0
+		if d := c.stages[i].resampler; d != nil {
+			d.resetDry()
 			d.resetFilters()
 		}
 	}

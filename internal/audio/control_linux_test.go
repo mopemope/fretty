@@ -326,7 +326,7 @@ func TestOversampleCancelIsNotModelFailure(t *testing.T) {
 		return nil, nil
 	}
 	audio := config.Audio{SampleRateHz: 48000, BlockFrames: 128}
-	cfg := config.Config{Oversample: true, Audio: audio, Preset: config.Preset{Name: "Amp", ModelFile: "../nam/testdata/synthetic.nam"}}
+	cfg := config.Config{Oversample: "2", Audio: audio, Preset: config.Preset{Name: "Amp", ModelFile: "../nam/testdata/synthetic.nam"}}
 	d := newDiagnostics(cfg, true)
 	ctx := &cancelAfter{Context: context.Background(), n: 2}
 	if err := runStream(ctx, cfg, nil, io.Discard, true, d, nil, nil, start, nil, nil); err != nil || d.fault.Kind != "" || ctx.calls.Load() < 3 {
@@ -339,7 +339,7 @@ func TestOversampleCancelIsNotModelFailure(t *testing.T) {
 	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg = config.Config{Oversample: true, LibraryDir: dir, Audio: audio,
+	cfg = config.Config{Oversample: "2", LibraryDir: dir, Audio: audio,
 		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
 	report := filepath.Join(t.TempDir(), "switch.json")
 	ctx = &cancelAfter{Context: context.Background(), n: 2}
