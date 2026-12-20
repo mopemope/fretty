@@ -47,7 +47,22 @@ For sustained notes, the test synthesizes the first six harmonics at amplitudes 
 | E2 B2 E3 | 1.06% → 1.01% | 1.12% → 0.98% |
 | A2 C♯3 E3 | 3.33% → 2.98% | 7.27% → 3.98% |
 
-### Processing cost
+### Chord CPU comparison
+
+The oscillator update now shares the prediction's phase reference and keeps frequently accessed values together. It still processes 32 partials in the same summation order. The phase cache costs 512 extra bytes per shifter. On Linux amd64, 4.8 million float32 output samples matched ddb1428 bit for bit in a local comparison with variable blocks, pitch changes, partial mixes, mutes, impulses, chords and noise. The read positions and test results above were unchanged.
+
+The following timings are medians of five alternating runs on one logical CPU (Ryzen 9 4900HS, Go 1.27.5, no profiler or race detector). The DSP test used the A major chord from the sustain test. The full route used a repeating 110 / 138.5 / 165 Hz chord with a synthetic NAM and 256-tap IR. Both tests used 128 frames at 48 kHz.
+
+| Mean time per block | ddb1428 | Optimized | Reduction |
+|---|---:|---:|---:|
+| Pitch processing, −1 | 20.83 µs | 16.53 µs | 20.6% |
+| Pitch processing, −2 | 22.01 µs | 17.22 µs | 21.8% |
+| Full route, −1 | 59.65 µs | 56.06 µs | 6.0% |
+| Full route, −2 | 61.45 µs | 56.54 µs | 8.0% |
+
+For the full route (4,000 blocks per run per shift), median p99 fell from 93.0 to 83.0 µs at −1 and from 95.1 to 83.2 µs at −2. Individual maxima varied and did not consistently improve. In a separate fixed-work comparison, median process CPU time (user + system, including setup) fell 19.8% for pitch processing alone (25,000 blocks per shift) and 7.1% for the full route (8,000 blocks per shift). Each version recorded zero overruns across its 120,000 timed route blocks and zero allocations per block. Device latency and XRUNs require hardware measurements.
+
+### Earlier block-size measurements on ddb1428
 
 The table shows median p99 processing time as a percentage of each block period over three runs of 2,000 blocks. Each cell gives **single / dual** for one synthetic NAM with a 256-tap IR and for two such paths mixed together. Input was a repeating 110 / 138.5 / 165 Hz chord with six harmonics per note on Linux amd64, Ryzen 9 4900HS, Go 1.27.5, without race instrumentation.
 
@@ -62,9 +77,13 @@ At 128 frames the median single-path means were 36.6, 56.4 and 61.9 µs per bloc
 
 The search rejects candidates once their partial squared error reaches the best complete error. Identical read positions share one 32-tap interpolation. A new shift prepares about 68 KiB of history and coefficients off the audio thread. Only one shifter runs per Rig during an edit.
 
+### Reproducing the benchmarks
+
 ```sh
 export GOWORK=off GOTOOLCHAIN=local
 CGO_ENABLED=0 go test -v -count=1 -run 'PitchChord|ToneDown|TestChord' ./internal/dsp ./internal/tui
+CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkChord(Bank|Shift)$' -cpu=1 -benchtime=400ms -benchmem -count=5 ./internal/dsp
+CGO_ENABLED=1 go test -run '^$' -bench '^BenchmarkPitchChord$/^(-1|-2)$/128/dual=false' -cpu=1 -benchtime=4000x -benchmem -count=5 ./internal/audio
 CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkPitchMatch$' -benchtime=300ms -count=3 ./internal/dsp
 CGO_ENABLED=1 go test -run '^$' -bench '^BenchmarkPitchChord$' -benchtime=2000x -benchmem -count=3 ./internal/audio
 ```

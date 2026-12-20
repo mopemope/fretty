@@ -112,3 +112,86 @@ func TestChordContinuity(t *testing.T) {
 		}
 	}
 }
+
+// Profile the phase correction separately from the pitch reader and Rig.
+func BenchmarkChordBank(b *testing.B) {
+	for _, skip := range []float64{0, 320.25} {
+		name := "steady"
+		if skip != 0 {
+			name = "overlap"
+		}
+		b.Run(name, func(b *testing.B) {
+			var bank chordBank
+			bank.follow(1740, .109)
+			in := chordSignal(downHop)
+			b.ReportAllocs()
+			for b.Loop() {
+				bank.jump(skip)
+				for i, x := range in {
+					bank.sample(x, float32(i)/downHop)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkChordShift(b *testing.B) {
+	for i, name := range []string{"half", "whole"} {
+		semi := -1 - i
+		b.Run(name, func(b *testing.B) {
+			s := (Pitch{semi, 1}).prepare()
+			x := chordSignal(96000)
+			var y [128]float32
+			pos := 0
+			run := func() {
+				copy(y[:], x[pos:])
+				if !s.process(y[:]) {
+					b.Fatal("shift")
+				}
+				pos = (pos + len(y)) % len(x)
+			}
+			for range 48000 / len(y) {
+				run()
+			}
+			if s.onset.chord.period == 0 {
+				b.Fatal("not tracking")
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				run()
+			}
+		})
+	}
+}
+
+// Compare the cached, unrolled path against the scalar equations. A jump
+// ends just short of w=1, so the next steady hop must refresh its reference.
+func TestChordPhaseReference(t *testing.T) {
+	var c chordBank
+	c.follow(1740, .109)
+	var values [chordPartials]complex128
+	input := chordSignal(downHop)
+	for _, skip := range []float64{0, 320.25, 0, 0, 175.5, 301, 0} {
+		c.jump(skip)
+		for j, x := range input {
+			w := float32(j) / downHop
+			w = w * w * (3 - 2*w)
+			var pred, out float64
+			var refs [chordPartials]complex128
+			for i, v := range values {
+				b := &c.bins[i]
+				refs[i] = b.old + complex(float64(w), 0)*(b.fresh-b.old)
+				pred += real(v * refs[i])
+				out += real(v)
+			}
+			want := float32(float64(x) + (out - pred))
+			if got := c.sample(x, w); got != want {
+				t.Fatalf("skip=%g frame=%d got %g want %g", skip, j, got, want)
+			}
+			for i, r := range refs {
+				update := complex((float64(x)-pred)*.003, 0) * complex(real(r), -imag(r))
+				values[i] = (values[i] + update) * c.voices[i].step
+			}
+		}
+	}
+}

@@ -87,7 +87,7 @@ func (s *shifter) read(delay float64) float32 {
 	phase := int(delay*256 + .5)
 	base := s.pos - (phase >> 8) + pitchTaps/2 - 1
 	var y float64
-	for j, k := range s.kernel[phase&255] {
+	for j, k := range &s.kernel[phase&255] {
 		y += float64(k) * float64(s.history[(base-j)&pitchMask])
 	}
 	return float32(y)
