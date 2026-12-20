@@ -3,6 +3,7 @@ package library
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
@@ -68,7 +69,7 @@ func PrepareAmpEdit(p config.Preset, index int, e Entry) (*Ready, error) {
 		return Prepare(p)
 	}
 	old := p.Rig.Blocks[index]
-	if old.File != e.Path || old.SHA256 != e.Hash {
+	if old.File != e.Path || !strings.EqualFold(old.SHA256, e.Hash) {
 		// The previous capture's head/cab classification may no longer apply.
 		p.Rig.Blocks[index] = replaceNAM(old, e, "unknown")
 	}
