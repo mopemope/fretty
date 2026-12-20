@@ -92,8 +92,8 @@ func TestRockRoute(t *testing.T) {
 	in, out := make([]byte, 256*8), make([]byte, 256*8)
 	r.data(out, in, 256)
 	peaks := m.TakePeaks()
-	// First kick plus hat at 0 dB, bounded by 4 * (.032 + .009).
-	if peaks.Input != 0 || peaks.Output < .13 || peaks.Output > .164 {
+	// First kick plus hat at 0 dB, bounded by 4 * (.043 + .012).
+	if peaks.Input != 0 || peaks.Output < .15 || peaks.Output > .22 {
 		t.Fatal(peaks)
 	}
 	for i := range 256 {

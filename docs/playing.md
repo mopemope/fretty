@@ -35,7 +35,7 @@ Press `t` with real input. The tuner stops recording and rhythm. If unmuted, you
 
 ## Click
 
-On Amp with real input, press **F10** while muted to check the click and drum volumes. If you saved a high drum level before the 12 dB increase to drums and count-in, lower it first. Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
+On Amp with real input, press **F10** while muted to check the click and drum volumes. If you saved a high drum level before the 12 dB increase to drums and count-in, or before the kit voicing that adds about 4.5 dB RMS to the drums and 2.6 dB to the count-in, lower it first. At +12 dB the drums alone peak near −2.4 dBFS. With a loud guitar the sum is held below full scale and clips, so lower the drum level if POST reaches the top. Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
 
 After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching sounds starts on beat one. The filled dot in `●○○○` marks the beat. The click accents beat one. If it is hard to hear, pause your playing and watch POST.
 
@@ -54,13 +54,13 @@ Outside Rhythm, the volume keys adjust the playing sound or the last sound selec
 - **Type a tempo** in Rhythm (40–240 BPM) and press Enter. Esc cancels a pending number or returns to Amp.
 - **Practice a passage** with `h` to halve the current tempo or `x` to double it. Odd halves round up and results stay within 40–240 BPM. Press `r` to restore the tempo from when you opened Rhythm, even after several changes.
 - **Tap Space** at least twice. FretTTY averages up to four intervals. Pause for two seconds to start a fresh estimate.
-- **Press `c`** to toggle a one-bar count-in for the next drum start. The four clicks use the drum level. The guitar stays live and recording starts immediately, including the count-in. At equal gain settings the standalone click peaks about 3.5 dB above the count-in.
+- **Press `c`** to toggle a one-bar count-in for the next drum start. The four clicks use the drum level. The guitar stays live and recording starts immediately, including the count-in. At equal gain settings the standalone click peaks about 1 dB above the count-in, whose downbeat peaks with the kick.
 
 Muting, shrinking below 38×10 or entering Tuner stops the rhythm. After unmuting, press `k` or `d` to restart on beat one.
 
 ### Choose a drum pattern
 
-Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep your place in the bar. All four patterns use the same [acoustic samples](../internal/dsp/drums/README.md) in 4/4 with snare on beats 2 and 4. Tempo changes preserve pitch.
+Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep your place in the bar. All four patterns use the same [acoustic samples](../internal/dsp/drums/README.md) in 4/4 with snare on beats 2 and 4. The kit is voiced to cut through the guitar: less sub and boxy midrange, more beater and snare crack. Tempo changes preserve pitch.
 
 | Pattern | What you hear |
 |---|---|
