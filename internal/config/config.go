@@ -57,23 +57,27 @@ type Audio struct {
 	InputChannel int
 	SampleRateHz int
 	BlockFrames  int
+	RoomPercent  int
 }
 
 // A nil pointer represents a missing or null required field.
+type fileAudio struct {
+	InputDevice  *string `json:"input_device"`
+	OutputDevice *string `json:"output_device"`
+	InputChannel *int    `json:"input_channel"`
+	SampleRateHz *int    `json:"sample_rate_hz"`
+	BlockFrames  *int    `json:"block_frames"`
+	RoomPercent  *int    `json:"room_percent"`
+}
+
 type fileConfig struct {
-	SchemaVersion *int `json:"schema_version"`
-	Audio         *struct {
-		InputDevice  *string `json:"input_device"`
-		OutputDevice *string `json:"output_device"`
-		InputChannel *int    `json:"input_channel"`
-		SampleRateHz *int    `json:"sample_rate_hz"`
-		BlockFrames  *int    `json:"block_frames"`
-	} `json:"audio"`
-	PresetDir *string `json:"preset_dir"`
-	RigDir    *string `json:"rig_dir"`
-	IRDir     *string `json:"ir_dir"`
-	ModelDir  *string `json:"model_dir"`
-	ModelFile *string `json:"model_file"`
+	SchemaVersion *int       `json:"schema_version"`
+	Audio         *fileAudio `json:"audio"`
+	PresetDir     *string    `json:"preset_dir"`
+	RigDir        *string    `json:"rig_dir"`
+	IRDir         *string    `json:"ir_dir"`
+	ModelDir      *string    `json:"model_dir"`
+	ModelFile     *string    `json:"model_file"`
 }
 
 // Preserve floating-point syntax even for 1.0 so integer fields stay strict.
@@ -189,6 +193,9 @@ func ValidBlockFrames(n int) bool {
 func Load(path string) (Config, error) {
 	// Missing model_file means bypass. Explicit null clears the pointer.
 	raw := fileConfig{
+		// Omission keeps the room dry. Explicit null
+		// is invalid.
+		Audio:     &fileAudio{RoomPercent: new(int)},
 		ModelFile: new(string), ModelDir: new(string), IRDir: new(string),
 		PresetDir: new(string), RigDir: new(string),
 	}
@@ -229,6 +236,9 @@ func Load(path string) (Config, error) {
 	if a.BlockFrames == nil {
 		return Config{}, errors.New("Missing audio.block_frames")
 	}
+	if a.RoomPercent == nil || *a.RoomPercent < 0 || *a.RoomPercent > 100 {
+		return Config{}, errors.New("Set audio.room_percent between 0 and 100")
+	}
 	if !ValidBlockFrames(*a.BlockFrames) {
 		return Config{}, errors.New("Set audio.block_frames to 64, 128, 256 or 512")
 	}
@@ -257,6 +267,7 @@ func Load(path string) (Config, error) {
 			InputChannel: *a.InputChannel,
 			SampleRateHz: *a.SampleRateHz,
 			BlockFrames:  *a.BlockFrames,
+			RoomPercent:  *a.RoomPercent,
 		},
 		Preset: Preset{ModelFile: *raw.ModelFile},
 	}, nil
