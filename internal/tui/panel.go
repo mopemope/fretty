@@ -102,9 +102,6 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	if preset.Name != "" {
 		name = preset.Name + " / " + name
 	}
-	if controls.OversampleDelay() > 0 || controls.QualityRequest() != "" {
-		name = "NAM " + controls.QualityLabel() + " / " + name
-	}
 	// Preset names, file names and model metadata are external terminal text.
 	name = strings.Map(func(r rune) rune {
 		if !unicode.IsPrint(r) {

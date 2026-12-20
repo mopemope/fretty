@@ -37,6 +37,9 @@ func (c *Controls) SetQualityRequest(mode string) { c.request = mode }
 
 func (c *Controls) QualityLabel() string {
 	factor := c.OversampleFactor()
+	if c.request == "auto" {
+		return fmt.Sprintf("Auto→%dx", factor)
+	}
 	if c.request != "" && factor == 1 {
 		return c.request + "x→1x"
 	}

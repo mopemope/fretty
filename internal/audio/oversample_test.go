@@ -142,3 +142,53 @@ func TestOversampleTransition(t *testing.T) {
 		t.Fatal("fade failed")
 	}
 }
+
+func TestAutoQuality(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	for _, tc := range []struct {
+		mode                string
+		limit, want, checks int
+	}{
+		{"auto", 4, 4, 1}, {"auto", 2, 2, 2}, {"auto", 1, 1, 2}, {"4", 2, 1, 1},
+	} {
+		calls := 0
+		ready, _, err := prepareOversample(t.Context(), config.Preset{Rig: &spec}, config.Audio{SampleRateHz: 48000, BlockFrames: 256}, tc.mode, func(_ context.Context, m *dsp.Mono, _ config.Audio) (admission, error) {
+			calls++
+			if m.OversampleFactor() != 4/calls {
+				t.Fatal("wrong order")
+			}
+			if m.OversampleFactor() > tc.limit {
+				return overBudget, nil
+			}
+			return admitted, nil
+		})
+		if err != nil || calls != tc.checks || ready.Mono.OversampleFactor() != tc.want || !ready.Mono.Muted() || ready.Mono.NAMBackend() != "Go" {
+			t.Fatal(tc, calls, err)
+		}
+	}
+}
+
+func TestAutoStopsOnError(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	fault := errors.New("inference failed")
+	for _, cancelled := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		calls := 0
+		ready, _, err := prepareOversample(ctx, config.Preset{Rig: &spec}, config.Audio{SampleRateHz: 48000, BlockFrames: 256}, "auto", func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
+			calls++
+			if cancelled {
+				cancel()
+				return overBudget, nil
+			}
+			return overBudget, fault
+		})
+		cancel()
+		want := fault
+		if cancelled {
+			want = context.Canceled
+		}
+		if !errors.Is(err, want) || calls != 1 || ready != nil {
+			t.Fatal("unexpected retry or masked failure", calls, err)
+		}
+	}
+}

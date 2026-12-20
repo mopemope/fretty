@@ -20,6 +20,7 @@ type event struct {
 }
 
 type namOversampling struct {
+	Auto      bool    `json:"auto,omitempty"`
 	Requested uint32  `json:"requested"`
 	Applied   *uint32 `json:"applied"`
 	Reason    string  `json:"fallback_reason"`
@@ -33,7 +34,7 @@ func (n *namOversampling) prepared(cfg config.Config, factor int, result admissi
 	applied := uint32(factor)
 	if applied < n.Requested {
 		n.Reason = "unassessed"
-		if result == overBudget {
+		if result == overBudget || (n.Auto && applied == 2) {
 			n.Reason = "over_budget"
 		}
 	}
@@ -103,8 +104,9 @@ func newDiagnostics(cfg config.Config, interactive bool) *diagnostics {
 		d.Version = 3
 		d.NAM = &namOversampling{Requested: 1, Reason: "none"}
 		switch cfg.Oversample {
-		case "4":
+		case "4", "auto":
 			d.NAM.Requested = 4
+			d.NAM.Auto = cfg.Oversample == "auto"
 		case "2":
 			d.NAM.Requested = 2
 		}

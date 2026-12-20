@@ -170,5 +170,19 @@ func TestDashboardBackend(t *testing.T) {
 	p.width, p.height = 80, 24
 	p.hasEffects = true
 	p.name = "Clean Twin"
-	panelView(t, p, "[Go]", "Clean Twin", "Muted")
+	panelView(t, p, "[1x Go]", "Clean Twin", "Muted")
+}
+
+func TestDashboardQuality(t *testing.T) {
+	m, err := new(dsp.RigBuilder).PrepareFactor(dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: "../nam/testdata/synthetic.nam", Mix: 1}}}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetQualityRequest("auto")
+	p := ampPanel("")
+	p.controls = &m.Controls
+	p.width, p.height = 80, 24
+	p.hasEffects = true
+	p.name = "Clean Twin"
+	panelView(t, p, "Auto→4x Go", "Clean Twin", "Muted")
 }

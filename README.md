@@ -69,6 +69,8 @@ Both options apply to live input only. They leave Rig files, riff comparisons an
 
 For a saved Rig, use `fretty tui --rig NAME.json --oversample 4` after the [hardware checks](#every-time-you-play). Both `--oversample 4` and `--oversample 2` add 1 ms per serial NAM when applied. Each falls back to the default 1× if the requested factor fails the [timing checks](docs/architecture.md#nam-2x).
 
+Use `--oversample auto` to measure 4× before playback and try 2× if 4× exceeds the budget. Auto uses the first candidate that passes, or 1× if neither passes. The MODEL row shows the selected factor and backend, for example `[Auto→4x Go]`. The factor stays fixed while playing the same Rig.
+
 ### Configuration paths
 
 Setup and init use `$XDG_CONFIG_HOME/fretty/config.toml`, falling back to `~/.config/fretty/config.toml` for an empty, unset or relative base. If absent, lookup tries absolute entries in `$XDG_CONFIG_DIRS` (default `/etc/xdg`) in order. First match wins. Files are never merged. Pass `--file PATH` immediately after `tui`, `config validate`, `config validate --playback` or `config paths` to select TOML or [legacy JSON](examples/config.json) explicitly.

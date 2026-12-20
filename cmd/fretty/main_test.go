@@ -131,6 +131,7 @@ func TestPresetCommand(t *testing.T) {
 		{[]string{"nam", "--file", cfg, "--oversample", "2"}, 1, "model_file"},
 		{[]string{"nam", "--file", cfg, "--oversample", "4"}, 1, "model_file"},
 		{[]string{"tui", "--file", cfg, "--preset", preset, "--oversample", "4"}, 1, "terminal"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--oversample", "auto"}, 1, "terminal"},
 		{[]string{"nam", "--file", cfg, "--oversample", "8"}, 2, "Usage"},
 		{[]string{"bypass", "--file", cfg, "--oversample", "2"}, 2, "Usage"},
 		{[]string{"tui", "--file", cfg, "--block-frames", "0"}, 2, "--block-frames"},

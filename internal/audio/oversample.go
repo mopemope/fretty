@@ -79,36 +79,42 @@ func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, mod
 	}
 	builder := new(dsp.RigBuilder)
 	factor := 2
-	if mode == "4" {
+	if mode == "4" || mode == "auto" {
 		factor = 4
 	}
-	probe, err := builder.PrepareFactor(*p.Rig, factor)
-	if err != nil {
-		return nil, unassessed, err
+	for {
+		probe, err := builder.PrepareFactor(*p.Rig, factor)
+		if err != nil {
+			return nil, unassessed, err
+		}
+		if probe.OversampleDelay() == 0 {
+			return fallback(unassessed)
+		}
+		probe.SetGains(p.InputDB, p.OutputDB)
+		probe.SetMuted(false)
+		if !probe.ProbeRig() {
+			return nil, unassessed, errors.New("Non-finite oversampled Rig output")
+		}
+		result, err := check(ctx, probe, a)
+		if err != nil {
+			return nil, unassessed, err
+		}
+		if ctx.Err() != nil {
+			return nil, unassessed, ctx.Err()
+		}
+		if result == overBudget && mode == "auto" && factor == 4 {
+			factor = 2
+			continue
+		}
+		if result != admitted {
+			return fallback(result)
+		}
+		live, err := prepareAtDelay(builder, p.Rig, probe.OversampleDelay(), factor)
+		if err != nil {
+			return nil, unassessed, err
+		}
+		live.SetQualityRequest(mode)
+		live.SetGains(p.InputDB, p.OutputDB)
+		return &library.Ready{Preset: p, Mono: live}, admitted, nil
 	}
-	if probe.OversampleDelay() == 0 {
-		return fallback(unassessed)
-	}
-	probe.SetGains(p.InputDB, p.OutputDB)
-	probe.SetMuted(false)
-	if !probe.ProbeRig() {
-		return nil, unassessed, errors.New("Non-finite oversampled Rig output")
-	}
-	result, err := check(ctx, probe, a)
-	if err != nil {
-		return nil, unassessed, err
-	}
-	if ctx.Err() != nil {
-		return nil, unassessed, ctx.Err()
-	}
-	if result != admitted {
-		return fallback(result)
-	}
-	live, err := prepareAtDelay(builder, p.Rig, probe.OversampleDelay(), factor)
-	if err != nil {
-		return nil, unassessed, err
-	}
-	live.SetQualityRequest(mode)
-	live.SetGains(p.InputDB, p.OutputDB)
-	return &library.Ready{Preset: p, Mono: live}, admitted, nil
 }
