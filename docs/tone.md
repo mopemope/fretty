@@ -96,6 +96,8 @@ The CLI reads one JSON object per command (up to 16 KiB). Check the exit status 
 
 ## Read the measurements
 
+`tone evaluate`, `rig check --sound` and [Rig comparison](rig.md#compare-rigs-and-nam-oversampling) use the stereo measurement methods in [ITU-R BS.1770-5](https://www.itu.int/rec/R-REC-BS.1770-5-202311-I). The offline meter uses 48 kHz K-weighting and overlapping 400 ms blocks with absolute and relative gates. For shorter or gated-out signals, integrated loudness and the comparison trim are unavailable. JSON omits `integrated_lufs` in that case. `true_peak` is linear amplitude, the larger of the sample peak and the four-phase interpolated peak across both channels. The CLI converts this to dBTP. The meter's interpolation is independent of NAM oversampling. The existing `audition_db` remains RMS-based.
+
 Tone evaluation uses the same four-second [extended phrase](playing.md#compare) for every candidate. Re-evaluate old candidates before comparing figures across versions. The offline plan uses its own gain settings and excludes live device trim and the built-in room. `audition_db` suggests attenuation only and never changes a saved Rig.
 
 Each `sections` entry reports RMS for the whole section and its first and last 50 ms. `mean_lr` gives signed left and right means. `ac_rms` excludes each channel's mean. `band_rms` gives approximate low, mid and high levels from complementary one-pole filters at 250 Hz and 3 kHz. The filters overlap and continue across sections. Levels combine channel energies. Use the overall `correlation` and `mono_rms` to check the [mono fold-down](rig.md#offline-sound-check).

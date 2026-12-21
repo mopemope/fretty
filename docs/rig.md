@@ -40,6 +40,22 @@ In the `/` search field, type or paste a single line, browse matching history wi
 
 Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
 
+## Compare Rigs and NAM oversampling
+
+```sh
+fretty rig compare ./clean.toml
+fretty rig compare --dry ./guitar.wav --oversample 2 ./clean.toml ./lead.toml
+```
+
+The first command uses the four-second [extended riff](playing.md#compare) at 1×, 2× and 4×. The second runs one local guitar take through two Rigs at 2×. Put options before the Rig paths. Choose `--oversample 1`, `2`, `4` or `all` (default). A Rig without a NAM only has a 1× row. Requesting 2× or 4× alone for it fails. There is no live CPU budget test or automatic fallback.
+
+Use an unprocessed mono 48 kHz WAV (PCM16, PCM24 or float32, up to 30 seconds). Stereo mixes such as FretTTY's output recordings are rejected. The file is read once. Each Rig uses its saved gains, pinned assets, configured automatic NAM reference and optional `--full-scale-dbu N` as in the offline sound check. No device opens, no output file is created and no settings change.
+
+- **delay** is the added resampling delay in samples. The comparison removes that delay and flushes the same number of samples with silence. The measurement spans exactly the original input length. Include silence in the take to measure tails.
+- **Δ prev** compares each factor with the preceding factor of the same Rig. It shows the RMS of the stereo difference relative to the earlier signal in dB before matching. Identical signals give −Inf. A missing or silent reference gives n/a. This includes filter differences and cannot isolate aliasing or rank tone quality.
+- **LUFS** and **dBTP** show [integrated loudness and estimated true peak](tone.md#read-the-measurements). RMS uses linear units. Clips count samples reaching full scale per side.
+- **trim** estimates the attenuation in dB to match the quietest measurable row, reducing the target further if a matched peak would exceed full scale. Values are rounded to two decimals. Listen at a low volume when applying adjustments yourself.
+
 ## Offline sound check
 
 Run `fretty rig check --file ./clean.toml --sound` to test the saved Rig without opening a device. For explicit calibration, put `--full-scale-dbu N` before `--sound`. The test uses the configured automatic NAM reference when available, 1× processing and the [extended phrase](playing.md#compare). Rig IRs are included. The built-in device room is excluded. The command leaves gains, timing and files unchanged.

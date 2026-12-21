@@ -1,0 +1,116 @@
+package toneplan
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
+)
+
+type Comparison struct {
+	Measurement
+	Factor, Delay int
+	DifferenceDB  *float64
+}
+
+type stereo [2][]float32
+
+// CompareRig pins one Rig once. Only two renders are needed to compare
+// adjacent NAM factors. Output levels include the Rig's saved gains.
+func CompareRig(p config.Preset, dry []float32, device *float64, factors []int) ([]Comparison, error) {
+	p, err := library.Pin(p)
+	if err != nil {
+		return nil, err
+	}
+	var results []Comparison
+	var prev stereo
+	var builder dsp.RigBuilder
+	for _, factor := range factors {
+		m, err := builder.PrepareFactor(*p.Rig, factor)
+		if err != nil {
+			return nil, fmt.Errorf("%dx: %w", factor, err)
+		}
+		if m.OversampleFactor() != factor {
+			if len(results) > 0 {
+				break
+			}
+			return nil, fmt.Errorf("Cannot use %dx without a NAM", factor)
+		}
+		m.SetGains(p.InputDB, p.OutputDB)
+		m.ApplyAutoNAM(device)
+		m.SetMuted(false)
+		out, err := alignedRender(m, dry)
+		if err != nil {
+			return nil, fmt.Errorf("%dx: %w", factor, err)
+		}
+		var stats stereoStats
+		stats.add(out[0], out[1])
+		row := Comparison{Measurement: stats.result(), Factor: factor, Delay: m.OversampleDelay()}
+		if row.Code == "non_finite" {
+			return nil, fmt.Errorf("%dx: non-finite output", factor)
+		}
+		var meter levelMeter
+		meter.add(out[0], out[1])
+		row.LUFS, row.TruePeak = meter.finish()
+		if len(results) > 0 {
+			row.DifferenceDB = difference(prev, out)
+		}
+		results = append(results, row)
+		prev = out
+	}
+	return results, nil
+}
+
+func alignedRender(m *dsp.Mono, dry []float32) (stereo, error) {
+	delay := m.OversampleDelay()
+	frames := len(dry) + delay
+	l, r := make([]float32, frames), make([]float32, frames)
+	// Flush the fixed delay with silence so even the last input is compared.
+	for i := 0; i < frames; i += 128 {
+		var x [128]float32
+		n := min(128, frames-i)
+		if i < len(dry) {
+			copy(x[:n], dry[i:])
+		}
+		if ok, muted := m.ProcessStereoGeneration(l[i:i+n], r[i:i+n], x[:n], 0); !ok || muted {
+			return stereo{}, fmt.Errorf("Rig processing failed")
+		}
+	}
+	return stereo{l[delay:], r[delay:]}, nil
+}
+
+// Relative RMS error, without level matching. Identical outputs give -Inf.
+// A silent reference has no meaningful denominator.
+func difference(a, b stereo) *float64 {
+	var total, diff float64
+	for ch := range a {
+		for i, v := range a[ch] {
+			x := float64(v)
+			delta := x - float64(b[ch][i])
+			total += x * x
+			diff += delta * delta
+		}
+	}
+	if total == 0 {
+		return nil
+	}
+	return new(10 * math.Log10(diff/total))
+}
+
+// MatchLoudness suggests attenuation only. Keep every matched true peak
+// at or below unity, even when the quietest Rig has a large transient.
+func MatchLoudness(rows []Comparison) {
+	target := math.Inf(1)
+	for _, r := range rows {
+		if r.LUFS != nil {
+			target = min(target, *r.LUFS-20*math.Log10(max(1, r.TruePeak)))
+		}
+	}
+	for i, r := range rows {
+		if r.LUFS != nil {
+			rows[i].Trim = new(target - *r.LUFS)
+		}
+	}
+}

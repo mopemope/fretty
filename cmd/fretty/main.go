@@ -41,6 +41,7 @@ const usage = `Usage:
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N] [--sound]
+  fretty rig compare [--dry WAV] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
   fretty rig backup [--config PATH] [--rig RELATIVE_PATH] --out FILE
   fretty rig restore [--config PATH] --file FILE (--check | --out-dir NEW_DIR)
   fretty model check --file PATH.nam [--size default|smallest|full]
@@ -405,6 +406,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
+	case len(args) >= 2 && args[0] == "rig" && args[1] == "compare":
+		return compareRigs(args[2:], stdout, stderr)
 	case len(args) >= 4 && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
 		sound := len(args) > 4 && args[len(args)-1] == "--sound"
 		if sound {
