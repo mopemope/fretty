@@ -85,6 +85,50 @@ func TestStackedWaveNet(t *testing.T) {
 	}
 }
 
+// Probe and playback can use the same plan at the same time. Exercise
+// both short and ring histories while a second model is built and run.
+func TestSharedPlan(t *testing.T) {
+	if mac2 == nil {
+		t.Skip("requires WaveNet AVX2")
+	}
+	data := twoStacks(t)
+	plan := Parse(data)
+	if plan == nil {
+		t.Fatal("expected SIMD plan")
+	}
+	a := plan.New()
+	input := make([]float32, 5000)
+	for i := range input {
+		input[i] = float32(math.Sin(.03 * float64(i)))
+	}
+	want := make([]float32, len(input))
+	a.Process(input, want)
+	done := make(chan *Model, 1)
+	got := make([]float32, len(input))
+	go func() {
+		b := plan.New()
+		b.Process(input, got)
+		done <- b
+	}()
+	silence := make([]float32, len(input))
+	a.Process(silence, silence)
+	b := <-done
+	if !slices.Equal(got, want) {
+		t.Fatal("shared plan leaked history between models")
+	}
+	for i, stack := range a.stacks {
+		for j, layer := range stack.layers {
+			other := b.stacks[i].layers[j]
+			if &layer.conv.weights[0] != &other.conv.weights[0] || &layer.residual.bias[0] != &other.residual.bias[0] {
+				t.Fatal("duplicated coefficients")
+			}
+			if &layer.conv.rows[0] == &other.conv.rows[0] || &layer.history.data[0] == &other.history.data[0] {
+				t.Fatal("shared mutable rows or history")
+			}
+		}
+	}
+}
+
 // Check each tap independently of SIMD. Use a distinct ramp per channel
 // so that a stale window or a copy into the adjacent row is visible.
 func TestTapHistory(t *testing.T) {
@@ -186,14 +230,14 @@ func TestResidualRows(t *testing.T) {
 	}
 }
 
-// The last input can be the unpaired condition. Check that its weight
-// advances to the next output pair and resets for the next frame tile.
+// Include all four remainders, including the mono input and the trailing
+// condition. Check weight offsets across output pairs and frame tiles.
 func TestMatrixLastColumn(t *testing.T) {
 	if mac2 == nil {
 		t.Skip("requires WaveNet AVX2")
 	}
 	for _, width := range []int{4, 16, 64} {
-		for _, cols := range []int{width, 3*width + 1} {
+		for _, cols := range []int{1, width, 3*width + 1, width + 2, width + 3} {
 			src := rowPointers(make([]row, cols))
 			dst := rowPointers(make([]row, width))
 			weights := make([][2]float32, (width/2)*cols)

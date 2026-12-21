@@ -33,10 +33,10 @@ TEXT ·mac2AVX2(SB), NOSPLIT, $0-105
 	MOVQ inputs_len+32(FP), CX
 	MOVQ frames+96(FP), R8
 	MOVBLZX residual+104(FP), R12
-	// Process pairs in order, with a single column for the mono
+	// Process groups of four, with a single column for the mono
 	// input or the condition at the end of a dilated convolution.
 	MOVQ CX, R13
-	ANDQ $-2, R13
+	ANDQ $-4, R13
 	XORQ AX, AX
 frames:
 	MOVQ dst_base+0(FP), DI
@@ -64,8 +64,12 @@ columns:
 	MOVQ 8(SI)(BX*8), R15
 	COLUMN(R10, 0)
 	COLUMN(R15, 8)
-	ADDQ $16, R9
-	ADDQ $2, BX
+	MOVQ 16(SI)(BX*8), R10
+	MOVQ 24(SI)(BX*8), R15
+	COLUMN(R10, 16)
+	COLUMN(R15, 24)
+	ADDQ $32, R9
+	ADDQ $4, BX
 	CMPQ BX, R13
 	JL columns
 last:
@@ -74,6 +78,8 @@ last:
 	MOVQ (SI)(BX*8), R10
 	COLUMN(R10, 0)
 	ADDQ $8, R9
+	INCQ BX
+	JMP last
 bias:
 	// Residual rows have a history prefix. Use the two prepared
 	// destinations so the kernel can write directly to either layout.

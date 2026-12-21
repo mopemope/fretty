@@ -17,19 +17,23 @@ func (x *inputRow) current() *row { return (*row)(x[chunk:]) }
 var mac2 func(dst []*row, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool)
 var activate func(hidden, sum []row, frames int)
 
-type matrix struct {
+type coefficients struct {
 	weights [][2]float32
 	bias    []float32
-	rows    []*row
+}
+
+type matrix struct {
+	coefficients
+	rows []*row
 }
 
 // pack transposes NAM's output/input/tap layout to tap/input groups of
 // two outputs. The mono condition is the last column of the same dot.
-func pack(take func(int) []float32, in, out, taps int, bias bool) matrix {
+func pack(take func(int) []float32, in, out, taps int, bias bool) coefficients {
 	w := take(in * out * taps)
 	cols := in * taps
 	// The final mono projection uses just the first of two output rows.
-	m := matrix{bias: make([]float32, max(2, out))}
+	m := coefficients{bias: make([]float32, max(2, out))}
 	if bias {
 		copy(m.bias, take(out))
 	}
@@ -37,9 +41,6 @@ func pack(take func(int) []float32, in, out, taps int, bias bool) matrix {
 	if taps == 3 {
 		mix = take(out)
 		cols++
-		// One-tap projections can bind their source rows directly.
-		// Only the three-tap convolution needs its own pointer table.
-		m.rows = make([]*row, cols)
 	}
 	m.weights = make([][2]float32, len(m.bias)/2*cols)
 	for o := range out {
@@ -89,47 +90,78 @@ type Model struct {
 	scale  float32
 }
 
-// New prepares a fresh, settled model off the audio thread.
-func (p *Plan) New() *Model {
-	w := p.weights
+// The packed coefficients never change. Share them across phases and
+// builds of this plan, but bind the row pointers separately for each model.
+type packedLayer struct {
+	conv, residual coefficients
+	dilation       int
+}
+
+type packedStack struct {
+	input, head coefficients
+	layers      []packedLayer
+}
+
+func packPlan(stacks []stackConfig, w []float32, warm int) *Plan {
+	p := &Plan{warm: warm, stacks: make([]packedStack, 0, len(stacks))}
 	take := func(n int) []float32 {
 		block := w[:n]
 		w = w[n:]
 		return block
 	}
-	m := &Model{}
+	for _, cfg := range stacks {
+		c := cfg.Channels
+		s := packedStack{
+			input:  pack(take, cfg.Input, c, 1, false),
+			layers: make([]packedLayer, 0, len(cfg.Dilations)),
+		}
+		for _, d := range cfg.Dilations {
+			s.layers = append(s.layers, packedLayer{
+				conv:     pack(take, c, c, 3, true),
+				residual: pack(take, c, c, 1, true),
+				dilation: d,
+			})
+		}
+		s.head = pack(take, c, cfg.Head, 1, cfg.HeadBias)
+		p.stacks = append(p.stacks, s)
+	}
+	p.scale = w[0]
+	return p
+}
+
+// New prepares a fresh, settled model off the audio thread.
+func (p *Plan) New() *Model {
+	m := &Model{scale: p.scale, stacks: make([]stack, 0, len(p.stacks))}
 	src := []*row{&m.input[0]}
 	for _, cfg := range p.stacks {
-		c := cfg.Channels
+		c := len(cfg.input.bias)
 		s := stack{
-			input:   pack(take, cfg.Input, c, 1, false),
+			input:   matrix{cfg.input, src},
+			layers:  make([]layer, 0, len(cfg.layers)),
 			current: make([]*row, c),
 			hidden:  make([]row, c),
 			sum:     make([]row, c),
-			output:  rowPointers(make([]row, max(2, cfg.Head))),
+			output:  rowPointers(make([]row, len(cfg.head.bias))),
 		}
 		x := make([]inputRow, c)
 		for i := range x {
 			s.current[i] = x[i].current()
 		}
 		s.hiddenDst = rowPointers(s.hidden)
-		s.input.rows = src
 		src = s.current
-		for _, d := range cfg.Dilations {
+		for _, layerPlan := range cfg.layers {
 			l := layer{
-				conv:     pack(take, c, c, 3, true),
-				residual: pack(take, c, c, 1, true),
+				conv:     matrix{layerPlan.conv, make([]*row, 3*c+1)},
+				residual: matrix{layerPlan.residual, s.hiddenDst},
 			}
-			l.history = newTapHistory(l.conv.rows[:3*c], x, d, p.warm)
+			l.history = newTapHistory(l.conv.rows[:3*c], x, layerPlan.dilation, p.warm)
 			l.conv.rows[3*c] = &m.input[0]
-			l.residual.rows = s.hiddenDst
 			s.layers = append(s.layers, l)
 		}
-		s.head = pack(take, c, cfg.Head, 1, cfg.HeadBias)
-		s.head.rows = rowPointers(s.sum)
+		s.head = matrix{cfg.head, rowPointers(s.sum)}
 		m.stacks = append(m.stacks, s)
 	}
-	m.scale = w[0]
+
 	for n := p.warm; n > 0; n -= chunk {
 		m.run(min(n, chunk))
 	}

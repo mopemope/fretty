@@ -37,7 +37,10 @@ func TestProbeCPUs(t *testing.T) {
 		want unix.CPUSet
 	}{
 		{map[int]float64{1: 0, 2: 1, 7: .9, 9: 1}, seven},
-		{map[int]float64{2: .49, 7: .5}, seven},
+		// If only one core clears the threshold, keep other partial
+		// cores available without reintroducing saturated siblings.
+		{map[int]float64{2: .49, 7: .5}, allowed},
+		{map[int]float64{1: 0, 2: .8, 7: .4}, seven},
 		{map[int]float64{1: 1, 2: 1, 7: 1}, allowed},
 		{map[int]float64{2: 0, 7: 0}, allowed},
 		{map[int]float64{9: 1}, allowed},
@@ -47,6 +50,31 @@ func TestProbeCPUs(t *testing.T) {
 		if got := probeCPUs(tc.idle, allowed, core); got != tc.want {
 			t.Fatalf("idle=%v got=%v want=%v", tc.idle, got, tc.want)
 		}
+	}
+}
+
+func TestProbePhysicalCores(t *testing.T) {
+	// Two eligible CPUs on the same core do not give the scheduler
+	// a second physical core. A saturated sibling is still excluded.
+	var allowed, siblings, available unix.CPUSet
+	for _, cpu := range []int{1, 2, 7, 9} {
+		allowed.Set(cpu)
+	}
+	siblings.Set(1)
+	siblings.Set(2)
+	available = siblings
+	available.Set(7)
+	core := func(cpu int) string { return map[int]string{1: "a", 2: "a", 7: "b", 9: "c", 10: "c"}[cpu] }
+	idle := map[int]float64{1: .9, 2: .8, 7: .4, 9: 1, 10: 0}
+	if got := probeCPUs(idle, allowed, core); got != available {
+		t.Fatalf("expected a second physical core, got %v", got)
+	}
+	// Once a second core qualifies, exclude the slower fallback CPU.
+	idle[10] = .5
+	want := siblings
+	want.Set(9)
+	if got := probeCPUs(idle, allowed, core); got != want {
+		t.Fatalf("expected only half-idle CPUs, got %v", got)
 	}
 }
 
