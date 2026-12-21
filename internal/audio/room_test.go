@@ -92,6 +92,31 @@ func TestRoomLimits(t *testing.T) {
 	}
 }
 
+// Exercise both sides of the Cab cutoff with dense synthetic taps.
+// A 64-frame block only pays for the FFT on alternate calls.
+func BenchmarkCabBoundary(b *testing.B) {
+	for _, n := range []int{383, 384, 385, 448, 511, 512} {
+		for _, stereo := range []bool{false, true} {
+			spec := overlapCase{taps: n, stereo: stereo}.rig(b)
+			file := spec.Blocks[1].File
+			data, err := os.ReadFile(file)
+			if err != nil {
+				b.Fatal(err)
+			}
+			for i := 0; i < (len(data)-44)/4; i++ {
+				v := .02 * math.Cos(.17*float64(i)) * math.Exp(-3*float64(i)/float64(n))
+				binary.LittleEndian.PutUint32(data[44+4*i:], math.Float32bits(float32(v)))
+			}
+			if err := os.WriteFile(file, data, 0600); err != nil {
+				b.Fatal(err)
+			}
+			for _, size := range []int{64, 128} {
+				b.Run(fmt.Sprintf("%d/%d/stereo=%t", n, size, stereo), func(b *testing.B) { benchmarkOverlap(b, spec, size, false) })
+			}
+		}
+	}
+}
+
 func BenchmarkRoom(b *testing.B) {
 	for _, tc := range []struct {
 		role string
@@ -143,7 +168,12 @@ func BenchmarkRoomPhase(b *testing.B) {
 }
 
 func TestCabStereoTail(t *testing.T) {
-	const n = 4096
+	for _, n := range []int{384, 385, 511, 4096} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) { checkCabStereoTail(t, n) })
+	}
+}
+
+func checkCabStereoTail(t *testing.T, n int) {
 	rig := roomRig(t, n, 1)
 	rig.Blocks[2].Role = "cab"
 	m := prepared(t, rig)
