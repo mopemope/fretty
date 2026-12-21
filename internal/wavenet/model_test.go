@@ -98,8 +98,8 @@ func TestTapHistory(t *testing.T) {
 		}
 		return float32(1 + channels*i + ch)
 	}
-	for _, d := range []int{1, 7, 63, 64, 65, 127, 128, 129, 256, 512, 2051, 16384} {
-		h := newTapHistory(channels, d, 2*d+1)
+	for _, d := range []int{1, 2, 4, 7, 8, 16, 32, 63, 64, 65, 127, 128, 129, 256, 512, 2051, 16384} {
+		h := newTapHistory(taps[:], d, 2*d+1)
 		for start, j := 0, 0; start < 6*d+8*chunk; j++ {
 			n := sizes[j%len(sizes)]
 			for ch := range x {
@@ -107,7 +107,7 @@ func TestTapHistory(t *testing.T) {
 					x[ch][i] = sample(ch, start+i)
 				}
 			}
-			h.stage(x[:], taps[:], n)
+			h.stage(x[:], n)
 			for k, tap := range taps {
 				delay := (2 - k/channels) * d
 				for i, got := range tap[:n] {
@@ -129,15 +129,15 @@ func TestAlignedTapHistory(t *testing.T) {
 	var input [1]row
 	var taps [3]*row
 	for _, d := range []int{128, 256, 512} {
-		h := newTapHistory(1, d, warm)
+		h := newTapHistory(taps[:], d, warm)
 		for left := warm; left > 0; left -= chunk {
-			h.stage(input[:], taps[:], min(left, chunk))
+			h.stage(input[:], min(left, chunk))
 		}
 		for i := range input[0] {
 			input[0][i] = 1
 		}
 		for start := 0; start < 2*h.cycle; start += chunk {
-			h.stage(input[:], taps[:], chunk)
+			h.stage(input[:], chunk)
 		}
 		if slices.Contains(h.data[h.cycle:], float32(1)) {
 			t.Fatalf("d=%d used wrap scratch for aligned blocks", d)

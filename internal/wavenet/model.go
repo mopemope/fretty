@@ -105,8 +105,8 @@ func (p *Plan) New() *Model {
 			l := layer{
 				conv:     pack(take, c, c, 3, true),
 				residual: pack(take, c, c, 1, true),
-				history:  newTapHistory(c, d, p.warm),
 			}
+			l.history = newTapHistory(l.conv.rows[:3*c], d, p.warm)
 			l.conv.rows[3*c] = &m.input[0]
 			l.residual.bind(s.hidden)
 			s.layers = append(s.layers, l)
@@ -150,7 +150,7 @@ func (m *Model) run(n int) *row {
 		}
 		for j := range s.layers {
 			l := &s.layers[j]
-			l.history.stage(s.x, l.conv.rows, n)
+			l.history.stage(s.x, n)
 			l.conv.apply(s.hidden, n, false)
 			activate(s.hidden, s.sum, n)
 			// The last stack only returns the accumulated head.
@@ -164,21 +164,38 @@ func (m *Model) run(n int) *row {
 	return &head[0]
 }
 
-// Each channel has a ring followed by one row of scratch. The three
-// taps always provide a contiguous SIMD input, even across the ring end.
+// Each channel provides three contiguous windows delayed by 2d, d and 0.
+// rows aliases the convolution inputs, excluding the mono condition.
 type tapHistory struct {
+	rows          []*row
 	data          []float32
 	cycle, stride int
 	pos, dilation int
 }
 
-func newTapHistory(channels, d, warm int) tapHistory {
+func newTapHistory(rows []*row, d, warm int) tapHistory {
+	channels := len(rows) / 3
+	if 2*d <= chunk {
+		// One chunk can replace the entire delay. Keep just a prefix
+		// and one input row, and bind the fixed tap addresses once.
+		stride := 2*d + chunk
+		data := make([]float32, channels*stride)
+		for i := range channels {
+			h := data[i*stride : (i+1)*stride]
+			rows[i] = (*row)(h)
+			rows[channels+i] = (*row)(h[d:])
+			rows[2*channels+i] = (*row)(h[2*d:])
+		}
+		return tapHistory{rows: rows, data: data, stride: stride, dilation: d}
+	}
+
 	// Round two delays up to whole chunks and reserve one incoming
 	// chunk so it cannot overwrite the oldest tap. Offset successive
 	// channels by an extra cache line to spread accesses across sets.
 	cycle := ((2*d+chunk-1)/chunk + 1) * chunk
 	stride := cycle + chunk + 16
 	return tapHistory{
+		rows:     rows,
 		data:     make([]float32, channels*stride),
 		cycle:    cycle,
 		stride:   stride,
@@ -189,10 +206,26 @@ func newTapHistory(channels, d, warm int) tapHistory {
 	}
 }
 
-// stage points the convolution at samples delayed by 2d, d and 0.
-// Only the overflow needs a second copy, bounded by the block length.
-func (t *tapHistory) stage(x []row, rows []*row, n int) {
-	d, c := t.dilation, len(x)
+func (t *tapHistory) stage(x []row, n int) {
+	rows, d, c := t.rows, t.dilation, len(x)
+	if t.cycle == 0 {
+		// The last 2d valid samples start at the previous block length,
+		// even if that block was shorter than the delay.
+		for i := range c {
+			h := t.data[i*t.stride : (i+1)*t.stride]
+			copy(h[:2*d], h[t.pos:])
+			if n == chunk {
+				*rows[2*c+i] = x[i]
+			} else {
+				copy(h[2*d:], x[i][:n])
+			}
+		}
+		t.pos = n
+		return
+	}
+
+	// Long delays use a ring. Copy just the part of a window that
+	// crosses the boundary, never the whole delay.
 	pos := t.pos
 	oldest, middle := pos-2*d, pos-d
 	if oldest < 0 {

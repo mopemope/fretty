@@ -23,7 +23,12 @@ func expectedWaveNetBackend() string {
 // The old and next Rig can share a parsed model. Their two phases and
 // their convolution histories must stay independent throughout an overlap.
 func TestWaveNet2xOverlap(t *testing.T) {
-	path := budgetWaveNet(t, 8)
+	t.Run("Wave8", func(t *testing.T) { checkWaveNet2xOverlap(t, 8) })
+	t.Run("Wave16", func(t *testing.T) { checkWaveNet2xOverlap(t, 16) })
+}
+
+func checkWaveNet2xOverlap(t *testing.T, width int) {
+	path := budgetWaveNet(t, width)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
