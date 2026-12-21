@@ -108,8 +108,52 @@ func newFIR(taps []float32) *fir {
 	return &fir{length: len(taps), taps: taps, history: make([]float32, 2*len(taps))}
 }
 
-// Mirror the ring so that each dot product reads a contiguous window.
+// Compute four adjacent outputs together, keeping the original tap order
+// in each sum. The mirrored ring stores the newest input first.
 func (f *fir) process(x []float32) {
+	n := len(f.taps)
+	if n < 4 {
+		f.scalar(x)
+		return
+	}
+	for len(x) >= 4 {
+		if f.pos == 0 {
+			f.pos = n
+		}
+		if f.pos < 4 {
+			// Finish the ring before placing four inputs contiguously.
+			m := f.pos
+			f.scalar(x[:m])
+			x = x[m:]
+			continue
+		}
+		f.pos -= 4
+		h := f.history[f.pos : f.pos+n+3]
+		h[3], h[2], h[1], h[0] = x[0], x[1], x[2], x[3]
+		var a, b, c, d float64
+		for j, k := range f.taps {
+			v := (*[4]float32)(h[j:])
+			t := float64(k)
+			a += t * float64(v[3])
+			b += t * float64(v[2])
+			c += t * float64(v[1])
+			d += t * float64(v[0])
+		}
+		// The first three outputs still needed the old mirrored samples.
+		copy(f.history[f.pos+n:f.pos+n+4], h[:4])
+		if f.tail != nil {
+			a += f.tail.step(x[0])
+			b += f.tail.step(x[1])
+			c += f.tail.step(x[2])
+			d += f.tail.step(x[3])
+		}
+		x[0], x[1], x[2], x[3] = float32(a), float32(b), float32(c), float32(d)
+		x = x[4:]
+	}
+	f.scalar(x)
+}
+
+func (f *fir) scalar(x []float32) {
 	n := len(f.taps)
 	for i, v := range x {
 		if f.pos == 0 {
