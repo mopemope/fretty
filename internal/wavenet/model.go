@@ -5,25 +5,31 @@ package wavenet
 const chunk = 128
 
 // Every row, including the last tap in a history, has space for a full
-// chunk. SIMD can round up to 16 frames without touching caller buffers.
+// chunk. SIMD can round up to 32 frames without touching caller buffers.
 type row [chunk]float32
 
-var mac4 func(dst *[4]row, inputs []*row, weights [][4]float32, bias *[4]float32, frames int, residual bool)
+// A stack reuses the current input across residual updates. The prefix
+// holds one layer's delayed samples only until its convolution finishes.
+type inputRow [2 * chunk]float32
+
+func (x *inputRow) current() *row { return (*row)(x[chunk:]) }
+
+var mac2 func(dst *[2]*row, inputs []*row, weights [][2]float32, bias *[2]float32, frames int, residual bool)
 var activate func(hidden, sum []row, frames int)
 
 type matrix struct {
-	weights [][4]float32
+	weights [][2]float32
 	bias    []float32
 	rows    []*row
 }
 
 // pack transposes NAM's output/input/tap layout to tap/input groups of
-// four outputs. The mono condition is the last column of the same dot.
+// two outputs. The mono condition is the last column of the same dot.
 func pack(take func(int) []float32, in, out, taps int, bias bool) matrix {
 	w := take(in * out * taps)
 	cols := in * taps
-	// The final mono projection uses just the first of four output rows.
-	m := matrix{bias: make([]float32, max(4, out))}
+	// The final mono projection uses just the first of two output rows.
+	m := matrix{bias: make([]float32, max(2, out))}
 	if bias {
 		copy(m.bias, take(out))
 	}
@@ -31,34 +37,38 @@ func pack(take func(int) []float32, in, out, taps int, bias bool) matrix {
 	if taps == 3 {
 		mix = take(out)
 		cols++
+		// One-tap projections can bind their source rows directly.
+		// Only the three-tap convolution needs its own pointer table.
+		m.rows = make([]*row, cols)
 	}
-	m.rows = make([]*row, cols)
-	m.weights = make([][4]float32, len(m.bias)/4*cols)
+	m.weights = make([][2]float32, len(m.bias)/2*cols)
 	for o := range out {
-		group := m.weights[o/4*cols:]
+		group := m.weights[o/2*cols:]
 		for k := range taps {
 			for i := range in {
-				group[k*in+i][o%4] = w[(o*in+i)*taps+k]
+				group[k*in+i][o%2] = w[(o*in+i)*taps+k]
 			}
 		}
 		if mix != nil {
-			group[cols-1][o%4] = mix[o]
+			group[cols-1][o%2] = mix[o]
 		}
 	}
 	return m
 }
 
-func (m *matrix) apply(dst []row, n int, residual bool) {
-	cols := len(m.rows)
-	for i := 0; i < len(m.bias); i += 4 {
-		start := i / 4 * cols
-		mac4((*[4]row)(dst[i:]), m.rows, m.weights[start:start+cols], (*[4]float32)(m.bias[i:]), n, residual)
+func rowPointers(data []row) []*row {
+	rows := make([]*row, len(data))
+	for i := range data {
+		rows[i] = &data[i]
 	}
+	return rows
 }
 
-func (m *matrix) bind(src []row) {
-	for i := range m.rows {
-		m.rows[i] = &src[i]
+func (m *matrix) apply(dst []*row, n int, residual bool) {
+	cols := len(m.rows)
+	for i := 0; i < len(m.bias); i += 2 {
+		start := i / 2 * cols
+		mac2((*[2]*row)(dst[i:]), m.rows, m.weights[start:start+cols], (*[2]float32)(m.bias[i:]), n, residual)
 	}
 }
 
@@ -68,9 +78,10 @@ type layer struct {
 }
 
 type stack struct {
-	input, head            matrix
-	layers                 []layer
-	x, hidden, sum, output []row
+	input, head                matrix
+	layers                     []layer
+	current, hiddenDst, output []*row
+	hidden, sum                []row
 }
 
 // Model owns a single stream's history and scratch.
@@ -89,30 +100,35 @@ func (p *Plan) New() *Model {
 		return block
 	}
 	m := &Model{}
-	x := m.input[:]
+	src := []*row{&m.input[0]}
 	for _, cfg := range p.stacks {
 		c := cfg.Channels
 		s := stack{
-			input:  pack(take, cfg.Input, c, 1, false),
-			x:      make([]row, c),
-			hidden: make([]row, c),
-			sum:    make([]row, c),
-			output: make([]row, max(4, cfg.Head)),
+			input:   pack(take, cfg.Input, c, 1, false),
+			current: make([]*row, c),
+			hidden:  make([]row, c),
+			sum:     make([]row, c),
+			output:  rowPointers(make([]row, max(2, cfg.Head))),
 		}
-		s.input.bind(x)
-		x = s.x
+		x := make([]inputRow, c)
+		for i := range x {
+			s.current[i] = x[i].current()
+		}
+		s.hiddenDst = rowPointers(s.hidden)
+		s.input.rows = src
+		src = s.current
 		for _, d := range cfg.Dilations {
 			l := layer{
 				conv:     pack(take, c, c, 3, true),
 				residual: pack(take, c, c, 1, true),
 			}
-			l.history = newTapHistory(l.conv.rows[:3*c], d, p.warm)
+			l.history = newTapHistory(l.conv.rows[:3*c], x, d, p.warm)
 			l.conv.rows[3*c] = &m.input[0]
-			l.residual.bind(s.hidden)
+			l.residual.rows = s.hiddenDst
 			s.layers = append(s.layers, l)
 		}
 		s.head = pack(take, c, cfg.Head, 1, cfg.HeadBias)
-		s.head.bind(s.sum)
+		s.head.rows = rowPointers(s.sum)
 		m.stacks = append(m.stacks, s)
 	}
 	m.scale = w[0]
@@ -137,10 +153,10 @@ func (m *Model) Process(in, out []float32) {
 }
 
 func (m *Model) run(n int) *row {
-	var head []row
+	var head []*row
 	for i := range m.stacks {
 		s := &m.stacks[i]
-		s.input.apply(s.x, n, false)
+		s.input.apply(s.current, n, false)
 		for r := range s.sum {
 			if i == 0 {
 				clear(s.sum[r][:n])
@@ -150,43 +166,43 @@ func (m *Model) run(n int) *row {
 		}
 		for j := range s.layers {
 			l := &s.layers[j]
-			l.history.stage(s.x, n)
-			l.conv.apply(s.hidden, n, false)
+			l.history.stage(n)
+			l.conv.apply(s.hiddenDst, n, false)
 			activate(s.hidden, s.sum, n)
 			// The last stack only returns the accumulated head.
 			if j+1 < len(s.layers) || i+1 < len(m.stacks) {
-				l.residual.apply(s.x, n, true)
+				l.residual.apply(s.current, n, true)
 			}
 		}
 		s.head.apply(s.output, n, false)
 		head = s.output
 	}
-	return &head[0]
+	return head[0]
 }
 
 // Each channel provides three contiguous windows delayed by 2d, d and 0.
-// rows aliases the convolution inputs, excluding the mono condition.
+// Only the long delays need to move the two delayed input pointers.
 type tapHistory struct {
+	x             []inputRow
 	rows          []*row
 	data          []float32
 	cycle, stride int
 	pos, dilation int
 }
 
-func newTapHistory(rows []*row, d, warm int) tapHistory {
-	channels := len(rows) / 3
+func newTapHistory(rows []*row, x []inputRow, d, warm int) tapHistory {
+	channels := len(x)
+	for i := range x {
+		rows[2*channels+i] = x[i].current()
+	}
 	if 2*d <= chunk {
-		// One chunk can replace the entire delay. Keep just a prefix
-		// and one input row, and bind the fixed tap addresses once.
-		stride := 2*d + chunk
-		data := make([]float32, channels*stride)
-		for i := range channels {
-			h := data[i*stride : (i+1)*stride]
-			rows[i] = (*row)(h)
-			rows[channels+i] = (*row)(h[d:])
-			rows[2*channels+i] = (*row)(h[2*d:])
+		// The two delayed windows straddle the prefix and current input.
+		// Only their previous 2d samples need private storage per layer.
+		for i := range x {
+			rows[i] = (*row)(x[i][chunk-2*d:])
+			rows[channels+i] = (*row)(x[i][chunk-d:])
 		}
-		return tapHistory{rows: rows, data: data, stride: stride, dilation: d}
+		return tapHistory{x: x, data: make([]float32, channels*2*d), dilation: d}
 	}
 
 	// Round two delays up to whole chunks and reserve one incoming
@@ -195,7 +211,8 @@ func newTapHistory(rows []*row, d, warm int) tapHistory {
 	cycle := ((2*d+chunk-1)/chunk + 1) * chunk
 	stride := cycle + chunk + 16
 	return tapHistory{
-		rows:     rows,
+		x:        x,
+		rows:     rows[:2*channels],
 		data:     make([]float32, channels*stride),
 		cycle:    cycle,
 		stride:   stride,
@@ -206,24 +223,21 @@ func newTapHistory(rows []*row, d, warm int) tapHistory {
 	}
 }
 
-func (t *tapHistory) stage(x []row, n int) {
-	rows, d, c := t.rows, t.dilation, len(x)
+func (t *tapHistory) stage(n int) {
+	x, d := t.x, t.dilation
 	if t.cycle == 0 {
-		// The last 2d valid samples start at the previous block length,
-		// even if that block was shorter than the delay.
-		for i := range c {
-			h := t.data[i*t.stride : (i+1)*t.stride]
-			copy(h[:2*d], h[t.pos:])
-			if n == chunk {
-				*rows[2*c+i] = x[i]
-			} else {
-				copy(h[2*d:], x[i][:n])
-			}
+		for i := range x {
+			window := x[i][chunk-2*d:]
+			old := t.data[i*2*d : (i+1)*2*d]
+			copy(window[:2*d], old)
+			// Save the last 2d real samples before the residual update
+			// overwrites this input. Partial blocks retain older samples.
+			copy(old, window[n:n+2*d])
 		}
-		t.pos = n
 		return
 	}
 
+	rows, c := t.rows, len(x)
 	// Long delays use a ring. Copy just the part of a window that
 	// crosses the boundary, never the whole delay.
 	pos := t.pos
@@ -238,7 +252,7 @@ func (t *tapHistory) stage(x []row, n int) {
 	readOver := max(oldest, middle) + n - t.cycle
 	for i := range c {
 		h := t.data[i*t.stride : (i+1)*t.stride]
-		copy(h[pos:], x[i][:n])
+		copy(h[pos:], x[i].current()[:n])
 		if writeOver > 0 {
 			// A wrapping write also covers any wrapping delayed tap.
 			copy(h, h[t.cycle:t.cycle+writeOver])
@@ -247,7 +261,6 @@ func (t *tapHistory) stage(x []row, n int) {
 		}
 		rows[i] = (*row)(h[oldest:])
 		rows[c+i] = (*row)(h[middle:])
-		rows[2*c+i] = (*row)(h[pos:])
 	}
 	t.pos += n
 	if t.pos >= t.cycle {

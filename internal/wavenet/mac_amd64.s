@@ -5,26 +5,30 @@
 
 #define STRIDE (const_chunk * 4)
 
-// Two adjacent vectors share one weight broadcast. Keep column order and
+// Four adjacent vectors share one weight broadcast. Keep column order and
 // round each multiply before adding (no FMA).
-#define DOT(offset, lo, hi) \
-	VBROADCASTSS offset(R9), Y10; \
-	VMULPS Y8, Y10, Y11; \
-	VMULPS Y9, Y10, Y12; \
-	VADDPS Y11, lo, lo; \
-	VADDPS Y12, hi, hi
+#define DOT(offset, a, b, c, d) \
+	VBROADCASTSS offset(R9), Y12; \
+	VMULPS Y8, Y12, Y13; \
+	VMULPS Y9, Y12, Y14; \
+	VMULPS Y10, Y12, Y15; \
+	VMULPS Y11, Y12, Y12; \
+	VADDPS Y13, a, a; \
+	VADDPS Y14, b, b; \
+	VADDPS Y15, c, c; \
+	VADDPS Y12, d, d
 
 #define COLUMN(ptr, offset) \
 	VMOVUPS (ptr)(AX*4), Y8; \
 	VMOVUPS 32(ptr)(AX*4), Y9; \
-	DOT(offset, Y0, Y4); \
-	DOT((offset+4), Y1, Y5); \
-	DOT((offset+8), Y2, Y6); \
-	DOT((offset+12), Y3, Y7)
+	VMOVUPS 64(ptr)(AX*4), Y10; \
+	VMOVUPS 96(ptr)(AX*4), Y11; \
+	DOT(offset, Y0, Y2, Y4, Y6); \
+	DOT((offset+4), Y1, Y3, Y5, Y7)
 
-// Compute four outputs over 16 frames. Every row is private and has
+// Compute two outputs over 32 frames. Every row is private and has
 // chunk slots, so the last tile can extend beyond the active frames.
-TEXT ·mac4AVX2(SB), NOSPLIT, $0-73
+TEXT ·mac2AVX2(SB), NOSPLIT, $0-73
 	MOVQ dst+0(FP), DI
 	MOVQ inputs_base+8(FP), SI
 	MOVQ inputs_len+16(FP), CX
@@ -55,8 +59,8 @@ columns:
 	MOVQ (SI)(BX*8), R10
 	MOVQ 8(SI)(BX*8), R15
 	COLUMN(R10, 0)
-	COLUMN(R15, 16)
-	ADDQ $32, R9
+	COLUMN(R15, 8)
+	ADDQ $16, R9
 	ADDQ $2, BX
 	CMPQ BX, R13
 	JL columns
@@ -66,44 +70,47 @@ last:
 	MOVQ (SI)(BX*8), R10
 	COLUMN(R10, 0)
 bias:
+	// Residual rows have a history prefix. Use the two prepared
+	// destinations so the kernel can write directly to either layout.
+	MOVQ 0(DI), R9
+	MOVQ 8(DI), R10
 	// Match NAM's rounding order: bias + dot, or (input + bias) + dot.
 	VBROADCASTSS 0(R11), Y8
 	VBROADCASTSS 4(R11), Y9
-	VBROADCASTSS 8(R11), Y10
-	VBROADCASTSS 12(R11), Y11
+	VMOVAPS Y8, Y10
+	VMOVAPS Y9, Y11
 	VMOVAPS Y8, Y12
 	VMOVAPS Y9, Y13
-	VMOVAPS Y10, Y14
-	VMOVAPS Y11, Y15
+	VMOVAPS Y8, Y14
+	VMOVAPS Y9, Y15
 	TESTL R12, R12
 	JZ store
-	VADDPS (DI), Y8, Y8
-	VADDPS STRIDE(DI), Y9, Y9
-	VADDPS (2*STRIDE)(DI), Y10, Y10
-	VADDPS (3*STRIDE)(DI), Y11, Y11
-	VADDPS 32(DI), Y12, Y12
-	VADDPS (STRIDE+32)(DI), Y13, Y13
-	VADDPS (2*STRIDE+32)(DI), Y14, Y14
-	VADDPS (3*STRIDE+32)(DI), Y15, Y15
+	VADDPS 0(R9)(AX*4), Y8, Y8
+	VADDPS 0(R10)(AX*4), Y9, Y9
+	VADDPS 32(R9)(AX*4), Y10, Y10
+	VADDPS 32(R10)(AX*4), Y11, Y11
+	VADDPS 64(R9)(AX*4), Y12, Y12
+	VADDPS 64(R10)(AX*4), Y13, Y13
+	VADDPS 96(R9)(AX*4), Y14, Y14
+	VADDPS 96(R10)(AX*4), Y15, Y15
 store:
 	VADDPS Y8, Y0, Y0
+	VMOVUPS Y0, 0(R9)(AX*4)
 	VADDPS Y9, Y1, Y1
+	VMOVUPS Y1, 0(R10)(AX*4)
 	VADDPS Y10, Y2, Y2
+	VMOVUPS Y2, 32(R9)(AX*4)
 	VADDPS Y11, Y3, Y3
+	VMOVUPS Y3, 32(R10)(AX*4)
 	VADDPS Y12, Y4, Y4
+	VMOVUPS Y4, 64(R9)(AX*4)
 	VADDPS Y13, Y5, Y5
+	VMOVUPS Y5, 64(R10)(AX*4)
 	VADDPS Y14, Y6, Y6
+	VMOVUPS Y6, 96(R9)(AX*4)
 	VADDPS Y15, Y7, Y7
-	VMOVUPS Y0, (DI)
-	VMOVUPS Y1, STRIDE(DI)
-	VMOVUPS Y2, (2*STRIDE)(DI)
-	VMOVUPS Y3, (3*STRIDE)(DI)
-	VMOVUPS Y4, 32(DI)
-	VMOVUPS Y5, (STRIDE+32)(DI)
-	VMOVUPS Y6, (2*STRIDE+32)(DI)
-	VMOVUPS Y7, (3*STRIDE+32)(DI)
-	ADDQ $64, DI
-	ADDQ $16, AX
+	VMOVUPS Y7, 96(R10)(AX*4)
+	ADDQ $32, AX
 	CMPQ AX, R8
 	JL frames
 	VZEROUPPER
