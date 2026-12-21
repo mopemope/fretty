@@ -191,23 +191,26 @@ func openAsset(path string, limit int64, tooLarge error) (*os.File, int64, error
 	if !info.Mode().IsRegular() {
 		return nil, 0, errors.New("Specify a regular file")
 	}
-	f, err := os.Open(path)
+	f, err := openAssetFile(path)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	info, err = f.Stat()
-	if err == nil && !info.Mode().IsRegular() {
+	opened, err := f.Stat()
+	if err == nil && !opened.Mode().IsRegular() {
 		err = errors.New("Specify a regular file")
 	}
-	if err == nil && (info.Size() < 0 || info.Size() > limit) {
+	if err == nil && !os.SameFile(info, opened) {
+		err = errors.New("File changed while opening")
+	}
+	if err == nil && (opened.Size() < 0 || opened.Size() > limit) {
 		err = tooLarge
 	}
 	if err != nil {
 		f.Close()
 		return nil, 0, err
 	}
-	return f, info.Size(), nil
+	return f, opened.Size(), nil
 }
 
 // ReadNAMInto reuses scan-local storage. The extra byte detects growth beyond

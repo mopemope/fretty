@@ -49,6 +49,9 @@ func discovery(ctx context.Context, op string, data []byte) Result {
 	if ctx.Err() != nil {
 		return Failure(cancelled)
 	}
+	if errors.Is(err, library.ErrDownloadEntries) {
+		return guideError(errors.New("downloads_unavailable"), "check_folder", "Downloads has too many entries. Move the intended .nam into your configured NAM folder.")
+	}
 	if err != nil {
 		return guideError(errors.New("downloads_unavailable"), "check_folder", "Check the local Downloads folder and its permissions.")
 	}

@@ -142,3 +142,24 @@ func TestNAMRejectsOversizedConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNAMWorkIncludesAllModelConfigs(t *testing.T) {
+	const checked = `{"channels":8,"dilations":[1,2]}`
+	for _, data := range []string{
+		`{"config":` + checked + `}`,
+		`{"Config":` + checked + `}`,
+		`{"config":{},"Config":` + checked + `}`,
+		`{"config":{"models":[{"Config":` + checked + `}]}}`,
+	} {
+		if err := checkNAMWork([]byte(data), 16000); !errors.Is(err, errNAMConfig) {
+			t.Errorf("model config not charged to budget: %v", err)
+		}
+	}
+	if err := checkNAMWork([]byte(`{"config":{},"weights":[1],"metadata":{"channels":8}}`), 17000); err != nil {
+		t.Fatal(err)
+	}
+	const linear = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"Config":{"receptive_field":1,"bias":false},"weights":[1]}`
+	if _, err := NewNAM([]byte(linear)); err != nil {
+		t.Fatalf("ordinary compatible model rejected: %v", err)
+	}
+}
