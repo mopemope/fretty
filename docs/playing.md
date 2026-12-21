@@ -109,3 +109,10 @@ fretty tui --riff --compare first.nam second.nam
 ```
 
 Press `u` to start, `c` to switch models, ←/→ to adjust output and `m` to mute. Esc quits Compare. Both models render before playback. Diagnostics are unavailable in this mode.
+
+By default the original riff plays with a common peak trim that preserves the models' level difference. Append either or both options after the two filenames.
+
+- `--extended` plays soft and hard picks, a palm mute and a bright note for half a second each, followed by a strummed G chord for 1.25 seconds and 0.75 seconds of silence. The screen shows the current section.
+- `--match-rms` measures the output of each model over the phrase before the loop fades, excluding its mean. It attenuates to equal AC RMS while keeping both sample peaks at or below unity. **RMS trim** shows the selected model's attenuation. Silent and constant tracks cannot be matched. Equal RMS can still sound different in loudness. Only the comparison loops change.
+
+For a device-free test of a complete Rig use [rig check --sound](rig.md#offline-sound-check).

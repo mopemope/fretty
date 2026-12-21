@@ -146,7 +146,10 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 		return nil, err
 	}
 	if !riff && a.AutoNAMDBu != nil {
-		fmt.Fprintf(w, "Live NAM auto trim %+.2f dB\n", r.configureAutoNAM(a.AutoNAMDBu))
+		r.configureAutoNAM(a.AutoNAMDBu)
+		if label := mono.InputTrimLabel(); label != "" {
+			fmt.Fprintln(w, "Stage 1 IN", label)
+		}
 	}
 	if !riff && a.RoomPercent > 0 {
 		r.configureRoom(a.RoomPercent)

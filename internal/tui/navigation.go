@@ -168,6 +168,15 @@ func (p panel) helpBody(w int) []string {
 		if p.canCompareTone() {
 			lines = append(lines, "z Tone A/B · Loaded vs edited", "Switch muted · Esc returns to edits")
 		}
+		if p.page == 0 {
+			trim, cab := p.soundStatus()
+			if trim != "" {
+				lines = append(lines, trim)
+			}
+			if cab != "" {
+				lines = append(lines, cab)
+			}
+		}
 		lines = append(lines, "Ctrl+Z Undo  Ctrl+Y Redo", "Live gain > +1 dB: repeat in 2s")
 	}
 	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), w, ""), "\n")

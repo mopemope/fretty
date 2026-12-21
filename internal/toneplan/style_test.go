@@ -132,7 +132,7 @@ func TestMetalBlockSplits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dry := riff.Dry()
+	dry := riff.Extended()
 	renderBlocks := func(sizes ...int) []float32 {
 		ready, err := library.Prepare(library.Clone(p))
 		if err != nil {

@@ -51,6 +51,14 @@ A closed gate ignores isolated one-sample spikes. Within three samples, one must
 - Increase Release for a longer fade after Hold. Shorten it for tighter stops.
 - Range sets the final attenuation. Try a smaller value if complete silence sounds abrupt. At 0 dB the signal passes unchanged while detection continues. Live Range changes blend over 5 ms.
 
+## Check the input and cabinet
+
+Look next to **MODEL** or open **? Help** on Amp and press **End** for the full status. Global dry bypass hides these details.
+
+- **IN 1** describes the first serial NAM. **Auto +0.00 dB** means the device and NAM references agree. **Manual** shows the stage IN overriding auto trim. **Calibrated** shows explicit Rig input correction, which can coexist with manual gain.
+- **No NAM ref** or **No device ref** identifies missing calibration data. Only set `audio.auto_nam_dbu` from a measurement at the current hardware gain. **Over +12 dB limit** means automatic trim was skipped because the positive input and output corrections together would exceed the boost limit.
+- **Double Cab** means at least two active cabinet stages share a path. Check the NAM role before adding an IR. **NAM cab?** or **NAM cab unknown** means the capture's cabinet status is unconfirmed. **Mixed** indicates some dry signal remains. Use the [offline sound check](rig.md#offline-sound-check) to look for phase cancellation.
+
 ## Mix
 
 **x Mix** on the standard Amp screen and in the demo replaces the knob strip with the loaded pedal, amp and Cab IR stages. Each stage has its own IN gain, OUT gain and wet MIX. The main INPUT and OUTPUT gains stay independent. Turn off global bypass first.

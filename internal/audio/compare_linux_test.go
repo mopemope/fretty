@@ -39,7 +39,7 @@ func comparisonModels(t *testing.T, gains [2]int) [2]string {
 
 func TestComparisonAligned(t *testing.T) {
 	paths := comparisonModels(t, [2]int{1, 2})
-	source, c, err := prepareComparison(t.Context(), paths)
+	source, c, err := prepareComparison(t.Context(), paths, false, false)
 	if err != nil || c.TrimDB != 0 {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestComparisonAligned(t *testing.T) {
 }
 
 func TestComparisonTrim(t *testing.T) {
-	source, c, err := prepareComparison(t.Context(), comparisonModels(t, [2]int{16, 32}))
+	source, c, err := prepareComparison(t.Context(), comparisonModels(t, [2]int{16, 32}), false, false)
 	if err != nil || c.TrimDB >= 0 {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestComparisonRejectBeforeOpen(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := prepareComparison(ctx, cfg.Compare); !errors.Is(err, context.Canceled) {
+	if _, _, err := prepareComparison(ctx, cfg.Compare, false, false); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -293,5 +293,41 @@ func TestComparisonRapidRestart(t *testing.T) {
 		if c.Frame.Load() != 1 || !bytes.Equal(out, pcm(want, want)) {
 			t.Fatalf("restart %d: %x", i, out)
 		}
+	}
+}
+
+func TestComparisonMatchRMS(t *testing.T) {
+	for _, gains := range [][2]int{{1, 2}, {32, 16}} {
+		source, c, err := prepareComparison(t.Context(), comparisonModels(t, gains), true, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.Extended || !c.Matched || c.MatchDB[0] > 0 || c.MatchDB[1] > 0 || math.Abs(c.MatchDB[1]-c.MatchDB[0]-20*math.Log10(float64(gains[0])/float64(gains[1]))) > 1e-6 {
+			t.Fatal(c.MatchDB)
+		}
+		r, _ := newBypassRoute(1, 0, 512)
+		cb := source(r)
+		r.active.Load().SetMuted(false)
+		loop := make([]byte, 192000*8)
+		for i := range gains {
+			c.Second.Store(i == 1)
+			c.Generation.Add(1)
+			for j := 0; j < len(loop); j += 512 * 8 {
+				var out [512 * 8]byte
+				cb(out[:], nil, 512)
+				if i == 0 {
+					copy(loop[j:], out[:])
+				} else if !bytes.Equal(loop[j:j+len(out)], out[:]) {
+					t.Fatal("unequal loops", j)
+				}
+			}
+			peak := r.active.Load().TakePeaks().Output
+			if peak <= 0 || peak > 1 || r.halted() || c.Frame.Load() != 0 {
+				t.Fatal(peak)
+			}
+		}
+	}
+	if _, _, err := prepareComparison(t.Context(), comparisonModels(t, [2]int{1, 0}), false, true); err == nil {
+		t.Fatal("matched silence")
 	}
 }

@@ -76,6 +76,7 @@ func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
 	}
 	m.chain = c
 	m.autoReference = m.info.InputLevelDBu
+	p.trim = initialTrim(m.autoReference, false)
 	m.model = nil
 	p.shift = edit.Pitch.prepare()
 	m.effects.Store(p)

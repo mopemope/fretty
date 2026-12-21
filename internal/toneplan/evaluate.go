@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/riff"
 )
@@ -17,12 +18,15 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
-	Slot    int      `json:"stage_slot,omitzero"`
-	Left    Channel  `json:"left"`
-	Right   Channel  `json:"right"`
-	Opposed bool     `json:"negative_correlation"`
-	Code    string   `json:"code"`
-	Trim    *float64 `json:"audition_db,omitempty"`
+	Sections    []Section `json:"sections,omitempty"`
+	Correlation *float64  `json:"correlation,omitempty"`
+	MonoRMS     float64   `json:"mono_rms"`
+	Slot        int       `json:"stage_slot,omitzero"`
+	Left        Channel   `json:"left"`
+	Right       Channel   `json:"right"`
+	Opposed     bool      `json:"negative_correlation"`
+	Code        string    `json:"code"`
+	Trim        *float64  `json:"audition_db,omitempty"`
 }
 
 // Accumulate in sample order, including across block boundaries. RMS is
@@ -57,7 +61,7 @@ func (c channelStats) result(n int) Channel {
 
 type stereoStats struct {
 	left, right channelStats
-	dot         float64
+	dot, mono   float64
 	frames      int
 }
 
@@ -66,6 +70,8 @@ func (s *stereoStats) add(l, r []float32) {
 		s.left.add(x)
 		s.right.add(r[i])
 		s.dot += float64(x) * float64(r[i])
+		sum := (float64(x) + float64(r[i])) * .5
+		s.mono += sum * sum
 	}
 	s.frames += len(l)
 }
@@ -79,6 +85,10 @@ func (s stereoStats) result() Measurement {
 		m.Code = "silent"
 	default:
 		m.Opposed = s.dot < 0
+		m.MonoRMS = math.Sqrt(s.mono / float64(s.frames))
+		if den := math.Sqrt(s.left.squares * s.right.squares); den > 0 {
+			m.Correlation = new(max(-1., min(1., s.dot/den)))
+		}
 	}
 	return m
 }
@@ -105,21 +115,42 @@ func render(ctx context.Context, p config.Preset, dry []float32) Measurement {
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
 	}
-	m := ready.Mono
+	return measure(ctx, ready.Mono, dry)
+}
+
+// MeasureRig consumes a fresh offline instance and never touches live controls.
+func MeasureRig(ctx context.Context, m *dsp.Mono) Measurement {
+	return measure(ctx, m, riff.Extended())
+}
+
+func measure(ctx context.Context, m *dsp.Mono, dry []float32) Measurement {
 	m.SetMuted(false)
 	var l, r [128]float32
 	var stats stereoStats
-	for i := 0; i < len(dry); i += len(l) {
-		if ctx.Err() != nil {
-			return Measurement{Code: "cancelled"}
+	var bands [2]bandState
+	var sections []Section
+	for _, part := range riff.Sections() {
+		var section sectionStats
+		for i := part.Start; i < part.End; i += len(l) {
+			if ctx.Err() != nil {
+				return Measurement{Code: "cancelled"}
+			}
+			n := min(len(l), part.End-i)
+			if ok, muted := m.ProcessStereoGeneration(l[:n], r[:n], dry[i:i+n], 0); !ok || muted {
+				return Measurement{Code: "processing_failed"}
+			}
+			stats.add(l[:n], r[:n])
+			for k := range n {
+				section.add(l[k], r[k], part.End-part.Start, &bands)
+			}
 		}
-		j := min(i+len(l), len(dry))
-		if ok, muted := m.ProcessStereoGeneration(l[:j-i], r[:j-i], dry[i:j], 0); !ok || muted {
-			return Measurement{Code: "processing_failed"}
-		}
-		stats.add(l[:j-i], r[:j-i])
+		sections = append(sections, section.result(part.Name))
 	}
-	return stats.result()
+	result := stats.result()
+	if result.Code != "non_finite" {
+		result.Sections = sections
+	}
+	return result
 }
 func Evaluate(c *library.Catalog, specs []PlanSpec, stage bool) Result {
 	r := (&Resolver{Catalog: c}).evaluate(context.Background(), specs)
@@ -136,7 +167,7 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 	if !validComparison(r.Plans) {
 		return Failure(Invalid)
 	}
-	dry := riff.Dry()
+	dry := riff.Extended()
 	comparable := false
 	for _, p := range presets {
 		if ctx.Err() != nil {

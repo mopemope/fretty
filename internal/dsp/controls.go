@@ -199,3 +199,56 @@ func (c *Controls) GainTargets() (inputDB, outputDB int) {
 
 // NAMBackend is empty for a signal path without a NAM.
 func (c *Controls) NAMBackend() string { return c.backend }
+
+// Keep the reason alongside the gain in the control snapshot. Zero dB
+// can mean a valid match, a missing reference or a rejected boost.
+type inputTrim uint8
+
+const (
+	trimUnavailable inputTrim = iota
+	trimNoModel
+	trimNoDevice
+	trimExplicit
+	trimInvalid
+	trimLimit
+	trimAuto
+)
+
+func initialTrim(ref *float64, explicit bool) inputTrim {
+	if explicit {
+		return trimExplicit
+	}
+	if ref == nil {
+		return trimNoModel
+	}
+	return trimNoDevice
+}
+
+// InputTrimLabel describes stage 1, independently of the global input knob.
+func (c *Controls) InputTrimLabel() string {
+	p := c.effects.Load()
+	if p == nil || p.trim == trimUnavailable {
+		return ""
+	}
+	b := p.Blocks[0]
+	switch {
+	case b.Bypass:
+		return "Bypassed"
+	case b.Mix == 0:
+		return "Dry mix"
+	case p.trim == trimExplicit:
+		return fmt.Sprintf("Calibrated %+.2f dB", c.corrections[0].Input)
+	case b.InDB != 0:
+		return fmt.Sprintf("Manual %+d dB", b.InDB)
+	case p.trim == trimNoModel:
+		return "No NAM ref"
+	case p.trim == trimNoDevice:
+		return "No device ref"
+	case p.trim == trimInvalid:
+		return "Invalid reference"
+	case p.trim == trimLimit:
+		return "Over +12 dB limit"
+	default:
+		return fmt.Sprintf("Auto %+.2f dB", p.autoDB)
+	}
+}
