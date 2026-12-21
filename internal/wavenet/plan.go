@@ -1,0 +1,85 @@
+// Package wavenet accelerates the classic dense WaveNet layout. The pinned
+// NAM loader remains responsible for file validation and all other layouts.
+package wavenet
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+)
+
+type stackConfig struct {
+	Input      int    `json:"input_size"`
+	Condition  int    `json:"condition_size"`
+	Head       int    `json:"head_size"`
+	Channels   int    `json:"channels"`
+	Kernel     int    `json:"kernel_size"`
+	Dilations  []int  `json:"dilations"`
+	Activation string `json:"activation"`
+	Gated      bool   `json:"gated"`
+	HeadBias   bool   `json:"head_bias"`
+}
+
+// Plan is immutable and can be shared between probe and playback builds.
+type Plan struct {
+	stacks  []stackConfig
+	weights []float32
+	warm    int
+}
+
+// Parse selects a backend only after nam.Parse has validated the entire
+// file. Reject extra fields, including case aliases and optional extensions,
+// so no additional processing can silently disappear.
+func Parse(data []byte) *Plan {
+	if mac4 == nil {
+		return nil
+	}
+	var file struct {
+		Version      string         `json:"version"`
+		Architecture string         `json:"architecture"`
+		Rate         float64        `json:"sample_rate"`
+		Metadata     jsontext.Value `json:"metadata"`
+		Config       struct {
+			Layers []stackConfig `json:"layers"`
+			Head   *struct{}     `json:"head"`
+			Scale  float64       `json:"head_scale"`
+		} `json:"config"`
+		Weights []float32 `json:"weights"`
+	}
+	if json.Unmarshal(data, &file, json.RejectUnknownMembers(true)) != nil ||
+		file.Architecture != "WaveNet" || file.Rate != 48000 || file.Config.Head != nil {
+		return nil
+	}
+	stacks := file.Config.Layers
+	if len(stacks) == 0 || len(stacks) > 8 {
+		return nil
+	}
+	// Bound the fast path's geometry before sizing histories or packing
+	// weights. Each layer uses a 3-tap conv, mono mixin and 1x1 residual.
+	input, count, warm := 1, 1, 1 // final weight is the scale
+	for i, s := range stacks {
+		c := s.Channels
+		if c < 4 || c > 64 || c%4 != 0 || s.Kernel != 3 || s.Input != input ||
+			s.Condition != 1 || s.Gated || (s.Activation != "Tanh" && s.Activation != "Fasttanh") ||
+			len(s.Dilations) == 0 || len(s.Dilations) > 32 {
+			return nil
+		}
+		if (i > 0 && stacks[i-1].Head != c) || s.Head < 1 || s.Head > 64 {
+			return nil
+		}
+		for _, d := range s.Dilations {
+			if d < 1 || d > 16384 {
+				return nil
+			}
+			warm += 2 * d
+		}
+		count += input*c + len(s.Dilations)*(4*c*c+3*c) + c*s.Head
+		if s.HeadBias {
+			count += s.Head
+		}
+		input = c
+	}
+	if stacks[len(stacks)-1].Head != 1 || len(file.Weights) != count || warm > 65536 {
+		return nil
+	}
+	return &Plan{stacks: stacks, weights: file.Weights, warm: warm}
+}

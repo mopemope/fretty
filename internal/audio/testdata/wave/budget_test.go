@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	probe "github.com/mopemope/fretty.go/internal/audio/testdata/wave/probe"
+	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
@@ -27,7 +27,10 @@ func (mode waveMode) pair(t testing.TB, s dsp.Rig, vector bool) (*dsp.Mono, *dsp
 	t.Helper()
 	build := func() *dsp.Mono {
 		m := dsp.PrepareNAMProbe(t, s, mode.doubled, false)
-		if vector {
+		if m.NAMBackend() != "WaveNet AVX2" {
+			t.Fatalf("expected WaveNet AVX2, got %q", m.NAMBackend())
+		}
+		if !vector {
 			if s.Blocks[0].File != s.Blocks[1].File {
 				t.Fatal("expected identical weights")
 			}
@@ -35,7 +38,7 @@ func (mode waveMode) pair(t testing.TB, s dsp.Rig, vector bool) (*dsp.Mono, *dsp
 			if err != nil {
 				t.Fatal(err)
 			}
-			dsp.InstallWaveProbe(t, m, func() *probe.Model { return vectorModel(t, data) })
+			dsp.InstallWaveProbe(t, m, func() *nam.Model { return waveModel(t, data) })
 		}
 		if mode.doubled && m.OversampleDelay() != 96 || !mode.doubled && m.OversampleDelay() != 0 {
 			t.Fatal("unexpected latency")

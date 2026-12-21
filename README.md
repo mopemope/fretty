@@ -26,7 +26,7 @@ All three replace `~/.local/bin/fretty` by default. Installation needs no sudo a
 
 Examples assume `~/.local/bin` is on your PATH. To run from source, use `make build-audio` for audio or `make build` for offline use. Both write `bin/fretty`. Substitute `./bin/fretty` for `fretty` below.
 
-Run `fretty version` to see `NAM build: A2 SIMD` or `NAM build: Go`. To check which backend a specific model uses, run `fretty model check --file PATH.nam`. Startup and the MODEL row show the active backend. Mixed means the stages use different backends or variants. Use `make build-a2` and `./bin/fretty-a2` to try the SIMD build without installing it.
+Run `fretty version` to see `NAM build: A2 SIMD` or `NAM build: Go`. Both builds automatically use [WaveNet AVX2](docs/architecture.md#wavenet-inference) for supported fixed-width models on AVX2-capable amd64 CPUs. To check which backend a specific model uses, run `fretty model check --file PATH.nam`. Startup and the MODEL row show the active backend. Mixed means the stages use different backends or variants. Use `make build-a2` and `./bin/fretty-a2` to try the A2 build without installing it.
 
 ## Play through your own hardware
 

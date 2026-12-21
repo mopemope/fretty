@@ -42,6 +42,12 @@ The [stereo room](../internal/audio/stereo_room.go) follows guitar output and an
 
 Library selection reloads and checks content against scanned hashes before editing. Draft changes never directly publish processors. [Transitions](../internal/audio/transition.go) use separate probes and playback instances. Keep both generations until acknowledgement. A live 20 ms fade requires compatible latency and sufficient measured dual-processing budget. Warm up delay lines first. Reject faulty candidates. During a fade, mix the rhythm once after the guitar crossfade. The callback transfers the running beat and voices at handoff. The separate admission probe reads only atomic rhythm settings. Missing measurements or insufficient budget use a stopped swap unless an active rhythm keeps the current Rig playing on a normal Library change. On short blocks or overrun during a fade, mute and fall back to restart. Restart muted. Losing focus never restores sound automatically.
 
+## WaveNet inference
+
+The [NAM loader](../internal/dsp/nam.go) validates the whole file with vst3go before selecting a processor. Optional A2 dispatch takes precedence. On amd64 with AVX2, the [WaveNet backend](../internal/wavenet/plan.go) accepts a bounded subset of fixed-width mono models with dense three-tap convolutions, channel counts divisible by four, Tanh or Fasttanh, no gating and no post-stack head. Other models, unsupported CPUs and `-tags=purego` use the existing Go path for these convolutions.
+
+Each build settles its own histories on silence. Only the parsed specification is shared. The [kernel](../internal/wavenet/mac_amd64.s) evaluates four output channels across eight frames, preserving the input order and separate float32 multiplies and adds. Private rows hold the last partial vector. Only actual frames advance history, so a short block requires no extra buffering. [Regression tests](../internal/wavenet/model_test.go) compare float32 bits against the pinned Go engine. The saved Core waveform below covers a separate one-channel model.
+
 <a id="nam-2x"></a>
 ## NAM oversampling
 

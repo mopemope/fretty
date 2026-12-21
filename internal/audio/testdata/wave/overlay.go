@@ -1,5 +1,5 @@
-// Generate a test-only copy of the pinned NAM package under a separate
-// import path. Never modify the module cache or the production import.
+// With no arguments, expose the production route comparisons. The older
+// experimental kernel comparison additionally needs a copy of the NAM package.
 package main
 
 import (
@@ -17,19 +17,23 @@ func check(err error) {
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		panic("usage: overlay NAM_PACKAGE_DIR TEMP_DIR")
-	}
-	src, tmp := os.Args[1], os.Args[2]
 	const dst = "internal/audio/testdata/wave/probe/"
 	const dir = "internal/audio/testdata/wave/"
 	files := map[string]string{
-		"internal/audio/vector_test.go":        dir + "vector_test.go",
 		"internal/dsp/wave_probe.go":           dir + "rig.go",
 		"internal/audio/wave_budget_test.go":   dir + "budget_test.go",
 		"internal/audio/nam_2x_budget_test.go": "internal/audio/testdata/nam_2x_budget_test.go",
 		"internal/dsp/nam_2x_probe.go":         "internal/dsp/nam_2x_core_test.go",
 	}
+	if len(os.Args) == 1 {
+		check(json.NewEncoder(os.Stdout).Encode(map[string]any{"Replace": files}))
+		return
+	}
+	if len(os.Args) != 3 {
+		panic("usage: overlay [NAM_PACKAGE_DIR TEMP_DIR]")
+	}
+	src, tmp := os.Args[1], os.Args[2]
+	files["internal/audio/vector_test.go"] = dir + "vector_test.go"
 	entries, err := os.ReadDir(src)
 	check(err)
 	for _, e := range entries {

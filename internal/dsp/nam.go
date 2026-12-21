@@ -9,6 +9,7 @@ import (
 	"math"
 
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
+	"github.com/mopemope/fretty.go/internal/wavenet"
 )
 
 type namProcessor interface{ Process(in, out []float32) }
@@ -38,8 +39,13 @@ func NewSizedNAM(data []byte, size string) (*Mono, error) {
 
 // Only the parsed specification is reusable. Every build creates fresh
 // history and prewarms a private processor, including the optional A2 path.
+type namFile struct {
+	*nam.File
+	wave *wavenet.Plan
+}
+
 type namSource struct {
-	file *nam.File
+	file *namFile
 	data []byte
 }
 
@@ -67,7 +73,11 @@ func parseNAM(data []byte) (*namSource, error) {
 	if f.SampleRate != 48000 {
 		return nil, fmt.Errorf("effective rate %g Hz", f.SampleRate)
 	}
-	return &namSource{file: f, data: data}, nil
+	file := &namFile{File: f}
+	if f.Architecture == "WaveNet" && len(f.Sizes) == 0 {
+		file.wave = wavenet.Parse(data)
+	}
+	return &namSource{file: file, data: data}, nil
 }
 
 // Budget the entire document before the dependency parses it. Its legacy
@@ -216,6 +226,9 @@ func (src *namSource) build(size string) (*Mono, error) {
 		return nil, fmt.Errorf("Set size to default, smallest or full")
 	}
 	processor, backend := tryA2(src.data, value)
+	if processor == nil && f.wave != nil {
+		processor, backend = f.wave.New(), "WaveNet AVX2"
+	}
 	if processor == nil {
 		var err error
 		processor, err = f.NewSized(value)
@@ -238,7 +251,7 @@ func (src *namSource) build(size string) (*Mono, error) {
 // and discard it after building the probe and playback instances. Only the
 // parsed files are shared, never a processor or its history.
 type RigBuilder struct {
-	files map[string]*nam.File
+	files map[string]*namFile
 }
 
 func (b *RigBuilder) Prepare(r Rig) (*Mono, error)   { return b.prepare(r, 1) }
@@ -253,7 +266,7 @@ func (b *RigBuilder) source(data []byte, hash string) (*namSource, error) {
 	src, err := parseNAM(data)
 	if err == nil {
 		if b.files == nil {
-			b.files = make(map[string]*nam.File)
+			b.files = make(map[string]*namFile)
 		}
 		b.files[hash] = src.file
 	}
