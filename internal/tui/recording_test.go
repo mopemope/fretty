@@ -138,3 +138,24 @@ func TestRecordingSavedWidthAfterFocusLoss(t *testing.T) {
 		t.Fatalf("%q width %d", lines, ansi.StringWidth(strings.Join(lines, "")))
 	}
 }
+
+func TestRecordingSaveVisibleInRhythm(t *testing.T) {
+	p := ampPanel("")
+	p.width, p.height = 38, 10
+	rec := &testRecorder{}
+	p.recorder = rec
+	p.held.Input = 1
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'v')
+	rec.event = recording.Status{Generation: 1, Active: true}
+	applyPackMessage(&p, meterTick{})
+	sendLibrary(&p, tea.KeyF10)
+	sendLibrary(&p, 'v')
+	panelView(t, p, "RHYTHM", "Saving recording")
+	rec.event = recording.Status{Generation: 1, Path: "/home/test/fretty/recordings/take.wav"}
+	applyPackMessage(&p, meterTick{})
+	view := panelView(t, p, "RHYTHM", "Saved take.wav", "Esc Back", "q Quit")
+	if strings.Count(view, "\n") != 9 {
+		t.Fatal(view)
+	}
+}
