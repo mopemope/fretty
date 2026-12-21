@@ -30,7 +30,7 @@ Linux に GNU Make と Go 1.27.5 以降を用意し、リポジトリのルー�
 
 以下の例は `~/.local/bin` が `PATH` に入っている前提です。インストールせずに使う場合は、実機用なら `make build-audio`、オフライン用なら `make build` を実行し、`fretty` を `./bin/fretty` に読み替えてください。どちらも同じ出力先に書きます。
 
-`fretty version` でビルドに含まれる NAM エンジンを確認できます。個別モデルは `fretty model check --file PATH.nam`、演奏中は **MODEL** 行で確認します。複数の方式が混在する場合は **Mixed** と表示されます。
+`fretty version` でビルドに含まれる NAM エンジンを確認できます。AVX2 対応の amd64 環境では、Go 版と A2 版のどちらでも、対応する固定幅モデルに [WaveNet AVX2](docs/architecture.md#wavenet-inference) を自動で使います。個別モデルは `fretty model check --file PATH.nam`、演奏中は **MODEL** 行で確認します。複数の方式が混在する場合は **Mixed** と表示されます。
 
 ## ギターを鳴らす
 

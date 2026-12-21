@@ -49,17 +49,15 @@ Wave8 の 2 倍単独は 4 サイズすべてで予算内。2 倍切替は 64・
 
 ## 再現手順
 
-リポジトリ直下で実行する。時間測定は他のテストと並行させない。通常の CI には検証用 overlay を含めない。
+上の数値は当時の試作の記録。現在の再測定では、`simd=true` は通常ビルドの [WaveNet AVX2](architecture.md#wavenet-inference) を使い、`simd=false` は各段の推論器を固定版 vst3go の Go 実装に差し替える。AVX2 対応の amd64 環境でリポジトリ直下から実行する。時間測定は他のテストと並行させない。通常の CI には検証用 overlay を含めない。
 
 ```sh
 export GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=1
 tmp=$(mktemp -d)
-src=$(go list -f '{{.Dir}}' github.com/meteuix/vst3go/v2/pkg/dsp/nam)
-go run internal/audio/testdata/wave/overlay.go "$src" "$tmp" >"$tmp/wave.json"
-export GOEXPERIMENT=simd
-go test -overlay="$tmp/wave.json" -count=1 -run '^TestWave(Vector|Routes|Handoff)$' ./internal/audio
+go run internal/audio/testdata/wave/overlay.go >"$tmp/wave.json"
+go test -overlay="$tmp/wave.json" -v -count=1 -run '^TestWave(Routes|Handoff)$' ./internal/audio
 go test -overlay="$tmp/wave.json" -run '^$' -bench '^BenchmarkWaveBudget$/./^128$' -benchtime=1000x -count=3 -benchmem ./internal/audio
 go test -overlay="$tmp/wave.json" -v -count=1 -run '^TestWaveAdmission$' ./internal/audio
 go test -overlay="$tmp/wave.json" -run '^$' -bench '^BenchmarkWaveBudget$/./^(64|256|512)$/^2(x|dual)$/^simd=true$' -benchtime=1000x -count=3 -benchmem ./internal/audio
-go test -race -overlay="$tmp/wave.json" -count=1 -run '^TestWave(Routes|Handoff)$' ./internal/audio
+go test -race -overlay="$tmp/wave.json" -v -count=1 -run '^TestWave(Routes|Handoff)$' ./internal/audio
 ```
