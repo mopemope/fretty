@@ -22,6 +22,7 @@ import (
 
 type panel struct {
 	knobCache  *knobCache
+	rackCache  *rackCache
 	setTuning  func(bool)
 	scanCtx    context.Context
 	amp        *AmpPort
@@ -112,6 +113,7 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	// Match the old attenuation at startup, then keep click gain independent.
 	p := panel{
 		knobCache: new(knobCache),
+		rackCache: new(rackCache),
 		tunerNow:  time.Now, tunerA4: tuner.DefaultA4,
 		rigSource: preset, editor: editor{rig: preset.Rig}, click: new(library.DefaultClick(preset.OutputDB)), controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
 		input: preset.InputDB, output: preset.OutputDB,
