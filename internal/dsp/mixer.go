@@ -53,6 +53,22 @@ type branchMixer struct {
 	lag         int
 }
 
+func (m Mixer) gains(b Lane, otherSolo bool) (float32, float32) {
+	if otherSolo && !b.Solo {
+		return 0, 0
+	}
+	// Linear pan preserves the sum when folded to mono. Balance trims
+	// the opposite output after panning; fold both into the matrix.
+	gain := float32(1)
+	if b.Invert {
+		gain = -1
+	}
+	pan := float32(b.Pan*(100+m.Spread)) / 100
+	l := gain * (100 - pan) / 200 * float32(100-max(0, m.Balance)) / 100
+	r := gain * (100 + pan) / 200 * float32(100+min(0, m.Balance)) / 100
+	return l, r
+}
+
 func (m Mixer) prepare(lag int) *branchMixer {
 	m.Left.DelaySamples += max(0, lag)
 	m.Right.DelaySamples += max(0, -lag)
@@ -60,18 +76,8 @@ func (m Mixer) prepare(lag int) *branchMixer {
 		if otherSolo && !b.Solo {
 			return laneState{}
 		}
-		// Linear pan preserves the sum when folded to mono. Balance trims
-		// the opposite output after panning; fold both into the matrix.
-		gain := float32(1)
-		if b.Invert {
-			gain = -1
-		}
-		pan := float32(b.Pan*(100+m.Spread)) / 100
-		return laneState{
-			delay: make([]float32, b.DelaySamples),
-			l:     gain * (100 - pan) / 200 * float32(100-max(0, m.Balance)) / 100,
-			r:     gain * (100 + pan) / 200 * float32(100+min(0, m.Balance)) / 100,
-		}
+		l, r := m.gains(b, otherSolo)
+		return laneState{delay: make([]float32, b.DelaySamples), l: l, r: r}
 	}
 	return &branchMixer{lag: lag, left: compile(m.Left, m.Right.Solo), right: compile(m.Right, m.Left.Solo)}
 }

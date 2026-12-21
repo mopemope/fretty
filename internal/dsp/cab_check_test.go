@@ -52,6 +52,21 @@ func TestCabinetLabel(t *testing.T) {
 	}
 	e.Blocks[3].Bypass = true
 	check("L Cab in NAM / R Cab IR 100%")
+	// Balance cuts an output, not a branch. Both centered branches
+	// still reach the left output, even with the right output muted.
+	mix := Mixer{Balance: -100}
+	rig := Rig{Blocks: blocks, Mixer: &mix}
+	if label := rig.CabinetLabel(e); label != "L Cab in NAM / R Cab IR 100%" {
+		t.Fatal(label)
+	}
+	mix.Left.Pan = 100
+	if label := rig.CabinetLabel(e); label != "L muted / R Cab IR 100%" {
+		t.Fatal(label)
+	}
+	mix.Spread = -100
+	if label := rig.CabinetLabel(e); label != "L Cab in NAM / R Cab IR 100%" {
+		t.Fatal(label)
+	}
 	e.Blocks[0].Mix = 0
 	e.Blocks[1].Mix = .5
 	check("L No active Cab / R Cab IR 50% mixed")

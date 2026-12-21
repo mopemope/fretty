@@ -53,10 +53,10 @@ func (r Rig) CabinetLabel(e Edit) string {
 	left, right := path("left"), path("right")
 	if r.Mixer != nil {
 		m := r.Mixer
-		if m.Left.Solo && !m.Right.Solo || m.Balance == -100 {
+		if l, r := m.gains(m.Right, m.Left.Solo); l == 0 && r == 0 {
 			right = "muted"
 		}
-		if m.Right.Solo && !m.Left.Solo || m.Balance == 100 {
+		if l, r := m.gains(m.Left, m.Right.Solo); l == 0 && r == 0 {
 			left = "muted"
 		}
 	}
