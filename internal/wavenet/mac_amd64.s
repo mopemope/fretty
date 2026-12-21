@@ -14,6 +14,14 @@
 	VADDPS Y11, lo, lo; \
 	VADDPS Y12, hi, hi
 
+#define COLUMN(ptr, offset) \
+	VMOVUPS (ptr)(AX*4), Y8; \
+	VMOVUPS 32(ptr)(AX*4), Y9; \
+	DOT(offset, Y0, Y4); \
+	DOT((offset+4), Y1, Y5); \
+	DOT((offset+8), Y2, Y6); \
+	DOT((offset+12), Y3, Y7)
+
 // Compute four outputs over 16 frames. Every row is private and has
 // chunk slots, so the last tile can extend beyond the active frames.
 TEXT ·mac4AVX2(SB), NOSPLIT, $0-73
@@ -24,6 +32,10 @@ TEXT ·mac4AVX2(SB), NOSPLIT, $0-73
 	MOVQ bias+56(FP), R11
 	MOVQ frames+64(FP), R8
 	MOVBLZX residual+72(FP), R12
+	// Process pairs in order, with a single column for the mono
+	// input or the condition at the end of a dilated convolution.
+	MOVQ CX, R13
+	ANDQ $-2, R13
 	XORQ AX, AX
 frames:
 	VXORPS Y0, Y0, Y0
@@ -36,19 +48,24 @@ frames:
 	VXORPS Y7, Y7, Y7
 	MOVQ DX, R9
 	XORQ BX, BX
+	TESTQ R13, R13
+	JZ last
+	PCALIGN $32
 columns:
 	MOVQ (SI)(BX*8), R10
-	VMOVUPS (R10)(AX*4), Y8
-	VMOVUPS 32(R10)(AX*4), Y9
-	DOT(0, Y0, Y4)
-	DOT(4, Y1, Y5)
-	DOT(8, Y2, Y6)
-	DOT(12, Y3, Y7)
-	ADDQ $16, R9
-	INCQ BX
-	CMPQ BX, CX
+	MOVQ 8(SI)(BX*8), R15
+	COLUMN(R10, 0)
+	COLUMN(R15, 16)
+	ADDQ $32, R9
+	ADDQ $2, BX
+	CMPQ BX, R13
 	JL columns
-
+last:
+	CMPQ BX, CX
+	JE bias
+	MOVQ (SI)(BX*8), R10
+	COLUMN(R10, 0)
+bias:
 	// Match NAM's rounding order: bias + dot, or (input + bias) + dot.
 	VBROADCASTSS 0(R11), Y8
 	VBROADCASTSS 4(R11), Y9

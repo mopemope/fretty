@@ -1,6 +1,8 @@
 package wavenet
 
-const chunk = 256
+// Keep the working set of both phases small during a two-Rig fade.
+// Larger callbacks are processed immediately in consecutive chunks.
+const chunk = 128
 
 // Every row, including the last tap in a history, has space for a full
 // chunk. SIMD can round up to 16 frames without touching caller buffers.
@@ -62,9 +64,7 @@ func (m *matrix) bind(src []row) {
 
 type layer struct {
 	conv, residual matrix
-	history        []float32
-	stride         int
-	pos, dilation  int
+	history        tapHistory
 }
 
 type stack struct {
@@ -102,19 +102,10 @@ func (p *Plan) New() *Model {
 		s.input.bind(x)
 		x = s.x
 		for _, d := range cfg.Dilations {
-			// Keep short delays compact when many phases and rigs are live.
-			// Leave more room between history moves for long dilations.
-			span := chunk + min(7*chunk, max(chunk, 2*d))
-			// Round up to an odd number of 64-byte cache lines so
-			// power-of-two dilations spread channels across cache sets.
-			stride := ((2*d+span+15)/16 | 1) * 16
 			l := layer{
 				conv:     pack(take, c, c, 3, true),
 				residual: pack(take, c, c, 1, true),
-				dilation: d,
-				pos:      2 * d,
-				stride:   stride,
-				history:  make([]float32, c*stride),
+				history:  newTapHistory(c, d, p.warm),
 			}
 			l.conv.rows[3*c] = &m.input[0]
 			l.residual.bind(s.hidden)
@@ -159,7 +150,9 @@ func (m *Model) run(n int) *row {
 		}
 		for j := range s.layers {
 			l := &s.layers[j]
-			l.process(s, n)
+			l.history.stage(s.x, l.conv.rows, n)
+			l.conv.apply(s.hidden, n, false)
+			activate(s.hidden, s.sum, n)
 			// The last stack only returns the accumulated head.
 			if j+1 < len(s.layers) || i+1 < len(m.stacks) {
 				l.residual.apply(s.x, n, true)
@@ -171,24 +164,60 @@ func (m *Model) run(n int) *row {
 	return &head[0]
 }
 
-func (l *layer) process(s *stack, n int) {
-	d, c := l.dilation, len(s.x)
-	pos := l.pos
-	wrap := pos+chunk > l.stride
-	if wrap {
-		pos = 2 * d
+// Each channel has a ring followed by one row of scratch. The three
+// taps always provide a contiguous SIMD input, even across the ring end.
+type tapHistory struct {
+	data          []float32
+	cycle, stride int
+	pos, dilation int
+}
+
+func newTapHistory(channels, d, warm int) tapHistory {
+	// Round two delays up to whole chunks and reserve one incoming
+	// chunk so it cannot overwrite the oldest tap. Offset successive
+	// channels by an extra cache line to spread accesses across sets.
+	cycle := ((2*d+chunk-1)/chunk + 1) * chunk
+	stride := cycle + chunk + 16
+	return tapHistory{
+		data:     make([]float32, channels*stride),
+		cycle:    cycle,
+		stride:   stride,
+		dilation: d,
+		// Start the oldest tap at zero after silent prewarming. Delays
+		// divisible by chunk then need no copies on full-block wraps.
+		pos: (2*d + cycle - warm%cycle) % cycle,
 	}
+}
+
+// stage points the convolution at samples delayed by 2d, d and 0.
+// Only the overflow needs a second copy, bounded by the block length.
+func (t *tapHistory) stage(x []row, rows []*row, n int) {
+	d, c := t.dilation, len(x)
+	pos := t.pos
+	oldest, middle := pos-2*d, pos-d
+	if oldest < 0 {
+		oldest += t.cycle
+	}
+	if middle < 0 {
+		middle += t.cycle
+	}
+	writeOver := pos + n - t.cycle
+	readOver := max(oldest, middle) + n - t.cycle
 	for i := range c {
-		h := l.history[i*l.stride : (i+1)*l.stride]
-		if wrap {
-			copy(h, h[l.pos-2*d:l.pos])
+		h := t.data[i*t.stride : (i+1)*t.stride]
+		copy(h[pos:], x[i][:n])
+		if writeOver > 0 {
+			// A wrapping write also covers any wrapping delayed tap.
+			copy(h, h[t.cycle:t.cycle+writeOver])
+		} else if readOver > 0 {
+			copy(h[t.cycle:], h[:readOver])
 		}
-		copy(h[pos:], s.x[i][:n])
-		l.conv.rows[i] = (*row)(h[pos-2*d:])
-		l.conv.rows[c+i] = (*row)(h[pos-d:])
-		l.conv.rows[2*c+i] = (*row)(h[pos:])
+		rows[i] = (*row)(h[oldest:])
+		rows[c+i] = (*row)(h[middle:])
+		rows[2*c+i] = (*row)(h[pos:])
 	}
-	l.pos = pos + n // only real frames enter the history
-	l.conv.apply(s.hidden, n, false)
-	activate(s.hidden, s.sum, n)
+	t.pos += n
+	if t.pos >= t.cycle {
+		t.pos -= t.cycle
+	}
 }
