@@ -39,7 +39,7 @@ func TestStackedWaveNet(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := Parse(data)
-	if mac4 == nil {
+	if mac2 == nil {
 		if plan != nil {
 			t.Fatal("selected SIMD without a kernel")
 		}
@@ -60,7 +60,7 @@ func TestStackedWaveNet(t *testing.T) {
 	input[0], input[2047] = 64, -64
 	want := make([]float32, len(input))
 	ref.Process(input, want)
-	for _, size := range []int{1, 7, 8, 9, 15, 16, 17, 63, 64, 127, 128, 129, 255, 256, 257, 512, len(input)} {
+	for _, size := range []int{1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 95, 96, 97, 127, 128, 129, 255, 256, 257, 512, len(input)} {
 		m := plan.New()
 		got := slices.Clone(input)
 		m.Process(nil, nil)
@@ -89,7 +89,7 @@ func TestStackedWaveNet(t *testing.T) {
 // so that a stale window or a copy into the adjacent row is visible.
 func TestTapHistory(t *testing.T) {
 	const channels = 2
-	var x [channels]row
+	var x [channels]inputRow
 	var taps [3 * channels]*row
 	sizes := [...]int{chunk, 1, chunk - 1, 17, 64, chunk, 3}
 	sample := func(ch, i int) float32 {
@@ -99,15 +99,24 @@ func TestTapHistory(t *testing.T) {
 		return float32(1 + channels*i + ch)
 	}
 	for _, d := range []int{1, 2, 4, 7, 8, 16, 32, 63, 64, 65, 127, 128, 129, 256, 512, 2051, 16384} {
-		h := newTapHistory(taps[:], d, 2*d+1)
+		h := newTapHistory(taps[:], x[:], d, 2*d+1)
 		for start, j := 0, 0; start < 6*d+8*chunk; j++ {
 			n := sizes[j%len(sizes)]
 			for ch := range x {
+				// Other layers may have overwritten the whole shared row.
+				for i := range x[ch] {
+					x[ch][i] = -1
+				}
 				for i := range n {
-					x[ch][i] = sample(ch, start+i)
+					x[ch].current()[i] = sample(ch, start+i)
 				}
 			}
-			h.stage(x[:], n)
+			h.stage(n)
+			for ch := range x {
+				if taps[2*channels+ch] != x[ch].current() {
+					t.Fatalf("d=%d channel=%d current tap does not use the input row", d, ch)
+				}
+			}
 			for k, tap := range taps {
 				delay := (2 - k/channels) * d
 				for i, got := range tap[:n] {
@@ -126,22 +135,49 @@ func TestTapHistory(t *testing.T) {
 // must not leave the long taps straddling the ring end during playback.
 func TestAlignedTapHistory(t *testing.T) {
 	const warm = 2047
-	var input [1]row
+	var input [1]inputRow
 	var taps [3]*row
 	for _, d := range []int{128, 256, 512} {
-		h := newTapHistory(taps[:], d, warm)
+		h := newTapHistory(taps[:], input[:], d, warm)
 		for left := warm; left > 0; left -= chunk {
-			h.stage(input[:], min(left, chunk))
+			h.stage(min(left, chunk))
 		}
-		for i := range input[0] {
-			input[0][i] = 1
+		for i := range input[0].current() {
+			input[0].current()[i] = 1
 		}
 		for start := 0; start < 2*h.cycle; start += chunk {
-			h.stage(input[:], chunk)
+			h.stage(chunk)
 		}
 		if slices.Contains(h.data[h.cycle:], float32(1)) {
 			t.Fatalf("d=%d used wrap scratch for aligned blocks", d)
 		}
 		clear(input[0][:])
+	}
+}
+
+// The two destinations need not be adjacent. Exercise a final partial
+// tile and ensure that neither store reaches the history prefix.
+func TestResidualRows(t *testing.T) {
+	if mac2 == nil {
+		t.Skip("requires WaveNet AVX2")
+	}
+	var x [2]inputRow
+	var src row
+	for i := range src {
+		src[i] = float32(i + 1)
+		x[0].current()[i] = 3
+		x[1].current()[i] = -4
+	}
+	dst := [2]*row{x[0].current(), x[1].current()}
+	mac2(&dst, []*row{&src}, [][2]float32{{2, -1}}, &[2]float32{1, 2}, chunk-1, true)
+	for i := range chunk - 1 {
+		if dst[0][i] != 4+2*src[i] || dst[1][i] != -2-src[i] {
+			t.Fatalf("wrong residual at frame %d: %g %g", i, dst[0][i], dst[1][i])
+		}
+	}
+	for ch := range x {
+		if *(*row)(x[ch][:chunk]) != (row{}) {
+			t.Fatalf("overwrote history prefix of channel %d", ch)
+		}
 	}
 }

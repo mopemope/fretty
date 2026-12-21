@@ -30,7 +30,7 @@ type Plan struct {
 // file. Reject extra fields, including case aliases and optional extensions,
 // so no additional processing can silently disappear.
 func Parse(data []byte) *Plan {
-	if mac4 == nil {
+	if mac2 == nil {
 		return nil
 	}
 	var file struct {
