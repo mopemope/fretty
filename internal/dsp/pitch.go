@@ -38,6 +38,7 @@ const (
 // 2*hop samples. Only their starting positions depend on the waveform.
 type shifter struct {
 	history                  *[pitchHistory]float32
+	scratch                  *peakScratch
 	down                     bool
 	onset                    downState
 	kernel                   [256][pitchTaps]float32
@@ -59,6 +60,7 @@ func (p Pitch) prepare() *shifter {
 	s.old, s.fresh = s.start+travel, s.start
 
 	if s.down {
+		s.scratch = new(peakScratch)
 		s.start, s.old, s.fresh, s.hop = downStart, downStart, downStart, downHop
 	}
 
@@ -189,15 +191,19 @@ func (s *shifter) matchDown() float64 {
 			if errorAt(int(c.period), energy*.2) > energy*.2 {
 				c.stop()
 			}
+		} else if c.count != 0 {
+			s.trackPeaks()
 		} else {
 			scan(downMaxTravel+1, downPeriod, 4)
 			scan(max(downMaxTravel+1, best-3), min(downPeriod, best+3), 1)
 			if loss < energy*.1 && best > downMaxTravel {
 				c.follow(best, s.drift)
+			} else {
+				s.trackPeaks()
 			}
 		}
 		best, loss = short, shortLoss
-		if travel < downMaxTravel && (c.period == 0 || c.age < 4*downHop) {
+		if travel < downMaxTravel && (c.count == 0 || c.age < 4*downHop) {
 			s.onset.wait = downMaxTravel
 			return s.old
 		}
@@ -213,9 +219,9 @@ func (s *shifter) matchDown() float64 {
 }
 
 type downState struct {
-	chord             chordBank
-	quiet, wait, fade int
-	slope, delay      float64
+	chord                     chordBank
+	quiet, wait, fade, frames int
+	slope, delay              float64
 }
 
 // A new pick can arrive while a chord is still ringing. Compare the
@@ -223,17 +229,19 @@ type downState struct {
 // before the transient arrives. Do not retrigger on the following samples.
 func (s *shifter) trackPick(v float32) {
 	d := &s.onset
+	d.frames = min(peakWindow, d.frames+1)
 	delta := math.Abs(float64(v) - float64(s.history[(s.pos-1)&pitchMask]))
 	if v < .0001 && v > -.0001 {
 		d.quiet = min(downRest, d.quiet+1)
 		if d.quiet == downHop {
+			d.frames = 0
 			d.chord.stop()
 		}
 	} else {
 		if d.quiet == downRest {
 			s.age, s.old, s.fresh = 0, s.start, s.start
 			d.wait, d.fade = 0, 0
-			d.chord.period = 0
+			d.chord.period, d.chord.count, d.frames = 0, 0, 0
 		} else if d.fade == 0 && delta > max(.002, 4*d.slope) && s.old > s.start+downFade {
 			d.fade, d.delay = downFade, s.start
 		}
@@ -262,7 +270,7 @@ func (s *shifter) process(x []float32) bool {
 		if !s.down || s.old != s.fresh {
 			wet = wet*(1-w) + s.read(s.fresh)*w
 		}
-		if s.onset.chord.period != 0 {
+		if s.onset.chord.count != 0 {
 			wet = s.onset.chord.sample(wet, w)
 		}
 		if d := &s.onset; d.fade > 0 {
@@ -272,7 +280,7 @@ func (s *shifter) process(x []float32) bool {
 			wet = wet*weight + s.read(d.delay)*(1-weight)
 			if d.fade == 0 {
 				s.age, s.old, s.fresh, d.wait = 0, d.delay, d.delay, 0
-				d.chord.period = 0
+				d.chord.period, d.chord.count, d.frames = 0, 0, 0
 			}
 			d.delay += s.drift
 		}

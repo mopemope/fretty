@@ -16,7 +16,7 @@ Both presets use 100% shifted guitar. Global bypass and the tuner give you dry s
 
 Switching between −1 and −2 keeps the current sound in the delay line and changes its playback rate at the next block. Turning the effect on from dry fills 96 samples and fades in over 5 ms (7 ms total). Turning it off fades back to dry over 5 ms.
 
-The processor tries short waveform periods first. For a repeating chord it can analyze a longer period without delaying playback by that whole period. It tracks up to 32 harmonics, compensating for phase changes as the read position jumps forward. Pick noise and other unmatched components still follow the short delay line. The correction fades out when the chord changes or the signal falls quiet.
+The processor tries short waveform periods first. For a repeating chord it can analyze a longer period without delaying playback by that whole period. It tracks up to 32 partials, compensating for phase changes as the read position jumps forward. If no common period fits, Tone Down tries to follow several low-frequency peaks independently. This helps low triads and open chords once the strings are ringing. Pick noise and other unmatched components still follow the short delay line. The correction fades out when the chord changes or the signal falls quiet.
 
 A sudden increase in input slope triggers a 40-sample crossfade to a shorter delay so a strong pick can come through over a ringing chord. The two read positions start together after 50 ms below −80 dBFS. Soft attacks can take longer and complex or changing chords may still waver.
 
@@ -27,6 +27,25 @@ In the [library](rig.md) press j and enter, for example, `-7 0.75`. Enter commit
 Processing runs once after the gate before the first stage. The tuner still reads PRE. Dry sound has no latency compensation so attacks may double. See [offline measurements](history-pitch-shift.md).
 
 ## Offline Tone Down measurements
+
+### Low triads and open chords
+
+The [peak tracker](../internal/dsp/chord_peaks.go) uses the last 8,192 input samples (171 ms at 48 kHz). Playback continues while this history fills. It can take longer to acquire a chord, particularly after a strong attack. The tracker averages groups of 16 samples for analysis, applies a Hann window and finds local peaks below 1.5 kHz. A scan runs at most once per eight hops. Diffuse spectra and too many peaks prevent acquisition. High partials can fold into this analysis band, and fast changes or short notes can end before correction settles.
+
+The [voicing test](../internal/dsp/voicing_test.go) starts all strings together with six harmonics per note at amplitudes 0.05/h. After one second, it measures two seconds of output. The table shows the percentage of energy remaining after two passes subtracting the expected shifted partials, before (4b2a81c) and after adding peak tracking. Nearby partials can inflate this estimate. Smaller values indicate more energy at the targets. They do not measure perceived quality.
+
+| Voicing | Half step | Full step |
+|---|---:|---:|
+| E2 G♯2 B2 | 78.52 → 1.10 | 83.97 → 1.43 |
+| G2 B2 D3 | 80.88 → 1.42 | 94.61 → 1.41 |
+| A2 C3 E3 | 78.00 → 1.21 | 90.56 → 3.06 |
+| G 320003 | 84.03 → 1.89 | 85.08 → 1.86 |
+| Am x02210 | 28.79 → 0.85 | 28.06 → 2.05 |
+| Em 022000 | 20.96 → 1.48 | 23.69 → 2.46 |
+
+Each fundamental peaked at its target on a 0.25 Hz grid within ±6 Hz. Maximum read lag including startup was 14.40 ms across these cases. A separate strum with 10 ms between strings, a half-to-full step switch and a G to Am change produced identical samples in 37- and 512-frame blocks. A low E repick over Am peaked after 59 and 63 samples respectively.
+
+For open G rounded to half-Hz spacing, a single synthetic NAM and 256-tap IR at 128 frames, median mean block time rose from 21.8 to 27.5 µs at −1 and 23.0 to 27.9 µs at −2. Median p99 rose from 62.0 to 66.3 µs and 63.1 to 65.9 µs. The maximum after the change was 124.2 µs. Each shift used three runs of 4,000 blocks on Linux amd64, Ryzen 9 4900HS, Go 1.27.5, GOMAXPROCS=1, without race instrumentation. Both versions reported zero overruns and zero allocations per block. These timings exclude device scheduling and round-trip latency.
 
 ### Continuous playing and attacks
 
@@ -83,7 +102,7 @@ The table shows median p99 processing time as a percentage of each block period 
 
 At 128 frames the median single-path means were 36.6, 56.4 and 61.9 µs per block. With the same chord benchmark on e30b0ce, both shifted paths measured 43.2 µs each. All runs reported 0 allocs/op after warmup. One of 144,000 blocks exceeded its deadline (−2, single, 128 frames, 3.98 ms vs 2.67 ms). Three further runs of 10,000 blocks each in that configuration had no misses. The cause is unknown. Timing varies and these results cannot predict device XRUNs or the cost of a particular capture.
 
-The search rejects candidates once their partial squared error reaches the best complete error. Identical read positions share one 32-tap interpolation. A new shift prepares about 68 KiB of history and coefficients off the audio thread. Only one shifter runs per Rig during an edit.
+The search rejects candidates once their partial squared error reaches the best complete error. Identical read positions share one 32-tap interpolation. A new shift prepares about 68 KiB of history and coefficients off the audio thread. Tone Down also reserves 10 KiB of FFT scratch per shifter. Only one shifter runs per Rig during an edit.
 
 ### Reproducing the benchmarks
 
@@ -91,7 +110,7 @@ The search rejects candidates once their partial squared error reaches the best 
 export GOWORK=off GOTOOLCHAIN=local
 CGO_ENABLED=0 go test -v -count=1 -run 'PitchChord|ToneDown|TestChord' ./internal/dsp ./internal/tui
 CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkChord(Bank|Shift)$' -cpu=1 -benchtime=400ms -benchmem -count=5 ./internal/dsp
-CGO_ENABLED=1 go test -run '^$' -bench '^BenchmarkPitchChord$/^(-1|-2)$/128/dual=false' -cpu=1 -benchtime=4000x -benchmem -count=5 ./internal/audio
+CGO_ENABLED=1 go test -run '^$' -bench '^BenchmarkPitch(Chord|OpenG)$/^(-1|-2)$/128/dual=false' -cpu=1 -benchtime=4000x -benchmem -count=5 ./internal/audio
 CGO_ENABLED=0 go test -run '^$' -bench '^BenchmarkPitchMatch$' -benchtime=300ms -count=3 ./internal/dsp
 CGO_ENABLED=1 go test -run '^$' -bench '^BenchmarkPitchChord$' -benchtime=2000x -benchmem -count=3 ./internal/audio
 ```
