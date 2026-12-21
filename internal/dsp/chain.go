@@ -445,74 +445,84 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if s.right {
 			x = right
 		}
+		n := s.wetFrames(len(x), b.Bypass, a.fadeBypass && !c.muted)
 		if s.resampler != nil {
-			s.resampler.alignDry(x, right, c.dry[:len(x)], b.Bypass)
+			s.resampler.alignDry(x, right, c.dry[:len(x)], n)
 		}
-		if b.Bypass {
+		if n > 0 {
+			r := right
+			if r != nil {
+				r = r[:n]
+			}
+			if !s.processWet(x[:n], r, c.dry[:n], b, a, c.muted) {
+				return false
+			}
+		}
+		if b.Bypass && s.ramp.dry == fadeSamples {
+			tail := x[n:]
 			if s.second != nil && !s.merged {
-				copy(right, x)
+				copy(right[n:], tail)
 			}
-			if !s.bypass(c.dry[:len(x)]) {
+			if !s.bypass(c.dry[:len(tail)]) {
 				return false
 			}
-			continue
-		}
-		ramp := &s.ramp
-		ramp.set(a, b.Mix, s.active && !c.muted)
-		s.active = true
-		dry := c.dry[:len(x)]
-		if s.merged && s.second != nil {
-			// Finish R before reusing the dry scratch for L.
-			if ramp.needsDry() {
-				copy(dry, right)
-			}
-			other := *ramp
-			if !other.input(right, s.input) || !s.second.pre.process(right, &a.pre) {
-				return false
-			}
-			s.second.ir.process(right)
-			if !finishStage(right, dry, nil, &s.second.post, a, &other, s.correction) {
-				return false
-			}
-		}
-		if s.resampler == nil && ramp.needsDry() {
-			copy(dry, x)
-		}
-		var monoRight []float32
-		if s.merged && s.model != nil {
-			// Average once before mono processing. Keep R intact for dry Mix.
-			monoRight = right
-			if s.resampler == nil {
-				for j, l := range x {
-					x[j] = float32((float64(l) + float64(right[j])) * .5)
-				}
-			}
-		}
-		if !ramp.input(x, s.input) || !s.pre.process(x, &a.pre) {
-			return false
-		}
-		if s.second != nil && !s.merged {
-			// Serial stereo cab: pre-EQ and dry signal are shared.
-			copy(right, x)
-			other := *ramp
-			s.second.ir.process(right)
-			if !finishStage(right, dry, nil, &s.second.post, a, &other, s.correction) {
-				return false
-			}
-		}
-		if s.ir != nil {
-			s.ir.process(x)
-		} else {
-			s.model.Process(x, x)
-		}
-		if !finishStage(x, dry, monoRight, &s.post, a, ramp, s.correction) {
-			return false
 		}
 	}
 	if mixer != nil && !mixer.process(left, right) {
 		return false
 	}
 	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
+}
+
+func (s *stage) processWet(x, right, dry []float32, b *BlockEdit, a *blockParams, muted bool) bool {
+	ramp := &s.ramp
+	ramp.set(a, b.Mix, s.active && !muted)
+	s.active = true
+	if s.merged && s.second != nil {
+		// Finish R before reusing the dry scratch for L.
+		if ramp.needsDry() {
+			copy(dry, right)
+		}
+		other := *ramp
+		if !other.input(right, s.input) || !s.second.pre.process(right, &a.pre) {
+			return false
+		}
+		s.second.ir.process(right)
+		if !finishStage(right, dry, nil, &s.second.post, a, &other, s.correction) {
+			return false
+		}
+	}
+	if s.resampler == nil && ramp.needsDry() {
+		copy(dry, x)
+	}
+	var monoRight []float32
+	if s.merged && s.model != nil {
+		// Average once before mono processing. Keep R intact for dry Mix.
+		monoRight = right
+		if s.resampler == nil {
+			for j, l := range x {
+				x[j] = float32((float64(l) + float64(right[j])) * .5)
+			}
+		}
+	}
+	if !ramp.input(x, s.input) || !s.pre.process(x, &a.pre) {
+		return false
+	}
+	if s.second != nil && !s.merged {
+		// Serial stereo cab: pre-EQ and dry signal are shared.
+		copy(right, x)
+		other := *ramp
+		s.second.ir.process(right)
+		if !finishStage(right, dry, nil, &s.second.post, a, &other, s.correction) {
+			return false
+		}
+	}
+	if s.ir != nil {
+		s.ir.process(x)
+	} else {
+		s.model.Process(x, x)
+	}
+	return finishStage(x, dry, monoRight, &s.post, a, ramp, s.correction)
 }
 
 func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, ramp *stageRamp, correction float32) bool {
@@ -523,26 +533,31 @@ func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, r
 		if !finite(v) {
 			return false
 		}
-		mix, out := ramp.nextMix(), ramp.out.next()
+		mix, out, bypass := ramp.nextMix(), ramp.out.next(), ramp.nextDry()
 		if monoRight != nil {
-			r := v
-			if mix != 1 {
-				r = v*mix + monoRight[j]*(1-mix)
-			}
-			monoRight[j] = r * out
+			monoRight[j] = stageOutput(v, monoRight[j], mix, out, bypass)
 			if !finite(monoRight[j]) {
 				return false
 			}
 		}
-		if mix != 1 {
-			v = v*mix + dry[j]*(1-mix)
-		}
-		x[j] = v * out
+		x[j] = stageOutput(v, dry[j], mix, out, bypass)
 		if !finite(x[j]) {
 			return false
 		}
 	}
 	return true
+}
+
+// Mix includes OUT even at zero wet. Bypass skips the entire stage.
+func stageOutput(v, dry, mix, out, bypass float32) float32 {
+	if mix != 1 {
+		v = v*mix + dry*(1-mix)
+	}
+	v *= out
+	if bypass != 0 {
+		v = v*(1-bypass) + dry*bypass
+	}
+	return v
 }
 
 func scale(x []float32, gain float32) bool {
@@ -585,7 +600,7 @@ func (s *stage) bypass(scratch []float32) bool {
 			}
 		}
 	}
-	if s.model != nil {
+	if s.model != nil && len(scratch) > 0 {
 		clear(scratch)
 		s.model.Process(scratch, scratch)
 		for _, v := range scratch {

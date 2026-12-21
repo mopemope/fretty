@@ -63,7 +63,7 @@ func (p *panel) editKey(key string) bool {
 		}
 		e.parameter(&v, d)
 		// Out-of-range steps leave the currently published snapshot unchanged.
-		if err := p.controls.UpdateEffects(v); err != nil {
+		if err := p.controls.UpdateLiveEffects(v); err != nil {
 			e.editNotice = effectNotice(err, "Out of range, unchanged")
 			return true
 		}

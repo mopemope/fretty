@@ -117,8 +117,9 @@ type Edit struct {
 	Blocks [8]BlockEdit
 }
 type blockParams struct {
-	in, out   float32
-	pre, post filters
+	fadeBypass bool
+	in, out    float32
+	pre, post  filters
 }
 type plan struct {
 	autoDB float64
@@ -190,7 +191,18 @@ func (c *Controls) Settings() Edit {
 	}
 	return Edit{}
 }
+
+// UpdateEffects applies stage bypass changes immediately.
 func (c *Controls) UpdateEffects(e Edit) error {
+	return c.updateEffects(e, false)
+}
+
+// UpdateLiveEffects crossfades manual stage switches during playback.
+func (c *Controls) UpdateLiveEffects(e Edit) error {
+	return c.updateEffects(e, !c.Muted())
+}
+
+func (c *Controls) updateEffects(e Edit, fadeBypass bool) error {
 	old := c.effects.Load()
 	if old == nil {
 		return errors.New("Missing Rig")
@@ -209,6 +221,14 @@ func (c *Controls) UpdateEffects(e Edit) error {
 			return ErrAutoNAMLive
 		}
 		p.setAuto(old.autoDB)
+	}
+	// Unrelated edits must not interrupt a switch, even if both snapshots
+	// arrive before the next callback.
+	for i := range p.count {
+		p.params[i].fadeBypass = old.params[i].fadeBypass
+		if e.Blocks[i].Bypass != old.Blocks[i].Bypass {
+			p.params[i].fadeBypass = fadeBypass
+		}
 	}
 	p.shift = old.shift
 	if e.Pitch != old.Pitch {

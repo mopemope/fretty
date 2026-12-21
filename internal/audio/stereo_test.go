@@ -56,6 +56,39 @@ func TestStereoRoute(t *testing.T) {
 	check(65, 0, 0)
 }
 
+func TestStereoLiveStageBypass(t *testing.T) {
+	m := prepared(t, stereoRig(t, .5, -2))
+	m.SetMuted(false)
+	var l, r [256]float32
+	if !m.Process(l[:1], nil) {
+		t.Fatal("prime")
+	}
+	e := m.Settings()
+	e.Blocks[0].Bypass = true
+	if err := m.UpdateLiveEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	for i := range l {
+		l[i] = .25
+	}
+	if ok, muted := m.ProcessStereoGeneration(l[:], r[:], l[:], m.Generation()); !ok || muted {
+		t.Fatal("switch")
+	}
+	// Exact midpoint and full dry on both sides of the fade boundary.
+	if l[119] != .1875 || r[119] != -.125 || l[239] != .25 || r[239] != .25 || l[255] != .25 || r[255] != .25 {
+		t.Fatal(l[119], r[119], l[239], r[239], l[255], r[255])
+	}
+	// A wet overflow during re-entry must silence the entire stereo block.
+	e.Blocks[0].Bypass = false
+	if err := m.UpdateLiveEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	l[1] = math.MaxFloat32
+	if ok, _ := m.ProcessStereoGeneration(l[:], r[:], l[:], m.Generation()); ok || l != [256]float32{} || r != [256]float32{} {
+		t.Fatal("fault during fade")
+	}
+}
+
 func TestStereoTail(t *testing.T) {
 	rig := testIRRig(t, 514, []float32{1, 0})
 	rig.Blocks = rig.Blocks[1:]

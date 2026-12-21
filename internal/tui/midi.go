@@ -135,7 +135,7 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			v.Blocks[i].Bypass = !on
-			if err := p.controls.UpdateEffects(v); err != nil {
+			if err := p.controls.UpdateLiveEffects(v); err != nil {
 				return p, nil
 			}
 			p.edits = ampHistory{}
