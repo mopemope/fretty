@@ -130,7 +130,7 @@ func (p *doubleNAM) Process(in, x []float32) {
 
 type resampledNAM interface {
 	namProcessor
-	alignDry([]float32, []float32, []float32, bool)
+	alignDry([]float32, []float32, []float32, int)
 	resetFilters()
 	resetDry()
 }
@@ -148,7 +148,7 @@ func (d *alignedDry) resetDry() { d.dry.filled, d.right.filled = 0, 0 }
 
 // Keep the dry histories running even at full wet and during block bypass.
 // Average the original stereo input before replacing R with its delayed dry.
-func (p *alignedDry) alignDry(x, right, dry []float32, bypass bool) {
+func (p *alignedDry) alignDry(x, right, dry []float32, wetFrames int) {
 	for i, l := range x {
 		dry[i] = p.dry.push(l)
 		if p.right.delay != nil {
@@ -156,7 +156,7 @@ func (p *alignedDry) alignDry(x, right, dry []float32, bypass bool) {
 			right[i] = p.right.push(r)
 			x[i] = float32((float64(l) + float64(r)) * .5)
 		}
-		if bypass {
+		if i >= wetFrames {
 			x[i] = dry[i]
 		}
 	}

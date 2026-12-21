@@ -84,7 +84,7 @@ func (p *panel) toggleBlock(i int) {
 	}
 	edit := p.stageSettings()
 	edit.Blocks[i].Bypass = !edit.Blocks[i].Bypass
-	if err := p.controls.UpdateEffects(edit); err != nil {
+	if err := p.controls.UpdateLiveEffects(edit); err != nil {
 		p.saveNotice = "Stage unchanged"
 	}
 }

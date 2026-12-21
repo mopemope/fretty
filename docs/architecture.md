@@ -30,7 +30,11 @@ For an Amp save, `SessionBlocks` describes the retained assets in processing ord
 
 Loaded Rig cabinet edits prepare a private snapshot through Library and use the same muted restart. A save worker probes a temporary file in the destination directory. Save As uses a new hard link. Overwrite locks the directory for the final version check and rename so cooperating Amp writers cannot both replace the same revision. A successful save returns the published path and hash to the panel. The panel passes that identity along for rollback if the next device open fails.
 
-[The chain](../internal/dsp/chain.go) supports input gain, gate, [pitch](pitch-shift.md), serial NAM and FIR stages, EQ and output gain. Stage Mix blends dry and wet before output gain. Stage bypass skips that gain, clears FIR and EQ tails and advances NAM with silence. Global dry monitoring keeps the wet path warm. Output calibration and normalization are mutually exclusive. A mono chain duplicates output to both sides unless a final stereo IR separates them. Split chains share input, process independent branches and can [mix](branch-mixer.md) before shared post stages. A mono post IR still has separate histories per channel.
+[The chain](../internal/dsp/chain.go) supports input gain, gate, [pitch](pitch-shift.md), serial NAM and FIR stages, EQ and output gain. Stage Mix blends dry and wet before output gain. Stage bypass skips that gain. Global dry monitoring keeps the wet path warm. Output calibration and normalization are mutually exclusive. A mono chain duplicates output to both sides unless a final stereo IR separates them. Split chains share input, process independent branches and can [mix](branch-mixer.md) before shared post stages. A mono post IR still has separate histories per channel.
+
+Manual stage switches use `UpdateLiveEffects` to crossfade between the stage input and its output including Mix and OUT. A reversal starts at the current blend. At full bypass, clear FIR and EQ tails and advance NAM with silence. When reactivating an oversampled NAM, keep delayed dry at unity for the resampler delay before fading in. Muted switches and bypass changes through `UpdateEffects` take effect immediately.
+
+[EQ transitions](../internal/dsp/eq.go) preserve history through the first unchanged sections of the cascade. This keeps the DC blocker settled during master tone edits. From the first changed section onward, the new filters start with empty history.
 
 ## Live guitar processing
 

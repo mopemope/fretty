@@ -171,7 +171,8 @@ func TestConcurrentEffects(t *testing.T) {
 				v.Pitch = Pitch{Semitones: -(i / 30 % 3), Mix: 1}
 			}
 			v.Blocks[0].EQ.Bands[0].Enabled = i%2 == 0
-			if err := m.UpdateEffects(v); err != nil {
+			v.Blocks[0].Bypass = i%5 == 0
+			if err := m.UpdateLiveEffects(v); err != nil {
 				t.Error(err)
 			}
 		}
@@ -226,5 +227,35 @@ func TestEQQueuedEdit(t *testing.T) {
 		if peak != 0 {
 			t.Errorf("block %d: peak difference %g", step, peak)
 		}
+	}
+}
+
+func TestMasterEditPreservesDC(t *testing.T) {
+	rig := Rig{Master: Master{DC: true}, Blocks: []Block{
+		{ID: "amp", Kind: "nam", File: "../nam/testdata/synthetic.nam", Mix: 1},
+	}}
+	m, err := rig.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetMuted(false)
+	// Let the 10 Hz high-pass settle on the synthetic NAM's constant bias.
+	x := make([]float32, 48000)
+	if !m.Process(x, nil) || math.Abs(float64(x[len(x)-1])) > 1e-8 {
+		t.Fatal("DC did not settle")
+	}
+	e := m.Settings()
+	e.Master.Treble++
+	if err := m.UpdateEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Process(x[:4800], nil) {
+		t.Fatal("fault")
+	}
+	// Allow less than one float32 unit of roundoff at full scale.
+	peak := max(slices.Max(x[:4800]), -slices.Min(x[:4800]))
+	t.Logf("peak after Treble edit: %g", peak)
+	if peak > 1e-8 {
+		t.Fatal("DC returned during EQ edit")
 	}
 }

@@ -93,6 +93,11 @@ type equalizer struct {
 func (e *equalizer) startFade(f *filters) {
 	if e.active.filters != *f {
 		e.next = bank{filters: *f}
+		// Only an unchanged prefix has seen the same input. In particular,
+		// keep the DC blocker settled across master tone edits.
+		for i := 0; i < min(e.active.count, f.count) && e.active.sections[i] == f.sections[i]; i++ {
+			e.next.z[i] = e.active.z[i]
+		}
 		e.remaining = fadeSamples
 	}
 }
