@@ -56,9 +56,11 @@ func TestStackedWaveNet(t *testing.T) {
 	for i := range input[:7000] {
 		input[i] = float32(.25 * math.Sin(.0001*float64(i*i)))
 	}
+	// Exercise both signs of the activation beyond its near-linear region.
+	input[0], input[2047] = 64, -64
 	want := make([]float32, len(input))
 	ref.Process(input, want)
-	for _, size := range []int{1, 7, 8, 9, 17, 63, 64, 128, 255, 256, 257, 512, len(input)} {
+	for _, size := range []int{1, 7, 8, 9, 15, 16, 17, 63, 64, 128, 255, 256, 257, 512, len(input)} {
 		m := plan.New()
 		got := slices.Clone(input)
 		m.Process(nil, nil)
