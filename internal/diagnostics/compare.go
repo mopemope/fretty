@@ -86,7 +86,7 @@ func (n *oversampling) UnmarshalJSON(data []byte) error {
 	}, "auto")
 }
 
-func (n oversampling) valid(r *report) bool {
+func (n oversampling) valid(r *report, hasEvents bool) bool {
 	if n.requested != 4 && (n.auto || n.requested != 1 && n.requested != 2) {
 		return false
 	}
@@ -94,7 +94,9 @@ func (n oversampling) valid(r *report) bool {
 		return r.count == 0 && n.applied == nil && n.reason == "none"
 	}
 	if n.applied == nil {
-		return r.mode == "rig" && n.reason == "no_nam"
+		// A cancelled startup preflight emits no applied factor, fault, or device periods.
+		cancelled := r.count == 0 && r.fault == nil && r.in == nil && r.out == nil && !hasEvents && r.dropped == 0 && n.reason == "none"
+		return cancelled || r.mode == "rig" && n.reason == "no_nam"
 	}
 	if *n.applied == n.requested {
 		return n.reason == "none"
@@ -174,7 +176,7 @@ func (r *report) parse(data []byte) error {
 			return invalid
 		}
 	case 3:
-		if r.mode == "bypass" || !r.nam.valid(r) {
+		if r.mode == "bypass" || !r.nam.valid(r, len(events) != 0) {
 			return invalid
 		}
 	}

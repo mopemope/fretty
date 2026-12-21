@@ -35,7 +35,10 @@ func (p panel) rigDestination() string {
 	if p.demoTick != nil {
 		return "Demo session only · o Tones"
 	}
-	if p.amp.RigDir != "" {
+	if p.amp == nil && p.browser != nil {
+		return p.browser.session.Dir
+	}
+	if p.amp != nil && p.amp.RigDir != "" {
 		return p.amp.RigDir
 	}
 	return "."
@@ -202,6 +205,10 @@ func (p panel) saveRigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	preset := p.ampSnapshot()
 	preset.Name = name
 	dir, overwrite := p.rigDestination(), c.overwrite
+	if dir == "" && !overwrite {
+		c.status = "Set rig_dir or model_dir (F2 Paths)"
+		return p, nil
+	}
 	c.loading, c.editing = true, ""
 	return p, func() tea.Msg {
 		saved, err := library.SaveAmpRig(dir, file, preset, overwrite)
@@ -227,6 +234,9 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 	if p.rig != nil {
 		p.rigSource, p.rig = msg.saved, msg.saved.Rig
 		p.name = cleanLabel(msg.saved.Name) + " / RIG"
+		if p.browser != nil {
+			p.browser.original = msg.saved
+		}
 	}
 	p.markAmpClean()
 	p.saveNotice = "Saved " + cleanLabel(msg.file)

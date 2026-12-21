@@ -116,6 +116,9 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 		p.memoryB, p.outputSelected = state.MemoryB, state.OutputSelected
 		s.BeforePreview = nil
 	}
+	if !s.Offline && p.rig != nil {
+		p.markAmpClean()
+	}
 }
 
 func (b *browser) interruptSwitch() {
@@ -703,11 +706,13 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 	if quit || dirty {
 		p.mute(true)
 	}
+	if quit {
+		b.interruptSwitch()
+	}
 	if dirty && b.exitAction == "" {
 		b.exitAction = "back"
 		if quit {
 			b.exitAction = "quit"
-			b.interruptSwitch()
 		}
 		return p, nil
 	}
@@ -720,8 +725,10 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 	}
 	b.exitAction = ""
 	if quit {
-		p.quitting = true
-		return p, tea.Quit
+		if dirty {
+			b.draft = library.Draft{Preset: library.Clone(b.savedPreset)}
+		}
+		return p.requestQuit(false)
 	}
 	b.visible = false
 	p.setPlayView(p.playView)

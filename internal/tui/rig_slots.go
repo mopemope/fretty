@@ -77,7 +77,7 @@ func (p panel) quickRig(index int) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	// Share the admission and rhythm policy with MIDI Program Change.
-	return p.applyRig(&target)
+	return p.guardKeyboardRigRecall(target, func(p panel) (tea.Model, tea.Cmd) { return p.applyRig(&target) })
 }
 
 func (p *panel) openRigSlots() {
@@ -193,11 +193,24 @@ func (p panel) recallSlot() (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	p.rigSlots = nil
-	if p.clicking && !b.session.Offline {
-		return p.applyRig(&target)
+	return p.guardKeyboardRigRecall(target, func(p panel) (tea.Model, tea.Cmd) {
+		if p.clicking && !p.browser.session.Offline {
+			return p.applyRig(&target)
+		}
+		p.mute(true)
+		return p.prepareTarget(recallRigSlot, &target)
+	})
+}
+
+func (p panel) guardKeyboardRigRecall(target library.Entry, resume func(panel) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
+	if !p.browser.visible && p.ampUnsaved() {
+		if p.clicking {
+			p.saveNotice = "Unsaved Rig · Save or mute before recall"
+			return p, nil
+		}
+		return p.askEdits("Recall "+cleanLabel(target.Name), resume)
 	}
-	p.mute(true)
-	return p.prepareTarget(recallRigSlot, &target)
+	return resume(p)
 }
 
 func (p panel) rigSlotLines(state string) []string {

@@ -82,9 +82,19 @@ func (r *stereoRoom) reset() {
 	}
 }
 
+const roomFadeFrames = 240
+
+func (r *stereoRoom) resetMuted(dry bool) {
+	r.reset()
+	r.dryFrames = 0
+	if dry {
+		r.dryFrames = roomFadeFrames
+	}
+}
+
 // Follow the 5 ms guitar bypass fade instead of truncating the tail.
 func (r *stereoRoom) process(left, right []float32, dry bool) bool {
-	const fade = 240
+	const fade = roomFadeFrames
 	for i, l := range left {
 		if dry && r.dryFrames == fade {
 			return true

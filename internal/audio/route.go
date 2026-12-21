@@ -138,10 +138,10 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 		}
 	}
 	if r.room != nil {
-		if muted || !ok {
-			r.room.reset()
+		if dry := gen%2 != 0 || mono.Bypassed(); muted || !ok {
+			r.room.resetMuted(dry)
 		} else {
-			ok = r.room.process(samples, right, gen%2 != 0 || mono.Bypassed())
+			ok = r.room.process(samples, right, dry)
 		}
 	}
 	if ok && !muted {

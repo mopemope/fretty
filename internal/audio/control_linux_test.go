@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mopemope/fretty.go/internal/config"
+	diagread "github.com/mopemope/fretty.go/internal/diagnostics"
 	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
@@ -331,6 +332,19 @@ func TestOversampleCancelIsNotModelFailure(t *testing.T) {
 	ctx := &cancelAfter{Context: context.Background(), n: 2}
 	if err := runStream(ctx, cfg, nil, io.Discard, true, d, nil, nil, start, nil, nil); err != nil || d.fault.Kind != "" || ctx.calls.Load() < 3 {
 		t.Fatal(err, d.fault, ctx.calls.Load())
+	}
+
+	pathReport := filepath.Join(t.TempDir(), "cancelled.json")
+	f, err := os.Create(pathReport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.finish(f, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	var compared bytes.Buffer
+	if err := diagread.Compare(&compared, []string{pathReport, pathReport}); err != nil {
+		t.Fatalf("cannot read cancelled preflight report: %v", err)
 	}
 
 	// The Library session prepares through the same 2x preflight.

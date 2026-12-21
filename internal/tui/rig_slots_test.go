@@ -237,3 +237,35 @@ func TestRigSlotsOfflineAndBlocked(t *testing.T) {
 		t.Fatal(p.View().Content)
 	}
 }
+
+func TestRegressionSlotRecallKeepsAmpEdits(t *testing.T) {
+	for _, quick := range []bool{false, true} {
+		p, s, entry := rigSlotPanel(t)
+		if err := s.AssignRigSlot(0, entry); err != nil {
+			t.Fatal(err)
+		}
+		sendLibrary(&p, tea.KeyRight)
+		checkUnsaved(t, p, true)
+		if quick {
+			sendLibrary(&p, tea.KeyF12)
+		}
+		recall := func() tea.Cmd {
+			if quick {
+				return sendLibrary(&p, tea.KeyF2)
+			}
+			sendLibrary(&p, tea.KeyF11)
+			return sendLibrary(&p, tea.KeyEnter)
+		}
+		if cmd := recall(); cmd != nil || p.confirm == nil || s.Next != nil {
+			t.Fatalf("quick=%v started a switch without confirmation", quick)
+		}
+		sendLibrary(&p, tea.KeyEsc)
+		checkUnsaved(t, p, true)
+		if cmd := recall(); cmd != nil || p.confirm == nil {
+			t.Fatal("missing second confirmation")
+		}
+		if cmd := sendLibrary(&p, 'd'); cmd == nil {
+			t.Fatal("explicit discard did not start the switch")
+		}
+	}
+}
