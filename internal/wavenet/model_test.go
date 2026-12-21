@@ -155,29 +155,62 @@ func TestAlignedTapHistory(t *testing.T) {
 	}
 }
 
-// The two destinations need not be adjacent. Exercise a final partial
-// tile and ensure that neither store reaches the history prefix.
+// Check two pairs of nonadjacent destinations and a partial final tile.
+// The kernel may pad the tile but must not write into any history prefix.
 func TestResidualRows(t *testing.T) {
 	if mac2 == nil {
 		t.Skip("requires WaveNet AVX2")
 	}
-	var x [2]inputRow
+	var x [4]inputRow
 	var src row
+	dst := []*row{x[0].current(), x[1].current(), x[2].current(), x[3].current()}
 	for i := range src {
 		src[i] = float32(i + 1)
-		x[0].current()[i] = 3
-		x[1].current()[i] = -4
-	}
-	dst := [2]*row{x[0].current(), x[1].current()}
-	mac2(&dst, []*row{&src}, [][2]float32{{2, -1}}, &[2]float32{1, 2}, chunk-1, true)
-	for i := range chunk - 1 {
-		if dst[0][i] != 4+2*src[i] || dst[1][i] != -2-src[i] {
-			t.Fatalf("wrong residual at frame %d: %g %g", i, dst[0][i], dst[1][i])
+		for ch := range dst {
+			dst[ch][i] = float32(ch + 1)
 		}
 	}
+	weights := [][2]float32{{2, -1}, {-3, 4}}
+	bias := []float32{1, 2, -1, -2}
+	mac2(dst, []*row{&src}, weights, bias, chunk-1, true)
 	for ch := range x {
+		for i := range chunk - 1 {
+			want := float32(ch+1) + bias[ch] + weights[ch/2][ch%2]*src[i]
+			if got := dst[ch][i]; got != want {
+				t.Fatalf("channel=%d frame=%d got=%g want=%g", ch, i, got, want)
+			}
+		}
 		if *(*row)(x[ch][:chunk]) != (row{}) {
 			t.Fatalf("overwrote history prefix of channel %d", ch)
+		}
+	}
+}
+
+// The last input can be the unpaired condition. Check that its weight
+// advances to the next output pair and resets for the next frame tile.
+func TestMatrixLastColumn(t *testing.T) {
+	if mac2 == nil {
+		t.Skip("requires WaveNet AVX2")
+	}
+	for _, width := range []int{4, 16, 64} {
+		for _, cols := range []int{width, 3*width + 1} {
+			src := rowPointers(make([]row, cols))
+			dst := rowPointers(make([]row, width))
+			weights := make([][2]float32, (width/2)*cols)
+			for ch := range dst {
+				weights[(ch/2+1)*cols-1][ch%2] = float32(ch + 1)
+			}
+			for i := range chunk {
+				src[cols-1][i] = float32(i + 1)
+			}
+			mac2(dst, src, weights, make([]float32, width), chunk, false)
+			for ch, out := range dst {
+				for i, got := range out {
+					if want := float32((ch + 1) * (i + 1)); got != want {
+						t.Fatalf("width=%d cols=%d ch=%d frame=%d got=%g want=%g", width, cols, ch, i, got, want)
+					}
+				}
+			}
 		}
 	}
 }
