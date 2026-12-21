@@ -101,6 +101,15 @@ func testPitchFade(t *testing.T, spec dsp.Rig) {
 // Continuous input across block boundaries exercises chord tracking.
 // Precompute the signal outside the timed loop.
 func BenchmarkPitchChord(b *testing.B) {
+	benchmarkPitchVoicing(b, []float64{110, 138.5, 165})
+}
+
+// Open G at half-Hz spacing exercises independent partial tracking.
+func BenchmarkPitchOpenG(b *testing.B) {
+	benchmarkPitchVoicing(b, []float64{98, 123.5, 147, 196, 247, 392})
+}
+
+func benchmarkPitchVoicing(b *testing.B, notes []float64) {
 	spec := testRig(b, 256, .5)
 	for _, semi := range []int{0, -1, -2} {
 		spec.Pitch = dsp.Pitch{Semitones: semi, Mix: 1}
@@ -112,7 +121,7 @@ func BenchmarkPitchChord(b *testing.B) {
 					in := make([]byte, 96000*8)
 					for i := range 96000 {
 						var v float64
-						for _, hz := range []float64{110, 138.5, 165} {
+						for _, hz := range notes {
 							for h := 1; h <= 6; h++ {
 								v += .1 / float64(h) * math.Sin(2*math.Pi*hz*float64(h*i)/48000)
 							}
