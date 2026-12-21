@@ -308,7 +308,7 @@ func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, edit
 	var total int64
 	var walk func(string, int) error
 	walk = func(path string, depth int) error {
-		f, err := os.Open(path)
+		f, err := openScanDir(path)
 		if depth > 0 && errors.Is(err, fs.ErrNotExist) {
 			return nil // Removed after its parent was listed.
 		}

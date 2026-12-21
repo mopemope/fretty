@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 
 	tea "charm.land/bubbletea/v2"
@@ -75,6 +76,9 @@ func (p panel) finishDownloads(msg downloadResult) (tea.Model, tea.Cmd) {
 	c.dl = downloadList{downloadsScanned: true, id: c.dl.id, downloads: msg.downloads, zips: msg.zips}
 	if msg.err != nil {
 		c.dl.downloads, c.dl.zips, c.dl.downloadErr = nil, 0, "Download folder unavailable"
+		if errors.Is(msg.err, library.ErrDownloadEntries) {
+			c.dl.downloadErr = "Download folder has too many entries"
+		}
 	}
 	return p, nil
 }

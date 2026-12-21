@@ -49,8 +49,7 @@ func parseNAM(data []byte) (*namSource, error) {
 	}
 	// Parse defaults a missing sample rate to 48 kHz. Require it explicitly.
 	var hdr struct {
-		Rate   float64        `json:"sample_rate"`
-		Config jsontext.Value `json:"config"`
+		Rate float64 `json:"sample_rate"`
 	}
 	if err := json.Unmarshal(data, &hdr); err != nil {
 		return nil, err
@@ -58,14 +57,8 @@ func parseNAM(data []byte) (*namSource, error) {
 	if hdr.Rate != 48000 {
 		return nil, fmt.Errorf("expected explicit 48000 Hz, got %g", hdr.Rate)
 	}
-	if hdr.Config != nil {
-		work, err := namWork(jsontext.NewDecoder(bytes.NewReader(hdr.Config)))
-		if err != nil {
-			return nil, err
-		}
-		if !(work <= maxNAMWork) {
-			return nil, errNAMConfig
-		}
+	if err := checkNAMWork(data, maxNAMWork); err != nil {
+		return nil, err
 	}
 	f, err := nam.Parse(data)
 	if err != nil {
@@ -75,6 +68,20 @@ func parseNAM(data []byte) (*namSource, error) {
 		return nil, fmt.Errorf("effective rate %g Hz", f.SampleRate)
 	}
 	return &namSource{file: f, data: data}, nil
+}
+
+// Budget the entire document before the dependency parses it. Its legacy
+// JSON decoder accepts case variants of model wrapper fields, including
+// nested models; checking only the exact top-level "config" misses those.
+func checkNAMWork(data []byte, cap float64) error {
+	work, err := namWork(jsontext.NewDecoder(bytes.NewReader(data)))
+	if err != nil {
+		return err
+	}
+	if !(work <= cap) {
+		return errNAMConfig
+	}
+	return nil
 }
 
 // maxNAMWork bounds the float32 values that parsing may allocate, about
