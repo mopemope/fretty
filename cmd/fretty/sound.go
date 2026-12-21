@@ -53,6 +53,7 @@ func checkSound(w io.Writer, p config.Preset, m *dsp.Mono) error {
 		return fmt.Errorf("Rig measurement failed (%s)", v.Code)
 	}
 	fmt.Fprintf(w, "Peak L/R %.5g %.5g · clips %d/%d · RMS L/R %.5g %.5g\n", v.Left.Peak, v.Right.Peak, v.Left.Clips, v.Right.Clips, v.Left.RMS, v.Right.RMS)
+	fmt.Fprintf(w, "Integrated %s LUFS · true peak %.2f dBTP\n", metric(v.LUFS), 20*math.Log10(v.TruePeak))
 	corr := "n/a"
 	if v.Correlation != nil {
 		corr = fmt.Sprintf("%+.4f", *v.Correlation)

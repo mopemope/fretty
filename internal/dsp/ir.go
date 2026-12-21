@@ -29,6 +29,10 @@ func decodeIR(w []byte) ([][]float32, error) {
 	return decodeWave(w, maxTaps)
 }
 func decodeWave(w []byte, limit int) ([][]float32, error) {
+	return decodeSamples(w, limit, false)
+}
+
+func decodeSamples(w []byte, limit int, di bool) ([][]float32, error) {
 	le := binary.LittleEndian
 	if len(w) < 12 || string(w[:4]) != "RIFF" || string(w[8:12]) != "WAVE" || uint64(le.Uint32(w[4:])) != uint64(len(w)-8) {
 		return nil, errWave
@@ -57,17 +61,28 @@ func decodeWave(w []byte, limit int) ([][]float32, error) {
 		}
 		rest = rest[end:]
 	}
-	if len(format) != 16 && !(len(format) == 18 && le.Uint16(format[16:]) == 0) {
+	// Some recorders wrap even mono PCM24 in WAVE_FORMAT_EXTENSIBLE.
+	// Only accept full-width PCM/float subtypes for explicitly selected DI.
+	var kind uint16
+	if di && len(format) == 40 && le.Uint16(format) == 0xfffe {
+		if le.Uint16(format[16:]) != 22 || le.Uint16(format[18:]) != le.Uint16(format[14:]) ||
+			string(format[26:]) != "\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71" {
+			return nil, errWave
+		}
+		kind = le.Uint16(format[24:])
+	} else if len(format) != 16 && !(len(format) == 18 && le.Uint16(format[16:]) == 0) {
 		return nil, errWave
+	} else {
+		kind = le.Uint16(format)
 	}
-	kind, bits := le.Uint16(format), le.Uint16(format[14:])
+	bits := le.Uint16(format[14:])
 	if !(kind == 1 && (bits == 16 || bits == 24) || kind == 3 && bits == 32) {
 		return nil, errWave
 	}
 	width := int(bits / 8)
 	channels := int(le.Uint16(format[2:]))
 	stride := channels * width
-	if (channels != 1 && channels != 2) || le.Uint32(format[4:]) != 48000 || le.Uint32(format[8:]) != 48000*uint32(stride) || int(le.Uint16(format[12:])) != stride || len(data) == 0 || len(data)%stride != 0 {
+	if (channels != 1 && (di || channels != 2)) || le.Uint32(format[4:]) != 48000 || le.Uint32(format[8:]) != 48000*uint32(stride) || int(le.Uint16(format[12:])) != stride || len(data) == 0 || len(data)%stride != 0 {
 		return nil, errWave
 	}
 	if len(data)/stride > limit {
@@ -213,4 +228,19 @@ func (f *fir) scalar(x []float32) {
 		}
 		x[i] = float32(sum)
 	}
+}
+
+// ReadDI accepts an explicitly selected dry guitar take. Reject stereo
+// (including final mix recordings) rather than guessing a capture channel.
+func ReadDI(path string) ([]float32, error) {
+	const frames = 30 * 48000
+	data, err := readAsset(path, 4*frames+65536, errors.New("Dry WAV too large (30 seconds maximum)"))
+	if err != nil {
+		return nil, err
+	}
+	channels, err := decodeSamples(data, frames, true)
+	if err != nil || len(channels) != 1 {
+		return nil, errors.New("Use a 48 kHz mono dry WAV up to 30 seconds (PCM16, PCM24 or float32)")
+	}
+	return channels[0], nil
 }

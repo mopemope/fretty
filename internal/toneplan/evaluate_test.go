@@ -54,6 +54,9 @@ func TestEvaluate(t *testing.T) {
 		t.Fatal(r)
 	}
 	a := r.Measurements
+	if a[0].LUFS == nil || a[0].TruePeak < max(a[0].Left.Peak, a[0].Right.Peak) {
+		t.Fatal("missing offline levels")
+	}
 	if len(a[0].Sections) != 6 || a[0].Sections[5].Name != "silence" || !reflect.DeepEqual(a[0].Sections, a[2].Sections) {
 		t.Fatal("inconsistent section measurements")
 	}

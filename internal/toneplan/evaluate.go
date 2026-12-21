@@ -18,6 +18,8 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
+	LUFS        *float64  `json:"integrated_lufs,omitempty"`
+	TruePeak    float64   `json:"true_peak"`
 	Sections    []Section `json:"sections,omitempty"`
 	Correlation *float64  `json:"correlation,omitempty"`
 	MonoRMS     float64   `json:"mono_rms"`
@@ -127,6 +129,7 @@ func measure(ctx context.Context, m *dsp.Mono, dry []float32) Measurement {
 	m.SetMuted(false)
 	var l, r [128]float32
 	var stats stereoStats
+	var meter levelMeter
 	var bands [2]bandState
 	var sections []Section
 	for _, part := range riff.Sections() {
@@ -140,6 +143,7 @@ func measure(ctx context.Context, m *dsp.Mono, dry []float32) Measurement {
 				return Measurement{Code: "processing_failed"}
 			}
 			stats.add(l[:n], r[:n])
+			meter.add(l[:n], r[:n])
 			for k := range n {
 				section.add(l[k], r[k], part.End-part.Start, &bands)
 			}
@@ -149,6 +153,7 @@ func measure(ctx context.Context, m *dsp.Mono, dry []float32) Measurement {
 	result := stats.result()
 	if result.Code != "non_finite" {
 		result.Sections = sections
+		result.LUFS, result.TruePeak = meter.finish()
 	}
 	return result
 }

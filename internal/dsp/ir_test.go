@@ -237,3 +237,33 @@ func TestStereoWave(t *testing.T) {
 		}
 	}
 }
+
+func TestDryExtensible(t *testing.T) {
+	// Two signed PCM24 samples (-1 and 0.5) with a mono extensible header.
+	w := make([]byte, 74)
+	copy(w, "RIFF")
+	copy(w[8:], "WAVEfmt ")
+	copy(w[60:], "data")
+	for i, v := range map[int]int{4: 66, 16: 40, 24: 48000, 28: 144000, 40: 4, 44: 1, 64: 6} {
+		binary.LittleEndian.PutUint32(w[i:], uint32(v))
+	}
+	for i, v := range map[int]int{20: 65534, 22: 1, 32: 3, 34: 24, 36: 22, 38: 24} {
+		binary.LittleEndian.PutUint16(w[i:], uint16(v))
+	}
+	copy(w[48:], []byte{0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113})
+	w[70], w[73] = 128, 64
+	x, err := decodeSamples(w, 2, true)
+	if err != nil || !slices.Equal(x[0], []float32{-1, .5}) {
+		t.Fatal(x, err)
+	}
+	if _, err := decodeIR(w); err == nil {
+		t.Fatal("changed IR acceptance")
+	}
+	if _, err := decodeSamples(w, 1, true); err == nil {
+		t.Fatal("ignored dry length")
+	}
+	w[59]++
+	if _, err := decodeSamples(w, 2, true); err == nil {
+		t.Fatal("unknown subtype")
+	}
+}
