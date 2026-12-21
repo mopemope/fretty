@@ -5,17 +5,84 @@ package audio
 import (
 	"bytes"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/mopemope/fretty.go/internal/dsp"
 	"golang.org/x/sys/cpu"
 )
 
-func TestWaveNetDispatch(t *testing.T) {
-	backend := "Go"
+func expectedWaveNetBackend() string {
 	if cpu.X86.HasAVX2 {
-		backend = "WaveNet AVX2"
+		return "WaveNet AVX2"
 	}
+	return "Go"
+}
+
+// The old and next Rig can share a parsed model. Their two phases and
+// their convolution histories must stay independent throughout an overlap.
+func TestWaveNet2xOverlap(t *testing.T) {
+	path := budgetWaveNet(t, 8)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Explicitly spelling out the default group count selects the pinned
+	// Go processor with the same weights and dense convolutions.
+	ref := filepath.Join(t.TempDir(), "reference.nam")
+	data = bytes.Replace(data, []byte(`"gated":false`), []byte(`"gated":false,"groups_input":1`), 1)
+	if err := os.WriteFile(ref, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var builder dsp.RigBuilder
+	prepare := func(file, backend string) *dsp.Mono {
+		t.Helper()
+		m, err := builder.Prepare2x(dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: file, Mix: 1}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.NAMBackend() != backend || m.OversampleDelay() != 48 {
+			t.Fatalf("backend=%s delay=%d", m.NAMBackend(), m.OversampleDelay())
+		}
+		m.SetMuted(false)
+		return m
+	}
+	backend := expectedWaveNetBackend()
+	const frames = 4099
+	var in, want [2][frames]float32
+	pair := [2]*dsp.Mono{prepare(path, backend), prepare(path, backend)}
+	for r := range pair {
+		for i := range in[r][:frames-512] {
+			in[r][i] = float32(.4 * math.Sin(.0001*float64((r+1)*i*i)))
+		}
+		if !prepare(ref, "Go").Process(want[r][:], in[r][:]) {
+			t.Fatal("reference failed")
+		}
+	}
+	if want[0] == want[1] {
+		t.Fatal("reference streams must differ")
+	}
+	sizes := [...]int{128, 15, 16, 17, 1, 255, 256, 257, 512}
+	for start, j := 0, 0; start < frames; j++ {
+		end := min(start+sizes[j%len(sizes)], frames)
+		for r, m := range pair {
+			x := in[r][start:end:end]
+			if !m.Process(x, x) {
+				t.Fatalf("rig %d failed at %d", r, start)
+			}
+			for i, v := range x {
+				if math.Float32bits(v) != math.Float32bits(want[r][start+i]) {
+					t.Fatalf("rig %d frame %d got %g want %g", r, start+i, v, want[r][start+i])
+				}
+			}
+		}
+		start = end
+	}
+}
+
+func TestWaveNetDispatch(t *testing.T) {
+	backend := expectedWaveNetBackend()
 	t.Log("expected backend", backend)
 	for _, width := range []int{8, 16} {
 		data := waveData(t, width)
