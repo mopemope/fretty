@@ -1,5 +1,7 @@
 # FretTTY
 
+English · [日本語](README.ja.md)
+
 **Experimental guitar amp for Linux.** Play through a local Neural Amp Modeler (NAM) capture, build a Rig in the terminal and watch input and output peaks. Supply your own NAM files and any impulse responses (IRs) you want to use. The silent demo and dry input need neither.
 
 [Silent demo](#try-without-audio) · [Install](#install-on-linux) · [Connect your guitar](#play-through-your-own-hardware) · [Guides](#guides) · [Troubleshooting](#troubleshooting)
