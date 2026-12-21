@@ -217,6 +217,34 @@ func TestDeviceModelPathKeepsSymlinkParent(t *testing.T) {
 	}
 }
 
+func TestConfigPathsFollowSymlinkParent(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.MkdirAll(filepath.Join(real, "child"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real/child", filepath.Join(root, "jump")); err != nil {
+		t.Fatal(err)
+	}
+	body := strings.Replace(string(example), `model_file = ""`, `model_file = "capture.nam"`, 1)
+	if err := os.WriteFile(filepath.Join(real, "config.toml"), []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for dir, content := range map[string]string{root: "wrong", real: "expected"} {
+		if err := os.WriteFile(filepath.Join(dir, "capture.nam"), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := LoadResolved(root + "/jump/../config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(cfg.ModelFile)
+	if err != nil || string(content) != "expected" {
+		t.Fatalf("model_file %q: want capture next to config, got %q (%v)", cfg.ModelFile, content, err)
+	}
+}
+
 func TestTOMLAudioDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	const minimal = "schema_version = 1\n[audio]\ninput_device = 'in'\noutput_device = 'out'\n"

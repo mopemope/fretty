@@ -326,6 +326,16 @@ func LoadResolved(path string) (Config, error) {
 	}
 	cfg.SourcePath = path
 	base := filepath.Dir(path)
+	// Dir cleans ".." lexically, which can change the parent that the OS
+	// actually used to open the config. Do not resolve the config file itself:
+	// a symlink to a config still uses the directory of the named file.
+	if strings.Contains(path, "/../") {
+		dir, _ := filepath.Split(path)
+		base, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			return Config{}, fmt.Errorf("%q: %w", dir, err)
+		}
+	}
 	for i, dir := range []*string{&cfg.ModelDir, &cfg.IRDir, &cfg.PresetDir, &cfg.RigDir} {
 		cfg.directoryValues[i] = *dir
 		if *dir != "" && !filepath.IsAbs(*dir) {

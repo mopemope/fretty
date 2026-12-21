@@ -264,9 +264,7 @@ func (p panel) rhythmLines(w int, state string) []string {
 	if clip := p.clipHint(); clip != "" {
 		lines = append(lines, clip)
 	}
-	if p.take.Busy() || p.take.Err != nil {
-		lines = append(lines, p.recordingLines(w)...)
-	}
+	lines = append(lines, p.recordingLines(w)...)
 	return append(lines, p.muteKey()+"   Esc Back   q Quit")
 }
 
