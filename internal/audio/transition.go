@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"runtime"
 	"time"
 
 	"github.com/mopemope/fretty.go/internal/config"
@@ -197,6 +198,15 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 
 // Measure an isolated route. A nil second processor measures steady playback.
 func (probe *route) measureBudget(ctx context.Context, b *dsp.Mono, halted func() bool) (bool, error) {
+	if b != nil && b.OversampleFactor() == 2 && probe.active.Load().OversampleFactor() == 2 {
+		return measureDoubleFade(ctx, func() (bool, error) {
+			return probe.runBudget(ctx, b, halted, runtime.Gosched)
+		})
+	}
+	return probe.runBudget(ctx, b, halted, nil)
+}
+
+func (probe *route) runBudget(ctx context.Context, b *dsp.Mono, halted func() bool, yield func()) (bool, error) {
 	n := len(probe.scratch)
 	a := probe.active.Load()
 	a.SetMuted(false)
@@ -215,12 +225,18 @@ func (probe *route) measureBudget(ctx context.Context, b *dsp.Mono, halted func(
 	}
 	// Nearest-rank p99 <= half a period and no missed deadline.
 	period := time.Second * time.Duration(n) / 48000
+	yieldEvery := (overlapSamples + n - 1) / n
 	for range budgetTrials {
 		if c != nil {
 			c.pos = -warmup
 		}
 		limit := fadeBudget{period: period, guard2x: a.OversampleDelay() > 0}
 		for i := -32 - (warmup+n-1)/n; i < budgetBlocks; i++ {
+			// Yield between callbacks once per fade's worth of audio
+			// so a long probe can share a Go processor with playback.
+			if yield != nil && i%yieldEvery == 0 {
+				yield()
+			}
 			if ctx.Err() != nil || halted() {
 				return false, nil
 			}

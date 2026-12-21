@@ -323,3 +323,21 @@ func TestOversampleBurstBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestTransitionYieldCancellation(t *testing.T) {
+	a, b := &dsp.Mono{}, &dsp.Mono{}
+	r, err := newRoute(2, 0, 128, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	yields := 0
+	pass, err := r.runBudget(ctx, b, r.halted, func() {
+		yields++
+		cancel()
+	})
+	if err != nil || pass || yields != 1 {
+		t.Fatalf("pass=%t err=%v yields=%d", pass, err, yields)
+	}
+}
