@@ -185,7 +185,7 @@ func TestOversampleDirectFIR(t *testing.T) {
 	for i := range input[:len(input)-256] {
 		input[i] = rng.Float32()*2 - 1
 	}
-	sizes := []int{1, 17, 64, 128, 256, 512, 3}
+	sizes := []int{128, 1, 15, 16, 17, 47, 48, 49, 64, 256, 512, 3}
 	for start, j := 0, 0; start < len(input); j++ {
 		n := min(sizes[j%len(sizes)], len(input)-start)
 		src := input[start : start+n]
@@ -194,7 +194,8 @@ func TestOversampleDirectFIR(t *testing.T) {
 		for i, v := range src {
 			hi[2*i] = 2 * v
 		}
-		up.process(hi)
+		// Keep the reference independent of the shared SIMD FIR.
+		up.scalar(hi)
 		for i := range a {
 			a[i], b[i] = hi[2*i], hi[2*i+1]
 		}
@@ -203,7 +204,7 @@ func TestOversampleDirectFIR(t *testing.T) {
 		for i := range a {
 			hi[2*i], hi[2*i+1] = a[i], b[i]
 		}
-		down.process(hi)
+		down.scalar(hi)
 		got := make([]float32, n)
 		if j%2 == 0 {
 			copy(got, src)

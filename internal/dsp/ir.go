@@ -97,7 +97,53 @@ func decodeWave(w []byte, limit int) ([][]float32, error) {
 	return planes, nil
 }
 
+// dot16 adds a nonempty FIR to 16 adjacent sums. The history must
+// contain at least len(taps)+15 samples in newest-first order.
+var dot16 func(sum *firSums, taps, history []float32)
+
+type firSums [16]float64
+
+// limit is the number of contiguous samples left in both the input
+// and the ring. Only the 16-sample path requires AVX2.
+func firGroup(limit int) int {
+	switch {
+	case limit >= 16 && dot16 != nil:
+		return 16
+	case limit >= 4:
+		return 4
+	default:
+		return 1
+	}
+}
+
+// add accumulates a group in newest-first order. Keeping each sum
+// in float64 lets the decimator insert its center tap between calls.
+func (s *firSums) add(n int, taps, h []float32) {
+	switch n {
+	case 16:
+		dot16(s, taps, h)
+	case 4:
+		a, b, c, d := s[0], s[1], s[2], s[3]
+		for j, k := range taps {
+			v := (*[4]float32)(h[j:])
+			t := float64(k)
+			a += t * float64(v[0])
+			b += t * float64(v[1])
+			c += t * float64(v[2])
+			d += t * float64(v[3])
+		}
+		s[0], s[1], s[2], s[3] = a, b, c, d
+	case 1:
+		sum := s[0]
+		for j, k := range taps {
+			sum += float64(k) * float64(h[j])
+		}
+		s[0] = sum
+	}
+}
+
 type fir struct {
+	sum           firSums
 	tail          *fftTail
 	length        int
 	taps, history []float32
@@ -108,8 +154,9 @@ func newFIR(taps []float32) *fir {
 	return &fir{length: len(taps), taps: taps, history: make([]float32, 2*len(taps))}
 }
 
-// Compute four adjacent outputs together, keeping the original tap order
-// in each sum. The mirrored ring stores the newest input first.
+// Compute adjacent outputs in groups of 16 (AVX2) or four. Each sum
+// keeps the original tap order. Mirror the newest inputs only after
+// the group has consumed all the samples it needs from the old mirror.
 func (f *fir) process(x []float32) {
 	n := len(f.taps)
 	if n < 4 {
@@ -121,34 +168,29 @@ func (f *fir) process(x []float32) {
 			f.pos = n
 		}
 		if f.pos < 4 {
-			// Finish the ring before placing four inputs contiguously.
+			// Finish the ring before placing a group contiguously.
 			m := f.pos
 			f.scalar(x[:m])
 			x = x[m:]
 			continue
 		}
-		f.pos -= 4
-		h := f.history[f.pos : f.pos+n+3]
-		h[3], h[2], h[1], h[0] = x[0], x[1], x[2], x[3]
-		var a, b, c, d float64
-		for j, k := range f.taps {
-			v := (*[4]float32)(h[j:])
-			t := float64(k)
-			a += t * float64(v[3])
-			b += t * float64(v[2])
-			c += t * float64(v[1])
-			d += t * float64(v[0])
+		m := firGroup(min(len(x), f.pos))
+		f.pos -= m
+		h := f.history[f.pos : f.pos+n+m-1]
+		for i, v := range x[:m] {
+			h[m-1-i] = v
 		}
-		// The first three outputs still needed the old mirrored samples.
-		copy(f.history[f.pos+n:f.pos+n+4], h[:4])
-		if f.tail != nil {
-			a += f.tail.step(x[0])
-			b += f.tail.step(x[1])
-			c += f.tail.step(x[2])
-			d += f.tail.step(x[3])
+		clear(f.sum[:m])
+		f.sum.add(m, f.taps, h)
+		copy(f.history[f.pos+n:], h[:m])
+		for i, v := range x[:m] {
+			y := f.sum[m-1-i]
+			if f.tail != nil {
+				y += f.tail.step(v)
+			}
+			x[i] = float32(y)
 		}
-		x[0], x[1], x[2], x[3] = float32(a), float32(b), float32(c), float32(d)
-		x = x[4:]
+		x = x[m:]
 	}
 	f.scalar(x)
 }

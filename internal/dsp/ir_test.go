@@ -24,7 +24,7 @@ func TestFIR(t *testing.T) {
 // Single-sample calls exercise the scalar path. Grouping must preserve
 // every product and the addition order, even across ring and FFT hops.
 func TestFIRGrouped(t *testing.T) {
-	for _, n := range []int{1, 2, 3, 4, 5, 6, 7, 17, 127, 128, 129, 256, 511, 513, 4096} {
+	for _, n := range []int{1, 2, 3, 4, 5, 6, 7, 15, 16, 17, 47, 48, 49, 127, 128, 129, 256, 511, 513, 4096} {
 		taps := make([]float32, n)
 		for i := range taps {
 			taps[i] = float32(.01 * math.Cos(.19*float64(i)))
@@ -50,6 +50,42 @@ func TestFIRGrouped(t *testing.T) {
 					t.Fatalf("taps=%d partitioned=%t sample=%d got %g want %g", n, f.tail != nil, i, v, want[i])
 				}
 			}
+		}
+	}
+}
+
+// The decimator resumes each sum after inserting the even phase.
+// Check the float64 accumulators before conversion to the output format.
+func TestFIRPartialSums(t *testing.T) {
+	taps := make([]float32, namDelay/2)
+	for i := range taps {
+		taps[i] = float32(.31 * math.Sin(float64(i+1)))
+	}
+	for _, limit := range []int{1, 4, 16} {
+		if limit == 16 && dot16 == nil {
+			continue
+		}
+		n := firGroup(limit)
+		if n != limit {
+			t.Fatalf("expected group %d, got %d", limit, n)
+		}
+		h := make([]float32, len(taps)+n-1)
+		for i := range h {
+			h[i] = float32(math.Cos(float64(3 * i)))
+		}
+		var sums firSums
+		for i := range n {
+			sums[i] = float64(i+1) + 1e-10
+		}
+		want := sums
+		for i := range n {
+			for j, tap := range taps {
+				want[i] += float64(tap) * float64(h[i+j])
+			}
+		}
+		sums.add(n, taps, h)
+		if sums != want {
+			t.Fatalf("group %d: got %v want %v", n, sums, want)
 		}
 	}
 }

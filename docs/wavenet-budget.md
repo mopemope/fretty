@@ -49,7 +49,7 @@ Wave8 の 2 倍単独は 4 サイズすべてで予算内。2 倍切替は 64・
 
 ## 再現手順
 
-上の数値は当時の試作の記録。現在の再測定では、`simd=true` は通常ビルドの [WaveNet AVX2](architecture.md#wavenet-inference) を使い、`simd=false` は各段の推論器を固定版 vst3go の Go 実装に差し替える。AVX2 対応の amd64 環境でリポジトリ直下から実行する。時間測定は他のテストと並行させない。通常の CI には検証用 overlay を含めない。
+上の数値は当時の試作の記録。現在の再測定では、`simd=true` は通常ビルドの [WaveNet AVX2](architecture.md#wavenet-inference) を使い、`simd=false` は各段の推論器を固定版 vst3go の Go 実装に差し替える。補間・間引きと Cab IR の FIR は両方で同じ実装を使う。AVX2 対応の amd64 環境でリポジトリ直下から実行する。時間測定は他のテストと並行させない。通常の CI には検証用 overlay を含めない。
 
 AVX2 の変更前後を比べる場合は両リビジョンで同じ条件の `simd=true` を測る。2 倍単独は `2x`、2 倍同士の切替は `2dual`。切替の可否は測定表の中央値からは決められない。`TestWaveAdmission` で本番の事前判定を別に確認する。
 
@@ -62,4 +62,11 @@ go test -overlay="$tmp/wave.json" -run '^$' -bench '^BenchmarkWaveBudget$/./^128
 go test -overlay="$tmp/wave.json" -v -count=1 -run '^TestWaveAdmission$' ./internal/audio
 go test -overlay="$tmp/wave.json" -run '^$' -bench '^BenchmarkWaveBudget$/./^(64|256|512)$/^2(x|dual)$/^simd=true$' -benchtime=1000x -count=3 -benchmem ./internal/audio
 go test -race -overlay="$tmp/wave.json" -v -count=1 -run '^TestWave(Routes|Handoff)$' ./internal/audio
+```
+
+Wave16 の 2 倍同士だけを比較する場合は、上と同じ overlay で次の 2 つを個別に実行する。事前判定のテストは可否を記録する。テストの終了コードだけで判断せず、各回の `admitted` を確認する。
+
+```sh
+GOMAXPROCS=1 go test -overlay="$tmp/wave.json" -run '^$' -bench '^BenchmarkWaveBudget$/^Wave16$/^128$/^2dual$/^simd=true$' -benchtime=1000x -count=11 -benchmem ./internal/audio
+GOMAXPROCS=1 go test -overlay="$tmp/wave.json" -v -count=5 -run '^TestWaveAdmission$/^Wave16$/^2dual$/^simd=true$' ./internal/audio
 ```

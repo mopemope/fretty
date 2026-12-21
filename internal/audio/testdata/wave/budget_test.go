@@ -162,16 +162,19 @@ func TestWaveAdmission(t *testing.T) {
 				continue
 			}
 			for _, vector := range []bool{false, true} {
-				a, next := mode.pair(t, s, vector)
-				r, err := newRoute(2, 0, 128, a)
-				if err != nil {
-					t.Fatal(err)
-				}
-				pass, err := r.measureBudget(t.Context(), next, r.halted)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Logf("Wave%d/%s simd=%t admitted=%t", width, mode.name, vector, pass)
+				name := fmt.Sprintf("Wave%d/%s/simd=%t", width, mode.name, vector)
+				t.Run(name, func(t *testing.T) {
+					a, next := mode.pair(t, s, vector)
+					r, err := newRoute(2, 0, 128, a)
+					if err != nil {
+						t.Fatal(err)
+					}
+					pass, err := r.measureBudget(t.Context(), next, r.halted)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Logf("Wave%d/%s simd=%t admitted=%t", width, mode.name, vector, pass)
+				})
 			}
 		}
 	}
