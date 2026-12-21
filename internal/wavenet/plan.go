@@ -21,9 +21,9 @@ type stackConfig struct {
 
 // Plan is immutable and can be shared between probe and playback builds.
 type Plan struct {
-	stacks  []stackConfig
-	weights []float32
-	warm    int
+	stacks []packedStack
+	scale  float32
+	warm   int
 }
 
 // Parse selects a backend only after nam.Parse has validated the entire
@@ -81,5 +81,5 @@ func Parse(data []byte) *Plan {
 	if stacks[len(stacks)-1].Head != 1 || len(file.Weights) != count || warm > 65536 {
 		return nil
 	}
-	return &Plan{stacks: stacks, weights: file.Weights, warm: warm}
+	return packPlan(stacks, file.Weights, warm)
 }

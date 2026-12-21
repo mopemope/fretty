@@ -145,14 +145,32 @@ func probeCPUs(idle map[int]float64, allowed unix.CPUSet, core func(int) string)
 			saturated[id] = true
 		}
 	}
-	var candidates unix.CPUSet
+	// Keep a second physical core available for migration when the
+	// sample would otherwise pin the entire probe to one busy core.
+	var candidates, available unix.CPUSet
+	first := ""
+	multiple := false
 	for cpu, share := range idle {
-		if allowed.IsSet(cpu) && share >= 0.5 && !saturated[group[cpu]] {
+		id := group[cpu]
+		if !allowed.IsSet(cpu) || saturated[id] {
+			continue
+		}
+		available.Set(cpu)
+		if share >= .5 {
 			candidates.Set(cpu)
+			if first == "" {
+				first = id
+			}
+			if id != first {
+				multiple = true
+			}
 		}
 	}
-	if candidates.Count() == 0 {
-		return allowed
+	if multiple {
+		return candidates
 	}
-	return candidates
+	if available.Count() != 0 {
+		return available
+	}
+	return allowed
 }
