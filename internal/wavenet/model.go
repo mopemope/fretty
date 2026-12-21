@@ -14,7 +14,7 @@ type inputRow [2 * chunk]float32
 
 func (x *inputRow) current() *row { return (*row)(x[chunk:]) }
 
-var mac2 func(dst *[2]*row, inputs []*row, weights [][2]float32, bias *[2]float32, frames int, residual bool)
+var mac2 func(dst []*row, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool)
 var activate func(hidden, sum []row, frames int)
 
 type matrix struct {
@@ -64,12 +64,10 @@ func rowPointers(data []row) []*row {
 	return rows
 }
 
+// pack pads the mono projection to a pair. All other output widths
+// are multiples of four. Each pair consumes two weights per input row.
 func (m *matrix) apply(dst []*row, n int, residual bool) {
-	cols := len(m.rows)
-	for i := 0; i < len(m.bias); i += 2 {
-		start := i / 2 * cols
-		mac2((*[2]*row)(dst[i:]), m.rows, m.weights[start:start+cols], (*[2]float32)(m.bias[i:]), n, residual)
-	}
+	mac2(dst, m.rows, m.weights, m.bias, n, residual)
 }
 
 type layer struct {
@@ -252,7 +250,13 @@ func (t *tapHistory) stage(n int) {
 	readOver := max(oldest, middle) + n - t.cycle
 	for i := range c {
 		h := t.data[i*t.stride : (i+1)*t.stride]
-		copy(h[pos:], x[i].current()[:n])
+		// The wrap scratch keeps a complete row writable at any
+		// position. Avoid a variable-length copy for a full chunk.
+		if n == chunk {
+			*(*row)(h[pos:]) = *x[i].current()
+		} else {
+			copy(h[pos:], x[i].current()[:n])
+		}
 		if writeOver > 0 {
 			// A wrapping write also covers any wrapping delayed tap.
 			copy(h, h[t.cycle:t.cycle+writeOver])

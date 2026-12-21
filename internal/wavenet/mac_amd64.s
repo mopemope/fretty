@@ -5,43 +5,48 @@
 
 #define STRIDE (const_chunk * 4)
 
-// Four adjacent vectors share one weight broadcast. Keep column order and
-// round each multiply before adding (no FMA).
-#define DOT(offset, a, b, c, d) \
-	VBROADCASTSS offset(R9), Y12; \
-	VMULPS Y8, Y12, Y13; \
-	VMULPS Y9, Y12, Y14; \
-	VMULPS Y10, Y12, Y15; \
-	VMULPS Y11, Y12, Y12; \
-	VADDPS Y13, a, a; \
-	VADDPS Y14, b, b; \
-	VADDPS Y15, c, c; \
-	VADDPS Y12, d, d
+// Both weights are ready before consuming the four input vectors.
+// Keep column order and round each multiply before adding (no FMA).
+#define PAIR(input, a, b) \
+	VMULPS input, Y12, Y14; \
+	VMULPS input, Y13, Y15; \
+	VADDPS Y14, a, a; \
+	VADDPS Y15, b, b
 
 #define COLUMN(ptr, offset) \
 	VMOVUPS (ptr)(AX*4), Y8; \
 	VMOVUPS 32(ptr)(AX*4), Y9; \
 	VMOVUPS 64(ptr)(AX*4), Y10; \
 	VMOVUPS 96(ptr)(AX*4), Y11; \
-	DOT(offset, Y0, Y2, Y4, Y6); \
-	DOT((offset+4), Y1, Y3, Y5, Y7)
+	VBROADCASTSS offset(R9), Y12; \
+	VBROADCASTSS (offset+4)(R9), Y13; \
+	PAIR(Y8, Y0, Y1); \
+	PAIR(Y9, Y2, Y3); \
+	PAIR(Y10, Y4, Y5); \
+	PAIR(Y11, Y6, Y7)
 
-// Compute two outputs over 32 frames. Every row is private and has
-// chunk slots, so the last tile can extend beyond the active frames.
-TEXT ·mac2AVX2(SB), NOSPLIT, $0-73
-	MOVQ dst+0(FP), DI
-	MOVQ inputs_base+8(FP), SI
-	MOVQ inputs_len+16(FP), CX
-	MOVQ weights_base+32(FP), DX
-	MOVQ bias+56(FP), R11
-	MOVQ frames+64(FP), R8
-	MOVBLZX residual+72(FP), R12
+// Each call computes the whole matrix. Reuse a 32-frame input tile
+// across all output pairs before advancing to the next tile. Every row
+// has chunk slots, so a partial tile cannot reach caller storage.
+TEXT ·mac2AVX2(SB), NOSPLIT, $0-105
+	MOVQ inputs_base+24(FP), SI
+	MOVQ inputs_len+32(FP), CX
+	MOVQ frames+96(FP), R8
+	MOVBLZX residual+104(FP), R12
 	// Process pairs in order, with a single column for the mono
 	// input or the condition at the end of a dilated convolution.
 	MOVQ CX, R13
 	ANDQ $-2, R13
 	XORQ AX, AX
 frames:
+	MOVQ dst_base+0(FP), DI
+	MOVQ dst_len+8(FP), DX
+	LEAQ (DI)(DX*8), DX
+	MOVQ weights_base+48(FP), R9
+	MOVQ bias_base+72(FP), R11
+	// DI walks the output pointers up to DX. R9 and R11 advance
+	// through the packed weights and bias in the same order.
+outputs:
 	VXORPS Y0, Y0, Y0
 	VXORPS Y1, Y1, Y1
 	VXORPS Y2, Y2, Y2
@@ -50,7 +55,6 @@ frames:
 	VXORPS Y5, Y5, Y5
 	VXORPS Y6, Y6, Y6
 	VXORPS Y7, Y7, Y7
-	MOVQ DX, R9
 	XORQ BX, BX
 	TESTQ R13, R13
 	JZ last
@@ -69,10 +73,11 @@ last:
 	JE bias
 	MOVQ (SI)(BX*8), R10
 	COLUMN(R10, 0)
+	ADDQ $8, R9
 bias:
 	// Residual rows have a history prefix. Use the two prepared
 	// destinations so the kernel can write directly to either layout.
-	MOVQ 0(DI), R9
+	MOVQ 0(DI), R15
 	MOVQ 8(DI), R10
 	// Match NAM's rounding order: bias + dot, or (input + bias) + dot.
 	VBROADCASTSS 0(R11), Y8
@@ -85,31 +90,35 @@ bias:
 	VMOVAPS Y9, Y15
 	TESTL R12, R12
 	JZ store
-	VADDPS 0(R9)(AX*4), Y8, Y8
+	VADDPS 0(R15)(AX*4), Y8, Y8
 	VADDPS 0(R10)(AX*4), Y9, Y9
-	VADDPS 32(R9)(AX*4), Y10, Y10
+	VADDPS 32(R15)(AX*4), Y10, Y10
 	VADDPS 32(R10)(AX*4), Y11, Y11
-	VADDPS 64(R9)(AX*4), Y12, Y12
+	VADDPS 64(R15)(AX*4), Y12, Y12
 	VADDPS 64(R10)(AX*4), Y13, Y13
-	VADDPS 96(R9)(AX*4), Y14, Y14
+	VADDPS 96(R15)(AX*4), Y14, Y14
 	VADDPS 96(R10)(AX*4), Y15, Y15
 store:
 	VADDPS Y8, Y0, Y0
-	VMOVUPS Y0, 0(R9)(AX*4)
+	VMOVUPS Y0, 0(R15)(AX*4)
 	VADDPS Y9, Y1, Y1
 	VMOVUPS Y1, 0(R10)(AX*4)
 	VADDPS Y10, Y2, Y2
-	VMOVUPS Y2, 32(R9)(AX*4)
+	VMOVUPS Y2, 32(R15)(AX*4)
 	VADDPS Y11, Y3, Y3
 	VMOVUPS Y3, 32(R10)(AX*4)
 	VADDPS Y12, Y4, Y4
-	VMOVUPS Y4, 64(R9)(AX*4)
+	VMOVUPS Y4, 64(R15)(AX*4)
 	VADDPS Y13, Y5, Y5
 	VMOVUPS Y5, 64(R10)(AX*4)
 	VADDPS Y14, Y6, Y6
-	VMOVUPS Y6, 96(R9)(AX*4)
+	VMOVUPS Y6, 96(R15)(AX*4)
 	VADDPS Y15, Y7, Y7
 	VMOVUPS Y7, 96(R10)(AX*4)
+	ADDQ $16, DI
+	ADDQ $8, R11
+	CMPQ DI, DX
+	JL outputs
 	ADDQ $32, AX
 	CMPQ AX, R8
 	JL frames

@@ -12,7 +12,7 @@ func init() {
 }
 
 //go:noescape
-func mac2AVX2(dst *[2]*row, inputs []*row, weights [][2]float32, bias *[2]float32, frames int, residual bool)
+func mac2AVX2(dst []*row, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool)
 
 //go:noescape
 func activateAVX2(hidden, sum []row, frames int)
