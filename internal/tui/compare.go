@@ -7,25 +7,46 @@ import (
 	"sync/atomic"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/riff"
 )
 
 // Comparison shares only playback commands and progress with the callback.
-// Names and the common peak trim are immutable after preparation.
+// Names, stimulus and trims are immutable after preparation.
 type Comparison struct {
-	Names      [2]string
-	TrimDB     float64
-	Second     atomic.Bool
-	Generation atomic.Uint64 // increment before each unmute
-	Frame      atomic.Uint32
+	Names             [2]string
+	TrimDB            float64
+	Extended, Matched bool
+	MatchDB           [2]float64
+	Second            atomic.Bool
+	Generation        atomic.Uint64 // increment before each unmute
+	Frame             atomic.Uint32
 }
 
 func (p panel) comparisonLines(w int, state string) []string {
 	c := p.comparison
 	title := "FRETTY  RIFF COMPARE"
+	frame := int(c.Frame.Load())
+	position := fmt.Sprintf("%4.2f / 4.00 s", float64(frame)/riff.Rate)
+	if c.Extended {
+		for _, s := range riff.Sections() {
+			if frame >= s.Start && frame < s.End {
+				position = fmt.Sprintf("%4.2f %-7s", float64(frame)/riff.Rate, s.Name)
+			}
+		}
+	}
+	second := c.Second.Load()
+	trim := fmt.Sprintf("TRIM %.1f dB", c.TrimDB)
+	if c.Matched {
+		i := 0
+		if second {
+			i = 1
+		}
+		trim = fmt.Sprintf("RMS trim %.1f dB", c.MatchDB[i])
+	}
 	lines := []string{
 		title + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state,
 		"", "",
-		fmt.Sprintf("  %4.2f / 4.00 s   TRIM %.1f dB", float64(c.Frame.Load())/48000, c.TrimDB),
+		"  " + position + "  " + trim,
 		gainRow("OUTPUT", p.output, true, w),
 		meterRow("MIX", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
@@ -40,7 +61,6 @@ func (p panel) comparisonLines(w int, state string) []string {
 			lines[7] = "c Switch  " + hint
 		}
 	}
-	second := c.Second.Load()
 	names := comparisonNames(c.Names, w-5)
 	for i, name := range names {
 		mark := " "

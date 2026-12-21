@@ -40,7 +40,7 @@ const usage = `Usage:
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
-  fretty rig check --file PATH [--full-scale-dbu N]
+  fretty rig check --file PATH [--full-scale-dbu N] [--sound]
   fretty rig backup [--config PATH] [--rig RELATIVE_PATH] --out FILE
   fretty rig restore [--config PATH] --file FILE (--check | --out-dir NEW_DIR)
   fretty model check --file PATH.nam [--size default|smallest|full]
@@ -48,7 +48,7 @@ const usage = `Usage:
   fretty tui --demo     (interactive terminal, silent, no audio device)
   fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
-  fretty tui [--file PATH] --riff --compare A.nam B.nam  (Linux + cgo, compare models, starts muted)
+  fretty tui [--file PATH] --riff --compare A.nam B.nam [--extended] [--match-rms]  (Linux + cgo, compare models, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
   fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2|4|auto] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
   fretty nam [--file PATH] [--oversample 2|4|auto] [--diagnostics PATH]     (Linux + cgo, requires model_file, starts muted)
@@ -258,9 +258,25 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			preset, opts = opts[1], opts[2:]
 		}
 		var compare [2]string
+		var extended, matchRMS bool
 		// Comparison loads neither a preset nor a Rig, so reject them as usage errors.
-		if args[0] == "tui" && rig == "" && preset == "" && len(opts) == 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
+		if args[0] == "tui" && rig == "" && preset == "" && len(opts) >= 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
 			strings.TrimSpace(opts[2]) != "" && strings.TrimSpace(opts[3]) != "" {
+			if strings.HasPrefix(opts[2], "--") || strings.HasPrefix(opts[3], "--") {
+				fmt.Fprint(stderr, usage)
+				return 2
+			}
+			for _, opt := range opts[4:] {
+				switch {
+				case opt == "--extended" && !extended:
+					extended = true
+				case opt == "--match-rms" && !matchRMS:
+					matchRMS = true
+				default:
+					fmt.Fprint(stderr, usage)
+					return 2
+				}
+			}
 			compare = [2]string{opts[2], opts[3]}
 		}
 		riff := compare[0] != "" || preset != "" && len(opts) == 1 && opts[0] == "--riff"
@@ -321,6 +337,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				return 1
 			}
 			cfg.Compare = compare
+			cfg.ExtendedRiff, cfg.MatchRMS = extended, matchRMS
 		} else if rig != "" {
 			if cfg.ModelFile != "" {
 				fmt.Fprintln(stderr, "Clear model_file before using --rig")
@@ -388,7 +405,15 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-	case (len(args) == 4 || len(args) == 6 && args[4] == "--full-scale-dbu") && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+	case len(args) >= 4 && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+		sound := len(args) > 4 && args[len(args)-1] == "--sound"
+		if sound {
+			args = args[:len(args)-1]
+		}
+		if len(args) != 4 && !(len(args) == 6 && args[4] == "--full-scale-dbu") {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
 		cfg, err := optionalConfig("")
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -406,16 +431,33 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				return 2
 			}
 		}
-		m, err := p.Rig.Prepare()
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		m.SetGains(p.InputDB, p.OutputDB)
-		m.SetMuted(false)
-		if !m.ProbeRig() {
-			fmt.Fprintln(stderr, "Non-finite Rig output. Check stage levels")
-			return 1
+		var m *dsp.Mono
+		if sound {
+			// Pin every asset so the probe, Cab inspection and fresh
+			// comparison render all use the same bytes.
+			ready, err := library.Prepare(p)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			p, m = ready.Preset, ready.Mono
+			m.ApplyAutoNAM(cfg.Audio.AutoNAMDBu)
+			if err := checkSound(stdout, p, m); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+		} else {
+			m, err = p.Rig.Prepare()
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			m.SetGains(p.InputDB, p.OutputDB)
+			m.SetMuted(false)
+			if !m.ProbeRig() {
+				fmt.Fprintln(stderr, "Non-finite Rig output. Check stage levels")
+				return 1
+			}
 		}
 		for i, b := range p.Rig.Blocks {
 			if b.Branch != "" {
@@ -594,7 +636,12 @@ func warnRig(w io.Writer, p config.Preset) {
 		if branch == "" {
 			branch = "shared"
 		}
-		fmt.Fprintf(w, "Warning: %s stage %d amp_cab feeds stage %d cab IR. Check for double cabinet filtering.\n", branch, pair.NAM, pair.IR)
+		amp, cab := p.Rig.Blocks[pair.NAM-1], p.Rig.Blocks[pair.IR-1]
+		hint := "Check for double cabinet filtering."
+		if amp.Bypass || cab.Bypass || amp.Mix == 0 || cab.Mix == 0 {
+			hint = "Pair inactive while bypassed or at zero Mix."
+		}
+		fmt.Fprintf(w, "Warning: %s stage %d amp_cab feeds stage %d cab IR. %s\n", branch, pair.NAM, pair.IR, hint)
 	}
 }
 

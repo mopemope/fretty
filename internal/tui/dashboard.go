@@ -7,6 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty.go/internal/dsp"
 )
 
 var (
@@ -177,6 +178,27 @@ func (p panel) bypassHint() string {
 		return "b Resume Rig"
 	}
 	return "b Resume NAM"
+}
+
+// The scrollable Help view always includes the full status, even when
+// a long model name or a narrow terminal leaves no space on Amp.
+func (p panel) soundStatus() (trim, cab string) {
+	if !p.hasEffects || p.demoTick != nil || p.controls.Bypassed() {
+		return "", ""
+	}
+	if label := p.controls.InputTrimLabel(); label != "" {
+		trim = "IN 1 " + label
+	} else if p.rig != nil && len(p.rig.Blocks) > 0 && (p.rig.Blocks[0].Kind != "nam" || p.rig.Blocks[0].Branch != "") {
+		trim = "Auto off · no serial NAM first"
+	}
+	if p.rig != nil {
+		cab = p.rig.CabinetLabel(p.controls.Settings())
+	} else if p.amp != nil && len(p.amp.Blocks) > 0 {
+		cab = (dsp.Rig{Blocks: p.amp.Blocks}).CabinetLabel(p.controls.Settings())
+	} else if p.rigSource.ModelFile != "" {
+		cab = "NAM cab unknown"
+	}
+	return trim, cab
 }
 
 func (p panel) ampControls(w int, reset string) (model, summary string, loads, keys []string) {
@@ -550,6 +572,14 @@ func (p panel) playingLines(w int, state string) []string {
 	if play && room > 1 {
 		if slots := take(p.playSlots(w)); slots != "" {
 			top = append(top, accent.Render(slots))
+		}
+	}
+	if p.page == 0 && !play && model != "" {
+		trim, cab := p.soundStatus()
+		for _, label := range []string{trim, cab} {
+			if label != "" && ansi.StringWidth(model+" · "+label) <= w {
+				model += " · " + label
+			}
 		}
 	}
 	model = take(model)

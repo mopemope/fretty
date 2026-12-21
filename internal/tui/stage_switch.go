@@ -44,7 +44,7 @@ func switchKind(b dsp.Block) int {
 		return pedalSwitch
 	case library.IsAmp(b):
 		return ampSwitch
-	case b.Kind == "ir" && (b.Role == "cab" || b.Role == "" || b.Role == "unknown"):
+	case b.IsCabIR():
 		return cabSwitch
 	}
 	return -1

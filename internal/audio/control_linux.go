@@ -196,7 +196,7 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		if err := writeStartup(ctx, w, "Processing the same riff with both models. Press Ctrl+C to cancel.\n"); err != nil || ctx.Err() != nil {
 			return err
 		}
-		source, comparison, err = prepareComparison(ctx, cfg.Compare)
+		source, comparison, err = prepareComparison(ctx, cfg.Compare, cfg.ExtendedRiff, cfg.MatchRMS)
 		if ctx.Err() != nil {
 			return nil
 		}

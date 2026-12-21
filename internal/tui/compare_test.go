@@ -105,3 +105,15 @@ func TestComparisonRestartDuringGainRamp(t *testing.T) {
 		t.Fatal("stale gain on restart", x)
 	}
 }
+
+func TestComparisonMatchPanel(t *testing.T) {
+	var mono dsp.Mono
+	c := &Comparison{Extended: true, Matched: true, MatchDB: [2]float64{0, -6.02}}
+	p := newPanel(&mono.Controls, "", config.Preset{})
+	p.comparison = c
+	p.width, p.height = 38, 10
+	panelView(t, p, "soft", "RMS trim 0.0 dB")
+	c.Second.Store(true)
+	c.Frame.Store(120000)
+	panelView(t, p, "chord", "RMS trim -6.0 dB")
+}

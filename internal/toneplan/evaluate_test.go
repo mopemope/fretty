@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -49,10 +50,13 @@ func TestEvaluate(t *testing.T) {
 	b := s
 	b.Bass = -2
 	r := Evaluate(c, []PlanSpec{s, b, s}, false)
-	if len(riff.Dry()) != 4*48000 || r.Code != "ok" || len(r.Measurements) != 3 {
+	if len(riff.Extended()) != 4*48000 || r.Code != "ok" || len(r.Measurements) != 3 {
 		t.Fatal(r)
 	}
 	a := r.Measurements
+	if len(a[0].Sections) != 6 || a[0].Sections[5].Name != "silence" || !reflect.DeepEqual(a[0].Sections, a[2].Sections) {
+		t.Fatal("inconsistent section measurements")
+	}
 	if a[0].Left.RMS == 0 || a[0].Left != a[2].Left || a[0].Left == a[1].Left || a[0].Left != a[0].Right {
 		t.Fatal(a)
 	}
@@ -340,14 +344,48 @@ func TestBlockMeasurement(t *testing.T) {
 		return Channel{Peak: peak, RMS: math.Sqrt(sum / float64(len(x))), Clips: 1}
 	}
 	want := Measurement{Left: reference(l, 1), Right: reference(r, 1.25), Code: "ok", Opposed: true}
+	var dot, mono, ls, rs float64
+	for i, v := range l {
+		x, y := float64(v), float64(r[i])
+		dot += x * y
+		ls += x * x
+		rs += y * y
+		mono += (x + y) * (x + y) * .25
+	}
+	want.MonoRMS = math.Sqrt(mono / float64(len(l)))
+	want.Correlation = new(dot / math.Sqrt(ls*rs))
 	for _, step := range []int{1, 17, 128, len(l)} {
 		var stats stereoStats
 		for i := 0; i < len(l); i += step {
 			j := min(i+step, len(l))
 			stats.add(l[i:j], r[i:j])
 		}
-		if got := stats.result(); got != want {
+		if got := stats.result(); !reflect.DeepEqual(got, want) {
 			t.Fatal(step, got, want)
 		}
+	}
+}
+
+func TestExtendedMeasurements(t *testing.T) {
+	var stats stereoStats
+	stats.add([]float32{1, -1}, []float32{-1, 1})
+	m := stats.result()
+	if m.Correlation == nil || *m.Correlation != -1 || m.MonoRMS != 0 {
+		t.Fatal(m)
+	}
+	var section sectionStats
+	var state [2]bandState
+	for range riff.Rate {
+		section.add(.25, -.5, riff.Rate, &state)
+	}
+	s := section.result("bias")
+	if s.AC != 0 || s.Mean != [2]float64{.25, -.5} || s.First != s.Last || s.Last != s.RMS {
+		t.Fatal(s)
+	}
+	var mono dsp.Mono
+	result := MeasureRig(t.Context(), &mono)
+	parts := result.Sections
+	if len(parts) != 6 || math.Abs(parts[1].RMS/parts[0].RMS-10) > 1e-6 || parts[2].Last >= parts[1].Last || parts[3].Bands[2] <= parts[0].Bands[2] || parts[5].AC != 0 || parts[5].RMS != 0 {
+		t.Fatal(parts)
 	}
 }

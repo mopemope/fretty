@@ -122,6 +122,7 @@ type blockParams struct {
 	pre, post  filters
 }
 type plan struct {
+	trim   inputTrim
 	autoDB float64
 	shift  *shifter // prepared off-thread, history owned by processing only
 	Edit
@@ -214,6 +215,7 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool) error {
 	if err != nil {
 		return err
 	}
+	p.trim = old.trim
 	if old.autoDB != 0 {
 		// A one-step knob edit across zero may switch between two very
 		// different input levels. Keep live edits within the current mode.

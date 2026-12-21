@@ -71,3 +71,55 @@ func TestAutoNAM(t *testing.T) {
 		t.Fatal("explicit calibration")
 	}
 }
+
+func TestInputTrimLabel(t *testing.T) {
+	r := identityRig(t, "")
+	m, err := r.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		if got := m.InputTrimLabel(); got != want {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+	m.ApplyAutoNAM(new(11.))
+	check("No NAM ref")
+	if err := os.WriteFile(r.Blocks[0].File, []byte(`{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[1],"metadata":{"input_level_dbu":0}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err = r.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("No device ref")
+	m.ApplyAutoNAM(new(0.))
+	check("Auto +0.00 dB")
+	m.ApplyAutoNAM(new(13.))
+	check("Over +12 dB limit")
+	m.ApplyAutoNAM(new(-3.))
+	e := m.Settings()
+	e.Master.Bass++
+	if err := m.UpdateEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	check("Auto -3.00 dB")
+	e.Blocks[0].InDB = 1
+	if err := m.UpdateEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	check("Manual +1 dB")
+	e.Blocks[0].Bypass = true
+	if err := m.UpdateLiveEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	check("Bypassed")
+	r.Blocks[0].Calibrate, r.FullScale = true, new(2.)
+	m, err = r.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.ApplyAutoNAM(new(9.))
+	check("Calibrated +2.00 dB")
+}

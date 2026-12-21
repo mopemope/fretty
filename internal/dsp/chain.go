@@ -399,6 +399,9 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 		c.mixer = mix.prepare(lag)
 	}
 	c.partitionCabs(remaining)
+	if first := r.Blocks[0]; first.Kind == "nam" && first.Branch == "" {
+		p.trim = initialTrim(mono.autoReference, first.Calibrate)
+	}
 	p.shift = r.Pitch.prepare()
 	mono.effects.Store(p)
 	return mono, nil
@@ -616,17 +619,23 @@ func (s *stage) bypass(scratch []float32) bool {
 // of saved Rig edits and never apply a capture reference to the dry path.
 func (m *Mono) ApplyAutoNAM(device *float64) float64 {
 	ref := m.autoReference
-	if ref == nil || device == nil && m.effects.Load().autoDB == 0 {
+	if ref == nil {
 		return 0
 	}
+	p := *m.effects.Load()
+	p.trim = trimNoDevice
 	var db float64
-	if device != nil && *device >= -40 && *device <= 40 && *ref >= -40 && *ref <= 40 {
-		db = *device - *ref
-		if max(0, db)+max(0, m.corrections[0].Output) > 12 {
-			db = 0
+	if device != nil {
+		switch {
+		case !(*device >= -40 && *device <= 40 && *ref >= -40 && *ref <= 40):
+			p.trim = trimInvalid
+		case max(0, *device-*ref)+max(0, m.corrections[0].Output) > 12:
+			p.trim = trimLimit
+		default:
+			p.trim = trimAuto
+			db = *device - *ref
 		}
 	}
-	p := *m.effects.Load()
 	p.setAuto(db)
 	m.effects.Store(&p)
 	return m.Correction(0).Input

@@ -40,6 +40,15 @@ In the `/` search field, type or paste a single line, browse matching history wi
 
 Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
 
+## Offline sound check
+
+Run `fretty rig check --file ./clean.toml --sound` to test the saved Rig without opening a device. For explicit calibration, put `--full-scale-dbu N` before `--sound`. The test uses the configured automatic NAM reference when available, 1× processing and the [extended phrase](playing.md#compare). Rig IRs are included. The built-in device room is excluded. The command leaves gains, timing and files unchanged.
+
+- Cab status follows the declared paths and current stage switches. Mix 0% and bypass remove the cabinet from the count. Unlabelled IRs follow Amp's Cab convention. Label room and reverb IRs explicitly to exclude them from cabinet analysis.
+- Each Cab channel reports the first tap reaching 1% of its absolute peak and the sign of that tap. For mixed stages, the check compares the actual blend to the same dry and wet magnitudes in phase, including stage IN and EQ. It shows the strongest loss of at least 3 dB from 20 Hz through 12 kHz in 10 Hz steps, down to −120 dB. Narrow dips between points may be missed. Try Mix 100% for comparison.
+- L/R correlation is the normalized dot product of the final outputs. A negative value can indicate cancellation. The mono figure compares the RMS of `(L + R) / 2` with the stereo energy average. A silent side leaves correlation undefined.
+- The [section measurements](tone.md#read-the-measurements) show the response to picking strength, brightness, a chord and a rest. Full scale is 1. The rest can contain earlier reverb tails.
+
 ## Rig slots
 
 In Library, highlight a saved Rig and press F11 to open **Assign to 1–3**. Pick one of the three numbered slots and press Enter. Confirm with y to replace an occupied slot. Delete followed by y clears only the selected slot. Esc backs out. Library Help (?) lists the slot keys.

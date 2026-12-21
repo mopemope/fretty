@@ -144,6 +144,13 @@ func TestAutoNAMLiveEdit(t *testing.T) {
 	p := newPanel(&m.Controls, "RIG", config.Preset{Rig: &spec})
 	p.amp = &AmpPort{RigDir: filepath.Dir(path)}
 	p.width, p.height = 100, 40
+	panelView(t, p, "IN 1 Auto -4.00 dB", "Cab in NAM")
+	p.width, p.height = 38, 10
+	sendLibrary(&p, '?')
+	sendLibrary(&p, tea.KeyEnd)
+	panelView(t, p, "IN 1 Auto -4.00 dB", "Cab in NAM")
+	sendLibrary(&p, '?')
+	p.width, p.height = 100, 40
 	m.SetMuted(false)
 	const notice = "Mute before switching automatic NAM trim"
 	if !p.stageMixKey("x", false) || !p.stageMixKey("right", false) || p.saveNotice != notice {
@@ -157,6 +164,9 @@ func TestAutoNAMLiveEdit(t *testing.T) {
 	m.SetMuted(true)
 	if !p.editKey("left") || m.Settings().Blocks[0].InDB != -1 || m.Correction(0).Input != 0 {
 		t.Fatal("muted manual override")
+	}
+	if label, _ := p.soundStatus(); label != "IN 1 Manual -1 dB" {
+		t.Fatal(label)
 	}
 	m.SetMuted(false)
 	if !p.editKey("right") || m.Settings().Blocks[0].InDB != -1 {

@@ -10,15 +10,21 @@ import (
 
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/riff"
 	"github.com/mopemope/fretty.go/internal/tui"
 )
 
 // Render sequentially before opening playback. The callback only reads the
 // two aligned loops, never model state or a capture device.
-func prepareComparison(ctx context.Context, paths [2]string) (riffSource, *tui.Comparison, error) {
-	dry := dryRiff()
+func prepareComparison(ctx context.Context, paths [2]string, extended, matchRMS bool) (riffSource, *tui.Comparison, error) {
+	var dry []float32
+	if extended {
+		dry = riff.Extended()
+	} else {
+		dry = dryRiff()
+	}
 	var tracks [2][]float32
-	var peak float64
+	var peak, level [2]float64
 	for i, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -38,21 +44,43 @@ func prepareComparison(ctx context.Context, paths [2]string) (riffSource, *tui.C
 				return nil, nil, fmt.Errorf("Model %d %q: %w", i+1, path, errInference)
 			}
 		}
+		if matchRMS {
+			// Measure before the loop fade. A DC-only capture has no
+			// musical level to match and must not silence its partner.
+			var mean, squares float64
+			for j, v := range track {
+				d := float64(v) - mean
+				mean += d / float64(j+1)
+				squares += d * (float64(v) - mean)
+			}
+			if squares <= 0 {
+				return nil, nil, fmt.Errorf("Model %d has no AC signal to match", i+1)
+			}
+			level[i] = math.Sqrt(squares / float64(len(track)))
+		}
 		// Suppress a discontinuity at the loop seam, including DC offsets.
 		const edge = 240
 		for j, x := range track {
 			track[j] = x * (float32(min(j, len(track)-1-j, edge)) / edge)
-			peak = max(peak, math.Abs(float64(track[j])))
+			peak[i] = max(peak[i], math.Abs(float64(track[j])))
 		}
 		tracks[i] = track
 	}
-	// One shared attenuation preserves the relative levels of both models.
-	controls := &tui.Comparison{Names: paths}
-	if peak > 1 {
-		controls.TrimDB = -20 * math.Log10(peak)
-		for _, track := range tracks {
+	// Keep the original level difference unless RMS matching was requested.
+	// Neither mode can boost a track or exceed unity at a loop peak.
+	controls := &tui.Comparison{Names: paths, Extended: extended, Matched: matchRMS}
+	common := max(1, peak[0], peak[1])
+	controls.TrimDB = 20 * math.Log10(1/common)
+	target := min(level[0]/max(1, peak[0]), level[1]/max(1, peak[1]))
+	for i, track := range tracks {
+		divisor := common
+		if matchRMS {
+			divisor = max(1, peak[i], level[i]/target)
+			controls.MatchDB[i] = 20 * math.Log10(1/divisor)
+		}
+		if divisor > 1 {
 			for j, x := range track {
-				track[j] = float32(float64(x) / peak)
+				track[j] = float32(float64(x) / divisor)
 			}
 		}
 	}

@@ -94,6 +94,12 @@ Use version 3 to combine NAM input gain (−60 to +12 dB), final bass, middle an
 
 The CLI reads one JSON object per command (up to 16 KiB). Check the exit status and the response code before using a result. In MCP, pass the `structuredContent` object from a successful `tone_plan` or `tone_refine` response unchanged to `tone_evaluate`. Use the measurements to compare the options before any handoff.
 
+## Read the measurements
+
+Tone evaluation uses the same four-second [extended phrase](playing.md#compare) for every candidate. Re-evaluate old candidates before comparing figures across versions. The offline plan uses its own gain settings and excludes live device trim and the built-in room. `audition_db` suggests attenuation only and never changes a saved Rig.
+
+Each `sections` entry reports RMS for the whole section and its first and last 50 ms. `mean_lr` gives signed left and right means. `ac_rms` excludes each channel's mean. `band_rms` gives approximate low, mid and high levels from complementary one-pole filters at 250 Hz and 3 kHz. The filters overlap and continue across sections. Levels combine channel energies. Use the overall `correlation` and `mono_rms` to check the [mono fold-down](rig.md#offline-sound-check).
+
 ## Make shortcuts
 
 After `make install` or `make install-offline`, run these commands from the checkout.
