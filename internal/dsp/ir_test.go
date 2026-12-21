@@ -21,6 +21,39 @@ func TestFIR(t *testing.T) {
 	}
 }
 
+// Single-sample calls exercise the scalar path. Grouping must preserve
+// every product and the addition order, even across ring and FFT hops.
+func TestFIRGrouped(t *testing.T) {
+	for _, n := range []int{1, 2, 3, 4, 5, 6, 7, 17, 127, 128, 129, 256, 511, 513, 4096} {
+		taps := make([]float32, n)
+		for i := range taps {
+			taps[i] = float32(.01 * math.Cos(.19*float64(i)))
+		}
+		src := make([]float32, 4096+n)
+		for i := range 4096 {
+			src[i] = float32(math.Sin(.00023 * float64(i*i)))
+		}
+		for _, build := range []func([]float32) *fir{newFIR, newPartitioned} {
+			ref, f := build(taps), build(taps)
+			want, got := slices.Clone(src), slices.Clone(src)
+			for i := range want {
+				ref.process(want[i : i+1])
+			}
+			sizes := [...]int{1, 17, 64, 3, 128, 2, 256, 511, 512}
+			for i, j := 0, 0; i < len(got); j++ {
+				end := min(i+sizes[j%len(sizes)], len(got))
+				f.process(got[i:end])
+				i = end
+			}
+			for i, v := range got {
+				if !finite(v) || math.Float32bits(v) != math.Float32bits(want[i]) {
+					t.Fatalf("taps=%d partitioned=%t sample=%d got %g want %g", n, f.tail != nil, i, v, want[i])
+				}
+			}
+		}
+	}
+}
+
 func monoWave(width, frames int) []byte {
 	size := width * frames
 	w := make([]byte, 44+size+size%2)
