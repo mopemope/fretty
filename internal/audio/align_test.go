@@ -44,6 +44,18 @@ func TestAlignBranches(t *testing.T) {
 	}
 }
 
+// Auto alignment runs during preparation, before the first audio block.
+func BenchmarkAlignPrepare(b *testing.B) {
+	spec := alignedRig(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		m := prepared(b, spec)
+		if l, r := m.Alignment(); l != 17 || r != 0 {
+			b.Fatal(l, r)
+		}
+	}
+}
+
 func BenchmarkAlign(b *testing.B) {
 	spec := alignedRig(b)
 	for _, n := range []int{64, 128, 256, 512} {

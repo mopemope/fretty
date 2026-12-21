@@ -144,3 +144,41 @@ func TestAlignBandLimited(t *testing.T) {
 		t.Fatal("periodic", lag)
 	}
 }
+
+func TestAlignPeakThresholds(t *testing.T) {
+	check := func(l, r []float32, want int) {
+		t.Helper()
+		if got := estimateLag(l, r); got != want {
+			t.Fatalf("lag = %d, want %d", got, want)
+		}
+		if got := estimateLag(r, l); got != -want {
+			t.Fatalf("reversed lag = %d, want %d", got, -want)
+		}
+	}
+	// A single impulse against two peaks with unit combined energy.
+	// The stronger one has inverted polarity at the last permitted lag.
+	for _, tc := range []struct {
+		peak float64
+		want int
+	}{{.849999, 0}, {.850001, MaxLaneDelay}} {
+		l, r := make([]float32, 6144), make([]float32, 6144)
+		l[5] = 1
+		r[5+MaxLaneDelay] = -float32(tc.peak)
+		r[5] = float32(math.Sqrt(1 - tc.peak*tc.peak))
+		check(l, r, tc.want)
+	}
+	// Ten equal pulses give a separate peak of 9/10 one period away.
+	// Perturb the last pulse to straddle the required gap of 0.1.
+	for _, tc := range []struct {
+		last float32
+		want int
+	}{{.999999, 0}, {1.000001, 491}} {
+		l, r := make([]float32, 6144), make([]float32, 6144)
+		for i := range 10 {
+			l[i*37] = 1
+		}
+		l[9*37] = tc.last
+		copy(r[491:], l)
+		check(l, r, tc.want)
+	}
+}
