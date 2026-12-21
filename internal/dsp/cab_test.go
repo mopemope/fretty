@@ -25,7 +25,7 @@ func cabWave(t *testing.T, id, role string, taps []float32) Block {
 
 func TestCabReference(t *testing.T) {
 	// Same tolerance as TestRoomReference for rounding to float32.
-	for _, n := range []int{511, 512, 513, 1024, 2049, 4096} {
+	for _, n := range []int{383, 384, 385, 448, 511, 512, 513, 1024, 2049, 4096} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			taps := make([]float32, n)
 			for i := range taps {
@@ -46,7 +46,7 @@ func TestCabReference(t *testing.T) {
 					t.Fatal(err)
 				}
 				f := m.chain.stages[0].ir
-				if (f.tail != nil) != (n >= 512) || f.length != n {
+				if (f.tail != nil) != (n >= 384) || f.length != n {
 					t.Fatal("unexpected convolution plan", role, n)
 				}
 				m.SetMuted(false)
@@ -75,6 +75,31 @@ func TestCabReference(t *testing.T) {
 			}
 			t.Logf("max abs %.4g RMSE %.4g", peak, math.Sqrt(sq/float64(len(got))))
 		})
+	}
+}
+
+func TestCabPartitionPriority(t *testing.T) {
+	// Only the right channel of the short Cab needs an FFT. It must not
+	// displace a longer Cab even when it appears first in the chain.
+	delay := make([]float32, 384)
+	delay[383] = 1
+	short := slices.Clone(delay)
+	short[0] = .5
+	long := make([]float32, 512)
+	long[0], long[511] = 1, .25
+	cost := partitionBytes(len(short))
+	for _, extra := range []int{0, cost - 1, cost, 2 * cost} {
+		c := chain{stages: []stage{
+			{merged: true, ir: newFIR(delay), second: &irChannel{ir: newFIR(short)}},
+			{merged: true, ir: newFIR(long), second: &irChannel{ir: newFIR(long)}},
+		}}
+		c.partitionCabs(2*partitionBytes(len(long)) + extra)
+		if c.stages[1].ir.tail == nil || c.stages[1].second.ir.tail == nil || c.stages[0].ir.tail != nil {
+			t.Fatal("lost long Cab or partitioned a pure delay", extra)
+		}
+		if (c.stages[0].second.ir.tail != nil) != (extra >= cost) {
+			t.Fatal("incorrect single-channel budget", extra)
+		}
 	}
 }
 

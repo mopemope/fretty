@@ -159,9 +159,17 @@ func transform(x *[fftSize]complex128, inverse bool) {
 // already copied the complete direct taps into its own probe. Upgrading a
 // Cab is optional, so a tight budget never invalidates a working Rig.
 func (c *chain) partitionCabs(remaining int) {
+	// Shorter Cabs save less work. Keep the original allocation order
+	// for long Cabs before spending the remaining budget on shorter ones.
+	const minFFTTaps, priorityTaps = 384, 512
+	remaining = c.partitionCabRange(priorityTaps, maxTaps, remaining)
+	c.partitionCabRange(minFFTTaps, priorityTaps-1, remaining)
+}
+
+func (c *chain) partitionCabRange(minLength, maxLength, remaining int) int {
 	for i := range c.stages {
 		s := &c.stages[i]
-		if s.ir == nil || s.ir.tail != nil || s.ir.length < 512 {
+		if s.ir == nil || s.ir.tail != nil || s.ir.length < minLength || s.ir.length > maxLength {
 			continue
 		}
 		first := !s.ir.pureDelay()
@@ -181,6 +189,7 @@ func (c *chain) partitionCabs(remaining int) {
 			s.second.ir = newPartitioned(s.second.ir.taps)
 		}
 	}
+	return remaining
 }
 
 // A single delayed tap must produce exact zeros around its impulse.
