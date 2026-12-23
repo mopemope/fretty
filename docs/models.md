@@ -16,6 +16,7 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), run `f
 My Tones lists captures from `model_dir` and saved Rigs from `rig_dir` (the working directory if `rig_dir` is unset). Press F5 to refresh both lists. A changed or missing selection needs a new choice.
 
 - If you request a text field while live, press `m` to mute and open it or Enter or Esc to cancel. Inside the field, `m` and `q` are text.
+- If focus loss or a small window closes text entry, press Esc before resuming. Pressing / where Tones does not support search also waits for Esc. MIDI controls wait for Esc too. The m key still mutes.
 - Type or paste words in any order, such as `clean twin`. All words must match across the filename, parent folder, Rig name or metadata such as author, make and model. Search ignores case. Results and the match count update as you type.
 - Prefix a word with `!` to exclude matches. For example, `twin !bright !live` hides bright and live versions, and `!demo` works alone. Type `!!live` to match the literal text `!live`. A single `!` matches an exclamation mark.
 - Use ↑/↓ or PgUp/PgDn to browse. Ctrl+U clears the field. Enter applies the filter without loading. Esc restores the previous filter and selection.

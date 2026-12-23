@@ -167,3 +167,74 @@ func TestSearchWhileScanning(t *testing.T) {
 		}
 	}
 }
+
+func TestInterruptedSearchKeys(t *testing.T) {
+	for _, mode := range []string{"Search", "Pending", "Help", "Info", "AI", "Edit Rig", "Get NAM"} {
+		t.Run(mode, func(t *testing.T) {
+			p := dirtyAmp(t)
+			if mode == "Help" {
+				sendLibrary(&p, '?')
+			} else {
+				if mode == "Pending" {
+					sendLibrary(&p, 'u')
+				}
+				deliverAmp(t, &p, sendLibrary(&p, 'o'))
+				switch mode {
+				case "Info":
+					sendLibrary(&p, 'a')
+				case "AI":
+					sendLibrary(&p, tea.KeyTab)
+				case "Get NAM":
+					sendLibrary(&p, tea.KeyTab)
+					sendLibrary(&p, tea.KeyTab)
+				case "Edit Rig":
+					sendLibrary(&p, tea.KeyLeft)
+				}
+			}
+			sendLibrary(&p, '/')
+			switch mode {
+			case "Search", "Help":
+				applyPackMessage(&p, tea.BlurMsg{})
+				applyPackMessage(&p, tea.FocusMsg{})
+			case "Pending":
+				applyPackMessage(&p, tea.WindowSizeMsg{Width: 37, Height: 10})
+				applyPackMessage(&p, tea.WindowSizeMsg{Width: 38, Height: 10})
+			default:
+				panelView(t, p, "Search unavailable")
+			}
+			applyPackMessage(&p, tea.KeyPressMsg{Code: tea.KeyEsc, IsRepeat: true})
+			for _, k := range "ueqd" {
+				sendLibrary(&p, k)
+				if !p.muted || p.quitting || p.confirm != nil || !p.ampUnsaved() {
+					t.Fatal(p.View().Content)
+				}
+			}
+			panelView(t, p, "Esc Back")
+			sendLibrary(&p, tea.KeyEsc)
+			sendLibrary(&p, 'q')
+			if p.confirm == nil {
+				t.Fatal("quit not restored")
+			}
+		})
+	}
+}
+
+func TestInterruptedSearchMIDI(t *testing.T) {
+	p, _ := testLibrary(t)
+	sendLibrary(&p, '?')
+	sendLibrary(&p, '/')
+	applyPackMessage(&p, tea.BlurMsg{})
+	applyPackMessage(&p, tea.FocusMsg{})
+	panelView(t, p, "Text entry interrupted")
+	before := p.output
+	gain := midiEvent{number: 7, value: 127}
+	applyPackMessage(&p, gain)
+	if p.output != before {
+		t.Fatal("hidden MIDI gain change", before, p.output)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	applyPackMessage(&p, gain)
+	if p.output == before {
+		t.Fatal("MIDI not restored")
+	}
+}

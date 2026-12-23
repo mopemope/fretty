@@ -51,6 +51,7 @@ type panel struct {
 	recLostFocus             bool
 	resumeBeat               bool
 	pendingInput             *tea.KeyPressMsg
+	inputNotice              string
 	click                    *library.ClickSettings
 	clicking, clickHint      bool
 	patternHint              bool
@@ -241,6 +242,14 @@ func (p *panel) interruptMute(reason string) {
 	p.muteFor(reason)
 }
 
+// A focus or size interruption can close a field between two typed
+// characters. Discard the remaining keystrokes until an explicit dismissal.
+func (p *panel) interruptInput() {
+	if p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
+		p.inputNotice = "Text entry interrupted"
+	}
+}
+
 func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if p.quitting {
 		return p, nil
@@ -264,7 +273,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case captureResult:
 		return p.finishCapture(msg)
 	case tea.PasteMsg:
-		if p.confirm != nil || !p.muted || p.blurred || p.small() || p.pendingInput != nil {
+		if p.inputNotice != "" || p.confirm != nil || !p.muted || p.blurred || p.small() || p.pendingInput != nil {
 			return p, nil
 		}
 		if p.help && p.helpSearch != nil {
@@ -299,7 +308,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		p.resetUntil = time.Time{}
-		if p.confirm != nil || p.chooser != nil || p.tone != nil {
+		if p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil {
 			return p, nil
 		}
 		return p.midi(msg)
@@ -395,6 +404,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_, p.helpTop = p.helpPage(p.contentWidth(), "", "")
 		}
 		if p.small() {
+			p.interruptInput()
 			p.rhythm = nil
 			p.help, p.menuOpen, p.helpSearch = false, false, nil
 			p.rigSlots = nil
@@ -409,6 +419,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		p.interruptInput()
 		p.edits.interrupt()
 		p.resetUntil = time.Time{}
 		if p.take.Active || p.take.Preparing {
@@ -436,6 +447,19 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.edits.onKey(key, msg.IsRepeat)
 		if key != "0" {
 			p.resetUntil = time.Time{}
+		}
+		if p.inputNotice != "" {
+			switch key {
+			case "ctrl+c":
+				return p.quitAmp()
+			case "m":
+				p.muteFor("Manual")
+			case "esc":
+				if !msg.IsRepeat && !p.blurred && !p.small() {
+					p.inputNotice = ""
+				}
+			}
+			return p, nil
 		}
 		if key == "m" && p.browser != nil && p.browser.tone3000 != nil {
 			p.mute(true)
@@ -939,6 +963,15 @@ func (p panel) View() tea.View {
 	}
 	if p.muted {
 		state = "\x1b[1;33m■  Muted\x1b[0m"
+	}
+	if p.inputNotice != "" {
+		lines := []string{p.inputNotice + "  " + state}
+		lines = append(lines, p.recordingLines(w)...)
+		if hint := p.clipHint(); hint != "" {
+			lines = append(lines, "CLIP "+hint)
+		}
+		v.SetContent(p.layout(append(lines, "m Mute  Esc Back")))
+		return v
 	}
 	if p.tone != nil {
 		v.SetContent(p.layout(p.toneLines(w, state)))
