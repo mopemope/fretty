@@ -35,6 +35,10 @@ func (p *panel) goPage(page int) {
 	p.editNotice = ""
 }
 
+func cutBand(b dsp.Band) bool {
+	return b.Kind == "low_cut" || b.Kind == "high_cut"
+}
+
 func (p *panel) editKey(key string) bool {
 	e := &p.editor
 	if e.page == 0 {
@@ -58,8 +62,12 @@ func (p *panel) editKey(key string) bool {
 		}
 		e.field = (e.field + n + d) % n
 	case "left", "right":
-		defer p.remember(p.ampState())
 		v := p.controls.Settings()
+		if e.page == 3 && e.field == 4 && cutBand(v.Blocks[e.block].EQ.Bands[e.band]) {
+			e.editNotice = ""
+			return true
+		}
+		defer p.remember(p.ampState())
 		d := 1
 		if key == "left" {
 			d = -1
@@ -144,6 +152,9 @@ func (e *editor) parameter(v *dsp.Edit, d int) string {
 			band.Hz += float64(10 * d)
 			return fmt.Sprintf("Frequency  %.1f Hz", band.Hz)
 		case 4:
+			if cutBand(*band) {
+				return "Gain  — (cut filter)"
+			}
 			band.DB += float64(d)
 			return fmt.Sprintf("Gain  %+.1f dB", band.DB)
 		default:
@@ -217,6 +228,9 @@ func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, detail, keys
 		keys = "j/l Stage   " + keys
 		if e.page == 3 {
 			band := b.EQ.Bands[e.band]
+			if e.field == 4 && cutBand(band) {
+				keys = "j/l Stage   ↑↓ Select"
+			}
 			detail = fmt.Sprintf("Band %d %s %s", e.band+1, band.Kind, on(band.Enabled))
 		} else {
 			adj := c.Correction(e.block)
