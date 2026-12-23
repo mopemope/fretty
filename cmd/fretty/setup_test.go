@@ -116,6 +116,9 @@ func TestSetupWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := out.String()
+	if !strings.Contains(output, "Invalid selection. Choose 1–1.") {
+		t.Fatal(output)
+	}
 	for _, message := range []string{"Audio input", "Input channel", "Channel 1", "Stereo output", "Review & save", path, "input_channel = 0"} {
 		_, rest, ok := strings.Cut(output, message)
 		if !ok {

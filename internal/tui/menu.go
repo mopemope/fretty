@@ -111,6 +111,16 @@ func (p panel) menuLines(w int, state string) []string {
 	if p.demoTick != nil {
 		note = []string{"Silent demo · Session only"}
 	}
+	if p.page == 0 && p.height > len(lines)+total+len(note)+1 {
+		quick := "F12 Play"
+		if p.playingView() {
+			quick = "F12 Amp"
+		}
+		if p.latest != nil {
+			quick = "F10 Rhythm  " + quick
+		}
+		note = append(note, quick)
+	}
 	count := min(total, p.height-len(lines)-1-len(note))
 	first := max(-offset, p.menuIndex-count+1)
 	for i := first; i < first+count; i++ {
@@ -122,5 +132,8 @@ func (p panel) menuLines(w int, state string) []string {
 		lines = append(lines, mark+name)
 	}
 	lines = append(lines, note...)
+	if _, enabled := p.destination(p.menuIndex); !enabled {
+		return append(lines, "↑↓ Select  Unavailable  Esc Close")
+	}
 	return append(lines, "↑↓ Select  Enter Go  Esc Close")
 }

@@ -33,6 +33,7 @@ func TestRun(t *testing.T) {
 		{"empty", nil, 0, usage},
 		{"help", []string{"help"}, 0, usage},
 		{"flag", []string{"--help"}, 0, usage},
+		{"short help", []string{"-h"}, 0, usage},
 
 		{"MIDI path", []string{"tui", "--file", "x", "--rig", "r", "--library", "d", "--midi", "/dev/zero"}, 2, ""},
 		{"MIDI requires library", []string{"tui", "--file", "x", "--rig", "r", "--midi", "/dev/snd/midiC0D0"}, 2, ""},
@@ -615,6 +616,17 @@ func TestTUIAI(t *testing.T) {
 	for _, args := range [][]string{{"nam", "--ai"}, {"tui", "--library", "--ai"}, {"tui", "--ai", "--diagnostics", "a"}, {"tui", "--ai", "--rig", "a"}} {
 		if runCLI(args, io.Discard, io.Discard, play) != 2 || calls != 1 {
 			t.Fatal(args)
+		}
+	}
+}
+
+func TestCommandHelp(t *testing.T) {
+	for _, topic := range []string{"tui", "config", "recording", "rig", "model", "library", "diagnostics", "bypass", "nam"} {
+		for _, args := range [][]string{{"help", topic}, {topic, "--help"}, {topic, "-h"}} {
+			var out, errs bytes.Buffer
+			if run(args, &out, &errs) != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "fretty "+topic+" ") || (topic == "tui" && !strings.Contains(out.String(), "--demo")) {
+				t.Fatalf("%v: %s %s", args, out.String(), errs.String())
+			}
 		}
 	}
 }

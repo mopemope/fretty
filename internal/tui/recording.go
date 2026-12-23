@@ -65,7 +65,7 @@ func (p panel) recordingLines(w int) []string {
 		return nil
 	}
 	stop := "  v Stop"
-	if p.pendingInput != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.helpSearch != nil || p.pendingInput != nil || p.chooser != nil && p.chooser.editing != "" {
 		stop = ""
 	}
 	reason := ""

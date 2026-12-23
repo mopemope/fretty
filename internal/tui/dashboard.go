@@ -421,8 +421,7 @@ func (p panel) playingLines(w int, state string) []string {
 	var loads, keys []string
 	if p.page != 0 {
 		var editKeys string
-		model, summary, input, output, editKeys = p.renderEdit(w, p.controls)
-		input = accent.Render(input)
+		model, summary, output, editKeys = p.renderEdit(w, p.controls)
 		keys = []string{editKeys, reset}
 		if p.page == 1 || p.page == 3 {
 			required = append([]string{model}, required...)
@@ -658,10 +657,26 @@ func (p panel) playingLines(w int, state string) []string {
 	if summary != "" {
 		lines = append(lines, summary)
 	}
+	compare := p.canNavigate() && p.canCompareTone() && p.ampUnsaved() && !p.take.Busy() && !p.controls.Bypassed()
+	if spare < 2 && compare {
+		// A full rack can displace the KEYS heading. Use free space on existing rows.
+		hints := []string{"z Tone A/B"}
+		if len(p.edits.undo) > 0 {
+			hints = append(hints, "Ctrl+Z Undo")
+		}
+		for _, hint := range hints {
+			for i := len(shortcuts) - 1; i >= 0; i-- {
+				if row := shortcuts[i] + "  " + hint; ansi.StringWidth(row) <= w {
+					shortcuts[i] = row
+					break
+				}
+			}
+		}
+	}
 	if spare >= 2 {
 		heading := p.keysHeading()
 		if p.canNavigate() {
-			if p.canCompareTone() && p.ampUnsaved() && ansi.StringWidth(heading+"   z Tone A/B")+3 <= w {
+			if compare && ansi.StringWidth(heading+"   z Tone A/B")+3 <= w {
 				heading += "   z Tone A/B"
 			}
 			const undo, redo = "   Ctrl+Z Undo", "   Ctrl+Y Redo"
@@ -738,11 +753,17 @@ func (p panel) playingLines(w int, state string) []string {
 		// Keep the transport and meters together on tall terminals.
 		room = 1
 	}
+	fields := []string{input}
+	if p.page != 0 {
+		fields = p.fieldRows(w, room+1, p.controls)
+		room -= len(fields) - 1
+	}
 	lines = append(lines, make([]string, max(0, room))...)
 	lines = append(lines, required...)
 	lines = append(lines, rhythm...)
 	lines = append(lines, levels...)
-	lines = append(lines, input, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w))
+	lines = append(lines, fields...)
+	lines = append(lines, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w))
 	lines = append(lines, shortcuts...)
 	return append(lines, strong.Render(footer))
 }

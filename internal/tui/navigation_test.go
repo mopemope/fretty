@@ -372,3 +372,49 @@ func TestAvailableActionHints(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpFilterIsolation(t *testing.T) {
+	p := dirtyAmp(t)
+	for _, k := range "u?/eqd" {
+		sendLibrary(&p, k)
+	}
+	panelView(t, p, "m Mute before typing", "Esc Cancel")
+	if p.quitting || p.confirm != nil || p.muted || !p.ampUnsaved() {
+		t.Fatal("typing escaped help")
+	}
+	sendLibrary(&p, 'm')
+	applyPackMessage(&p, tea.PasteMsg{Content: "undo"})
+	panelView(t, p, "Find undo", "Ctrl+Z Undo")
+	for _, k := range "q?uz" {
+		sendLibrary(&p, k)
+	}
+	panelView(t, p, "No matching shortcuts", "Esc Back")
+	if !p.muted || !p.help || p.quitting || p.confirm != nil {
+		t.Fatal("search executed a command")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	panelView(t, p, "/ Find", "Home/End")
+	sendLibrary(&p, '/')
+	applyPackMessage(&p, tea.BlurMsg{})
+	if p.help || p.helpSearch != nil {
+		t.Fatal("search survived focus loss")
+	}
+}
+
+func TestHelpFilterDuringRecording(t *testing.T) {
+	p := ampPanel("")
+	p.recorder = &testRecorder{}
+	for _, k := range "uv?/vqd" {
+		sendLibrary(&p, k)
+	}
+	view := panelView(t, p, "Preparing", "m stops REC", "Esc Cancel")
+	if !p.take.Preparing || strings.Contains(view, "v Stop") || p.quitting {
+		t.Fatal(view)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	panelView(t, p, "v Stop")
+	sendLibrary(&p, 'v')
+	if !p.take.Saving {
+		t.Fatal("lost stop after search")
+	}
+}

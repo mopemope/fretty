@@ -48,7 +48,7 @@ func (p *panel) editKey(key string) bool {
 		n := len(e.rig.Blocks)
 		e.block = (e.block + n + map[string]int{"j": -1, "l": 1}[key]) % n
 	case "up", "down", "tab", "shift+tab":
-		n := [5]int{0, 4, 5, 6, 4}[e.page]
+		n := e.fieldCount()
 		d := 1
 		if key == "up" || key == "shift+tab" {
 			d = -1
@@ -176,10 +176,35 @@ func branchLabel(branch string) string {
 
 var pageNames = [...]string{"Amp", "Rig", "Gate", "EQ", "Master"}
 
-func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, field, detail, keys string) {
+func (e editor) fieldCount() int {
+	return [...]int{0, 4, 5, 6, 4}[e.page]
+}
+
+// Draw from a copy so listing another field cannot change the edit target.
+func (e editor) fieldRows(w, available int, c *dsp.Controls) []string {
+	v := c.Settings()
+	n := e.fieldCount()
+	if available < n {
+		position := fmt.Sprintf("  %d/%d", e.field+1, n)
+		return []string{accent.Render(ansi.Truncate("› "+e.parameter(&v, 0), w-len(position), "…") + position)}
+	}
+	selected := e.field
+	rows := make([]string, n)
+	for i := range rows {
+		e.field = i
+		value := e.parameter(&v, 0)
+		rows[i] = "  " + value
+		if i == selected {
+			rows[i] = accent.Render("› " + value)
+		}
+	}
+	return rows
+}
+
+func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, detail, keys string) {
 	v := c.Settings()
 	page := pageNames[e.page]
-	field = "› " + e.parameter(&v, 0)
+
 	keys = "↑↓ Select   ←→ Change"
 	if e.page == 1 || e.page == 3 {
 		block := e.rig.Blocks[e.block]

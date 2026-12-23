@@ -1094,6 +1094,11 @@ func (p panel) chooserLines(w int, state string) []string {
 		lines = append(lines, "k Keep in My Tones · current NAM")
 	}
 	lines = append(lines, status)
+	if !searching && c.scanned && c.tab == tabMine && c.stage == "" && !c.rig && !c.cab && c.folder == "model_dir unset" && c.status == "" && c.query == "" && len(c.entries) == 0 && !p.take.Busy() {
+		tips := []string{"Find config: fretty config paths", `Above [audio]: model_dir = "models"`, "Create models beside the config", "Restart tui after changing config"}
+		room := max(0, p.height-len(lines)-len(c.visible)-2)
+		lines = append(lines, tips[:min(room, len(tips))]...)
+	}
 	n := min(p.height-len(lines)-2, len(c.visible))
 	if n > 0 {
 		width := w
