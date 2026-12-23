@@ -2,7 +2,9 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -82,6 +84,7 @@ const (
 )
 
 type chooser struct {
+	pathHint                             string
 	changes                              saveChanges
 	changeTop                            int
 	afterSave                            *editPrompt
@@ -129,11 +132,12 @@ type scanResult struct {
 	folder  string
 }
 type captureResult struct {
-	owner *chooser
-	id    uint64
-	next  AmpRestart
-	ai    *AIProposal
-	err   error
+	manual bool
+	owner  *chooser
+	id     uint64
+	next   AmpRestart
+	ai     *AIProposal
+	err    error
 }
 
 func (p *panel) openChooser(cab bool) tea.Cmd {
@@ -361,6 +365,9 @@ func (c *chooser) editText(msg tea.Msg, limit int) {
 		return
 	}
 	c.text = text
+	if c.editing == "Path" {
+		c.pathHint, c.status = "", ""
+	}
 	if c.editing == "Search" {
 		c.filter()
 		if c.selected.path == "" && c.matches > 0 {
@@ -397,6 +404,15 @@ func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 		c.visible = nil
 		c.entries, c.folder, c.status = msg.entries, msg.folder, ""
 		c.rankChoices()
+		if initial && c.editing == "Search" {
+			// Capture what would have been selected had scanning finished before "/".
+			c.editing = ""
+			c.filter()
+			if len(c.visible) > 0 {
+				c.beforeSearch = c.visible[0]
+			}
+			c.editing = "Search"
+		}
 		c.filter()
 		c.list.reset(c.visible)
 		if initial && len(c.visible) > 0 {
@@ -406,6 +422,19 @@ func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 		}
 	}
 	return p, nil
+}
+
+func pathFailure(err error) string {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "File not found · Edit path"
+	case errors.Is(err, fs.ErrPermission):
+		return "Permission denied · Check access"
+	case strings.Contains(strings.ToLower(err.Error()), "changed"):
+		return "File changed · Check and retry"
+	default:
+		return "Load failed · Check file format"
+	}
 }
 
 func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
@@ -431,6 +460,10 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		c.status = cleanLabel(msg.err.Error())
+		if msg.manual {
+			c.editing, c.pathHint = "Path", pathFailure(msg.err)
+			return p, nil
+		}
 		if c.tab == tabMine && c.selected.hash != "" {
 			c.status = "F5 Rescan · " + c.status
 		}
@@ -517,7 +550,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		if c.editing != "" {
-			c.editing = ""
+			c.editing, c.text, c.pathHint, c.status, c.input = "", "", "", "", fieldInput{}
 			return p, nil
 		}
 		p.cancelChooser()
@@ -713,7 +746,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				if i < 0 {
 					i = 0
 				} else {
-					i = scrollTop(key, i, max(1, p.height-6), c.matches-1)
+					i = scrollTop(key, i, p.choicePageSize(), c.matches-1)
 				}
 				c.selected = c.visible[i]
 			}
@@ -746,7 +779,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "up", "down", "home", "end", "pgup", "pgdown":
 		if len(c.visible) > 0 {
-			i := c.list.move(msg, slices.Index(c.visible, c.selected), max(1, p.height-6))
+			i := c.list.move(msg, slices.Index(c.visible, c.selected), p.choicePageSize())
 			c.selected = c.visible[i]
 			c.status = ""
 		}
@@ -785,7 +818,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				p.pendingInput = &msg
 				return p, nil
 			}
-			c.editing, c.text, c.status = "Path", "", ""
+			c.editing, c.text, c.status, c.input = "Path", "", "", fieldInput{}
 			return p, nil
 		}
 	}
@@ -813,8 +846,9 @@ func (p *panel) beginCapture() captureResult {
 
 func (p panel) prepareCapture(path, hash string) (tea.Model, tea.Cmd) {
 	c := p.chooser
-	c.editing = ""
 	result := p.beginCapture()
+	result.manual = c.editing == "Path"
+	c.editing = ""
 	if e := c.info[namChoice{path, hash}]; e.Kind == "rig" {
 		fullScale := p.amp.FullScale
 		return p, func() tea.Msg {
@@ -970,6 +1004,37 @@ func rankedLabel(prefix, name, suffix string, rank toneRank, w int) string {
 	return prefix + name
 }
 
+func (p panel) replacesCab() bool {
+	c := p.chooser
+	return c.editing != "Search" && c.hasCab && !c.cab && c.stage == "" && p.height >= 11
+}
+
+func (p panel) showsKeep() bool {
+	c := p.chooser
+	return c.editing != "Search" && !c.cab && c.stage == "" && !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy()
+}
+
+func (p panel) choicePageSize() int {
+	// Title and loaded tone, then the same optional rows as the list view.
+	rows := 2 + len(p.chooserAlerts(p.contentWidth()))
+	if p.replacesCab() {
+		rows++
+	}
+	c := p.chooser
+	switch {
+	case c.editing == "Search":
+		rows = max(3, rows)
+	case c.cab || c.pedalHint() != "":
+		rows += 2
+	default:
+		rows++
+	}
+	if p.showsKeep() {
+		rows++
+	}
+	return max(1, p.height-rows-3) // status and two key rows
+}
+
 func (p panel) chooserLines(w int, state string) []string {
 	c := p.chooser
 	if c.removeAt > 0 {
@@ -1014,7 +1079,7 @@ func (p panel) chooserLines(w int, state string) []string {
 	}
 	lines := []string{title, loaded}
 	searching := c.editing == "Search"
-	if !searching && c.hasCab && !c.cab && c.stage == "" && p.height >= 11 {
+	if p.replacesCab() {
 		lines = append(lines, "Replaces current Cab: "+p.cabName())
 	}
 	alerts := p.chooserAlerts(w)
@@ -1108,7 +1173,9 @@ func (p panel) chooserLines(w int, state string) []string {
 		return append(lines, "Edit stages in Rig Library", "F8 Signal flow · Advanced editing", "Enter Open muted  Esc Back")
 	}
 	if c.editing == "Path" {
-		if c.stage == ampStage {
+		if c.pathHint != "" {
+			lines = append(lines, c.pathHint)
+		} else if c.stage == ampStage {
 			lines = append(lines, "Choose an amp .nam")
 		} else if c.stage == pedalStage {
 			lines = append(lines, "Choose a pedal .nam")
@@ -1151,7 +1218,7 @@ func (p panel) chooserLines(w int, state string) []string {
 			status = "No matches · / Search  " + cleanLabel(c.query)
 		}
 	}
-	if !searching && !c.cab && c.stage == "" && !c.rig && p.amp.Audition.Hash != "" && !c.scanning && !c.loading && !p.take.Busy() {
+	if p.showsKeep() {
 		lines = append(lines, "k Keep in My Tones · current NAM")
 	}
 	lines = append(lines, status)
@@ -1160,7 +1227,7 @@ func (p panel) chooserLines(w int, state string) []string {
 		room := max(0, p.height-len(lines)-len(c.visible)-2)
 		lines = append(lines, tips[:min(room, len(tips))]...)
 	}
-	n := min(p.height-len(lines)-2, len(c.visible))
+	n := min(p.choicePageSize(), len(c.visible), p.height-len(lines)-2)
 	if n > 0 {
 		width := w
 		if w >= minPaneWidth {
