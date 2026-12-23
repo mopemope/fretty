@@ -259,3 +259,20 @@ func TestToneVariantLabels(t *testing.T) {
 		t.Fatal(p.chooser.selected)
 	}
 }
+
+func TestDuplicateToneLabels(t *testing.T) {
+	dir := t.TempDir()
+	for _, root := range []string{"a", "b"} {
+		folder := filepath.Join(dir, root, "shared")
+		if err := os.MkdirAll(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "Twin.nam"), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := ampPanel(dir)
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	p.width = 38
+	panelView(t, p, "#1 Twin.nam", "#2 Twin.nam")
+}

@@ -97,7 +97,7 @@ type chooser struct {
 	details                              *entryDetails
 	info                                 map[namChoice]library.Entry
 	cancel                               context.CancelFunc
-	rank                                 map[namChoice]int
+	rank                                 map[namChoice]toneRank
 	entries                              []searchableNAM
 	visible                              []namChoice
 	selected, beforeSearch               namChoice
@@ -282,11 +282,27 @@ func (r *scanResult) add(e library.Entry) {
 	r.entries = append(r.entries, item)
 }
 
+type toneRank struct {
+	number    int
+	duplicate bool
+}
+
 func (c *chooser) rankChoices() {
 	// Keep ranks stable while searching and paging within this scan.
-	c.rank = make(map[namChoice]int, len(c.entries))
+	c.rank = make(map[namChoice]toneRank, len(c.entries))
+	first := make(map[string]namChoice, len(c.entries))
 	for i, e := range c.entries {
-		c.rank[e.choice] = i + 1
+		prefix, name, parent := c.toneParts(e.choice)
+		label := prefix + name + " · " + parent
+		other, duplicate := first[label]
+		if duplicate {
+			r := c.rank[other]
+			r.duplicate = true
+			c.rank[other] = r
+		} else {
+			first[label] = e.choice
+		}
+		c.rank[e.choice] = toneRank{number: i + 1, duplicate: duplicate}
 	}
 }
 
@@ -907,25 +923,30 @@ const (
 
 var toneTabs = [...]string{"My Tones", "AI", "Get NAM", "Edit Rig"}
 
-func (c *chooser) toneLabel(choice namChoice, w int) string {
-	if choice.hash == "" {
-		return choice.path
-	}
-	parent := cleanLabel(filepath.Base(filepath.Dir(choice.path)))
-	name := cleanLabel(filepath.Base(choice.path))
-	prefix := ""
+func (c *chooser) toneParts(choice namChoice) (prefix, name, parent string) {
+	parent = cleanLabel(filepath.Base(filepath.Dir(choice.path)))
+	name = cleanLabel(filepath.Base(choice.path))
 	if c.hasRigs {
 		prefix = "NAM   "
 		if e := c.info[choice]; e.Kind == "rig" {
 			prefix, name = "RIG   ", cleanLabel(e.Name)
 		}
 	}
-	if full := prefix + name + " · " + parent; ansi.StringWidth(full) <= w {
+	return prefix, name, parent
+}
+
+func (c *chooser) toneLabel(choice namChoice, w int) string {
+	if choice.hash == "" {
+		return choice.path
+	}
+	prefix, name, parent := c.toneParts(choice)
+	rank := c.rank[choice]
+	if full := prefix + name + " · " + parent; !rank.duplicate && ansi.StringWidth(full) <= w {
 		return full
 	}
 	// Keep variants at the end of a long name visible. A scan rank
 	// distinguishes even identical suffixes in similarly named folders.
-	prefix += fmt.Sprintf("#%d ", c.rank[choice])
+	prefix += fmt.Sprintf("#%d ", rank.number)
 	room := w - len(prefix)
 	if n := ansi.StringWidth(name); n > room {
 		head := ansi.Truncate(name, room/3, "")
