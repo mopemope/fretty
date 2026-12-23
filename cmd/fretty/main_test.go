@@ -694,3 +694,45 @@ func TestCompareFactorsCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestSubcommandHelp(t *testing.T) {
+	for _, arg := range []string{"help tui extra", "help config unknown", "help config paths extra"} {
+		if printCommandHelp(strings.Fields(arg), io.Discard) {
+			t.Fatal(arg)
+		}
+	}
+	for _, command := range []string{"config setup", "config paths", "config validate", "model check", "library list", "diagnostics summary", "diagnostics compare", "rig restore", "recording play", "recording list"} {
+		for _, args := range [][]string{strings.Fields(command + " --help"), strings.Fields(command + " -h"), strings.Fields("help " + command)} {
+			var out, errs bytes.Buffer
+			if code := run(args, &out, &errs); code != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "fretty "+command) {
+				t.Fatalf("%v: %d %s %s", args, code, out.String(), errs.String())
+			}
+			for _, line := range strings.Split(out.String(), "\n") {
+				if strings.Contains(line, "fretty ") && !strings.Contains(line, "fretty "+command) {
+					t.Fatalf("unrelated usage: %s", line)
+				}
+			}
+		}
+	}
+	for _, args := range [][]string{{"tui", "--demo", "--help"}, {"tui", "--file", "missing", "-h"}, {"tui", "--help", "--demo"}} {
+		var out, errs bytes.Buffer
+		if runCLI(args, &out, &errs, nil) != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "silent demo") {
+			t.Fatal(args, out.String(), errs.String())
+		}
+	}
+	for _, topic := range []string{"tone", "mcp"} {
+		if printCommandHelp([]string{topic, "--stdio", "--help"}, io.Discard) {
+			t.Fatal(topic)
+		}
+	}
+}
+
+func TestFactorGuidance(t *testing.T) {
+	for tail, want := range map[string]string{"": "two distinct", "amp.nam 2 2": "1, 2, 4", "amp.nam 3 1": "two distinct", "amp.nam 1 4 --match-rms": "RMS automatically"} {
+		var out, errs bytes.Buffer
+		args := strings.Fields("tui --riff --compare-factors " + tail)
+		if runCLI(args, &out, &errs, nil) != 2 || out.Len() != 0 || !strings.Contains(errs.String(), want) || strings.Count(errs.String(), "\n") != 1 {
+			t.Fatal(args, out.String(), errs.String())
+		}
+	}
+}

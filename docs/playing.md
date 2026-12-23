@@ -112,6 +112,8 @@ fretty tui --riff --compare first.nam second.nam
 
 Press `u` to start, `c` to switch models, ←/→ to adjust output and `m` to mute. Esc quits Compare. Both models render before playback. Diagnostics are unavailable in this mode.
 
+The first model or factor is A and the second is B. After muting, `u` restarts the phrase from the beginning.
+
 By default the original riff plays with a common peak trim that preserves the models' level difference. Append either or both options after the two filenames.
 
 - `--extended` plays soft and hard picks, a palm mute and a bright note for half a second each, followed by a strummed G chord for 1.25 seconds and 0.75 seconds of silence. The screen shows the current section.

@@ -14,6 +14,7 @@ import (
 // Names, stimulus and trims are immutable after preparation.
 type Comparison struct {
 	Names             [2]string
+	Factors           [2]int
 	TrimDB            float64
 	Extended, Matched bool
 	MatchDB           [2]float64
@@ -26,6 +27,11 @@ func (p panel) comparisonLines(w int, state string) []string {
 	c := p.comparison
 	title := "FRETTY  RIFF COMPARE"
 	frame := int(c.Frame.Load())
+	transport := p.muteKey()
+	if p.muted {
+		frame = 0
+		transport = "m Mute  u From start"
+	}
 	position := fmt.Sprintf("%4.2f / 4.00 s", float64(frame)/riff.Rate)
 	if c.Extended {
 		for _, s := range riff.Sections() {
@@ -51,7 +57,7 @@ func (p panel) comparisonLines(w int, state string) []string {
 		meterRow("MIX", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
 		"c Switch A/B   ←→ Output",
-		p.muteKey(),
+		transport,
 		"r Reset peaks   ? Help   q Quit",
 	}
 	if hint := p.clipHint(); hint != "" {
@@ -67,7 +73,12 @@ func (p panel) comparisonLines(w int, state string) []string {
 		if second == (i == 1) {
 			mark = "›"
 		}
-		lines[i+1] = fmt.Sprintf("%s %d  %s", mark, i+1, name)
+		label := string("AB"[i])
+		if factor := c.Factors[i]; factor != 0 {
+			label += fmt.Sprintf(" %dx", factor)
+			name = ansi.Truncate(name, w-4-len(label), "…")
+		}
+		lines[i+1] = fmt.Sprintf("%s %s  %s", mark, label, name)
 	}
 	return lines
 }
