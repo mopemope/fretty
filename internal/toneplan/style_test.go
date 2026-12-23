@@ -34,6 +34,14 @@ func TestStyleGuide(t *testing.T) {
 	if r.Measurements[0].Left == r.Measurements[1].Left || r.Measurements[0].Left == r.Measurements[2].Left {
 		t.Fatal(r.Measurements)
 	}
+	if r.Measurements[2].Relative != nil || r.Measurements[0].Settings.Gate != -48 || r.Measurements[2].Settings.Gate != 0 {
+		t.Fatal(r.Measurements)
+	}
+	for _, m := range r.Measurements[:2] {
+		if m.Relative == nil || m.Relative.Reference != 3 {
+			t.Fatal(m)
+		}
+	}
 	for _, m := range r.Measurements {
 		t.Logf("left %+v", m.Left)
 	}

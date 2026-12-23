@@ -56,6 +56,16 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		if Decode(data, &refinement) != nil {
 			return Failure(Invalid)
 		}
+	case "shape":
+		var shape shapeRequest
+		if Decode(data, &shape) != nil {
+			return Failure(Invalid)
+		}
+		var err error
+		refinement, err = shape.refinement()
+		if err != nil {
+			return Failure(err)
+		}
 	case "evaluate":
 		if Decode(data, &evaluation) != nil || evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
 			return Failure(Invalid)
@@ -74,8 +84,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return SearchLocal(c, q, cfg.Audio)
 	case "plan":
 		return Plan(c, req.Plans)
-	case "refine":
-		return Refine(c, refinement)
+	case "refine", "shape":
+		return refinement.variants(ctx, c, operation == "shape")
 	default:
 		return (&Resolver{Catalog: c}).evaluate(ctx, evaluation.Plans)
 	}

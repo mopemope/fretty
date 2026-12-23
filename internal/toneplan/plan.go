@@ -45,16 +45,18 @@ func Failure(err error) Result {
 	// Never serialize arbitrary errors, even when they wrap a public code.
 	r := Result{Version: 1, Code: "internal_error"}
 	switch err {
-	case Changed, Unknown, Missing, Unsupported, NoMatch:
+	case Changed, Unknown, Missing, Unsupported, NoMatch, baseUnavailable, outOfRange:
 		r.Code = err.Error()
 		r.Hints = []string{map[error]string{
-			Changed:     "Search again and reselect the current file.",
-			Unknown:     "Confirm whether the capture includes a cabinet.",
-			Missing:     "Select a confirmed cabinet IR for this Head.",
-			Unsupported: "Check model compatibility and Rig settings.",
-			NoMatch:     "Try fewer search terms or check your local folders.",
+			Changed:         "Search again and reselect the current file.",
+			Unknown:         "Confirm whether the capture includes a cabinet.",
+			Missing:         "Select a confirmed cabinet IR for this Head.",
+			Unsupported:     "Check model compatibility and Rig settings.",
+			NoMatch:         "Try fewer search terms or check your local folders.",
+			baseUnavailable: "Check the batch and stage_slot or use the original plan as base.",
+			outOfRange:      "Try a smaller adjustment or choose another base. No changes were made.",
 		}[err]}
-	case baseUnavailable, outOfRange, Invalid, Double, ConfigError, libraryError, importFailed, cancelled:
+	case Invalid, Double, ConfigError, libraryError, importFailed, cancelled:
 		r.Code = err.Error()
 	}
 	return r

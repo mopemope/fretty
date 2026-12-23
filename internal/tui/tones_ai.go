@@ -95,8 +95,10 @@ func (r *aiResult) read(ctx context.Context, modelDir, irDir string, fullScale *
 		m, amp := preset.Rig.Master, preset.Rig.Blocks[0]
 		ai.Presets = append(ai.Presets, preset)
 		label := fmt.Sprintf("%d %s EQ %+d/%+d/%+d IN %+d", i+1, filepath.Base(amp.File), m.Bass, m.Middle, m.Treble, amp.InDB)
-		if spec.Version == 3 {
-			variant := spec.Variant
+		if variant := spec.ShapeLabel(); spec.Version == 3 || variant != "" {
+			if variant == "" {
+				variant = spec.Variant
+			}
 			if variant == "" {
 				variant = "Custom"
 			}
