@@ -392,3 +392,17 @@ func TestExtendedMeasurements(t *testing.T) {
 		t.Fatal(parts)
 	}
 }
+
+func TestConcurrentMeasurements(t *testing.T) {
+	want := riff.Extended()
+	results := make(chan Measurement, 2)
+	for range 2 {
+		go func() {
+			results <- MeasureRig(t.Context(), new(dsp.Mono))
+		}()
+	}
+	a, b := <-results, <-results
+	if a.Code != "ok" || !reflect.DeepEqual(a, b) || !reflect.DeepEqual(evaluationRiff(), want) {
+		t.Fatal("independent renders must preserve the shared phrase")
+	}
+}

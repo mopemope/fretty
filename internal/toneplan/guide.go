@@ -130,7 +130,8 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 		}
 		return reselect()
 	}
-	if rank, _ := newGuideQuery(q.Query).relevance(searchFields(e, audio)); rank == 0 {
+	filter := searchFilter{audio: audio}
+	if rank, _ := newGuideQuery(q.Query).relevance(filter.fields(e)); rank == 0 {
 		return broaden()
 	}
 	if amp.Role == "" || amp.Role == "要確認" {
@@ -205,14 +206,23 @@ func (q guideQuery) relevance(fields []string) (rank, matched int) {
 	if len(words) == 0 {
 		return 1, 0
 	}
-	phrase := q.phrase
 	var textFields strings.Builder
+	size := len(fields)
 	for _, field := range fields {
-		field = normalized(field)
-		if field == phrase || field == phrase+".nam" {
+		size += len(field)
+	}
+	textFields.Grow(size)
+	withExtension := q.phrase + ".nam"
+	for _, field := range fields {
+		if field == "" {
+			continue
+		}
+		start := textFields.Len()
+		toneTerms.WriteString(&textFields, strings.ToLower(field))
+		part := textFields.String()[start:]
+		if part == q.phrase || part == withExtension {
 			return 3, len(words)
 		}
-		textFields.WriteString(field)
 		textFields.WriteByte(' ')
 	}
 	text := textFields.String()
@@ -237,6 +247,7 @@ func (q guideQuery) relevance(fields []string) (rank, matched int) {
 func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio config.Audio) Result {
 	const limit = 4 // Three candidates plus one to establish HasMore.
 	q := newGuideQuery(query)
+	filter := searchFilter{audio: audio}
 	var ranks [5][]Asset
 	bestPartial := 0
 	var alternatives []Asset
@@ -248,7 +259,7 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 		if e.Kind != "nam" {
 			continue
 		}
-		fields := searchFields(e, audio)
+		fields := filter.fields(e)
 		score, matched := q.relevance(fields)
 		// Path order settles ties. Keep looking for higher ranks.
 		if score > 0 && len(ranks[score]) == limit {

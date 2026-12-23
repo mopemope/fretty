@@ -31,7 +31,7 @@ func highReference(t *testing.T, data []byte, in []float32, f int) []float32 {
 	for i, x := range in {
 		full[i*f] = float32(f) * x
 	}
-	newFIR(h).process(full)
+	newFIR(h).scalar(full)
 	phase := make([]float32, len(in))
 	for k := range f {
 		for i := range phase {
@@ -42,7 +42,7 @@ func highReference(t *testing.T, data []byte, in []float32, f int) []float32 {
 			full[i*f+k] = v
 		}
 	}
-	newFIR(h).process(full)
+	newFIR(h).scalar(full)
 	for i := range phase {
 		phase[i] = full[i*f]
 	}
@@ -67,6 +67,35 @@ func TestHighNAM(t *testing.T) {
 			t.Fatalf("%dx error=%g or constant signal", f, worst)
 		}
 		t.Logf("%dx max absolute error %g", f, worst)
+	}
+}
+
+func TestHighNAMGroups(t *testing.T) {
+	// One frame at a time never uses a grouped dot product. Compare bits
+	// across every group and ring boundary, including the trailing silence.
+	data := probeData(t)
+	x := append(tone(4097), make([]float32, 256)...)
+	want := highProbe(t, data, 4).render(x, 1)
+	p := highProbe(t, data, 4)
+	sizes := []int{512, 1, 3, 4, 5, 15, 16, 17, 47, 48, 49, 128}
+	var out [512]float32
+	for i, block := 0, 0; i < len(x); block++ {
+		n := min(sizes[block%len(sizes)], len(x)-i)
+		src := x[i : i+n]
+		if block%2 == 0 {
+			copy(out[:], src)
+			src = out[:n]
+		}
+		p.model.Process(src, out[:n])
+		for j, v := range out[:n] {
+			if !finite(v) || math.Float32bits(v) != math.Float32bits(want[i+j]) {
+				t.Fatalf("frame %d: got %g, single %g", i+j, v, want[i+j])
+			}
+		}
+		i += n
+	}
+	if n := testing.AllocsPerRun(100, func() { p.model.Process(x[:128], out[:128]) }); n != 0 {
+		t.Fatalf("4x allocations per block: %g", n)
 	}
 }
 

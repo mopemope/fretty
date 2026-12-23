@@ -105,6 +105,21 @@ func BenchmarkPitch(b *testing.B) {
 	}
 }
 
+func TestLagDifferences(t *testing.T) {
+	x := signal(-1, 0, 0)
+	var g lagGroup
+	for lag := 1; lag <= maxLag; lag++ {
+		var want float64
+		for i, v := range x[:comparison] {
+			d := float64(v) - float64(x[i+lag])
+			want += d * d
+		}
+		if got := g.difference(&x, lag); got != want {
+			t.Fatalf("lag %d: got %g, want %g", lag, got, want)
+		}
+	}
+}
+
 func BenchmarkPitchOctave(b *testing.B) {
 	x, y := signal(110, 0, 0), signal(220, 0, 0)
 	for i := range x {

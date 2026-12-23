@@ -7,14 +7,16 @@ import "math"
 type highPhase struct {
 	model   namProcessor
 	taps    [namDelay]float32
-	history phaseHistory
+	history [2 * namDelay]float32
 	buf     [512]float32
 }
 
 type highNAM struct {
-	phases []highPhase
-	up     phaseHistory
-	center laneState
+	phases  []highPhase
+	up      phaseHistory
+	downPos int // all nonzero phases advance together
+	sum     firSums
+	center  laneState
 	alignedDry
 }
 
@@ -41,33 +43,36 @@ func newHighNAM(models []namProcessor, merged bool) *highNAM {
 	return p
 }
 
-func highDot(taps, x *[namDelay]float32) float64 {
-	var sum float64
-	for j, v := range taps {
-		sum += float64(v) * float64(x[j])
-	}
-	return sum
-}
-
 func (p *highNAM) Process(in, out []float32) {
 	f := len(p.phases)
-	for i, x := range in {
-		scaled := float32(f) * x
-		if !finite(scaled) {
-			out[0] = float32(math.NaN())
-			return
-		}
-		p.up.push(scaled)
-		h := p.up.window()
-		out[i] = h[namDelay/2] / float32(f)
-		for k := 1; k < f; k++ {
-			ph := &p.phases[k]
-			ph.buf[i] = float32(highDot(&ph.taps, h))
-			if !finite(ph.buf[i]) {
+	for i := 0; i < len(in); {
+		h, n := p.up.reserve(len(in) - i)
+		for j, x := range in[i : i+n] {
+			scaled := float32(f) * x
+			if !finite(scaled) {
 				out[0] = float32(math.NaN())
 				return
 			}
+			h[n-1-j] = scaled
 		}
+		for j := range n {
+			out[i+j] = h[namDelay/2+n-1-j] / float32(f)
+		}
+		for k := 1; k < f; k++ {
+			ph := &p.phases[k]
+			clear(p.sum[:n])
+			p.sum.add(n, ph.taps[:], h)
+			for j := range n {
+				v := float32(p.sum[n-1-j])
+				if !finite(v) {
+					out[0] = float32(math.NaN())
+					return
+				}
+				ph.buf[i+j] = v
+			}
+		}
+		copy(h[namDelay:], h[:n])
+		i += n
 	}
 	p.phases[0].model.Process(out, out)
 	for k := 1; k < f; k++ {
@@ -75,30 +80,48 @@ func (p *highNAM) Process(in, out []float32) {
 		x := ph.buf[:len(out)]
 		ph.model.Process(x, x)
 	}
-	for i, x := range out {
-		if !finite(x) {
-			out[0] = float32(math.NaN())
-			return
-		}
-		sum := float64(p.center.push(x)) / float64(f)
-		// Tap j*f+(f-k) reads phase k at n-1-j, before pushing n.
-		for k := 1; k < f; k++ {
-			ph := &p.phases[k]
-			if !finite(ph.buf[i]) {
+	for i := 0; i < len(out); {
+		pos, n := phaseGroup(p.downPos, len(out)-i)
+		p.downPos = pos
+		var mixed firSums
+		for j, x := range out[i : i+n] {
+			if !finite(x) {
 				out[0] = float32(math.NaN())
 				return
 			}
-			sum += highDot(&p.phases[f-k].taps, ph.history.window())
-			ph.history.push(ph.buf[i])
+			mixed[n-1-j] = float64(p.center.push(x)) / float64(f)
 		}
-		out[i] = float32(sum)
+		// Each phase starts one frame back. Finish its dot product
+		// before adding to mixed to keep the scalar rounding order.
+		for k := 1; k < f; k++ {
+			ph := &p.phases[k]
+			h := ph.history[pos : pos+namDelay+n]
+			for j, v := range ph.buf[i : i+n] {
+				if !finite(v) {
+					out[0] = float32(math.NaN())
+					return
+				}
+				h[n-1-j] = v
+			}
+			clear(p.sum[:n])
+			p.sum.add(n, p.phases[f-k].taps[:], h[1:])
+			for j := range n {
+				mixed[j] += p.sum[j]
+			}
+			copy(h[namDelay:], h[:n])
+		}
+		for j := range n {
+			out[i+j] = float32(mixed[n-1-j])
+		}
+		i += n
 	}
 }
 
 func (p *highNAM) resetFilters() {
 	p.up = phaseHistory{}
+	p.downPos = 0
 	p.center.filled = 0
 	for i := range p.phases {
-		p.phases[i].history = phaseHistory{}
+		clear(p.phases[i].history[:])
 	}
 }
