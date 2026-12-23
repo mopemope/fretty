@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty.go/internal/riff"
@@ -60,6 +61,9 @@ func (p panel) comparisonLines(w int, state string) []string {
 		} else {
 			lines[7] = "c Switch  " + hint
 		}
+	}
+	if time.Now().Before(p.resetUntil) {
+		lines[9] = "Press 0 again: OUTPUT → 0 dB  q Quit"
 	}
 	names := comparisonNames(c.Names, w-5)
 	for i, name := range names {

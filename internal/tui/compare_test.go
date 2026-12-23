@@ -95,6 +95,11 @@ func TestComparisonRestartDuringGainRamp(t *testing.T) {
 	key('u')
 	before := sample()
 	key('0')
+	if _, out := mono.GainTargets(); out != -18 {
+		t.Fatal("unconfirmed gain", out)
+	}
+	panelView(t, p, "Press 0 again", "OUTPUT", "q Quit")
+	key('0')
 	if x := sample(); x <= before || x >= 1 {
 		t.Fatal("expected gain ramp", x)
 	}
@@ -116,4 +121,26 @@ func TestComparisonMatchPanel(t *testing.T) {
 	c.Second.Store(true)
 	c.Frame.Store(120000)
 	panelView(t, p, "chord", "RMS trim -6.0 dB")
+}
+
+func TestComparisonResetGuard(t *testing.T) {
+	var mono dsp.Mono
+	p := newPanel(&mono.Controls, "", config.Preset{OutputDB: -18})
+	p.width, p.height = 38, 10
+	p.comparison, p.outputSelected = &Comparison{Matched: true, Names: [2]string{"4x test", "1x test"}}, true
+	sendLibrary(&p, 'u')
+	p.held.Output = 1
+	sendLibrary(&p, '0')
+	applyPackMessage(&p, tea.KeyPressMsg{Code: '0', IsRepeat: true})
+	panelView(t, p, "Press 0 again", "CLIP", "m Mute")
+	sendLibrary(&p, 'c')
+	sendLibrary(&p, '0')
+	if p.output != -18 {
+		t.Fatal("selection or repeat confirmed reset")
+	}
+	sendLibrary(&p, 'm')
+	sendLibrary(&p, '0')
+	if !p.muted || p.output != 0 {
+		t.Fatal("muted reset blocked")
+	}
 }
