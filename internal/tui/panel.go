@@ -1005,6 +1005,22 @@ func (p panel) ampLines(w int, state string) []string {
 	if p.browser != nil && p.browser.visible {
 		lines := p.browser.lines(w, p.height, p.muted)
 		b := p.browser
+		// Opening the Library ends a take. Keep its result visible even
+		// when the minimum-height browser has no spare rows.
+		if p.recorder != nil {
+			var notice string
+			switch {
+			case p.take.Saving:
+				notice = "  Saving WAV"
+			case p.take.Err != nil:
+				notice = "  WAV error"
+			case p.take.Path != "":
+				notice = "  WAV saved"
+			}
+			if notice != "" {
+				lines[0] = ansi.Truncate(lines[0], w-len(notice)-2, "…") + notice
+			}
+		}
 		if b.showList() && !b.busy {
 			hint := "  ? Keys"
 			if len(b.ids) > 0 {

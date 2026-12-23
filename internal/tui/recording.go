@@ -107,7 +107,7 @@ func (p panel) chooserAlerts(w int) []string {
 	if p.take.Busy() || p.take.Err != nil {
 		lines = p.recordingLines(w)
 	}
-	if hint := p.clipHint(); hint != "" && (p.chooser.tab == tabMine || p.take.Busy()) {
+	if hint := p.clipHint(); hint != "" {
 		lines = append(lines, "CLIP "+hint)
 	}
 	return lines

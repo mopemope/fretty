@@ -193,7 +193,7 @@ func TestRecordingStageDialogs(t *testing.T) {
 			}
 			if keys[0] == 'o' {
 				sendLibrary(&p, '/')
-				if strings.Contains(panelView(t, p, "REC", "Esc Cancel", "CLIP POST"), "v Stop") {
+				if strings.Contains(panelView(t, p, "REC", "m stops REC", "Esc Cancel", "Esc then v", "CLIP POST"), "v Stop") {
 					t.Fatal("inactive stop key advertised in text prompt")
 				}
 				sendLibrary(&p, tea.KeyEsc)
@@ -233,4 +233,63 @@ func TestRecordingLastStageRemoval(t *testing.T) {
 	if p.confirm == nil {
 		t.Fatal("lost discard protection after save")
 	}
+}
+
+func TestRecordingAlertsInTones(t *testing.T) {
+	for _, size := range [][2]int{{38, 10}, {80, 24}} {
+		p := ampPanel("")
+		p.width, p.height = size[0], size[1]
+		rec := &testRecorder{}
+		p.recorder = rec
+		p.amp.Disabled = "--diagnostics"
+		sendLibrary(&p, 'u')
+		sendLibrary(&p, 'v')
+		p.held.Output = 1
+		sendLibrary(&p, 'o')
+		panelView(t, p, "Switching unavailable", "Preparing", "v Stop", "CLIP POST")
+		rec.event = recording.Status{Generation: 1, Active: true, Frames: recording.Rate * 99}
+		applyPackMessage(&p, meterTick{})
+		panelView(t, p, "REC 01:39", "v Stop", "CLIP POST")
+		sendLibrary(&p, 'v')
+		panelView(t, p, "Saving", "CLIP POST")
+		rec.event = recording.Status{Generation: 1, Err: errors.New("full")}
+		applyPackMessage(&p, meterTick{})
+		panelView(t, p, "WAV error", "CLIP POST")
+		sendLibrary(&p, tea.KeyEsc)
+		p.amp.Disabled = ""
+		p.amp.Dir = stageAI(t)
+		deliverAmp(t, &p, sendLibrary(&p, 'o'))
+		sendLibrary(&p, 'a')
+		panelView(t, p, "Selected NAM", "CLIP POST", "WAV error")
+		sendLibrary(&p, tea.KeyEsc)
+		for _, tab := range []string{"[AI]", "[Get NAM]", "[Edit Rig]", "[My Tones]"} {
+			if cmd := sendLibrary(&p, tea.KeyTab); cmd != nil {
+				deliverAmp(t, &p, cmd)
+			}
+			view := panelView(t, p, tab, "CLIP POST", "WAV error")
+			if strings.Count(view, "CLIP POST") != 1 {
+				t.Fatal(view)
+			}
+		}
+	}
+}
+
+func TestLibraryRecordingResult(t *testing.T) {
+	p, s := testLibrary(t)
+	s.MIDIDevice = "test"
+	rec := &testRecorder{}
+	p.recorder = rec
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'v')
+	if !strings.Contains(strings.Join(p.libraryActions(), " "), "stops REC") {
+		t.Fatal("missing Library stop warning")
+	}
+	sendLibrary(&p, 'i')
+	panelView(t, p, "Library Muted", "Saving WAV")
+	rec.event = recording.Status{Generation: 1, Path: "take.wav"}
+	applyPackMessage(&p, meterTick{})
+	panelView(t, p, "WAV saved")
+	rec.event = recording.Status{Generation: 2, Err: errors.New("full")}
+	applyPackMessage(&p, meterTick{})
+	panelView(t, p, "WAV error")
 }

@@ -492,7 +492,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		} else if key == "m" {
 			p.muteFor("Manual")
 		} else {
-			c.details.move(key, p.contentWidth(), p.height)
+			c.details.move(key, p.contentWidth(), p.height-len(p.chooserAlerts(p.contentWidth())))
 		}
 		return p, nil
 	}
@@ -1007,11 +1007,15 @@ func (p panel) chooserLines(w int, state string) []string {
 	if !searching && c.hasCab && !c.cab && c.stage == "" && p.height >= 11 {
 		lines = append(lines, "Replaces current Cab: "+p.cabName())
 	}
+	alerts := p.chooserAlerts(w)
+	lines = append(lines, alerts...)
 	if p.amp != nil && p.amp.Disabled != "" {
 		return append(lines, "Switching unavailable", p.amp.Disabled, "Restart with fretty tui", "without these options", "Esc Back")
 	}
-	lines = append(lines, p.chooserAlerts(w)...)
 	if p.pendingInput != nil {
+		if p.take.Active || p.take.Preparing {
+			return append(lines, "m stops REC to type", "Enter / Esc Cancel · Esc then v")
+		}
 		if c.tab == tabGet {
 			return append(lines, "m Mute for Select", "Enter / Esc Cancel")
 		}
@@ -1024,7 +1028,8 @@ func (p panel) chooserLines(w int, state string) []string {
 		return c.keepLines(w, p.height)
 	}
 	if c.details != nil {
-		return (&browser{details: c.details}).detailLines(title, w, p.height)
+		details := (&browser{details: c.details}).detailLines(title, w, p.height-len(alerts))
+		return append(append([]string{details[0]}, alerts...), details[1:]...)
 	}
 	tabs := toneTabs
 	tabs[c.tab] = accent.Render("[" + tabs[c.tab] + "]")
