@@ -159,3 +159,78 @@ func TestRecordingSaveVisibleInRhythm(t *testing.T) {
 		t.Fatal(view)
 	}
 }
+
+func TestRecordingStageDialogs(t *testing.T) {
+	for _, size := range [][2]int{{38, 10}, {80, 24}} {
+		for _, keys := range [][]rune{{'5'}, {tea.KeyEnter, tea.KeyDelete}, {'o'}} {
+			p := multiStagePanel(t)
+			p.width, p.height = size[0], size[1]
+			rec := &testRecorder{}
+			p.recorder = rec
+			sendLibrary(&p, 'u')
+			sendLibrary(&p, 'v')
+			if p.width == 80 {
+				panelView(t, p, "e Edit stops REC")
+			}
+			for _, k := range keys {
+				if cmd := sendLibrary(&p, k); cmd != nil {
+					deliverAmp(t, &p, cmd)
+				}
+			}
+			p.held.Output = 1
+			panelView(t, p, "Preparing", "v Stop", "CLIP POST")
+			rec.event = recording.Status{Generation: 1, Active: true, Frames: recording.Rate * 99}
+			applyPackMessage(&p, meterTick{})
+			view := panelView(t, p, "REC 01:39", "v Stop", "CLIP POST", "Live")
+			if strings.Contains(view, "y Remove") || strings.Contains(view, "Enter Load") || strings.Contains(view, "Enter Type") {
+				t.Fatal(view)
+			}
+			if keys[0] == tea.KeyEnter {
+				sendLibrary(&p, 'y')
+				if p.confirm != nil || !p.take.Active {
+					t.Fatal("removal interrupted recording")
+				}
+			}
+			if keys[0] == 'o' {
+				sendLibrary(&p, '/')
+				if strings.Contains(panelView(t, p, "REC", "Esc Cancel", "CLIP POST"), "v Stop") {
+					t.Fatal("inactive stop key advertised in text prompt")
+				}
+				sendLibrary(&p, tea.KeyEsc)
+			}
+			sendLibrary(&p, 'v')
+			panelView(t, p, "Saving", "CLIP POST")
+			if !p.take.Saving || p.muted {
+				t.Fatal("stop failed")
+			}
+			rec.event = recording.Status{Generation: 1, Err: errors.New("full")}
+			applyPackMessage(&p, meterTick{})
+			panelView(t, p, "WAV error", "CLIP POST")
+		}
+	}
+}
+
+func TestRecordingLastStageRemoval(t *testing.T) {
+	p := dirtyAmp(t)
+	p.recorder = &testRecorder{}
+	for _, k := range []rune{'u', 'v', tea.KeyEnter, tea.KeyDelete, 'y'} {
+		sendLibrary(&p, k)
+	}
+	panelView(t, p, "Stop REC first", "v Stop")
+	if p.confirm != nil || !p.take.Preparing || p.muted {
+		t.Fatal("discard prompt interrupted take")
+	}
+	sendLibrary(&p, 'v')
+	sendLibrary(&p, 'y')
+	panelView(t, p, "Wait for save")
+	if p.confirm != nil || !p.take.Saving {
+		t.Fatal("discard prompt during save")
+	}
+	p.recorder.(*testRecorder).event = recording.Status{Generation: 1, Path: "take.wav"}
+	applyPackMessage(&p, meterTick{})
+	panelView(t, p, "y Switch to dry", "Unsaved")
+	sendLibrary(&p, 'y')
+	if p.confirm == nil {
+		t.Fatal("lost discard protection after save")
+	}
+}

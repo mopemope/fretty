@@ -74,7 +74,11 @@ func (p panel) playActions() []string {
 		keys = append(keys, hint)
 	}
 	if p.rig != nil && p.page == 0 {
-		keys = append(keys, "e Edit")
+		hint := "e Edit"
+		if p.take.Active || p.take.Preparing {
+			hint += " stops REC"
+		}
+		keys = append(keys, hint)
 	}
 	if p.canRecord() && !p.take.Busy() {
 		if p.muted {

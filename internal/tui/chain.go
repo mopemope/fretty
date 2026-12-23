@@ -108,6 +108,10 @@ func (p panel) removeLines(state string) []string {
 		hint = "Esc Cancel"
 	}
 	lines := []string{accent.Render("CHAIN") + "  " + state, question, cleanLabel(filepath.Base(b.File))}
+	lines = append(lines, p.chooserAlerts(p.contentWidth())...)
+	if p.take.Busy() {
+		return append(lines, p.blockedHint())
+	}
 	if len(blocks) == 1 && p.ampUnsaved() {
 		lines = append(lines, "Unsaved · Dry discards edits")
 	}

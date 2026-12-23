@@ -178,7 +178,7 @@ func TestTunerRecordingResult(t *testing.T) {
 	for _, c := range "uvt" {
 		sendLibrary(&p, c)
 	}
-	panelView(t, p, "Saving WAV", "Live")
+	panelView(t, p, "DRY", "Saving WAV", "Live")
 	rec.event = recording.Status{Generation: 1, Path: "/保存/音.wav"}
 	m, _ := p.Update(meterTick{})
 	p = m.(panel)

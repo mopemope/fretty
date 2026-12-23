@@ -322,6 +322,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			c.wait, _ = c.wait.Update(c.wait.Tick())
 		}
 		p.refreshRecording()
+		if !p.take.Busy() && p.chooser != nil && p.chooser.status == recordingBlocked {
+			p.chooser.status = ""
+		}
 		if !p.take.Busy() && p.saveNotice == recordingBlocked {
 			p.saveNotice = ""
 		}

@@ -512,6 +512,10 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if c.removeAt > 0 {
 		if key == "y" && !msg.IsRepeat {
+			p.refreshRecording()
+			if p.take.Busy() {
+				return p, nil
+			}
 			if len(p.switchBlocks()) == 1 && p.ampUnsaved() {
 				return p.askEdits("Switch to dry", panel.removeBlock)
 			}
@@ -966,11 +970,7 @@ func (p panel) chooserLines(w int, state string) []string {
 	if p.amp != nil && p.amp.Disabled != "" {
 		return append(lines, "Switching unavailable", p.amp.Disabled, "Restart with fretty tui", "without these options", "Esc Back")
 	}
-	if p.take.Busy() || p.take.Err != nil {
-		if rec := p.recordingLines(w); len(rec) > 0 {
-			lines = append(lines, rec[0])
-		}
-	}
+	lines = append(lines, p.chooserAlerts(w)...)
 	if p.pendingInput != nil {
 		if c.tab == tabGet {
 			return append(lines, "m Mute for Select", "Enter / Esc Cancel")
@@ -1041,7 +1041,10 @@ func (p panel) chooserLines(w int, state string) []string {
 		}
 		return p.downloadLines(append(lines, "https://www.tone3000.com"), w)
 	case tabEdit:
-		if !p.take.Busy() && p.take.Err == nil {
+		if p.take.Busy() {
+			return append(lines, p.blockedHint())
+		}
+		if p.take.Err == nil {
 			lines = append(lines, "Example · Input → Gate → Head NAM", "→ Cab IR → EQ → Output")
 		}
 		if !c.rig {
@@ -1163,6 +1166,9 @@ func (p panel) chooserLines(w int, state string) []string {
 		footer = shortHelp(binding("m", "Mute before typing"), back)
 	} else if c.selected.path != "" {
 		footer = shortHelp(binding("Enter", action), back)
+	}
+	if p.take.Busy() {
+		footer = p.blockedHint()
 	}
 	if room := p.height - len(lines) - 2; room > 0 {
 		lines = append(lines, make([]string, room-1)...)
