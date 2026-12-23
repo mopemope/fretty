@@ -196,6 +196,12 @@ func ValidBlockFrames(n int) bool {
 }
 
 func Load(path string) (Config, error) {
+	cfg, _, err := loadConfig(path)
+	return cfg, err
+}
+
+// Keep the exact bytes that supplied the settings for setup's final version check.
+func loadConfig(path string) (Config, []byte, error) {
 	// Missing model_file means bypass. Explicit null clears the pointer.
 	raw := fileConfig{
 		// Omission keeps the room dry and calibration disabled. Explicit null
@@ -204,9 +210,15 @@ func Load(path string) (Config, error) {
 		ModelFile: new(string), ModelDir: new(string), IRDir: new(string),
 		PresetDir: new(string), RigDir: new(string),
 	}
-	if _, err := readFile(path, &raw); err != nil {
-		return Config{}, err
+	source, err := readFile(path, &raw)
+	if err != nil {
+		return Config{}, nil, err
 	}
+	cfg, err := raw.validate(path)
+	return cfg, source, err
+}
+
+func (raw fileConfig) validate(path string) (Config, error) {
 	if raw.SchemaVersion == nil || *raw.SchemaVersion != 1 {
 		return Config{}, errors.New("Set schema_version to 1")
 	}

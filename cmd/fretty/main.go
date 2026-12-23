@@ -31,7 +31,7 @@ const usage = `Usage:
   fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
-  fretty config setup  (Linux + cgo, interactive terminal)
+  fretty config setup  (choose or change audio devices, Linux + cgo, interactive terminal)
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
