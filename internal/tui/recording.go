@@ -100,6 +100,26 @@ func (p panel) recordingLines(w int) []string {
 	return nil
 }
 
+// Reserve warnings before sizing a chooser list. A saved path remains
+// available on Amp without reducing the number of visible choices.
+func (p panel) chooserAlerts(w int) []string {
+	var lines []string
+	if p.take.Busy() || p.take.Err != nil {
+		lines = p.recordingLines(w)
+	}
+	if hint := p.clipHint(); hint != "" && (p.chooser.tab == tabMine || p.take.Busy()) {
+		lines = append(lines, "CLIP "+hint)
+	}
+	return lines
+}
+
+func (p panel) blockedHint() string {
+	if p.take.Saving {
+		return "Wait for save  Esc Back"
+	}
+	return "Stop REC first  Esc Back"
+}
+
 // Preserve the mode-specific controls when entering another screen.
 func (p panel) recordingNotice(lines []string, w int) {
 	if !p.take.Saving && p.take.Err == nil {
@@ -114,6 +134,6 @@ func (p panel) recordingNotice(lines []string, w int) {
 	if p.muted {
 		state = "Muted"
 	}
-	title := fmt.Sprintf("TUNER A4=%d", p.tunerA4)
-	lines[0] = ansi.Truncate(title+"  "+notice+"  "+state, w, "")
+	title := fmt.Sprintf("TUNER / DRY A4=%d", p.tunerA4)
+	lines[0] = ansi.Truncate(title+"  "+notice+" "+state, w, "")
 }

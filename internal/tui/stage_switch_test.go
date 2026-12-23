@@ -118,7 +118,8 @@ func TestAmpStageSwitches(t *testing.T) {
 	check("Y", [3]bool{false, true, false})
 }
 
-func TestSwitchMultipleStages(t *testing.T) {
+func multiStagePanel(t *testing.T) panel {
+	t.Helper()
 	dir := t.TempDir()
 	model, _ := testCapture(t, dir)
 	q := config.Preset{Name: "Stack", Rig: &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{
@@ -133,6 +134,11 @@ func TestSwitchMultipleStages(t *testing.T) {
 	p := newPanel(&ready.Mono.Controls, "RIG", ready.Preset)
 	p.width, p.height = 38, 10
 	p.amp = &AmpPort{}
+	return p
+}
+
+func TestSwitchMultipleStages(t *testing.T) {
+	p := multiStagePanel(t)
 	sendLibrary(&p, '5')
 	panelView(t, p, "drive", "boost", "Esc")
 	sendLibrary(&p, tea.KeyEsc)
