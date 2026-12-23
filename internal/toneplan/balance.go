@@ -3,6 +3,7 @@ package toneplan
 import (
 	"math"
 
+	"github.com/mopemope/fretty.go/internal/dsp"
 	"github.com/mopemope/fretty.go/internal/riff"
 )
 
@@ -14,6 +15,19 @@ type ToneSettings struct {
 	Middle int `json:"middle_db"`
 	Treble int `json:"treble_db"`
 	Gate   int `json:"gate_threshold_db"`
+}
+
+func toneSettings(eq dsp.Master, gain int, gate dsp.Gate) ToneSettings {
+	t := ToneSettings{Gain: gain, Bass: eq.Bass, Middle: eq.Middle, Treble: eq.Treble}
+	if gate.Enabled {
+		t.Gate = gate.Threshold
+	}
+	return t
+}
+
+func (p PlanSpec) controls() (ToneSettings, error) {
+	eq, gain, gate, _, err := p.Settings()
+	return toneSettings(eq, gain, gate), err
 }
 
 type ToneDelta struct {
@@ -44,24 +58,31 @@ func bandEnergy(m Measurement) [3]float64 {
 		return energy
 	}
 	for i, part := range parts {
-		for k, rms := range m.Sections[i].Bands {
-			energy[k] += rms * rms * float64(part.End-part.Start)
+		for k, power := range m.Sections[i].bandPower() {
+			energy[k] += power * float64(part.End-part.Start)
 		}
 	}
 	return energy
 }
 
 func relative(m, base Measurement, reference int) *ToneDelta {
-	if m.Code != "ok" || base.Code != "ok" || m.level() == 0 || base.level() == 0 {
+	if m.Code != "ok" || base.Code != "ok" {
 		return nil
 	}
-	d := &ToneDelta{Reference: reference, RMS: 20 * math.Log10(m.level()/base.level())}
-	if m.LUFS != nil && base.LUFS != nil {
+	d := relativeEnergy(m.level(), base.level(), bandEnergy(m), bandEnergy(base), reference)
+	if d != nil && m.LUFS != nil && base.LUFS != nil {
 		d.Loudness = new(*m.LUFS - *base.LUFS)
 	}
+	return d
+}
+
+func relativeEnergy(level, baseLevel float64, a, b [3]float64, reference int) *ToneDelta {
+	if level == 0 || baseLevel == 0 {
+		return nil
+	}
+	d := &ToneDelta{Reference: reference, RMS: 20 * math.Log10(level/baseLevel)}
 	// Remove only the overall RMS difference. A missing band has no finite
 	// ratio, so omit it instead of reporting a misleading zero dB change.
-	a, b := bandEnergy(m), bandEnergy(base)
 	balance := func(k int) *float64 {
 		if a[k] == 0 || b[k] == 0 {
 			return nil

@@ -65,6 +65,9 @@ func queue(mode queueMode) (*os.File, []os.FileInfo, error) {
 		}
 	}
 	st, err := os.Lstat(path)
+	if mode == readQueue && errors.Is(err, os.ErrNotExist) {
+		return nil, nil, os.ErrNotExist
+	}
 	if err != nil || !st.IsDir() || !private(st) {
 		return nil, nil, unavailable
 	}
@@ -196,6 +199,9 @@ func listBatches(maintain bool) ([]Batch, error) {
 		mode = maintainQueue
 	}
 	dir, files, err := queue(mode)
+	if !maintain && errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, unavailable
 	}

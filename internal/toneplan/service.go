@@ -3,7 +3,9 @@ package toneplan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
@@ -12,10 +14,17 @@ import (
 
 // InvalidRequest keeps transport-level rejections in the operation's wire format.
 func InvalidRequest(operation string) Result {
-	if operation == "guide" || operation == "prepare" {
+	r := Failure(Invalid)
+	switch operation {
+	case "guide", "prepare":
 		return guideError(Invalid, "check_request", "Check the style, query and confirmed references.")
+	case "compare":
+		r.Hints = []string{"Choose two or three picks, reference first. Each needs one base plan or a batch and stage_slot.",
+			"Omit focus or choose one of " + strings.Join(FocusSections(), ", ") + "."}
+	case "history":
+		r.Hints = []string{fmt.Sprintf("Use an empty object for recent sets or specify a limit from 1 to %d.", MaxHistoryLimit)}
 	}
-	return Failure(Invalid)
+	return r
 }
 
 // Execute is the read-only JSON boundary shared by the CLI and stdio tools.
@@ -23,6 +32,7 @@ func InvalidRequest(operation string) Result {
 func Execute(ctx context.Context, operation string, data []byte) Result {
 	var q Query
 	var refinement Refinement
+	var comparison compareRequest
 	var req struct {
 		Plans []PlanSpec `json:"plans"`
 	}
@@ -33,6 +43,12 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
+	case "history":
+		return history(ctx, data)
+	case "compare":
+		if Decode(data, &comparison) != nil || !comparison.valid() {
+			return InvalidRequest(operation)
+		}
 	case "discover", "downloads":
 		return discovery(ctx, operation, data)
 	case "prepare":
@@ -80,6 +96,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return Failure(err)
 	}
 	switch operation {
+	case "compare":
+		return comparison.compare(ctx, &Resolver{Catalog: c})
 	case "search":
 		return SearchLocal(c, q, cfg.Audio)
 	case "plan":

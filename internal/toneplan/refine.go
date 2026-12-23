@@ -30,25 +30,6 @@ type Refinement struct {
 	Deltas []int     `json:"deltas_db"`
 }
 
-func (r Refinement) selected() (PlanSpec, error) {
-	if r.Base != nil && r.Batch == nil && r.Slot == nil {
-		return *r.Base, nil
-	}
-	if r.Base != nil || r.Batch == nil || !batchName.MatchString(*r.Batch+".plan") || r.Slot == nil || *r.Slot < 1 || *r.Slot > 3 {
-		return PlanSpec{}, Invalid
-	}
-	// Match only IDs enumerated by the private queue. Never construct a path from input.
-	batches, err := readBatches(false)
-	if err == nil {
-		for _, b := range batches {
-			if b.ID == *r.Batch && *r.Slot <= len(b.Plans) {
-				return b.Plans[*r.Slot-1], nil
-			}
-		}
-	}
-	return PlanSpec{}, baseUnavailable
-}
-
 // Refine keeps the selected plan as a control. Each variant forks from it,
 // never from the previous variant. Plan resolves every asset again.
 func Refine(c *library.Catalog, r Refinement) Result {
@@ -62,7 +43,8 @@ func (r Refinement) variants(ctx context.Context, c *library.Catalog, coordinate
 	if len(r.Deltas) < 1 || len(r.Deltas) > 2 || len(r.Deltas) == 2 && r.Deltas[0] == r.Deltas[1] {
 		return Failure(Invalid)
 	}
-	base, err := r.selected()
+	var queue proposalSnapshot
+	base, err := queue.selectPlan(pick{Base: r.Base, Batch: r.Batch, Slot: r.Slot})
 	if err != nil {
 		return Failure(err)
 	}
@@ -175,6 +157,11 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	return m, gain, gate, reason, nil
 }
 
+func (s PlanSpec) sameAssets(other PlanSpec) bool {
+	return s.Amp == other.Amp && (s.Cab == nil && other.Cab == nil ||
+		s.Cab != nil && other.Cab != nil && *s.Cab == *other.Cab)
+}
+
 // A refined comparison must have the shape returned by Refine. Individual
 // validation cannot catch a swapped control or an edit to an earlier step.
 // Check before measurement, since Stage later removes ineligible slots.
@@ -190,8 +177,7 @@ func validComparison(plans []PlanSpec) bool {
 	version := max(2, base.Version)
 	var first Adjustment
 	for i, p := range plans[1:] {
-		if p.Version != version || p.Amp != base.Amp || (p.Cab == nil) != (base.Cab == nil) ||
-			p.Cab != nil && *p.Cab != *base.Cab ||
+		if p.Version != version || !p.sameAssets(base) ||
 			p.Style != base.Style || p.Variant != base.Variant || p.GateDB != base.GateDB || p.Middle != base.Middle ||
 			p.Bass != base.Bass || p.Treble != base.Treble || p.Gain != base.Gain ||
 			len(p.Steps) != n+1 || !slices.Equal(p.Steps[:n], base.Steps) {

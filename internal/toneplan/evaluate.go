@@ -18,19 +18,20 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
-	Settings    *ToneSettings `json:"settings,omitempty"`
-	Relative    *ToneDelta    `json:"vs_reference,omitempty"`
-	LUFS        *float64      `json:"integrated_lufs,omitempty"`
-	TruePeak    float64       `json:"true_peak"`
-	Sections    []Section     `json:"sections,omitempty"`
-	Correlation *float64      `json:"correlation,omitempty"`
-	MonoRMS     float64       `json:"mono_rms"`
-	Slot        int           `json:"stage_slot,omitzero"`
-	Left        Channel       `json:"left"`
-	Right       Channel       `json:"right"`
-	Opposed     bool          `json:"negative_correlation"`
-	Code        string        `json:"code"`
-	Trim        *float64      `json:"audition_db,omitempty"`
+	Settings     *ToneSettings `json:"settings,omitempty"`
+	Relative     *ToneDelta    `json:"vs_reference,omitempty"`
+	LoudnessTrim *float64      `json:"loudness_trim_db,omitempty"`
+	LUFS         *float64      `json:"integrated_lufs,omitempty"`
+	TruePeak     float64       `json:"true_peak"`
+	Sections     []Section     `json:"sections,omitempty"`
+	Correlation  *float64      `json:"correlation,omitempty"`
+	MonoRMS      float64       `json:"mono_rms"`
+	Slot         int           `json:"stage_slot,omitzero"`
+	Left         Channel       `json:"left"`
+	Right        Channel       `json:"right"`
+	Opposed      bool          `json:"negative_correlation"`
+	Code         string        `json:"code"`
+	Trim         *float64      `json:"audition_db,omitempty"`
 }
 
 // Accumulate in sample order, including across block boundaries. RMS is
@@ -184,11 +185,7 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		eq := p.Rig.Master
-		m.Settings = &ToneSettings{Gain: p.Rig.Blocks[0].InDB, Bass: eq.Bass, Middle: eq.Middle, Treble: eq.Treble}
-		if p.Rig.Gate.Enabled {
-			m.Settings.Gate = p.Rig.Gate.Threshold
-		}
+		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate))
 		r.Measurements = append(r.Measurements, m)
 		comparable = comparable || m.Code == "ok"
 	}

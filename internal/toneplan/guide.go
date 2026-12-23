@@ -17,15 +17,13 @@ type guideRequest struct {
 	Cab   *Ref   `json:"cab"`
 }
 
-// GuideResult extends only guide replies. PlanResult is the complete, unchanged
-// input for evaluate or stage, never the surrounding guide.
+// GuideResult extends guide and discovery replies.
 type GuideResult struct {
 	Status     string  `json:"status"`
 	NextAction string  `json:"next_action"`
 	Message    string  `json:"message"`
 	Candidates []Asset `json:"candidates"`
 	HasMore    bool    `json:"has_more"`
-	PlanResult *Result `json:"plan_result,omitempty"`
 	Link       string  `json:"link,omitempty"`
 }
 
