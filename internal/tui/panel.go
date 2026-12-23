@@ -457,7 +457,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// into an apply, preview, or load request.
 		if pending := p.pendingInput; pending != nil {
 			switch key {
-			case "q", "ctrl+c":
+			case "ctrl+c":
 				p.pendingInput = nil
 			case "esc", "enter":
 				if !msg.IsRepeat {

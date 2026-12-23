@@ -613,7 +613,8 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.demoChoiceKey(msg)
 		return p, nil
 	}
-	if c.scanning && c.tab == tabMine {
+	// Search owns typed characters even when a scan finishes mid-query.
+	if c.scanning && c.tab == tabMine && c.editing != "Search" && key != "/" {
 		return p, nil
 	}
 	if key == "enter" && c.editing != "Search" {
@@ -1076,6 +1077,9 @@ func (p panel) chooserLines(w int, state string) []string {
 	count := fmt.Sprintf("%d/%d", c.matches, len(c.entries))
 	switch {
 	case searching:
+		if c.scanning {
+			count = "Scanning..."
+		}
 		prefix := "Search " + count + "  "
 		status = prefix + c.input.view(c.text, max(1, w-len(prefix)))
 	case c.scanning || c.loading:
@@ -1129,7 +1133,7 @@ func (p panel) chooserLines(w int, state string) []string {
 		lines = append(lines, left...)
 	}
 	if searching {
-		if c.matches == 0 {
+		if !c.scanning && c.matches == 0 {
 			lines = append(lines, "No matches")
 		}
 		lines = append(lines, make([]string, max(0, p.height-len(lines)-2))...)
