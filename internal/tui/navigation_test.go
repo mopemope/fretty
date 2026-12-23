@@ -418,3 +418,13 @@ func TestHelpFilterDuringRecording(t *testing.T) {
 		t.Fatal("lost stop after search")
 	}
 }
+
+func TestHelpFilterKeepsWrappedShortcut(t *testing.T) {
+	p := ampPanel("")
+	p.help = true
+	p.helpSearch = &helpFilter{query: "after closing"}
+	lines, _ := p.helpPage(24, "Muted", "")
+	if text := strings.Join(lines, "\n"); !strings.Contains(text, "F1 Go") || !strings.Contains(text, "closing Help") {
+		t.Fatal(text)
+	}
+}

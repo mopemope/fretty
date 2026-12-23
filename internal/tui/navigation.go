@@ -202,6 +202,20 @@ func (p panel) helpBody(w int) []string {
 		}
 		lines = append(lines, "Ctrl+Z Undo  Ctrl+Y Redo", "Live gain > +1 dB: repeat in 2s")
 	}
+	// Match entire shortcuts before wrapping so a line break cannot hide a result.
+	if f := p.helpSearch; f != nil && f.query != "" {
+		matches := lines[:0]
+		query := strings.ToLower(f.query)
+		for _, row := range lines {
+			if strings.Contains(strings.ToLower(row), query) {
+				matches = append(matches, row)
+			}
+		}
+		lines = matches
+		if len(lines) == 0 {
+			lines = []string{"No matching shortcuts"}
+		}
+	}
 	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), w, ""), "\n")
 }
 
@@ -277,19 +291,6 @@ func (p panel) ampHelp() []string {
 func (p panel) helpPage(w int, state, key string) ([]string, int) {
 	header := p.helpHeader(w, state)
 	body := p.helpBody(w)
-	if f := p.helpSearch; f != nil && f.query != "" {
-		matches := body[:0]
-		query := strings.ToLower(f.query)
-		for _, row := range body {
-			if strings.Contains(strings.ToLower(row), query) {
-				matches = append(matches, row)
-			}
-		}
-		body = matches
-		if len(body) == 0 {
-			body = []string{"No matching shortcuts"}
-		}
-	}
 	n := max(1, p.height-len(header)-1)
 	last := max(0, len(body)-n)
 	top := scrollTop(key, min(p.helpTop, last), n, last)

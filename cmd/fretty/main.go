@@ -76,7 +76,7 @@ func printCommandHelp(args []string, out io.Writer) bool {
 	} else if args[1] != "-h" && args[1] != "--help" {
 		return false
 	}
-	if topic == "tone" || topic == "mcp" {
+	if args[0] == "tone" || args[0] == "mcp" {
 		return false
 	}
 	var lines []string

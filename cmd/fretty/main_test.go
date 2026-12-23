@@ -630,3 +630,15 @@ func TestCommandHelp(t *testing.T) {
 		}
 	}
 }
+
+func TestProtocolCommandHelp(t *testing.T) {
+	for _, topic := range []string{"tone", "mcp"} {
+		var out, errs bytes.Buffer
+		if run([]string{"help", topic}, &out, &errs) != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "fretty "+topic+" ") {
+			t.Errorf("%s: %s %s", topic, out.String(), errs.String())
+		}
+		if printCommandHelp([]string{topic, "--help"}, &out) {
+			t.Errorf("intercepted %s protocol arguments", topic)
+		}
+	}
+}
