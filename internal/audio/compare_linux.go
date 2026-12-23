@@ -7,16 +7,39 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"path/filepath"
 
 	"github.com/gen2brain/malgo"
+	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty.go/internal/library"
 	"github.com/mopemope/fretty.go/internal/riff"
 	"github.com/mopemope/fretty.go/internal/tui"
 )
 
 // Render sequentially before opening playback. The callback only reads the
 // two aligned loops, never model state or a capture device.
-func prepareComparison(ctx context.Context, paths [2]string, extended, matchRMS bool) (riffSource, *tui.Comparison, error) {
+func prepareComparison(ctx context.Context, cfg config.Config) (riffSource, *tui.Comparison, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	paths, factors := cfg.Compare, cfg.CompareFactors
+	extended, matchRMS := cfg.ExtendedRiff, cfg.MatchRMS
+	names := paths
+	var builder dsp.RigBuilder
+	var rig *dsp.Rig
+	if factors != [2]int{} {
+		if paths[0] != paths[1] || factors[0] == factors[1] {
+			return nil, nil, fmt.Errorf("Factor comparison requires one capture and two distinct factors")
+		}
+		// Reopening the path for a second factor must not change the capture.
+		p, err := library.Pin(config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "nam", Kind: "nam", File: paths[0], Mix: 1}}}})
+		if err != nil {
+			return nil, nil, err
+		}
+		rig = p.Rig
+		matchRMS = true
+	}
 	var dry []float32
 	if extended {
 		dry = riff.Extended()
@@ -29,21 +52,32 @@ func prepareComparison(ctx context.Context, paths [2]string, extended, matchRMS 
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		model, err := dsp.LoadNAM(path)
+		var model *dsp.Mono
+		var err error
+		if rig == nil {
+			model, err = dsp.LoadNAM(path)
+		} else {
+			model, err = builder.PrepareFactor(*rig, factors[i])
+			names[i] = fmt.Sprintf("%dx %s", factors[i], filepath.Base(path))
+		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("Model %d %q: %w", i+1, path, err)
 		}
 		model.SetMuted(false)
-		track := make([]float32, len(dry))
-		for j := 0; j < len(dry); j += 512 {
+		// Missing input is silence. Flush the fixed FIR delay at the end
+		// before trimming the start, so the loops stay sample-aligned.
+		delay := model.OversampleDelay()
+		track := make([]float32, len(dry)+delay)
+		for j := 0; j < len(track); j += 512 {
 			if err := ctx.Err(); err != nil {
 				return nil, nil, err
 			}
-			end := min(j+512, len(dry))
-			if !model.Process(track[j:end], dry[j:end]) {
+			end := min(j+512, len(track))
+			if !model.Process(track[j:end], dry[min(j, len(dry)):min(end, len(dry))]) {
 				return nil, nil, fmt.Errorf("Model %d %q: %w", i+1, path, errInference)
 			}
 		}
+		track = track[delay:]
 		if matchRMS {
 			// Measure before the loop fade. A DC-only capture has no
 			// musical level to match and must not silence its partner.
@@ -68,7 +102,7 @@ func prepareComparison(ctx context.Context, paths [2]string, extended, matchRMS 
 	}
 	// Keep the original level difference unless RMS matching was requested.
 	// Neither mode can boost a track or exceed unity at a loop peak.
-	controls := &tui.Comparison{Names: paths, Extended: extended, Matched: matchRMS}
+	controls := &tui.Comparison{Names: names, Extended: extended, Matched: matchRMS}
 	common := max(1, peak[0], peak[1])
 	controls.TrimDB = 20 * math.Log10(1/common)
 	target := min(level[0]/max(1, peak[0]), level[1]/max(1, peak[1]))

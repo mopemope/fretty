@@ -642,3 +642,55 @@ func TestProtocolCommandHelp(t *testing.T) {
 		}
 	}
 }
+
+func TestNAMDefaultQuality(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "nam.json")
+	raw, err := os.ReadFile("../../examples/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, bytes.Replace(raw, []byte(`""`), []byte(`"amp.nam"`), 1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ command, request, want string }{
+		{"nam", "", "2"}, {"nam", "1", ""}, {"nam", "2", "2"}, {"nam", "4", "4"}, {"nam", "auto", "auto"},
+		{"tui", "", ""}, {"tui", "2", "2"},
+	} {
+		args := []string{tc.command, "--file", cfg}
+		if tc.request != "" {
+			args = append(args, "--oversample", tc.request)
+		}
+		calls := 0
+		var stderr bytes.Buffer
+		code := runCLI(args, io.Discard, &stderr, func(c config.Config, _ io.Writer, interactive bool, _ string, m *dsp.Mono) error {
+			calls++
+			if c.Oversample != tc.want || interactive != (tc.command == "tui") || m != nil {
+				t.Errorf("%v got %q interactive=%v prepared=%v", args, c.Oversample, interactive, m != nil)
+			}
+			return nil
+		})
+		if code != 0 || calls != 1 {
+			t.Errorf("%v code=%d calls=%d %s", args, code, calls, stderr.String())
+		}
+	}
+}
+
+func TestCompareFactorsCLI(t *testing.T) {
+	base := []string{"tui", "--file", "../../examples/config.json", "--riff", "--compare-factors", "amp.nam"}
+	calls := 0
+	play := func(cfg config.Config, _ io.Writer, interactive bool, diagnostics string, m *dsp.Mono) error {
+		calls++
+		if !interactive || !cfg.Riff || !cfg.ExtendedRiff || !cfg.MatchRMS || cfg.Compare != [2]string{"amp.nam", "amp.nam"} || cfg.CompareFactors != [2]int{2, 4} || cfg.Oversample != "" || diagnostics != "" || m != nil {
+			t.Fatalf("unexpected comparison %+v", cfg)
+		}
+		return nil
+	}
+	if runCLI(append(base, "2", "4", "--extended"), io.Discard, io.Discard, play) != 0 || calls != 1 {
+		t.Fatal("factor comparison was not selected")
+	}
+	for _, args := range [][]string{{}, {"1"}, {"1", "1"}, {"2", "auto"}, {"0", "4"}, {"2", "8"}, {"1", "4", "--diagnostics", "output"}, {"1", "2", "--extended", "--extended"}} {
+		if runCLI(append(base, args...), io.Discard, io.Discard, play) != 2 || calls != 1 {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}

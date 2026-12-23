@@ -13,17 +13,22 @@ import (
 // heads, a non-power-of-two dilation and a scale that differs from config.
 func twoStacks(t *testing.T) []byte {
 	t.Helper()
-	weights := make([]float32, 8+3*(4*8*8+3*8)+8*4+4+8*4+2*(4*4*4+3*4)+4+1+1)
+	return stackData(t, []stackConfig{
+		{Input: 1, Condition: 1, Head: 4, Channels: 8, Kernel: 3, Dilations: []int{1, 7, 2051}, Activation: "Tanh", HeadBias: true},
+		{Input: 8, Condition: 1, Head: 1, Channels: 4, Kernel: 3, Dilations: []int{3, 16}, Activation: "Fasttanh", HeadBias: true},
+	}, 8+3*(4*8*8+3*8)+8*4+4+8*4+2*(4*4*4+3*4)+4+1+1)
+}
+
+func stackData(t testing.TB, layers []stackConfig, count int) []byte {
+	t.Helper()
+	weights := make([]float32, count)
 	for i := range weights {
 		weights[i] = float32(.14 * math.Sin(1.37*float64(i+1)))
 	}
 	weights[len(weights)-1] = .37
 	data, err := json.Marshal(map[string]any{
 		"version": "0.5.4", "architecture": "WaveNet", "sample_rate": 48000,
-		"config": map[string]any{"layers": []stackConfig{
-			{Input: 1, Condition: 1, Head: 4, Channels: 8, Kernel: 3, Dilations: []int{1, 7, 2051}, Activation: "Tanh", HeadBias: true},
-			{Input: 8, Condition: 1, Head: 1, Channels: 4, Kernel: 3, Dilations: []int{3, 16}, Activation: "Fasttanh", HeadBias: true},
-		}, "head": nil, "head_scale": .01},
+		"config":  map[string]any{"layers": layers, "head": nil, "head_scale": .01},
 		"weights": weights,
 	})
 	if err != nil {
@@ -33,7 +38,40 @@ func twoStacks(t *testing.T) []byte {
 }
 
 func TestStackedWaveNet(t *testing.T) {
-	data := twoStacks(t)
+	checkStacks(t, twoStacks(t), 9233, []int{1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 95, 96, 97, 127, 128, 129, 255, 256, 257, 512, 9233})
+}
+
+// Synthetic weights, with the 6/6/15/6-tap stack geometry of an xSTD capture.
+func xstdStacks(t testing.TB) []byte {
+	t.Helper()
+	wide := stackConfig{Input: 8, Condition: 1, Head: 8, Channels: 8, Kernel: 6, Dilations: []int{1, 3, 9, 27, 81, 243, 729}, Activation: "Tanh"}
+	layers := []stackConfig{wide, wide, wide, wide}
+	layers[0].Input = 1
+	layers[2].Kernel, layers[2].Dilations = 15, []int{1, 16}
+	layers[3].Head, layers[3].HeadBias = 1, true
+	return stackData(t, layers, 12410)
+}
+
+func TestXSTDWaveNet(t *testing.T) {
+	checkStacks(t, xstdStacks(t), 24001, []int{1, 17, 127, 128, 257, 24001})
+}
+
+func TestConvolutionBounds(t *testing.T) {
+	for _, tc := range []struct{ taps, dilation, count int }{
+		{5, 1, 118},     // valid weight count, unsupported kernel
+		{15, 5000, 278}, // history too long
+		{6, 1, 133},     // missing weight
+		{6, 1, 135},     // extra weight
+	} {
+		layer := stackConfig{Input: 1, Condition: 1, Head: 1, Channels: 4, Kernel: tc.taps, Dilations: []int{tc.dilation}, Activation: "Tanh", HeadBias: true}
+		if Parse(stackData(t, []stackConfig{layer}, tc.count)) != nil {
+			t.Fatalf("accepted %+v", tc)
+		}
+	}
+}
+
+func checkStacks(t *testing.T, data []byte, frames int, sizes []int) {
+	t.Helper()
 	f, err := nam.Parse(data)
 	if err != nil {
 		t.Fatal(err)
@@ -52,15 +90,15 @@ func TestStackedWaveNet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := make([]float32, 9233)
-	for i := range input[:7000] {
+	input := make([]float32, frames)
+	for i := range input[:frames-2233] {
 		input[i] = float32(.25 * math.Sin(.0001*float64(i*i)))
 	}
 	// Exercise both signs of the activation beyond its near-linear region.
 	input[0], input[2047] = 64, -64
 	want := make([]float32, len(input))
 	ref.Process(input, want)
-	for _, size := range []int{1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 95, 96, 97, 127, 128, 129, 255, 256, 257, 512, len(input)} {
+	for _, size := range sizes {
 		m := plan.New()
 		got := slices.Clone(input)
 		m.Process(nil, nil)
@@ -132,9 +170,16 @@ func TestSharedPlan(t *testing.T) {
 // Check each tap independently of SIMD. Use a distinct ramp per channel
 // so that a stale window or a copy into the adjacent row is visible.
 func TestTapHistory(t *testing.T) {
+	checkTapHistory(t, 3, []int{1, 2, 4, 7, 8, 16, 32, 63, 64, 65, 127, 128, 129, 256, 512, 2051, 16384})
+	checkTapHistory(t, 6, []int{1, 3, 9, 25, 26, 27, 81, 243, 729})
+	checkTapHistory(t, 15, []int{1, 9, 10, 16, 128})
+}
+
+func checkTapHistory(t *testing.T, width int, dilations []int) {
+	t.Helper()
 	const channels = 2
 	var x [channels]inputRow
-	var taps [3 * channels]*row
+	taps := make([]*row, width*channels)
 	sizes := [...]int{chunk, 1, chunk - 1, 17, 64, chunk, 3}
 	sample := func(ch, i int) float32 {
 		if i < 0 {
@@ -142,9 +187,10 @@ func TestTapHistory(t *testing.T) {
 		}
 		return float32(1 + channels*i + ch)
 	}
-	for _, d := range []int{1, 2, 4, 7, 8, 16, 32, 63, 64, 65, 127, 128, 129, 256, 512, 2051, 16384} {
-		h := newTapHistory(taps[:], x[:], d, 2*d+1)
-		for start, j := 0, 0; start < 6*d+8*chunk; j++ {
+	for _, d := range dilations {
+		span := (width - 1) * d
+		h := newTapHistory(taps, x[:], d, span+1)
+		for start, j := 0, 0; start < 3*span+8*chunk; j++ {
 			n := sizes[j%len(sizes)]
 			for ch := range x {
 				// Other layers may have overwritten the whole shared row.
@@ -157,12 +203,12 @@ func TestTapHistory(t *testing.T) {
 			}
 			h.stage(n)
 			for ch := range x {
-				if taps[2*channels+ch] != x[ch].current() {
+				if taps[(width-1)*channels+ch] != x[ch].current() {
 					t.Fatalf("d=%d channel=%d current tap does not use the input row", d, ch)
 				}
 			}
 			for k, tap := range taps {
-				delay := (2 - k/channels) * d
+				delay := (width - 1 - k/channels) * d
 				for i, got := range tap[:n] {
 					want := sample(k%channels, start+i-delay)
 					if got != want {
@@ -257,4 +303,41 @@ func TestMatrixLastColumn(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Measure steady-state inference only, excluding parsing and prewarming.
+func BenchmarkXSTD128(b *testing.B) {
+	data := xstdStacks(b)
+	var in, out [128]float32
+	for i := range in {
+		in[i] = float32(.25 * math.Sin(.18*float64(i)))
+	}
+	b.Run("Go", func(b *testing.B) {
+		f, err := nam.Parse(data)
+		if err != nil {
+			b.Fatal(err)
+		}
+		m, err := f.New()
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			m.Process(in[:], out[:])
+		}
+	})
+	b.Run("AVX2", func(b *testing.B) {
+		if mac2 == nil {
+			b.Skip("requires WaveNet AVX2")
+		}
+		plan := Parse(data)
+		if plan == nil {
+			b.Fatal("expected SIMD plan")
+		}
+		m := plan.New()
+		b.ReportAllocs()
+		for b.Loop() {
+			m.Process(in[:], out[:])
+		}
+	})
 }

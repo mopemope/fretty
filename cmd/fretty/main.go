@@ -50,9 +50,10 @@ const usage = `Usage:
   fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam [--extended] [--match-rms]  (Linux + cgo, compare models, starts muted)
+  fretty tui [--file PATH] --riff --compare-factors PATH.nam A B [--extended]  (two distinct factors from 1, 2, 4, RMS matched, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
   fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2|4|auto] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
-  fretty nam [--file PATH] [--oversample 2|4|auto] [--diagnostics PATH]     (Linux + cgo, requires model_file, starts muted)
+  fretty nam [--file PATH] [--oversample 1|2|4|auto] [--diagnostics PATH]     (Linux + cgo, requires model_file, tries 2x by default, starts muted)
   fretty bypass [--file PATH] [--diagnostics PATH]  (Linux + cgo, starts muted)
 `
 
@@ -294,15 +295,28 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			preset, opts = opts[1], opts[2:]
 		}
 		var compare [2]string
+		var factors [2]int
 		var extended, matchRMS bool
-		// Comparison loads neither a preset nor a Rig, so reject them as usage errors.
-		if args[0] == "tui" && rig == "" && preset == "" && len(opts) >= 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
-			strings.TrimSpace(opts[2]) != "" && strings.TrimSpace(opts[3]) != "" {
-			if strings.HasPrefix(opts[2], "--") || strings.HasPrefix(opts[3], "--") {
+		// A comparison owns the entire remainder of the command line.
+		if args[0] == "tui" && rig == "" && preset == "" && len(opts) >= 4 && opts[0] == "--riff" {
+			validPath := func(v string) bool { return strings.TrimSpace(v) != "" && !strings.HasPrefix(v, "--") }
+			switch {
+			case opts[1] == "--compare" && validPath(opts[2]) && validPath(opts[3]):
+				compare, opts = [2]string{opts[2], opts[3]}, opts[4:]
+			case opts[1] == "--compare-factors" && validPath(opts[2]) && len(opts) >= 5:
+				allowed := map[string]int{"1": 1, "2": 2, "4": 4}
+				factors = [2]int{allowed[opts[3]], allowed[opts[4]]}
+				if factors[0] == 0 || factors[1] == 0 || factors[0] == factors[1] {
+					fmt.Fprint(stderr, usage)
+					return 2
+				}
+				compare, opts = [2]string{opts[2], opts[2]}, opts[5:]
+				matchRMS = true
+			default:
 				fmt.Fprint(stderr, usage)
 				return 2
 			}
-			for _, opt := range opts[4:] {
+			for _, opt := range opts {
 				switch {
 				case opt == "--extended" && !extended:
 					extended = true
@@ -313,7 +327,6 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 					return 2
 				}
 			}
-			compare = [2]string{opts[2], opts[3]}
 		}
 		riff := compare[0] != "" || preset != "" && len(opts) == 1 && opts[0] == "--riff"
 		if riff {
@@ -336,9 +349,20 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			midi, opts = opts[1], opts[2:]
 		}
 		var oversample string
-		if args[0] != "bypass" && len(opts) >= 2 && opts[0] == "--oversample" && (opts[1] == "2" || opts[1] == "4" || opts[1] == "auto") {
-			oversample = opts[1]
-			opts = opts[2:]
+		// Only the fixed NAM player defaults to a budgeted 2x request.
+		// TUI editing relies on the original single-rate processor.
+		if args[0] == "nam" {
+			oversample = "2"
+		}
+		if args[0] != "bypass" && len(opts) >= 2 && opts[0] == "--oversample" {
+			switch opts[1] {
+			case "2", "4", "auto":
+				oversample, opts = opts[1], opts[2:]
+			case "1":
+				if args[0] == "nam" {
+					oversample, opts = "", opts[2:]
+				}
+			}
 		}
 		var frames int
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--block-frames" {
@@ -372,7 +396,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				fmt.Fprintln(stderr, "Clear model_file before using --compare")
 				return 1
 			}
-			cfg.Compare = compare
+			cfg.Compare, cfg.CompareFactors = compare, factors
 			cfg.ExtendedRiff, cfg.MatchRMS = extended, matchRMS
 		} else if rig != "" {
 			if cfg.ModelFile != "" {

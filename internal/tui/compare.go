@@ -50,7 +50,7 @@ func (p panel) comparisonLines(w int, state string) []string {
 		gainRow("OUTPUT", p.output, true, w),
 		meterRow("MIX", p.current.Input, p.held.Input, w),
 		meterRow("POST", p.current.Output, p.held.Output, w),
-		"c Switch model   ←→ Output",
+		"c Switch A/B   ←→ Output",
 		p.muteKey(),
 		"r Reset peaks   ? Help   q Quit",
 	}

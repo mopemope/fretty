@@ -1,4 +1,4 @@
-// Package wavenet accelerates the classic dense WaveNet layout. The pinned
+// Package wavenet accelerates dense WaveNet layouts. The pinned
 // NAM loader remains responsible for file validation and all other layouts.
 package wavenet
 
@@ -54,13 +54,16 @@ func Parse(data []byte) *Plan {
 		return nil
 	}
 	// Bound the fast path's geometry before sizing histories or packing
-	// weights. Each layer uses a 3-tap conv, mono mixin and 1x1 residual.
+	// weights. Each layer uses a dilated conv, mono mixin and 1x1 residual.
 	input, count, warm := 1, 1, 1 // final weight is the scale
 	for i, s := range stacks {
 		c := s.Channels
-		if c < 4 || c > 64 || c%4 != 0 || s.Kernel != 3 || s.Input != input ||
+		if c < 4 || c > 64 || c%4 != 0 || s.Input != input ||
 			s.Condition != 1 || s.Gated || (s.Activation != "Tanh" && s.Activation != "Fasttanh") ||
 			len(s.Dilations) == 0 || len(s.Dilations) > 32 {
+			return nil
+		}
+		if s.Kernel != 3 && s.Kernel != 6 && s.Kernel != 15 {
 			return nil
 		}
 		if (i > 0 && stacks[i-1].Head != c) || s.Head < 1 || s.Head > 64 {
@@ -70,9 +73,9 @@ func Parse(data []byte) *Plan {
 			if d < 1 || d > 16384 {
 				return nil
 			}
-			warm += 2 * d
+			warm += (s.Kernel - 1) * d
 		}
-		count += input*c + len(s.Dilations)*(4*c*c+3*c) + c*s.Head
+		count += input*c + len(s.Dilations)*((s.Kernel+1)*c*c+3*c) + c*s.Head
 		if s.HeadBias {
 			count += s.Head
 		}

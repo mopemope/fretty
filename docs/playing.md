@@ -117,4 +117,12 @@ By default the original riff plays with a common peak trim that preserves the mo
 - `--extended` plays soft and hard picks, a palm mute and a bright note for half a second each, followed by a strummed G chord for 1.25 seconds and 0.75 seconds of silence. The screen shows the current section.
 - `--match-rms` measures the output of each model over the phrase before the loop fades, excluding its mean. It attenuates to equal AC RMS while keeping both sample peaks at or below unity. **RMS trim** shows the selected model's attenuation. Silent and constant tracks cannot be matched. Equal RMS can still sound different in loudness. Only the comparison loops change.
 
+To compare two oversampling factors on a single capture, use the same hardware checks and leave `model_file` empty. This command also opens **real output** and starts muted.
+
+```sh
+fretty tui --riff --compare-factors amp.nam 1 2 --extended
+```
+
+Choose two different factors from 1, 2 and 4. Both loops use the same file hash, compensate for the FIR delay and match AC RMS automatically. Press `c` to switch between the labeled factors. The optional `--extended` selects the phrase described above. Both loops render before playback, so this comparison does not measure live processing load.
+
 For a device-free test of a complete Rig use [rig check --sound](rig.md#offline-sound-check).

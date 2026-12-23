@@ -38,6 +38,7 @@ type Config struct {
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
 	Oversample        string    `json:"-"` // CLI-only request, subject to the playback budget.
 	Compare           [2]string // CLI-only NAM files for playback-only riff comparison.
+	CompareFactors    [2]int    `json:"-"` // Nonzero only for two renders of one capture.
 	ExtendedRiff      bool      `json:"-"` // CLI-only comparison options.
 	MatchRMS          bool      `json:"-"`
 	StartAI           bool      `json:"-"` // CLI-only, open the AI chooser once.

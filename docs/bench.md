@@ -24,7 +24,10 @@ Run from the source root on the same host with fixed Go version, block size and 
 export GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0
 go test -v -count=1 -run '^Test(NAM|Rig|RigEffects)Budget$' ./internal/audio
 go test -run '^$' -bench 'Benchmark(SwitchGapless|TransitionAdmission)$' -benchmem ./internal/audio
+go test -v -count=1 -cpu=1 -run '^TestXSTDWaveNet$' -bench '^BenchmarkXSTD128$' ./internal/wavenet
 ```
+
+The xSTD test compares the mixed 6/15-tap layout against the pinned Go engine on AVX2 systems. Its benchmark uses synthetic weights and measures 128 frames of inference after prewarming. It excludes callback processing and oversampling. The AVX2 benchmark skips when unavailable.
 
 Use FRETTY_LONG_BUDGET=1 for the longest IR. Report p99, maximum, overruns and allocations. Admission counts measure acceptance, not callback cost. See [historical measurements](records.md).
 
