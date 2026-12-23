@@ -18,7 +18,7 @@ func TestLiveTypingCannotTriggerSwitch(t *testing.T) {
 				deliverAmp(t, &p, sendLibrary(&p, 'o'))
 			}
 			before := p.controls
-			for _, k := range []rune{'/', 'p', 'v', 'x', '+', tea.KeyEnter} {
+			for _, k := range []rune{'/', 'p', 'v', 'x', '+', 'q', 'd', tea.KeyEnter} {
 				if sendLibrary(&p, k) != nil || p.muted || p.controls != before || s.Next != nil || p.browser.busy || p.browser.unsaved() || p.browser.pack != nil && mode != "Pack" {
 					t.Fatalf("live search leaked %q into commands\n%s", k, p.View().Content)
 				}
@@ -123,6 +123,47 @@ func TestTonesInputGuardLifetime(t *testing.T) {
 		sendLibrary(&p, 'm')
 		if p.pendingInput != nil || p.chooser != nil || !p.controls.Muted() || p.amp.Next != nil {
 			t.Fatal("old input resumed")
+		}
+	}
+}
+
+func TestSearchWhileScanning(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		for _, finish := range []int{0, 2, 4} {
+			p, _ := testLibrary(t)
+			sendLibrary(&p, tea.KeyRight)
+			if !p.ampUnsaved() {
+				t.Fatal("expected unsaved gain")
+			}
+			if live {
+				sendLibrary(&p, 'u')
+			}
+			scan := sendLibrary(&p, 'o')
+			for i, key := range "/eqd" {
+				if i == finish {
+					deliverAmp(t, &p, scan)
+				}
+				sendLibrary(&p, key)
+				if p.quitting || p.confirm != nil || p.muted == live || !p.ampUnsaved() {
+					t.Fatalf("live=%v finish=%d key=%c escaped search", live, finish, key)
+				}
+			}
+			if finish == 4 {
+				deliverAmp(t, &p, scan)
+			}
+			if live {
+				sendLibrary(&p, 'm')
+			} else if p.chooser.text != "eqd" {
+				t.Fatal(p.chooser.text)
+			}
+			if p.chooser.editing != "Search" || !p.muted {
+				t.Fatal("search not active")
+			}
+			sendLibrary(&p, tea.KeyEsc)
+			sendLibrary(&p, 'q')
+			if p.confirm == nil {
+				t.Fatal("explicit quit lost")
+			}
 		}
 	}
 }
