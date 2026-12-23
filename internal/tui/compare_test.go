@@ -20,7 +20,7 @@ func TestComparisonPanel(t *testing.T) {
 	size := tea.WindowSizeMsg{Width: 38, Height: 10}
 	send(size)
 	view := p.View().Content
-	if !strings.Contains(view, "Muted") || !strings.Contains(view, "› 1") || strings.Contains(view, "\x1b[2J") || strings.Count(view, "\n") != 9 {
+	if !strings.Contains(view, "Muted") || !strings.Contains(view, "› A") || strings.Contains(view, "\x1b[2J") || strings.Count(view, "\n") != 9 {
 		t.Fatal(view)
 	}
 	for _, line := range strings.Split(view, "\n") {
@@ -30,7 +30,7 @@ func TestComparisonPanel(t *testing.T) {
 	}
 	key('c')
 	send(tea.KeyPressMsg{Code: 'c', IsRepeat: true})
-	if !c.Second.Load() || !mono.Muted() || !strings.Contains(p.View().Content, "› 2") {
+	if !c.Second.Load() || !mono.Muted() || !strings.Contains(p.View().Content, "› B") {
 		t.Fatal("silent selection")
 	}
 	key('u')
@@ -113,14 +113,19 @@ func TestComparisonRestartDuringGainRamp(t *testing.T) {
 
 func TestComparisonMatchPanel(t *testing.T) {
 	var mono dsp.Mono
-	c := &Comparison{Extended: true, Matched: true, MatchDB: [2]float64{0, -6.02}}
+	c := &Comparison{Factors: [2]int{4, 1}, Extended: true, Matched: true, MatchDB: [2]float64{0, -6.02}}
 	p := newPanel(&mono.Controls, "", config.Preset{})
 	p.comparison = c
 	p.width, p.height = 38, 10
-	panelView(t, p, "soft", "RMS trim 0.0 dB")
+	panelView(t, p, "› A 4x", "B 1x", "u From start", "soft", "RMS trim 0.0 dB")
+	sendLibrary(&p, 'u')
 	c.Second.Store(true)
 	c.Frame.Store(120000)
-	panelView(t, p, "chord", "RMS trim -6.0 dB")
+	panelView(t, p, "› B 1x", "chord", "RMS trim -6.0 dB")
+	sendLibrary(&p, 'm')
+	if strings.Contains(panelView(t, p, "u From start", "0.00", "soft"), "2.50") {
+		t.Fatal("stale playhead")
+	}
 }
 
 func TestComparisonResetGuard(t *testing.T) {

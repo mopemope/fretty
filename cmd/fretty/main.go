@@ -24,7 +24,7 @@ import (
 )
 
 const usage = `Usage:
-  fretty help [COMMAND] | -h | --help
+  fretty help [COMMAND [SUBCOMMAND]] | -h | --help
   fretty version
   fretty recording list [--limit N]
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
@@ -68,21 +68,35 @@ func run(args []string, stdout, stderr io.Writer) int {
 // Handle help before opening files, devices or interactive sessions.
 // Keep the tone and MCP protocol entry points unchanged.
 func printCommandHelp(args []string, out io.Writer) bool {
-	if len(args) != 2 {
+	if len(args) < 2 || args[0] == "tone" || args[0] == "mcp" {
+		return false
+	}
+	explicit := args[0] == "help"
+	if explicit {
+		args = args[1:]
+	} else if i := slices.IndexFunc(args, func(arg string) bool { return arg == "-h" || arg == "--help" }); i > 0 {
+		args = args[:i]
+	} else {
 		return false
 	}
 	topic := args[0]
-	if topic == "help" {
-		topic = args[1]
-	} else if args[1] != "-h" && args[1] != "--help" {
-		return false
+	sub := ""
+	switch topic {
+	case "recording", "diagnostics", "config", "library", "rig", "model":
+		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
+			sub = args[1]
+		}
 	}
-	if args[0] == "tone" || args[0] == "mcp" {
+	if explicit && (len(args) > 2 || len(args) == 2 && sub == "") {
 		return false
 	}
 	var lines []string
 	for line := range strings.SplitSeq(usage, "\n") {
-		if fields := strings.Fields(line); len(fields) > 1 && fields[1] == topic {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[1] != topic {
+			continue
+		}
+		if sub == "" || len(fields) > 2 && fields[2] == sub {
 			lines = append(lines, line)
 		}
 	}
@@ -298,16 +312,21 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		var factors [2]int
 		var extended, matchRMS bool
 		// A comparison owns the entire remainder of the command line.
-		if args[0] == "tui" && rig == "" && preset == "" && len(opts) >= 4 && opts[0] == "--riff" {
+		if args[0] == "tui" && rig == "" && preset == "" && len(opts) >= 2 && opts[0] == "--riff" {
 			validPath := func(v string) bool { return strings.TrimSpace(v) != "" && !strings.HasPrefix(v, "--") }
 			switch {
-			case opts[1] == "--compare" && validPath(opts[2]) && validPath(opts[3]):
+			case opts[1] == "--compare" && len(opts) >= 4 && validPath(opts[2]) && validPath(opts[3]):
 				compare, opts = [2]string{opts[2], opts[3]}, opts[4:]
-			case opts[1] == "--compare-factors" && validPath(opts[2]) && len(opts) >= 5:
+			case opts[1] == "--compare-factors":
+				const factorHelp = "--compare-factors PATH.nam A B requires two distinct factors from 1, 2, 4"
+				if len(opts) < 5 || !validPath(opts[2]) {
+					fmt.Fprintln(stderr, factorHelp)
+					return 2
+				}
 				allowed := map[string]int{"1": 1, "2": 2, "4": 4}
 				factors = [2]int{allowed[opts[3]], allowed[opts[4]]}
 				if factors[0] == 0 || factors[1] == 0 || factors[0] == factors[1] {
-					fmt.Fprint(stderr, usage)
+					fmt.Fprintln(stderr, factorHelp)
 					return 2
 				}
 				compare, opts = [2]string{opts[2], opts[2]}, opts[5:]
@@ -320,6 +339,9 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				switch {
 				case opt == "--extended" && !extended:
 					extended = true
+				case opt == "--match-rms" && factors[0] != 0:
+					fmt.Fprintln(stderr, "--compare-factors matches RMS automatically. Remove --match-rms.")
+					return 2
 				case opt == "--match-rms" && !matchRMS:
 					matchRMS = true
 				default:

@@ -347,7 +347,7 @@ func TestComparisonFactors(t *testing.T) {
 		cb := source(r)
 		r.active.Load().SetMuted(false)
 		for i, f := range factors {
-			if !c.Matched || c.MatchDB[i] > 0 || c.Names[i] != fmt.Sprintf("%dx %s", f, filepath.Base(path)) {
+			if !c.Matched || c.MatchDB[i] > 0 || c.Factors[i] != f || c.Names[i] != filepath.Base(path) {
 				t.Fatal(c.Names, c.MatchDB)
 			}
 			rig := dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}

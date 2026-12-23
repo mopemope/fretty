@@ -58,7 +58,7 @@ func prepareComparison(ctx context.Context, cfg config.Config) (riffSource, *tui
 			model, err = dsp.LoadNAM(path)
 		} else {
 			model, err = builder.PrepareFactor(*rig, factors[i])
-			names[i] = fmt.Sprintf("%dx %s", factors[i], filepath.Base(path))
+			names[i] = filepath.Base(path)
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("Model %d %q: %w", i+1, path, err)
@@ -102,7 +102,7 @@ func prepareComparison(ctx context.Context, cfg config.Config) (riffSource, *tui
 	}
 	// Keep the original level difference unless RMS matching was requested.
 	// Neither mode can boost a track or exceed unity at a loop peak.
-	controls := &tui.Comparison{Names: names, Extended: extended, Matched: matchRMS}
+	controls := &tui.Comparison{Names: names, Factors: factors, Extended: extended, Matched: matchRMS}
 	common := max(1, peak[0], peak[1])
 	controls.TrimDB = 20 * math.Log10(1/common)
 	target := min(level[0]/max(1, peak[0]), level[1]/max(1, peak[1]))
