@@ -199,7 +199,10 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	if staged {
 		r.analysis.write.Add(1)
 	}
-	peaks := dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)}
+	peaks := dsp.Peaks{
+		Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak),
+		RhythmLimited: !muted && mono.RhythmLimited(),
+	}
 	mono.PublishPeaks(peaks)
 	// A meter tick may adopt the new controls before reading the old ones.
 	// Preserve the actual mixed POST peak across that handoff.

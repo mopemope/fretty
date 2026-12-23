@@ -111,17 +111,35 @@ func (m *branchMixer) process(left, right []float32) bool {
 }
 
 // WarmupSamples is the input history to fill before fading into a fresh Rig.
-// It covers the explicitly buffered effects, not latency inherent in assets.
+// Count each branch together with its own delay, including auto alignment.
 func (m *Mono) WarmupSamples() int {
 	if m.chain == nil {
 		return 0
 	}
 	n := 0
-	if p := m.effects.Load(); p != nil && p.shift != nil {
-		n = pitchHistory
+	var left, right int
+	if p := m.effects.Load(); p != nil {
+		if p.shift != nil {
+			n = pitchHistory
+		}
+		for i := range m.chain.stages {
+			s := &m.chain.stages[i]
+			if s.cabWait == 0 || p.Blocks[i].Bypass || p.Blocks[i].Mix == 0 {
+				continue
+			}
+			switch {
+			case i < m.chain.splitAt || s.merged:
+				n += s.cabWait
+			case s.right:
+				right += s.cabWait
+			default:
+				left += s.cabWait
+			}
+		}
 	}
 	if b := m.chain.mixer; b != nil {
-		n += max(len(b.left.delay), len(b.right.delay))
+		left += len(b.left.delay)
+		right += len(b.right.delay)
 	}
-	return n + 2*m.OversampleDelay()
+	return n + max(left, right) + 2*m.OversampleDelay()
 }

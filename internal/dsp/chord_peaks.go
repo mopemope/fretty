@@ -8,15 +8,22 @@ const (
 	peakStride  = 16
 	peakSize    = fftSize * 2
 	peakWindow  = peakStride * peakSize // exactly pitchHistory
+	firstWindow = 20 * downHop          // 107 ms, before the first long jump at -2
 	peakSpacing = 48000.0 / peakWindow
 )
 
-var peakWeights = func() (w [peakSize]float64) {
-	for i := range w {
-		w[i] = (.5 - .5*math.Cos(2*math.Pi*float64(i)/peakSize)) / peakStride
+var (
+	peakWeights  = peakHann(peakWindow)
+	firstWeights = peakHann(firstWindow)
+)
+
+func peakHann(frames int) (w [peakSize]float64) {
+	n := frames / peakStride
+	for i := range n {
+		w[i] = (.5 - .5*math.Cos(2*math.Pi*float64(i)/float64(n))) / peakStride
 	}
 	return
-}()
+}
 
 var peakRoots = func() (w [fftSize]complex128) {
 	for i := range w {
@@ -38,19 +45,23 @@ type chordPeaks struct {
 	count int
 }
 
-func (s *shifter) peaks() chordPeaks {
+func (s *shifter) peaks(frames int) chordPeaks {
+	weights := &peakWeights
+	if frames == firstWindow {
+		weights = &firstWeights
+	}
 	// Average groups of 16 samples for analysis only. Apply a Hann window,
 	// then combine even and odd transforms for the lower half of a 512-point FFT.
 	x := &s.scratch.x
-	for i, w := range peakWeights {
+	for i, w := range weights {
 		var sum float64
 		for j := range peakStride {
 			sum += float64(s.history[(s.pos-i*peakStride-j)&pitchMask])
 		}
 		x[i%2][i/2] = complex(sum*w, 0)
 	}
-	transform(&x[0], false)
-	transform(&x[1], false)
+	transform(x[0][:], false)
+	transform(x[1][:], false)
 	power := &s.scratch.power
 	var total, largest float64
 	for i, w := range peakRoots {
@@ -80,8 +91,8 @@ func (s *shifter) peaks() chordPeaks {
 		explained += p
 	}
 	// A Hann-windowed sinusoid puts 48–67% of its power in the
-	// strongest bin. Require a similar concentration across the chord.
-	if peaks.count < 2 || explained < .45*total {
+	// strongest bin. Zero padding spreads power across more bins.
+	if peaks.count < 2 || explained < .45*total*(float64(frames)/peakWindow) {
 		return chordPeaks{}
 	}
 	return peaks
@@ -89,12 +100,19 @@ func (s *shifter) peaks() chordPeaks {
 
 func (s *shifter) trackPeaks() {
 	d := &s.onset
+	// Use one shorter, zero-padded scan after a pick. Keep at least
+	// eight hops between scans, including the first full-resolution one.
+	window := peakWindow
+	const gap = 8 * downHop
 	if d.frames < peakWindow {
-		return
+		if d.scanned || d.frames < firstWindow {
+			return
+		}
+		window = firstWindow
 	}
-	// Leave at least eight hops between scans, even on noise.
-	d.frames -= 8 * downHop
-	p := s.peaks()
+	d.scanned = true
+	d.frames = min(d.frames, peakWindow-gap)
+	p := s.peaks(window)
 	c := &d.chord
 	if p.count == 0 {
 		c.stop()
@@ -109,21 +127,33 @@ func (s *shifter) trackPeaks() {
 		return
 	}
 	// Keep phase estimates through small detuning and fading overtones.
-	// Reacquire if a strong new partial appears outside the tracked bins.
+	// Refine imprecise estimates without resetting the other voices.
+	// Admit emerging overtones as the strings of a strum come in.
+	// A new dominant peak or a full bank still forces reacquisition.
 	for i, hz := range p.hz[:p.count] {
 		if p.power[i] <= .05 {
 			continue
 		}
 		found := false
 		for j := range c.count {
-			if math.Abs(hz-c.bins[j].hz) < peakSpacing {
+			if delta := math.Abs(hz - c.bins[j].hz); delta < peakSpacing {
+				if delta > .5 {
+					c.tunePartial(j, hz)
+				}
 				found = true
 				break
 			}
 		}
-		if !found {
+		if found {
+			continue
+		}
+		if c.count == chordPartials || p.power[i] >= .6 {
 			c.stop()
 			return
 		}
+		j := c.count
+		c.count++
+		c.bins[j].old, c.bins[j].fresh, c.voices[j].ref = 1, 1, 1
+		c.tunePartial(j, hz)
 	}
 }

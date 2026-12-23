@@ -26,9 +26,11 @@ var (
 )
 
 const (
-	inputPath = "testdata/input.wav"
-	modelPath = "testdata/synthetic.nam"
-	frames    = 9233
+	syntheticHash = "0ce6d9fa40ee63a53aff48a14161397cc3eb8346405ba2bbd7b468ac622af1ff"
+	rigHash       = "742a534b42607c24f389c92b41c86013e6123079f22f665124ff4141fc481964"
+	inputPath     = "testdata/input.wav"
+	modelPath     = "testdata/synthetic.nam"
+	frames        = 9233
 )
 
 func pinned(t testing.TB, path, hash string) []byte {
@@ -171,7 +173,7 @@ func TestOracle(t *testing.T) {
 		t.Fatal("supply -render together with -example or -rig")
 	}
 	t.Run("Fasttanh", func(t *testing.T) {
-		data := pinned(t, modelPath, "0ce6d9fa40ee63a53aff48a14161397cc3eb8346405ba2bbd7b468ac622af1ff")
+		data := pinned(t, modelPath, syntheticHash)
 		ref := samples(t, pinned(t, "testdata/core.wav", "a054bed032d71b5db2a71ab22782303d21b0eac72670256c3a3a4e8290d9bc8e"))
 		limit := limits{1e-5, 1e-6}
 		if *render != "" {
@@ -194,7 +196,7 @@ func fullRig(t testing.TB) []byte {
 	if *rig == "" {
 		t.Skip("use make check-nam-rig with the external capture")
 	}
-	return pinned(t, *rig, "742a534b42607c24f389c92b41c86013e6123079f22f665124ff4141fc481964")
+	return pinned(t, *rig, rigHash)
 }
 
 func BenchmarkFullRig(b *testing.B) {

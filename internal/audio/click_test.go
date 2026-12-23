@@ -107,3 +107,35 @@ func TestRockRoute(t *testing.T) {
 		t.Fatal("drums after mute")
 	}
 }
+
+func TestRhythmLimit(t *testing.T) {
+	for _, drums := range []bool{false, true} {
+		r, err := newBypassRoute(1, 0, 256)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := r.active.Load()
+		m.SetMuted(false)
+		if drums {
+			m.SetRockDrums(120)
+		} else {
+			m.SetMetronome(120)
+		}
+		in, out := bytes.Repeat(pcm(.99), 256), make([]byte, 256*8)
+		r.data(out, in, 256)
+		p := m.TakePeaks()
+		if !p.RhythmLimited || p.Output != math.Nextafter32(1, 0) || p.Input != .99 {
+			t.Fatal(drums, p)
+		}
+		m.SetMetronome(0)
+		r.data(out, in, 256)
+		if p := m.TakePeaks(); p.RhythmLimited || p.Output != .99 {
+			t.Fatal(p)
+		}
+		m.SetMetronome(120)
+		r.data(out, bytes.Repeat(pcm(1.1), 256), 256)
+		if p := m.TakePeaks(); p.RhythmLimited || p.Output != 1.1 {
+			t.Fatal(p)
+		}
+	}
+}

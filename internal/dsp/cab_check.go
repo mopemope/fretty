@@ -48,7 +48,7 @@ func (b Block) CheckCab() ([]CabCheck, error) {
 	return result, nil
 }
 
-func inspectCab(taps []float32, eq filters, gain, mix float64, bypass bool) CabCheck {
+func cabOnset(taps []float32) CabCheck {
 	var c CabCheck
 	var peak float64
 	for _, v := range taps {
@@ -64,7 +64,21 @@ func inspectCab(taps []float32, eq filters, gain, mix float64, bypass bool) CabC
 			break
 		}
 	}
-	if bypass || mix == 0 || mix == 1 {
+	return c
+}
+
+// Use the later channel so a stereo Cab enters the fade as a pair.
+func cabWait(channels [][]float32) int {
+	var wait int
+	for _, ch := range channels {
+		wait = max(wait, cabOnset(ch).Onset)
+	}
+	return wait
+}
+
+func inspectCab(taps []float32, eq filters, gain, mix float64, bypass bool) CabCheck {
+	c := cabOnset(taps)
+	if c.Polarity == 0 || bypass || mix == 0 || mix == 1 {
 		return c
 	}
 	dry := 1 - mix

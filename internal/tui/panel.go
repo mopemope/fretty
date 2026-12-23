@@ -360,6 +360,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		p.current = p.controls.TakePeaks()
 		p.held.Input = max(p.held.Input, p.current.Input)
+		p.held.RhythmLimited = p.held.RhythmLimited || p.current.RhythmLimited
 		// Keep the hint with the peak, even after a bypass or tuner switch.
 		if p.current.Output > p.held.Output {
 			p.held.Output = p.current.Output

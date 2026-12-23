@@ -219,6 +219,7 @@ func (s *shifter) matchDown() float64 {
 }
 
 type downState struct {
+	scanned                   bool
 	chord                     chordBank
 	quiet, wait, fade, frames int
 	slope, delay              float64
@@ -235,6 +236,7 @@ func (s *shifter) trackPick(v float32) {
 		d.quiet = min(downRest, d.quiet+1)
 		if d.quiet == downHop {
 			d.frames = 0
+			d.scanned = false
 			d.chord.stop()
 		}
 	} else {
@@ -242,6 +244,7 @@ func (s *shifter) trackPick(v float32) {
 			s.age, s.old, s.fresh = 0, s.start, s.start
 			d.wait, d.fade = 0, 0
 			d.chord.period, d.chord.count, d.frames = 0, 0, 0
+			d.scanned = false
 		} else if d.fade == 0 && delta > max(.002, 4*d.slope) && s.old > s.start+downFade {
 			d.fade, d.delay = downFade, s.start
 		}
@@ -281,6 +284,7 @@ func (s *shifter) process(x []float32) bool {
 			if d.fade == 0 {
 				s.age, s.old, s.fresh, d.wait = 0, d.delay, d.delay, 0
 				d.chord.period, d.chord.count, d.frames = 0, 0, 0
+				d.scanned = false
 			}
 			d.delay += s.drift
 		}
@@ -322,9 +326,14 @@ func (c *chain) applyPitch(x []float32, next *shifter) bool {
 	}
 	for len(x) > 0 {
 		if c.pitch != next && (c.pitch == nil || c.pitchFade == 0) {
-			c.pitch, c.pitchFade, c.pitchWait = next, 0, 512 // allow the initial delay and sinc filter to fill
-			if next != nil && next.down {
-				c.pitchWait = 96 // 2 ms covers downStart, drift and the sinc tail
+			c.pitch, c.pitchFade, c.pitchWait = next, 0, 0
+			if next != nil {
+				// A new grain may start at the far end of the search.
+				// Fill both reads and their sinc support before fading.
+				c.pitchWait = max(next.hop, int(math.Ceil(next.start))+pitchSearch+pitchTaps/2)
+				if next.down {
+					c.pitchWait = 96 // 2 ms covers downStart, drift and the sinc tail
+				}
 			}
 		}
 		if c.pitch == nil {

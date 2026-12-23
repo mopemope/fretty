@@ -198,9 +198,12 @@ func TestToneDownPeakRepick(t *testing.T) {
 func TestToneDownPeakScan(t *testing.T) {
 	s := (Pitch{-2, 1}).prepare()
 	// One impulse halfway through the Hann window has a flat spectrum.
-	s.history[pitchHistory/2] = 1
-	if got := s.peaks(); got.count != 0 {
-		t.Fatal("tracked an impulse")
+	for _, window := range []int{firstWindow, peakWindow} {
+		clear(s.history[:])
+		s.history[pitchHistory-window/2] = 1
+		if got := s.peaks(window); got.count != 0 {
+			t.Fatal("tracked an impulse", window)
+		}
 	}
 	dry := voicingSignal([]int{43, 47, 50, 55, 59, 67}, 24000, 0)
 	buf := make([]float32, len(dry))
@@ -215,5 +218,36 @@ func TestToneDownPeakScan(t *testing.T) {
 		}
 	}); allocs != 0 {
 		t.Fatal("allocations during tracking", allocs)
+	}
+}
+
+// A fast first lock must also survive the transition to a longer window.
+// Measure the attack separately so a clean sustain cannot hide a bad jump.
+func TestToneDownShortChords(t *testing.T) {
+	const window = 12000 // 250 ms
+	for _, ch := range voicings {
+		for _, stagger := range []int{0, 480} {
+			if stagger != 0 && len(ch.notes) < 5 {
+				continue
+			}
+			for _, shift := range []int{-1, -2} {
+				x := voicingSignal(ch.notes, 4*window, stagger)
+				s := (Pitch{shift, 1}).prepare()
+				if !s.process(x) {
+					t.Fatal("nonfinite")
+				}
+				attack := voicingResidual(x[:window], ch.notes, shift)
+				next := voicingResidual(x[window:2*window], ch.notes, shift)
+				sustain := voicingResidual(x[2*window:], ch.notes, shift)
+				t.Logf("%s %d stagger %d residual %.2f / %.2f / %.2f%%", ch.name, shift, stagger, attack, next, sustain)
+				limit := 12.
+				if stagger != 0 {
+					limit = 20
+				}
+				if !(attack <= limit && next <= 4 && sustain <= 6) {
+					t.Error("unstable attack or handoff")
+				}
+			}
+		}
 	}
 }
