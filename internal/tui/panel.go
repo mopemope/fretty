@@ -46,6 +46,7 @@ type panel struct {
 	slotLabels               [library.RigSlotCount]string
 	pedalDown                [ccRecord - ccRig1 + 1]bool
 	resetUntil               time.Time
+	resetTarget              string
 	recLostFocus             bool
 	resumeBeat               bool
 	pendingInput             *tea.KeyPressMsg
@@ -784,14 +785,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "right":
 				*gain = min(dsp.MaxGainDB, *gain+1)
 			case "0":
-				if !p.muted && p.comparison == nil && *gain < 0 {
-					now := time.Now()
-					if !now.Before(p.resetUntil) {
-						p.resetUntil = now.Add(2 * time.Second)
-						return p, nil
-					}
+				target := "INPUT"
+				if p.outputSelected {
+					target = "OUTPUT"
 				}
-				p.resetUntil = time.Time{}
+				if !p.confirmGainReset(target, *gain) {
+					return p, nil
+				}
 				*gain = 0
 			}
 			p.publishGains()
@@ -801,6 +801,19 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	return p, nil
+}
+
+func (p *panel) confirmGainReset(target string, db int) bool {
+	if !p.muted && p.comparison == nil && db < 0 {
+		now := time.Now()
+		if target != p.resetTarget || !now.Before(p.resetUntil) {
+			p.resetTarget = target
+			p.resetUntil = now.Add(2 * time.Second)
+			return false
+		}
+	}
+	p.resetUntil = time.Time{}
+	return true
 }
 
 func (p panel) hasGainMemory() bool {
