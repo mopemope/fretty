@@ -90,3 +90,35 @@ var frameEdges = regexp.MustCompile(strings.Replace(regexp.QuoteMeta(border.Rend
 func withoutFrame(s string) string {
 	return frameEdges.ReplaceAllString(s, " ")
 }
+
+func TestCompactModes(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	sendLibrary(&p, tea.KeyRight)
+	sendLibrary(&p, tea.KeyF12)
+	panelView(t, p, "PLAY", "Unsaved", "Muted", "u Unmute")
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, 'x')
+	p.demoStages[0].Bypass = true
+	for _, chain := range []bool{false, true} {
+		p.stageMix.chain = chain
+		for _, rows := range []int{1, 3} {
+			text := ansi.Strip(strings.Join(p.stageMixLines(36, rows), " "))
+			if !strings.Contains(text, "OFF") || !strings.Contains(text, "1") || !strings.Contains(text, "IN") || chain != strings.Contains(text, "CHAIN") {
+				t.Fatal(text)
+			}
+		}
+	}
+	p, _ = testLibrary(t)
+	sendLibrary(&p, 'e')
+	panelView(t, p, "Muted", "u Unmute", "Esc Back")
+	p = ampPanel("")
+	sendLibrary(&p, tea.KeyF10)
+	sendLibrary(&p, '1')
+	view := panelView(t, p, "Esc Cancel", "Backspace", "F10 Back")
+	for _, hint := range []string{"u Unmute", "Esc Back", "Tab", "±1"} {
+		if strings.Contains(view, hint) {
+			t.Fatal(view)
+		}
+	}
+}

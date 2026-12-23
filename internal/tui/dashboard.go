@@ -100,7 +100,17 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 	if p.muted {
 		if ansi.StringWidth(footer+" u Unmute") <= w {
 			footer = strings.Replace(footer, "m Mute", "m Mute u Unmute", 1)
-		} else if p.page == 0 {
+		} else if p.page != 0 || p.playingView() && p.ampUnsaved() {
+			footer = "m Mute u Unmute q Quit Esc Back ?"
+			if p.playingView() {
+				footer = "m Mute u Unmute q Quit Esc ? Help"
+			}
+			reset = "r Clear peaks"
+			if ansi.StringWidth(footer+" "+reset) <= w {
+				footer += " " + reset
+				reset = ""
+			}
+		} else {
 			state += " u Unmute"
 		}
 	}
@@ -130,6 +140,12 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 			title = p.screenName()
 			if p.page == 0 && mode != "" {
 				title = mode
+				if p.playingView() {
+					title = "PLAY " + mode
+					if ansi.StringWidth(title+" Unsaved") > limit {
+						title = "PLAY " + strings.TrimSuffix(mode, " j↓Off")
+					}
+				}
 			} else if mode == "Dry BYPASS" {
 				title = pageNames[p.page] + " " + mode
 			}

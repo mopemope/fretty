@@ -99,6 +99,7 @@ func (c *chooser) selectSaved(e library.Entry) {
 		c.info = make(map[namChoice]library.Entry)
 	}
 	c.info[item.choice] = e
+	c.rankChoices()
 	c.query, c.folder, c.status = "", "", "Saved · playback unchanged"
 	c.selected = item.choice
 	c.filter()

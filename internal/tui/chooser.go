@@ -97,6 +97,7 @@ type chooser struct {
 	details                              *entryDetails
 	info                                 map[namChoice]library.Entry
 	cancel                               context.CancelFunc
+	rank                                 map[namChoice]toneRank
 	entries                              []searchableNAM
 	visible                              []namChoice
 	selected, beforeSearch               namChoice
@@ -281,6 +282,30 @@ func (r *scanResult) add(e library.Entry) {
 	r.entries = append(r.entries, item)
 }
 
+type toneRank struct {
+	number    int
+	duplicate bool
+}
+
+func (c *chooser) rankChoices() {
+	// Keep ranks stable while searching and paging within this scan.
+	c.rank = make(map[namChoice]toneRank, len(c.entries))
+	first := make(map[string]namChoice, len(c.entries))
+	for i, e := range c.entries {
+		prefix, name, parent := c.toneParts(e.choice)
+		label := prefix + name + " · " + parent
+		other, duplicate := first[label]
+		if duplicate {
+			r := c.rank[other]
+			r.duplicate = true
+			c.rank[other] = r
+		} else {
+			first[label] = e.choice
+		}
+		c.rank[e.choice] = toneRank{number: i + 1, duplicate: duplicate}
+	}
+}
+
 func (c *chooser) filter() {
 	c.visible = slices.Grow(c.visible[:0], len(c.entries)+2)
 	query := c.query
@@ -371,6 +396,7 @@ func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 		c.hasRigs = slices.ContainsFunc(msg.entries, func(item searchableNAM) bool { return msg.info[item.choice].Kind == "rig" })
 		c.visible = nil
 		c.entries, c.folder, c.status = msg.entries, msg.folder, ""
+		c.rankChoices()
 		c.filter()
 		c.list.reset(c.visible)
 		if initial && len(c.visible) > 0 {
@@ -902,23 +928,36 @@ const (
 
 var toneTabs = [...]string{"My Tones", "AI", "Get NAM", "Edit Rig"}
 
-func toneLabel(e namChoice, w int) string {
-	if e.hash == "" {
-		return e.path
+func (c *chooser) toneParts(choice namChoice) (prefix, name, parent string) {
+	parent = cleanLabel(filepath.Base(filepath.Dir(choice.path)))
+	name = cleanLabel(filepath.Base(choice.path))
+	if c.hasRigs {
+		prefix = "NAM   "
+		if e := c.info[choice]; e.Kind == "rig" {
+			prefix, name = "RIG   ", cleanLabel(e.Name)
+		}
 	}
-	parent := cleanLabel(filepath.Base(filepath.Dir(e.path)))
-	label := cleanLabel(filepath.Base(e.path))
-	return ansi.Truncate(label, w-3-min(w/3, ansi.StringWidth(parent)), "…") + " · " + parent
+	return prefix, name, parent
 }
 
 func (c *chooser) toneLabel(choice namChoice, w int) string {
-	if !c.hasRigs || choice.hash == "" {
-		return toneLabel(choice, w)
+	if choice.hash == "" {
+		return choice.path
 	}
-	if e := c.info[choice]; e.Kind == "rig" {
-		return "RIG   " + cleanLabel(e.Name) + " · " + cleanLabel(filepath.Base(filepath.Dir(e.Path)))
+	prefix, name, parent := c.toneParts(choice)
+	rank := c.rank[choice]
+	if full := prefix + name + " · " + parent; !rank.duplicate && ansi.StringWidth(full) <= w {
+		return full
 	}
-	return "NAM   " + toneLabel(choice, w-6)
+	// Keep variants at the end of a long name visible. A scan rank
+	// distinguishes even identical suffixes in similarly named folders.
+	prefix += fmt.Sprintf("#%d ", rank.number)
+	room := w - len(prefix)
+	if n := ansi.StringWidth(name); n > room {
+		head := ansi.Truncate(name, room/3, "")
+		name = head + ansi.TruncateLeft(name, n-room+ansi.StringWidth(head)+2, "…")
+	}
+	return prefix + name
 }
 
 func (p panel) chooserLines(w int, state string) []string {

@@ -257,7 +257,7 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 	if c.status != "" {
 		lines = append(lines, c.status)
 	}
-	lines = append(lines, c.list.lines(i, w, min(p.height-len(lines)-2, len(c.visible)), toneLabel)...)
+	lines = append(lines, c.list.lines(i, w, min(p.height-len(lines)-2, len(c.visible)), c.toneLabel)...)
 	// Preview the same selection on a copy without changing the live panel.
 	if w >= 54 && p.height-len(lines) >= 9 && !p.demoFull() {
 		p.applyDemoChoice(i)
