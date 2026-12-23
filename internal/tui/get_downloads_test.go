@@ -217,3 +217,13 @@ func TestLoadPromptSameBasename(t *testing.T) {
 	sendLibrary(&p, tea.KeyEnter)
 	panelView(t, p, " · two?")
 }
+
+func TestDownloadLabelCollision(t *testing.T) {
+	p := dirtyAmp(t)
+	p.amp.DownloadDir = downloadsDir(t, map[string][]byte{"a\tb.nam": {}, "a�b.nam": {}})
+	openGetNAM(t, &p)
+	panelView(t, p, "#1 a�b.nam", "#2 a�b.nam")
+	sendLibrary(&p, tea.KeyDown)
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, "Load #2 a�b.nam?")
+}

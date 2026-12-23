@@ -139,14 +139,16 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 		if path != "" {
 			name := cleanLabel(filepath.Base(path))
 			rank := toneRank{}
-			suffix := ""
+			prefix, suffix := "", ""
 			if hash != "" {
-				rank = c.rank[namChoice{path, hash}]
-				suffix = " · " + cleanLabel(filepath.Base(filepath.Dir(path)))
+				choice := namChoice{path, hash}
+				rank = c.rank[choice]
+				prefix, name, suffix = c.toneParts(choice)
+				suffix = " · " + suffix
 			} else if i := c.dl.downloadRow; i >= 0 && i < len(c.dl.downloads) && c.dl.downloads[i].Path == path {
-				rank.number = i + 1
+				rank = c.dl.rank(i)
 			}
-			m.confirm.label = func(w int) string { return rankedLabel("", name, suffix, rank, w) }
+			m.confirm.label = func(w int) string { return rankedLabel(prefix, name, suffix, rank, w) }
 		}
 		return m, cmd
 	}

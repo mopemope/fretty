@@ -132,6 +132,18 @@ func (p panel) downloadKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 	return p, nil, false
 }
 
+// The list is limited to ten files. Different filenames can look identical
+// after replacing control characters, even without truncation.
+func (d *downloadList) rank(i int) toneRank {
+	name := cleanLabel(filepath.Base(d.downloads[i].Path))
+	for j, item := range d.downloads {
+		if j != i && cleanLabel(filepath.Base(item.Path)) == name {
+			return toneRank{number: i + 1, duplicate: true}
+		}
+	}
+	return toneRank{number: i + 1}
+}
+
 // downloadLines renders the Get NAM list below the TONE3000 line.
 func (p panel) downloadLines(lines []string, w int) []string {
 	c := p.chooser
@@ -164,7 +176,7 @@ func (p panel) downloadLines(lines []string, w int) []string {
 		rows = append(rows, "No .nam in the download folder")
 	}
 	for i, item := range d.downloads {
-		rows = append(rows, rankedLabel("", cleanLabel(filepath.Base(item.Path)), "", toneRank{number: i + 1}, w-2))
+		rows = append(rows, rankedLabel("", cleanLabel(filepath.Base(item.Path)), "", d.rank(i), w-2))
 	}
 	rows = append(rows, "Open local .nam…")
 	pick := d.downloadRow + len(rows) - len(d.downloads) - 1
