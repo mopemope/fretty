@@ -152,3 +152,68 @@ func TestGetNAMBrokenMatchesPath(t *testing.T) {
 		t.Fatalf("download %q, manual %q", got, want)
 	}
 }
+
+func TestToneSelectionIdentity(t *testing.T) {
+	stem := strings.Repeat("春のライブ用アンプ", 5)
+	data, err := os.ReadFile("../nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := downloadsDir(t, map[string][]byte{stem + "Clean.nam": data, stem + "Drive.nam": data})
+	if err := os.Chtimes(filepath.Join(dir, stem+"Drive.nam"), time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []int{38, 80} {
+		for _, dl := range []bool{true, false} {
+			p := dirtyAmp(t)
+			p.width = w
+			p.amp.Dir = dir
+			p.amp.DownloadDir = dir
+			if dl {
+				openGetNAM(t, &p)
+			} else {
+				deliverAmp(t, &p, sendLibrary(&p, 'o'))
+			}
+			panelView(t, p, "Clean.nam", "Drive.nam")
+			sendLibrary(&p, tea.KeyDown)
+			if dl {
+				deliverAmp(t, &p, sendLibrary(&p, tea.KeyF5))
+			}
+			sendLibrary(&p, tea.KeyEnter)
+			panelView(t, p, "#2 ", "Drive.nam?")
+			sendLibrary(&p, tea.KeyEsc)
+			if dl {
+				cmd := sendLibrary(&p, tea.KeyF5)
+				msg := cmd().(downloadResult)
+				msg.downloads = msg.downloads[:1]
+				applyPackMessage(&p, msg)
+				panelView(t, p, "Select again")
+				if sendLibrary(&p, tea.KeyEnter) != nil || p.confirm != nil || p.chooser.editing != "" {
+					t.Fatal("implicit replacement")
+				}
+				sendLibrary(&p, tea.KeyDown)
+				sendLibrary(&p, tea.KeyEnter)
+				panelView(t, p, "Clean.nam?")
+			}
+		}
+	}
+}
+
+func TestLoadPromptSameBasename(t *testing.T) {
+	p := dirtyAmp(t)
+	p.amp.Dir = t.TempDir()
+	for _, folder := range []string{"one", "two"} {
+		d := filepath.Join(p.amp.Dir, folder)
+		if err := os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+		testCapture(t, d)
+	}
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, " · one?")
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, tea.KeyDown)
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, " · two?")
+}

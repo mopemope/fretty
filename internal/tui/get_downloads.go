@@ -73,12 +73,28 @@ func (p panel) finishDownloads(msg downloadResult) (tea.Model, tea.Cmd) {
 	if c == nil || c != msg.owner || !c.dl.scanning || c.dl.id != msg.id {
 		return p, nil
 	}
+	old := c.dl
 	c.dl = downloadList{downloadsScanned: true, id: c.dl.id, downloads: msg.downloads, zips: msg.zips}
 	if msg.err != nil {
 		c.dl.downloads, c.dl.zips, c.dl.downloadErr = nil, 0, "Download folder unavailable"
 		if errors.Is(msg.err, library.ErrDownloadEntries) {
 			c.dl.downloadErr = "Download folder has too many entries"
 		}
+	}
+	if old.downloadsScanned {
+		row := -1
+		if old.downloadRow == len(old.downloads) {
+			row = len(c.dl.downloads)
+		} else if old.downloadRow >= 0 {
+			prev := old.downloads[old.downloadRow]
+			for i, d := range c.dl.downloads {
+				if prev.Path == d.Path && prev.Mod.Equal(d.Mod) {
+					row = i
+					break
+				}
+			}
+		}
+		c.dl.downloadRow = row
 	}
 	return p, nil
 }
@@ -105,6 +121,9 @@ func (p panel) downloadKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd, bool) {
 		c.status = ""
 		return p, nil, true
 	case "enter":
+		if c.dl.downloadRow < 0 {
+			return p, nil, true
+		}
 		if c.dl.downloadRow < last {
 			m, cmd := p.loadCapture(c.dl.downloads[c.dl.downloadRow].Path, "")
 			return m, cmd, true
@@ -121,7 +140,9 @@ func (p panel) downloadLines(lines []string, w int) []string {
 		return append(lines, c.status)
 	}
 	var footer []string
-	if d.downloadErr == "" && d.downloadsScanned {
+	if d.downloadRow < 0 {
+		footer = append(footer, "↑↓ Select again  F5 Rescan")
+	} else if d.downloadErr == "" && d.downloadsScanned {
 		footer = append(footer, "Enter Try muted  F5 Rescan")
 	} else {
 		footer = append(footer, "Enter Open local .nam…  F5 Rescan")
@@ -142,8 +163,8 @@ func (p panel) downloadLines(lines []string, w int) []string {
 	case len(d.downloads) == 0:
 		rows = append(rows, "No .nam in the download folder")
 	}
-	for _, item := range d.downloads {
-		rows = append(rows, cleanLabel(filepath.Base(item.Path)))
+	for i, item := range d.downloads {
+		rows = append(rows, rankedLabel("", cleanLabel(filepath.Base(item.Path)), "", toneRank{number: i + 1}, w-2))
 	}
 	rows = append(rows, "Open local .nam…")
 	pick := d.downloadRow + len(rows) - len(d.downloads) - 1
@@ -152,7 +173,7 @@ func (p panel) downloadLines(lines []string, w int) []string {
 	start := max(0, min(pick-room+1, len(rows)-room))
 	for i := start; i < min(start+room, len(rows)); i++ {
 		prefix := "  "
-		if i == pick {
+		if d.downloadRow >= 0 && i == pick {
 			prefix = "› "
 		}
 		lines = append(lines, prefix+ansi.Truncate(rows[i], max(1, w-2), "…"))
