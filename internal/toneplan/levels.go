@@ -5,6 +5,7 @@ import "math"
 // ITU-R BS.1770-5, Annexes 1 and 2. Offline stereo at 48 kHz only.
 type levelMeter struct {
 	channels [2]levelChannel
+	stereo   bool
 	frames   int
 	energy   [4]float64
 	blocks   []float64
@@ -37,25 +38,36 @@ func (c *levelChannel) interpolate(x float64) {
 	c.peak = max(c.peak, math.Abs(x))
 	copy(c.history[1:], c.history[:])
 	c.history[0] = x
-	for i := range phases {
-		var a, b float64
-		for j, v := range c.history {
-			a += v * phases[i][j]
-			b += v * phases[i][11-j]
-		}
-		c.peak = max(c.peak, math.Abs(a), math.Abs(b))
+	var forward0, reverse0, forward1, reverse1 float64
+	for j := range c.history {
+		v := c.history[j]
+		forward0 += v * phases[0][j]
+		reverse0 += v * phases[0][11-j]
+		forward1 += v * phases[1][j]
+		reverse1 += v * phases[1][11-j]
 	}
+	c.peak = max(c.peak, math.Abs(forward0), math.Abs(reverse0), math.Abs(forward1), math.Abs(reverse1))
 }
 
 func (m *levelMeter) add(left, right []float32) {
 	// Four consecutive 100 ms slices per block, 75% overlap.
 	const hop = 4800
+	l, r := &m.channels[0], &m.channels[1]
 	for i, x := range left {
-		for ch, v := range [2]float64{float64(x), float64(right[i])} {
-			c := &m.channels[ch]
-			c.interpolate(v)
-			m.energy[3] += c.weighted(v)
+		// Share identical histories until the first difference. Once
+		// separated, even equal samples can have different filter tails.
+		if !m.stereo && x != right[i] {
+			*r = *l
+			m.stereo = true
 		}
+		l.interpolate(float64(x))
+		power := l.weighted(float64(x))
+		m.energy[3] += power
+		if m.stereo {
+			r.interpolate(float64(right[i]))
+			power = r.weighted(float64(right[i]))
+		}
+		m.energy[3] += power
 		m.frames++
 		if m.frames%hop == 0 {
 			if m.frames >= 4*hop {

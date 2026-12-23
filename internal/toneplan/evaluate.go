@@ -3,6 +3,7 @@ package toneplan
 import (
 	"context"
 	"math"
+	"sync"
 
 	"github.com/mopemope/fretty.go/internal/config"
 	"github.com/mopemope/fretty.go/internal/dsp"
@@ -115,20 +116,22 @@ func match(ms []Measurement) {
 		}
 	}
 }
-func render(ctx context.Context, p config.Preset, dry []float32) Measurement {
+
+func render(ctx context.Context, p config.Preset) Measurement {
 	ready, err := library.Prepare(p)
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
 	}
-	return measure(ctx, ready.Mono, dry)
+	return MeasureRig(ctx, ready.Mono)
 }
+
+// Keep the synthetic phrase private and read-only. Each render writes
+// to its own stereo buffers and advances its own processor.
+var evaluationRiff = sync.OnceValue(riff.Extended)
 
 // MeasureRig consumes a fresh offline instance and never touches live controls.
 func MeasureRig(ctx context.Context, m *dsp.Mono) Measurement {
-	return measure(ctx, m, riff.Extended())
-}
-
-func measure(ctx context.Context, m *dsp.Mono, dry []float32) Measurement {
+	dry := evaluationRiff()
 	m.SetMuted(false)
 	var l, r [128]float32
 	var stats stereoStats
@@ -175,13 +178,12 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 	if !validComparison(r.Plans) {
 		return Failure(Invalid)
 	}
-	dry := riff.Extended()
 	comparable := false
 	for _, p := range presets {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m := render(ctx, p, dry)
+		m := render(ctx, p)
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}

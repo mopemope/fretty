@@ -91,6 +91,9 @@ func Search(c *library.Catalog, q Query) Result { return SearchLocal(c, q, confi
 // Device names are compared without case so that a lowercased query or
 // metadata field cannot carry an identifier past the guard.
 func mentionsDevice(s string, a config.Audio) bool {
+	if a.InputDevice == "" && a.OutputDevice == "" {
+		return false
+	}
 	s = strings.ToLower(s)
 	return a.InputDevice != "" && strings.Contains(s, strings.ToLower(a.InputDevice)) || a.OutputDevice != "" && strings.Contains(s, strings.ToLower(a.OutputDevice))
 }
@@ -102,14 +105,40 @@ func safeField(s string, audio config.Audio) string {
 	return clean(s)
 }
 
-func searchFields(e library.Entry, audio config.Audio) []string {
-	field := func(s string) string { return safeField(s, audio) }
-	fields := []string{field(e.Name), field(e.Make), field(e.Gear), field(e.Model)}
+// Keep validation local to one catalog query and one device configuration.
+// Makes, models and tags recur across captures. Names are usually unique.
+type searchFilter struct {
+	audio   config.Audio
+	common  map[string]string
+	scratch []string
+}
+
+func (f *searchFilter) metadata(s string) string {
+	if s == "" {
+		return ""
+	}
+	if v, ok := f.common[s]; ok {
+		return v
+	}
+	v := safeField(s, f.audio)
+	if f.common == nil {
+		f.common = make(map[string]string)
+	}
+	if len(f.common) < 128 {
+		f.common[s] = v
+	}
+	return v
+}
+
+// The returned slice is valid until the next entry.
+func (f *searchFilter) fields(e library.Entry) []string {
+	fields := append(f.scratch[:0], safeField(e.Name, f.audio), f.metadata(e.Make), f.metadata(e.Gear), f.metadata(e.Model))
 	for _, tag := range e.Tags {
-		if t := field(tag); t != "" {
+		if t := f.metadata(tag); t != "" {
 			fields = append(fields, t)
 		}
 	}
+	f.scratch = fields
 	return fields
 }
 
@@ -137,12 +166,13 @@ func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
 	words := strings.Fields(strings.ToLower(q.Query))
 	r := Result{Version: 1, Code: "ok"}
 	miss := NoMatch
+	filter := searchFilter{audio: audio}
 entries:
 	for _, e := range c.Entries {
 		if e.Kind != "nam" && e.Kind != "ir" || q.Kind != "" && q.Kind != e.Kind {
 			continue
 		}
-		fields := searchFields(e, audio)
+		fields := filter.fields(e)
 		text := strings.ToLower(strings.Join(fields, " "))
 		for _, w := range words {
 			if !strings.Contains(text, w) {

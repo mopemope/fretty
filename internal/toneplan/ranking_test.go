@@ -44,6 +44,28 @@ func TestRankedGuideLateMatch(t *testing.T) {
 	}
 }
 
+func TestRepeatedSearchMetadata(t *testing.T) {
+	c := rankingCatalog(t, 4)
+	c.Entries[0].Tags = []string{"メタル", "Shared Tag"}
+	c.Entries[2].Model = "メタル"
+	c.Entries[2].Tags = []string{"Shared Tag"}
+	for _, audio := range []config.Audio{{}, {OutputDevice: "SHARED TAG"}, {}} {
+		want := 2
+		if audio.OutputDevice != "" {
+			want = 0
+		}
+		search := SearchLocal(c, Query{Query: "shared"}, audio)
+		guide := rankedGuide(t.Context(), c, "shared", audio)
+		if search.Count != want || guide.Count != want {
+			t.Fatalf("search %d, guide %d, want %d", search.Count, guide.Count, want)
+		}
+	}
+	r := rankedGuide(t.Context(), c, "metal", config.Audio{})
+	if r.Count != 2 || r.Candidates[0].Name != c.Entries[0].Name || r.Candidates[1].Name != c.Entries[2].Name {
+		t.Fatal(r.Candidates)
+	}
+}
+
 func TestRankedGuideOverflow(t *testing.T) {
 	for _, query := range []string{"", "Clean Twin"} {
 		c := rankingCatalog(t, 6)

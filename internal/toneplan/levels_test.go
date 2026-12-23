@@ -43,6 +43,33 @@ func TestOfflineLevels(t *testing.T) {
 	}
 }
 
+func TestOfflineStereoHistory(t *testing.T) {
+	// Start in dual mono, split mid-block, then feed identical samples.
+	// The right-only transient needs the shared history and its own tail.
+	x := make([]float32, 24000)
+	for i := range x {
+		x[i] = float32(.3 * math.Sin(.81*float64(i)))
+	}
+	for _, split := range []int{0, 4799, 12003, len(x) - 1, len(x)} {
+		y := append([]float32(nil), x...)
+		if split < len(x) {
+			y[split] = -.9
+		}
+		var got levelMeter
+		want := levelMeter{stereo: true}
+		want.add(x, y)
+		for i := 0; i < len(x); i += 37 {
+			end := min(i+37, len(x))
+			got.add(x[i:end], y[i:end])
+		}
+		l, peak := got.finish()
+		ref, refPeak := want.finish()
+		if l == nil || ref == nil || *l != *ref || peak != refPeak {
+			t.Fatalf("split %d: loudness or peak differs from independent channels", split)
+		}
+	}
+}
+
 func TestLoudnessGate(t *testing.T) {
 	// -80 LUFS is below the absolute gate, -40 below the relative gate.
 	power := func(l float64) float64 { return math.Pow(10, (l+.691)/10) }
