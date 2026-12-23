@@ -34,6 +34,7 @@ type panel struct {
 	menuIndex  int
 	help       bool
 	helpTop    int
+	helpSearch *helpFilter
 	recorder   Recorder
 	take       recording.Status
 	browser    *browser
@@ -266,6 +267,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.confirm != nil || !p.muted || p.blurred || p.small() || p.pendingInput != nil {
 			return p, nil
 		}
+		if p.help && p.helpSearch != nil {
+			p.filterHelp(msg)
+			return p, nil
+		}
 		if c := p.chooser; c != nil {
 			if c.editing == "" {
 				return p, nil
@@ -391,7 +396,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.small() {
 			p.rhythm = nil
-			p.help, p.menuOpen = false, false
+			p.help, p.menuOpen, p.helpSearch = false, false, nil
 			p.rigSlots = nil
 			p.pendingInput = nil
 			p.interruptChooser()
@@ -418,7 +423,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.interruptMute("Focus lost")
 		}
 		p.rhythm = nil
-		p.help, p.menuOpen = false, false
+		p.help, p.menuOpen, p.helpSearch = false, false, nil
 		p.rigSlots = nil
 		p.browser.interruptSwitch()
 		p.pendingInput = nil
@@ -477,6 +482,24 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 		}
+		if p.help && p.helpSearch != nil && key != "ctrl+c" {
+			switch key {
+			case "esc":
+				if !msg.IsRepeat {
+					p.helpSearch = nil
+					p.helpTop = 0
+				}
+			case "up", "down", "pgup", "pgdown":
+				_, p.helpTop = p.helpPage(p.contentWidth(), "", key)
+			default:
+				if p.muted {
+					p.filterHelp(msg)
+				} else if key == "m" {
+					p.muteFor("Help search")
+				}
+			}
+			return p, nil
+		}
 		// Overlay shortcuts can stop an existing take, never start one.
 		if key == "v" && !msg.IsRepeat && (p.take.Active || p.take.Preparing) &&
 			(p.help || p.menuOpen || p.chooser != nil && p.chooser.editing == "") {
@@ -492,6 +515,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.rhythm != nil && key != "q" && key != "ctrl+c" {
 			p.rhythmPanelKey(msg)
 			return p, nil
+		}
+		if p.menuOpen && !msg.IsRepeat && p.page == 0 && p.canNavigate() && (key == "f12" || key == "f10" && p.latest != nil) {
+			p.menuOpen = false
 		}
 		if key == "f10" && !msg.IsRepeat && p.latest != nil && p.page == 0 && !p.menuOpen && p.rigSlots == nil && p.canNavigate() {
 			p.rhythm = &rhythmPanel{editDrums: p.drums, entryBPM: p.click.BPM}
@@ -582,6 +608,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.help {
 			switch key {
+			case "/":
+				p.helpSearch = &helpFilter{}
+				p.helpTop = 0
+				return p, nil
 			case "up", "down", "pgup", "pgdown", "home", "end":
 				_, p.helpTop = p.helpPage(p.contentWidth(), "", key)
 				return p, nil

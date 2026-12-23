@@ -350,6 +350,9 @@ func setupSelect(keys *setupInput, out io.Writer, title string, labels []string)
 		if n, err := strconv.Atoi(value); err == nil && n >= 1 && n <= len(labels) {
 			return n - 1, nil
 		}
+		if _, err := fmt.Fprintf(out, "Invalid selection. Choose 1–%d.\n", len(labels)); err != nil {
+			return 0, err
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -123,5 +124,24 @@ func TestEditorFeedback(t *testing.T) {
 		key('e')
 		key(tea.KeyDown)
 		check(false, "Master All", "› Bass  0 dB")
+	}
+}
+
+func TestEditorOverview(t *testing.T) {
+	p, _ := testLibrary(t)
+	for _, fields := range [][]string{{"Bypass", "In  ", "Out  ", "Mix  "}, {"Gate  ", "Threshold", "Hold", "Release", "Range"}, {"Position", "Band 1", "Band  ", "Frequency", "Gain  ", "Q  "}, {"DC block", "Bass", "Middle", "Treble"}} {
+		sendLibrary(&p, 'e')
+		sendLibrary(&p, tea.KeyDown)
+		before := p.controls.Settings()
+		p.width, p.height = 80, 24
+		view := ansi.Strip(panelView(t, p, fields...))
+		if !strings.Contains(view, "› "+fields[1]) || strings.Count(view, "› ") != 1 {
+			t.Fatal(view)
+		}
+		p.width, p.height = 38, 10
+		panelView(t, p, "› "+fields[1], fmt.Sprintf("2/%d", len(fields)), "PRE", "POST")
+		if p.field != 1 || p.controls.Settings() != before {
+			t.Fatal("render changed selection or controls")
+		}
 	}
 }

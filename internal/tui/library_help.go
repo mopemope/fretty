@@ -65,9 +65,9 @@ var libraryKeys = [...]keyPage{
 		"No NAM needed for dry play",
 		"Add your first NAM",
 		"F2 Find the config file",
-		"Set model_dir = \"models\" above [audio]",
+		"Above [audio] in config.toml",
+		`model_dir = "models"`,
 		"Create models beside the config",
-		"See README for capture and import",
 		"F5 Rescan after setup",
 	}},
 	{"Rig slots", []string{

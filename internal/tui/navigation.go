@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -90,8 +91,30 @@ func (p panel) playActions() []string {
 	return keys
 }
 
+type helpFilter struct {
+	input fieldInput
+	query string
+}
+
+func (p *panel) filterHelp(msg tea.Msg) {
+	f := p.helpSearch
+	f.query = f.input.edit(f.query, msg, 128)
+	p.helpTop = 0
+}
+
 func (p panel) helpHeader(w int, state string) []string {
 	lines := []string{"Help / " + p.screenName() + "  " + state, "Esc or ? Close  m Mute  q Quit"}
+	if f := p.helpSearch; f != nil {
+		lines[1] = "m Mute before typing  Esc Cancel"
+		if p.take.Active || p.take.Preparing {
+			lines[1] = "m stops REC to type  Esc Cancel"
+		}
+		if p.muted {
+			lines[1] = "Find " + f.input.view(f.query, w-5)
+		}
+	} else if ansi.StringWidth(lines[0]+"  / Find") <= w {
+		lines[0] += "  / Find"
+	}
 	lines = append(lines, p.recordingLines(w)...)
 	if hint := p.clipHint(); hint != "" {
 		lines = append(lines, "CLIP "+hint)
@@ -183,6 +206,20 @@ func (p panel) helpBody(w int) []string {
 		}
 		lines = append(lines, "Ctrl+Z Undo  Ctrl+Y Redo", "Live gain > +1 dB: repeat in 2s")
 	}
+	// Match entire shortcuts before wrapping so a line break cannot hide a result.
+	if f := p.helpSearch; f != nil && f.query != "" {
+		matches := lines[:0]
+		query := strings.ToLower(f.query)
+		for _, row := range lines {
+			if strings.Contains(strings.ToLower(row), query) {
+				matches = append(matches, row)
+			}
+		}
+		lines = matches
+		if len(lines) == 0 {
+			lines = []string{"No matching shortcuts"}
+		}
+	}
 	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), w, ""), "\n")
 }
 
@@ -267,6 +304,9 @@ func (p panel) helpPage(w int, state, key string) ([]string, int) {
 	}
 	lines := append(header, body[top:end]...)
 	footer := fmt.Sprintf("↑↓ PgUp/PgDn Home/End  %d–%d/%d", top+1, end, len(body))
+	if p.helpSearch != nil {
+		footer = fmt.Sprintf("↑↓ Scroll  Esc Back  %d–%d/%d", top+1, end, len(body))
+	}
 	return append(lines, footer), top
 }
 

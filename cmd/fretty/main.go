@@ -24,7 +24,7 @@ import (
 )
 
 const usage = `Usage:
-  fretty help | --help
+  fretty help [COMMAND] | -h | --help
   fretty version
   fretty recording list [--limit N]
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
@@ -64,7 +64,42 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return runCLI(args, stdout, stderr, playback)
 }
 
+// Handle help before opening files, devices or interactive sessions.
+// Keep the tone and MCP protocol entry points unchanged.
+func printCommandHelp(args []string, out io.Writer) bool {
+	if len(args) != 2 {
+		return false
+	}
+	topic := args[0]
+	if topic == "help" {
+		topic = args[1]
+	} else if args[1] != "-h" && args[1] != "--help" {
+		return false
+	}
+	if args[0] == "tone" || args[0] == "mcp" {
+		return false
+	}
+	var lines []string
+	for line := range strings.SplitSeq(usage, "\n") {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[1] == topic {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return false
+	}
+	if topic == "tui" {
+		fmt.Fprintln(out, "Try the silent demo with fretty tui --demo")
+	}
+	fmt.Fprintln(out, "Usage:")
+	fmt.Fprintln(out, strings.Join(lines, "\n"))
+	return true
+}
+
 func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io.Writer, bool, string, *dsp.Mono) error) int {
+	if printCommandHelp(args, stdout) {
+		return 0
+	}
 	if len(args) > 0 && args[0] == "recording" {
 		if len(args) > 1 && args[1] == "list" {
 			limit := 10
@@ -126,7 +161,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		return runRigReferences(args[1], args[2:], stdout, stderr)
 	}
 	switch {
-	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help"):
+	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h"):
 		fmt.Fprint(stdout, usage)
 	case len(args) == 3 && args[0] == "diagnostics" && args[1] == "summary":
 		if err := diagnostics.Summary(stdout, args[2]); err != nil {
