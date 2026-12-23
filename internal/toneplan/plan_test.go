@@ -136,7 +136,15 @@ func TestHeadCab(t *testing.T) {
 	if shaped.Count != 3 || !validComparison(shaped.Plans) || shaped.Plans[2].Cab == nil || *shaped.Plans[2].Cab != *s.Cab {
 		t.Fatal(shaped)
 	}
+	pair := compareRequest{Picks: []pick{{Base: &s}, {Base: &shaped.Plans[2]}}}
+	if got := pair.compare(t.Context(), &Resolver{Catalog: c}); got.Code != "ok" || got.PlanResult == nil ||
+		got.Count != 2 || *got.PlanResult.Plans[1].Cab != *s.Cab {
+		t.Fatal(got)
+	}
 	shaped.Plans[2].Cab.SHA = ""
+	if got := pair.compare(t.Context(), &Resolver{Catalog: c}); got.Code != "different_assets" || got.PlanResult != nil {
+		t.Fatal(got)
+	}
 	if validComparison(shaped.Plans) || *shaped.Plans[0].Cab != *s.Cab || s.Cab.SHA == "" {
 		t.Fatal("accepted a changed IR or shared the control's IR")
 	}

@@ -8,13 +8,22 @@ import (
 
 // Section levels combine channel energies without cancelling opposite phases.
 type Section struct {
-	Name  string     `json:"name"`
-	RMS   float64    `json:"rms"`
-	First float64    `json:"first_50ms_rms"`
-	Last  float64    `json:"last_50ms_rms"`
-	Mean  [2]float64 `json:"mean_lr"`
-	AC    float64    `json:"ac_rms"`
-	Bands [3]float64 `json:"band_rms"`
+	Name     string     `json:"name"`
+	RMS      float64    `json:"rms"`
+	First    float64    `json:"first_50ms_rms"`
+	Last     float64    `json:"last_50ms_rms"`
+	Mean     [2]float64 `json:"mean_lr"`
+	AC       float64    `json:"ac_rms"`
+	Bands    [3]float64 `json:"band_rms"`
+	Relative *ToneDelta `json:"vs_reference,omitempty"`
+}
+
+func (s Section) bandPower() [3]float64 {
+	b := s.Bands
+	for i := range b {
+		b[i] *= b[i]
+	}
+	return b
 }
 
 type sectionStats struct {

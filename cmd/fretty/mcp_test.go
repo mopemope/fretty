@@ -124,6 +124,9 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := snapshotToneFiles(t, dir)
+	if r := compare("history", "{}"); r.Code != "ok" || r.Count != 0 {
+		t.Fatal(r)
+	}
 	match := compare("guide", "{}")
 	if match.Status != "role_confirmation_required" || match.PlanResult != nil || len(match.Candidates) != 1 || match.Candidates[0].Name != "" {
 		t.Fatal(match)
@@ -217,8 +220,28 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(result)
 	}
 	staged := compare("stage", string(next))
-	if r := compare("stage", string(shapeData)); r.Batch == "" || r.Measurements[2].Slot != 3 {
-		t.Fatal(r)
+	other := compare("stage", string(shapeData))
+	if other.Batch == "" || other.Measurements[2].Slot != 3 {
+		t.Fatal(other)
+	}
+	before = snapshotToneFiles(t, dir)
+	recents := compare("history", `{"limit":8}`)
+	if recents.Count != batchCount || len(recents.History) != batchCount {
+		t.Fatal(recents)
+	}
+	picks := fmt.Sprintf(`{"picks":[{"batch":%q,"stage_slot":2},{"batch":%q,"stage_slot":3}],"focus":"soft"}`, staged.Batch, other.Batch)
+	pair := compare("compare", picks)
+	if pair.Code != "ok" || pair.Batch != "" || pair.PlanResult == nil || len(pair.Measurements) != 2 ||
+		pair.Measurements[0].Settings.Middle != 1 || pair.Measurements[1].Settings.Treble != -3 ||
+		len(pair.Measurements[1].Sections) != 1 || pair.Measurements[1].Sections[0].Name != "soft" {
+		t.Fatal(pair)
+	}
+	full, err := json.Marshal(pair)
+	if err != nil || compare("stage", string(full)).Code != "invalid_request" {
+		t.Fatal("accepted the full compare wrapper", err)
+	}
+	if !reflect.DeepEqual(before, snapshotToneFiles(t, dir)) {
+		t.Fatal("history or comparison changed local files")
 	}
 	again := fmt.Sprintf(`{"batch":%q,"stage_slot":2,"field":"treble_db","deltas_db":[-1]}`, staged.Batch)
 	round := compare("refine", again)
@@ -289,7 +312,7 @@ func TestMCPParity(t *testing.T) {
 		`{"path":"/private_key"}`, `{"url":"https://private_key"}`, `{"command":"private_key"}`,
 		`{"input_device":"private_key"}`, `{"rig":{"blocks":[]}}`, `{"stage":true}`, `{"output":"private_key"}`,
 	} {
-		for _, op := range []string{"guide", "search", "plan", "refine", "shape", "evaluate", "stage"} {
+		for _, op := range []string{"guide", "search", "plan", "refine", "shape", "history", "compare", "evaluate", "stage"} {
 			if r := compare(op, bad); r.Code != "invalid_request" {
 				t.Fatal(r)
 			}
@@ -317,6 +340,9 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(r)
 	}
 	if r := compare("shape", shape); r.Code != "asset_missing_or_changed" {
+		t.Fatal(r)
+	}
+	if r := compare("compare", picks); r.Code != "asset_missing_or_changed" || r.PlanResult != nil {
 		t.Fatal(r)
 	}
 	if r := compare("evaluate", string(data)); r.Code != "asset_missing_or_changed" {

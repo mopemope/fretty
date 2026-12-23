@@ -30,15 +30,18 @@ var (
 
 type Result struct {
 	*GuideResult `json:",inline"`
-	Downloads    []Download    `json:"downloads,omitempty"`
-	Measurements []Measurement `json:"measurements,omitempty"`
-	Batch        string        `json:"batch,omitempty"`
-	Version      int           `json:"version"`
-	Count        int           `json:"count"`
-	Code         string        `json:"code"`
-	Hints        []string      `json:"hints,omitempty"`
-	Assets       []Asset       `json:"assets,omitempty"`
-	Plans        []PlanSpec    `json:"plans,omitempty"`
+	// Pass only PlanResult from guide or compare to evaluate or stage.
+	PlanResult   *Result        `json:"plan_result,omitempty"`
+	History      []HistoryBatch `json:"history,omitempty"`
+	Downloads    []Download     `json:"downloads,omitempty"`
+	Measurements []Measurement  `json:"measurements,omitempty"`
+	Batch        string         `json:"batch,omitempty"`
+	Version      int            `json:"version"`
+	Count        int            `json:"count"`
+	Code         string         `json:"code"`
+	Hints        []string       `json:"hints,omitempty"`
+	Assets       []Asset        `json:"assets,omitempty"`
+	Plans        []PlanSpec     `json:"plans,omitempty"`
 }
 
 func Failure(err error) Result {
