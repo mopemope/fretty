@@ -136,18 +136,11 @@ func SaveSetupContext(ctx context.Context, path string, audio Audio) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".config-*.toml")
+	temp, err := writeSetupTemp(dir, data)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err := errors.Join(err, f.Close()); err != nil {
-		return err
-	}
+	defer os.Remove(temp)
 	// A system config may have appeared while the user reviewed the choices.
 	// Keep Link as the final atomic guard against competing user files.
 	user, err := UserPath()
@@ -164,7 +157,23 @@ func SaveSetupContext(ctx context.Context, path string, audio Audio) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Link(f.Name(), path)
+	return os.Link(temp, path)
+}
+
+func writeSetupTemp(dir string, data []byte) (string, error) {
+	f, err := os.CreateTemp(dir, ".config-*.toml")
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
 }
 
 var ErrNoConfig = errors.New("No configuration found. Run fretty config init")

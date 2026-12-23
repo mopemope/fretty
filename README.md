@@ -32,12 +32,14 @@ Run `fretty version` to see `NAM build: A2 SIMD` or `NAM build: Go`. Both builds
 
 Start in **BYPASS** to hear your dry guitar. You need an interactive terminal and PulseAudio or PipeWire with PulseAudio compatibility. Guided setup requires `pactl` from PulseAudio 16 or newer with JSON support. Otherwise use [manual configuration](#manual-configuration).
 
-### First setup
+### Set up or change audio devices
 
-Run `fretty config setup`. It lists devices without changing system defaults or starting playback. It preserves existing configuration.
+Run `fretty config setup` for first use or to change devices. It lists devices without changing system defaults or starting playback.
 
-1. Select **Audio input**, **Input channel** and **Stereo output** by number, even for a single choice. **Channel 1** saves `input_channel = 0`.
-2. In **Review & save**, verify the devices and file path. Use `b` then Enter to choose again or Esc or Ctrl+C to cancel. Press Enter to create a private BYPASS configuration at 48 kHz with 128-frame blocks.
+1. Choose **Audio input**, **Input channel** and **Stereo output**. Press Enter to keep the **[current]** choice. To change it, or if there is no current choice, type a number and press Enter. **Channel 1** saves `input_channel = 0`.
+2. In **Review & save**, verify the devices and file path. Press Enter to save, `b` then Enter to choose again, or Esc or Ctrl+C to cancel.
+
+First use creates a private BYPASS configuration at 48 kHz with 128-frame blocks. Subsequent runs update only the device names and input channel in your user `config.toml`, preserving models, calibration, comments and all other settings. After changing inputs, check that any saved `auto_nam_dbu` still matches the input and gain. Setup leaves system files and symlinks untouched.
 
 ### Every time you play
 
