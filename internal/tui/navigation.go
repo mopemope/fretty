@@ -110,12 +110,12 @@ func (p panel) helpBody(w int) []string {
 		case p.page != 0:
 			lines = append(lines, "e Next  Esc Back to Amp  j/l Stage", "↑↓ / Tab Select  ←→ Change")
 		case p.stageMix.chain:
-			lines = append(lines, "←→ Stage  Tab Field  ↑↓ Adjust", "Space On/Off  Enter Replace", "Del Remove  0 Reset  Esc Done")
+			lines = append(lines, "←→ Stage  Tab Field  ↑↓ Adjust", "Space On/Off  Enter Replace", "Del Remove  0 Reset  Esc Done", "Live gain increase: 0 twice in 2s")
 			if p.chainPedalSelected() {
 				lines = append(lines, "[ ] Move pedal")
 			}
 		case p.stageMix.active:
-			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", "0 Reset  x / Enter / Esc Done")
+			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", "0 Reset  x / Enter / Esc Done", "Live gain increase: 0 twice in 2s")
 		case p.knob != 0:
 			lines = append(lines, "←→ 1 dB  0 Reset  ↑↓ Gains  Esc Done")
 		default:

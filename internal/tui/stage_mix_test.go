@@ -173,3 +173,59 @@ func TestAutoNAMLiveEdit(t *testing.T) {
 		t.Fatal("live reset")
 	}
 }
+
+func TestStageGainConfirmation(t *testing.T) {
+	for _, mode := range []rune{'x', tea.KeyEnter} {
+		model, _ := testCapture(t, t.TempDir())
+		m, err := dsp.LoadSessionNAM(model, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := newPanel(&m.Controls, "Head", config.Preset{ModelFile: model})
+		p.amp = &AmpPort{ModelFile: model, Blocks: m.SessionBlocks(model)}
+		p.width, p.height = 38, 10
+		key := func(k rune) { sendLibrary(&p, k) }
+		key(mode)
+		less := rune(tea.KeyLeft)
+		if mode == tea.KeyEnter {
+			less = tea.KeyDown
+		}
+		for range 24 {
+			key(less)
+		}
+		key(tea.KeyTab)
+		key(less)
+		key('u')
+		key('0')
+		panelView(t, p, "Press 0 again", "1 OUT")
+		applyPackMessage(&p, tea.KeyPressMsg{Code: '0', IsRepeat: true})
+		if p.controls.Settings().Blocks[0].OutDB != -1 {
+			t.Fatal("repeat confirmed reset")
+		}
+		key(tea.KeyTab)
+		key(tea.KeyTab)
+		key('0')
+		panelView(t, p, "Press 0 again", "1 IN")
+		if p.controls.Settings().Blocks[0].InDB != -24 {
+			t.Fatal("confirmation crossed fields")
+		}
+		key('0')
+		if p.controls.Settings().Blocks[0].InDB != 0 {
+			t.Fatal("reset not applied")
+		}
+		key(tea.KeyTab)
+		key('0')
+		key('m')
+		key('0')
+		if p.controls.Settings().Blocks[0].OutDB != 0 {
+			t.Fatal("muted reset blocked")
+		}
+		key('u')
+		key(tea.KeyTab)
+		key(less)
+		key('0')
+		if p.controls.Settings().Blocks[0].Mix != 1 {
+			t.Fatal("wet mix reset blocked")
+		}
+	}
+}

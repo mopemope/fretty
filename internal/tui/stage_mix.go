@@ -91,8 +91,18 @@ func (p *panel) stageMixKey(key string, repeat bool) bool {
 		if key == "0" && repeat {
 			return true
 		}
-		defer p.remember(p.ampState())
 		i := p.mixStages()[f.row].index
+		if key == "0" && f.field != 2 {
+			b := p.stageSettings().Blocks[i]
+			db := b.InDB
+			if f.field == 1 {
+				db = b.OutDB
+			}
+			if !p.confirmGainReset(fmt.Sprintf("%d %s", i+1, stageFields[f.field]), db) {
+				return true
+			}
+		}
+		defer p.remember(p.ampState())
 		if p.demoTick != nil {
 			adjustStage(&p.demoStages[i], f.field, key)
 		} else {

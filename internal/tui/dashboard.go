@@ -446,11 +446,7 @@ func (p panel) playingLines(w int, state string) []string {
 			summary = ""
 		}
 		if !p.resetUntil.IsZero() && time.Now().Before(p.resetUntil) {
-			target := "INPUT"
-			if p.outputSelected {
-				target = "OUTPUT"
-			}
-			required = append(required, "Press 0 again: "+target+" → 0 dB")
+			required = append(required, "Press 0 again: "+p.resetTarget+" → 0 dB")
 		}
 		if p.pendingAI != "" && p.saveNotice == "" {
 			required = append(required, "AI ready · Shift+A")

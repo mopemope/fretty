@@ -63,7 +63,7 @@ Look next to **MODEL** or open **? Help** on Amp and press **End** for the full 
 
 **x Mix** on the standard Amp screen and in the demo replaces the knob strip with the loaded pedal, amp and Cab IR stages. Each stage has its own IN gain, OUT gain and wet MIX. The main INPUT and OUTPUT gains stay independent. Turn off global bypass first.
 
-- Choose a row with ↑/↓ and a column with Tab or Shift+Tab. Adjust with ←/→ in 1 dB steps (−60 to +12 dB) or 1 percentage point (0–100%). Press `0` to reset the selected gain to 0 dB or MIX to 100%.
+- Choose a row with ↑/↓ and a column with Tab or Shift+Tab. Adjust with ←/→ in 1 dB steps (−60 to +12 dB) or 1 percentage point (0–100%). Press `0` to reset the selected gain to 0 dB or MIX to 100%. In Mix and Chain, resetting a negative live IN or OUT gain requires a second press within two seconds. Another key cancels the confirmation.
 - Changes apply immediately. At 0% MIX the stage passes dry audio through its OUT gain. Bypassing the stage skips that gain too. You can edit a bypassed stage before turning it back on.
 - Press `s` to save the Rig or Shift+S to save a copy directly from the table. Press `x`, Enter or Esc to return to the knobs. This keeps your edits in the current session.
 
