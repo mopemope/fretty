@@ -69,7 +69,9 @@ For automatic NAM input trim, set `auto_nam_dbu` in the same section to the meas
 
 Both options apply to live input only. They leave Rig files, riff comparisons and offline renders unchanged.
 
-For a saved Rig, use `fretty tui --rig NAME.json --oversample 4` after the [hardware checks](#every-time-you-play). Both `--oversample 4` and `--oversample 2` add 1 ms per serial NAM when applied. Each falls back to the default 1× if the requested factor fails the [timing checks](docs/architecture.md#nam-2x).
+After the [hardware checks](#every-time-you-play), the standalone `fretty nam` player now tries **2×** before opening the stream. Use `fretty nam --oversample 1` to keep the original processing and skip this timing probe. The TUI still starts at 1× so you can edit tones.
+
+For a saved Rig, try `fretty tui --rig NAME.json --oversample 2`. Both 2× and 4× add 1 ms per serial NAM when applied. Each falls back to 1× if the requested factor fails the [timing checks](docs/architecture.md#nam-2x). You can also [compare two factors](docs/playing.md#compare) on the same capture with matched levels.
 
 Use `--oversample auto` to measure 4× before playback and try 2× if 4× exceeds the budget. Auto uses the first candidate that passes, or 1× if neither passes. The MODEL row shows the selected factor and backend, for example `[Auto→4x Go]`. The factor stays fixed while playing the same Rig.
 

@@ -126,7 +126,7 @@ func (p panel) helpBody(w int) []string {
 	var lines []string
 	switch {
 	case p.comparison != nil:
-		lines = append(lines, "c Switch model  u Play from start", "←→ Output  0 Reset  r Clear peaks")
+		lines = append(lines, "c Switch A/B  u Play from start", "←→ Output  0 Reset  r Clear peaks")
 	case p.tuning():
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
 	default:

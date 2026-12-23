@@ -193,10 +193,10 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	var source riffSource
 	var comparison *tui.Comparison
 	if cfg.Compare != [2]string{} {
-		if err := writeStartup(ctx, w, "Processing the same riff with both models. Press Ctrl+C to cancel.\n"); err != nil || ctx.Err() != nil {
+		if err := writeStartup(ctx, w, "Rendering both versions of the same riff. Press Ctrl+C to cancel.\n"); err != nil || ctx.Err() != nil {
 			return err
 		}
-		source, comparison, err = prepareComparison(ctx, cfg.Compare, cfg.ExtendedRiff, cfg.MatchRMS)
+		source, comparison, err = prepareComparison(ctx, cfg)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -431,6 +431,10 @@ func prepareFixed(ctx context.Context, cfg config.Config, d *diagnostics, check 
 		ready, result, err = prepareOversample(ctx, cfg.Preset, cfg.Audio, cfg.Oversample, check)
 		if err == nil {
 			mono = ready.Mono
+		} else if cfg.Rig == nil {
+			// The single capture is wrapped in a Rig for the timing probe.
+			// Keep errors tied to the user's actual configuration field.
+			err = fmt.Errorf("model_file: cannot prepare NAM model: %w", err)
 		}
 	} else {
 		mono, err = prepare(cfg.Preset)
