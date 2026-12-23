@@ -81,9 +81,9 @@ func TestRoomResetMidHop(t *testing.T) {
 }
 
 // Output alone cannot detect moving all the work back to the FFT boundary.
-// Put impulses on either side of the midpoint of the longest tail.
+// Put impulses on either side of the midpoint of a uniform tail.
 func TestRoomHalfHopSchedule(t *testing.T) {
-	taps := make([]float32, maxRoomTaps)
+	taps := make([]float32, longRoom-1)
 	mid := ((len(taps) - 1) / hop) / 2
 	taps[(mid+1)*hop] = .25
 	taps[(mid+2)*hop] = .5
@@ -105,5 +105,80 @@ func TestRoomHalfHopSchedule(t *testing.T) {
 	f.process(block[hop/2:])
 	if block[hop] != .5 {
 		t.Fatalf("merged output: %v, want .5", block[hop])
+	}
+}
+
+// Compare the two hop sizes across wrap, partial final partitions, a
+// mid-hop reset, and the complete tail of the longest supported room.
+func TestRoomLatePartitions(t *testing.T) {
+	for _, n := range []int{longRoom, longRoom + 1, maxRoomTaps} {
+		taps := make([]float32, n)
+		for i := range taps {
+			taps[i] = float32(math.Sin(.19*float64(i)) * .001)
+		}
+		taps[lateHop-1], taps[lateHop], taps[n-1] = .3, -.2, .1
+		f := newPartitioned(taps)
+		if f.tail.late == nil {
+			t.Fatal("missing late partitions")
+		}
+		x := make([]float32, 3*n+lateHop)
+		for i := range 2 * n {
+			x[i] = float32(math.Cos(.61 * float64(i)))
+		}
+		want := slices.Clone(x)
+		partitionIR(taps, false).process(want)
+		for run := range 2 {
+			got := slices.Clone(x)
+			if run == 1 {
+				f.process([]float32{1, 1, 1})
+				f.reset()
+			}
+			for i := 0; i < len(got); {
+				end := min(i+1+i%517, len(got))
+				f.process(got[i:end])
+				i = end
+			}
+			for i, v := range got {
+				if !(math.Abs(float64(v-want[i])) < 1e-6) {
+					t.Fatal(n, run, i, v, want[i])
+				}
+			}
+		}
+	}
+}
+
+func TestRoomTightBudget(t *testing.T) {
+	taps := make([]float32, longRoom+1)
+	blocks := []Block{{Kind: "ir", Role: "room"}}
+	cost := 2 * lateExtra(len(taps))
+	for _, budget := range []int{cost - 1, cost} {
+		c := chain{stages: []stage{{ir: &fir{taps: taps}, second: &irChannel{ir: &fir{taps: taps}}}}}
+		left := c.partitionRooms(blocks, budget)
+		s := c.stages[0]
+		if (s.ir.tail.late != nil) != (budget == cost) || (s.second.ir.tail.late != nil) != (budget == cost) || left != budget%cost {
+			t.Fatal("stereo partition budget", budget, left)
+		}
+	}
+}
+
+// Completed large partitions should contribute throughout a hop. A
+// correct waveform alone would miss an end-of-hop burst of work.
+func TestRoomLateSchedule(t *testing.T) {
+	taps := make([]float32, maxRoomTaps)
+	for i := lateHop; i < len(taps); i += lateHop {
+		taps[i] = 1
+	}
+	f := newPartitioned(taps)
+	r := f.tail.late
+	// An impulse in each prior input hop gives unit DC in every slot.
+	for i := range r.count {
+		r.history[i*len(r.partial)] = 1
+	}
+	var x [64]float32
+	for end := len(x); end <= lateHop; end += len(x) {
+		f.process(x[:])
+		if got, want := real(r.partial[0]), min(r.count-1, r.count*end/lateHop); got != float64(want) {
+			t.Fatal(end, got, want)
+		}
 	}
 }

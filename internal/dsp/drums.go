@@ -196,9 +196,9 @@ func (m *metronome) mixRock(dst, right []float32, bpm int, gain float32, kit *dr
 		for j := range r.hats {
 			hit += r.hats[j].next()
 		}
-		dst[i] = addClick(x, hit)
+		dst[i] = m.addClick(x, hit)
 		if right != nil {
-			right[i] = addClick(right[i], hit)
+			right[i] = m.addClick(right[i], hit)
 		}
 	}
 }

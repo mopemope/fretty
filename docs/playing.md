@@ -4,7 +4,7 @@
 
 ## Levels and Play view
 
-Check for silence and pluck softly while **Muted**. PRE shows the input before software gain. If PRE clips, lower the gain on the interface. Once the level is safe, press `u` to play. Watch POST for clipping at the final output. Press `m` to mute.
+Check for silence and pluck softly while **Muted**. PRE shows the input before software gain. If PRE clips, lower the gain on the interface. Once the level is safe, press `u` to play. Watch POST for clipping at the final output. Press `m` to mute. This discards pending Cab and Room IR tails. Models and filters can still ring briefly after unmuting.
 
 The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yellow starts at −6 dBFS and red indicates clipping. As the bar falls, a thin marker (▎) holds the MAX position until you press `r`. The MAX number and CLIP warning remain readable without color.
 
@@ -73,6 +73,8 @@ Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep you
 | Shuffle | The offbeat falls on the last triplet. |
 
 ### Saved rhythm settings
+
+**Mix limited** means the sum of guitar and rhythm hit the mix ceiling on at least one channel. Lower the click or drum level in F10. PRE and POST clip warnings take priority. Press `r` to clear the held readings.
 
 Tempo, both volumes, pattern and count-in save automatically on exit across amps and Rigs. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`). New sessions start muted with both rhythms stopped.
 

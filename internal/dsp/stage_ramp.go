@@ -8,7 +8,7 @@ type stageRamp struct {
 	remaining   int
 
 	bypass    bool
-	dry, hold int // bypass position in samples, and resampler refill time
+	dry, hold int // bypass position in samples, and wet path refill time
 }
 
 func (r *stageRamp) set(a *blockParams, mix float32, live bool) {
@@ -27,10 +27,10 @@ func (r *stageRamp) set(a *blockParams, mix float32, live bool) {
 
 // Stop feeding the wet path at the exact sample that reaches full dry.
 // A reversal keeps the current position and all still-active histories.
-func (s *stage) wetFrames(n int, bypass, fade bool) int {
+func (s *stage) wetFrames(n int, b *BlockEdit, fade bool) int {
 	r := &s.ramp
-	r.bypass = bypass
-	if bypass {
+	r.bypass = b.Bypass
+	if b.Bypass {
 		r.hold = 0
 		if !fade || !s.active {
 			r.dry = fadeSamples
@@ -39,9 +39,14 @@ func (s *stage) wetFrames(n int, bypass, fade bool) int {
 	}
 	if !fade {
 		r.dry, r.hold = 0, 0
-	} else if !s.active && s.resampler != nil && r.dry == fadeSamples {
-		// Keep delayed dry at unity while the reset wet path fills.
-		r.hold = namDelay
+	} else if !s.active && r.dry == fadeSamples {
+		// Keep dry at unity until the first wet signal can reach the fade.
+		if b.Mix != 0 {
+			r.hold = s.cabWait
+		}
+		if s.resampler != nil {
+			r.hold = namDelay
+		}
 	}
 	return n
 }

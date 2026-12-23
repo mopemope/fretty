@@ -28,6 +28,7 @@ func clickWaves(level float64) [2][clickSamples]float32 {
 
 type metronome struct {
 	rock             rockPattern
+	limited          bool
 	session          uint32
 	level            float32
 	phase, beat, pos int
@@ -70,18 +71,22 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 		}
 		click := clicks[wave][m.pos] * m.level
 		m.pos++
-		dst[i] = addClick(x, click)
+		dst[i] = m.addClick(x, click)
 		if right != nil {
-			right[i] = addClick(right[i], click)
+			right[i] = m.addClick(right[i], click)
 		}
 	}
 }
 
 // Preserve guitar clipping and never create a new full-scale peak.
-func addClick(x, click float32) float32 {
+func (m *metronome) addClick(x, click float32) float32 {
 	const ceiling float32 = 1 - 1.0/(1<<24)
 	if x < -ceiling || x > ceiling {
 		return x
 	}
-	return max(-ceiling, min(ceiling, x+click))
+	sum := x + click
+	if sum > ceiling || sum < -ceiling {
+		m.limited = true
+	}
+	return max(-ceiling, min(ceiling, sum))
 }

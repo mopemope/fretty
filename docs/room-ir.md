@@ -14,4 +14,6 @@ Cab and unspecified IRs with at least 384 samples per channel can use the same p
 
 Room and Reverb have first priority within the 8 MiB per-Rig budget for partitioned processing. The Rig then considers Cabs of 512 samples or more, followed by those with 384–511 samples, in stage order within each group. If a Cab stage does not fit, it keeps direct convolution. A mono IR after a stereo merge needs two independent histories.
 
+For Room or Reverb at 16,384 samples or more, the first three FFT partitions cover samples 128–511. The remaining partitions use 512-sample hops. Both sizes spread the sums over 64-frame chunks. Each stereo pair uses the same layout. If the extra buffers exceed the remaining budget after reserving all rooms, the stage keeps 128-sample hops throughout.
+
 See [historical convolution benchmarks](history-room-ir.md).

@@ -7,17 +7,18 @@ const (
 	partitionBudget = 8 << 20
 	hop             = 128
 	fftSize         = 2 * hop
+	lateHop         = 512
+	longRoom        = 16384
 )
 
 // The direct first hop buys time to compute each next hop of the tail.
 // Real inputs and kernels only require storing the nonnegative bins.
-type spectrum [hop + 1]complex128
 type fftTail struct {
-	kernels, history     []spectrum
-	work                 [fftSize]complex128
-	partial              spectrum
-	output, overlap      [hop]float64
-	offset, write, valid int
+	kernels, history            []complex128 // packed partitions of size+1 bins
+	work, partial               []complex128
+	output, overlap             []float64
+	offset, write, valid, count int
+	late                        *fftTail
 }
 
 func partitionBytes(n int) int {
@@ -26,112 +27,174 @@ func partitionBytes(n int) int {
 	return 16<<10 + 4*n + ((n-1)/hop)*2*(hop+1)*16
 }
 
+// The two sets of work, partial, output and overlap buffers take just
+// over 40 KiB. Allow another 4 KiB for the direct history and headers.
+// Count the last, possibly padded partition at its full size.
+func lateExtra(n int) int {
+	bins := (lateHop/hop-1)*(hop+1) + ((n-1)/lateHop)*(lateHop+1)
+	return (44 << 10) + 4*n + bins*2*16 - partitionBytes(n)
+}
+
+func (c *chain) partitionRooms(blocks []Block, remaining int) int {
+	// Keep the uniform layout as a fallback for tightly packed Rigs.
+	for i, b := range blocks {
+		if b.Kind != "ir" || b.irLimit() != maxRoomTaps {
+			continue
+		}
+		s := &c.stages[i]
+		cost := lateExtra(len(s.ir.taps))
+		if s.second != nil {
+			cost *= 2
+		}
+		large := len(s.ir.taps) >= longRoom && cost <= remaining
+		if large {
+			remaining -= cost
+		}
+		s.ir = partitionIR(s.ir.taps, large)
+		if s.second != nil {
+			s.second.ir = partitionIR(s.second.ir.taps, large)
+		}
+	}
+	return remaining
+}
+
 func newPartitioned(taps []float32) *fir {
+	return partitionIR(taps, len(taps) >= longRoom)
+}
+
+func partitionIR(taps []float32, large bool) *fir {
 	if len(taps) <= hop {
 		return newFIR(taps)
 	}
 	f := newFIR(taps[:hop])
-	n := (len(taps) - 1) / hop
-	// New history is all zeros. Include every partition from the start so
-	// transition admission measures steady-state cost during its short trial.
-	tail := &fftTail{valid: n, kernels: make([]spectrum, n), history: make([]spectrum, n)}
-	for i := range tail.kernels {
-		clear(tail.work[:])
-		start := (i + 1) * hop
-		for j, v := range taps[start:min(start+hop, len(taps))] {
-			tail.work[j] = complex(float64(v), 0)
-		}
-		transform(&tail.work, false)
-		copy(tail.kernels[i][:], tail.work[:])
-	}
-	f.tail = tail
 	f.length = len(taps)
+	if large {
+		// Each tail starts exactly one of its own hops after sample zero.
+		f.tail = newTail(taps[:lateHop], hop)
+		f.tail.late = newTail(taps, lateHop)
+	} else {
+		f.tail = newTail(taps, hop)
+	}
 	return f
 }
 
+func newTail(taps []float32, size int) *fftTail {
+	n := (len(taps) - 1) / size
+	bins := size + 1
+	// Include zero history in admission probes to charge steady-state work.
+	r := &fftTail{
+		valid: n, count: n,
+		kernels: make([]complex128, n*bins), history: make([]complex128, n*bins),
+		work: make([]complex128, 2*size), partial: make([]complex128, bins),
+		output: make([]float64, size), overlap: make([]float64, size),
+	}
+	for i := range n {
+		clear(r.work)
+		start := (i + 1) * size
+		for j, v := range taps[start:min(start+size, len(taps))] {
+			r.work[j] = complex(float64(v), 0)
+		}
+		transform(r.work, false)
+		copy(r.kernels[i*bins:(i+1)*bins], r.work)
+	}
+	return r
+}
+
 func (r *fftTail) step(input float32) float64 {
-	y := r.output[r.offset]
-	r.work[r.offset] = complex(float64(input), 0)
-	r.offset++
-	switch r.offset {
-	case hop / 2:
-		// Only partition zero needs the current input. Start the sum with
-		// completed hops while the second half of the input is still pending.
-		clear(r.partial[:])
-		r.accumulate(1, 1+r.nextValid()/2)
-	case hop:
-		r.offset = 0
-		r.advance()
+	y := r.push(input)
+	if r.late != nil {
+		y += r.late.push(input)
 	}
 	return y
 }
 
-func (r *fftTail) nextValid() int {
-	return min(r.valid+1, len(r.history))
+func (r *fftTail) push(input float32) float64 {
+	y := r.output[r.offset]
+	r.work[r.offset] = complex(float64(input), 0)
+	r.offset++
+	// Only partition zero needs the pending input. Spread completed
+	// partitions evenly across 64-frame chunks in either hop size.
+	const chunk = hop / 2
+	if r.offset%chunk == 0 {
+		if r.offset == chunk {
+			clear(r.partial)
+		}
+		size := len(r.output)
+		n := min(r.valid+1, r.count)
+		r.accumulate(1+n*(r.offset-chunk)/size, min(n, 1+n*r.offset/size))
+		if r.offset == size {
+			r.valid = n
+			r.offset = 0
+			r.advance()
+		}
+	}
+	return y
 }
 
 // Partition k uses the input k hops before the pending write.
 func (r *fftTail) accumulate(start, end int) {
+	bins := len(r.partial)
 	slot := r.write - start
 	if slot < 0 {
-		slot += len(r.history)
+		slot += r.count
 	}
 	for k := start; k < end; k++ {
-		a, b := &r.history[slot], &r.kernels[k]
+		a, b := r.history[slot*bins:(slot+1)*bins], r.kernels[k*bins:(k+1)*bins]
 		for j := range a {
 			r.partial[j] += a[j] * b[j]
 		}
 		if slot == 0 {
-			slot = len(r.history)
+			slot = r.count
 		}
 		slot--
 	}
 }
 
 func (r *fftTail) advance() {
-	r.valid = r.nextValid()
-	r.accumulate(1+r.valid/2, r.valid)
-	clear(r.work[hop:])
-	transform(&r.work, false)
-	copy(r.history[r.write][:], r.work[:])
-	for j, v := range r.partial[:] {
-		r.work[j] = v + r.work[j]*r.kernels[0][j]
+	size, bins := len(r.output), len(r.partial)
+	clear(r.work[size:])
+	transform(r.work, false)
+	copy(r.history[r.write*bins:(r.write+1)*bins], r.work)
+	for j, v := range r.partial {
+		r.work[j] = v + r.work[j]*r.kernels[j]
 	}
-	r.write = (r.write + 1) % len(r.history)
-	for j := 1; j < hop; j++ {
+	r.write = (r.write + 1) % r.count
+	for j := 1; j < size; j++ {
 		v := r.work[j]
-		r.work[fftSize-j] = complex(real(v), -imag(v))
+		r.work[len(r.work)-j] = complex(real(v), -imag(v))
 	}
-	transform(&r.work, true)
-	for j := range hop {
-		r.output[j] = r.overlap[j] + real(r.work[j])/fftSize
-		r.overlap[j] = real(r.work[j+hop]) / fftSize
+	transform(r.work, true)
+	scale := 1 / float64(len(r.work))
+	for j := range size {
+		r.output[j] = r.overlap[j] + real(r.work[j])*scale
+		r.overlap[j] = real(r.work[j+size]) * scale
 	}
 }
 
 func (f *fir) reset() {
 	clear(f.history)
-	if r := f.tail; r != nil {
+	for r := f.tail; r != nil; r = r.late {
 		// Invalidate the large ring in constant time. Both work and partial
 		// are overwritten before use, even after an incomplete hop.
 		r.offset, r.valid = 0, 0
-		clear(r.output[:])
-		clear(r.overlap[:])
+		clear(r.output)
+		clear(r.overlap)
 	}
 }
 
-var roots = func() (w [hop]complex128) {
+var roots = func() (w [lateHop]complex128) {
 	for i := range w {
-		s, c := math.Sincos(-2 * math.Pi * float64(i) / fftSize)
+		s, c := math.Sincos(-2 * math.Pi * float64(i) / (2 * lateHop))
 		w[i] = complex(c, s)
 	}
 	return
 }()
 
-// Fixed-size radix-2 FFT. The inverse is scaled when adding the overlap.
-func transform(x *[fftSize]complex128, inverse bool) {
-	for i, j := 1, 0; i < fftSize; i++ {
-		bit := fftSize / 2
+// Radix-2 FFT. The inverse is scaled when adding the overlap.
+func transform(x []complex128, inverse bool) {
+	n := len(x)
+	for i, j := 1, 0; i < n; i++ {
+		bit := n / 2
 		for j&bit != 0 {
 			j ^= bit
 			bit >>= 1
@@ -141,13 +204,13 @@ func transform(x *[fftSize]complex128, inverse bool) {
 			x[i], x[j] = x[j], x[i]
 		}
 	}
-	for half := 1; half < fftSize; half *= 2 {
+	for half := 1; half < n; half *= 2 {
 		for j := 0; j < half; j++ {
-			w := roots[j*(hop/half)]
+			w := roots[j*(lateHop/half)]
 			if inverse {
 				w = complex(real(w), -imag(w))
 			}
-			for i := j; i < fftSize; i += 2 * half {
+			for i := j; i < n; i += 2 * half {
 				a, b := x[i], w*x[i+half]
 				x[i], x[i+half] = a+b, a-b
 			}

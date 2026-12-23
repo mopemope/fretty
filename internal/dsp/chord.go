@@ -64,12 +64,17 @@ func (c *chordBank) retune(drift float64) {
 	}
 	c.ratio = 1 - drift
 	for i := range c.count {
-		b := &c.bins[i]
-		angle := 2 * math.Pi * b.hz * c.ratio / 48000
-		c.voices[i].step, b.block = rotation(angle), rotation(angle*downHop)
-		b.energy, b.phase = 0, 0
+		c.tunePartial(i, c.bins[i].hz)
 	}
 	c.age = 0
+}
+
+func (c *chordBank) tunePartial(i int, hz float64) {
+	b := &c.bins[i]
+	b.hz = hz
+	angle := 2 * math.Pi * hz * c.ratio / 48000
+	c.voices[i].step, b.block = rotation(angle), rotation(angle*downHop)
+	b.energy, b.phase = 0, 0
 }
 
 func (c *chordBank) jump(skip float64) {

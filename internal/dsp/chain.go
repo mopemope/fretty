@@ -103,11 +103,12 @@ func (r Rig) hasReceiver(index int) bool {
 }
 
 type stage struct {
-	ramp   stageRamp
-	merged bool
-	second *irChannel
-	right  bool
-	active bool
+	ramp    stageRamp
+	cabWait int
+	merged  bool
+	second  *irChannel
+	right   bool
+	active  bool
 
 	model      namProcessor
 	resampler  resampledNAM
@@ -301,7 +302,8 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
 			if limit == maxRoomTaps {
-				build = newPartitioned
+				// Finish after reserving all required room histories.
+				build = func(t []float32) *fir { return &fir{taps: t} }
 				channels := len(taps)
 				if s.merged {
 					channels = 2
@@ -310,6 +312,9 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 				if remaining < 0 {
 					return nil, fmt.Errorf("%q: Room / Reverb IR exceeds the 8 MiB Rig memory limit", b.ID)
 				}
+			}
+			if b.IsCabIR() {
+				s.cabWait = cabWait(taps)
 			}
 			s.ir = build(taps[0])
 			if s.merged {
@@ -398,6 +403,7 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 		}
 		c.mixer = mix.prepare(lag)
 	}
+	remaining = c.partitionRooms(r.Blocks, remaining)
 	c.partitionCabs(remaining)
 	if first := r.Blocks[0]; first.Kind == "nam" && first.Branch == "" {
 		p.trim = initialTrim(mono.autoReference, first.Calibrate)
@@ -448,7 +454,7 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if s.right {
 			x = right
 		}
-		n := s.wetFrames(len(x), b.Bypass, a.fadeBypass && !c.muted)
+		n := s.wetFrames(len(x), b, a.fadeBypass && !c.muted)
 		if s.resampler != nil {
 			s.resampler.alignDry(x, right, c.dry[:len(x)], n)
 		}
@@ -584,6 +590,15 @@ func (c *Controls) Correction(i int) Correction {
 	return adj
 }
 
+func (s *stage) resetIR() {
+	if s.ir != nil {
+		s.ir.reset()
+	}
+	if s.second != nil {
+		s.second.ir.reset()
+	}
+}
+
 // Drop pending FIR and EQ tails when a block leaves the signal path.
 // A previously active NAM must keep advancing with silence, even when
 // muted. Rebuilding or resetting it in the callback would allocate.
@@ -595,12 +610,9 @@ func (s *stage) bypass(scratch []float32) bool {
 			// Bypass still needs the continuously delayed dry signal.
 			d.resetFilters()
 		}
-		if s.ir != nil {
-			s.ir.reset()
-			if s.second != nil {
-				s.second.ir.reset()
-				s.second.pre, s.second.post = equalizer{}, equalizer{}
-			}
+		s.resetIR()
+		if s.second != nil {
+			s.second.pre, s.second.post = equalizer{}, equalizer{}
 		}
 	}
 	if s.model != nil && len(scratch) > 0 {

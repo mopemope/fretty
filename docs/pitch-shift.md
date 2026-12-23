@@ -24,13 +24,15 @@ A sudden increase in input slope triggers a 40-sample crossfade to a shorter del
 
 In the [library](rig.md) press j and enter, for example, `-7 0.75`. Enter commits both values together and Esc cancels. Integer semitones range from −24 to +24 and mix runs from dry (0) to fully shifted (1). Zero or missing values disable the effect.
 
-Processing runs once after the gate before the first stage. The tuner still reads PRE. Dry sound has no latency compensation so attacks may double. See [offline measurements](history-pitch-shift.md).
+Processing runs once after the gate before the first stage. When switching live from dry to a custom interval outside Tone Down, the dry path stays up for 32–94 ms to fill both read positions before the fade. The tuner still reads PRE. Dry sound has no latency compensation so attacks may double. See [offline measurements](history-pitch-shift.md).
 
 ## Offline Tone Down measurements
 
 ### Low triads and open chords
 
-The [peak tracker](../internal/dsp/chord_peaks.go) uses the last 8,192 input samples (171 ms at 48 kHz). Playback continues while this history fills. It can take longer to acquire a chord, particularly after a strong attack. The tracker averages groups of 16 samples for analysis, applies a Hann window and finds local peaks below 1.5 kHz. A scan runs at most once per eight hops. Diffuse spectra and too many peaks prevent acquisition. High partials can fold into this analysis band, and fast changes or short notes can end before correction settles.
+The [peak tracker](../internal/dsp/chord_peaks.go) can start with a zero-padded 5,120-sample window (107 ms at 48 kHz) and then uses the last 8,192 samples (171 ms). It refines frequencies in place and adds emerging partials without restarting the other voices. A new dominant peak outside the tracked bins triggers reacquisition. Playback continues while this history fills. It can take longer to acquire a chord, particularly after a strong attack. The tracker averages groups of 16 samples for analysis, applies a Hann window and finds local peaks below 1.5 kHz. A scan runs at most once per eight hops. Diffuse spectra and too many peaks prevent acquisition. High partials can fold into this analysis band, and fast changes or short notes can end before correction settles.
+
+The [short chord test](../internal/dsp/voicing_test.go) checks the first 250 ms, the next 250 ms and the following half-second separately. It covers simultaneous starts and open chords strummed with 10 ms between strings. For the full-step low Am, the first window's residual fell from 41.24% on a2f255a to 7.22%. These are synthetic signals.
 
 The [voicing test](../internal/dsp/voicing_test.go) starts all strings together with six harmonics per note at amplitudes 0.05/h. After one second, it measures two seconds of output. The table shows the percentage of energy remaining after two passes subtracting the expected shifted partials, before (4b2a81c) and after adding peak tracking. Nearby partials can inflate this estimate. Smaller values indicate more energy at the targets. They do not measure perceived quality.
 

@@ -101,6 +101,8 @@ func (p panel) clipHint() string {
 			return "POST: lower output"
 		}
 		return "POST: lower Rig/output"
+	case p.held.RhythmLimited:
+		return "Mix limited: lower rhythm"
 	}
 	return ""
 }

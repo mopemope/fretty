@@ -37,6 +37,13 @@ make check-nam-core NAM_RENDER="$render" NAM_CORE="$core"
 make check-nam-rig NAM_RENDER="$render" NAM_RIG="$rig"
 ```
 
+To compare 1×, 2× and 4× without a Core install, run the following with the same authorized Princeton capture. Omit `-args -rig "$rig"` to use the bundled synthetic model. The test checks the model hash, aligns fixed delays and reports loudness, true peak, recommended attenuation and the untrimmed relative RMS difference on the extended riff. Separate steady tones measure the folded third harmonic after 1,024 warmup samples.
+
+```sh
+export GOWORK=off GOTOOLCHAIN=local
+CGO_ENABLED=0 go test -count=1 -v ./internal/nam -run '^TestNAMFactors$' -args -rig "$rig"
+```
+
 ## A2 SIMD setup
 
 The Linux+cgo A2 targets use [nam-a2-engine 2.1.0](https://github.com/tone-3000/nam-a2-engine/tree/69e58b70d9c1bbc76befe88be1ecf23bf3603db3) under `third_party/nam-a2-engine`. `make install` requires this engine. `make install-go`, `make install-offline`, `make build`, `make build-audio` and CI work without it. No Make target downloads the engine.

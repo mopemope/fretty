@@ -170,3 +170,16 @@ func TestCabPartitionBudget(t *testing.T) {
 		t.Fatal("expected exactly one partitioned mono Cab")
 	}
 }
+
+func TestCabWaitStereo(t *testing.T) {
+	left := []float32{.001, 1, 0, 0}
+	right := []float32{0, .0001, 0, -.25}
+	for _, pair := range [][][]float32{{left, right}, {right, left}} {
+		if got := cabWait(pair); got != 3 {
+			t.Fatal("later channel", got)
+		}
+	}
+	if got := cabWait([][]float32{{0, 0, 0}}); got != 0 {
+		t.Fatal("silent", got)
+	}
+}

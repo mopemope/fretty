@@ -456,3 +456,25 @@ func TestToneDownRepick(t *testing.T) {
 		}
 	}
 }
+
+func TestPitchLiveFill(t *testing.T) {
+	for n := -24; n <= 24; n++ {
+		if n == 0 {
+			continue
+		}
+		s := (Pitch{n, 1}).prepare()
+		c := chain{pitchStarted: true}
+		var x [128]float32
+		for i := 0; i < pitchHistory; i += len(x) {
+			for j := range x {
+				x[j] = .25
+			}
+			if !c.applyPitch(x[:], s) || slices.Min(x[:]) < .2499 {
+				t.Fatalf("%+d at %d minimum %g", n, i, slices.Min(x[:]))
+			}
+		}
+		if c.pitchFade != fadeSamples {
+			t.Fatal("never enabled", n)
+		}
+	}
+}
