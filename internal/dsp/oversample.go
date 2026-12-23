@@ -50,27 +50,20 @@ type phaseHistory struct {
 	pos     int
 }
 
-func (h *phaseHistory) push(x float32) {
-	if h.pos == 0 {
-		h.pos = namDelay
-	}
-	h.pos--
-	h.samples[h.pos], h.samples[h.pos+namDelay] = x, x
-}
-
-func (h *phaseHistory) window() *[namDelay]float32 {
-	return (*[namDelay]float32)(h.samples[h.pos:])
-}
-
 // Reserve a group without advancing past the end of the mirrored ring.
 // Leave the mirror intact until the oldest output has used its history.
-func (h *phaseHistory) reserve(remaining int) ([]float32, int) {
-	if h.pos == 0 {
-		h.pos = namDelay
+func phaseGroup(pos, remaining int) (int, int) {
+	if pos == 0 {
+		pos = namDelay
 	}
-	n := firGroup(min(h.pos, remaining))
-	h.pos -= n
-	return h.samples[h.pos : h.pos+namDelay+n], n
+	n := firGroup(min(pos, remaining))
+	return pos - n, n
+}
+
+func (h *phaseHistory) reserve(remaining int) ([]float32, int) {
+	pos, n := phaseGroup(h.pos, remaining)
+	h.pos = pos
+	return h.samples[pos : pos+namDelay+n], n
 }
 
 // Process receives at most 512 frames from chain.process.
