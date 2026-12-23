@@ -308,7 +308,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		p.resetUntil = time.Time{}
-		if p.confirm != nil || p.chooser != nil || p.tone != nil {
+		if p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil {
 			return p, nil
 		}
 		return p.midi(msg)

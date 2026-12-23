@@ -218,3 +218,23 @@ func TestInterruptedSearchKeys(t *testing.T) {
 		})
 	}
 }
+
+func TestInterruptedSearchMIDI(t *testing.T) {
+	p, _ := testLibrary(t)
+	sendLibrary(&p, '?')
+	sendLibrary(&p, '/')
+	applyPackMessage(&p, tea.BlurMsg{})
+	applyPackMessage(&p, tea.FocusMsg{})
+	panelView(t, p, "Text entry interrupted")
+	before := p.output
+	gain := midiEvent{number: 7, value: 127}
+	applyPackMessage(&p, gain)
+	if p.output != before {
+		t.Fatal("hidden MIDI gain change", before, p.output)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	applyPackMessage(&p, gain)
+	if p.output == before {
+		t.Fatal("MIDI not restored")
+	}
+}
