@@ -480,6 +480,11 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if key == "ctrl+c" || key == "q" && c.editing == "" && !c.saveRig {
 		return p.requestQuit(key == "ctrl+c")
 	}
+	if key == "/" && c.editing == "" && !c.loading && !c.saveRig && (c.tab != tabMine || c.details != nil || c.bypass != nil ||
+		c.removeAt != 0 || c.keep != nil || p.demoTick != nil || p.amp != nil && p.amp.Disabled != "") {
+		p.inputNotice = "Search unavailable here"
+		return p, nil
+	}
 	if c.saveRig {
 		return p.saveRigKey(msg)
 	}
