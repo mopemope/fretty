@@ -838,7 +838,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (p *panel) confirmGainReset(target string, db int) bool {
-	if !p.muted && p.comparison == nil && db < 0 {
+	if !p.muted && db < 0 {
 		now := time.Now()
 		if target != p.resetTarget || !now.Before(p.resetUntil) {
 			p.resetTarget = target

@@ -110,7 +110,7 @@ To compare two NAM models on a repeated synthetic phrase, follow the [hardware c
 fretty tui --riff --compare first.nam second.nam
 ```
 
-Press `u` to start, `c` to switch models, ←/→ to adjust output and `m` to mute. Esc quits Compare. Both models render before playback. Diagnostics are unavailable in this mode.
+Press `u` to start, `c` to switch models, ←/→ to adjust output and `m` to mute. Press `0` to reset OUTPUT to 0 dB. When this raises a live gain, press it again within two seconds. Esc quits Compare. Both models render before playback. Diagnostics are unavailable in this mode.
 
 By default the original riff plays with a common peak trim that preserves the models' level difference. Append either or both options after the two filenames.
 

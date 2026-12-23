@@ -126,7 +126,7 @@ func (p panel) helpBody(w int) []string {
 	var lines []string
 	switch {
 	case p.comparison != nil:
-		lines = append(lines, "c Switch A/B  u Play from start", "←→ Output  0 Reset  r Clear peaks")
+		lines = append(lines, "c Switch A/B  u Play from start", "←→ Output  0 Reset  r Clear peaks", "Live gain increase: 0 twice in 2s")
 	case p.tuning():
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
 	default:
@@ -161,9 +161,9 @@ func (p panel) helpBody(w int) []string {
 			}
 			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit", "F10 then Tab selects Click / Drums", "4/4 · Same key stops, other swaps")
 		}
-		if p.hasGainMemory() {
+		if p.hasGainMemory() && p.page == 0 {
 			lines = append(lines, "a Switch gain A/B · [ ] marks active", "Only INPUT and OUTPUT switch.")
-			if p.page == 0 && !p.stageMix.active {
+			if !p.stageMix.active {
 				lines = append(lines, "Rigs save both pairs and selection.", "↓ then ← lowers OUTPUT. a compares.")
 			}
 		}

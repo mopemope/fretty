@@ -145,3 +145,26 @@ func TestEditorOverview(t *testing.T) {
 		}
 	}
 }
+
+func TestEditorGainMemory(t *testing.T) {
+	p := multiStagePanel(t)
+	sendLibrary(&p, tea.KeyDown)
+	for range 24 {
+		sendLibrary(&p, tea.KeyLeft)
+	}
+	sendLibrary(&p, 'u')
+	steps := len(p.edits.undo)
+	for range 4 {
+		sendLibrary(&p, 'e')
+		sendLibrary(&p, 'a')
+		panelView(t, p, "Gain A/B on Amp", "Esc Back")
+		if _, out := p.controls.GainTargets(); out != -24 || p.memoryB || len(p.edits.undo) != steps {
+			t.Fatal(p.page, out)
+		}
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, 'a')
+	if !p.memoryB || p.output != 0 {
+		t.Fatal("Amp lost A/B")
+	}
+}

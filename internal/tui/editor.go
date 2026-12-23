@@ -41,6 +41,9 @@ func (p *panel) editKey(key string) bool {
 		return false
 	}
 	switch key {
+	case "a":
+		e.editNotice = "Gain A/B on Amp · Esc Back"
+		return true
 	case "0":
 		e.editNotice = "Reset gain in Playing"
 		return true
