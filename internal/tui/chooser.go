@@ -950,13 +950,18 @@ func (c *chooser) toneLabel(choice namChoice, w int) string {
 		return choice.path
 	}
 	prefix, name, parent := c.toneParts(choice)
-	rank := c.rank[choice]
-	if full := prefix + name + " · " + parent; !rank.duplicate && ansi.StringWidth(full) <= w {
+	return rankedLabel(prefix, name, " · "+parent, c.rank[choice], w)
+}
+
+func rankedLabel(prefix, name, suffix string, rank toneRank, w int) string {
+	if full := prefix + name + suffix; !rank.duplicate && ansi.StringWidth(full) <= w {
 		return full
 	}
 	// Keep variants at the end of a long name visible. A scan rank
 	// distinguishes even identical suffixes in similarly named folders.
-	prefix += fmt.Sprintf("#%d ", rank.number)
+	if rank.number > 0 {
+		prefix += fmt.Sprintf("#%d ", rank.number)
+	}
 	room := w - len(prefix)
 	if n := ansi.StringWidth(name); n > room {
 		head := ansi.Truncate(name, room/3, "")

@@ -134,3 +134,16 @@ func TestAmpTonesRigStageStatus(t *testing.T) {
 	sendLibrary(&p, ']')
 	panelView(t, p, "Stage 2/2", "IR  Unchecked")
 }
+
+func TestConfirmUsesRigDisplayName(t *testing.T) {
+	p := dirtyAmp(t)
+	q := config.Preset{Name: "Club Lead", Rig: &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: p.amp.ModelFile, Mix: 1}}}}
+	if err := library.SaveAs(p.amp.RigDir, "one.toml", q); err != nil {
+		t.Fatal(err)
+	}
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	sendLibrary(&p, 'r')
+	panelView(t, p, "RIG   Club Lead")
+	sendLibrary(&p, tea.KeyEnter)
+	panelView(t, p, "Load RIG   Club Lead", "?")
+}

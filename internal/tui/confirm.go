@@ -12,13 +12,14 @@ import (
 // successful save can run it.
 type editPrompt struct {
 	action string
+	label  func(int) string
 	source *chooser
 	resume func(panel) (tea.Model, tea.Cmd)
 }
 
 const quitAction = "Quit"
 
-func (p panel) askEdits(action string, resume func(panel) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
+func (p panel) askEdits(action string, resume func(panel) (tea.Model, tea.Cmd)) (panel, tea.Cmd) {
 	p.muteFor("Confirm")
 	p.confirm = &editPrompt{action: action, resume: resume}
 	return p, nil
@@ -85,6 +86,9 @@ func (p panel) resumeAfterSave(ask *editPrompt) (tea.Model, tea.Cmd) {
 
 func (p panel) confirmLines(w int, state string) []string {
 	action := p.confirm.action
+	if label := p.confirm.label; label != nil {
+		action = "Load " + label(w-len("Load ?"))
+	}
 	lines := []string{accent.Render("Unsaved changes") + "  " + state, strong.Render(action + "?"), section("CHANGED", w)}
 	b := p.baseline
 	changed := p.changedControls()
@@ -131,7 +135,22 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 		if path != "" {
 			action = "Load " + cleanLabel(filepath.Base(path))
 		}
-		return p.askEdits(action, func(p panel) (tea.Model, tea.Cmd) { return p.prepareCapture(path, hash) })
+		m, cmd := p.askEdits(action, func(p panel) (tea.Model, tea.Cmd) { return p.prepareCapture(path, hash) })
+		if path != "" {
+			name := cleanLabel(filepath.Base(path))
+			rank := toneRank{}
+			prefix, suffix := "", ""
+			if hash != "" {
+				choice := namChoice{path, hash}
+				rank = c.rank[choice]
+				prefix, name, suffix = c.toneParts(choice)
+				suffix = " · " + suffix
+			} else if i := c.dl.downloadRow; i >= 0 && i < len(c.dl.downloads) && c.dl.downloads[i].Path == path {
+				rank = c.dl.rank(i)
+			}
+			m.confirm.label = func(w int) string { return rankedLabel(prefix, name, suffix, rank, w) }
+		}
+		return m, cmd
 	}
 	return p.prepareCapture(path, hash)
 }
