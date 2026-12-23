@@ -128,6 +128,18 @@ func TestHeadCab(t *testing.T) {
 	if s.Cab.Role != "cab" || refined.Plans[0].Cab.Role != "cab" {
 		t.Fatal("variant mutated the original cab")
 	}
+	q, err := (shapeRequest{Base: &s, Goal: "warmer"}).refinement()
+	if err != nil {
+		t.Fatal(err)
+	}
+	shaped := q.variants(t.Context(), c, true)
+	if shaped.Count != 3 || !validComparison(shaped.Plans) || shaped.Plans[2].Cab == nil || *shaped.Plans[2].Cab != *s.Cab {
+		t.Fatal(shaped)
+	}
+	shaped.Plans[2].Cab.SHA = ""
+	if validComparison(shaped.Plans) || *shaped.Plans[0].Cab != *s.Cab || s.Cab.SHA == "" {
+		t.Fatal("accepted a changed IR or shared the control's IR")
+	}
 	if err := os.Truncate(src, 1<<20+1); err != nil {
 		t.Fatal(err)
 	}

@@ -179,6 +179,19 @@ func TestMCPParity(t *testing.T) {
 	if refined.Count != 3 || !reflect.DeepEqual(refined.Plans[0], plans.Plans[1]) {
 		t.Fatal(refined)
 	}
+	shape := fmt.Sprintf(`{"base":%s,"goal":"warmer","amounts_db":[1,3]}`, base)
+	shaped := compare("shape", shape)
+	if shaped.Count != 3 || !reflect.DeepEqual(shaped.Plans[0], plans.Plans[1]) || shaped.Batch != "" {
+		t.Fatal(shaped)
+	}
+	shapeData, err := json.Marshal(shaped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("evaluate", string(shapeData)); len(r.Measurements) != 3 || r.Measurements[2].Relative == nil ||
+		r.Measurements[2].Relative.Reference != 1 || r.Measurements[2].Settings.Middle != 3 || r.Measurements[2].Settings.Treble != -3 {
+		t.Fatal(r)
+	}
 	next, err := json.Marshal(refined)
 	if err != nil {
 		t.Fatal(err)
@@ -204,6 +217,9 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(result)
 	}
 	staged := compare("stage", string(next))
+	if r := compare("stage", string(shapeData)); r.Batch == "" || r.Measurements[2].Slot != 3 {
+		t.Fatal(r)
+	}
 	again := fmt.Sprintf(`{"batch":%q,"stage_slot":2,"field":"treble_db","deltas_db":[-1]}`, staged.Batch)
 	round := compare("refine", again)
 	if round.Count != 2 || !reflect.DeepEqual(round.Plans[0], refined.Plans[1]) {
@@ -273,7 +289,7 @@ func TestMCPParity(t *testing.T) {
 		`{"path":"/private_key"}`, `{"url":"https://private_key"}`, `{"command":"private_key"}`,
 		`{"input_device":"private_key"}`, `{"rig":{"blocks":[]}}`, `{"stage":true}`, `{"output":"private_key"}`,
 	} {
-		for _, op := range []string{"guide", "search", "plan", "refine", "evaluate", "stage"} {
+		for _, op := range []string{"guide", "search", "plan", "refine", "shape", "evaluate", "stage"} {
 			if r := compare(op, bad); r.Code != "invalid_request" {
 				t.Fatal(r)
 			}
@@ -298,6 +314,9 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(r)
 	}
 	if r := compare("refine", again); r.Code != "asset_missing_or_changed" {
+		t.Fatal(r)
+	}
+	if r := compare("shape", shape); r.Code != "asset_missing_or_changed" {
 		t.Fatal(r)
 	}
 	if r := compare("evaluate", string(data)); r.Code != "asset_missing_or_changed" {

@@ -129,6 +129,25 @@ OpenCode が希望に近い `style` を選びます。`query` は NAM の検索�
 
 候補は固定の出発点です。歪み方は NAM と入力レベルによって変わります。実際に届いた案は `stage_slot` で確認してください。
 
+### 気に入った案をもとに音を詰める
+
+> 直前の2番を基準に、低音を締めて中域を前に出したい。tone_shape の tighter で軽めと強めの2案を作り、tone_evaluate で元の案と比べて。音量差と音色の変化を分けて教えて。まだ AI タブには送らないで。
+
+`tone_shape` は同じ NAM、Cab、Gate と調整履歴を引き継ぎ、元の案を先頭に残します。直前の案なら `base`、AI タブに送った案なら `batch` と `stage_slot` で選びます。
+
+| 希望 | goal | 同時に動かす項目 |
+|---|---|---|
+| 低音を締めて前に出す | `tighter` | 低域 ↓ 中域 ↑ |
+| 高域の角を丸める | `warmer` | 高域 ↓ 中域 ↑ |
+| 明るく軽くする | `brighter` | 低域 ↓ 高域 ↑ |
+| 厚みを出す | `fuller` | 低域 ↑ 中域 ↑ |
+| 歪みを減らして高域を出す | `cleaner` | NAM 入力 ↓ 高域 ↑ |
+| 低域を抑えて歪みを増やす | `more_drive` | 低域 ↓ NAM 入力 ↑ |
+
+標準では元の案から各項目を 1 dB、2 dB 動かした案を作ります。`amounts_db` で 1〜3 dB の整数を重複なく1つか2つ指定できます。設定範囲を超えると全案が取り消されるので、調整幅を小さくしてください。
+
+測定結果の `settings` は調整後の設定値です。`vs_reference` の `rms_db` は全体の音量差、`low_balance_db`、`mid_balance_db`、`high_balance_db` は全体のRMSをそろえたときの帯域ごとの差です。たとえば、テスト用の合成 NAM で Tight の Gate を −50 dB にして `tighter` を 2 dB 指定すると、全体は約 +0.23 dB、低域は約 −0.68 dB、中域は約 +0.68 dB でした。結果は NAM によって変わります。比較の基準は `reference_candidate` で確認できます。
+
 **余韻が切れる場合**は、同じ案で Gate の閾値を下げて試します。Gate が有効な案だけ調整できます。
 
 > 直前の Tight を基準に、tone_refine で gate_threshold_db だけ −2 dB と −3 dB に調整して。−48、−50、−51 dB の比較を tone_stage で今回だけ送って。
@@ -155,6 +174,6 @@ Library の **F4** は候補を draft に入れる操作です。Amp での試�
 
 ## うまくいかないとき
 
-- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。読み取り専用では7ツール、受け渡し有効時は9ツールです。
+- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。読み取り専用では8ツール、受け渡し有効時は10ツールです。
 - **No AI proposals** の場合は、OpenCode と FretTTY が同じユーザー、XDG 設定、キャッシュを使っているか確認します。候補は24時間有効です。Library セッションでは [F4 で下書きに取り込む](tone.md#optional-f4-handoff)方式になります。
 - **unavailable** の場合は、ファイルの移動や変更を確認します。Downloads の場合は `tone_downloads` で選び直してから、もう一度準備します。

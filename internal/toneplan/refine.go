@@ -1,6 +1,7 @@
 package toneplan
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -51,6 +52,13 @@ func (r Refinement) selected() (PlanSpec, error) {
 // Refine keeps the selected plan as a control. Each variant forks from it,
 // never from the previous variant. Plan resolves every asset again.
 func Refine(c *library.Catalog, r Refinement) Result {
+	return r.variants(context.Background(), c, false)
+}
+
+func (r Refinement) variants(ctx context.Context, c *library.Catalog, coordinated bool) Result {
+	if _, ok := shapes[r.Field]; ok != coordinated {
+		return Failure(Invalid)
+	}
 	if len(r.Deltas) < 1 || len(r.Deltas) > 2 || len(r.Deltas) == 2 && r.Deltas[0] == r.Deltas[1] {
 		return Failure(Invalid)
 	}
@@ -71,7 +79,8 @@ func Refine(c *library.Catalog, r Refinement) Result {
 		next.Reason, next.Warnings = "", nil
 		specs = append(specs, next)
 	}
-	return Plan(c, specs)
+	result, _ := (&Resolver{Catalog: c}).resolvePlans(ctx, specs)
+	return result
 }
 
 // Settings returns final EQ, NAM input gain, Gate and reason without resolving assets. Validate
@@ -145,13 +154,23 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 		case "amp_gain_db":
 			target, label = &gain, "NAM 入力"
 		default:
-			return m, gain, gate, "", Invalid
+			v, ok := shapes[step.Field]
+			if !ok || step.Delta < 1 {
+				return m, gain, gate, "", Invalid
+			}
+			gain += v.gain * step.Delta
+			m.Bass += v.bass * step.Delta
+			m.Middle += v.middle * step.Delta
+			m.Treble += v.treble * step.Delta
+			reason = fmt.Sprintf("%s %d dB（NAM 入力 %+d、最終 EQ %+d/%+d/%+d dB）", step.Field, step.Delta, gain, m.Bass, m.Middle, m.Treble)
 		}
-		*target += step.Delta
+		if target != nil {
+			*target += step.Delta
+			reason = fmt.Sprintf("%s %+d dB（調整後 %+d dB）", label, step.Delta, *target)
+		}
 		if !valid() {
 			return m, gain, gate, "", outOfRange
 		}
-		reason = fmt.Sprintf("%s %+d dB（調整後 %+d dB）", label, step.Delta, *target)
 	}
 	return m, gain, gate, reason, nil
 }

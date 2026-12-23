@@ -72,7 +72,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 			case 3:
-				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide"}
+				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape"}
 				if stage {
 					want = append(want, "tone_stage", "tone_prepare")
 				}
@@ -80,7 +80,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 				for j, tool := range r.Result.Tools {
-					if tool.Name == "tone_guide" && (tool.Annotations["readOnlyHint"] != true || tool.Annotations["openWorldHint"] != false) {
+					if (tool.Name == "tone_guide" || tool.Name == "tone_shape") && (tool.Annotations["readOnlyHint"] != true || tool.Annotations["openWorldHint"] != false) {
 						t.Fatal(tool)
 					}
 					if tool.Name == "tone_guide" {
@@ -93,7 +93,7 @@ func TestBoundary(t *testing.T) {
 							t.Fatal(tool)
 						}
 					}
-					if tool.Name == "tone_refine" {
+					if tool.Name == "tone_refine" || tool.Name == "tone_shape" {
 						wantChoices := []any{
 							object{"required": []any{"base"}, "properties": object{"batch": false, "stage_slot": false}},
 							object{"required": []any{"batch", "stage_slot"}, "properties": object{"base": false}},
@@ -156,6 +156,7 @@ func TestShutdown(t *testing.T) {
 
 func TestShutdownPrepare(t *testing.T) { testShutdown(t, "tone_prepare", "prepare") }
 func TestShutdownGuide(t *testing.T)   { testShutdown(t, "tone_guide", "guide") }
+func TestShutdownShape(t *testing.T)   { testShutdown(t, "tone_shape", "shape") }
 
 func TestShutdownRefine(t *testing.T) {
 	testShutdown(t, "tone_refine", "refine")
@@ -423,8 +424,17 @@ func TestDownloadTools(t *testing.T) {
 			}
 			a := list.Downloads[0].Amp
 			args := fmt.Sprintf(`{"style":"metal","amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, a.ID, a.SHA)
-			if r := call("tone_guide", args); r.PlanResult == nil || r.PlanResult.Plans[0].Variant != "Tight" || toneplan.LatestBatchID() != "" {
-				t.Fatal(r)
+			guide := call("tone_guide", args)
+			if guide.PlanResult == nil || guide.PlanResult.Plans[0].Variant != "Tight" || toneplan.LatestBatchID() != "" {
+				t.Fatal(guide)
+			}
+			base, err := json.Marshal(guide.PlanResult.Plans[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			shaped := call("tone_shape", fmt.Sprintf(`{"base":%s,"goal":"warmer"}`, base))
+			if shaped.Count != 3 || shaped.Plans[2].Amp.ID != a.ID || shaped.Batch != "" || toneplan.LatestBatchID() != "" {
+				t.Fatal(shaped)
 			}
 			r := call("tone_prepare", args)
 			if (r.Batch != "") != stage || r.Batch != toneplan.LatestBatchID() || stage && len(r.Measurements) != 3 {

@@ -123,7 +123,9 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 		// Keep signed-off machine annotations intact. Derive display text only
 		// after Settings has validated the full sequence of adjustments.
 		reason := "Baseline"
-		switch {
+		switch label := s.ShapeLabel(); {
+		case label != "":
+			reason = label
 		case len(s.Steps) > 0:
 			step := s.Steps[len(s.Steps)-1]
 			label, value := "NAM input", gain

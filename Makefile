@@ -58,7 +58,7 @@ DESTDIR ?=
 FRETTY ?= $(BINDIR)/fretty
 export BINDIR DESTDIR FRETTY
 
-.PHONY: install install-go install-offline tone-search tone-plan tone-evaluate tone-refine tone-mcp
+.PHONY: install install-go install-offline tone-search tone-plan tone-evaluate tone-refine tone-shape tone-mcp
 install-go: private override export CGO_ENABLED = 1
 install-offline: private override export CGO_ENABLED = 0
 install install-go install-offline:
@@ -85,10 +85,10 @@ install install-go install-offline:
 		printf 'Installed %s\n' "$$dir/fretty"
 
 # Preserve stdin and keep stdout reserved for JSON / MCP, including make -C.
-ifneq ($(filter tone-search tone-plan tone-evaluate tone-refine tone-mcp,$(MAKECMDGOALS)),)
+ifneq ($(filter tone-search tone-plan tone-evaluate tone-refine tone-shape tone-mcp,$(MAKECMDGOALS)),)
 MAKEFLAGS += --no-print-directory
 endif
-tone-search tone-plan tone-evaluate tone-refine:
+tone-search tone-plan tone-evaluate tone-refine tone-shape:
 	@"$$FRETTY" tone $(@:tone-%=%) --json
 
 tone-mcp:
