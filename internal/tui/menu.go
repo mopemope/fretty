@@ -39,6 +39,9 @@ func (p panel) destination(index int) (label string, enabled bool) {
 		if p.browser == nil || p.browser.original.Rig == nil {
 			return "Library (unavailable)", false
 		}
+		if p.take.Active || p.take.Preparing {
+			return "Library (mutes, stops REC)", true
+		}
 		return "Library (mutes audio)", true
 	default:
 		label = "Edit: " + pageNames[index]

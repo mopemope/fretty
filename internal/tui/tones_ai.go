@@ -333,9 +333,6 @@ func (p panel) aiLines(lines []string, w int) []string {
 	if c.status != "" {
 		footer = append([]string{c.status}, footer...)
 	}
-	if hint := p.clipHint(); hint != "" && len(lines)+len(footer)+2 <= p.height {
-		lines = append(lines, "CLIP "+hint)
-	}
 	if r := c.ai.Presets[c.aiSlot-1].Rig; r != nil && len(lines)+len(footer)+2 <= p.height {
 		role := "Amp+Cab"
 		if len(r.Blocks) > 1 {

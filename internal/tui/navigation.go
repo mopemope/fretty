@@ -57,9 +57,13 @@ func packKeys(w int, actions ...string) []string {
 func (p panel) libraryActions() []string {
 	var keys []string
 	if p.browser != nil && p.browser.session.Return == nil {
-		keys = append(keys, "i Open Library (muted)")
+		suffix := ""
+		if p.take.Active || p.take.Preparing {
+			suffix = " stops REC"
+		}
+		keys = append(keys, "i Open Library (muted)"+suffix)
 		if !p.muted && p.browser.session.Evaluate != nil {
-			keys = append(keys, "g Open Live Library")
+			keys = append(keys, "g Open Live Library"+suffix)
 		}
 	}
 	return keys

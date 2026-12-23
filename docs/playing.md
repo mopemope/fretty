@@ -86,6 +86,8 @@ Without saved settings, tempo starts at 120 BPM, count-in is off and both volume
 2. Press `v` again to stop. You can also stop from Tones, Go to, Help or Rhythm outside text entry. In Library, `v` previews a Rig. With MIDI, use [CC 87 in Play](midi.md#play-footswitches).
 3. Check the save result. The WAV contains the final stereo output, including rhythm, at 48 kHz and 16 bits per sample.
 
+In Tones or Help, pressing `m` to type a search mutes audio and stops the take. Press Esc to cancel the prompt and keep recording. Opening the Library also stops the take. Its header shows saving, success or failure.
+
 Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, Tuner or Library, quitting or reaching ten minutes. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
 
 ## Listen to a saved take
