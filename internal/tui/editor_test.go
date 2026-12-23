@@ -145,3 +145,39 @@ func TestEditorOverview(t *testing.T) {
 		}
 	}
 }
+
+func TestEQGainApplicability(t *testing.T) {
+	for i := range 6 {
+		for _, enabled := range []bool{false, true} {
+			p, _ := testLibrary(t)
+			p.browser = nil
+			before := p.controls.Settings()
+			b := &before.Blocks[0].EQ.Bands[i]
+			b.Enabled = enabled
+			b.DB = 3
+			if err := p.controls.UpdateLiveEffects(before); err != nil {
+				t.Fatal(err)
+			}
+			p.attachAmp(&AmpPort{RigDir: t.TempDir()})
+			p.goPage(3)
+			p.band, p.field = i, 4
+			sendLibrary(&p, tea.KeyRight)
+			if i == 0 || i == 5 {
+				sendLibrary(&p, tea.KeyLeft)
+				if p.controls.Settings() != before || p.ampUnsaved() || len(p.edits.undo) != 0 || p.field != 4 {
+					t.Fatal("cut gain edited", i)
+				}
+				if strings.Contains(panelView(t, p, "Gain  —"), "←→ Change") {
+					t.Fatal("inactive change hint")
+				}
+			} else {
+				if p.controls.Settings().Blocks[0].EQ.Bands[i].DB != 4 || !p.ampUnsaved() {
+					t.Fatal("gain ignored", i)
+				}
+				sendLibrary(&p, tea.KeyEsc)
+				sendLibrary(&p, 'q')
+				panelView(t, p, fmt.Sprintf("S1 EQ%d dB", i+1), "Esc Cancel")
+			}
+		}
+	}
+}

@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -105,7 +106,22 @@ func (p panel) confirmLines(w int, state string) []string {
 		changes = append(changes, "Gate / EQ")
 	}
 	if changed.stages {
-		changes = append(changes, "Stages")
+		label := "Stages"
+		if p.demoTick == nil && !p.chainChanged {
+			var diff saveChanges
+			v := p.controls.Settings()
+			for i, block := range v.Blocks {
+				diff.stage(i+1, b.edit.Blocks[i], block)
+			}
+			if len(diff) > 0 {
+				// Save rows separate the field name and values with two spaces.
+				label, _, _ = strings.Cut(diff[0], "  ")
+				if len(diff) > 1 {
+					label += fmt.Sprintf(" +%d", len(diff)-1)
+				}
+			}
+		}
+		changes = append(changes, label)
 	}
 	lines = append(lines, packKeys(w, changes...)...)
 	lines = append(lines, section("OPTIONS", w))
