@@ -235,36 +235,43 @@ func (p panel) rhythmLines(w int, state string) []string {
 		edit = "Space Tap again   Type BPM + Enter"
 	}
 	lines := []string{accent.Render("RHYTHM") + "   " + state, strong.Render(tempo)}
-	if p.height >= 16 {
-		lines = append(lines, section("PATTERN   ← →", w))
-		descriptions := []string{"Straight eighths", "Extra kicks", "Sixteenth hats", "Swing eighths"}
-		for i, name := range drumNames {
-			row := fmt.Sprintf("%-14s %s", name, descriptions[i])
-			if dsp.DrumPattern(i) == c.Pattern {
-				row = accent.Render("› " + row)
-			} else {
-				row = "  " + row
-			}
-			lines = append(lines, row)
-		}
-		label := fmt.Sprintf("CONTROLS   h Half  x Double  r Restore %d", r.entryBPM)
-		if w < 48 {
-			label = fmt.Sprintf("CONTROLS  h ½  x 2×  r %d", r.entryBPM)
-		}
-		lines = append(lines, section(label, w))
+	if r.digits != "" {
+		lines = append(lines, drumNames[c.Pattern], edit, "Backspace Erase   Space Tap", click+"  "+drums, transport)
 	} else {
-		lines = append(lines, "← → Pattern   "+accent.Render(drumNames[c.Pattern]))
+		if p.height >= 16 {
+			lines = append(lines, section("PATTERN   ← →", w))
+			descriptions := []string{"Straight eighths", "Extra kicks", "Sixteenth hats", "Swing eighths"}
+			for i, name := range drumNames {
+				row := fmt.Sprintf("%-14s %s", name, descriptions[i])
+				if dsp.DrumPattern(i) == c.Pattern {
+					row = accent.Render("› " + row)
+				} else {
+					row = "  " + row
+				}
+				lines = append(lines, row)
+			}
+			label := fmt.Sprintf("CONTROLS   h Half  x Double  r Restore %d", r.entryBPM)
+			if w < 48 {
+				label = fmt.Sprintf("CONTROLS  h ½  x 2×  r %d", r.entryBPM)
+			}
+			lines = append(lines, section(label, w))
+		} else {
+			lines = append(lines, "← → Pattern   "+accent.Render(drumNames[c.Pattern]))
+		}
+		lines = append(lines,
+			"↑ ↓ BPM ±1   { } ±10   , . Volume",
+			edit,
+			"Tab  "+click+"  "+drums,
+			transport,
+		)
 	}
-	lines = append(lines,
-		"↑ ↓ BPM ±1   { } ±10   , . Volume",
-		edit,
-		"Tab  "+click+"  "+drums,
-		transport,
-	)
 	if clip := p.clipHint(); clip != "" {
 		lines = append(lines, clip)
 	}
 	lines = append(lines, p.recordingLines(w)...)
+	if r.digits != "" {
+		return append(lines, "m Mute   F10 Back   q Quit")
+	}
 	return append(lines, p.muteKey()+"   Esc Back   q Quit")
 }
 

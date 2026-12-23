@@ -235,3 +235,27 @@ func TestToneExclusions(t *testing.T) {
 		}
 	}
 }
+
+func TestToneVariantLabels(t *testing.T) {
+	dir := t.TempDir()
+	stem := strings.Repeat("春のライブ用アンプ", 4)
+	for _, name := range []string{"Clean.nam", "Drive.nam"} {
+		if err := os.WriteFile(filepath.Join(dir, stem+name), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := ampPanel(dir)
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	for _, w := range []int{38, 80} {
+		p.width = w
+		panelView(t, p, "Clean.nam", "Drive.nam", "#1", "#2")
+	}
+	sendLibrary(&p, '/')
+	for _, k := range "drive" {
+		sendLibrary(&p, k)
+	}
+	panelView(t, p, "#2", "Drive.nam")
+	if !strings.HasSuffix(p.chooser.selected.path, "Drive.nam") {
+		t.Fatal(p.chooser.selected)
+	}
+}

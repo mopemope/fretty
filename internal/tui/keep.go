@@ -95,6 +95,7 @@ func (c *chooser) selectSaved(e library.Entry) {
 	item := newSearchableNAM(e)
 	c.entries = slices.DeleteFunc(c.entries, func(i searchableNAM) bool { return i.choice.path == e.Path })
 	c.entries = append(c.entries, item)
+	c.rankChoices()
 	if c.info == nil {
 		c.info = make(map[namChoice]library.Entry)
 	}

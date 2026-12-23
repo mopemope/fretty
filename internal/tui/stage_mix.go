@@ -180,7 +180,15 @@ func (p panel) stageMixLines(w, room int) []string {
 		stage := stages[i]
 		b := edit.Blocks[stage.index]
 
-		if f.chain {
+		values := []string{fmt.Sprintf("%+d dB", b.InDB), fmt.Sprintf("%+d dB", b.OutDB), fmt.Sprintf("%.0f%%", 100*b.Mix)}
+		if compact && f.active {
+			mode := "MIX ←→"
+			if f.chain {
+				mode = "CHAIN ↑↓"
+			}
+			return []string{focus.Render(fmt.Sprintf("› %s %d %s %s [%s]", mode, stage.index+1, on(!b.Bypass), stageFields[f.field], values[f.field]))}
+		}
+		if f.chain || b.Bypass {
 			stage.name = fmt.Sprintf("%-3s %s", on(!b.Bypass), stage.name)
 		}
 		marker, rowStyle := "  ", steel
@@ -191,7 +199,6 @@ func (p panel) stageMixLines(w, room int) []string {
 			marker += stageFields[f.field] + " "
 		}
 		line := label(rowStyle, marker+stage.name)
-		values := []string{fmt.Sprintf("%+d dB", b.InDB), fmt.Sprintf("%+d dB", b.OutDB), fmt.Sprintf("%.0f%%", 100*b.Mix)}
 		for j, s := range values {
 			style := cell
 			if b.Bypass {

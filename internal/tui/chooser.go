@@ -97,6 +97,7 @@ type chooser struct {
 	details                              *entryDetails
 	info                                 map[namChoice]library.Entry
 	cancel                               context.CancelFunc
+	rank                                 map[namChoice]int
 	entries                              []searchableNAM
 	visible                              []namChoice
 	selected, beforeSearch               namChoice
@@ -281,6 +282,14 @@ func (r *scanResult) add(e library.Entry) {
 	r.entries = append(r.entries, item)
 }
 
+func (c *chooser) rankChoices() {
+	// Keep ranks stable while searching and paging within this scan.
+	c.rank = make(map[namChoice]int, len(c.entries))
+	for i, e := range c.entries {
+		c.rank[e.choice] = i + 1
+	}
+}
+
 func (c *chooser) filter() {
 	c.visible = slices.Grow(c.visible[:0], len(c.entries)+2)
 	query := c.query
@@ -371,6 +380,7 @@ func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 		c.hasRigs = slices.ContainsFunc(msg.entries, func(item searchableNAM) bool { return msg.info[item.choice].Kind == "rig" })
 		c.visible = nil
 		c.entries, c.folder, c.status = msg.entries, msg.folder, ""
+		c.rankChoices()
 		c.filter()
 		c.list.reset(c.visible)
 		if initial && len(c.visible) > 0 {
@@ -897,23 +907,31 @@ const (
 
 var toneTabs = [...]string{"My Tones", "AI", "Get NAM", "Edit Rig"}
 
-func toneLabel(e namChoice, w int) string {
-	if e.hash == "" {
-		return e.path
-	}
-	parent := cleanLabel(filepath.Base(filepath.Dir(e.path)))
-	label := cleanLabel(filepath.Base(e.path))
-	return ansi.Truncate(label, w-3-min(w/3, ansi.StringWidth(parent)), "…") + " · " + parent
-}
-
 func (c *chooser) toneLabel(choice namChoice, w int) string {
-	if !c.hasRigs || choice.hash == "" {
-		return toneLabel(choice, w)
+	if choice.hash == "" {
+		return choice.path
 	}
-	if e := c.info[choice]; e.Kind == "rig" {
-		return "RIG   " + cleanLabel(e.Name) + " · " + cleanLabel(filepath.Base(filepath.Dir(e.Path)))
+	parent := cleanLabel(filepath.Base(filepath.Dir(choice.path)))
+	name := cleanLabel(filepath.Base(choice.path))
+	prefix := ""
+	if c.hasRigs {
+		prefix = "NAM   "
+		if e := c.info[choice]; e.Kind == "rig" {
+			prefix, name = "RIG   ", cleanLabel(e.Name)
+		}
 	}
-	return "NAM   " + toneLabel(choice, w-6)
+	if full := prefix + name + " · " + parent; ansi.StringWidth(full) <= w {
+		return full
+	}
+	// Keep variants at the end of a long name visible. A scan rank
+	// distinguishes even identical suffixes in similarly named folders.
+	prefix += fmt.Sprintf("#%d ", c.rank[choice])
+	room := w - len(prefix)
+	if n := ansi.StringWidth(name); n > room {
+		head := ansi.Truncate(name, room/3, "")
+		name = head + ansi.TruncateLeft(name, n-room+ansi.StringWidth(head)+2, "…")
+	}
+	return prefix + name
 }
 
 func (p panel) chooserLines(w int, state string) []string {
