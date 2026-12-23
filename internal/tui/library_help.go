@@ -189,11 +189,16 @@ func (b *browser) searchHelp(msg tea.KeyPressMsg) {
 		s.cursor = s.list.move(msg, s.cursor, 1)
 	default:
 		// Moving the text cursor keeps the selected hit.
-		before := s.query
-		s.query = s.input.edit(s.query, msg, library.QueryInputLimit)
-		if s.query != before {
-			b.filterHelp()
-		}
+		b.editHelpQuery(msg)
+	}
+}
+
+func (b *browser) editHelpQuery(msg tea.Msg) {
+	s := b.helpSearch
+	before := s.query
+	s.query = s.input.edit(s.query, msg, library.QueryInputLimit)
+	if s.query != before {
+		b.filterHelp()
 	}
 }
 

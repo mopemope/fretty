@@ -282,6 +282,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			c.editText(msg, limit)
 		} else if b := p.browser; b != nil && b.visible && !b.busy && b.exitAction == "" && b.clearHistoryTabs == nil {
+			if b.helpSearch != nil {
+				b.editHelpQuery(msg)
+				return p, nil
+			}
+			if v := b.pack; v != nil && v.editing {
+				v.text = v.input.edit(v.text, msg, library.QueryInputLimit)
+				return p, nil
+			}
 			switch b.prompt {
 			case "Filter", "Name", "Save As", "Pitch":
 				b.editPrompt(msg)
