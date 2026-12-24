@@ -26,8 +26,12 @@ type rigSlotMenu struct {
 }
 
 func (p panel) canOpenRigSlots() bool {
+	return !p.take.Busy() && p.hasRigSlots()
+}
+
+func (p panel) hasRigSlots() bool {
 	b := p.browser
-	return b != nil && !p.take.Busy() && p.comparison == nil && !p.tuning() && !p.help && !p.menuOpen &&
+	return b != nil && p.comparison == nil && !p.tuning() && !p.help && !p.menuOpen &&
 		!p.small() && !p.blurred && !b.busy && !b.switching && b.session.Return == nil &&
 		b.exitAction == "" && b.helpSearch == nil && b.showList() && (b.visible || p.page == 0)
 }

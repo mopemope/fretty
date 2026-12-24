@@ -34,7 +34,7 @@ var libraryKeys = [...]keyPage{
 		"Ctrl+P  Purge queries and history",
 		"Purge also clears undo/redo",
 	}},
-	{"Recent selections", []string{
+	{"Recent selections · History", []string{
 		"Delete   Remove selected entry",
 		"Ctrl+D   Clear type (ALL for all)",
 		"Ctrl+X   Clear all tabs",
@@ -71,7 +71,7 @@ var libraryKeys = [...]keyPage{
 		"F5 Rescan after setup",
 	}},
 	{"Rig slots", []string{
-		"F11 Rig slots / Assign selected Rig",
+		"F11 Rig slots / : Assign Rig",
 		"1–3 / ↑↓ Pick  Enter Assign",
 		"Delete Clear  y Confirm  Esc Back",
 		"r Recall to draft (offline)",

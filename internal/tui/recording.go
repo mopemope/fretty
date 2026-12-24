@@ -85,6 +85,13 @@ func (p panel) recordingLines(w int) []string {
 	if s.DI {
 		kind = "DI "
 	}
+	if stop != "" && (s.Active || s.Preparing) {
+		if w >= 48 {
+			stop += "  m Mute stops REC"
+		} else if s.Active && !s.DI {
+			stop += "  m stops REC"
+		}
+	}
 	switch {
 	case s.Preparing:
 		return []string{"Preparing " + kind + "recording" + stop}

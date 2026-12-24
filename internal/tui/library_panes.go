@@ -84,18 +84,6 @@ func (b *browser) fileRows(rows, width int) []string {
 	})
 }
 
-func joinPanes(left, right []string, lw, rw int) []string {
-	for i, row := range left {
-		row = ansi.Truncate(row, lw, "…")
-		line := row + strings.Repeat(" ", max(0, lw-ansi.StringWidth(row))) + " │ "
-		if i < len(right) {
-			line += ansi.Truncate(right[i], rw, "…")
-		}
-		left[i] = line
-	}
-	return left
-}
-
 // Check the unfiltered scan snapshot, never the filesystem during redraw.
 func (b *browser) referenceWarnings(e library.Entry) []string {
 	var warnings []string
@@ -138,6 +126,14 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 	rows = append(rows, warnings...)
 	if e.Kind == "nam" || e.Kind == "ir" {
 		rows[0] += " · " + assetRole(e)
+	}
+	if blocks := b.draft.Preset.Rig.Blocks; len(blocks) > 0 && height >= 12 && (e.Kind == "nam" || e.Kind == "ir") {
+		current := blocks[b.draft.Index]
+		if current.File == e.Path {
+			rows = append(rows, "Same file as draft stage")
+		} else {
+			rows = append(rows, fmt.Sprintf("Draft %d · %s", b.draft.Index+1, cleanLabel(filepath.Base(current.File))))
+		}
 	}
 	add("Name", e.Name)
 	add("Relative path", b.session.RelativePath(e.Path))

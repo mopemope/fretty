@@ -176,7 +176,7 @@ func (p *panel) savePractice() {
 }
 
 func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	k, m := msg.Keystroke(), p.practice
+	k, m := shortcut(msg), p.practice
 	if k == "ctrl+c" {
 		p.closePractice()
 		return p.quitAmp()

@@ -3,8 +3,10 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/library"
 )
@@ -27,6 +29,26 @@ func (p panel) savedChain() bool {
 
 func (p panel) currentScene(name string) library.Scene {
 	return library.Scene{Name: name, Input: p.input, Output: p.output, Edit: p.controls.Settings()}
+}
+
+func (p panel) playShow(w int) []string {
+	s := p.browser.session
+	bank, _ := s.Show.Bank(p.rigRef())
+	var lines, slots []string
+	if bank.Count == len(p.rig.Blocks) && bank.Chain == library.SceneChain(p.rig) {
+		for i, v := range bank.Slots {
+			if v != nil {
+				slots = append(slots, fmt.Sprintf("F%d %s", i+7, ansi.Truncate(cleanLabel(v.Name), (w-4)/3-3, "…")))
+			}
+		}
+	}
+	if len(slots) > 0 {
+		lines = append(lines, strings.Join(slots, "  "))
+	}
+	if n := len(s.Show.Songs); n > 1 && !p.take.Busy() {
+		lines = append(lines, "Ctrl+→ Next  "+cleanLabel(s.Show.Songs[s.SongIndex%n].Name))
+	}
+	return lines
 }
 
 func (p panel) songStatus() string {
