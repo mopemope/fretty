@@ -51,6 +51,8 @@ To [try a NAM](docs/models.md), press `m` then `o` for Tones. Choose a capture w
 
 ### Manual configuration
 
+See the [configuration reference](docs/configuration.md) for all settings, defaults, examples and validation errors.
+
 Use this route if JSON discovery is unavailable or you prefer to choose the names yourself.
 
 ```sh
