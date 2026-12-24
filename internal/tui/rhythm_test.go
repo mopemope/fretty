@@ -5,7 +5,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func TestRhythmControls(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"slices"
 
-	"github.com/mopemope/fretty.go/internal/riff"
+	"github.com/mopemope/fretty/internal/riff"
 )
 
 type compareRequest struct {

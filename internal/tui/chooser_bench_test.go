@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func BenchmarkChooserFilter(b *testing.B) {

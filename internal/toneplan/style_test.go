@@ -6,10 +6,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/riff"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/riff"
 )
 
 func TestStyleGuide(t *testing.T) {

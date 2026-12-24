@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 	"golang.org/x/sys/cpu"
 )
 

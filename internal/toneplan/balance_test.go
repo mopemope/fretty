@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/riff"
+	"github.com/mopemope/fretty/internal/riff"
 )
 
 func TestBalance(t *testing.T) {

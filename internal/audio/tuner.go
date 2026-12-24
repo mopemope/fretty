@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/tuner"
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 type pitchBlock struct {

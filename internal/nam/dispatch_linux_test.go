@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	gonam "github.com/meteuix/vst3go/v2/pkg/dsp/nam"
-	"github.com/mopemope/fretty.go/internal/a2"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/a2"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func TestA2Dispatch(t *testing.T) {

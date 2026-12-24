@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func newNAMRoute(channels, channel, frames int, data []byte) (*route, error) {

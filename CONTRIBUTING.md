@@ -6,7 +6,7 @@
 2. Address review findings and wait for the GitHub Actions check `Linux / Go` to pass on the latest revision before merging. GitHub automatically deletes merged topic branches in this repository.
 3. With the owner's approval, maintainers promote `develop` to `main` in a separate PR. Send fixes through a topic branch and a PR to `develop` first. Recheck CI on the updated promotion PR.
 
-The [branch ruleset](https://github.com/mopemope/fretty.go/rules/29858486) requires a PR and `Linux / Go` for both `develop` and `main`. It blocks direct pushes, force pushes and deletion with no bypasses. Reviewer approval is optional. GitHub does not require the PR branch to be up to date with the base.
+The [branch ruleset](https://github.com/mopemope/fretty/rules/29858486) requires a PR and `Linux / Go` for both `develop` and `main`. It blocks direct pushes, force pushes and deletion with no bypasses. Reviewer approval is optional. GitHub does not require the PR branch to be up to date with the base.
 
 Check the destination branch’s CI after each merge. Both protected branches stay in place.
 

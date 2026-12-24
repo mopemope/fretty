@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 // All timestamps use one monotonic origin across device restarts.

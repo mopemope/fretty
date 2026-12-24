@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // Benchmark-only overlap workload: both routes perform all PCM conversions

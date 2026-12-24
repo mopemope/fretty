@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // TonePack is a view of one directory in the current catalog snapshot.

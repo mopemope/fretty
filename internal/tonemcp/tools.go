@@ -3,7 +3,7 @@ package tonemcp
 import (
 	"maps"
 
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 type object = map[string]any

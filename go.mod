@@ -1,4 +1,4 @@
-module github.com/mopemope/fretty.go
+module github.com/mopemope/fretty
 
 go 1.27.5
 

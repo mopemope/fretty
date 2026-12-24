@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // Keep wall-clock observations separate from benchmark means and driver stats.

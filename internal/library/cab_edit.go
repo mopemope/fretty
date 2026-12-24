@@ -4,7 +4,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 // PrepareCabEdit edits a private snapshot. Keep other stages, branch routing

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/tonemcp"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/tonemcp"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func TestMCPParity(t *testing.T) {

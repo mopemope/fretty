@@ -3,7 +3,7 @@ package toneplan
 import (
 	"net/url"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 // SearchLink builds a TONE3000 search URL for the user to open. FretTTY never

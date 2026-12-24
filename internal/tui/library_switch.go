@@ -4,7 +4,7 @@ import (
 	"strconv"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func (b *browser) switchTarget(key string, target *library.Entry) library.SwitchRequest {

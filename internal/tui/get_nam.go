@@ -7,7 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/tone3000"
+	"github.com/mopemope/fretty/internal/tone3000"
 )
 
 var preferences = [...]string{"Clean", "Crunch", "High Gain"}

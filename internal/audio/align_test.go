@@ -3,7 +3,7 @@ package audio
 import (
 	"encoding/binary"
 	"fmt"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 	"os"
 	"testing"
 )

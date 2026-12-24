@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // Interleave the paths and put R first to catch accidental serial processing.

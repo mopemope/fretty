@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/tui"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 // Bubble Tea treats EOF as the end of its reader, leaving its event loop

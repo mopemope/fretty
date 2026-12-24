@@ -6,9 +6,9 @@ import (
 	"io"
 	"math"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func checkSound(w io.Writer, p config.Preset, m *dsp.Mono) error {

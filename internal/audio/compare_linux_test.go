@@ -19,9 +19,9 @@ import (
 
 	"github.com/gen2brain/malgo"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/tui"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 func comparisonModels(t *testing.T, gains [2]int) [2]string {

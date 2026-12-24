@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 const variableModel = `{"version":"0.5.4","sample_rate":48000,"architecture":"SlimmableContainer","config":{"submodels":[{"max_value":0.5,"model":` + model + `},{"max_value":1,"model":` + model + `}]}}`

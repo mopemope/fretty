@@ -7,7 +7,7 @@ import (
 	"encoding/json/v2"
 	"reflect"
 
-	"github.com/mopemope/fretty.go/internal/a2"
+	"github.com/mopemope/fretty/internal/a2"
 )
 
 // NAMBuild identifies the build even when a model falls back to Go.
