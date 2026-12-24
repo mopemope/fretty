@@ -12,6 +12,8 @@ The control side prepares processors and allocates scratch storage. [The route](
 
 PRE observes the selected input even while muted. On entering mute, discard both channels' pending IR tails. Muted processing still feeds silence through the chain, including NAM history, and clears output. POST observes final output. The same meter interval records whether adding rhythm limited either channel below full scale. The tuner copies PRE to a bounded analysis queue and drops analysis on overflow. Dry tuner monitoring retains gain without the click. [Recording](playing.md) copies final stereo blocks or stages the selected DI channel before in-place processing. Only completed live blocks reach the separate writer. Neither analysis nor disk writes may stall playback.
 
+[Practice](practice.md) decodes one explicitly selected WAV off the callback. A worker converts 44.1 kHz input to 48 kHz, prepares the count-in and computes shared stereo WSOLA offsets for each requested speed. The callback owns the cursor and crossfades aligned grains using the immutable source. It adds the backing after the guitar and room, before POST metering. The mix preserves existing guitar clipping and limits additional peaks. An atomic snapshot reports position and pass. Pausing retains the plan, while mute cancels preparation and detaches the plan.
+
 [Reamp](playing.md#reamp-a-di) renders saved Rigs before device startup. The playback-only comparison callback shares one cursor, crossfade and gain ramp across stereo channels. A mute generation change discards the block and restarts playback from frame zero on the next unmute. Blind assignment permutes tracks, labels and trims together before opening output.
 
 ## Signal chain

@@ -1,0 +1,176 @@
+package tui
+
+import (
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/practice"
+)
+
+func practiceWAV(t *testing.T, rate int) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "practice track.wav")
+	data := make([]byte, 44+rate*6)
+	copy(data, "RIFF....WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00........\x02\x00\x10\x00data")
+	for i, v := range map[int]int{4: len(data) - 8, 24: rate, 28: rate * 2, 40: len(data) - 44} {
+		binary.LittleEndian.PutUint32(data[i:], uint32(v))
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func practiceScreen(t *testing.T) (panel, *library.Session) {
+	t.Helper()
+	p, s := showPanel(t)
+	p.practice = &practicePanel{player: new(practice.Player)}
+	return p, s
+}
+func openPracticeWAV(t *testing.T, p *panel, path string) {
+	t.Helper()
+	if !p.practicing() {
+		sendHistoryKey(p, 'p')
+	}
+	sendLibrary(p, 'o')
+	applyPackMessage(p, tea.PasteMsg{Content: path})
+	cmd := sendLibrary(p, tea.KeyEnter)
+	if cmd == nil {
+		t.Fatal("no load", p.View().Content)
+	}
+	applyPackMessage(p, cmd())
+	if !p.muted || p.practice.track == nil || p.practice.track.Len() != 3*practice.Rate {
+		t.Fatal("load", p.View().Content)
+	}
+}
+
+func TestPracticeTransport(t *testing.T) {
+	p, _ := practiceScreen(t)
+	path := practiceWAV(t, 44100)
+	sendLibrary(&p, 'u')
+	openPracticeWAV(t, &p, path)
+	panelView(t, p, "Practice", "03.000")
+	showKeys(&p, tea.KeyRight, 'a', tea.KeyRight, 'b', '-', 'g', 'c', ']', '.', 's')
+	m := p.practice
+	if !m.settings.Loop || m.settings.A != 48000 || m.settings.B != 96000 || m.settings.Speed != 95 || m.settings.Step != 5 || !m.settings.CountIn || m.settings.Volume != -17 {
+		t.Fatal(m.settings)
+	}
+	saved, err := library.LoadPractice(m.track)
+	if err != nil || saved == nil || saved.Settings != m.settings {
+		t.Fatal("settings", err)
+	}
+	showKeys(&p, 'r')
+	openPracticeWAV(t, &p, path)
+	if m.settings != saved.Settings || m.frame != 48000 {
+		t.Fatal("restore", m.settings)
+	}
+	if sendLibrary(&p, ' ') != nil || m.player.Status().Playing {
+		t.Fatal("played muted")
+	}
+	sendLibrary(&p, 'u')
+	play := sendLibrary(&p, ' ')
+	if play == nil {
+		t.Fatal("play", p.View().Content)
+	}
+	applyPackMessage(&p, play())
+	if !m.player.Status().Counting {
+		t.Fatal("no count")
+	}
+	m.player.Mix(make([]float32, 160000), make([]float32, 160000))
+	before := m.player.Status()
+	if before.Lap != 2 || before.Speed != 100 {
+		t.Fatal(before)
+	}
+	sendLibrary(&p, ' ')
+	m.player.Mix(make([]float32, 512), make([]float32, 512))
+	sendLibrary(&p, ' ')
+	if m.player.Status() != before {
+		t.Fatal("pause lost position", m.player.Status())
+	}
+	applyPackMessage(&p, midiEvent{number: 7, value: 127})
+	if p.output != p.rigSource.OutputDB {
+		t.Fatal("MIDI changed gain in Practice")
+	}
+	applyPackMessage(&p, tea.BlurMsg{})
+	applyPackMessage(&p, tea.FocusMsg{})
+	if !p.muted || p.practicing() || m.player.Status().Playing {
+		t.Fatal("focus resumed playback")
+	}
+}
+
+func TestPracticeSetlist(t *testing.T) {
+	p, s := practiceScreen(t)
+	path := practiceWAV(t, 48000)
+	showKeys(&p, tea.KeyF6, 's', 'c', tea.KeyEnter, tea.KeyTab, 'a', 'x', tea.KeyEnter, tea.KeyEnter)
+	if s.SongIndex != 1 {
+		t.Fatal("song")
+	}
+	openPracticeWAV(t, &p, path)
+	showKeys(&p, tea.KeyRight, 'a', '-', ']', 's', tea.KeyEsc)
+	loaded := &library.Session{Catalog: s.Catalog}
+	loaded.RestoreSelection()
+	if loaded.ShowError != nil || len(loaded.Show.Songs) != 1 {
+		t.Fatal(loaded.ShowError)
+	}
+	song := loaded.Show.Songs[0]
+	if song.Practice == nil || song.Practice.Settings.A != practice.Rate || song.BPM != 121 || song.Scene != 1 || song.Rig != p.rigRef() {
+		t.Fatal(song)
+	}
+	showKeys(&p, tea.KeyF6, tea.KeyTab, tea.KeyRight, tea.KeyEsc)
+	sendHistoryKey(&p, 'p')
+	if p.practice.track != nil {
+		t.Fatal("stale BPM")
+	}
+	openPracticeWAV(t, &p, path)
+	if p.practice.settings.BPM != 122 || p.practice.settings.Speed != 95 {
+		t.Fatal("restore", p.practice.settings)
+	}
+	showKeys(&p, tea.KeyEsc, tea.KeyF6, tea.KeyTab, tea.KeyDelete, 'y', tea.KeyEsc)
+	sendHistoryKey(&p, 'p')
+	if p.practice.track != nil {
+		t.Fatal("deleted song leaked into standalone")
+	}
+}
+
+func TestPracticeInterrupt(t *testing.T) {
+	p, _ := practiceScreen(t)
+	openPracticeWAV(t, &p, practiceWAV(t, 48000))
+	sendLibrary(&p, 'u')
+	start := sendLibrary(&p, ' ')()
+	sendLibrary(&p, 'm')
+	sendLibrary(&p, 'u')
+	applyPackMessage(&p, start)
+	if p.practice.player.Status().Playing {
+		t.Fatal("late start after mute")
+	}
+	showKeys(&p, 'o', 'u')
+	applyPackMessage(&p, tea.WindowSizeMsg{Width: 30, Height: 10})
+	applyPackMessage(&p, tea.WindowSizeMsg{Width: 38, Height: 10})
+	sendLibrary(&p, 'u')
+	if !p.muted || !strings.Contains(p.inputNotice, "interrupted") {
+		t.Fatal("typing escaped into Amp")
+	}
+}
+
+func TestPracticeRejectWAV(t *testing.T) {
+	p, _ := practiceScreen(t)
+	path := practiceWAV(t, 48000)
+	openPracticeWAV(t, &p, path)
+	if err := os.Symlink(path, path+".link"); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{path + ".link", filepath.Dir(path), practiceWAV(t, 32000)} {
+		sendLibrary(&p, 'o')
+		applyPackMessage(&p, tea.PasteMsg{Content: file})
+		load := sendLibrary(&p, tea.KeyEnter)
+		applyPackMessage(&p, load())
+		if p.practice.track != nil || p.practice.hint == "" || !p.muted {
+			t.Fatal("bad open", p.View().Content)
+		}
+	}
+}
