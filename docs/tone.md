@@ -81,6 +81,19 @@ Replace `BATCH_ID` with the returned ID. The first proposal keeps the existing s
 
 Each variation adds one step to its history, up to eight. If either control would exceed its limit, the entire request fails with `adjustment_out_of_range`. Try a smaller amount or another goal. The names describe starting points. Check the actual response of the capture before choosing.
 
+## Compare on my playing
+
+Start the MCP server with `["mcp","--stdio","--allow-di"]`. In a local terminal run `fretty recording select-di` and choose one [native Shift+V take](playing.md#reamp-a-di) by number. All DI-enabled sessions sharing that user and data directory can analyze the selection for 30 minutes. Run `fretty recording clear-di` to revoke early. Expiry blocks access. Clearing removes the private selection record, leaving the WAV untouched. Hosts can forward metrics and model information to external AI. These tools return no recording name, path or audio.
+
+Choose **my-playing-tone**. Ask for a slightly tighter low end without losing dynamics. Name a reference and confirm cabinet roles. For a fixed model, ask for settings alone.
+
+1. Call `tone_di_analyze` with `{}`. Stop on clipped or inaudible input. If the selection expires or changes, confirm the new take locally and analyze again.
+2. Use `tone_search` and optionally `tone_similar` for a shortlist. Pass `di.selection_id` as `selection_id`, `mode` as `amp` and the `plans` array from `tone_plan` to `tone_di_evaluate`. Use one to three local flat version 1 plans, reference first. Use the same cabinet IR for heads. Combined captures include their own cabinets.
+3. For `mode` set to `settings` use the same local assets throughout. Pass the complete `plans` array from `tone_shape` or `tone_refine` for the chosen amp. Compare `vs_reference` within each call. A clipped or failed reference prevents comparison. Check each candidate's code, true peak and lost windows before recommending it.
+4. Only after separate approval and with `--allow-stage`, send the original planning result to `tone_stage`. Its synthetic check is independent. Only settings enter the AI tab.
+
+The offline 1× render uses the whole take at its recorded level. `di.source` is `selected_di`. The first candidate is the reference. Band differences remove RMS level changes. `crest_db` compares peak amplitude with overall RMS. `di.active_fraction` counts frames in windows above both −70 dBFS and 40 dB below the loudest AC RMS window. Contrast compares the loudest and quietest quarters of complete active 100 ms input windows. Each group must have at least five windows and input contrast must reach 6 dB. Output `contrast_db` uses those same positions. Missing contrast is inconclusive. `window_signal_lost` warns when a whole group loses its AC signal. The calculation does not identify technique or label sections as in the fixed riff.
+
 ## Find similar local NAMs
 
 Choose **similar-tones** or copy this prompt.

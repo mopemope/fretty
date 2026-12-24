@@ -1,0 +1,112 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/binary"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"math"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mopemope/fretty/internal/recording"
+	"github.com/mopemope/fretty/internal/tonemcp"
+	"github.com/mopemope/fretty/internal/toneplan"
+)
+
+func TestDIMCP(t *testing.T) {
+	dir := toneFixture(t)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	w, err := recording.NewDI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data []byte
+	for i := range 2 * recording.Rate {
+		x := float32(.02)
+		if i%100 < 50 {
+			x *= -1
+		}
+		if i >= recording.Rate {
+			x *= 5
+		}
+		data = binary.NativeEndian.AppendUint32(data, math.Float32bits(x))
+	}
+	if err := w.WriteBlock(data); err != nil {
+		t.Fatal(err)
+	}
+	file, err := w.Finish(nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := selectDI(strings.NewReader("1\n"), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, allow := range []bool{false, true} {
+		in, host := io.Pipe()
+		out, reply := io.Pipe()
+		defer host.Close()
+		defer out.Close()
+		go func() { reply.CloseWithError(tonemcp.ServeWithDI(in, reply, false, allow)) }()
+		scan := bufio.NewScanner(out)
+		id := 0
+		send := func(method, args string) string {
+			t.Helper()
+			id++
+			fmt.Fprintf(host, `{"jsonrpc":"2.0","id":%d,"method":%q,"params":%s}`+"\n", id, method, args)
+			if !scan.Scan() || strings.Contains(scan.Text(), dir) || strings.Contains(scan.Text(), filepath.Base(file)) || strings.Contains(scan.Text(), filepath.Dir(file)) {
+				t.Fatal(scan.Err(), "bad response")
+			}
+			return scan.Text()
+		}
+		send("initialize", `{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}`)
+		fmt.Fprintln(host, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		if strings.Contains(send("prompts/get", `{"name":"my-playing-tone"}`), "tone_di_analyze") != allow {
+			t.Fatal("prompt access")
+		}
+		if strings.Contains(send("prompts/list", "{}"), "my-playing-tone") != allow {
+			t.Fatal("prompt scope")
+		}
+		if strings.Contains(send("tools/list", "{}"), "tone_di_evaluate") != allow {
+			t.Fatal("tool scope")
+		}
+		analyze := `{"name":"tone_di_analyze","arguments":{}}`
+		line := send("tools/call", analyze)
+		if !allow {
+			if !strings.Contains(line, "Unknown tool") {
+				t.Fatal(line)
+			}
+			continue
+		}
+		var resp struct {
+			Result struct {
+				R toneplan.Result `json:"structuredContent"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(line), &resp); err != nil || resp.Result.R.DI == nil || resp.Result.R.DI.Contrast == nil {
+			t.Fatal(line)
+		}
+		search := toneplan.Execute(t.Context(), "search", []byte("{}"))
+		a := search.Assets[0]
+		args := fmt.Sprintf(`{"name":"tone_di_evaluate","arguments":{"selection_id":%q,"mode":"settings","plans":[{"version":1,"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}},{"version":1,"amp":{"id":%q,"sha256":%q,"role":"amp_cab"},"bass_db":-1}]}}`, resp.Result.R.DI.ID, a.ID, a.SHA, a.ID, a.SHA)
+		line = send("tools/call", args)
+		if !strings.Contains(line, "vs_reference") || !strings.Contains(line, "low_balance_db") || strings.Contains(line, "batch") {
+			t.Fatal(line)
+		}
+		if !strings.Contains(send("tools/call", `{"name":"tone_di_analyze","arguments":{"path":"x"}}`), "invalid_request") {
+			t.Fatal("accepted path")
+		}
+		if err := recording.ClearDI(); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(send("tools/call", args), "di_not_selected") {
+			t.Fatal("revocation failed")
+		}
+	}
+	if runTone([]string{"di_analyze", "--json"}, strings.NewReader("{}"), &bytes.Buffer{}) == 0 {
+		t.Fatal("CLI bypass")
+	}
+}

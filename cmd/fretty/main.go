@@ -27,6 +27,8 @@ const usage = `Usage:
   fretty help [COMMAND [SUBCOMMAND]] | -h | --help
   fretty version
   fretty recording list [--limit N]
+  fretty recording select-di
+  fretty recording clear-di
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
   fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
@@ -35,7 +37,7 @@ const usage = `Usage:
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
-  fretty mcp --stdio [--allow-stage]
+  fretty mcp --stdio [--allow-stage] [--allow-di]
   fretty tone guide|search|similar|plan|refine|shape|history|compare --json  (read JSON from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
@@ -117,6 +119,19 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		return 0
 	}
 	if len(args) > 0 && args[0] == "recording" {
+		if len(args) == 2 && (args[1] == "select-di" || args[1] == "clear-di") {
+			var err error
+			if args[1] == "select-di" {
+				err = chooseDI(stdout)
+			} else {
+				err = recording.ClearDI()
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 0
+		}
 		if len(args) > 1 && args[1] == "list" {
 			limit := 10
 			if len(args) == 4 && args[2] == "--limit" {
@@ -148,7 +163,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			args = args[:4]
 		}
 		if len(args) != 4 || args[1] != "play" || args[2] != "--file" || strings.TrimSpace(args[3]) == "" {
-			fmt.Fprintln(stderr, "fretty recording list [--limit N]\nfretty recording play --file PATH [--config PATH]")
+			fmt.Fprintln(stderr, "fretty recording list [--limit N]\nfretty recording select-di\nfretty recording clear-di\nfretty recording play --file PATH [--config PATH]")
 			return 2
 		}
 		if err := playRecording(args[3], path, stdout); err != nil {
@@ -158,12 +173,23 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		return 0
 	}
 	if len(args) > 0 && args[0] == "mcp" {
-		stage := len(args) == 3 && args[2] == "--allow-stage"
-		if (len(args) != 2 && !stage) || args[1] != "--stdio" {
-			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage]")
+		stage, di := false, false
+		valid := len(args) >= 2 && args[1] == "--stdio"
+		for _, flag := range args[min(len(args), 2):] {
+			switch {
+			case flag == "--allow-di" && !di:
+				di = true
+			case flag == "--allow-stage" && !stage:
+				stage = true
+			default:
+				valid = false
+			}
+		}
+		if !valid {
+			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-di]")
 			return 2
 		}
-		if err := tonemcp.Serve(os.Stdin, stdout, stage); err != nil {
+		if err := tonemcp.ServeWithDI(os.Stdin, stdout, stage, di); err != nil {
 			// stdout carries only protocol messages. Hosts log stderr.
 			fmt.Fprintln(stderr, "mcp:", err)
 			return 1
