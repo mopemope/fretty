@@ -109,7 +109,7 @@ func (p *panel) stageMixKey(key string, repeat bool) bool {
 			v := p.controls.Settings()
 			adjustStage(&v.Blocks[i], f.field, key)
 			if err := p.controls.UpdateEffects(v); err != nil {
-				p.saveNotice = effectNotice(err, "Stage unchanged")
+				p.failureNotice(effectNotice(err, "Stage unchanged"))
 			}
 		}
 	default:
@@ -191,6 +191,9 @@ func (p panel) stageMixLines(w, room int) []string {
 		b := edit.Blocks[stage.index]
 
 		values := []string{fmt.Sprintf("%+d dB", b.InDB), fmt.Sprintf("%+d dB", b.OutDB), fmt.Sprintf("%.0f%%", 100*b.Mix)}
+		if f.active && f.row == i && f.field == 2 && math.Abs(float64(b.Mix)*100-math.Round(float64(b.Mix)*100)) > .001 {
+			values[2] = fmt.Sprintf("%.1f%%", b.Mix*100)
+		}
 		if compact && f.active {
 			mode := "MIX ←→"
 			if f.chain {
@@ -214,7 +217,7 @@ func (p panel) stageMixLines(w, room int) []string {
 			if b.Bypass {
 				style = style.Foreground(lipgloss.Color("#aeb7c3"))
 			}
-			if j == 2 && fieldWidth >= 13 {
+			if j == 2 && fieldWidth >= 13 && len(s)+9 <= fieldWidth {
 				n := int(math.Round(float64(b.Mix) * 6))
 				s = strings.Repeat("━", n) + strings.Repeat("─", 6-n) + fmt.Sprintf(" %4s", s)
 			}

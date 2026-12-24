@@ -3,6 +3,7 @@ package tui
 import (
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
@@ -25,9 +26,18 @@ func (p *panel) attachAmp(port *AmpPort) {
 	if port == nil {
 		return
 	}
+	if port.tones.pending.hash != "" {
+		port.tones.used(port.tones.pending)
+		port.tones.pending = namChoice{}
+	}
 	if port.Notice != "" {
 		p.saveNotice, port.Notice = port.Notice, ""
 		p.muteReason = "Load"
+		if strings.HasPrefix(p.saveNotice, "Open failed") {
+			p.failureNotice(p.saveNotice)
+		} else if strings.HasPrefix(p.saveNotice, "Loaded ") || strings.HasSuffix(p.saveNotice, " updated") {
+			p.successNotice(p.saveNotice)
+		}
 	}
 	// The stream opened. Consume the handoff even when the last stage
 	// was removed, so a later load from dry never inherits stale edits.
@@ -98,6 +108,7 @@ func (p panel) changedControls() ampChanges {
 
 // RestoreAmpEdits runs only when opening the replacement stream failed.
 func (a *AmpPort) RestoreAmpEdits() {
+	a.tones.pending = namChoice{}
 	a.resume, a.rollback = a.rollback, nil
 	a.toneNext, a.toneRollback = a.toneRollback, nil
 }

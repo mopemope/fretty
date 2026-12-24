@@ -111,7 +111,7 @@ func (p panel) switchTone(leave bool) (tea.Model, tea.Cmd) {
 	}
 	if p.demoTick == nil && state.edit != p.controls.Settings() {
 		if err := p.controls.UpdateEffects(state.edit); err != nil {
-			p.saveNotice = "Tone switch failed · unchanged"
+			p.failureNotice("Tone switch failed · unchanged")
 			return p, nil
 		}
 	}
@@ -173,7 +173,7 @@ func (p panel) finishTone(msg toneReady) (tea.Model, tea.Cmd) {
 	}
 	p.tone.loading = false
 	if msg.err != nil {
-		p.saveNotice = "Load failed · B edits kept"
+		p.failureNotice("Load failed · B edits kept")
 		return p, nil
 	}
 	return p.restartTone(msg.a, &msg.b, false)

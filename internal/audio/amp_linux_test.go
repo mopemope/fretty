@@ -375,14 +375,14 @@ func TestAmpRestart(t *testing.T) {
 						// The first failed open must restore these unsaved edits.
 						send("2\x1b[C\x1b[A\x1b[D" + "a\x1b[Dao")
 						wait("Club · ")
-						send("\x1b[B\r")
+						send("r\r") // Jump to the Rig even when the cursor was restored.
 						discard()
 						if frame := wait("restored muted"); !strings.Contains(frame, "Unsaved") || !strings.Contains(frame, "[A  +2 dB]  B  -1 dB") {
 							t.Fatal(frame)
 						}
 						send("o")
 						wait("Club · ")
-						send("\x1b[B\r")
+						send("r\r") // Jump to the Rig even when the cursor was restored.
 						discard()
 						wait("Club / RIG")
 						send("S")
@@ -393,7 +393,7 @@ func TestAmpRestart(t *testing.T) {
 						// A monochrome terminal diff can reuse the RIG prefix.
 						send("2\x1b[Co")
 						wait("Club · ")
-						send("\r")
+						send("\x1b[H\r") // Select the first NAM explicitly.
 						discard()
 						wait("restored muted")
 						send("s")
@@ -406,7 +406,7 @@ func TestAmpRestart(t *testing.T) {
 						}
 						send("o")
 						wait("Club · ")
-						send("\r")
+						send("\x1b[H\r") // Select the first NAM explicitly.
 						wait("s Save Rig")
 						want = 9
 					}

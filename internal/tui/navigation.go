@@ -255,6 +255,7 @@ func (p panel) helpBody(w int) []string {
 			}
 			lines = append(lines, "{ } ±10 BPM · Space Tap in Rhythm", "4/4 · Same key stops, other swaps")
 		}
+		lines = append(lines, "= Enter value · mute to type", "Shift+adjust ×5 · muted only", "Ctrl+adjust Fine · when available")
 		lines = append(lines, "─ NAVIGATION", "F1 Go to a panel after closing Help")
 		if p.page == 0 {
 			lines = append(lines, ": Go to · same as F1", "Ctrl+K Commands · mute to type")

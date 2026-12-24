@@ -524,6 +524,7 @@ func (p panel) adopt(msg libraryResult) panel {
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
 	// Workers started after the switch must still stop with the program.
 	next.scanCtx = p.scanCtx
+	next.tones = p.tones
 	next.display, next.midiUnavailable = p.display, p.midiUnavailable
 	if p.practice != nil {
 		next.practice = &practicePanel{player: p.practice.player}

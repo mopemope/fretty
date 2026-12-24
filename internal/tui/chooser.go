@@ -23,6 +23,7 @@ const recordingBlocked = "Stop recording and wait for save"
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
+	tones                 toneHistory
 	resume, rollback      *ampBaseline
 	toneNext              *toneCompare
 	toneRollback          *toneCompare
@@ -84,6 +85,8 @@ const (
 )
 
 type chooser struct {
+	history                              *toneHistory
+	playing                              string
 	pathHint                             string
 	changes                              saveChanges
 	changeTop                            int
@@ -147,6 +150,20 @@ func (p *panel) openChooser(cab bool) tea.Cmd {
 		return nil
 	}
 	p.chooser = &chooser{cab: cab, hasCab: p.amp != nil && p.amp.CabFile != "", rig: p.browser != nil, wait: spinner.New()}
+	if !cab {
+		c := p.chooser
+		c.history = p.tones
+		if p.amp != nil {
+			c.history = &p.amp.tones
+			c.playing = p.amp.ModelFile
+		}
+		if p.rig != nil {
+			c.playing = p.rigSource.RigPath
+		}
+		if c.history != nil {
+			c.query, c.selected = c.history.query, c.history.selected
+		}
+	}
 	if cab && p.rig != nil {
 		p.chooser.cabIndex = p.nextCab(-1, 1)
 		p.chooser.hasCab = p.chooser.cabIndex >= 0
@@ -183,6 +200,7 @@ func (p *panel) cancelChooser() {
 
 func (p *panel) closeChooser() {
 	if c := p.chooser; c != nil {
+		c.rememberTone()
 		if c.cancel != nil {
 			c.cancel()
 		}
@@ -334,6 +352,7 @@ entries:
 		}
 		c.visible = append(c.visible, e.choice)
 	}
+	c.orderTones()
 	c.matches = len(c.visible)
 	if c.editing != "Search" {
 		c.appendActions()
@@ -404,18 +423,24 @@ func (p panel) finishScan(msg scanResult) (tea.Model, tea.Cmd) {
 		c.visible = nil
 		c.entries, c.folder, c.status = msg.entries, msg.folder, ""
 		c.rankChoices()
+		restored := initial && c.selected.hash != "" && c.editing == ""
 		if initial && c.editing == "Search" {
 			// Capture what would have been selected had scanning finished before "/".
 			c.editing = ""
 			c.filter()
 			if len(c.visible) > 0 {
 				c.beforeSearch = c.visible[0]
+				if c.selected.hash != "" {
+					c.beforeSearch = c.selected
+				}
 			}
 			c.editing = "Search"
 		}
 		c.filter()
 		c.list.reset(c.visible)
-		if initial && len(c.visible) > 0 {
+		if restored && c.selected.path == "" {
+			c.status = "Selection changed · ↑↓ to select"
+		} else if initial && c.selected.path == "" && len(c.visible) > 0 && (c.matches > 0 || c.history == nil || c.history.order == 0 && c.query == "") {
 			c.selected = c.visible[0]
 		} else if !initial && c.selected.path == "" {
 			c.status = "Selection changed · ↑↓ to select"
@@ -448,7 +473,7 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	c.loading = false
 	p.refreshRecording()
 	if p.take.Busy() || msg.err != nil {
-		p.saveNotice = "Load failed · previous tone kept"
+		p.failureNotice("Load failed · previous tone kept")
 	}
 	if p.take.Busy() {
 		c.status = recordingBlocked
@@ -482,6 +507,9 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 	}
 	msg.next.Notice = c.loadNotice(msg.next.Preset)
 	msg.next.PreviousAI = p.amp.AI
+	if c.history != nil && c.tab == tabMine && !msg.manual && c.selected.hash != "" {
+		c.history.pending = c.selected
+	}
 	p.amp.Next = &msg.next
 	p.amp.AI = msg.ai
 	p.quitting = true
@@ -768,6 +796,10 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch key {
+	case "f", "s":
+		if c.history != nil && !msg.IsRepeat {
+			c.changeOrder(key)
+		}
 	case "r":
 		if c.hasRigs {
 			for _, choice := range c.visible {
@@ -984,6 +1016,17 @@ func (c *chooser) toneLabel(choice namChoice, w int) string {
 		return choice.path
 	}
 	prefix, name, parent := c.toneParts(choice)
+	if c.history != nil {
+		if c.history.order == 3 {
+			prefix = fmt.Sprintf("%d× ", c.history.Usage[choice.identity()]) + prefix
+		}
+		if c.history.Favorites[choice.identity()] {
+			prefix = "★ " + prefix
+		}
+		if choice.path == c.playing {
+			prefix = "▶ " + prefix
+		}
+	}
 	return rankedLabel(prefix, name, " · "+parent, c.rank[choice], w)
 }
 
@@ -996,7 +1039,7 @@ func rankedLabel(prefix, name, suffix string, rank toneRank, w int) string {
 	if rank.number > 0 {
 		prefix += fmt.Sprintf("#%d ", rank.number)
 	}
-	room := w - len(prefix)
+	room := w - ansi.StringWidth(prefix)
 	if n := ansi.StringWidth(name); n > room {
 		head := ansi.Truncate(name, room/3, "")
 		name = head + ansi.TruncateLeft(name, n-room+ansi.StringWidth(head)+2, "…")
@@ -1344,6 +1387,12 @@ func (p panel) chooserLines(w int, state string) []string {
 	}
 	if !c.cab && !c.rig && c.stage == "" && c.tab == tabMine && c.query == "" && len(c.entries) == 0 && c.scanned && !p.take.Busy() {
 		help = "↑↓  Tab twice → Get NAM  F5 Rescan"
+	}
+	if c.history != nil && len(c.entries) > 0 {
+		extra := "  f ★  s " + toneOrders[c.history.order]
+		if ansi.StringWidth(help+extra) <= w {
+			help += extra
+		}
 	}
 	lines = append(lines, help)
 	return append(lines, strong.Render(footer))
