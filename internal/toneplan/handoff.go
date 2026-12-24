@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 const maxBatches = 8

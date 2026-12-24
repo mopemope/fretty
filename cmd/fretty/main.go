@@ -13,14 +13,14 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
-	"github.com/mopemope/fretty.go/internal/audio"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/diagnostics"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/recording"
-	"github.com/mopemope/fretty.go/internal/tonemcp"
-	"github.com/mopemope/fretty.go/internal/tui"
+	"github.com/mopemope/fretty/internal/audio"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/diagnostics"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/recording"
+	"github.com/mopemope/fretty/internal/tonemcp"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 const usage = `Usage:

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 func TestLibraryOfflineDiscard(t *testing.T) {

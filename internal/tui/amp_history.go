@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // Only the UI owns history. Keep parameter values, never processors, assets,

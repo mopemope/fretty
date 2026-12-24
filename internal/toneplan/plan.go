@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/assetcredit"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/assetcredit"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 const MaxJSON = assetcredit.MaxJSON

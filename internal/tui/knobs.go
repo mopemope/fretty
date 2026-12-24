@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 
 	"charm.land/lipgloss/v2"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 var knobLights = [...]color.Color{mint, brass, coral, violet}

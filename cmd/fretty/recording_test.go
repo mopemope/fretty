@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/recording"
+	"github.com/mopemope/fretty/internal/recording"
 )
 
 func TestRecordingCLI(t *testing.T) {

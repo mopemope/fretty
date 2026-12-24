@@ -3,8 +3,8 @@ package toneplan
 import (
 	"math"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/riff"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/riff"
 )
 
 // ToneSettings are the resolved controls after all edits, before any

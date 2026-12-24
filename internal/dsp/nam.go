@@ -9,7 +9,7 @@ import (
 	"math"
 
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
-	"github.com/mopemope/fretty.go/internal/wavenet"
+	"github.com/mopemope/fretty/internal/wavenet"
 )
 
 type namProcessor interface{ Process(in, out []float32) }

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func mergeRig(t testing.TB) dsp.Rig {

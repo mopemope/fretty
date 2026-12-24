@@ -9,7 +9,7 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 const maxLine = 32 << 10

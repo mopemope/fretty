@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 func mixedFolder(t testing.TB) string {

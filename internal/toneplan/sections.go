@@ -3,7 +3,7 @@ package toneplan
 import (
 	"math"
 
-	"github.com/mopemope/fretty.go/internal/riff"
+	"github.com/mopemope/fretty/internal/riff"
 )
 
 // Section levels combine channel energies without cancelling opposite phases.

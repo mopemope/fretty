@@ -16,9 +16,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	diagread "github.com/mopemope/fretty.go/internal/diagnostics"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	diagread "github.com/mopemope/fretty/internal/diagnostics"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // A pipe consumer may stop reading after the startup prompt. Simulate audio

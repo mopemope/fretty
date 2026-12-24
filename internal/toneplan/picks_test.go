@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 func TestCompareAcrossBatches(t *testing.T) {

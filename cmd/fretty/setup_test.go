@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 // Synthetic devices use the pactl 16/17 JSON field names and types.

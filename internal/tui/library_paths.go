@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 // Build from the active catalog, never from a possibly edited configuration file.

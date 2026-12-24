@@ -21,7 +21,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 const (

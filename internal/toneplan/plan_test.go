@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func fixture(t testing.TB) (string, *library.Catalog, PlanSpec) {

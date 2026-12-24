@@ -7,7 +7,7 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 var chainDirection = map[string]string{"left": "up", "right": "down", "up": "right", "down": "left"}

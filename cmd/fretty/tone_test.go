@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func toneFixture(t *testing.T) string {

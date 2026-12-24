@@ -6,7 +6,7 @@ import (
 	"simd/archsimd"
 	"testing"
 
-	probe "github.com/mopemope/fretty.go/internal/audio/testdata/wave/probe"
+	probe "github.com/mopemope/fretty/internal/audio/testdata/wave/probe"
 )
 
 func vectorModel(t testing.TB, data []byte) *probe.Model {

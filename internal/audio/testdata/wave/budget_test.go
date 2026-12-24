@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 type waveMode struct {

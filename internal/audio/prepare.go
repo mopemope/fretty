@@ -1,8 +1,8 @@
 package audio
 
 import (
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // PrepareNAM loads a standalone capture and applies its session gains before

@@ -6,7 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/assetcredit"
+	"github.com/mopemope/fretty/internal/assetcredit"
 )
 
 // Mock uses a caller-owned loopback fixture. The opener models an explicit

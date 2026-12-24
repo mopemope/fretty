@@ -6,9 +6,9 @@ import (
 	"io"
 	"math"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/riff"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/riff"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func compareRigs(args []string, w, stderr io.Writer) int {

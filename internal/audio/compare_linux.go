@@ -10,11 +10,11 @@ import (
 	"path/filepath"
 
 	"github.com/gen2brain/malgo"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/riff"
-	"github.com/mopemope/fretty.go/internal/tui"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/riff"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 // Render sequentially before opening playback. The callback only reads the

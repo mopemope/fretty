@@ -16,10 +16,10 @@ import (
 	"time"
 
 	"github.com/gen2brain/malgo"
-	"github.com/mopemope/fretty.go/internal/config"
-	compare "github.com/mopemope/fretty.go/internal/diagnostics"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	compare "github.com/mopemope/fretty/internal/diagnostics"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 type libraryScreen chan string

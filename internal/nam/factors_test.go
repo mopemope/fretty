@@ -5,10 +5,10 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/riff"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/riff"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 // Compare the same pinned capture at each factor. This is an offline

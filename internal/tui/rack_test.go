@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func TestRackCache(t *testing.T) {

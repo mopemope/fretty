@@ -13,8 +13,8 @@ import (
 	"unsafe"
 
 	"github.com/gen2brain/malgo"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // miniaudio's PulseAudio ID is a NUL-terminated char[256], not the
