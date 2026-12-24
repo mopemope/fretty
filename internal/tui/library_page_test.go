@@ -195,7 +195,7 @@ func TestLibraryPageHelpBothModes(t *testing.T) {
 		if offline {
 			mode = "Esc / q"
 		}
-		checkLibraryView(t, p, "PgUp/PgDn", "Home/End", mode)
+		checkLibraryView(t, p, "PgUp/PgDn", "Home/End", "F9 Similar", mode)
 		for _, query := range []string{"pgup", "pgdn", "home", "end", "pgdn home", mode} {
 			sendLibrary(&p, '/')
 			for _, r := range query {

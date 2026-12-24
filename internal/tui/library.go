@@ -31,6 +31,7 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 	session.RestoreSelection()
 	session.EnableBackup()
 	model.browser = newBrowser(session, p)
+	defer model.browser.closeSimilar()
 	_, err = tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out)).Run()
 	if saveErr := session.SaveSelection(); saveErr != nil {
 		fmt.Fprintln(out, "Cannot save library state:", saveErr)
@@ -50,6 +51,7 @@ type libraryTab struct {
 }
 
 type browser struct {
+	similar *similarView
 	starter *rigStarter
 	// Only compare identity until the worker returns its private draft.
 	validating             *library.Draft
@@ -133,6 +135,7 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 }
 
 func (b *browser) interruptSwitch() {
+	b.closeSimilar()
 	if b != nil && b.rescanning {
 		// The worker still reads the old catalog. Keep edits blocked until it returns.
 		b.discardRescan = true
@@ -788,6 +791,13 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.openLibrary(key == "g")
 		return p, nil
 	}
+	if b.similar != nil {
+		if key != "q" {
+			b.similarKey(msg)
+			return p, nil
+		}
+		b.closeSimilar()
+	}
 	if b.exitAction != "" {
 		if !msg.IsRepeat {
 			switch key {
@@ -1059,6 +1069,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			b.helpPage = 1
 		}
 		return p, nil
+	}
+	if key == "f9" {
+		return p, p.openSimilar()
 	}
 	if key == "f8" {
 		b.paths = p.rigMap()
@@ -1475,7 +1488,7 @@ func (b *browser) emptySelection(view library.TabView) string {
 }
 
 func (b *browser) showList() bool {
-	return b.starter == nil && b.tone3000 == nil && b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
+	return b.similar == nil && b.starter == nil && b.tone3000 == nil && b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
 }
 
 func (b *browser) lines(w, height int, muted bool) []string {

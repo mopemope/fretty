@@ -96,6 +96,7 @@ Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative 
 | Practice with a local backing track | **Ctrl+P** in Amp or Play · [A–B loops, speed and count-in](docs/practice.md) |
 | Tune, set tempo or record | [Playing](docs/playing.md) · [Click and drums](docs/playing.md#click) · [Recording](docs/playing.md#recording) |
 | Change the signal chain or save a sound | [Amp controls](docs/amp.md) · [Save a Rig](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
+| Find similar local NAMs | [Library F9](docs/rig.md#find-similar-nams) · [CLI and MCP](docs/tone.md#find-similar-local-nams) |
 | Manage Rigs or use footswitches | [Rig Library](docs/rig.md) · [Scenes and setlists](docs/performance.md) · [MIDI](docs/midi.md) |
 | Plan a tone with AI | [AI and MCP](docs/tone.md) · [OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | Investigate performance or contribute | [Diagnostics and benchmarks](docs/bench.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) |

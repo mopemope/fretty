@@ -16,6 +16,8 @@ import (
 func InvalidRequest(operation string) Result {
 	r := Failure(Invalid)
 	switch operation {
+	case "similar":
+		r.Hints = []string{"Use reference with only id and sha256 from a local NAM search, a supported goal and limit 1–5."}
 	case "guide", "prepare":
 		return guideError(Invalid, "check_request", "Check the style, query and confirmed references.")
 	case "compare":
@@ -43,6 +45,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
+	case "similar":
+		return similar(ctx, data)
 	case "history":
 		return history(ctx, data)
 	case "compare":
