@@ -102,7 +102,8 @@ func (s *Session) ReadBackup() (config.Preset, int, error) {
 		return empty, 0, bad
 	}
 	if v.Version != 1 || strings.TrimSpace(v.Name) == "" || !valid(v.InputDB) || !valid(v.OutputDB) ||
-		v.Rig == nil || len(v.Rig.Blocks) > 8 || v.Index < 0 || v.Index >= max(1, len(v.Rig.Blocks)) || v.Rig.Pitch.Validate() != nil {
+		v.Rig == nil || len(v.Rig.Blocks) > 8 || v.Index < 0 || v.Index >= max(1, len(v.Rig.Blocks)) ||
+		v.Rig.Pitch.Validate() != nil || v.Rig.FX.Validate() != nil {
 		return empty, 0, bad
 	}
 	for _, b := range v.Rig.Blocks {

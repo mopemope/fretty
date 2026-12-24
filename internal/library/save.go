@@ -180,12 +180,13 @@ func writeRig(dir, filename string, p config.Preset, importMetadata bool, saved 
 		Input   int               `json:"input_db"`
 		Output  int               `json:"output_db"`
 		Memory  config.GainMemory `json:"gain_memory,omitzero"`
+		FX      dsp.FX            `json:"fx,omitzero"`
 		Pitch   dsp.Pitch         `json:"pitch,omitzero"`
 		Gate    dsp.Gate          `json:"gate"`
 		Master  dsp.Master        `json:"master"`
 		Mixer   *dsp.Mixer        `json:"mixer,omitempty"`
 		Blocks  []dsp.Block       `json:"blocks"`
-	}{1, p.Name, p.InputDB, p.OutputDB, p.GainMemory, p.Rig.Pitch, p.Rig.Gate, p.Rig.Master, p.Rig.Mixer, p.Rig.Blocks})
+	}{1, p.Name, p.InputDB, p.OutputDB, p.GainMemory, p.Rig.FX, p.Rig.Pitch, p.Rig.Gate, p.Rig.Master, p.Rig.Mixer, p.Rig.Blocks})
 	if err != nil {
 		return err
 	}

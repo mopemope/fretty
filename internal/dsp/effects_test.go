@@ -167,6 +167,12 @@ func TestConcurrentEffects(t *testing.T) {
 		for i := range 300 {
 			v := m.Settings()
 			v.Master.Middle = i % 15
+			v.FX = v.FX.WithDefaults()
+			v.FX.Delay.Enabled, v.FX.Delay.Pre = true, i%4 == 0
+			v.FX.Delay.TimeMS = 10 + i
+			v.FX.Chorus.Enabled = i%2 == 0
+			v.FX.Compressor.Enabled = true
+			m.SetDelayTempo(60 + i%100)
 			if i%30 == 0 {
 				v.Pitch = Pitch{Semitones: -(i / 30 % 3), Mix: 1}
 			}

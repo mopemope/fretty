@@ -106,6 +106,9 @@ func (p panel) confirmLines(w int, state string) []string {
 	if changed.pitch {
 		changes = append(changes, fmt.Sprintf("Pitch %+d → %+d st", b.edit.Pitch.Semitones, p.controls.Settings().Pitch.Semitones))
 	}
+	if changed.fx {
+		changes = append(changes, "FX")
+	}
 	if changed.knobs {
 		changes = append(changes, "Gate / EQ")
 	}

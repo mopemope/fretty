@@ -23,8 +23,11 @@ func (m *Mono) ProbeRig() bool {
 		}
 	}
 	remaining := len(x) + 2*m.OversampleDelay() + max(left, right)
-	if p := m.effects.Load(); p != nil && p.shift != nil {
-		remaining += pitchHistory
+	if p := m.effects.Load(); p != nil {
+		if p.shift != nil {
+			remaining += pitchHistory
+		}
+		remaining += p.FX.warmup(m.DelayTempo())
 	}
 	x[0] = .25
 	for remaining > 0 {

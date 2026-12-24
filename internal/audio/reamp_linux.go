@@ -11,6 +11,7 @@ import (
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/toneplan"
 	"github.com/mopemope/fretty/internal/tui"
 )
@@ -31,6 +32,7 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 	var tracks [2][2][]float32
 	var rows [2]toneplan.Comparison
 	peak := 1.0
+	bpm := 0
 	for i, path := range c.Names[:count] {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -39,7 +41,14 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 		if err != nil {
 			return nil, nil, err
 		}
-		tracks[i], rows[i], err = toneplan.RenderLoop(ctx, p, dry, cfg.Audio.AutoNAMDBu)
+		if d := p.Rig.FX.Delay; bpm == 0 && d.Enabled && d.Sync != "" {
+			click, err := library.LoadClick(cfg.OutputDB)
+			if err != nil {
+				return nil, nil, fmt.Errorf("Load rhythm for synced delay: %w", err)
+			}
+			bpm = click.BPM
+		}
+		tracks[i], rows[i], err = toneplan.RenderLoop(ctx, p, dry, cfg.Audio.AutoNAMDBu, bpm)
 		if err != nil {
 			return nil, nil, fmt.Errorf("Rig %q: %w", path, err)
 		}

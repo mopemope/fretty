@@ -73,6 +73,15 @@ func (a *ampState) raisesGain(b *ampState) bool {
 	if b.input > a.input+1 || b.output > a.output+1 {
 		return true
 	}
+	makeup := func(c dsp.Compressor) int {
+		if !c.Enabled {
+			return 0
+		}
+		return c.Makeup
+	}
+	if makeup(b.edit.FX.Compressor) > makeup(a.edit.FX.Compressor)+1 {
+		return true
+	}
 	for i := range a.edit.Blocks {
 		x, y := &a.edit.Blocks[i], &b.edit.Blocks[i]
 		if y.InDB > x.InDB+1 || y.OutDB > x.OutDB+1 {
@@ -145,6 +154,12 @@ func (a *ampState) changeLabel(b *ampState) string {
 		return db("Input", a.input, b.input)
 	case a.output != b.output:
 		return db("Output", a.output, b.output)
+	case x.FX.Delay != y.FX.Delay:
+		return "Digital Delay"
+	case x.FX.Compressor != y.FX.Compressor:
+		return "Compressor"
+	case x.FX.Chorus != y.FX.Chorus:
+		return "Chorus"
 	case x.Pitch != y.Pitch:
 		return fmt.Sprintf("Pitch %+d → %+d st", x.Pitch.Semitones, y.Pitch.Semitones)
 	case x.Gate.Enabled != y.Gate.Enabled:

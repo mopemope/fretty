@@ -30,6 +30,8 @@ func (p panel) screenName() string {
 		return "Chain"
 	case p.stageMix.active:
 		return "Mix"
+	case p.page >= delayPage:
+		return fmt.Sprintf("%s %d/3", p.pageName(), p.page-delayPage+1)
 	case p.page != 0:
 		return fmt.Sprintf("%s %d/4", pageNames[p.page], p.page)
 	default:
@@ -80,6 +82,13 @@ func (p panel) playActions() []string {
 	}
 	if p.rig != nil && p.page == 0 {
 		hint := "e Edit"
+		if p.take.Active || p.take.Preparing {
+			hint += " stops REC"
+		}
+		keys = append(keys, hint)
+	}
+	if p.page == 0 && p.canEditFX() {
+		hint := "F5 FX"
 		if p.take.Active || p.take.Preparing {
 			hint += " stops REC"
 		}
@@ -145,6 +154,8 @@ func (p panel) helpBody(w int) []string {
 		// checks as the key handlers. Only this view's copy changes.
 		p.help = false
 		switch {
+		case p.page >= delayPage:
+			lines = append(lines, "F5 Next FX  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "Sync uses F10 Rhythm tempo", "1/8. = dotted eighth")
 		case p.page != 0:
 			lines = append(lines, "e Next  Esc Back to Amp  j/l Stage", "↑↓ / Tab Select  ←→ Change")
 		case p.stageMix.chain:

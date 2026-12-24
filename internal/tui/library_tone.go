@@ -82,7 +82,7 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 	heading := fmt.Sprintf("Set %d/%d Tab Next set", index+1, len(batches))
 	view := &proposalView{libraryPaths: &libraryPaths{key: "f4", heading: heading}, batch: batch}
 	view.fixed = []string{"Slot   NAM Cab  ΔIN ΔEQ L/M/H dB"}
-	view.text = []string{"ID " + batch.ID, "Pick a number. NAM/Cab are proposed roles. First input and EQ show changes in dB.", "Draft Rig (replaces stages, stage EQ, Gate, Pitch and Mixer)"}
+	view.text = []string{"ID " + batch.ID, "Pick a number. NAM/Cab are proposed roles. First input and EQ show changes in dB.", "Draft Rig (replaces stages, stage EQ, Gate, Pitch, FX and Mixer)"}
 	view.text = append(view.text, describePreset(base)...)
 	for i, s := range batch.Plans {
 		p, err := toneplan.Resolve(c, s, base)
@@ -172,6 +172,9 @@ func proposalLosses(base, next config.Preset) []string {
 	lost := []string{}
 	if old.Gate != fresh.Gate {
 		lost = append(lost, "Gate")
+	}
+	if old.FX.WithDefaults() != fresh.FX.WithDefaults() {
+		lost = append(lost, "FX")
 	}
 	if old.Pitch != fresh.Pitch {
 		lost = append(lost, "Pitch")

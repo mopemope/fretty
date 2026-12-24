@@ -111,6 +111,7 @@ type BlockEdit struct {
 	EQ          EQ
 }
 type Edit struct {
+	FX     FX
 	Pitch  Pitch
 	Gate   Gate
 	Master Master
@@ -122,9 +123,11 @@ type blockParams struct {
 	pre, post  filters
 }
 type plan struct {
-	trim   inputTrim
-	autoDB float64
-	shift  *shifter // prepared off-thread, history owned by processing only
+	buffers fxBuffers
+	comp    compressorParams
+	trim    inputTrim
+	autoDB  float64
+	shift   *shifter // prepared off-thread, history owned by processing only
 	Edit
 	gate   gateParams
 	master filters
@@ -135,7 +138,10 @@ type plan struct {
 func linear(db float64) float64 { return math.Pow(10, db/20) }
 
 func (e Edit) compile(n int) (*plan, error) {
-	p := &plan{Edit: e, count: n}
+	if err := e.FX.Validate(); err != nil {
+		return nil, err
+	}
+	p := &plan{Edit: e, count: n, comp: e.FX.WithDefaults().Compressor.compile()}
 	g := e.Gate
 	if g.Threshold < -100 || g.Threshold > 0 || g.Hold < 0 || g.Hold > 1000 || g.Release < 1 || g.Release > 2000 || g.Range < 0 || g.Range > 100 {
 		return nil, errors.New("Invalid Gate range")
@@ -232,6 +238,7 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool) error {
 			p.params[i].fadeBypass = fadeBypass
 		}
 	}
+	p.prepareFX(old)
 	p.shift = old.shift
 	if e.Pitch != old.Pitch {
 		p.shift = e.Pitch.prepare()

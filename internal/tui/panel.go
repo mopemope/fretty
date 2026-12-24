@@ -155,6 +155,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	model.attachAmp(amp)
 	if click != nil {
 		model.click = click
+		controls.SetDelayTempo(click.BPM)
 	}
 	if comparison == nil && (session == nil || session.MIDIDevice != "") {
 		model.recorder = rec
@@ -548,7 +549,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.rhythmPanelKey(msg)
 			return p, nil
 		}
-		if p.menuOpen && !msg.IsRepeat && p.page == 0 && p.canNavigate() && (key == "f12" || key == "f10" && p.latest != nil) {
+		if p.menuOpen && !msg.IsRepeat && p.page == 0 && p.canNavigate() && (key == "f12" || key == "f10" && p.latest != nil || key == "f5" && p.canEditFX()) {
 			p.menuOpen = false
 		}
 		if key == "f10" && !msg.IsRepeat && p.latest != nil && p.page == 0 && !p.menuOpen && p.rigSlots == nil && p.canNavigate() {
@@ -625,6 +626,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "f1" && p.canNavigate() {
 			if !msg.IsRepeat {
 				p.menuOpen, p.menuIndex = true, p.page
+				if p.page >= delayPage {
+					p.menuIndex = 0
+				}
 				if p.hasTones() && p.rig == nil {
 					p.menuIndex = menuNAM
 				}
@@ -764,13 +768,19 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.knobKey(key, msg.IsRepeat) {
 				return p, nil
 			}
+			if (key == "f5" || key == "e" && p.page >= delayPage) && p.canEditFX() {
+				if !msg.IsRepeat {
+					p.nextFX()
+				}
+				return p, nil
+			}
 			if p.rig != nil && key == "e" {
 				if !msg.IsRepeat {
 					p.goPage((p.page + 1) % len(pageNames))
 				}
 				return p, nil
 			}
-			if p.rig != nil && p.editKey(key) {
+			if (p.rig != nil || p.page >= delayPage) && p.editKey(key) {
 				return p, nil
 			}
 		}

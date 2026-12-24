@@ -78,6 +78,7 @@ func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
 	m.autoReference = m.info.InputLevelDBu
 	p.trim = initialTrim(m.autoReference, false)
 	m.model = nil
+	p.prepareFX(nil)
 	p.shift = edit.Pitch.prepare()
 	m.effects.Store(p)
 	m.sessionNAM = data

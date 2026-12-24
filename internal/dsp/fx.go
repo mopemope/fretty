@@ -1,0 +1,341 @@
+package dsp
+
+import (
+	"errors"
+	"math"
+)
+
+// FX are global Rig controls. Absent groups are bypassed and serialize away.
+type FX struct {
+	Compressor Compressor `json:"compressor,omitzero"`
+	Chorus     Chorus     `json:"chorus,omitzero"`
+	Delay      Delay      `json:"delay,omitzero"`
+}
+
+type Compressor struct {
+	Enabled   bool `json:"enabled"`
+	Threshold int  `json:"threshold_db"`
+	Ratio     int  `json:"ratio"`
+	Attack    int  `json:"attack_ms"`
+	Release   int  `json:"release_ms"`
+	Makeup    int  `json:"makeup_db"`
+}
+
+type Chorus struct {
+	Enabled bool    `json:"enabled"`
+	Rate    float64 `json:"rate_hz"`
+	Depth   int     `json:"depth_percent"`
+	Mix     float32 `json:"mix"`
+}
+
+type Delay struct {
+	Enabled  bool    `json:"enabled"`
+	TimeMS   int     `json:"time_ms"`
+	Sync     string  `json:"sync,omitzero"`
+	Feedback float32 `json:"feedback"`
+	Mix      float32 `json:"mix"`
+	Pre      bool    `json:"pre"`
+}
+
+// WithDefaults supplies starting points for the editor without changing a saved Rig.
+func (f FX) WithDefaults() FX {
+	if f.Compressor == (Compressor{}) {
+		f.Compressor = Compressor{false, -18, 4, 10, 120, 0}
+	}
+	if f.Chorus == (Chorus{}) {
+		f.Chorus = Chorus{false, .8, 40, .3}
+	}
+	if f.Delay == (Delay{}) {
+		f.Delay = Delay{TimeMS: 350, Feedback: .3, Mix: .25}
+	}
+	return f
+}
+
+func (f FX) Validate() error {
+	f = f.WithDefaults()
+	c, h, d := f.Compressor, f.Chorus, f.Delay
+	if c.Threshold < -60 || c.Threshold > 0 || c.Ratio < 1 || c.Ratio > 20 || c.Attack < 1 || c.Attack > 100 || c.Release < 10 || c.Release > 2000 || c.Makeup < -12 || c.Makeup > 12 {
+		return errors.New("invalid compressor threshold, ratio, attack, release or makeup")
+	}
+	if !(h.Rate >= .1 && h.Rate <= 5) || h.Depth < 0 || h.Depth > 100 || !finite(h.Mix) || h.Mix < 0 || h.Mix > 1 {
+		return errors.New("invalid chorus rate, depth or mix")
+	}
+	if d.TimeMS < 1 || d.TimeMS > 1500 || !finite(d.Feedback) || d.Feedback < 0 || d.Feedback > .95 || !finite(d.Mix) || d.Mix < 0 || d.Mix > 1 {
+		return errors.New("invalid delay time, feedback or mix")
+	}
+	switch d.Sync {
+	case "", "1/4", "1/8.", "1/8", "1/16":
+	default:
+		return errors.New("invalid delay subdivision")
+	}
+	return nil
+}
+
+// Delay follows the session tempo even while rhythm playback is stopped.
+func (c *Controls) SetDelayTempo(bpm int) {
+	if bpm >= MinBPM && bpm <= MaxBPM {
+		c.delayBPM.Store(uint32(bpm))
+	}
+}
+
+func (c *Controls) DelayTempo() int {
+	if bpm := c.delayBPM.Load(); bpm != 0 {
+		return int(bpm)
+	}
+	return 120
+}
+
+func (d Delay) Frames(bpm int) int {
+	if bpm < MinBPM || bpm > MaxBPM {
+		bpm = 120
+	}
+	sixteenths := 0
+	switch d.Sync {
+	case "1/4":
+		sixteenths = 4
+	case "1/8.":
+		sixteenths = 3
+	case "1/8":
+		sixteenths = 2
+	case "1/16":
+		sixteenths = 1
+	default:
+		return d.TimeMS * 48
+	}
+	const framesPerMinute = 48000 * 60
+	return (sixteenths*(framesPerMinute/4) + bpm/2) / bpm
+}
+
+// Prime the first repeat and the longest modulated tap. Do not wait for
+// feedback to decay before a live switch or an offline smoke test.
+func (f FX) warmup(bpm int) int {
+	n := 0
+	if d := f.Delay; d.Enabled && d.Mix > 0 {
+		n += d.Frames(bpm)
+	}
+	if h := f.Chorus; h.Enabled && h.Mix > 0 {
+		n += chorusCenter + (h.Depth*chorusExcursion+99)/100
+	}
+	return n
+}
+
+type compressorParams struct{ threshold, exponent, attack, release, makeup float64 }
+
+func (c Compressor) compile() compressorParams {
+	return compressorParams{linear(float64(c.Threshold)), 1/float64(c.Ratio) - 1,
+		-math.Expm1(-1 / (48 * float64(c.Attack))), -math.Expm1(-1 / (48 * float64(c.Release))), linear(float64(c.Makeup))}
+}
+
+// Only the processing thread touches samples. The control thread copies
+// pointers across edits, allocating each route only on its first use.
+type fxBuffers struct {
+	pre          []float32
+	post, chorus [2][]float32
+}
+
+func (p *plan) prepareFX(old *plan) {
+	if old != nil {
+		p.buffers = old.buffers
+	}
+	b := &p.buffers
+	const maxFrames = 1500 * 48
+	if d := p.FX.Delay; d.Enabled {
+		if d.Pre && b.pre == nil {
+			b.pre = make([]float32, maxFrames)
+		}
+		if !d.Pre && b.post[0] == nil {
+			for i := range b.post {
+				b.post[i] = make([]float32, maxFrames)
+			}
+		}
+	}
+	if p.FX.Chorus.Enabled && b.chorus[0] == nil {
+		for i := range b.chorus {
+			b.chorus[i] = make([]float32, 1024)
+		}
+	}
+}
+
+// A new target starts from the last rendered value, even on rapid reversals.
+type fxRamp struct {
+	value, target float64
+	left          int
+}
+
+func (r *fxRamp) set(v float64, live bool) {
+	if !live {
+		*r = fxRamp{value: v, target: v}
+	} else if r.target != v {
+		r.target, r.left = v, fadeSamples
+	}
+}
+
+func (r *fxRamp) next() float64 {
+	if r.left > 0 {
+		r.value += (r.target - r.value) / float64(r.left)
+		r.left--
+	}
+	return r.value
+}
+
+type fxState struct {
+	live            bool
+	compMix, makeup fxRamp
+	reduction       float64
+	pre             delayState
+	post            [2]delayState
+	chorus          [2]chorusState
+}
+
+func (s *fxState) compress(x []float32, enabled bool, p compressorParams) {
+	if !enabled && s.compMix.value == 0 {
+		return
+	}
+	target := 0.
+	if enabled {
+		target = 1
+	}
+	s.compMix.set(target, s.live)
+	s.makeup.set(p.makeup, s.live && s.compMix.value > 0)
+	for i, v := range x {
+		// Peak detector, hard knee. Smooth gain reduction independently of makeup.
+		reduction := 0.
+		if a := math.Abs(float64(v)); a > p.threshold {
+			reduction = 1 - math.Pow(a/p.threshold, p.exponent)
+		}
+		k := p.release
+		if reduction > s.reduction {
+			k = p.attack
+		}
+		s.reduction += (reduction - s.reduction) * k
+		x[i] = v * float32(1+s.compMix.next()*((1-s.reduction)*s.makeup.next()-1))
+		if !enabled && s.compMix.left == 0 {
+			s.reduction = 0
+			return
+		}
+	}
+}
+
+// Invalidate in constant time. Stale samples remain unreachable until overwritten.
+type tapHistory struct{ write, valid int }
+
+func (h *tapHistory) read(buf []float32, n int) float32 {
+	if n > h.valid {
+		return 0
+	}
+	i := h.write - n
+	if i < 0 {
+		i += len(buf)
+	}
+	return buf[i]
+}
+
+func (h *tapHistory) push(buf []float32, v float32) {
+	buf[h.write] = v
+	h.write++
+	if h.write == len(buf) {
+		h.write = 0
+	}
+	if h.valid < len(buf) {
+		h.valid++
+	}
+}
+
+type delayState struct {
+	tapHistory
+	mix, feedback           fxRamp
+	tap, nextTap, remaining int
+}
+
+func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, live bool) bool {
+	if !enabled && s.mix.value == 0 && s.valid == 0 {
+		return true
+	}
+	if !enabled && s.mix.value == 0 {
+		*s = delayState{}
+		return true
+	}
+	mix := d.Mix
+	if !enabled {
+		mix = 0
+	}
+	s.mix.set(float64(mix), live)
+	s.feedback.set(float64(d.Feedback), s.tap != 0)
+	if s.tap == 0 {
+		s.tap = frames
+	}
+	for i, v := range x {
+		// Crossfade fixed taps instead of sweeping pitch. Finish the current
+		// transition before accepting another target, even within a block.
+		if enabled && s.remaining == 0 && s.tap != frames {
+			s.nextTap, s.remaining = frames, fadeSamples
+		}
+		wet := s.read(buf, s.tap)
+		if s.remaining > 0 {
+			s.remaining--
+			k := float32(s.remaining) / fadeSamples
+			wet = wet*k + s.read(buf, s.nextTap)*(1-k)
+			if s.remaining == 0 {
+				s.tap = s.nextTap
+			}
+		}
+		echo := v + wet*float32(s.feedback.next())
+		if !finite(echo) {
+			return false
+		}
+		s.push(buf, echo)
+		w := float32(s.mix.next())
+		x[i] = v*(1-w) + wet*w
+		if !enabled && s.mix.left == 0 {
+			*s = delayState{}
+			break
+		}
+	}
+	return true
+}
+
+const (
+	chorusCenter    = 12 * 48
+	chorusExcursion = 8 * 48
+)
+
+type chorusState struct {
+	tapHistory
+	mix, depth fxRamp
+	phase      float64
+}
+
+func (s *chorusState) process(x, buf []float32, h Chorus, live bool) {
+	if !h.Enabled && s.mix.value == 0 && s.valid == 0 {
+		return
+	}
+	if !h.Enabled && s.mix.value == 0 {
+		*s = chorusState{}
+		return
+	}
+	mix := h.Mix
+	if !h.Enabled {
+		mix = 0
+	}
+	s.mix.set(float64(mix), live)
+	s.depth.set(float64(h.Depth)*.01*chorusExcursion, s.valid > 0)
+	step := 2 * math.Pi * h.Rate / 48000
+	for i, v := range x {
+		// 12 ms centre, up to ±8 ms. Interpolate adjacent samples at the fractional tap.
+		delay := chorusCenter + s.depth.next()*math.Sin(s.phase)
+		n := int(delay)
+		f := float32(delay - float64(n))
+		wet := s.read(buf, n)*(1-f) + s.read(buf, n+1)*f
+		s.phase += step
+		if s.phase >= 2*math.Pi {
+			s.phase -= 2 * math.Pi
+		}
+		s.push(buf, v)
+		w := float32(s.mix.next())
+		x[i] = v*(1-w) + wet*w
+		if !h.Enabled && s.mix.left == 0 {
+			*s = chorusState{}
+			break
+		}
+	}
+}

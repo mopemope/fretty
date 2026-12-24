@@ -52,6 +52,9 @@ func (p *panel) editKey(key string) bool {
 		e.editNotice = "Reset gain in Playing"
 		return true
 	case "j", "l":
+		if e.page >= delayPage {
+			return true
+		}
 		n := len(e.rig.Blocks)
 		e.block = (e.block + n + map[string]int{"j": -1, "l": 1}[key]) % n
 	case "up", "down", "tab", "shift+tab":
@@ -94,6 +97,9 @@ func on(x bool) string {
 
 // The selected field uses the same mapping for display and adjustment.
 func (e *editor) parameter(v *dsp.Edit, d int) string {
+	if e.page >= delayPage {
+		return e.fxParameter(&v.FX, d)
+	}
 	b, g, m := &v.Blocks[e.block], &v.Gate, &v.Master
 	adjust := func(name string, p *int, unit string) string {
 		*p += d
@@ -191,22 +197,32 @@ func branchLabel(branch string) string {
 var pageNames = [...]string{"Amp", "Rig", "Gate", "EQ", "Master"}
 
 func (e editor) fieldCount() int {
+	if e.page >= delayPage {
+		return [...]int{6, 6, 4}[e.page-delayPage]
+	}
 	return [...]int{0, 4, 5, 6, 4}[e.page]
 }
 
 // Draw from a copy so listing another field cannot change the edit target.
 func (e editor) fieldRows(w, available int, c *dsp.Controls) []string {
 	v := c.Settings()
+	field := func() string {
+		if e.page == delayPage && e.field == 2 && v.FX.Delay.Sync != "" {
+			bpm := c.DelayTempo()
+			return fmt.Sprintf("Time  %.1f ms @ %d BPM", float64(v.FX.Delay.Frames(bpm))/48, bpm)
+		}
+		return e.parameter(&v, 0)
+	}
 	n := e.fieldCount()
 	if available < n {
 		position := fmt.Sprintf("  %d/%d", e.field+1, n)
-		return []string{accent.Render(ansi.Truncate("› "+e.parameter(&v, 0), w-len(position), "…") + position)}
+		return []string{accent.Render(ansi.Truncate("› "+field(), w-len(position), "…") + position)}
 	}
 	selected := e.field
 	rows := make([]string, n)
 	for i := range rows {
 		e.field = i
-		value := e.parameter(&v, 0)
+		value := field()
 		rows[i] = "  " + value
 		if i == selected {
 			rows[i] = accent.Render("› " + value)
@@ -217,7 +233,7 @@ func (e editor) fieldRows(w, available int, c *dsp.Controls) []string {
 
 func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, detail, keys string) {
 	v := c.Settings()
-	page := pageNames[e.page]
+	page := e.pageName()
 
 	keys = "↑↓ Select   ←→ Change"
 	if e.page == 1 || e.page == 3 {
@@ -238,6 +254,16 @@ func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, detail, keys
 		}
 	} else {
 		stage = page + " All"
+		if e.page >= delayPage {
+			keys = "F5 Next   " + keys
+			stage = page + "  " + on(v.FX.Delay.Enabled)
+			switch e.page {
+			case compressorPage:
+				stage = page + "  " + on(v.FX.Compressor.Enabled)
+			case chorusPage:
+				stage = page + "  " + on(v.FX.Chorus.Enabled)
+			}
+		}
 		summary, detail = "", ""
 	}
 	if e.editNotice != "" {
