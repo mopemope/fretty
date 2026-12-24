@@ -600,6 +600,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if p.canSearchTones() {
 					return p.searchTones()
 				}
+				// Absorb any following search text, including unmute and quit.
+				p.inputNotice = "Search unavailable here"
+				return p, nil
 			case "ctrl+s":
 				key = "s"
 			}

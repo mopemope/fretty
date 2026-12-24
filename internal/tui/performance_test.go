@@ -1,13 +1,15 @@
 package tui
 
 import (
-	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty/internal/library"
-	"github.com/mopemope/fretty/internal/recording"
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/practice"
+	"github.com/mopemope/fretty/internal/recording"
 )
 
 func commandKey(p *panel, k rune) tea.Cmd {
@@ -152,5 +154,63 @@ func TestDisplayOptionsAndDryStart(t *testing.T) {
 	sendLibrary(&p, tea.KeyEnter)
 	if p.contentWidth() != 75 || !strings.Contains(p.View().Content, "\x1b[1;97;40m") {
 		t.Fatal(p.display)
+	}
+}
+
+func TestUnavailableToneSearchIsolatesTyping(t *testing.T) {
+	p := ampPanel("")
+	p.amp.Disabled = "Switching unavailable"
+	commandKey(&p, 'f')
+	showKeys(&p, 'u', 'q', tea.KeyEnter)
+	if !p.muted || p.quitting || p.chooser != nil || p.inputNotice == "" {
+		t.Fatal("search text reached Amp", p.View().Content)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if p.inputNotice != "" {
+		t.Fatal("Esc did not dismiss search notice")
+	}
+}
+
+func TestPaletteSaveDuringRecordingWrite(t *testing.T) {
+	p := dirtyAmp(t)
+	p.practice = &practicePanel{player: new(practice.Player)}
+	p.take = recording.Status{Saving: true}
+	commandKey(&p, 'k')
+	showKeys(&p, []rune("save")...)
+	items := p.commands()
+	if len(items) != 1 || items[0].key != "s" {
+		t.Fatalf("save matched unrelated commands: %+v", items)
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	if p.palette == nil || p.chooser != nil {
+		t.Fatal("opened save before write finished")
+	}
+	p.take = recording.Status{}
+	sendLibrary(&p, tea.KeyEnter)
+	if p.chooser == nil || !p.chooser.saveRig {
+		t.Fatal("lost selected command")
+	}
+}
+
+func TestPaletteAmpClearsEditFocus(t *testing.T) {
+	p := dirtyAmp(t)
+	sendLibrary(&p, tea.KeyF12)
+	commandKey(&p, 'k')
+	showKeys(&p, 'a', 'm', 'p')
+	if items := p.commands(); len(items) != 1 || items[0].label != "F12 Amp" {
+		t.Fatal(items)
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	if p.playView {
+		t.Fatal("F12 Amp did not leave Play")
+	}
+	for _, key := range []rune{'1', 'x', tea.KeyEnter} {
+		p := dirtyAmp(t)
+		showKeys(&p, tea.KeyF12, key)
+		commandKey(&p, 'k')
+		showKeys(&p, 'a', 'm', 'p', tea.KeyEnter)
+		if p.knob != 0 || p.stageMix.active || p.playView || p.palette != nil {
+			t.Fatal("Amp left edit focus active", key)
+		}
 	}
 }

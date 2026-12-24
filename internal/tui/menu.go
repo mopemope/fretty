@@ -7,6 +7,7 @@ import (
 
 // Keep destinations in fixed positions even if availability changes.
 const (
+	waitForSave = " · wait for save"
 	menuNAM     = -1
 	menuTuner   = len(pageNames)
 	menuLibrary = menuTuner + 1
@@ -53,7 +54,7 @@ func (p panel) menuChoices() []menuChoice {
 	add := func(id int, label, key string, wait bool) {
 		blocked := wait && p.take.Busy()
 		if blocked {
-			label += " · wait for save"
+			label += waitForSave
 		}
 		items = append(items, menuChoice{id, label, key, blocked})
 	}
@@ -176,7 +177,9 @@ func (p *panel) menuKey(key string, repeat bool) {
 			return
 		}
 		p.menuOpen = false
-		if p.menuIndex == 0 && p.playingView() {
+		if p.menuIndex == 0 {
+			p.knob = 0
+			p.stageMix = stageMixFocus{}
 			p.setPlayView(false)
 		}
 		if p.menuIndex == p.page {

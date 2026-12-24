@@ -40,11 +40,16 @@ type commandItem struct {
 func (p panel) commands() []commandItem {
 	var result []commandItem
 	add := func(item commandItem) {
-		if helpMatches(item.label, p.palette.query) {
+		// Recording completion must not change matches or shift the selected command.
+		if helpMatches(strings.TrimSuffix(item.label, waitForSave), p.palette.query) {
 			result = append(result, item)
 		}
 	}
 	for _, item := range p.menuChoices() {
+		// Keep the searchable F12 Amp entry when both destinations lead to Amp.
+		if item.id == 0 && p.playingView() {
+			continue
+		}
 		if item.id == menuFX || item.id == menuNAM && p.amp != nil && p.amp.Disabled != "" {
 			continue
 		}
@@ -59,7 +64,7 @@ func (p panel) commands() []commandItem {
 	if p.canSaveRig() {
 		wait := ""
 		if p.take.Busy() {
-			wait = " · wait for save"
+			wait = waitForSave
 		}
 		save := "Save Rig"
 		if p.hasSavedRig() {
