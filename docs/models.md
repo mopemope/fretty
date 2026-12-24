@@ -13,6 +13,14 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), run `f
 
 ### Find a sound
 
+From Amp or Play, Ctrl+F opens search directly when available. In **My Tones**, finish typing with Enter before using the list shortcuts. The cursor marks your selection and ▶ marks the loaded file.
+
+- Press `f` to add or remove ★ on the selected file. Press `s` to cycle **All → Favorites → Recent → Frequent → All**. On Amp, `s` opens Rig save.
+- **Recent** lists up to 32 distinct files, newest first. **Frequent** shows load counts and sorts by them. Only successful direct loads count. Failed opens and Library stage selections do not count.
+- If a file seems missing, return to **All** and clear the search with `/`, Ctrl+U, Enter. Reopening My Tones in the same session restores your search and selection.
+
+Favorites, recent files and counts are stored in `$XDG_STATE_HOME/fretty/tone-usage.json` (normally `~/.local/state/fretty/tone-usage.json`). The file identifies each tone by a hash of its path and content digest. Moving or editing the file gives it a new identity. Raw paths and search terms stay out of this file.
+
 My Tones lists captures from `model_dir` and saved Rigs from `rig_dir` (the working directory if `rig_dir` is unset). Press F5 to refresh both lists. A changed or missing selection needs a new choice.
 
 - If you request a text field while live, press `m` to mute and open it or Enter or Esc to cancel. Inside the field, `m` and `q` are text.

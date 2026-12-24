@@ -6,15 +6,32 @@ English · [日本語](README.ja.md)
 
 [Silent demo](#try-without-audio) · [Install](#install-on-linux) · [Connect your guitar](#play-through-your-own-hardware) · [Guides](#guides) · [Troubleshooting](#troubleshooting)
 
+![FretTTY silent demo showing the Sunset Crunch pedal, amp and cab, Gate and EQ, level meters and shortcuts](docs/images/amp-demo.png)
+
+*Amp view in a 112×28 terminal. The numbers in brackets are toggle keys. Press `5` to bypass Gold Drive and press it again to bring it back.*
+
 ## Try without audio
 
-From the source root, run `make demo` with GNU Make, [Go 1.27.5 or newer](go.mod) and an interactive terminal (minimum 38×10, 80×24 for one column or 100×28 for two). The first build may download Go modules.
+Run this from the source root with GNU Make, [Go 1.27.5 or newer](go.mod) and an interactive terminal. The first build may download Go modules.
 
-The demo uses synthetic input and never opens audio devices. Press `u` to animate the POST meter, `o` to choose a fictional tone, `:` or F1 for Go to and `?` for help. Press `q` to quit. [Try the demo exercises](docs/demo.md) to build and save a Rig for the session.
+```sh
+make demo
+```
 
-Press **Ctrl+K** on Amp or Play to search commands. Mute before typing. Muting stops recording. Try `theme` or `density` in the demo and press Enter to cycle the setting. At 120×32, Amp also shows unsaved changes. See [display settings and shortcuts](docs/amp.md#navigation).
+The demo uses synthetic input and never opens an audio device. It starts muted. Press `u` to see the POST meter move as in the screenshot. Try 100×28 or larger for two columns, 80×24 for one column or 38×10 at minimum.
 
-Open **Ctrl+G** on Amp or Play to save display preferences and customize seven sound shortcuts. Mute before assigning keys. Press **s** to save, **Esc** to cancel or **0** then **s** to restore defaults.
+| Try it in the demo | Default keys |
+|---|---|
+| Choose a fictional tone | `o`, then ↑/↓ and Enter |
+| Set the input gain to −3 dB | `m` to mute, ↑ to select INPUT, `=`, type `-3`, then Enter |
+| Switch between Amp and [Play](docs/playing.md#levels-and-play-view) | F12 |
+| Find a command or see the current keys | Ctrl+K for commands, `?` for help, F1 or `:` for navigation |
+| Save [display preferences and shortcut assignments](docs/amp.md#display-and-shortcut-preferences) | Ctrl+G, then `s` to save or Esc to cancel |
+| Quit | `q`, then confirm discard if prompted |
+
+Mute before typing or assigning keys. In a live session, muting stops recording. [Demo Rigs](docs/demo.md) disappear on exit. Saved display preferences and shortcuts carry over to future sessions.
+
+With local files, use Ctrl+F to [search My Tones](docs/models.md#find-a-sound) where available. Press `f` there to star a file or `s` to cycle views. Back on Amp, `s` or Ctrl+S opens Rig save.
 
 ## Install on Linux
 

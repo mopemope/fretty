@@ -6,6 +6,8 @@
 
 Check for silence and pluck softly while **Muted**. PRE shows the input before software gain. If PRE clips, lower the gain on the interface. Once the level is safe, press `u` to play. Watch POST for clipping at the final output. Press `m` to mute. This discards pending Cab and Room IR tails. Models and filters can still ring briefly after unmuting.
 
+The wide display shows the current PRE level as **NO SIGNAL**, **Low**, **OK** or **Hot**. See [meter ranges](amp.md#navigation). If NOW has fallen but CLIP remains, check the held MAX before clearing it. [Simple meters](amp.md#display-and-shortcut-preferences) keep the bar and warnings while hiding the extra NOW number and scale.
+
 The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yellow starts at −6 dBFS and red indicates clipping. As the bar falls, a thin marker (▎) holds the MAX position until you press `r`. The MAX number and CLIP warning remain readable without color.
 
 | On Amp | Action |
@@ -19,6 +21,8 @@ The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yel
 | F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. At 100×28 the performance view shows MIDI status and effect switches. With Show, A/B/C cards mark the matching scene and the next song includes its Rig when available. Use F12 again to return to Amp. After selecting a knob, Chain or Mix, F12 returns directly to Play. |
 | Esc | Release a selected knob, then leave Play view. |
 | `q` | Quit outside text entry. |
+
+In the wide Play view, follow the tempo and highlighted beat while the rhythm runs. **COUNT IN** precedes the first numbered **BAR** when count-in is enabled. With a [setlist](performance.md#arrange-songs), **Next (locked)** keeps the upcoming song visible while recording or saving blocks song changes. Stop recording with `v` and wait for saving to finish before switching.
 
 **Switching windows can leave the guitar and rhythm playing.** Press `m` first for silence. Amp, Play, Help on Amp and Rhythm continue playing in the background. Tones, Go to and Tuner mute on reported focus loss. Recording stops on focus loss even when the guitar stays live. Shrinking below 38×10 mutes audio. Returning to the terminal never unmutes it.
 
