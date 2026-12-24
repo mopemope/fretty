@@ -283,7 +283,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 				var r toneplan.Result
 				if s.options.Profile && t.operation == "profile" {
 					r = toneplan.ProfileResult(p.Args)
-				} else if s.options.DI && (t.operation == "di_analyze" || t.operation == "di_evaluate") {
+				} else if s.options.DI && (t.operation == "di_analyze" || t.operation == "di_evaluate" || t.operation == "di_match") {
 					r = toneplan.ExecuteDI(ctx, t.operation, p.Args)
 				} else {
 					r = s.execute(ctx, t.operation, p.Args)

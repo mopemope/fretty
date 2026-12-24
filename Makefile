@@ -58,7 +58,7 @@ DESTDIR ?=
 FRETTY ?= $(BINDIR)/fretty
 export BINDIR DESTDIR FRETTY
 
-TONE_COMMANDS := tone-search tone-plan tone-evaluate tone-refine tone-shape tone-history tone-compare tone-similar
+TONE_COMMANDS := tone-search tone-plan tone-evaluate tone-refine tone-shape tone-history tone-compare tone-similar tone-match
 .PHONY: install install-go install-offline $(TONE_COMMANDS) tone-mcp
 install-go: private override export CGO_ENABLED = 1
 install-offline: private override export CGO_ENABLED = 0

@@ -82,7 +82,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 			case 3:
-				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape", "tone_history", "tone_compare", "tone_similar"}
+				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape", "tone_history", "tone_compare", "tone_similar", "tone_match"}
 				if stage {
 					want = append(want, "tone_stage", "tone_prepare")
 				}
@@ -337,6 +337,7 @@ func TestPromptDiscovery(t *testing.T) {
 			`{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"refine-tone"}}`,
 			`{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"compare-tones"}}`,
 			`{"jsonrpc":"2.0","id":8,"method":"prompts/get","params":{"name":"similar-tones"}}`,
+			`{"jsonrpc":"2.0","id":9,"method":"prompts/get","params":{"name":"match-tone"}}`,
 			`{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"first-tone","arguments":{"query":"secret"}}}`,
 			`{"jsonrpc":"2.0","id":7,"method":"prompts/get","params":{"name":"secret"}}`}
 		var out bytes.Buffer

@@ -70,7 +70,8 @@ func TestDIMCP(t *testing.T) {
 		if strings.Contains(send("prompts/list", "{}"), "my-playing-tone") != allow {
 			t.Fatal("prompt scope")
 		}
-		if strings.Contains(send("tools/list", "{}"), "tone_di_evaluate") != allow {
+		list := send("tools/list", "{}")
+		if strings.Contains(list, "tone_di_match") != allow || strings.Contains(list, "tone_di_evaluate") != allow {
 			t.Fatal("tool scope")
 		}
 		analyze := `{"name":"tone_di_analyze","arguments":{}}`
@@ -92,6 +93,17 @@ func TestDIMCP(t *testing.T) {
 		search := toneplan.Execute(t.Context(), "search", []byte("{}"))
 		a := search.Assets[0]
 		args := fmt.Sprintf(`{"name":"tone_di_evaluate","arguments":{"selection_id":%q,"mode":"settings","plans":[{"version":1,"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}},{"version":1,"amp":{"id":%q,"sha256":%q,"role":"amp_cab"},"bass_db":-1}]}}`, resp.Result.R.DI.ID, a.ID, a.SHA, a.ID, a.SHA)
+		amp := fmt.Sprintf(`{"id":%q,"sha256":%q,"role":"amp_cab"}`, a.ID, a.SHA)
+		matchArgs := fmt.Sprintf(`{"selection_id":%q,"base":{"version":1,"amp":%s},"target":{"version":1,"amp":%s,"bass_db":3}}`, resp.Result.R.DI.ID, amp, amp)
+		match := `{"name":"tone_di_match","arguments":` + matchArgs + "}"
+		if line := send("tools/call", match); !strings.Contains(line, "distance_db") || !strings.Contains(line, "selected_di") || strings.Contains(line, "batch") {
+			t.Fatal(line)
+		}
+		for _, op := range []string{"di_match", "match"} {
+			if r := toneplan.Execute(t.Context(), op, []byte(matchArgs)); r.Code != "invalid_request" {
+				t.Fatal(r)
+			}
+		}
 		line = send("tools/call", args)
 		if !strings.Contains(line, "vs_reference") || !strings.Contains(line, "low_balance_db") || strings.Contains(line, "batch") {
 			t.Fatal(line)
@@ -102,7 +114,7 @@ func TestDIMCP(t *testing.T) {
 		if err := recording.ClearDI(); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(send("tools/call", args), "di_not_selected") {
+		if !strings.Contains(send("tools/call", match), "di_not_selected") || !strings.Contains(send("tools/call", args), "di_not_selected") {
 			t.Fatal("revocation failed")
 		}
 	}

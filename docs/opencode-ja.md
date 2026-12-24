@@ -121,6 +121,12 @@ AI と共有する場合は起動引数を `["mcp","--stdio","--allow-profile"]`
 
 承認後の `tone_stage` は元の設定案を合成リフで再確認し、設定だけを AI タブに渡します。DI の録音や測定結果は渡しません。[測定仕様](tone.md#compare-on-my-playing)
 
+### 目標の音色に近づける
+
+> 今の候補を基準に、別の候補「Sunset Clean」を目標にして tone_match で比べて。アンプとキャビネットは変えずに、EQ と Gain の提案と調整前後の差を教えて。まだ適用しないで。
+
+`match-tone` からも開始できます。基準と目標にはライブラリ内の音色案を指定します。既定は同じ合成 DI での比較です。自分の演奏を使うには `--allow-di` を有効にし、録音を選んで「選択した DI で tone_di_match を使って」と伝えます。差は候補から目標を引いた値で、音量差は評価から除きます。改善がなければ元の案だけを返します。[入力例と評価方法](tone.md#tone-matching)も参照してください。
+
 ### 手元の NAM から似た音を探す
 
 > 「Sunset Clean」に近い音で、もう少し低音が締まっていて、ピッキングの強弱が出る NAM を探して。tone_search で基準を確認してから tone_similar の tighter_responsive で全ページを調べて、上位3件の違いを教えて。まだ送らないで。
@@ -220,6 +226,6 @@ Library の **F4** は候補を draft に入れる操作です。Amp での試�
 
 ## うまくいかないとき
 
-- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。既定は11ツールです。`--allow-stage` と `--allow-di` でそれぞれ2ツールずつ、`--allow-profile` で1ツール増えます。
+- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。既定は12ツールです。`--allow-stage` で2ツール、`--allow-di` で3ツール、`--allow-profile` で1ツール増えます。
 - **No AI proposals** の場合は、OpenCode と FretTTY が同じユーザー、XDG 設定、キャッシュを使っているか確認します。候補は24時間有効です。Library セッションでは [F4 で下書きに取り込む](tone.md#optional-f4-handoff)方式になります。
 - **unavailable** の場合は、ファイルの移動や変更を確認します。Downloads の場合は `tone_downloads` で選び直してから、もう一度準備します。

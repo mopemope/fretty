@@ -66,6 +66,19 @@ func TestToneCLI(t *testing.T) {
 	if r.Count != 1 {
 		t.Fatal(r)
 	}
+	amp := fmt.Sprintf(`{"id":%q,"sha256":%q,"role":"amp_cab"}`, a.ID, a.SHA)
+	input := fmt.Sprintf(`{"base":{"version":1,"amp":%s},"target":{"version":3,"amp":%s,"middle_db":3}}`, amp, amp)
+	_, fit := call(input, "match", "--json")
+	if fit.Code != "ok" || fit.Count != 2 || fit.Match == nil || fit.PlanResult == nil || fit.Batch != "" {
+		t.Fatal(fit)
+	}
+	payload, err := json.Marshal(fit.PlanResult)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, eval := call(string(payload), "evaluate", "--json"); eval.Code != "ok" || len(eval.Measurements) != 2 {
+		t.Fatal(eval)
+	}
 	_, r = call(plan, "evaluate", "--json", "--stage")
 	if r.Batch == "" || len(r.Measurements) != 1 {
 		t.Fatal(r)

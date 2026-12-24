@@ -111,11 +111,20 @@ func diError(err error) Result {
 // dispatches by operation name without the MCP session's DI permission.
 func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 	var q diRequest
+	var selected struct {
+		matchRequest
+		ID string `json:"selection_id"`
+	}
 	switch op {
 	case "di_analyze":
 		if Decode(data, &struct{}{}) != nil {
 			return InvalidRequest(op)
 		}
+	case "di_match":
+		if Decode(data, &selected) != nil || !recording.ValidSelectionID(selected.ID) || selected.Base.Version == 0 || selected.Target.Version == 0 {
+			return InvalidRequest(op)
+		}
+		q.ID = selected.ID
 	case "di_evaluate":
 		if Decode(data, &q) != nil || !q.valid() {
 			return InvalidRequest(op)
@@ -145,6 +154,9 @@ func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 	}
 	if ctx.Err() != nil {
 		return Failure(cancelled)
+	}
+	if op == "di_match" && r.Code == "ok" {
+		r = selected.run(ctx, dry, windows, r)
 	}
 	if op == "di_evaluate" && r.Code == "ok" {
 		r = q.evaluate(ctx, dry, windows, r)
