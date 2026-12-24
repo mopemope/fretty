@@ -46,6 +46,10 @@ func TestMatch(t *testing.T) {
 	if bad := run(conflict, evaluationRiff()); bad.Code != Unknown.Error() || bad.PlanResult != nil {
 		t.Fatal(bad)
 	}
+	conflict.Amp.ID = downloadPrefix + conflict.Amp.ID
+	if bad := run(conflict, evaluationRiff()); bad.Code != Invalid.Error() {
+		t.Fatal(bad)
+	}
 	target.Amp.SHA = "stale"
 	if bad := run(target, evaluationRiff()); bad.Code == "ok" || bad.PlanResult != nil {
 		t.Fatal(bad)

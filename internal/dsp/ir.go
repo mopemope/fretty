@@ -253,6 +253,22 @@ func (f *fir) scalar(x []float32) {
 	}
 }
 
+// ReadReference accepts a bounded native-rate clip for offline tone analysis.
+// Keep stereo channels separate so opposed signals cannot cancel.
+func ReadReference(path string) ([][]float32, error) {
+	const seconds = 30
+	invalid := errors.New("Use a 48 kHz mono or stereo WAV from 250 ms to 30 seconds (PCM16, PCM24 or float32)")
+	data, err := readAsset(path, 8*seconds*48000+65536, invalid)
+	if err != nil {
+		return nil, invalid
+	}
+	channels, rate, err := DecodeBacking(data, seconds)
+	if err != nil || rate != 48000 || len(channels[0]) < rate/4 {
+		return nil, invalid
+	}
+	return channels, nil
+}
+
 // ReadDI accepts an explicitly selected dry guitar take. Reject stereo
 // (including final mix recordings) rather than guessing a capture channel.
 func ReadDI(path string) ([]float32, error) {

@@ -3,6 +3,8 @@ package dsp
 import (
 	"encoding/binary"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -291,4 +293,32 @@ func TestPracticeWaveFormats(t *testing.T) {
 			t.Fatal("invalid WAV accepted")
 		}
 	}
+}
+
+func TestReadReference(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "target.wav")
+	check := func(w []byte, ok bool) {
+		t.Helper()
+		if err := os.WriteFile(path, w, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadReference(path); (err == nil) != ok {
+			t.Fatal(len(w), err)
+		}
+	}
+	for _, width := range []int{2, 3, 4} {
+		check(monoWave(width, 12001), true)
+	}
+	check(monoWave(2, 12000), true)
+	check(monoWave(2, 11999), false)
+	check(monoWave(2, 30*48000), true)
+	check(monoWave(2, 30*48000+1), false)
+	w := monoWave(4, 12000)
+	check(w[:len(w)-1], false)
+	binary.LittleEndian.PutUint32(w[44:], math.Float32bits(float32(math.NaN())))
+	check(w, false)
+	w = monoWave(2, 12000)
+	binary.LittleEndian.PutUint32(w[24:], 44100)
+	binary.LittleEndian.PutUint32(w[28:], 88200)
+	check(w, false)
 }

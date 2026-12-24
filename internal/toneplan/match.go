@@ -14,9 +14,10 @@ type matchRequest struct {
 }
 
 type MatchReport struct {
-	Before  MatchDelta `json:"before"`
-	After   MatchDelta `json:"after"`
-	Renders int        `json:"renders"`
+	Reference *ReferenceInfo `json:"reference_wav,omitempty"`
+	Before    MatchDelta     `json:"before"`
+	After     MatchDelta     `json:"after"`
+	Renders   int            `json:"renders"`
 }
 
 // Signed differences are candidate minus target. RMS is informational only.
@@ -60,13 +61,23 @@ func (q matchRequest) run(ctx context.Context, dry []float32, w diWindows, r Res
 }
 
 func (q matchRequest) search(ctx context.Context, c *library.Catalog, dry []float32, w diWindows, r Result) Result {
-	specs := []PlanSpec{q.Base, q.Target}
+	return q.fit(ctx, c, dry, w, r, nil)
+}
+
+func (q matchRequest) fit(ctx context.Context, c *library.Catalog, dry []float32, w diWindows, r Result, ref *Reference) Result {
+	specs := []PlanSpec{q.Base}
+	if ref == nil {
+		specs = append(specs, q.Target)
+	}
 	for _, s := range specs {
 		if s.Amp.downloaded() || s.Cab != nil && s.Cab.downloaded() {
 			return Failure(Invalid)
 		}
 	}
-	if (q.Base.Amp.SHA != "" && q.Base.Amp.SHA == q.Target.Amp.SHA && q.Base.Amp.Role != q.Target.Amp.Role) || !confirmedRoles(c, specs) {
+	if ref == nil && q.Base.Amp.SHA != "" && q.Base.Amp.SHA == q.Target.Amp.SHA && q.Base.Amp.Role != q.Target.Amp.Role {
+		return Failure(Unknown)
+	}
+	if !confirmedRoles(c, specs) {
 		return Failure(Unknown)
 	}
 	resolver := Resolver{Catalog: c}
@@ -85,7 +96,14 @@ func (q matchRequest) search(ctx context.Context, c *library.Catalog, dry []floa
 	if ctx.Err() != nil {
 		return Failure(cancelled)
 	}
-	target := render(presets[1])
+	var target matchSignal
+	if ref == nil {
+		target = render(presets[1])
+	} else {
+		target = ref.target
+		report.Reference = new(ref.info)
+	}
+
 	if ctx.Err() != nil {
 		return Failure(cancelled)
 	}
