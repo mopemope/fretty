@@ -1,4 +1,4 @@
-// Package recording writes private, bounded stereo takes on the worker thread.
+// Package recording writes private, bounded stereo mixes and mono DI takes on the worker thread.
 package recording
 
 import (
@@ -19,6 +19,7 @@ import (
 )
 
 const Rate = 48000
+const MaxDIFrames = Rate * 30
 const MaxFrames = Rate * 600
 
 type file interface {
@@ -29,6 +30,7 @@ type file interface {
 }
 
 type WAV struct {
+	di      bool
 	dir     *os.Root
 	f       file
 	inode   *os.File
@@ -149,6 +151,17 @@ func New(exclude ...string) (*WAV, error) {
 	return newWAV(exclude, anonymous, linkFile)
 }
 
+// NewDI stores the selected input as mono IEEE float, keeping four bytes per frame.
+func NewDI(exclude ...string) (*WAV, error) {
+	w, err := New(exclude...)
+	if err != nil {
+		return nil, err
+	}
+	w.di = true
+	w.name = strings.TrimSuffix(w.name, ".wav") + ".di.wav"
+	return w, nil
+}
+
 func newWAV(exclude []string, open func(*os.Root) (*os.File, error), link linkFunc) (*WAV, error) {
 	path, err := destination(exclude)
 	if err != nil {
@@ -210,6 +223,29 @@ func (w *WAV) WriteBlock(raw []byte) error {
 	if w.failure != nil {
 		return w.failure
 	}
+	if w.di {
+		if len(raw)%4 != 0 {
+			w.failure = errors.New("Incomplete DI frame")
+			return w.failure
+		}
+		raw = raw[:min(len(raw), 4*(MaxDIFrames-w.frames))]
+		for len(raw) > 0 {
+			n := min(len(raw), len(w.buf))
+			for i := 0; i < n; i += 4 {
+				bits := binary.NativeEndian.Uint32(raw[i:])
+				if bits&0x7fffffff > math.Float32bits(math.MaxFloat32) {
+					bits = 0
+				}
+				binary.LittleEndian.PutUint32(w.buf[i:], bits)
+			}
+			if err := w.write(w.buf[:n]); err != nil {
+				return err
+			}
+			w.frames += n / 4
+			raw = raw[n:]
+		}
+		return nil
+	}
 	if len(raw)%8 != 0 {
 		w.failure = errors.New("Incomplete recording frame")
 		return w.failure
@@ -249,11 +285,22 @@ func header(bytes int) [44]byte {
 	return h
 }
 
+func diHeader(bytes int) [44]byte {
+	h := header(bytes)
+	binary.LittleEndian.PutUint16(h[20:], 3)
+	binary.LittleEndian.PutUint16(h[22:], 1)
+	binary.LittleEndian.PutUint16(h[34:], 32)
+	return h
+}
+
 func (w *WAV) finalize() error {
 	if w.frames == 0 {
 		return errors.New("Empty recording")
 	}
 	h := header(w.frames * 4)
+	if w.di {
+		h = diHeader(w.frames * 4)
+	}
 	if n, err := w.f.WriteAt(h[:], 0); err != nil {
 		return err
 	} else if n != len(h) {

@@ -179,7 +179,7 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 	}
 	s.dev = dev
 	if riff {
-		fmt.Fprintf(w, "Riff → NAM → L/R, requested output %d Hz / %d frames\n", a.SampleRateHz, a.BlockFrames)
+		fmt.Fprintf(w, "Playback only → L/R, requested output %d Hz / %d frames\n", a.SampleRateHz, a.BlockFrames)
 	} else {
 		fmt.Fprintf(w, "Requested %d Hz / %d frames, input %d channels, index %d → L/R\n", a.SampleRateHz, a.BlockFrames, src.Channels, a.InputChannel)
 		fmt.Fprintf(w, "PulseAudio source/sink %d/%d Hz, input/output streams %d/%d Hz\n", src.SampleRate, sink.SampleRate, dev.CaptureInternalSampleRate(), dev.PlaybackInternalSampleRate())

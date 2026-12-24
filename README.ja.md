@@ -91,6 +91,7 @@ pactl list sinks
 | クリックやドラムに合わせて弾く | **F10** の **Rhythm** でテンポ・音量・パターンを設定。[クリックとドラム](docs/playing.md#click) |
 | 練習を録音・再生する | 対応する実機入力の Amp でミュート解除後に **v** で録音、もう一度 **v** で停止。WAV はリズム込みの最終ステレオ出力です。`fretty recording list` で一覧表示。[録音と再生](docs/playing.md#recording) |
 | ゲインや EQ を調整して保存する | [Amp の操作](docs/amp.md)・[今の音を Rig として保存](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
+| 同じ演奏で音色を聴き比べる | **Shift+V** で加工前のギターを最大30秒録音し、**v** で停止。**fretty recording list** で拡張子 .di.wav のファイルを確認。[リアンプ・音量合わせ・ブラインド比較](docs/playing.md#reamp-a-di) |
 | Rig を整理する、フットスイッチで切り替える | [Rig Library](docs/rig.md)・[MIDI](docs/midi.md) |
 | AI と音を探す・比較する | [AI と MCP](docs/tone.md)・[OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | 不具合や性能を調べる | [診断・ベンチマーク](docs/bench.md)・[設計](docs/architecture.md)・[開発への参加](CONTRIBUTING.md) |

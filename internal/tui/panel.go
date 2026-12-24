@@ -675,8 +675,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.comparison != nil {
 			switch key {
+			case "enter":
+				if p.comparison.Blind && !msg.IsRepeat {
+					p.comparison.Revealed = true
+				}
+				return p, nil
 			case "c":
-				if !msg.IsRepeat {
+				if !msg.IsRepeat && !p.comparison.singleRig() {
 					p.comparison.Second.Store(!p.comparison.Second.Load())
 				}
 				return p, nil
@@ -802,9 +807,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				p.openDemoChoices(key)
 			}
-		case "v":
+		case "v", "V", "shift+v":
 			if !msg.IsRepeat {
-				p.toggleRecording()
+				p.toggleTake(key != "v")
 			}
 		case "k", "d", "D", "shift+d", "[", "]", "{", "}", "shift+[", "shift+]", ",", ".":
 			if p.latest != nil {

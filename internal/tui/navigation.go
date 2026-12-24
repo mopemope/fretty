@@ -89,7 +89,7 @@ func (p panel) playActions() []string {
 		if p.muted {
 			keys = append(keys, "Unmute with u before recording")
 		} else {
-			keys = append(keys, "v Record")
+			keys = append(keys, "v Record  Shift+V DI (30s)")
 		}
 	}
 	return keys
@@ -130,7 +130,14 @@ func (p panel) helpBody(w int) []string {
 	var lines []string
 	switch {
 	case p.comparison != nil:
-		lines = append(lines, "c Switch A/B  u Play from start", "←→ Output  0 Reset  r Clear peaks", "Live gain increase: 0 twice in 2s")
+		if p.comparison.Blind {
+			lines = append(lines, "Enter Reveal A/B identities")
+		}
+		play := "c Switch A/B  u Play from start"
+		if p.comparison.singleRig() {
+			play = "u Start loop from beginning"
+		}
+		lines = append(lines, play, "←→ Output  0 Reset  r Clear peaks", "Live gain increase: 0 twice in 2s")
 	case p.tuning():
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
 	default:
