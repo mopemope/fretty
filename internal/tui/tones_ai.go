@@ -418,7 +418,7 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 	}
 	current := p.ampSnapshot()
 	if !sameAssets(current, ai.Presets[ai.Slot]) {
-		p.saveNotice = "AI set changed · o Tones"
+		p.saveNotice = p.hint("AI set changed · o Tones")
 		return p, nil
 	}
 	n := len(ai.Presets)
@@ -444,7 +444,7 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 		v.Master.Bass, v.Master.Middle, v.Master.Treble = m.Bass, m.Middle, m.Treble
 		v.Blocks[0].InDB = target.Rig.Blocks[0].InDB
 		if err := p.controls.UpdateEffects(v); err != nil {
-			p.saveNotice = "AI candidate unchanged"
+			p.failureNotice("AI candidate unchanged")
 			return p, nil
 		}
 		p.edits = ampHistory{}

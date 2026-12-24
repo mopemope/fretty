@@ -1,0 +1,94 @@
+//go:build cgo
+
+package audio
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"math"
+
+	"github.com/gen2brain/malgo"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/toneplan"
+	"github.com/mopemope/fretty/internal/tui"
+)
+
+func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comparison, error) {
+	dry, err := dsp.ReadDI(cfg.ReampDI)
+	if err != nil {
+		return nil, nil, err
+	}
+	c := &tui.Comparison{Names: cfg.Compare, LoopFrames: len(dry), Blind: cfg.Blind, Loudness: cfg.MatchLoudness}
+	count := 2
+	if c.Names[1] == "" {
+		if c.Blind || c.Loudness {
+			return nil, nil, fmt.Errorf("Two Rigs required for comparison")
+		}
+		count = 1
+	}
+	var tracks [2][2][]float32
+	var rows [2]toneplan.Comparison
+	peak := 1.0
+	bpm := 0
+	for i, path := range c.Names[:count] {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		p, err := cfg.LoadRig(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		if d := p.Rig.FX.Delay; bpm == 0 && d.Enabled && d.Sync != "" {
+			click, err := library.LoadClick(cfg.OutputDB)
+			if err != nil {
+				return nil, nil, fmt.Errorf("Load rhythm for synced delay: %w", err)
+			}
+			bpm = click.BPM
+		}
+		tracks[i], rows[i], err = toneplan.RenderLoop(ctx, p, dry, cfg.Audio.AutoNAMDBu, bpm)
+		if err != nil {
+			return nil, nil, fmt.Errorf("Rig %q: %w", path, err)
+		}
+		peak = max(peak, rows[i].TruePeak)
+	}
+	c.TrimDB = 20 * math.Log10(1/peak)
+	if c.Loudness {
+		toneplan.MatchLoudness(rows[:])
+	}
+	for i, row := range rows[:count] {
+		gain := 1 / peak
+		if c.Loudness {
+			if row.Trim == nil {
+				return nil, nil, fmt.Errorf("Cannot match LUFS: use at least 400 ms of audible input")
+			}
+			c.MatchDB[i] = *row.Trim
+			gain = math.Pow(10, *row.Trim/20)
+		}
+		for _, channel := range tracks[i] {
+			for j, x := range channel {
+				channel[j] = float32(float64(x) * gain)
+			}
+		}
+	}
+	if count == 1 {
+		tracks[1] = tracks[0]
+	}
+	if c.Blind {
+		var coin [1]byte
+		rand.Read(coin[:])
+		if coin[0]&1 != 0 {
+			tracks[0], tracks[1] = tracks[1], tracks[0]
+			c.Names[0], c.Names[1] = c.Names[1], c.Names[0]
+			c.MatchDB[0], c.MatchDB[1] = c.MatchDB[1], c.MatchDB[0]
+		}
+	}
+	// Extract only after randomization so the stored direction follows
+	// the actual buttons, independent of the original argument order.
+	if c.Blind && c.Loudness {
+		c.VoteA = toneplan.BlindVote(tracks)
+	}
+	return func(r *route) malgo.DataProc { return stereoComparison(r, c, tracks) }, c, nil
+}

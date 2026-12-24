@@ -42,7 +42,7 @@ func OpenPlayer(path string) (*Player, error) {
 	if err != nil {
 		return nil, err
 	}
-	n, err := recordingBytes(f, info)
+	n, err := recordingBytes(f, info, false)
 	if err != nil {
 		f.Close()
 		return nil, err
@@ -52,14 +52,27 @@ func OpenPlayer(path string) (*Player, error) {
 	return p, nil
 }
 
-func recordingBytes(f *os.File, info os.FileInfo) (int, error) {
+func recordingBytes(f *os.File, info os.FileInfo, di bool) (int, error) {
 	st, err := f.Stat()
 	var h [44]byte
 	if err != nil || !st.Mode().IsRegular() || !os.SameFile(info, st) || st.Size() <= 44 || st.Size() > 44+4*MaxFrames || st.Size()%4 != 0 {
 		return 0, errors.New("Invalid recording size or file")
 	}
 	n := int(st.Size() - 44)
-	if _, err = io.ReadFull(f, h[:]); err != nil || h != header(n) {
+	want := header(n)
+	if di {
+		if n > MaxDIFrames*4 {
+			return 0, errors.New("DI too long")
+		}
+		want = diHeader(n)
+	}
+	if _, err = io.ReadFull(f, h[:]); err != nil || h != want {
+		if di {
+			return 0, errors.New("Expected FretTTY 48 kHz float32 mono DI WAV")
+		}
+		if err == nil && n <= MaxDIFrames*4 && h == diHeader(n) {
+			return 0, errors.New("Dry DI recording. Use fretty tui --reamp DI.wav RIG")
+		}
 		return 0, errors.New("Expected FretTTY 48 kHz PCM16 stereo WAV")
 	}
 	return n, nil

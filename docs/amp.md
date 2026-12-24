@@ -10,22 +10,45 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | **Tone Down** | With a NAM or Rig on Amp or Play, tap `j` to lower all strings by a half step, again for a full step and once more to turn it off. [Read the header and check the shortcut](pitch-shift.md#tone-down). |
 | **RIG** | Follow the signal from left to right. Longer chains and parallel branches can use a list. Check on/off state, Mix and, when space allows, Gate and master EQ. With a Rig, use `e` to edit. |
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
-| **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
+| **KEYS** | Check the available shortcuts on the right or below the levels. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
 
-An 80×24 terminal fits the main sections. Compact layouts down to 38×10 prioritize mute status, warnings, meters and controls over section headings and extra hints.
+At 100×28 and above, Amp puts the signal path, controls and levels on the left and shortcuts on the right. PRE and POST stay in place when a take starts or a clip warning appears. At 80×24, Amp uses a single column. Compact layouts down to 38×10 prioritize mute status, warnings, meters and controls over section headings and extra hints.
+
+Wide stage cards show their position first and the switch key in brackets. With multiple pedals the switch opens a picker. In Chain the selected card shows the field being adjusted. During recording, finish the take before changing the chain. Wide Play shows the rendered bar and beat during rhythm playback, with the count-in separate from bar one.
 
 ## Navigation
 
-**Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. On a Rig the menu starts on the current panel. On a standalone input Amp it starts on **Tones**. From the Amp menu, F12 toggles Play and F10 opens Rhythm when available. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
+Press **Ctrl+K** on Amp or Play to find a command. Use ↑/↓ and Enter to open a result or Esc to cancel. Type `delay feed` to select Feedback directly when FX is available. Search also accepts ordered letters such as `chn` for Chain. Recently used commands come first on an empty query. FX fields show their current values. Search requires mute. Pressing **m** at the prompt stops recording. Once typing, **m**, **u** and **q** enter text.
 
-**For Help**, press `?` to read the current panel’s keys. Press `/` to find shortcuts. Mute before typing. Muting stops recording. Esc leaves the search, then `?` or Esc closes Help.
+- **Ctrl+F** opens My Tones search where available, like **o** then **/**. **Ctrl+S** opens the same Rig save dialog as **s**. Use **s** if the terminal intercepts Ctrl+S. Shift+S still opens Save As for a saved Rig.
+- Search for `theme` or `density` and press Enter to cycle the current panel setting. For startup defaults set `FRETTY_THEME` to `default`, `contrast` (bright white on black) or `mono` (no colors). A nonempty `NO_COLOR` starts in mono. Set `FRETTY_DENSITY` to `auto`, `compact` (one column on Amp and Play) or `roomy` (use up to 135 content columns on larger terminals). These settings do not change Rig files.
+- At 32 lines or taller, the two-column Amp view can show **CHANGES** for an edited Rig. It counts differences from the last load or save and lists up to three. A ● in a stage title marks an edited stage. The signal path shows Delay before or after the stages. With dry input, **GET STARTED** lists setup and sound selection steps.
+- Wide **PRE** advice follows the current input. NO SIGNAL means zero input for this interval. MAX holds the peak until reset. Low is below −24 dBFS, OK extends to just below −6 dBFS, and Hot begins at −6 dBFS. These are meter ranges, not calibration targets. **CLIP** takes priority. Press **r** to clear peak history.
+
+**Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. On a Rig the menu starts on the current panel. On a standalone input Amp it starts on **Tones**. On Amp and Play, `:` also opens Go to. Use the arrow keys and Enter to reach FX, Show, Rhythm, Rig slots, Play or Amp, and Practice when available. Home and End jump to the first and last entries. These routes work even if the terminal intercepts a function key. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
+
+**For Help**, press `?` to read the current panel’s keys. Use ←/→ to jump between categories while playing, or press `/` to find shortcuts by key or name, such as `shift+v`, `bass` or `gain ab`. Mute before typing. Muting stops recording. Esc leaves the search, then `?` or Esc closes Help.
 
 Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. Applied changes stay in effect. In Amp, Esc releases a knob selection or leaves **F12 Play** without ending the session. In standalone Compare, Esc quits. Use `q` to quit outside text entry. Amp asks before discarding unsaved edits. Library and Preview keep their own controls.
 
 - **Help** outside search allows `m` to mute and `q` to quit. Close Help before pressing `u` to unmute. Ctrl+C exits immediately.
-- **Rig edit** cycles through Rig → Gate → EQ → Master → Amp with `e`. Select a field with ↑/↓ or Tab, change it with ←/→ and select stages with `j` or `l`. When the list fits, the arrow marks the active field. Smaller views show its position and the total field count.
+- **Rig edit** cycles through Rig → Gate → EQ → Master → Amp with `e`. Select a field with ↑/↓ or Tab, change it with ←/→ and select stages with `j` or `l`. When the list fits, the arrow marks the active field. Smaller views show its position and the total field count. Wide Rig and FX editors show **CURRENT** beside **BASELINE** when the loaded or saved settings still match the chain. Synced delay times use the current tempo in both columns.
 - **Library** opens muted with `i`. Use `g` to stay live when already unmuted with live switching available. Press `m` before typing. Esc cancels search. At the discard prompt, `y` discards and `n` or Esc cancels. Preview uses `y` to keep or `n` to revert.
 - See [Playing and recording](playing.md) for level resets, Tuner, Rhythm, recording and Compare. See [My Tones](models.md) for loading sounds and comparing AI candidates.
+
+### Display and shortcut preferences
+
+Open **Ctrl+G** from Amp or Play, or search for Settings in **Ctrl+K**. Select with ↑/↓ and change with ←/→. Simple meters keep the peak, live bar and CLIP warning while omitting the extra current value and scale on wide screens. Sound shortcuts and Changes control the SOUND and CHANGES sections of the two-column Amp view. Recording and transport information stay visible.
+
+To change a binding, mute first (**m** stops recording), select the action and press **Enter**. Tones, Pedal, Amp, Cab, Bypass, Tone Down and Mix default to **o p n c b j x**. Choose an unused key from that set or **f h l y ;**. To swap two bindings, move one to a free key first. Reserved keys and collisions are rejected. Mute, unmute and recording keys stay fixed. These mappings apply on Amp and Play. Text entry, other pages and confirmation prompts keep their own keys.
+
+Press **s** to save the current display and bindings, **Esc** to cancel, or **0** then **s** to reset all preferences. During assignment, the first **Esc** cancels just that key. The local file is `$XDG_STATE_HOME/fretty/display.json` (default `~/.local/state/fretty/display.json`). Invalid settings open read-only. Move the file aside and restart to use defaults. Valid theme and density environment variables override saved values at startup, with nonempty `NO_COLOR` taking priority. Palette changes are temporary until saved through Settings.
+
+## Precision and My Tones
+
+- Select a numeric field on Amp, Chain, Mix, Rig edit or FX. Press `=`, mute before typing, enter a number without the unit and press Enter. Esc cancels. Percentages use 0–100. Integer fields reject fractions. Synced Delay time follows the beat.
+- Hold Shift with the adjustment arrows for five steps while muted. Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
+- In [My Tones](models.md#find-a-sound), use `f` for favorites and `s` to cycle views.
 
 ## Gain A/B
 
@@ -34,6 +57,20 @@ Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp f
 1. On Amp, press `a` if needed to select B. Press ↓ for OUTPUT and tap ← six times to lower B by 6 dB.
 2. Press `a` again to compare with A. Use ↑ to adjust INPUT before the effects. Gate, EQ and stage settings stay the same.
 3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Demo saves last for the session.
+
+## Digital Delay, Compressor and Chorus
+
+With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The three switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
+
+| Effect | Controls | Try this |
+|---|---|---|
+| Digital Delay | Time 1–1500 ms, Feedback 0–95%, Mix 0–100%, Sync and Position | Start at 350 ms with 30% feedback and 25% mix. POST repeats the processed sound. PRE sends repeats through the stages together with the next note. |
+| Compressor | Threshold −60 to 0 dB, Ratio 1:1 to 20:1, Attack 1–100 ms, Release 10–2000 ms, Makeup ±12 dB | Start at −18 dB and 4:1. Increase Attack to let more of the pick through. Check levels before raising Makeup, which drives the following stages harder. |
+| Chorus | Rate 0.1–5 Hz, Depth 0–100%, Mix 0–100% | Start at 0.8 Hz, 40% depth and 30% mix. At 100% mix only the modulated signal remains. |
+
+Delay Sync offers quarter, dotted eighth (`1/8.`), eighth and sixteenth notes. Set the tempo in **F10 Rhythm** from Amp. The Time row shows the resulting delay even with the click stopped. At 120 BPM a dotted eighth lasts 375 ms. Turn Sync off to edit the stored millisecond value again. Rigs store the subdivision. DI reamp uses the saved Rhythm tempo for both tracks, defaulting to 120 BPM. Offline `rig compare` uses 120 BPM. Loop playback keeps the DI length and cuts tails at the loop boundary.
+
+The [Rig file](rig.md#optional-fx) holds one of each effect. Mute or full dry bypass clears pending echoes. The click and drums stay dry.
 
 ## Gate and EQ
 
@@ -68,6 +105,8 @@ Look next to **MODEL** or open **? Help** on Amp and press **End** for the full 
 - Press `s` to save the Rig or Shift+S to save a copy directly from the table. Press `x`, Enter or Esc to return to the knobs. This keeps your edits in the current session.
 
 ## Stage switches
+
+In the [two-column Amp view](images/amp-demo.png), **01 PEDAL [5]** means the first stage in the chain responds to key `5`. Moving the pedal changes its position number. The switch key follows the stage type.
 
 **Stage switches** on the standard Amp screen and in the demo work independently. Press `5` for a pedal NAM, `6` for an amp NAM or `7` for a Cab IR. Only loaded stages appear. Press again to restore a bypassed stage. Live switches crossfade over 5 ms. Start at low volume because the two settings can differ in level. When several stages share a key, the screen shows the number enabled (for example, `1/2`). Choose a stage with ↑/↓ and press Enter to toggle it or Esc to cancel.
 
@@ -126,7 +165,7 @@ Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096
 From a standalone NAM on Amp, press **s Save Rig**. This mutes the session. Check the chain, knobs and destination, type a new name and press Enter. Esc cancels before confirmation. Finish recording and wait for any recording save first.
 
 - FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Save As refuses existing filenames.
-- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, master EQ and both gain memories with the active selection. Global bypass and mute are temporary. The app stores rhythm settings separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
+- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, FX, master EQ and both gain memories with the active selection. Global bypass and mute are temporary. The app stores rhythm settings separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
 - Keep the original assets in place. The Rig stores relative references and SHA256 hashes. Saving fails if a loaded file changed. Saving leaves the current session muted and does not switch models.
 
 Check the file offline with `fretty rig check --file /path/to/name.json`. See [Rigs and the library](rig.md) for editing and recall.
@@ -135,7 +174,7 @@ When saving an edited Rig, **CHANGES** compares the current sound with the last 
 
 ## Undo and redo
 
-On **Amp** and **Rig edit**, use **Ctrl+Z** to undo and **Ctrl+Y** to redo up to 64 edits to gains, A/B selection, Gate, EQ, stage levels, mix and stage bypass. A held arrow counts as one edit when the terminal reports repeats. If restoring an input, output or stage gain would raise it by more than 1 dB while unmuted, press the same shortcut again within two seconds to confirm.
+On **Amp**, **FX** and **Rig edit**, use **Ctrl+Z** to undo and **Ctrl+Y** to redo up to 64 edits to gains, A/B selection, Gate, FX, EQ, stage levels, mix and stage bypass. A held arrow counts as one edit when the terminal reports repeats. If restoring an input, output, compressor makeup or stage gain would raise it by more than 1 dB while unmuted, press the same shortcut again within two seconds to confirm.
 
 Saving keeps the history. A new edit clears redo. Loading another sound, changing the chain, switching AI candidates or changing gain or stage bypass via MIDI clears the history. Library drafts have separate undo and redo.
 
@@ -149,7 +188,7 @@ On **Amp**, press **z** with unsaved edits to compare the whole tone. **A** is t
 
 ## Unsaved edits
 
-**Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes both gain pairs, the A/B selection, Gate, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
+**Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes both gain pairs, the A/B selection, Gate, FX, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
 
 With **Unsaved** edits, quitting, loading a full tone, removing the last stage or switching to an AI candidate that replaces edits opens a muted confirmation. Individual stage replacements keep the edit session. Library drafts have their own confirmation.
 
@@ -159,4 +198,4 @@ With **Unsaved** edits, quitting, loading a full tone, removing the last stage o
 
 ## Resume after an interruption
 
-Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. The result stays visible until the next key. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.
+Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. Success messages marked ✓ disappear after four seconds. Press Esc to dismiss errors marked ×. Use `r` to clear held peaks and clip warnings. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.

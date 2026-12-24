@@ -3,6 +3,8 @@ package dsp
 import (
 	"encoding/binary"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -266,4 +268,57 @@ func TestDryExtensible(t *testing.T) {
 	if _, err := decodeSamples(w, 2, true); err == nil {
 		t.Fatal("unknown subtype")
 	}
+}
+
+func TestPracticeWaveFormats(t *testing.T) {
+	for _, width := range []int{2, 3, 4} {
+		w := monoWave(width, 7)
+		binary.LittleEndian.PutUint32(w[24:], 44100)
+		binary.LittleEndian.PutUint32(w[28:], 44100*uint32(width))
+		if _, err := decodeWave(w, 7); err == nil {
+			t.Fatal("CD rate IR accepted")
+		}
+		if _, err := decodeSamples(w, 7, true); err == nil {
+			t.Fatal("CD rate DI accepted")
+		}
+		planes, rate, err := DecodeBacking(w, 1)
+		if err != nil || rate != 44100 || len(planes) != 1 || len(planes[0]) != 7 {
+			t.Fatal(width, rate, err)
+		}
+	}
+	bad := monoWave(4, 1)
+	binary.LittleEndian.PutUint32(bad[44:], math.Float32bits(float32(math.NaN())))
+	for _, data := range [][]byte{bad, monoWave(2, 48001), nil, monoWave(2, 4)[:45]} {
+		if _, _, err := DecodeBacking(data, 1); err == nil {
+			t.Fatal("invalid WAV accepted")
+		}
+	}
+}
+
+func TestReadReference(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "target.wav")
+	check := func(w []byte, ok bool) {
+		t.Helper()
+		if err := os.WriteFile(path, w, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadReference(path); (err == nil) != ok {
+			t.Fatal(len(w), err)
+		}
+	}
+	for _, width := range []int{2, 3, 4} {
+		check(monoWave(width, 12001), true)
+	}
+	check(monoWave(2, 12000), true)
+	check(monoWave(2, 11999), false)
+	check(monoWave(2, 30*48000), true)
+	check(monoWave(2, 30*48000+1), false)
+	w := monoWave(4, 12000)
+	check(w[:len(w)-1], false)
+	binary.LittleEndian.PutUint32(w[44:], math.Float32bits(float32(math.NaN())))
+	check(w, false)
+	w = monoWave(2, 12000)
+	binary.LittleEndian.PutUint32(w[24:], 44100)
+	binary.LittleEndian.PutUint32(w[28:], 88200)
+	check(w, false)
 }

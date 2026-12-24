@@ -23,6 +23,9 @@ func prepareComparison(ctx context.Context, cfg config.Config) (riffSource, *tui
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
+	if cfg.ReampDI != "" {
+		return prepareReamp(ctx, cfg)
+	}
 	paths, factors := cfg.Compare, cfg.CompareFactors
 	extended, matchRMS := cfg.ExtendedRiff, cfg.MatchRMS
 	names := paths
@@ -122,13 +125,17 @@ func prepareComparison(ctx context.Context, cfg config.Config) (riffSource, *tui
 }
 
 func comparisonCallback(r *route, c *tui.Comparison, tracks [2][]float32) malgo.DataProc {
-	in := make([]byte, len(r.scratch)*4)
+	return stereoComparison(r, c, [2][2][]float32{{tracks[0], tracks[0]}, {tracks[1], tracks[1]}})
+}
+
+func stereoComparison(r *route, c *tui.Comparison, tracks [2][2][]float32) malgo.DataProc {
 	pos, mix := 0, 0
 	var played uint64
 	mono := r.active.Load()
 	return func(out, _ []byte, frames uint32) {
 		if frames > uint32(len(r.scratch)) || len(out) != int(frames)*8 {
-			r.data(out, nil, frames)
+			clear(out)
+			r.fault.CompareAndSwap(0, faultBuffer)
 			return
 		}
 		// Snapshot before testing mute. A rapid mute/select/unmute can
@@ -145,6 +152,8 @@ func comparisonCallback(r *route, c *tui.Comparison, tracks [2][]float32) malgo.
 		if generation != played {
 			pos, mix = 0, target
 		}
+		// Count only complete blocks on one side, never a crossfade.
+		steady := mix == target
 		for i := range int(frames) {
 			if mix < target {
 				mix++
@@ -152,18 +161,32 @@ func comparisonCallback(r *route, c *tui.Comparison, tracks [2][]float32) malgo.
 				mix--
 			}
 			t := float64(mix) / overlapSamples
-			y := float32((1-t)*float64(tracks[0][pos]) + t*float64(tracks[1][pos]))
-			binary.NativeEndian.PutUint32(in[i*4:], math.Float32bits(y))
+			r.scratch[i] = float32((1-t)*float64(tracks[0][0][pos]) + t*float64(tracks[1][0][pos]))
+			r.right[i] = float32((1-t)*float64(tracks[0][1][pos]) + t*float64(tracks[1][1][pos]))
 			pos++
-			if pos == len(tracks[0]) {
+			if pos == len(tracks[0][0]) {
 				pos = 0
 			}
 		}
-		ok, muted := r.process(out, in[:int(frames)*4], frames)
-		if !ok || muted || mono.Muted() || c.Generation.Load() != generation {
+		peaks := mono.ApplyPlaybackGain(r.scratch[:frames], r.right[:frames])
+		for i := range int(frames) {
+			binary.NativeEndian.PutUint32(out[i*8:], math.Float32bits(r.scratch[i]))
+			binary.NativeEndian.PutUint32(out[i*8+4:], math.Float32bits(r.right[i]))
+		}
+		if r.halted() || mono.Muted() || c.Generation.Load() != generation {
 			clear(out)
 			return
 		}
+		if c.Blind && c.Loudness && steady && peaks.Output > 0 {
+			side := 0
+			if target != 0 {
+				side = 1
+			}
+			if c.Heard[side].Load() < tui.ProfileFrames {
+				c.Heard[side].Add(frames)
+			}
+		}
+		mono.PublishPeaks(peaks)
 		played = generation
 		c.Frame.Store(uint32(pos))
 	}

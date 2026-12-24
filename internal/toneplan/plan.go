@@ -29,8 +29,12 @@ var (
 )
 
 type Result struct {
+	Match        *MatchReport         `json:"match,omitempty"`
+	Profile      *library.ToneProfile `json:"profile,omitempty"`
+	DI           *DIReport            `json:"di,omitempty"`
+	Similarity   *Similarity          `json:"similarity,omitempty"`
 	*GuideResult `json:",inline"`
-	// Pass only PlanResult from guide or compare to evaluate or stage.
+	// Pass only PlanResult from guide, compare or match to evaluate or stage.
 	PlanResult   *Result        `json:"plan_result,omitempty"`
 	History      []HistoryBatch `json:"history,omitempty"`
 	Downloads    []Download     `json:"downloads,omitempty"`
@@ -142,6 +146,19 @@ func (f *searchFilter) fields(e library.Entry) []string {
 	return fields
 }
 
+func matchesWords(fields, words []string) bool {
+	if len(words) == 0 {
+		return true
+	}
+	text := strings.ToLower(strings.Join(fields, " "))
+	for _, w := range words {
+		if !strings.Contains(text, w) {
+			return false
+		}
+	}
+	return true
+}
+
 func candidate(e library.Entry, name string, audio config.Audio) (Asset, error) {
 	cr, err := credit(e)
 	if err != nil {
@@ -167,17 +184,13 @@ func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
 	r := Result{Version: 1, Code: "ok"}
 	miss := NoMatch
 	filter := searchFilter{audio: audio}
-entries:
 	for _, e := range c.Entries {
 		if e.Kind != "nam" && e.Kind != "ir" || q.Kind != "" && q.Kind != e.Kind {
 			continue
 		}
 		fields := filter.fields(e)
-		text := strings.ToLower(strings.Join(fields, " "))
-		for _, w := range words {
-			if !strings.Contains(text, w) {
-				continue entries
-			}
+		if !matchesWords(fields, words) {
+			continue
 		}
 		a, err := candidate(e, fields[0], audio)
 		if err != nil {

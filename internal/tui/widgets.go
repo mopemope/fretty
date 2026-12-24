@@ -14,6 +14,25 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// Different layouts can send the same symbol with different base keys.
+// Match only command punctuation. Text inputs still get the original event.
+func shortcut(msg tea.KeyPressMsg) string {
+	if msg.Mod & ^tea.ModShift == 0 {
+		switch msg.Text {
+		case "+", "?", ":", "{", "}":
+			return msg.Text
+		case "":
+			if msg.Mod == tea.ModShift && (msg.Code == '/' || msg.Code == '?') {
+				return "?"
+			}
+			if msg.Mod == tea.ModShift && msg.Code == '=' {
+				return "+"
+			}
+		}
+	}
+	return msg.Keystroke()
+}
+
 // Items are the parent's filtered snapshot. Never resolve a selection by label.
 type rowID[T any] struct{ value T }
 

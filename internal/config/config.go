@@ -37,7 +37,10 @@ type Config struct {
 	directoryValues   [4]string
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
 	Oversample        string    `json:"-"` // CLI-only request, subject to the playback budget.
-	Compare           [2]string // CLI-only NAM files for playback-only riff comparison.
+	Compare           [2]string // CLI-only NAM files or saved Rigs for playback-only comparison.
+	ReampDI           string    `json:"-"`
+	MatchLoudness     bool      `json:"-"`
+	Blind             bool      `json:"-"`
 	CompareFactors    [2]int    `json:"-"` // Nonzero only for two renders of one capture.
 	ExtendedRiff      bool      `json:"-"` // CLI-only comparison options.
 	MatchRMS          bool      `json:"-"`

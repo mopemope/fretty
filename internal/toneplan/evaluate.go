@@ -19,6 +19,9 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
+	Crest        *float64      `json:"crest_db,omitempty"`
+	Contrast     *float64      `json:"contrast_db,omitempty"`
+	WindowLost   bool          `json:"window_signal_lost,omitzero"`
 	Settings     *ToneSettings `json:"settings,omitempty"`
 	Relative     *ToneDelta    `json:"vs_reference,omitempty"`
 	LoudnessTrim *float64      `json:"loudness_trim_db,omitempty"`

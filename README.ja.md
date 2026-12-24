@@ -6,15 +6,32 @@
 
 [無音デモ](#無音デモ) · [インストール](#インストール) · [ギターを鳴らす](#ギターを鳴らす) · [機能別ガイド](#機能別ガイド) · [困ったとき](#困ったとき)
 
+![FretTTY の無音デモ。Sunset Crunch のペダル、アンプ、キャビネット、ゲートと EQ、入出力メーター、ショートカットを表示](docs/images/amp-demo.png)
+
+*112 列 × 28 行の端末で表示した Amp 画面です。角括弧内の数字で各段のオン・オフを切り替えます。`5` を押すと Gold Drive をバイパスし、もう一度押すと元に戻ります。*
+
 ## 無音デモ
 
-GNU Make、[Go 1.27.5 以降](go.mod)、対話型ターミナル（最低 38×10、推奨 80×24）が必要です。リポジトリのルートで実行します。初回のビルドでは Go モジュールを取得することがあります。
+GNU Make、[Go 1.27.5 以降](go.mod)、対話型ターミナルが必要です。リポジトリのルートで実行します。初回のビルドでは Go モジュールを取得することがあります。
 
 ```sh
 make demo
 ```
 
-合成入力を使うため、オーディオデバイスを開かず、音は鳴りません。**u** で POST（出力）メーターが動き、**o** でデモ用の音色を選べます。**?** でヘルプ、**q** で終了です。編集していると終了前に確認が出ることがあります。デモで保存した Rig もセッション終了時に消えます。[デモガイド](docs/demo.md)には、Rig を組んでセッション内に保存する練習手順があります。
+合成入力を使うため、オーディオデバイスを開かず、音は鳴りません。起動時はミュート状態です。`u` を押すと画像のように POST（出力）メーターが動きます。端末サイズは 2 列表示なら 100×28 以上、1 列表示なら 80×24 を推奨します。最小サイズは 38×10 です。
+
+| デモで試せる操作 | 初期設定のキー |
+|---|---|
+| デモ用の音色を選ぶ | `o` → ↑/↓ → Enter |
+| 入力ゲインを −3 dB にする | `m` でミュート → ↑ で INPUT を選択 → `=` → `-3` を入力 → Enter |
+| Amp と[演奏画面（Play）](docs/playing.md#levels-and-play-view)を切り替える | F12 |
+| 操作方法を調べる | Ctrl+K でコマンド検索、`?` でヘルプ、F1 または `:` で移動先の一覧 |
+| [表示設定とショートカット](docs/amp.md#display-and-shortcut-preferences)を変更する | Ctrl+G で開き、`s` で保存、Esc でキャンセル |
+| 終了する | `q`。未保存の変更がある場合は確認画面で選択 |
+
+文字入力やキーの割り当てはミュート中に行います。実機で録音中にミュートすると録音が止まります。[無音デモで作った Rig](docs/demo.md) は終了時に消えます。保存した表示設定とショートカットは次回の起動時にも適用されます。
+
+手元のファイルを使う場合は、対応する画面で Ctrl+F を押すと [My Tones の検索](docs/models.md#find-a-sound)が開きます。Enter で検索を確定すると、音色を読み込まずに一覧に戻ります。一覧では `f` でお気に入りを切り替え、`s` で表示順や絞り込みを変更できます。モデルまたは Rig を読み込んだ Amp では、`s` または Ctrl+S で Rig の保存画面が開きます。
 
 ## インストール
 
@@ -88,10 +105,17 @@ pactl list sinks
 | やりたいこと | 操作・ガイド |
 |---|---|
 | チューニングを確認する、半音・全音下げで弾く | **t** で Tuner、対応する NAM／Rig を読み込んだ Amp または Play では **j** で Tone Down（半音下げ、全音下げ、オフ）。無音デモやバイパス、有効な独自ピッチ設定では使えません。[演奏ガイド](docs/playing.md) |
+| ディレイ・コンプレッサー・コーラスを使う | Rig または単体 NAM の Amp 画面で **F5**。詳しくは [FX の操作](docs/amp.md#digital-delay-compressor-and-chorus) を参照してください。 |
 | クリックやドラムに合わせて弾く | **F10** の **Rhythm** でテンポ・音量・パターンを設定。[クリックとドラム](docs/playing.md#click) |
+| 手元の WAV に合わせて練習する | 実機入力の Amp／Play で **Ctrl+P** を押し、**o** で WAV を開きます。**u** でミュート解除、**Space** で再生・一時停止。**a / b** で区間指定、**− / +** で速度変更、**g** で周回ごとに加速します。[練習モード](docs/practice.md) |
 | 練習を録音・再生する | 対応する実機入力の Amp でミュート解除後に **v** で録音、もう一度 **v** で停止。WAV はリズム込みの最終ステレオ出力です。`fretty recording list` で一覧表示。[録音と再生](docs/playing.md#recording) |
 | ゲインや EQ を調整して保存する | [Amp の操作](docs/amp.md)・[今の音を Rig として保存](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
-| Rig を整理する、フットスイッチで切り替える | [Rig Library](docs/rig.md)・[MIDI](docs/midi.md) |
+| 音色の好みを記録する | [Personal Tone Profile](docs/opencode-ja.md#音色の好みを活かす)・音量を合わせた Blind A/B で **f** → **y**。`fretty profile show` で傾向を確認 |
+| 同じ演奏で音色を聴き比べる | **Shift+V** で加工前のギターを最大30秒録音し、**v** で停止。**fretty recording list** で拡張子 .di.wav のファイルを確認。[リアンプ・音量合わせ・ブラインド比較](docs/playing.md#reamp-a-di) |
+| 目標音色に近づける | [Tone Matching](docs/opencode-ja.md#目標の音色に近づける) で EQ と Gain を提案。[参照 WAV](docs/opencode-ja.md#参照-wav-に近づける) も使えます。 |
+| 似た音の NAM を探す | オフラインまたはミュート中の [Library で F9](docs/rig.md#find-similar-nams) → Tab で目標を変更 → Enter で候補に移動。音色は切り替わりません。 |
+| Rig を整理する、フットスイッチで切り替える | [Rig Library](docs/rig.md)・[シーンとセットリスト](docs/performance.md)・[MIDI Learn](docs/midi.md) |
+| 自分の演奏で AI に相談する | [DI を選んでアンプと設定を比較](docs/opencode-ja.md#自分の演奏でアンプと設定を相談する) |
 | AI と音を探す・比較する | [AI と MCP](docs/tone.md)・[OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | 不具合や性能を調べる | [診断・ベンチマーク](docs/bench.md)・[設計](docs/architecture.md)・[開発への参加](CONTRIBUTING.md) |
 

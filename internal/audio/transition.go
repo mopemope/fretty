@@ -46,6 +46,7 @@ func (c *transition) mix(samples, right []float32) (bool, bool) {
 
 func (r *route) candidate(next *dsp.Mono) *transition {
 	next.ApplyAutoNAM(r.autoNAMDBu)
+	next.InheritDelayTempo(&r.active.Load().Controls)
 	n := len(r.scratch)
 	return &transition{next: next, pos: -next.WarmupSamples(), work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
 }
@@ -214,8 +215,8 @@ func (probe *route) runBudget(ctx context.Context, b *dsp.Mono, halted func() bo
 	var c *transition
 	if b != nil {
 		b.SetMuted(false)
-		warmup = max(warmup, b.WarmupSamples())
 		c = probe.candidate(b)
+		warmup = max(warmup, -c.pos)
 		probe.pending.Store(c)
 	}
 	in, out := make([]byte, n*probe.channels*4), make([]byte, n*8)

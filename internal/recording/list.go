@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -15,11 +16,15 @@ type Take struct {
 	Frames int
 }
 
-var takeName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\.wav$`)
+var takeName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}(\.di)?\.wav$`)
 
 // Recent lists private takes by UTC filename, reading only their headers.
 // Listing writes nothing, so it works from any working directory.
 func Recent(limit int) ([]Take, error) {
+	return recent(limit, 4096)
+}
+
+func recent(limit, maxEntries int) ([]Take, error) {
 	path, err := recordingsDir()
 	if err != nil {
 		return nil, err
@@ -37,10 +42,14 @@ func Recent(limit int) ([]Take, error) {
 		return nil, err
 	}
 	defer dir.Close()
-	const maxEntries = 4096
-	names, err := dir.Readdirnames(maxEntries + 1)
+
+	names, err := dir.Readdirnames(maxEntries + 2)
 	if err != nil && err != io.EOF {
 		return nil, err
+	}
+	// The private DI selection must not consume a recording slot.
+	if i := slices.Index(names, selectionFile); i >= 0 {
+		names = slices.Delete(names, i, i+1)
 	}
 	if len(names) > maxEntries {
 		return nil, errors.New("Recording directory exceeds 4096 entries")
@@ -51,6 +60,7 @@ func Recent(limit int) ([]Take, error) {
 		if len(takes) >= limit {
 			break
 		}
+		di := strings.HasSuffix(name, ".di.wav")
 		if !takeName.MatchString(name) {
 			continue
 		}
@@ -71,7 +81,7 @@ func Recent(limit int) ([]Take, error) {
 		if err != nil {
 			return nil, err
 		}
-		n, err := recordingBytes(f, info)
+		n, err := recordingBytes(f, info, di)
 		f.Close()
 		if err == nil {
 			takes = append(takes, Take{Path: filepath.Join(path, name), Frames: n / 4})

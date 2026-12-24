@@ -1,0 +1,177 @@
+package practice
+
+import (
+	"context"
+	"errors"
+	"math"
+	"sync/atomic"
+
+	"github.com/mopemope/fretty/internal/dsp"
+)
+
+// Only the callback mutates the playback cursor. A plan is published once.
+type Plan struct {
+	paused                 atomic.Bool
+	track                  *Track
+	passes                 []pass
+	lead                   []float32
+	loop                   bool
+	index, pos, lap, count int
+	volume                 float32
+	target                 atomic.Uint32
+	status                 atomic.Uint64
+	limited                atomic.Bool
+}
+
+func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, error) {
+	if !s.Valid(t.Len()) {
+		return nil, errors.New("Invalid practice settings")
+	}
+	a, b := 0, t.Len()
+	if s.Loop {
+		a, b = s.A, s.B
+	}
+	if frame < a || frame >= b {
+		frame = a
+	}
+	plan := &Plan{track: t, loop: s.Loop, lap: 1}
+	if s.CountIn {
+		plan.lead = dsp.PracticeLeadIn(s.BPM, s.Speed)
+	}
+	for speed := s.Speed; ; speed = min(100, speed+s.Step) {
+		p, err := t.schedule(ctx, a, b, speed)
+		if err != nil {
+			return nil, err
+		}
+		plan.passes = append(plan.passes, p)
+		if !s.Loop || speed >= 100 || s.Step == 0 {
+			break
+		}
+	}
+	plan.pos = min(plan.passes[0].length-1, scale(frame-a, 100, s.Speed))
+	plan.volume = gain(s.Volume)
+	plan.target.Store(math.Float32bits(plan.volume))
+	plan.publish()
+	return plan, nil
+}
+
+func gain(db int) float32 { return float32(math.Pow(10, float64(max(-60, min(0, db)))/20)) }
+
+type Player struct{ active atomic.Pointer[Plan] }
+type Status struct {
+	Frame, Speed, Lap                  int
+	Playing, Counting, Limited, Paused bool
+}
+
+func (p *Player) Start(plan *Plan) { p.active.Store(plan) }
+func (p *Player) Stop() Status     { return p.active.Swap(nil).snapshot() }
+func (p *Player) Status() Status   { return p.active.Load().snapshot() }
+
+// Pause keeps the audio-owned position, including any count-in and
+// acceleration. Resuming never constructs a second playback cursor.
+func (p *Player) TogglePause() bool {
+	run := p.active.Load()
+	if run == nil || !run.snapshot().Playing {
+		return false
+	}
+	run.paused.Store(!run.paused.Load())
+	return true
+}
+
+func (p *Player) SetVolume(db int) {
+	if run := p.active.Load(); run != nil {
+		run.target.Store(math.Float32bits(gain(db)))
+	}
+}
+
+// One atomic snapshot keeps the 30-bit source position, transport
+// flags, 8-bit speed and lap counter consistent across loop boundaries.
+func (run *Plan) publish() {
+	v := &run.passes[run.index]
+	frame := v.start + scale(run.pos, v.speed, 100)
+	word := uint64(run.lap)<<40 | uint64(v.speed)<<32
+	if run.pos < v.length {
+		word |= 1 << 31
+	} else {
+		frame = v.end
+	}
+	if run.count < len(run.lead) {
+		word |= 1 << 30
+	}
+	run.status.Store(word | uint64(frame))
+}
+func (run *Plan) snapshot() Status {
+	if run == nil {
+		return Status{}
+	}
+	x := run.status.Load()
+	return Status{
+		Frame: int(x & 0x3fffffff), Speed: int(x >> 32 & 255), Lap: int(x >> 40),
+		Playing: x&(1<<31) != 0, Counting: x&(1<<30) != 0,
+		Limited: run.limited.Load(), Paused: run.paused.Load(),
+	}
+}
+
+func (run *Plan) sample(v *pass) (float32, float32) {
+	t, i := run.track, run.pos
+	if run.count < len(run.lead) {
+		x := run.lead[run.count]
+		run.count++
+		return x, x
+	}
+	var l, r float32
+	if v.speed == 100 {
+		l, r = t.left[v.start+i], t.right[v.start+i]
+	} else {
+		k, j := i/hop, i%hop
+		at := v.offsets[k] + j
+		l, r = t.left[at], t.right[at]
+		if k > 0 && j < overlap {
+			prev := v.offsets[k-1] + hop + j
+			f := float32(j) / overlap
+			l = t.left[prev] + f*(l-t.left[prev])
+			r = t.right[prev] + f*(r-t.right[prev])
+		}
+	}
+	// Keep exact loop length while tapering both edges over 2 ms.
+	f := float32(min(96, i, v.length-1-i)) / 96
+	run.pos++
+	if run.pos == v.length && run.loop {
+		run.pos = 0
+		run.lap++
+		run.index = min(run.index+1, len(run.passes)-1)
+	}
+	return l * f, r * f
+}
+
+// Mix receives the final stereo guitar path only when audible. The
+// backing cannot create a full-scale peak or hide existing clipping.
+func (p *Player) Mix(left, right []float32) {
+	run := p.active.Load()
+	if run == nil || run.paused.Load() {
+		return
+	}
+	target := math.Float32frombits(run.target.Load())
+	for i := range left {
+		v := &run.passes[run.index]
+		if run.pos >= v.length {
+			break
+		}
+		l, r := run.sample(v)
+		run.volume += max(-1.0/240, min(1.0/240, target-run.volume))
+		left[i] = run.add(left[i], l*run.volume)
+		right[i] = run.add(right[i], r*run.volume)
+	}
+	run.publish()
+}
+func (run *Plan) add(x, y float32) float32 {
+	const ceiling float32 = 1 - 1.0/(1<<24)
+	if x > ceiling || x < -ceiling {
+		return x
+	}
+	z := max(-ceiling, min(ceiling, x+y))
+	if z != x+y {
+		run.limited.Store(true)
+	}
+	return z
+}

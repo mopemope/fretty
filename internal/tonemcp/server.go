@@ -39,6 +39,7 @@ type event struct {
 type session struct {
 	out                io.Writer
 	list               []tool
+	options            Options
 	listPrefix         []byte
 	initialized, ready bool
 	active             any
@@ -53,10 +54,23 @@ func Serve(in io.ReadCloser, out io.Writer, allowStage bool) error {
 }
 
 func serve(in io.ReadCloser, out io.Writer, allowStage bool, execute executeFunc) error {
+	return serveOptions(in, out, Options{Stage: allowStage}, execute)
+}
+
+type Options struct {
+	Stage, DI, Profile bool
+	Reference          *toneplan.Reference
+}
+
+func ServeWithOptions(in io.ReadCloser, out io.Writer, opts Options) error {
+	return serveOptions(in, out, opts, toneplan.Execute)
+}
+
+func serveOptions(in io.ReadCloser, out io.Writer, opts Options, execute executeFunc) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer in.Close()
 	defer cancel()
-	s := session{out: out, list: tools(allowStage), events: make(chan event, 1), execute: execute}
+	s := session{out: out, list: sessionTools(opts), options: opts, events: make(chan event, 1), execute: execute}
 	go s.read(ctx, in)
 	for {
 		e := <-s.events
@@ -102,6 +116,7 @@ func (s *session) read(ctx context.Context, in io.Reader) {
 }
 
 func (s *session) toolReply(id any, r toneplan.Result) error {
+	r = r.CheckDI()
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -224,7 +239,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 	}
 	switch req.Method {
 	case "prompts/list":
-		return s.reply(id, "result", object{"prompts": prompts})
+		return s.reply(id, "result", object{"prompts": sessionPrompts(s.options)})
 	case "prompts/get":
 		var p struct {
 			Name      string         `json:"name"`
@@ -236,7 +251,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			p.Arguments != nil && (p.Arguments.Kind() != '{' || json.Unmarshal(p.Arguments, &struct{}{}, json.RejectUnknownMembers(true)) != nil) {
 			return s.fail(id, -32602, "Invalid params")
 		}
-		for _, prompt := range prompts {
+		for _, prompt := range sessionPrompts(s.options) {
 			if prompt.Name == p.Name {
 				message := object{"role": "user", "content": object{"type": "text", "text": prompt.text}}
 				return s.reply(id, "result", object{"description": prompt.Description, "messages": []object{message}})
@@ -268,7 +283,16 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			}
 			s.active, s.stage = id, t.stage
 			go func() {
-				r := s.execute(ctx, t.operation, p.Args)
+				var r toneplan.Result
+				if s.options.Reference != nil && t.operation == "match_wav" {
+					r = s.options.Reference.Match(ctx, p.Args)
+				} else if s.options.Profile && t.operation == "profile" {
+					r = toneplan.ProfileResult(p.Args)
+				} else if s.options.DI && (t.operation == "di_analyze" || t.operation == "di_evaluate" || t.operation == "di_match") {
+					r = toneplan.ExecuteDI(ctx, t.operation, p.Args)
+				} else {
+					r = s.execute(ctx, t.operation, p.Args)
+				}
 				select {
 				case s.events <- event{result: &r}:
 				case <-ctx.Done():

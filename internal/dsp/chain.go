@@ -35,6 +35,7 @@ type Block struct {
 }
 
 type Rig struct {
+	FX        FX       `json:"fx,omitzero"`
 	Pitch     Pitch    `json:"pitch,omitzero"`
 	Mixer     *Mixer   `json:"mixer,omitempty"`
 	Gate      Gate     `json:"gate"`
@@ -130,6 +131,9 @@ type rightChannel struct {
 }
 
 type chain struct {
+	fx                   fxState
+	tempo                int
+	dryFX                bool
 	bypassDelay          laneState
 	muted                bool
 	pitch                *shifter
@@ -240,7 +244,7 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	}
 	remaining := partitionBudget
 	seen := map[string]bool{}
-	e := Edit{Pitch: r.Pitch, Gate: r.Gate, Master: r.Master}
+	e := Edit{FX: r.FX, Pitch: r.Pitch, Gate: r.Gate, Master: r.Master}
 	if e.Gate == (Gate{}) {
 		e.Gate = DefaultGate()
 	}
@@ -408,6 +412,7 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	if first := r.Blocks[0]; first.Kind == "nam" && first.Branch == "" {
 		p.trim = initialTrim(mono.autoReference, first.Calibrate)
 	}
+	p.prepareFX(nil)
 	p.shift = r.Pitch.prepare()
 	mono.effects.Store(p)
 	return mono, nil
@@ -419,6 +424,7 @@ func (m *Mono) wet(x, right []float32) bool {
 		return true
 	}
 	p := m.effects.Load()
+	m.chain.tempo = m.DelayTempo()
 	for len(x) > 0 {
 		n := min(len(x), 512)
 		var r []float32
@@ -437,6 +443,16 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	c.gate.apply(left, c.dry[:len(left)], p.gate, p.Gate.Enabled)
 	if !c.applyPitch(left, p.shift) {
 		return false
+	}
+	d := p.FX.Delay
+	frames := d.Frames(c.tempo)
+	if c.muted || c.dryFX {
+		c.fx = fxState{}
+	} else {
+		c.fx.compress(left, p.FX.Compressor.Enabled, p.comp)
+		if !c.fx.pre.process(left, p.buffers.pre, d, frames, d.Enabled && d.Pre, c.fx.live) {
+			return false
+		}
 	}
 	mixer := c.mixer
 	for i := range c.stages {
@@ -479,6 +495,18 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	}
 	if mixer != nil && !mixer.process(left, right) {
 		return false
+	}
+	if !c.muted && !c.dryFX {
+		for i, x := range [2][]float32{left, right} {
+			if x == nil {
+				break
+			}
+			c.fx.chorus[i].process(x, p.buffers.chorus[i], p.FX.Chorus, c.fx.live)
+			if !c.fx.post[i].process(x, p.buffers.post[i], d, frames, d.Enabled && !d.Pre, c.fx.live) {
+				return false
+			}
+		}
+		c.fx.live = true
 	}
 	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
 }

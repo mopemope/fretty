@@ -39,14 +39,14 @@ func (p panel) toneDownLabel(space int) string {
 		}
 		return " ↓" + step
 	}
-	label := "  j Tone Down  " + step
+	label := p.hint("  j Tone Down  ") + step
 	if step != "Off" {
 		label += " step"
 	}
 	if len(label) <= space {
 		return label
 	}
-	return " j↓" + step
+	return p.hint(" j↓") + step
 }
 
 func (p panel) playingFrame(w int, state string) (header, footer, reset, reason string) {
@@ -83,6 +83,18 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 			footer += " F12 Play"
 		} else {
 			footer += " F12"
+		}
+	}
+	if w >= 72 && p.canNavigate() && p.page == 0 {
+		if p.playingView() {
+			footer += " F12 Amp  F1 Go to"
+		}
+		footer += " / :"
+		if w >= wideBody {
+			footer += "  Ctrl+K Commands"
+		}
+		if p.wideDashboard() {
+			footer += "  F12 Play"
 		}
 	}
 	if p.canHelp() && ansi.StringWidth(footer+" ?") <= w {
@@ -143,11 +155,11 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 				if p.playingView() {
 					title = "PLAY " + mode
 					if ansi.StringWidth(title+" Unsaved") > limit {
-						title = "PLAY " + strings.TrimSuffix(mode, " j↓Off")
+						title = "PLAY " + strings.TrimSuffix(mode, p.hint(" j↓Off"))
 					}
 				}
 			} else if mode == "Dry BYPASS" {
-				title = pageNames[p.page] + " " + mode
+				title = p.pageName() + " " + mode
 			}
 		}
 		if ansi.StringWidth(title+marker) <= limit {
@@ -163,7 +175,7 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 			reason = "Muted · " + p.muteReason
 		}
 	}
-	if !p.muted && p.page == 0 && p.canSaveRig() && ansi.StringWidth(title+" Save mutes  "+state) <= w {
+	if !p.muted && p.page == 0 && p.canSaveRig() && !p.take.Busy() && ansi.StringWidth(title+" Save mutes  "+state) <= w {
 		state = "Save mutes  " + state
 	}
 	gap := max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))
@@ -189,11 +201,24 @@ func (p panel) gainMemory() string {
 	return "GAIN A"
 }
 
+func (p panel) bypassKey() string {
+	if p.page != 0 {
+		return "b"
+	}
+	return p.display.bound("b")
+}
+func (p panel) bypassAction() string {
+	if !p.controls.Bypassed() {
+		return p.bypassKey() + " Bypass"
+	}
+	return p.bypassHint()
+}
+
 func (p panel) bypassHint() string {
 	if p.rig != nil {
-		return "b Resume Rig"
+		return p.bypassKey() + " Resume Rig"
 	}
-	return "b Resume NAM"
+	return p.bypassKey() + " Resume NAM"
 }
 
 // The scrollable Help view always includes the full status, even when
@@ -278,10 +303,10 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	} else if pedal {
 		load += "  p Pedal"
 	}
-	if p.canSaveRig() {
+	if p.canSaveRig() && !p.take.Busy() {
 		save := "  s Save Rig"
 		if p.hasSavedRig() {
-			save = "  s Save  S Save As"
+			save = "  s Save  Shift+S Save As"
 		}
 		if !swap && ansi.StringWidth(load+save) > w {
 			load = "o Tones  c Cab IR"
@@ -302,20 +327,20 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if mixAvailable && ansi.StringWidth(load+"  x Mix") <= w {
 		load += "  x Mix"
 	}
-	if p.hasNextAI() {
+	if p.hasNextAI() && !p.take.Busy() {
 		if ansi.StringWidth(load+"  w Next AI") <= w {
 			load += "  w Next AI"
 		} else {
 			load = "o Tones  w Next AI  s Save Rig"
 			if p.hasSavedRig() {
-				load = "o Tones  w Next AI  S Save As"
+				load = "o Tones  w Next AI  Shift+S Save As"
 			}
 		}
 	}
 	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
 		load = "LOAD    " + load
 	}
-	loads = packKeys(w, append([]string{load}, p.libraryActions()...)...)
+	loads = packKeys(w, append([]string{p.hint(load)}, p.libraryActions()...)...)
 	keys = p.playActions()
 	// Share the last Library row with editing controls on short terminals.
 	if p.height == 10 && len(loads) > 1 && len(keys) > 0 {
@@ -351,7 +376,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			keys = append([]string{p.bypassHint()}, keys...)
 			keys = append(keys, "a Gain A/B")
 		} else {
-			keys = append(keys, shortHelp(binding("b", "Bypass"), binding("a", "Gain A/B")))
+			keys = append(keys, shortHelp(binding(p.bypassKey(), "Bypass"), binding("a", "Gain A/B")))
 		}
 	}
 	if p.hasKnobs() && !p.stageMix.active {
@@ -366,12 +391,16 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			}
 			keys = append(keys, "1–4 Knobs")
 		}
-		keys = append(keys, "1→Enter Gate on/off")
+		if p.knob == 1 {
+			keys = append(keys, "Enter Gate "+on(!p.knobs().enabled))
+		} else {
+			keys = append(keys, "1→Enter Gate on/off")
+		}
 	}
 	if !p.stageMix.active && p.knob == 0 {
 		keys = append(keys, "F12 Play")
 	}
-	keys = packKeys(w, keys...)
+	keys = packKeys(w, p.hints(keys)...)
 	summary = "Input → Dry → Output"
 	if p.demoTick != nil {
 		summary = "Preview only · Meters use dry signal"
@@ -453,21 +482,32 @@ func (p panel) playingLines(w int, state string) []string {
 			loads = nil
 			keys = packKeys(w, append(p.playActions(), "↑↓ Gain  ←→ 1 dB", reset)...)
 			if p.hasEffects {
-				keys = append(keys, "b Bypass  a Gain A/B")
+				keys = append(keys, p.bypassAction()+"  a Gain A/B")
 				if p.browser != nil && p.browser.session.MIDIDevice != "" && p.browser.inactive() {
-					keys = append(keys, "CC85 Drums  86 Click  87 Record")
+					if hint := p.midiHint(); hint != "" {
+						keys = append(keys, hint)
+					} else {
+						keys = append(keys, "CC85 Drums  86 Click  87 Record")
+					}
 				}
 			}
 			summary = ""
 		}
 		if !p.resetUntil.IsZero() && time.Now().Before(p.resetUntil) {
-			required = append(required, "Press 0 again: "+p.resetTarget+" → 0 dB")
+			hint := fmt.Sprintf("Press 0 again: %s %+d → 0 dB", p.resetTarget, p.resetFrom)
+			if ansi.StringWidth(hint) > w {
+				hint = "Press 0 again: " + p.resetTarget + " → 0 dB"
+			}
+			required = append(required, hint)
+		}
+		if p.browser != nil && p.browser.session.MIDIDevice != "" && p.browser.session.ShowError != nil {
+			required = append(required, p.midiHint())
 		}
 		if p.pendingAI != "" && p.saveNotice == "" {
 			required = append(required, "AI ready · Shift+A")
 		}
 		if p.saveNotice != "" {
-			required = append(required, p.saveNotice)
+			required = append(required, p.noticeRow())
 		}
 		if p.knob != 0 && p.editNotice != "" {
 			required = append(required, p.editNotice)
@@ -493,6 +533,15 @@ func (p panel) playingLines(w int, state string) []string {
 		if b.restartLabel != "" {
 			switchDetail = b.restartLabel
 		}
+	}
+	if play && w >= wideBody && p.height >= 28 && p.canNavigate() {
+		return p.performance(w, header, footer, model, reason, switchDetail, required, packKeys(w, append(p.sessionActions(), "↑↓ Gain  ←→ 1 dB", reset)...))
+	}
+	if w >= wideBody && p.wideDashboard() {
+		return p.wideAmp(w, header, footer, model, reason, switchDetail, required)
+	}
+	if clip == "" && p.page == 0 && time.Now().Before(p.peaksClearedUntil) && p.height >= 14+len(required) {
+		required = append(required, "Peaks cleared")
 	}
 	if clip != "" {
 		if p.page == 1 || p.page == 3 {
@@ -580,9 +629,21 @@ func (p panel) playingLines(w int, state string) []string {
 			top = append(top, accent.Render(hint))
 		}
 	}
+	if p.page == 0 && room > 1 && p.canPerform() {
+		if status := take(p.songStatus()); status != "" {
+			top = append(top, accent.Render(status))
+		}
+	}
 	if play && room > 1 {
 		if slots := take(p.playSlots(w)); slots != "" {
 			top = append(top, accent.Render(slots))
+		}
+	}
+	if play && w >= 72 && p.canPerform() && room > 4 {
+		for _, row := range p.playShow(w) {
+			if room > 4 {
+				top = append(top, take(row))
+			}
 		}
 	}
 	if p.page == 0 && !play && model != "" {
@@ -732,6 +793,16 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	room -= len(strip)
+	if !play && !p.stageMix.active && p.page == 0 && w >= minPaneWidth && room < 4 {
+		if route := p.shortRoute(w); route != "" {
+			if room > 0 {
+				lines = append(lines, route)
+				room--
+			} else if spare >= 3 {
+				lines[1] = section("SOUND  "+route, w)
+			}
+		}
+	}
 	if !play && p.page == 0 && room >= 4 {
 		rack := p.signalRack(w, room)
 		lines = append(lines, rack...)
@@ -751,7 +822,7 @@ func (p panel) playingLines(w int, state string) []string {
 			hint = "←→ Adjust guitar output level"
 		}
 		if p.amp != nil && !p.hasEffects && p.canNavigate() && p.amp.Disabled == "" {
-			hint = "o Tones → Choose a NAM → Enter"
+			hint = p.hint("o Tones → Choose a NAM → Enter")
 		}
 		levels = append(levels, hint)
 		shortcuts = append([]string{""}, shortcuts...)
@@ -767,15 +838,15 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	fields := []string{input}
 	if p.page != 0 {
-		fields = p.fieldRows(w, room+1, p.controls)
-		room -= len(fields) - 1
+		fields = p.editRows(w, room+1)
+		room = min(1, room-len(fields)+1)
 	}
 	lines = append(lines, make([]string, max(0, room))...)
 	lines = append(lines, required...)
 	lines = append(lines, rhythm...)
 	lines = append(lines, levels...)
 	lines = append(lines, fields...)
-	lines = append(lines, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w))
+	lines = append(lines, p.meterRow("PRE", p.current.Input, p.held.Input, w), output, p.meterRow("POST", p.current.Output, p.held.Output, w))
 	lines = append(lines, shortcuts...)
 	return append(lines, strong.Render(footer))
 }

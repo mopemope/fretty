@@ -91,13 +91,18 @@ type SwitchRequest struct {
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
-	backupPath string
-	backupErr  error
-	selection  selection
-	queries    deletionHistory[queryDeletion]
-	files      deletionHistory[recentDeletion]
-	offline    offlineSelection
-	MIDIDevice string
+	Show        Show
+	ShowError   error
+	SongIndex   int // one-based, zero until a successful recall
+	PendingSong int
+	LatchedCC   [128]bool // accepted one-shot pedals across a Rig change, never persisted
+	backupPath  string
+	backupErr   error
+	selection   selection
+	queries     deletionHistory[queryDeletion]
+	files       deletionHistory[recentDeletion]
+	offline     offlineSelection
+	MIDIDevice  string
 	*Catalog
 	PreparePlayback func(context.Context, config.Preset) (*Ready, error)
 	Evaluate        Evaluate
@@ -144,7 +149,11 @@ func (s *Session) ResolveRigSlot(index int) (Entry, RigSlotStatus) {
 		return Entry{}, RigSlotEmpty
 	}
 	slot := s.selection.RigSlots[index]
-	if slot == (rigSlot{}) {
+	return s.ResolveRig(RigRef(slot))
+}
+
+func (s *Session) ResolveRig(slot RigRef) (Entry, RigSlotStatus) {
+	if slot == (RigRef{}) {
 		return Entry{}, RigSlotEmpty
 	}
 	for _, entry := range s.Entries {

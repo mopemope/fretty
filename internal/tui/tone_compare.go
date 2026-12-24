@@ -36,7 +36,7 @@ func (p panel) startTone() (tea.Model, tea.Cmd) {
 	case p.take.Busy():
 		p.saveNotice = recordingBlocked
 	case p.controls.Bypassed():
-		p.saveNotice = "b Resume effects before Tone A/B"
+		p.saveNotice = p.display.bound("b") + " Resume effects before Tone A/B"
 	case !p.ampUnsaved():
 		p.saveNotice = "Tone A/B · No edits to compare"
 	default:
@@ -111,7 +111,7 @@ func (p panel) switchTone(leave bool) (tea.Model, tea.Cmd) {
 	}
 	if p.demoTick == nil && state.edit != p.controls.Settings() {
 		if err := p.controls.UpdateEffects(state.edit); err != nil {
-			p.saveNotice = "Tone switch failed · unchanged"
+			p.failureNotice("Tone switch failed · unchanged")
 			return p, nil
 		}
 	}
@@ -173,7 +173,7 @@ func (p panel) finishTone(msg toneReady) (tea.Model, tea.Cmd) {
 	}
 	p.tone.loading = false
 	if msg.err != nil {
-		p.saveNotice = "Load failed · B edits kept"
+		p.failureNotice("Load failed · B edits kept")
 		return p, nil
 	}
 	return p.restartTone(msg.a, &msg.b, false)
@@ -205,8 +205,8 @@ func (p panel) toneLines(w int, state string) []string {
 	}
 	in, out := p.controls.GainTargets()
 	lines := []string{header, fmt.Sprintf("INPUT %+d dB   OUTPUT %+d dB", in, out),
-		meterRow("PRE", p.current.Input, p.held.Input, w),
-		meterRow("POST", p.current.Output, p.held.Output, w)}
+		p.meterRow("PRE", p.current.Input, p.held.Input, w),
+		p.meterRow("POST", p.current.Output, p.held.Output, w)}
 	page, _ := t.changes.page(w, p.height-8, t.top, "")
 	if w >= 54 && p.height-len(page)-7 >= 6 {
 		// Render the selected side without moving the editor focus.

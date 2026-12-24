@@ -10,6 +10,7 @@ import (
 
 type Recorder interface {
 	Start(extraDirs ...string)
+	StartDI(extraDirs ...string)
 	Stop()
 	Status() recording.Status
 }
@@ -33,7 +34,7 @@ func (p panel) canRecord() bool {
 	return p.recorder != nil && p.page == 0 && p.demoTick == nil && (p.browser == nil || p.browser.session.MIDIDevice != "" && p.browser.inactive())
 }
 
-func (p *panel) toggleRecording() {
+func (p *panel) toggleTake(di bool) {
 	if !p.canRecord() || p.muted {
 		return
 	}
@@ -55,7 +56,11 @@ func (p *panel) toggleRecording() {
 			}
 		}
 	}
-	p.recorder.Start(dirs...)
+	if di {
+		p.recorder.StartDI(dirs...)
+	} else {
+		p.recorder.Start(dirs...)
+	}
 	p.refreshRecording()
 }
 
@@ -71,15 +76,28 @@ func (p panel) recordingLines(w int) []string {
 	reason := ""
 	if p.recLostFocus {
 		reason = "Focus lost · "
+	} else if s.DI && s.Frames == recording.MaxDIFrames {
+		reason = "DI 30s max "
 	} else if s.Frames == recording.MaxFrames {
 		reason = "10m max "
 	}
+	kind := ""
+	if s.DI {
+		kind = "DI "
+	}
+	if stop != "" && (s.Active || s.Preparing) {
+		if w >= 48 {
+			stop += "  m Mute stops REC"
+		} else if s.Active && !s.DI {
+			stop += "  m stops REC"
+		}
+	}
 	switch {
 	case s.Preparing:
-		return []string{"Preparing recording" + stop}
+		return []string{"Preparing " + kind + "recording" + stop}
 	case s.Active:
 		seconds := s.Frames / recording.Rate
-		return []string{fmt.Sprintf("● REC %02d:%02d", seconds/60, seconds%60) + stop}
+		return []string{fmt.Sprintf("● REC %s%02d:%02d", kind, seconds/60, seconds%60) + stop}
 	case s.Saving:
 		return []string{reason + "Saving recording…"}
 	case s.Err != nil:

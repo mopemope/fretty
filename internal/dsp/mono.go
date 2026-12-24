@@ -175,6 +175,7 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 				}
 			}
 			m.chain.muted = !enabled
+			m.chain.dryFX = false
 		}
 		if !enabled || (target == 0 && m.dryMix == 0 && m.OversampleDelay() == 0) {
 			// Muted blocks advance history with silence.
@@ -217,18 +218,18 @@ func (m *Mono) RhythmLimited() bool { return m.click.limited }
 
 func (m *Mono) mixRhythm(dst, right []float32, play uint32) {
 	if len(dst) > 0 {
-		session, beat, counting := m.click.session, m.click.beat, m.click.rock.counting
+		session, beat, bar := m.click.session, m.click.beat, m.click.bar
 		pair := m.rhythmGains.Load()
 		if play&rockMode != 0 { // Includes the drum count-in.
 			pair >>= 8
 		}
 		m.click.mix(dst, right, play, coefficients[int(int8(pair))-MinGainDB])
-		if session != m.click.session || beat != m.click.beat || counting != m.click.rock.counting {
+		if session != m.click.session || beat != m.click.beat || bar != m.click.bar {
 			value := m.click.session*newBeat | uint32(m.click.beat+1)
 			if m.click.rock.counting {
 				value |= countIn
 			}
-			m.clickBeat.Store(value)
+			m.clickBeat.Store(uint64(m.click.bar)<<32 | uint64(value))
 		}
 	}
 }
@@ -253,7 +254,17 @@ const fadeSamples = 240 // 5 ms at 48 kHz
 // Both paths share the input gain and the final output gain.
 func (m *Mono) mixBypass(samples, right []float32, target int) bool {
 	for len(samples) > 0 {
-		n := copy(m.dry[:], samples)
+		n := min(len(m.dry), len(samples))
+		// The mix advances before each output sample. Stop PRE echoes
+		// before processing the first fully dry sample through downstream IRs.
+		if m.chain != nil && target == fadeSamples {
+			wetRemaining := target - m.dryMix - 1
+			m.chain.dryFX = wetRemaining <= 0
+			if wetRemaining > 0 {
+				n = min(n, wetRemaining)
+			}
+		}
+		copy(m.dry[:], samples[:n])
 		block := samples[:n]
 		if m.OversampleDelay() > 0 {
 			for i, v := range block {
@@ -334,4 +345,19 @@ func (g *gainRamp) next() float32 {
 		g.current *= g.ratio
 	}
 	return float32(g.current)
+}
+
+// ApplyPlaybackGain advances one shared gain ramp for both pre-rendered
+// channels. Only the comparison callback owns this bypass processor.
+func (m *Mono) ApplyPlaybackGain(left, right []float32) Peaks {
+	m.applyGains(m.gains.Load(), true)
+	var p Peaks
+	for i, l := range left {
+		g := m.inputGain.next() * m.outputGain.next()
+		r := right[i]
+		left[i], right[i] = l*g, r*g
+		p.Input = max(p.Input, l, -l, r, -r)
+		p.Output = max(p.Output, left[i], -left[i], right[i], -right[i])
+	}
+	return p
 }

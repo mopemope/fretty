@@ -254,8 +254,8 @@ func (p panel) tunerLines(w int, state string) []string {
 	}
 	keys += " q Quit"
 	lines = append(lines,
-		meterRow("PRE", p.current.Input, p.held.Input, w),
-		meterRow("POST", p.current.Output, p.held.Output, w),
+		p.meterRow("PRE", p.current.Input, p.held.Input, w),
+		p.meterRow("POST", p.current.Output, p.held.Output, w),
 	)
 	hints := []string{center("F6 Guide 0 Chromatic 1–6 Lock"), center("F7− F8+ F9=440 Hz d Drop D  t Back")}
 	// A preview needs its own return instructions on compact terminals.

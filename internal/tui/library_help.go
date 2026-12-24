@@ -20,7 +20,7 @@ var libraryKeys = [...]keyPage{
 	{"Key bindings", []string{
 		"Tab Next tab Shift+Tab Prev ↑↓ Pick",
 		"PgUp/PgDn Home/End First/Last",
-		"/ Search  f Favorite  a Details",
+		"/ Search f Fav a Details F9 Similar",
 		"g Favorites o Recent F4 Proposals",
 		"2 Searches 3 Recent F2 Paths",
 		"F3 Skips F5 Scan F6 Folder Variants",
@@ -34,7 +34,7 @@ var libraryKeys = [...]keyPage{
 		"Ctrl+P  Purge queries and history",
 		"Purge also clears undo/redo",
 	}},
-	{"Recent selections", []string{
+	{"Recent selections · History", []string{
 		"Delete   Remove selected entry",
 		"Ctrl+D   Clear type (ALL for all)",
 		"Ctrl+X   Clear all tabs",
@@ -71,7 +71,7 @@ var libraryKeys = [...]keyPage{
 		"F5 Rescan after setup",
 	}},
 	{"Rig slots", []string{
-		"F11 Rig slots / Assign selected Rig",
+		"F11 Rig slots / : Assign Rig",
 		"1–3 / ↑↓ Pick  Enter Assign",
 		"Delete Clear  y Confirm  Esc Back",
 		"r Recall to draft (offline)",

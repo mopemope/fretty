@@ -21,8 +21,9 @@ type Controls struct {
 	corrections     [8]Correction
 	peaks           atomic.Uint64
 	generation      atomic.Uint64
+	delayBPM        atomic.Uint32
 	playback        atomic.Uint32
-	clickBeat       atomic.Uint32
+	clickBeat       atomic.Uint64 // rendered bar above the session and beat
 	rhythmGains     atomic.Uint32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
@@ -120,6 +121,7 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 			next += newBeat
 		}
 		if c.playback.CompareAndSwap(old, next) {
+			c.SetDelayTempo(bpm)
 			return
 		}
 	}
@@ -128,6 +130,7 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 // ProbeRhythm configures a private admission probe from atomic controls
 // only. Measure the full pattern even during the quieter count-in.
 func (c *Controls) ProbeRhythm(source *Controls) {
+	c.SetDelayTempo(source.DelayTempo())
 	play := source.playback.Load()
 	c.playback.Store(play &^ (audible | countIn))
 	c.rhythmGains.Store(source.rhythmGains.Load())
@@ -141,17 +144,24 @@ func (c *Controls) SetRhythmGains(clickDB, drumDB int) {
 // ClickBeat returns the last rendered beat (1–4), or zero while stopped
 // or waiting for the first audio block of this start.
 func (c *Controls) ClickBeat() int {
+	_, beat := c.ClickPosition()
+	return beat
+}
+
+// ClickPosition reports the rendered bar and beat together. Count-in uses bar zero.
+func (c *Controls) ClickPosition() (int, int) {
 	play := c.playback.Load()
-	beat := c.clickBeat.Load()
+	pos := c.clickBeat.Load()
+	beat := uint32(pos)
 	if play&tempoMask == 0 || beat/newBeat != play/newBeat {
-		return 0
+		return 0, 0
 	}
-	return int(beat & tempoMask)
+	return int(pos >> 32), int(beat & tempoMask)
 }
 
 // CountingIn reports the audible lead-in, independent of the next start setting.
 func (c *Controls) CountingIn() bool {
-	play, beat := c.playback.Load(), c.clickBeat.Load()
+	play, beat := c.playback.Load(), uint32(c.clickBeat.Load())
 	return play&tempoMask != 0 && beat/newBeat == play/newBeat && beat&countIn != 0
 }
 

@@ -36,7 +36,7 @@ func (d *saveChanges) db(label string, before, after int) {
 	}
 }
 
-// The muted save prompt blocks edits and MIDI. Compare once when it opens.
+// Amp and the muted save prompt share the same comparison against the baseline.
 func (p panel) saveChanges() saveChanges {
 	if !p.ampUnsaved() {
 		return nil
@@ -55,6 +55,7 @@ func (p panel) saveChanges() saveChanges {
 	}
 	mix := func(v float32) string { return fmt.Sprintf("%.2f%%", v*100) }
 	d.add("Pitch Mix", mix(a.Pitch.Mix), mix(v.Pitch.Mix))
+	d.fx(a.FX, v.FX)
 	d.add("Gate", on(a.Gate.Enabled), on(v.Gate.Enabled))
 	d.db("Threshold", a.Gate.Threshold, v.Gate.Threshold)
 	d.db("Range", a.Gate.Range, v.Gate.Range)

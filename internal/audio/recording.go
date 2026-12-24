@@ -45,6 +45,8 @@ type sink interface {
 }
 
 type recorder struct {
+	diInput []byte
+	openDI  func(...string) (sink, error)
 	ring    [slots][]byte
 	lengths [slots]int
 	current atomic.Pointer[take] // Control and worker lifetime, including preparation.
@@ -61,6 +63,8 @@ func newRecorder(maxBlock int, exclude ...string) *recorder {
 	r := &recorder{open: func(extra ...string) (sink, error) {
 		return recording.New(slices.Concat(exclude, extra)...)
 	}}
+	r.openDI = func(extra ...string) (sink, error) { return recording.NewDI(slices.Concat(exclude, extra)...) }
+	r.diInput = make([]byte, maxBlock*4)
 	data := make([]byte, slots*maxBlock*8)
 	for i := range r.ring {
 		n := maxBlock * 8
@@ -91,11 +95,15 @@ func (r *recorder) publish(t *take, out []byte) {
 		if pos-t.read.Load() == slots {
 			next |= stopped | overflow
 		} else {
-			n := min(len(out)/8, recording.MaxFrames-framesOf(s))
-			r.lengths[pos%slots] = n * 8
-			copy(r.ring[pos%slots][:n*8], out)
+			stride, limit := 8, recording.MaxFrames
+			if t.result.DI {
+				stride, limit = 4, recording.MaxDIFrames
+			}
+			n := min(len(out)/stride, limit-framesOf(s))
+			r.lengths[pos%slots] = n * stride
+			copy(r.ring[pos%slots][:n*stride], out)
 			next += blockStep + uint64(n)
-			if framesOf(next) == recording.MaxFrames {
+			if framesOf(next) == limit {
 				next |= stopped
 			}
 		}
@@ -128,7 +136,10 @@ func (r *recorder) shutdown() {
 	r.mu.Unlock()
 }
 
-func (r *recorder) Start(extraDirs ...string) {
+func (r *recorder) Start(extraDirs ...string)   { r.start(false, extraDirs...) }
+func (r *recorder) StartDI(extraDirs ...string) { r.start(true, extraDirs...) }
+
+func (r *recorder) start(di bool, extraDirs ...string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.fault.Load() || r.Status().Busy() {
@@ -137,6 +148,7 @@ func (r *recorder) Start(extraDirs ...string) {
 	r.generation++
 	t := &take{done: make(chan struct{})}
 	t.result.Generation = r.generation
+	t.result.DI = di
 	t.state.Store(preparing)
 	r.current.Store(t)
 	if r.fault.Load() {
@@ -158,7 +170,7 @@ func (r *recorder) Status() recording.Status {
 	ready := r.armed.Load() == t
 	s := t.state.Load()
 	return recording.Status{
-		Generation: t.result.Generation, Frames: framesOf(s),
+		DI: t.result.DI, Generation: t.result.Generation, Frames: framesOf(s),
 		Preparing: s&stopped == 0 && !ready,
 		Active:    s&stopped == 0 && ready,
 		Saving:    s&stopped != 0,
@@ -167,7 +179,11 @@ func (r *recorder) Status() recording.Status {
 
 func (r *recorder) run(t *take, extraDirs []string) {
 	defer func() { t.finished = time.Now(); close(t.done) }()
-	w, err := r.open(extraDirs...)
+	open := r.open
+	if t.result.DI {
+		open = r.openDI
+	}
+	w, err := open(extraDirs...)
 	if err != nil {
 		t.state.Or(stopped)
 		t.result.Err = err
@@ -248,7 +264,9 @@ func (r *recorder) report(out io.Writer, timeout time.Duration) {
 		}
 		s := t.result
 		reason := ""
-		if s.Frames == recording.MaxFrames {
+		if s.DI && s.Frames == recording.MaxDIFrames {
+			reason = "30 s DI limit "
+		} else if s.Frames == recording.MaxFrames {
 			reason = "10 min limit "
 		}
 		if s.Path != "" {

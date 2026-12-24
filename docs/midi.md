@@ -1,6 +1,6 @@
 # Linux MIDI
 
-After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately after `--library [DIR]` and before oversampling, block size or diagnostics. This opens real audio and the specified ALSA RawMIDI input on channel 1. Omit the flag to leave MIDI closed. Start at low volume. MIDI cannot unmute. If the device cannot be opened or stops delivering input, Library shows **MIDI unavailable** and playback continues without MIDI. Reconnect the device and restart FretTTY to use it again.
+After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately after `--library [DIR]` and before oversampling, block size or diagnostics. This opens real audio and the specified ALSA RawMIDI input. Channel 1 is the default. Select channels 1–16 in MIDI Learn. Omit the flag to leave MIDI closed. Start at low volume. MIDI cannot unmute. If the device cannot be opened or stops delivering input, Library shows **MIDI unavailable** and playback continues without MIDI. Reconnect the device and restart FretTTY to use it again.
 
 | Message | Action |
 |---|---|
@@ -12,11 +12,29 @@ After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately
 
 During Program Change preparation the last valid PC or next/previous selection wins. Press m to cancel. Fades, manual library editing, preview, focus loss and undersized terminals suppress MIDI. Device and mappings stay outside Rig files.
 
+## MIDI Learn
+
+1. On Amp or Play, press **F6** and Shift+Tab to open MIDI Learn in [Show](performance.md). Press **m** to mute. Use **[** and **]** to change the input channel for all assignments.
+2. Choose an action with ↑/↓. Press Enter and operate the pedal. The next CC from 0 through 119 on that channel is offered for assignment. For **PC to current Rig**, send a Program Change from 0 through 127 instead. This binds the saved Rig revision, independent of the current scene.
+3. Check the number and any control being replaced. Press **y** to confirm or Esc to cancel. Release the pedal before returning to Amp. A custom CC takes priority over the default action on that number. The remapped action stops listening to its original CC.
+4. To remove a mapping, select it and press Delete, then **y**. End jumps to the last assigned program if any. Removing a PC assignment restores selection by library order.
+
+For Input and Output, the default learned range is −30 to 0 dB. Adjust the minimum with ←/→ and the maximum with −/+. Check both pedal positions at low volume.
+
+Press **t** to change switch mode. A high value is 64 or greater.
+
+| Action | Momentary | Toggle |
+|---|---|---|
+| Stage, Delay, Compressor, Chorus, Tuner | On while held, off on release | Flip on each high edge |
+| Scene, song, Rig, Play footswitch | Trigger on a high edge | Trigger on alternating high and low edges from a latching pedal |
+
+The six Play actions below still require Play. Learning a pedal never grants permission to unmute. Mappings and channel are saved with the local show.
+
 ## Play footswitches
 
 [Assign up to three Rigs](rig.md#rig-slots) with F11 in Library. Return to Amp and press **F12**. Set momentary switches to send 127 when pressed and 0 on release. Each action fires once on crossing from below 64 to 64 or higher. Release before pressing again.
 
-| Channel 1 | Play action |
+| Default CC | Play action |
 |---|---|
 | CC 82 / 83 / 84 | Apply Rig slot 1 / 2 / 3 like F2 / F3 / F4 |
 | CC 85 | Start or stop drums |

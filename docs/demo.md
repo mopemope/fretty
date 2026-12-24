@@ -6,6 +6,15 @@ Press `u` to see POST move. Tab selects a gain, ←/→ adjusts it, `r` clears p
 
 Each load or removal mutes the demo. Press `u` to resume the POST meter. These previews are visual only. No captures or impulse responses are loaded, and the meters keep using the same synthetic signal.
 
+## Reproduce the README screenshot
+
+Use a 112×28 terminal with the default theme and Auto density. Start the silent demo on **Sunset Crunch** and press `u`. The [Amp screenshot](images/amp-demo.png) shows one instant of the repeating synthetic input. The NOW readings change as the simulated note decays.
+
+1. Follow the signal from Gold Drive through Ember 45 to the cabinet. Press `5` twice to switch the pedal off and back on. The demo changes the cards while the synthetic meter signal stays the same.
+2. Press `m`, then ↑ to select INPUT. Press `=`, type `-3` and press Enter. Check the gain label. Press `0` while muted to restore 0 dB.
+3. Press Ctrl+K, type `chn` and choose Chain. Press Esc to return. Try F12 to switch to Play, then F12 again to return to Amp.
+4. Press Ctrl+G and change Density with ↓ then →. Esc discards the draft. Pressing `s` instead saves [preferences](amp.md#display-and-shortcut-preferences) across sessions, including live sessions. The exercises below use the default keys.
+
 ## Build a Rig from a standalone model
 
 - Try `o` → Enter for **Ember 45.nam**, then `c` → Enter to add a Cab IR. Press `c` → ↓ → Enter to replace it, or `c` → End → Enter to remove it. Esc cancels. Cab changes keep your knob settings.

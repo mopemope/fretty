@@ -1,9 +1,13 @@
 package tui
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Keep destinations in fixed positions even if availability changes.
 const (
+	waitForSave = " · wait for save"
 	menuNAM     = -1
 	menuTuner   = len(pageNames)
 	menuLibrary = menuTuner + 1
@@ -13,11 +17,98 @@ func (p panel) hasTones() bool {
 	return p.demoTick != nil || p.amp != nil || p.browser != nil && p.browser.original.Rig != nil && !p.browser.session.Offline
 }
 
-func (p panel) lastDestination() int {
-	if p.demoTick != nil {
-		return 0 // Only Tones and Amp are available in the silent demo.
+const (
+	menuFX = menuLibrary + 1 + iota
+	menuShow
+	menuRhythm
+	menuSlots
+	menuPlay
+	menuPractice
+)
+
+type menuChoice struct {
+	id         int
+	label, key string
+	blocked    bool
+}
+
+// Use stable IDs, even when an optional destination disappears. Check the
+// state the direct shortcut will see after the menu closes.
+func (p panel) menuChoices() []menuChoice {
+	p.menuOpen = false
+	var items []menuChoice
+	if p.hasTones() {
+		items = append(items, menuChoice{id: menuNAM, label: "Tones"})
 	}
-	return menuLibrary
+	last := menuLibrary
+	if p.demoTick != nil {
+		last = 0
+	}
+	for i := 0; i <= last; i++ {
+		label, enabled := p.destination(i)
+		items = append(items, menuChoice{id: i, label: label, blocked: !enabled})
+	}
+	if p.page != 0 {
+		return items
+	}
+	add := func(id int, label, key string, wait bool) {
+		blocked := wait && p.take.Busy()
+		if blocked {
+			label += waitForSave
+		}
+		items = append(items, menuChoice{id, label, key, blocked})
+	}
+	if p.canEditFX() {
+		add(menuFX, p.stopsREC("F5 FX"), "f5", false)
+	}
+	if p.canPerform() {
+		add(menuShow, "F6 Show", "f6", true)
+	}
+	if p.latest != nil {
+		add(menuRhythm, "F10 Rhythm", "f10", false)
+	}
+	if p.hasRigSlots() {
+		add(menuSlots, "F11 Rig slots", "f11", true)
+	}
+	play := "F12 Play"
+	if p.playingView() {
+		play = "F12 Amp"
+	}
+	add(menuPlay, play, "f12", false)
+	if p.canPractice() {
+		add(menuPractice, "Ctrl+P Practice", "ctrl+p", true)
+	}
+	return items
+}
+
+func (p panel) menuSelection() ([]menuChoice, int) {
+	items := p.menuChoices()
+	return items, slices.IndexFunc(items, func(c menuChoice) bool { return c.id == p.menuIndex })
+}
+
+// Route Enter through the exact same handlers as the direct keys.
+func (p *panel) menuShortcut(key string) string {
+	if !p.canNavigate() {
+		return key
+	}
+	items, i := p.menuSelection()
+	if key == "enter" {
+		if i < 0 || items[i].blocked {
+			return ""
+		}
+		if items[i].key == "" {
+			return key
+		}
+		p.menuOpen = false
+		return items[i].key
+	}
+	for _, item := range items {
+		if key != "" && key == item.key && !item.blocked {
+			p.menuOpen = false
+			return key
+		}
+	}
+	return key
 }
 
 func (p panel) canNavigate() bool {
@@ -34,7 +125,7 @@ func (p panel) destination(index int) (label string, enabled bool) {
 		if p.latest == nil {
 			return "Tuner (no real input)", false
 		}
-		return "Tuner (dry, stops recording)", true
+		return p.stopsREC("t Tuner (dry)"), true
 	case menuLibrary:
 		if p.browser == nil || p.browser.original.Rig == nil {
 			return "Library (unavailable)", false
@@ -61,26 +152,36 @@ func (p *panel) menuKey(key string, repeat bool) {
 		return
 	}
 	switch key {
-	case "up":
-		first := 0
-		if p.hasTones() {
-			first = menuNAM
+	case "up", "down", "home", "end":
+		items, i := p.menuSelection()
+		switch key {
+		case "up":
+			i--
+		case "down":
+			i++
+		case "home":
+			i = 0
+		case "end":
+			i = len(items) - 1
 		}
-		p.menuIndex = max(first, p.menuIndex-1)
-	case "down":
-		p.menuIndex = min(p.lastDestination(), p.menuIndex+1)
+		p.menuIndex = items[max(0, min(i, len(items)-1))].id
 	case "esc":
 		if !repeat {
 			p.menuOpen = false
 		}
 	case "enter":
-		if repeat {
+		if repeat || p.menuIndex > menuLibrary || p.menuIndex == menuNAM {
 			return
 		}
 		if _, ok := p.destination(p.menuIndex); !ok {
 			return
 		}
 		p.menuOpen = false
+		if p.menuIndex == 0 {
+			p.knob = 0
+			p.stageMix = stageMixFocus{}
+			p.setPlayView(false)
+		}
 		if p.menuIndex == p.page {
 			return
 		}
@@ -97,12 +198,9 @@ func (p *panel) menuKey(key string, repeat bool) {
 }
 
 func (p panel) menuLines(w int, state string) []string {
-	offset := 0
-	if p.hasTones() {
-		offset = 1
-	}
-	total := p.lastDestination() + 1 + offset
-	lines := []string{fmt.Sprintf("Go to  %d/%d  %s  m Mute", p.menuIndex+1+offset, total, state)}
+	items, index := p.menuSelection()
+	total := len(items)
+	lines := []string{fmt.Sprintf("Go to  %d/%d  %s  m Mute", index+1, total, state)}
 	lines = append(lines, p.recordingLines(w)...)
 	if hint := p.clipHint(); hint != "" {
 		lines = append(lines, "CLIP "+hint)
@@ -114,28 +212,21 @@ func (p panel) menuLines(w int, state string) []string {
 	if p.demoTick != nil {
 		note = []string{"Silent demo · Session only"}
 	}
-	if p.page == 0 && p.height > len(lines)+total+len(note)+1 {
-		quick := "F12 Play"
-		if p.playingView() {
-			quick = "F12 Amp"
-		}
-		if p.latest != nil {
-			quick = "F10 Rhythm  " + quick
-		}
-		note = append(note, quick)
+	if p.page == 0 && p.canEditFX() && (p.take.Active || p.take.Preparing) && p.height < len(lines)+total+1 {
+		note = append([]string{p.stopsREC("F5 FX")}, note...)
 	}
+	note = note[:min(len(note), max(0, p.height-len(lines)-2))]
 	count := min(total, p.height-len(lines)-1-len(note))
-	first := max(-offset, p.menuIndex-count+1)
+	first := max(0, index-count+1)
 	for i := first; i < first+count; i++ {
-		name, _ := p.destination(i)
 		mark := "  "
-		if i == p.menuIndex {
+		if i == index {
 			mark = "› "
 		}
-		lines = append(lines, mark+name)
+		lines = append(lines, mark+items[i].label)
 	}
 	lines = append(lines, note...)
-	if _, enabled := p.destination(p.menuIndex); !enabled {
+	if index < 0 || items[index].blocked {
 		return append(lines, "↑↓ Select  Unavailable  Esc Close")
 	}
 	return append(lines, "↑↓ Select  Enter Go  Esc Close")

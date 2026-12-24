@@ -38,7 +38,7 @@ The library stores search text, history, path hashes and a separate recoverable 
 
 In the `/` search field, type or paste a single line, browse matching history with ↑/↓ and press Enter to apply. Delete removes a selected query. Ctrl+Z and Ctrl+Y undo and redo deletions. Repeating a search protects that term from earlier deletions in the same tab.
 
-Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
+In the file list, Shift+H opens the recent selection shortcuts. Press ← for the search history shortcuts. Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
 
 ## Compare Rigs and NAM oversampling
 
@@ -49,7 +49,7 @@ fretty rig compare --dry ./guitar.wav --oversample 2 ./clean.toml ./lead.toml
 
 The first command uses the four-second [extended riff](playing.md#compare) at 1×, 2× and 4×. The second runs one local guitar take through two Rigs at 2×. Put options before the Rig paths. Choose `--oversample 1`, `2`, `4` or `all` (default). A Rig without a NAM only has a 1× row. Requesting 2× or 4× alone for it fails. There is no live CPU budget test or automatic fallback.
 
-Use an unprocessed mono 48 kHz WAV (PCM16, PCM24 or float32, up to 30 seconds). Stereo mixes such as FretTTY's output recordings are rejected. The file is read once. Each Rig uses its saved gains, pinned assets, configured automatic NAM reference and optional `--full-scale-dbu N` as in the offline sound check. No device opens, no output file is created and no settings change.
+Use an unprocessed mono 48 kHz WAV (PCM16, PCM24 or float32, up to 30 seconds). Use [Shift+V to record a DI](playing.md#reamp-a-di). Stereo mixes from **v** are rejected. The file is read once. Each Rig uses its saved gains, pinned assets, configured automatic NAM reference and optional `--full-scale-dbu N` as in the offline sound check. No device opens, no output file is created and no settings change.
 
 - **delay** is the added resampling delay in samples. The comparison removes that delay and flushes the same number of samples with silence. The measurement spans exactly the original input length. Include silence in the take to measure tails.
 - **Δ prev** compares each factor with the preceding factor of the same Rig. It shows the RMS of the stereo difference relative to the earlier signal in dB before matching. Identical signals give −Inf. A missing or silent reference gives n/a. This includes filter differences and cannot isolate aliasing or rank tone quality.
@@ -67,9 +67,9 @@ Run `fretty rig check --file ./clean.toml --sound` to test the saved Rig without
 
 ## Rig slots
 
-In Library, highlight a saved Rig and press F11 to open **Assign to 1–3**. Pick one of the three numbered slots and press Enter. Confirm with y to replace an occupied slot. Delete followed by y clears only the selected slot. Esc backs out. Library Help (?) lists the slot keys.
+In Library, highlight a saved Rig and press F11 or `:` to open **Assign to 1–3**. Pick one of the three numbered slots and press Enter. Confirm with y to replace an occupied slot. Delete followed by y clears only the selected slot. Esc backs out. Library Help (?) lists the slot keys.
 
-On the Amp screen, press F11, pick a slot, then press Enter to recall it. Opening the menu leaves the current sound alone. With drums or click playing, recall tries a live switch. Otherwise it mutes before preparation and leaves Amp muted after the switch. Check the loaded Rig and the PRE meter before pressing u. Use m to mute or Esc to cancel during preparation. In the offline Library, use F11 and r to recall into the editable draft. Use u in the Library to undo a draft change.
+On the Amp screen, press F11, pick a slot, then press Enter to recall it. Opening the menu leaves the current sound alone. With drums or click playing, recall tries a live switch. Otherwise it mutes before preparation and leaves Amp muted after the switch. Check the loaded Rig and the PRE meter before pressing u. Use m to mute or Esc to cancel during preparation. In the offline Library, use F11 and r to recall into the editable draft. In the Library list, `x` removes a stage from the draft. Use `u` or Ctrl+Z to undo a draft change.
 
 For quick changes, press **F12** on Amp with Library enabled. In Play view, **F2**, **F3** and **F4** apply slots 1, 2 and 3 directly. The keys still open the usual tools inside Library. Check your levels before switching. A live switch uses the same admission checks as MIDI Program Change. Play view stays selected. Without accompaniment, an unavailable fade still triggers a muted restart. Stop recording and wait for the save before switching.
 
@@ -78,6 +78,14 @@ For quick changes, press **F12** on Amp with Library enabled. In Play view, **F2
 Keyboard recall confirms unsaved Amp edits before replacing a Rig. While rhythm is running, save the edits or mute before retrying rather than interrupting playback with a prompt. MIDI Program Change remains immediate.
 
 Slots belong to the active Library and keep their numbers across restarts and rescans. A renamed or removed Rig shows **Missing** after a rescan. A modified Rig shows **Changed**. Press F5 in Library to rescan, then select the intended Rig and assign it again.
+
+## Find similar NAMs
+
+In the offline Library or a muted Library, highlight a NAM and press **F9**. FretTTY measures that capture and other distinct NAMs in the current filtered tab, one at a time. Use **/** to narrow a large library first. The counter includes the reference. Results can move while analysis runs.
+
+**Tab** and **Shift+Tab** change the goal using already measured results. Lower distance means closer to that goal. Check the selected candidate’s differences from the original in dB for low, mid, high, palm low end, picking contrast, sustain and crest factor. **CLIP** flags full-scale samples in either response. See [measurement details](tone.md#find-similar-local-nams). The test uses the default NAM size and no additional cabinet, EQ or effects.
+
+Use **↑/↓** to pick a result. **Enter** stops the search and highlights the file in Library, leaving the Rig unchanged. Check its cabinet role before using it. **Esc** cancels and returns to the reference. After file changes, use **F5** in Library to rescan.
 
 ## Compare Folder Variants
 
@@ -106,6 +114,34 @@ For command-line preset and Rig paths, bare names use preset_dir or rig_dir. Exp
 See a [serial Rig](../examples/rig.toml), [split](../examples/rig-split.json) and [merge](../examples/rig-merge.json). Supply your own files. Explore [pitch](pitch-shift.md), [branch mixing](branch-mixer.md) and [room IRs](room-ir.md).
 
 After [hardware checks](../README.md#play-through-your-own-hardware), run `bin/fretty tui --rig ./clean.toml --library` for real input. Press i to mute and edit or g to keep playing while editing. Use m for immediate mute. Press v to preview, then y to keep or n to revert. Press p to apply directly. Preparation can take longer than the fade. Watch for a muted restart and only unmute on the playing screen. Esc cancels preparation or leaves the editor.
+
+### Optional FX
+
+Add any of these tables to a schema 1 Rig. Omit unused tables. In JSON the same fields go under the top-level `fx` object. Keep `time_ms` when using Sync. Omit `sync` or set it to an empty string for manual timing. Mix and feedback use fractions. See [Amp](amp.md#digital-delay-compressor-and-chorus) for ranges and controls.
+
+```toml
+[fx.delay]
+enabled = true
+time_ms = 350
+sync = "1/8."
+feedback = 0.30
+mix = 0.25
+pre = false
+
+[fx.compressor]
+enabled = true
+threshold_db = -18
+ratio = 4
+attack_ms = 10
+release_ms = 120
+makeup_db = 0
+
+[fx.chorus]
+enabled = true
+rate_hz = 0.8
+depth_percent = 40
+mix = 0.30
+```
 
 ### Credits in saved Rigs
 

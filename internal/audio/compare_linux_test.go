@@ -179,6 +179,11 @@ func TestComparisonReverse(t *testing.T) {
 // Use two known constant outputs so device timing and rests in the riff
 // cannot be mistaken for a successful switch.
 func TestNullComparison(t *testing.T) {
+	t.Run("riff", func(t *testing.T) { checkNullComparison(t, false) })
+	t.Run("reamp", func(t *testing.T) { checkNullComparison(t, true) })
+}
+
+func checkNullComparison(t *testing.T, reamp bool) {
 	cfg := config.Config{Riff: true, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
 	dir := t.TempDir()
 	for i := range cfg.Compare {
@@ -187,6 +192,18 @@ func TestNullComparison(t *testing.T) {
 		body := fmt.Sprintf(`{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":true},"weights":[0,%d]}`, 1-2*i)
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
+		}
+	}
+	title := "RIFF COMPARE"
+	if reamp {
+		title = "REAMP LOOP"
+		cfg.ReampDI = testIRRig(t, 4096, []float32{1}).Blocks[1].File
+		for i, path := range cfg.Compare {
+			cfg.Compare[i] = path + ".json"
+			body := fmt.Sprintf(`{"schema_version":1,"name":"test","input_db":0,"output_db":0,"blocks":[{"id":"amp","kind":"nam","file":%q,"mix":1,"in_db":0,"out_db":0,"bypass":false}]}`, path)
+			if err := os.WriteFile(cfg.Compare[i], []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	var level atomic.Int32
@@ -238,7 +255,7 @@ func TestNullComparison(t *testing.T) {
 	}
 	defer in.Close()
 	defer keys.Close()
-	screen := &screenProbe{name: "RIFF COMPARE", ready: make(chan struct{})}
+	screen := &screenProbe{name: title, ready: make(chan struct{})}
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	done := make(chan error, 1)
 	go func() { defer close(done); done <- runWith(ctx, cfg, in, screen, true, "", nil, start) }()

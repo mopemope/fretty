@@ -27,10 +27,12 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 	}
 	p := config.Preset{Name: "New Rig", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate()}}
 	model := newPanel(&dsp.Controls{}, "OFFLINE", p)
+	model.display = displayDefaults()
 	session := &library.Session{Catalog: c, Offline: true}
 	session.RestoreSelection()
 	session.EnableBackup()
 	model.browser = newBrowser(session, p)
+	defer model.browser.closeSimilar()
 	_, err = tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out)).Run()
 	if saveErr := session.SaveSelection(); saveErr != nil {
 		fmt.Fprintln(out, "Cannot save library state:", saveErr)
@@ -50,6 +52,7 @@ type libraryTab struct {
 }
 
 type browser struct {
+	similar *similarView
 	starter *rigStarter
 	// Only compare identity until the worker returns its private draft.
 	validating             *library.Draft
@@ -107,6 +110,12 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 		s.Click = p.click
 	}
 	p.click = s.Click
+	for i, latched := range s.LatchedCC {
+		if latched {
+			p.ccDown[i], p.ccAccepted[i] = true, true
+		}
+	}
+	s.LatchedCC = [128]bool{}
 	p.resumePack()
 	if s.TunerA4 != 0 {
 		p.tunerA4 = s.TunerA4
@@ -118,10 +127,16 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	}
 	if !s.Offline && p.rig != nil {
 		p.markAmpClean()
+		if n := s.PendingSong; n > 0 && n <= len(s.Show.Songs) && s.Show.Songs[n-1].Rig == p.rigRef() {
+			p.startSong(n - 1)
+		}
+		s.PendingSong = 0
 	}
+	p.controls.SetDelayTempo(p.click.BPM)
 }
 
 func (b *browser) interruptSwitch() {
+	b.closeSimilar()
 	if b != nil && b.rescanning {
 		// The worker still reads the old catalog. Keep edits blocked until it returns.
 		b.discardRescan = true
@@ -343,6 +358,7 @@ func (b *browser) finishRescan(result rescanResult) {
 }
 
 type libraryResult struct {
+	song             int
 	packAction       string
 	packDraft        *config.Preset
 	packDraftVersion *dsp.Rig
@@ -467,6 +483,9 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.fade != nil && !p.muted {
+		if msg.song > 0 {
+			msg.fade.Mono.SetDelayTempo(b.session.Show.Songs[msg.song-1].BPM)
+		}
 		if poll := msg.fade.Start(); poll != nil {
 			msg.fade.Start = nil
 			b.poll, b.pending = poll, msg
@@ -478,7 +497,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	// A failed in-flight fade still takes the mandatory muted restart path.
 	if p.clicking && !p.muted && !p.controls.Muted() && msg.packAction == "" {
 		b.notice = keepRhythmNotice
-		if direct && b.prompt == "" || b.session.Return != nil {
+		if (direct || msg.song > 0) && b.prompt == "" || b.session.Return != nil {
 			b.visible = false
 		}
 		return p, nil
@@ -505,10 +524,17 @@ func (p panel) adopt(msg libraryResult) panel {
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
 	// Workers started after the switch must still stop with the program.
 	next.scanCtx = p.scanCtx
+	next.tones = p.tones
+	next.display, next.midiUnavailable = p.display, p.midiUnavailable
+	if p.practice != nil {
+		next.practice = &practicePanel{player: p.practice.player}
+	}
 	next.setTuning = p.setTuning
-	next.pedalDown = p.pedalDown
+	next.ccDown = p.ccDown
 	next.clicking, next.drums = p.clicking && !p.muted && !next.controls.Muted(), p.drums
 	next.recorder, next.take, next.recLostFocus = p.recorder, p.take, p.recLostFocus
+	p.handoffPedals()
+	p.browser.session.PendingSong = msg.song
 	next.attachLibrary(p.browser.session, msg.next.Preset)
 	if msg.packAction != "" {
 		next.page, next.block, next.field, next.band = p.page, p.block, p.field, p.band
@@ -540,7 +566,9 @@ func (p panel) savePreview(msg libraryResult) {
 func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
 	p.savePreview(msg)
 	msg.next.Mono.SetMuted(true)
+	p.handoffPedals()
 	p.browser.session.Next = msg.next
+	p.browser.session.PendingSong = msg.song
 	if msg.packAction != "" {
 		p.browser.completePack(msg, true)
 		h := p.browser.session.PackRestart
@@ -568,6 +596,7 @@ func (p panel) snapshotRig(base config.Preset) config.Preset {
 }
 
 func applyRigSettings(r *dsp.Rig, edit dsp.Edit) {
+	r.FX = edit.FX
 	r.Pitch, r.Gate, r.Master = edit.Pitch, edit.Gate, edit.Master
 	for i := range r.Blocks {
 		b, x := &r.Blocks[i], edit.Blocks[i]
@@ -738,7 +767,7 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	b := p.browser
 	s := b.session
-	key := msg.Keystroke()
+	key := shortcut(msg)
 	if !b.visible {
 		if msg.IsRepeat {
 			return p, nil
@@ -765,6 +794,13 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.openLibrary(key == "g")
 		return p, nil
 	}
+	if b.similar != nil {
+		if key != "q" {
+			b.similarKey(msg)
+			return p, nil
+		}
+		b.closeSimilar()
+	}
 	if b.exitAction != "" {
 		if !msg.IsRepeat {
 			switch key {
@@ -783,9 +819,6 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	defer b.trackDraft(b.draft.Preset, b.savedPreset)
-	if msg.Text == "?" {
-		key = "?"
-	}
 	if b.helpSearch != nil {
 		if !msg.IsRepeat || (key != "esc" && key != "enter") {
 			b.searchHelp(msg)
@@ -1037,6 +1070,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	if key == "f9" {
+		return p, p.openSimilar()
+	}
 	if key == "f8" {
 		b.paths = p.rigMap()
 		return p, nil
@@ -1133,6 +1169,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		b.prompt, b.text = "Save As", ""
+	case "H", "shift+h":
+		b.showHelpPage(3)
 	case "ctrl+p":
 		if b.hasRecentData() {
 			b.prompt = "PurgeRecent"
@@ -1193,6 +1231,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		if err := b.draft.Apply(key, e); err != nil {
 			b.status = err.Error()
+		} else if key == "x" {
+			b.status = "Removed from draft · Ctrl+Z Undo"
 		} else if selectAsset {
 			b.markRecent()
 		}
@@ -1452,7 +1492,7 @@ func (b *browser) emptySelection(view library.TabView) string {
 }
 
 func (b *browser) showList() bool {
-	return b.starter == nil && b.tone3000 == nil && b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
+	return b.similar == nil && b.starter == nil && b.tone3000 == nil && b.pack == nil && b.helpPage == 0 && b.paths == nil && b.details == nil && b.mixer == nil && b.prompt == ""
 }
 
 func (b *browser) lines(w, height int, muted bool) []string {
@@ -1718,7 +1758,7 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		}
 		edit := ""
 		if len(blocks) > 0 {
-			edit = "x Del "
+			edit = "x Remove "
 			if len(blocks) < 8 {
 				edit += "d Copy "
 			}
@@ -1727,7 +1767,7 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			}
 		}
 		edit += "r Name j Pitch"
-		controls := []string{selectionHelp, help, libraryHelp, edit}
+		controls := []string{selectionHelp, help, libraryHelp, edit, "Shift+H History   : Rig slots"}
 		if muted || s.Offline {
 			controls = append(controls, "? / role  Search key bindings")
 		} else {

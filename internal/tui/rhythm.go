@@ -47,6 +47,7 @@ func (r *rhythmPanel) tap(now time.Time) int {
 }
 
 func (p *panel) syncRhythm() {
+	p.controls.SetDelayTempo(p.click.BPM)
 	p.clickHint = true
 	if !p.clicking {
 		p.controls.SetMetronome(0)
@@ -114,7 +115,7 @@ func (p *panel) rhythmKey(key string, repeat bool) {
 }
 
 func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
-	r, key := p.rhythm, msg.Keystroke()
+	r, key := p.rhythm, shortcut(msg)
 	switch key {
 	case "esc", "f10":
 		if !msg.IsRepeat {
@@ -316,10 +317,16 @@ func (p panel) clickLines(w int) []string {
 	hints := strings.TrimSpace(tempo + "  ,. Vol")
 	if p.page == 0 {
 		if p.patternHint && (!p.clicking || !p.drums) {
-			hints = "D " + drumNames[c.Pattern] + "  F10 Rhythm"
+			hints = "Shift+D " + drumNames[c.Pattern] + "  F10 Rhythm"
 		} else {
-			hints += "  D Next  F10 Rhythm"
+			hints += "  Shift+D Next  F10 Rhythm"
 		}
+	}
+	if ansi.StringWidth(hints) > w {
+		hints = strings.ReplaceAll(hints, "  ", " ")
+	}
+	if ansi.StringWidth(hints) > w {
+		hints = strings.Replace(hints, "Shift+D", "D", 1)
 	}
 	if ansi.StringWidth(status+" "+hints) <= w {
 		return []string{status + " " + hints}

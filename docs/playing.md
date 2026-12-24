@@ -1,10 +1,12 @@
 # Playing and recording
 
-[Start muted](../README.md#play-through-your-own-hardware) · [Levels](#levels-and-play-view) · [Tuner](#tuner) · [Click and drums](#click) · [Record](#recording) · [Play a take](#listen-to-a-saved-take) · [Compare models](#compare)
+[Start muted](../README.md#play-through-your-own-hardware) · [Levels](#levels-and-play-view) · [Tuner](#tuner) · [Click and drums](#click) · [Record](#recording) · [Reamp a DI](#reamp-a-di) · [Play a take](#listen-to-a-saved-take) · [Compare models](#compare)
 
 ## Levels and Play view
 
 Check for silence and pluck softly while **Muted**. PRE shows the input before software gain. If PRE clips, lower the gain on the interface. Once the level is safe, press `u` to play. Watch POST for clipping at the final output. Press `m` to mute. This discards pending Cab and Room IR tails. Models and filters can still ring briefly after unmuting.
+
+The wide display shows the current PRE level as **NO SIGNAL**, **Low**, **OK** or **Hot**. See [meter ranges](amp.md#navigation). If NOW has fallen but CLIP remains, check the held MAX before clearing it. [Simple meters](amp.md#display-and-shortcut-preferences) keep the bar and warnings while hiding the extra NOW number and scale.
 
 The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yellow starts at −6 dBFS and red indicates clipping. As the bar falls, a thin marker (▎) holds the MAX position until you press `r`. The MAX number and CLIP warning remain readable without color.
 
@@ -16,9 +18,11 @@ The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yel
 | `a` | Alternate between two gain settings for the same sound. Save a Rig to keep both pairs. |
 | `j` | [Tone Down](pitch-shift.md) on Amp or Play. Cycle through −1 semitone, −2 semitones and off. |
 | `r` | Clear held peaks and clip indicators. |
-| F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. |
+| F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. At 100×28 the performance view shows MIDI status and effect switches. With Show, A/B/C cards mark the matching scene and the next song includes its Rig when available. Use F12 again to return to Amp. After selecting a knob, Chain or Mix, F12 returns directly to Play. |
 | Esc | Release a selected knob, then leave Play view. |
 | `q` | Quit outside text entry. |
+
+In the wide Play view, follow the tempo and highlighted beat while the rhythm runs. **COUNT IN** precedes the first numbered **BAR** when count-in is enabled. With a [setlist](performance.md#arrange-songs), **Next (locked)** keeps the upcoming song visible while recording or saving blocks song changes. Stop recording with `v` and wait for saving to finish before switching.
 
 **Switching windows can leave the guitar and rhythm playing.** Press `m` first for silence. Amp, Play, Help on Amp and Rhythm continue playing in the background. Tones, Go to and Tuner mute on reported focus loss. Recording stops on focus loss even when the guitar stays live. Shrinking below 38×10 mutes audio. Returning to the terminal never unmutes it.
 
@@ -86,9 +90,45 @@ Without saved settings, tempo starts at 120 BPM, count-in is off and both volume
 2. Press `v` again to stop. You can also stop from Tones, Go to, Help or Rhythm outside text entry. In Library, `v` previews a Rig. With MIDI, use [CC 87 in Play](midi.md#play-footswitches).
 3. Check the save result. The WAV contains the final stereo output, including rhythm, at 48 kHz and 16 bits per sample.
 
+On Amp, `e`, F5 and `t` stop recording when they open an editor or Tuner. Go to shows the warning before you confirm. Wait until saving finishes before saving a Rig or opening Practice, Show or Rig slots.
+
 In Tones or Help, pressing `m` to type a search mutes audio and stops the take. Press Esc to cancel the prompt and keep recording. Opening the Library also stops the take. Its header shows saving, success or failure.
 
-Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, Tuner or Library, quitting or reaching ten minutes. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
+Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, FX, Tuner or Library, quitting or reaching ten minutes. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
+
+## Reamp a DI
+
+On Amp, **Shift+V** starts a separate dry take wherever normal recording is available. Wait for **REC DI**, play a phrase, then press **v** to stop. Leave a little silence for the decay. The normal stop conditions apply, with a 30-second limit. The file ends in `.di.wav` and contains the selected mono input at 48 kHz float32, before software gain, effects and rhythm. The normal **v** recording still captures the stereo mix. Only one take can run at a time.
+
+Find the absolute path with `fretty recording list`. You can use the DI for [offline measurement](rig.md#compare-rigs-and-nam-oversampling) or listen through one or two saved Rigs. Replace the example paths below. For listening, follow the [startup checks](../README.md#play-through-your-own-hardware), turn the volume down and leave `model_file` empty. Each TUI command opens **real stereo output only** and starts muted at −18 dB.
+
+~~~sh
+fretty tui --reamp /path/take.di.wav clean.toml
+fretty tui --reamp /path/take.di.wav clean.toml lead.toml --match-loudness --blind
+~~~
+
+- Press **u** to loop the entire take. **c** crossfades between two Rigs at the same position. **m** mutes and the next **u** starts from the beginning. Use ←/→ for output and **q** to quit.
+- **--match-loudness** attenuates the rendered loops to a common integrated LUFS target, accounting for estimated true peaks. It needs measurable audio in both loops (at least 400 ms). Without it, common attenuation protects peaks and keeps the level difference. Output gain applies afterwards.
+- **--blind** randomizes A/B per launch and hides names and trim values until **Enter** reveals them. Both options are independent and require two Rigs.
+- The loops use saved Rig settings and the configured NAM input reference at 1× with a 5 ms fade at each edge. Device room and rhythm are excluded. Playback ends each loop at the end of the DI, including any silence you recorded. Restart the command to try different settings. No Rig changes or processed files are saved.
+
+## Personal Tone Profile
+
+Use the [two-Rig reamp command above](#reamp-a-di) with both `--match-loudness` and `--blind`. Follow the hardware checks first. Listen at the same output setting. Use **c** to switch. The profile needs at least 400 ms of non-silent playback blocks on each side, excluding crossfades.
+
+Before revealing names, select the side you prefer and press **f**. Playback mutes and the screen asks you to confirm the selected side. **y** records that choice and reveals both Rigs. **n** or **Esc** cancels and stays muted. **Enter** outside confirmation reveals without saving. A launch contributes at most one choice. If saving fails, you can retry while still blind.
+
+~~~sh
+fretty profile show
+fretty profile show --json
+fretty profile undo
+~~~
+
+`undo` removes the latest choice. To delete the whole profile, use `fretty profile clear --yes`. These commands do not open audio.
+
+The profile compares the selected stereo loop with the other loop after randomization and listening trims. For each of low, mid and high it removes the overall RMS difference from the band difference (250 Hz and 3 kHz splits). Crest measures peak relative to RMS. A difference under 0.5 dB in either direction is ignored for that metric. If all four are ignored, the choice is skipped. Only the four directions are stored per choice, without names, audio or paths, in `$XDG_STATE_HOME/fretty/tone-profile.json` (default `~/.local/state/fretty/tone-profile.json`). The latest 100 choices are retained across libraries.
+
+A trend needs at least three counted comparisons for that metric and at least two thirds in one direction. Otherwise it is `insufficient` or `mixed`. These are observations about the pairs you chose. Multiple differences can move together. Try one small EQ suggestion at a time and check by ear. Nothing changes automatically. See [optional MCP access](tone.md#personal-tone-profile).
 
 ## Listen to a saved take
 
@@ -100,7 +140,7 @@ Turn down the physical output volume. In a Linux terminal with the audio build, 
 fretty recording play --file "${XDG_DATA_HOME:-$HOME/.local/share}/fretty/recordings/TAKE.wav"
 ```
 
-Append `--config PATH` for a specific device configuration. Playback opens only the stereo output and starts muted. Check the displayed sink before pressing `u` to play once at −18 dB. Only FretTTY WAV files (48 kHz stereo PCM16, up to ten minutes) are supported.
+Append `--config PATH` for a specific device configuration. Playback opens only the stereo output and starts muted. Check the displayed sink before pressing `u` to play once at −18 dB. Only FretTTY mix WAV files (48 kHz stereo PCM16, up to ten minutes) are supported.
 
 Press `m` to stop or `q` to quit. Reported focus loss, input loss or a buffer underrun ends playback. Run the command again to start over.
 

@@ -1,0 +1,141 @@
+package toneplan
+
+import (
+	"context"
+
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/recording"
+)
+
+type diRequest struct {
+	ID    string     `json:"selection_id"`
+	Mode  string     `json:"mode"`
+	Plans []PlanSpec `json:"plans"`
+}
+
+func (q diRequest) valid() bool {
+	if !recording.ValidSelectionID(q.ID) || len(q.Plans) < 1 || len(q.Plans) > 3 || !validComparison(q.Plans) {
+		return false
+	}
+	base := q.Plans[0]
+	for _, p := range q.Plans {
+		if p.Amp.downloaded() || p.Cab != nil && p.Cab.downloaded() {
+			return false
+		}
+		switch q.Mode {
+		case "amp":
+			if p.Version != 1 || p.Amp.Role != base.Amp.Role || p.Style != "" || p.Variant != "" || len(p.Steps) != 0 || p.Gain != 0 || p.Bass != 0 || p.Middle != 0 || p.Treble != 0 || p.GateDB != 0 {
+				return false
+			}
+			if (p.Cab == nil) != (base.Cab == nil) || p.Cab != nil && *p.Cab != *base.Cab {
+				return false
+			}
+		case "settings":
+			if !p.sameAssets(base) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// Use the complete take. Synthetic section boundaries have no meaning
+// here, and every candidate must use the same input window positions.
+func measureTake(out stereo, w diWindows) (Measurement, [3]float64) {
+	var stats stereoStats
+	stats.add(out[0], out[1])
+	m := stats.result()
+	if m.Code != "ok" {
+		return m, [3]float64{}
+	}
+	var meter levelMeter
+	meter.add(out[0], out[1])
+	m.LUFS, m.TruePeak = meter.finish()
+	m.Crest = crestDB(max(m.Left.Peak, m.Right.Peak), m.level())
+	m.Contrast, m.WindowLost = w.contrast(out[0], out[1])
+	var section sectionStats
+	var state [2]bandState
+	for i, x := range out[0] {
+		section.add(x, out[1][i], len(out[0]), &state)
+	}
+	if section.ac == 0 {
+		m.Code = "silent"
+	}
+	if m.Left.Clips+m.Right.Clips > 0 {
+		m.Code = "clipped"
+	}
+	return m, section.bands
+}
+
+func (q diRequest) evaluate(ctx context.Context, dry []float32, w diWindows, r Result) Result {
+	_, c, err := catalog(ctx, "")
+	if err != nil {
+		return Failure(err)
+	}
+	return q.compare(ctx, c, dry, w, r)
+}
+
+func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float32, w diWindows, r Result) Result {
+	if !confirmedRoles(c, q.Plans) {
+		return Failure(Unknown)
+	}
+	resolved, presets := (&Resolver{Catalog: c}).resolvePlans(ctx, q.Plans)
+	if resolved.Code != "ok" {
+		return resolved
+	}
+	var refBands [3]float64
+	for i, p := range presets {
+		if ctx.Err() != nil {
+			return Failure(cancelled)
+		}
+		m, bands := renderTake(ctx, p, dry, w)
+		if ctx.Err() != nil {
+			return Failure(cancelled)
+		}
+		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate))
+		if i == 0 {
+			refBands = bands
+		} else if ref := r.Measurements[0]; ref.Code == "ok" && m.Code == "ok" {
+			m.Relative = relativeEnergy(m.level(), ref.level(), bands, refBands, 1)
+			if m.Relative != nil && m.LUFS != nil && ref.LUFS != nil {
+				m.Relative.Loudness = new(*m.LUFS - *ref.LUFS)
+			}
+		}
+		r.Measurements = append(r.Measurements, m)
+	}
+	r.Count = len(r.Measurements)
+	if r.Measurements[0].Code != "ok" {
+		r.Code = "no_comparable_audio"
+		r.Hints = append(r.Hints, "Reference unavailable. Choose a usable unclipped reference before comparing.")
+	}
+	return r
+}
+
+func confirmedRoles(c *library.Catalog, plans []PlanSpec) bool {
+	for _, p := range plans {
+		for _, e := range c.Entries {
+			if e.Kind == "nam" && e.Hash == p.Amp.SHA && id(e) == p.Amp.ID && e.Role != "" && e.Role != p.Amp.Role {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64) {
+	m := Measurement{Code: "prepare_failed"}
+	var bands [3]float64
+	if ready, err := library.Prepare(p); err == nil {
+		ready.Mono.SetMuted(false)
+		out, err := alignedRender(ctx, ready.Mono, dry)
+		if err != nil {
+			m.Code = "processing_failed"
+		} else {
+			m, bands = measureTake(out, w)
+		}
+	}
+	return m, bands
+}

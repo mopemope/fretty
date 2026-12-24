@@ -33,7 +33,7 @@ func (p panel) canSaveRig() bool {
 
 func (p panel) rigDestination() string {
 	if p.demoTick != nil {
-		return "Demo session only · o Tones"
+		return p.hint("Demo session only · o Tones")
 	}
 	if p.amp == nil && p.browser != nil {
 		return p.browser.session.Dir
@@ -245,6 +245,7 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 	} else {
 		p.saveNotice += " · New Rig"
 	}
+	p.successNotice(p.saveNotice)
 	p.closeChooser()
 	return p.resumeAfterSave(c.afterSave)
 }

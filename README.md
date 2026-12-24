@@ -6,11 +6,32 @@ English · [日本語](README.ja.md)
 
 [Silent demo](#try-without-audio) · [Install](#install-on-linux) · [Connect your guitar](#play-through-your-own-hardware) · [Guides](#guides) · [Troubleshooting](#troubleshooting)
 
+![FretTTY silent demo showing the Sunset Crunch pedal, amp and cab, Gate and EQ, level meters and shortcuts](docs/images/amp-demo.png)
+
+*Amp view in a 112×28 terminal. The numbers in brackets are toggle keys. Press `5` to bypass Gold Drive and press it again to bring it back.*
+
 ## Try without audio
 
-From the source root, run `make demo` with GNU Make, [Go 1.27.5 or newer](go.mod) and an interactive terminal (minimum 38×10, recommended 80×24). The first build may download Go modules.
+Run this from the source root with GNU Make, [Go 1.27.5 or newer](go.mod) and an interactive terminal. The first build may download Go modules.
 
-The demo uses synthetic input and never opens audio devices. Press `u` to animate the POST meter, `o` to choose a fictional tone and `?` for help. Press `q` to quit. [Try the demo exercises](docs/demo.md) to build and save a Rig for the session.
+```sh
+make demo
+```
+
+The demo uses synthetic input and never opens an audio device. It starts muted. Press `u` to see the POST meter move as in the screenshot. Try 100×28 or larger for two columns, 80×24 for one column or 38×10 at minimum.
+
+| Try it in the demo | Default keys |
+|---|---|
+| Choose a fictional tone | `o`, then ↑/↓ and Enter |
+| Set the input gain to −3 dB | `m` to mute, ↑ to select INPUT, `=`, type `-3`, then Enter |
+| Switch between Amp and [Play](docs/playing.md#levels-and-play-view) | F12 |
+| Find a command or see the current keys | Ctrl+K for commands, `?` for help, F1 or `:` for navigation |
+| Save [display preferences and shortcut assignments](docs/amp.md#display-and-shortcut-preferences) | Ctrl+G, then `s` to save or Esc to cancel |
+| Quit | `q`, then confirm discard if prompted |
+
+Mute before typing or assigning keys. In a live session, muting stops recording. [Demo Rigs](docs/demo.md) disappear on exit. Saved display preferences and shortcuts carry over to future sessions.
+
+With local files, use Ctrl+F to [search My Tones](docs/models.md#find-a-sound) where available. Press Enter to apply the search without loading a file. In the results list, press `f` to star a file or `s` to cycle views. Back on Amp with a loaded model or Rig, `s` or Ctrl+S opens Rig save.
 
 ## Install on Linux
 
@@ -51,6 +72,8 @@ To [try a NAM](docs/models.md), press `m` then `o` for Tones. Choose a capture w
 
 ### Manual configuration
 
+See the [configuration reference](docs/configuration.md) for all settings, defaults, examples and validation errors.
+
 Use this route if JSON discovery is unavailable or you prefer to choose the names yourself.
 
 ```sh
@@ -89,9 +112,16 @@ Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative 
 |---|---|
 | Practice without hardware | [Silent demo exercises](docs/demo.md) |
 | Try or keep a capture | [My Tones](docs/models.md) |
+| Learn from blind A/B choices | [Personal Tone Profile](docs/playing.md#personal-tone-profile) · `fretty profile show` |
+| Compare saved Rigs on your playing | [Shift+V for dry recording, reamp loops, loudness matching and blind A/B](docs/playing.md#reamp-a-di) |
+| Add delay, compression or chorus | **F5** from Amp with a Rig or NAM · [FX controls](docs/amp.md#digital-delay-compressor-and-chorus) |
+| Practice with a local backing track | **Ctrl+P** in Amp or Play · [A–B loops, speed and count-in](docs/practice.md) |
 | Tune, set tempo or record | [Playing](docs/playing.md) · [Click and drums](docs/playing.md#click) · [Recording](docs/playing.md#recording) |
 | Change the signal chain or save a sound | [Amp controls](docs/amp.md) · [Save a Rig](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
-| Manage Rigs or use footswitches | [Rig Library](docs/rig.md) · [MIDI](docs/midi.md) |
+| Match gain and EQ to a target | [Tone matching](docs/tone.md#tone-matching) · [Reference WAV](docs/tone.md#match-a-reference-wav) |
+| Find similar local NAMs | [Library F9](docs/rig.md#find-similar-nams) · [CLI and MCP](docs/tone.md#find-similar-local-nams) |
+| Manage Rigs or use footswitches | [Rig Library](docs/rig.md) · [Scenes and setlists](docs/performance.md) · [MIDI](docs/midi.md) |
+| Compare amps on your own playing | [Select a private DI for MCP](docs/tone.md#compare-on-my-playing) |
 | Plan a tone with AI | [AI and MCP](docs/tone.md) · [OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | Investigate performance or contribute | [Diagnostics and benchmarks](docs/bench.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) |
 

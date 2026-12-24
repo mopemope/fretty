@@ -23,6 +23,16 @@ const initLine = `{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"
 const readyLine = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
 const listLine = `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
 
+func TestDIRevokedBeforeDelivery(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	var out bytes.Buffer
+	s := session{out: &out, options: Options{DI: true}}
+	pending := toneplan.Result{Version: 1, Code: "ok", DI: &toneplan.DIReport{ID: "stale"}, Measurements: []toneplan.Measurement{{Code: "ok"}}}
+	if err := s.toolReply(1, pending); err != nil || !strings.Contains(out.String(), "di_not_selected") || strings.Contains(out.String(), "stale") || strings.Contains(out.String(), "measurements") {
+		t.Fatal(out.String(), err)
+	}
+}
+
 func TestBoundary(t *testing.T) {
 	for _, stage := range []bool{false, true} {
 		input := []string{
@@ -72,7 +82,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 			case 3:
-				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape", "tone_history", "tone_compare"}
+				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape", "tone_history", "tone_compare", "tone_similar", "tone_match"}
 				if stage {
 					want = append(want, "tone_stage", "tone_prepare")
 				}
@@ -161,6 +171,7 @@ func TestShutdown(t *testing.T) {
 func TestShutdownPrepare(t *testing.T) { testShutdown(t, "tone_prepare", "prepare") }
 func TestShutdownGuide(t *testing.T)   { testShutdown(t, "tone_guide", "guide") }
 func TestShutdownShape(t *testing.T)   { testShutdown(t, "tone_shape", "shape") }
+func TestShutdownSimilar(t *testing.T) { testShutdown(t, "tone_similar", "similar") }
 func TestShutdownCompare(t *testing.T) { testShutdown(t, "tone_compare", "compare") }
 
 func TestShutdownRefine(t *testing.T) {
@@ -325,6 +336,8 @@ func TestPromptDiscovery(t *testing.T) {
 			`{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"first-tone","arguments":{}}}`,
 			`{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"refine-tone"}}`,
 			`{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"compare-tones"}}`,
+			`{"jsonrpc":"2.0","id":8,"method":"prompts/get","params":{"name":"similar-tones"}}`,
+			`{"jsonrpc":"2.0","id":9,"method":"prompts/get","params":{"name":"match-tone"}}`,
 			`{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"first-tone","arguments":{"query":"secret"}}}`,
 			`{"jsonrpc":"2.0","id":7,"method":"prompts/get","params":{"name":"secret"}}`}
 		var out bytes.Buffer
@@ -365,6 +378,63 @@ func TestPromptDiscovery(t *testing.T) {
 		if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
 			t.Fatal(files, err)
 		}
+	}
+}
+
+func TestSimilarMCP(t *testing.T) {
+	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_CONFIG_DIRS", "XDG_CACHE_HOME"} {
+		t.Setenv(key, t.TempDir())
+	}
+	path, err := config.Init()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(path, append([]byte("model_dir = '"+dir+"'\n"), cfg...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"reference.nam", "candidate.nam", "another.nam"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(string(raw)+strings.Repeat(" ", i)), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := toneplan.Execute(t.Context(), "search", []byte(`{"query":"reference","kind":"nam"}`))
+	if r.Count != 1 {
+		t.Fatal(r)
+	}
+	a := r.Assets[0]
+	in, host := io.Pipe()
+	out, reply := io.Pipe()
+	defer host.Close()
+	defer out.Close()
+	go func() { reply.CloseWithError(Serve(in, reply, false)) }()
+	scan := bufio.NewScanner(out)
+	fmt.Fprintln(host, initLine)
+	if !scan.Scan() {
+		t.Fatal(scan.Err())
+	}
+	fmt.Fprintln(host, readyLine)
+	fmt.Fprintf(host, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"tone_similar","arguments":{"reference":{"id":%q,"sha256":%q},"goal":"tighter_responsive","limit":1}}}`+"\n", a.ID, a.SHA)
+	var response struct {
+		Result struct {
+			Data toneplan.Result `json:"structuredContent"`
+		} `json:"result"`
+	}
+	if !scan.Scan() || strings.Contains(scan.Text(), dir) || json.Unmarshal(scan.Bytes(), &response) != nil {
+		t.Fatal(scan.Text(), scan.Err())
+	}
+	result := response.Result.Data
+	v := result.Similarity
+	if result.Count != 1 || v == nil || v.Total != 2 || len(v.Matches) != 1 || v.Goal != "tighter_responsive" || v.Matches[0].Distance <= 0 || v.Matches[0].Delta != (toneplan.Features{}) || result.Batch != "" || toneplan.LatestBatchID() != "" {
+		t.Fatal(scan.Text())
 	}
 }
 

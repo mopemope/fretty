@@ -122,6 +122,7 @@ func (m *Mono) WarmupSamples() int {
 		if p.shift != nil {
 			n = pitchHistory
 		}
+		n += p.FX.warmup(m.DelayTempo())
 		for i := range m.chain.stages {
 			s := &m.chain.stages[i]
 			if s.cabWait == 0 || p.Blocks[i].Bypass || p.Blocks[i].Mix == 0 {

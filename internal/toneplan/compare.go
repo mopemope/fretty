@@ -1,6 +1,7 @@
 package toneplan
 
 import (
+	"context"
 	"fmt"
 	"math"
 
@@ -41,7 +42,7 @@ func CompareRig(p config.Preset, dry []float32, device *float64, factors []int) 
 		m.SetGains(p.InputDB, p.OutputDB)
 		m.ApplyAutoNAM(device)
 		m.SetMuted(false)
-		out, err := alignedRender(m, dry)
+		out, err := alignedRender(context.Background(), m, dry)
 		if err != nil {
 			return nil, fmt.Errorf("%dx: %w", factor, err)
 		}
@@ -63,12 +64,15 @@ func CompareRig(p config.Preset, dry []float32, device *float64, factors []int) 
 	return results, nil
 }
 
-func alignedRender(m *dsp.Mono, dry []float32) (stereo, error) {
+func alignedRender(ctx context.Context, m *dsp.Mono, dry []float32) (stereo, error) {
 	delay := m.OversampleDelay()
 	frames := len(dry) + delay
 	l, r := make([]float32, frames), make([]float32, frames)
 	// Flush the fixed delay with silence so even the last input is compared.
 	for i := 0; i < frames; i += 128 {
+		if err := ctx.Err(); err != nil {
+			return stereo{}, err
+		}
 		var x [128]float32
 		n := min(128, frames-i)
 		if i < len(dry) {
@@ -113,4 +117,40 @@ func MatchLoudness(rows []Comparison) {
 			rows[i].Trim = new(target - *r.LUFS)
 		}
 	}
+}
+
+// RenderLoop renders a saved Rig at 1x and measures the actual faded loop.
+// All file access, inference and loudness processing precede device startup.
+func RenderLoop(ctx context.Context, p config.Preset, dry []float32, device *float64, bpm int) ([2][]float32, Comparison, error) {
+	var row Comparison
+	p, err := library.Pin(p)
+	if err != nil {
+		return stereo{}, row, err
+	}
+	m, err := p.Rig.Prepare()
+	if err != nil {
+		return stereo{}, row, err
+	}
+	m.SetDelayTempo(bpm)
+	m.SetGains(p.InputDB, p.OutputDB)
+	m.ApplyAutoNAM(device)
+	m.SetMuted(false)
+	out, err := alignedRender(ctx, m, dry)
+	if err != nil {
+		return stereo{}, row, err
+	}
+	const edge = 240
+	for _, track := range out {
+		for i := range track {
+			track[i] *= float32(min(i, len(track)-1-i, edge)) / edge
+		}
+	}
+	var meter levelMeter
+	meter.add(out[0], out[1])
+	row.LUFS, row.TruePeak = meter.finish()
+	if !(row.TruePeak > 0 && row.TruePeak <= math.MaxFloat64) {
+		return stereo{}, row, fmt.Errorf("Silent or invalid Rig output")
+	}
+	row.Factor = 1
+	return out, row, nil
 }

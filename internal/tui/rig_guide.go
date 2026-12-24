@@ -174,6 +174,12 @@ func rigRoute(q config.Preset) []string {
 		pitch = fmt.Sprintf("Pitch %+dst", r.Pitch.Semitones)
 	}
 	rows := []string{fmt.Sprintf("Global · Input %+d dB → %s → %s", q.InputDB, gate, pitch)}
+	if r.FX.Compressor.Enabled {
+		rows = append(rows, "→ Compressor")
+	}
+	if d := r.FX.Delay; d.Enabled && d.Pre {
+		rows = append(rows, "→ Digital Delay (PRE)")
+	}
 	split, err := r.SplitIndex()
 	if err != nil {
 		return append(rows, "Incomplete split · "+cleanLabel(err.Error()))
@@ -230,6 +236,12 @@ func rigRoute(q config.Preset) []string {
 			rows = append(rows, "→ Stereo L/R")
 		}
 		stages("post")
+	}
+	if r.FX.Chorus.Enabled {
+		rows = append(rows, "→ Chorus")
+	}
+	if d := r.FX.Delay; d.Enabled && !d.Pre {
+		rows = append(rows, "→ Digital Delay (POST)")
 	}
 	m := r.Master
 	dc := ""

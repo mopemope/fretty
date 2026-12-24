@@ -1,0 +1,155 @@
+package tui
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/mopemope/fretty/internal/dsp"
+)
+
+// Keep F1 destinations and the four Rig editor pages stable.
+const (
+	delayPage = menuLibrary + 1 + iota
+	compressorPage
+	chorusPage
+)
+
+var fxNames = [...]string{"Digital Delay", "Compressor", "Chorus"}
+
+func (e editor) pageName() string {
+	if e.page >= delayPage {
+		return fxNames[e.page-delayPage]
+	}
+	return pageNames[e.page]
+}
+
+func (p panel) canEditFX() bool {
+	return p.hasEffects && p.demoTick == nil && p.canNavigate()
+}
+
+func (p *panel) nextFX() {
+	page := delayPage
+	if p.page >= delayPage {
+		page += (p.page - delayPage + 1) % len(fxNames)
+	}
+	p.knob = 0
+	p.goPage(page)
+}
+
+// Initialize only the group being edited. Listing fields must leave absent
+// groups absent, including on a left arrow against an already disabled switch.
+func (e editor) fxParameter(f *dsp.FX, d int) string {
+	v := f.WithDefaults()
+	before := v
+	defer func() {
+		if v.Delay != before.Delay {
+			f.Delay = v.Delay
+		}
+		if v.Chorus != before.Chorus {
+			f.Chorus = v.Chorus
+		}
+		if v.Compressor != before.Compressor {
+			f.Compressor = v.Compressor
+		}
+	}()
+	toggle := func(name string, b *bool) string {
+		if d != 0 {
+			*b = d > 0
+		}
+		return name + "  " + on(*b)
+	}
+	adjust := func(name string, n *int, step int, unit string) string {
+		*n += d * step
+		return fmt.Sprintf("%s  %d%s", name, *n, unit)
+	}
+	percent := func(name string, x *float32) string {
+		if d != 0 {
+			*x = float32(math.Round(float64(*x)*100)+float64(d)) / 100
+		}
+		return fmt.Sprintf("%s  %.1f%%", name, *x*100)
+	}
+	switch e.page {
+	case delayPage:
+		a := &v.Delay
+		switch e.field {
+		case 0:
+			return toggle("Delay", &a.Enabled)
+		case 1:
+			sync := []string{"", "1/16", "1/8", "1/8.", "1/4"}
+			i := slices.Index(sync, a.Sync)
+			a.Sync = sync[(i+len(sync)+d)%len(sync)]
+			if a.Sync == "" {
+				return "Sync  OFF"
+			}
+			return "Sync  " + a.Sync
+		case 2:
+			if a.Sync != "" || a.TimeMS == 1 && d < 0 {
+				return fmt.Sprintf("Time  %d ms", a.TimeMS)
+			}
+			return adjust("Time", &a.TimeMS, 1, " ms")
+		case 3:
+			return percent("Feedback", &a.Feedback)
+		case 4:
+			return percent("Mix", &a.Mix)
+		default:
+			if d != 0 {
+				a.Pre = d < 0
+			}
+			if a.Pre {
+				return "Position  PRE"
+			}
+			return "Position  POST"
+		}
+	case compressorPage:
+		c := &v.Compressor
+		switch e.field {
+		case 0:
+			return toggle("Compressor", &c.Enabled)
+		case 1:
+			return adjust("Threshold", &c.Threshold, 1, " dB")
+		case 2:
+			return adjust("Ratio", &c.Ratio, 1, ":1")
+		case 3:
+			return adjust("Attack", &c.Attack, 1, " ms")
+		case 4:
+			return adjust("Release", &c.Release, 10, " ms")
+		default:
+			return adjust("Makeup", &c.Makeup, 1, " dB")
+		}
+	default:
+		h := &v.Chorus
+		switch e.field {
+		case 0:
+			return toggle("Chorus", &h.Enabled)
+		case 1:
+			if d != 0 {
+				h.Rate = max(.1, (math.Round(h.Rate*10)+float64(d))/10)
+			}
+			if math.Abs(h.Rate*10-math.Round(h.Rate*10)) > .001 {
+				return fmt.Sprintf("Rate  %.2f Hz", h.Rate)
+			}
+			return fmt.Sprintf("Rate  %.1f Hz", h.Rate)
+		case 2:
+			return adjust("Depth", &h.Depth, 1, "%")
+		default:
+			return percent("Mix", &h.Mix)
+		}
+	}
+}
+
+func (d *saveChanges) fx(a, b dsp.FX) {
+	for i, name := range fxNames {
+		e := editor{page: delayPage + i}
+		for field := range e.fieldCount() {
+			e.field = field
+			label, x, _ := strings.Cut(e.fxParameter(&a, 0), "  ")
+			_, y, _ := strings.Cut(e.fxParameter(&b, 0), "  ")
+			if field != 0 {
+				label = name + " " + label
+			}
+			d.add(label, x, y)
+		}
+	}
+}

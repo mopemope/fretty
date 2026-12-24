@@ -221,6 +221,9 @@ func TestAmpRestart(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// These writes are terminal diffs. The Save dialog may reuse “Enter”
+			// from Enter Chain or the first letter of Saved from the previous row.
+			// Wait for the new prompt and the filename with its completion status.
 			wait := func(want string) string {
 				t.Helper()
 				for {
@@ -308,9 +311,9 @@ func TestAmpRestart(t *testing.T) {
 					}
 					if mode == "pedal" {
 						send("\r \x1b[A\t\x1b[B\t\x1b[Bs")
-						wait("Enter Save")
+						wait("New file only")
 						send("Drive\r")
-						wait("Saved Drive.json")
+						wait("Drive.json · New Rig")
 						saved, err := config.LoadRig(filepath.Join(cfg.RigDir, "Drive.json"))
 						if err != nil || len(saved.Rig.Blocks) != 2 || saved.Rig.Blocks[0].Role != "pedal" || !saved.Rig.Blocks[0].Bypass || filepath.Clean(saved.Rig.Blocks[1].File) != filepath.Clean(cfg.ModelFile) {
 							t.Fatal(saved, err)
@@ -322,7 +325,7 @@ func TestAmpRestart(t *testing.T) {
 						send("s")
 						wait("Overwrite Rig?")
 						send("y")
-						wait("Saved Drive.json")
+						wait("Drive.json · Updated")
 						swapped, err := cfg.LoadRig("Drive.json")
 						if err != nil || len(swapped.Rig.Blocks) != 2 || swapped.Rig.Blocks[0].Role != "pedal" || !swapped.Rig.Blocks[0].Bypass || filepath.Clean(swapped.Rig.Blocks[1].File) != file {
 							t.Fatal(swapped, err)
@@ -341,7 +344,7 @@ func TestAmpRestart(t *testing.T) {
 						send("s")
 						wait("Overwrite Rig?")
 						send("y")
-						wait("Saved Drive.json")
+						wait("Drive.json · Updated")
 						post, err := cfg.LoadRig("Drive.json")
 						if err != nil || len(post.Rig.Blocks) != 3 {
 							t.Fatal(post, err)
@@ -360,9 +363,9 @@ func TestAmpRestart(t *testing.T) {
 					}
 					if mode == "cab" {
 						send("2\x1b[Cs")
-						wait("Enter Save")
+						wait("New file only")
 						send("Club\r")
-						wait("Saved Club.json")
+						wait("Club.json · New Rig")
 						saved, err := config.LoadRig(filepath.Join(cfg.RigDir, "Club.json"))
 						wantMemory := config.GainMemory{Active: "A", OtherInput: 0, OtherOutput: -1}
 						if err != nil || saved.GainMemory != wantMemory || saved.InputDB != 3 || saved.OutputDB != -18 || len(saved.Rig.Blocks) != 2 || saved.Rig.Master.Bass != 1 {
@@ -371,38 +374,39 @@ func TestAmpRestart(t *testing.T) {
 						// Change both the EQ and the gain before loading the saved Rig.
 						// The first failed open must restore these unsaved edits.
 						send("2\x1b[C\x1b[A\x1b[D" + "a\x1b[Dao")
-						wait("RIG   Club")
-						send("\x1b[B\r")
+						wait("Club · ")
+						send("r\r") // Jump to the Rig even when the cursor was restored.
 						discard()
 						if frame := wait("restored muted"); !strings.Contains(frame, "Unsaved") || !strings.Contains(frame, "[A  +2 dB]  B  -1 dB") {
 							t.Fatal(frame)
 						}
 						send("o")
-						wait("RIG   Club")
-						send("\x1b[B\r")
+						wait("Club · ")
+						send("r\r") // Jump to the Rig even when the cursor was restored.
 						discard()
 						wait("Club / RIG")
 						send("S")
 						wait("Save Rig As")
 						send("Encore\r")
-						wait("Saved Encore.json")
+						wait("Encore.json · New Rig")
 						// Switching back to NAM also restores the current Rig on failure.
+						// A monochrome terminal diff can reuse the RIG prefix.
 						send("2\x1b[Co")
-						wait("RIG   Club")
-						send("\r")
+						wait("Club · ")
+						send("\x1b[H\r") // Select the first NAM explicitly.
 						discard()
 						wait("restored muted")
 						send("s")
 						wait("Overwrite Rig?")
 						send("y")
-						wait("Saved Encore.json")
+						wait("Encore.json · Updated")
 						edited, err := config.LoadRig(filepath.Join(cfg.RigDir, "Encore.json"))
 						if err != nil || edited.GainMemory != wantMemory || edited.Rig.Master.Bass != 2 {
 							t.Fatal(edited, err)
 						}
 						send("o")
-						wait("RIG   Club")
-						send("\r")
+						wait("Club · ")
+						send("\x1b[H\r") // Select the first NAM explicitly.
 						wait("s Save Rig")
 						want = 9
 					}

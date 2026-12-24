@@ -38,7 +38,7 @@ func TestMeterPeakMarker(t *testing.T) {
 	}
 	for w := 36; w <= 139; w++ {
 		for _, label := range []string{"PRE", "POST", "MIX"} {
-			row := meterRow(label, .25, 1, w)
+			row := panel{}.meterRow(label, .25, 1, w)
 			if ansi.StringWidth(row) > w || !strings.HasSuffix(ansi.Strip(row), "dBFS CLIP") {
 				t.Fatal(w, row)
 			}

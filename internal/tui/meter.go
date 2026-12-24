@@ -4,13 +4,16 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 )
 
 // The bar tracks the latest interval. The number and warning keep the
 // highest sample since reset, so a single pick attack remains readable.
-func meterRow(label string, current, held float32, width int) string {
+func meterCells(width int) int { return max(0, width-27-len(" MAX -897.1 dBFS CLIP")) }
+
+func (p panel) meterRow(label string, current, held float32, width int) string {
 	prefix := fmt.Sprintf("%-4s ", label)
 	if width >= 52 {
 		switch label {
@@ -25,6 +28,14 @@ func meterRow(label string, current, held float32, width int) string {
 	prefix += "NOW "
 	// Reserve the full warning and the widest finite float32 dB value.
 	n := max(0, width-ansi.StringWidth(prefix)-len(" MAX -897.1 dBFS CLIP"))
+	if !p.display.simple && width >= 64 && label != "MIX" {
+		now := "−∞"
+		if current > 0 {
+			now = fmt.Sprintf("%.1f", 20*math.Log10(float64(current)))
+		}
+		prefix += now + strings.Repeat(" ", 8-ansi.StringWidth(now))
+		n = meterCells(width)
+	}
 	bar := meterBar(n, current, held)
 	value := "−∞"
 	if held > 0 {
@@ -36,7 +47,10 @@ func meterRow(label string, current, held float32, width int) string {
 	}
 	warning := ""
 	if held >= 1 {
-		warning = " \x1b[1;31mCLIP\x1b[0m"
+		warning = " \x1b[1;37;41mCLIP\x1b[0m"
+	}
+	if held > current && held > 0 && width >= 52 {
+		value = "\x1b[1m" + fmt.Sprintf("%6s", value) + "\x1b[0m"
 	}
 	return fmt.Sprintf("%s%s MAX %6s dBFS%s", prefix, bar, value, warning)
 }
@@ -105,4 +119,23 @@ func (p panel) clipHint() string {
 		return "Mix limited: lower rhythm"
 	}
 	return ""
+}
+
+func (p panel) levelAdvice() string {
+	if clip := p.clipHint(); clip != "" {
+		return strong.Render("CLIP  " + clip + "  r Clear peaks")
+	}
+	if time.Now().Before(p.peaksClearedUntil) {
+		return "Peaks cleared"
+	}
+	label := "Low"
+	db := 20 * math.Log10(float64(p.current.Input))
+	if p.current.Input == 0 {
+		label = "NO SIGNAL"
+	} else if db >= -6 {
+		label = "Hot"
+	} else if db >= -24 {
+		label = "OK"
+	}
+	return "PRE before input gain · " + label + "   POST after output gain"
 }

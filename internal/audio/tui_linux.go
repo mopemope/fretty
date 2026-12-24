@@ -92,7 +92,7 @@ func controlTUI(ctx context.Context, r *route, in *os.File, out io.Writer, repor
 		port = r.recording
 	}
 	go func() {
-		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, pitch, session, comparison, port, amp, click)
+		done <- tui.Run(ui, terminalInput{in, disconnected}, out, &r.active.Load().Controls, name, preset, pitch, session, comparison, port, amp, click, &r.backing)
 	}()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()

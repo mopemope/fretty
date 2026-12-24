@@ -13,7 +13,9 @@ import (
 
 // RunDemo runs the panel without starting an audio stream.
 func RunDemo(in io.Reader, out io.Writer) error {
-	_, err := tea.NewProgram(newDemo(), tea.WithInput(in), tea.WithOutput(out)).Run()
+	model := newDemo()
+	model.display = displayDefaults()
+	_, err := tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out)).Run()
 	return err
 }
 
@@ -291,7 +293,7 @@ func (p *panel) saveDemo(name string, overwrite bool) {
 		p.demoSource = name
 	}
 	p.markAmpClean()
-	p.saveNotice = "Saved · o Tones → " + cleanLabel(name)
+	p.saveNotice = p.hint("Saved · o Tones → ") + cleanLabel(name)
 	p.closeChooser()
 }
 

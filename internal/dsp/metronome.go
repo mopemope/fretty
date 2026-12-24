@@ -26,10 +26,23 @@ func clickWaves(level float64) [2][clickSamples]float32 {
 	return waves
 }
 
+// PracticeLeadIn prepares one bar of the existing metronome off the audio thread.
+func PracticeLeadIn(bpm, percent int) []float32 {
+	if bpm < MinBPM || bpm > MaxBPM || percent < 50 || percent > 125 {
+		return nil
+	}
+	beat := float64(beatUnits) * 100 / float64(bpm*percent)
+	out := make([]float32, int(math.Round(4*beat)))
+	for i := range 4 {
+		copy(out[int(math.Round(float64(i)*beat)):], clicks[min(i, 1)][:])
+	}
+	return out
+}
+
 type metronome struct {
 	rock             rockPattern
 	limited          bool
-	session          uint32
+	session, bar     uint32
 	level            float32
 	phase, beat, pos int
 }
@@ -41,6 +54,9 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 	if session != m.session {
 		*m = metronome{session: session}
 		m.rock.counting = play&countIn != 0
+		if !m.rock.counting {
+			m.bar = 1
+		}
 	}
 	bpm := int(play & tempoMask)
 	if play&rockMode != 0 {
@@ -56,6 +72,9 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 		if m.phase >= beatUnits {
 			m.phase -= beatUnits
 			m.beat = (m.beat + 1) % 4
+			if m.beat == 0 {
+				m.bar++
+			}
 			m.pos = 0
 		}
 		m.phase += bpm

@@ -67,6 +67,25 @@ type rackRendering struct {
 	rows   []string
 }
 
+func (p panel) markStage(i int, title string) string {
+	if !p.wideDashboard() || p.baseline == nil || p.baseline.rig == nil {
+		return title
+	}
+	blocks := p.switchBlocks()
+	if p.amp == nil && p.demoTick == nil && p.rig != nil {
+		blocks = p.rig.Blocks
+	}
+	if i >= len(blocks) {
+		return title
+	}
+	b := p.baseline
+	if i >= len(b.rig.Blocks) || b.edit.Blocks[i] != p.stageSettings().Blocks[i] ||
+		b.rig.Blocks[i].File != blocks[i].File || b.rig.Blocks[i].SHA256 != blocks[i].SHA256 {
+		return title + " ●"
+	}
+	return title
+}
+
 func (p panel) stageRow(w int, stages []rackStage) []string {
 	if p.rackCache != nil {
 		if c := p.rackCache.Load(); c != nil && c.width == w && slices.Equal(c.stages, stages) {
@@ -138,12 +157,24 @@ func (p panel) pedalRack(w, room int) []string {
 		if k == pedalSwitch && amp >= 0 {
 			title = pedalSide(i, amp)
 		}
-		title = fmt.Sprintf("%d %s", i+1, title)
+		if p.wideDashboard() {
+			title = fmt.Sprintf("%02d %s [%d]", i+1, title, 5+k)
+		} else {
+			title = fmt.Sprintf("%d %s", i+1, title)
+		}
 		if i == selected {
 			title = "› " + title
 		}
 		blockNumbers = append(blockNumbers, i+1)
-		stages = append(stages, stageCard(title, name, edit.Blocks[i].Bypass, k))
+		card := stageCard(p.markStage(i, title), name, edit.Blocks[i].Bypass, k)
+		if p.wideDashboard() && w >= len(blocks)*18 {
+			card.detail = fmt.Sprintf("%s Mix %.0f%%", on(!card.off), 100*edit.Blocks[i].Mix)
+		}
+		if i == selected && cards {
+			v := edit.Blocks[i]
+			card.detail = []string{fmt.Sprintf("IN %+d dB", v.InDB), fmt.Sprintf("OUT %+d dB", v.OutDB), fmt.Sprintf("MIX %.0f%%", v.Mix*100)}[p.stageMix.field]
+		}
+		stages = append(stages, card)
 	}
 	if cards {
 		return p.stageRow(w, stages)
@@ -195,7 +226,7 @@ func (p panel) signalRack(w, room int) []string {
 			out = stageCard("CAB / IR", p.cabName(), edit.Blocks[1].Bypass, cabSwitch)
 		}
 	}
-	if p.demoTick != nil && !p.demoNoAmp {
+	if p.demoTick != nil && !p.demoNoAmp && !p.controls.Bypassed() {
 		d := demoRigs[p.demoIndex]
 		center = stageCard("AMP  /  NAM", d.amp, p.demoStages[p.demoPre].Bypass, ampSwitch)
 		if p.demoNAM {
@@ -209,6 +240,15 @@ func (p panel) signalRack(w, room int) []string {
 		}
 	}
 	stages := []rackStage{in, center, out}
+	if p.wideDashboard() && !p.controls.Bypassed() {
+		for i, b := range p.switchBlocks() {
+			if k := switchKind(b); k >= 0 {
+				stages[k].title = p.markStage(i, fmt.Sprintf("%02d %s [%d]", i+1, strings.ToUpper(switchNames[k]), 5+k))
+				v := p.stageSettings().Blocks[i]
+				stages[k].detail = fmt.Sprintf("%s Mix %.0f%%", on(!v.Bypass), 100*v.Mix)
+			}
+		}
+	}
 	if w < 54 || room < 5 {
 		if p.demoTick == nil {
 			return nil
@@ -230,6 +270,26 @@ func (p panel) signalRack(w, room int) []string {
 	return lines
 }
 
+// A single line can still identify the route when there is no room for cards.
+// Parallel stages have no serial ordering, so leave them to the branch list.
+func (p panel) shortRoute(w int) string {
+	if p.rig == nil || p.controls.Bypassed() || len(p.rig.Blocks) == 0 || len(p.rig.Blocks) > 3 {
+		return ""
+	}
+	var names []string
+	for _, b := range p.rig.Blocks {
+		if b.Branch != "" {
+			return ""
+		}
+		name := b.ID
+		if b.File != "" {
+			name = filepath.Base(b.File)
+		}
+		names = append(names, ansi.Truncate(cleanLabel(name), (w+3)/len(p.rig.Blocks)-3, "…"))
+	}
+	return strings.Join(names, " → ")
+}
+
 func (p panel) rigRack(w, room int) []string {
 	v := p.controls.Settings()
 	blocks := p.rig.Blocks
@@ -242,6 +302,7 @@ func (p panel) rigRack(w, room int) []string {
 	}
 	var lines []string
 	if cards {
+		count, _ := p.stageCounts()
 		var stages []rackStage
 		for i, b := range blocks {
 			s := v.Blocks[i]
@@ -251,9 +312,17 @@ func (p panel) rigRack(w, room int) []string {
 					title = fmt.Sprintf("%02d  PEDAL", i+1)
 				}
 				title += " · " + name
+				if k := switchKind(b); k >= 0 && p.wideDashboard() && count[k] == 1 {
+					title = fmt.Sprintf("%02d %s [%d]", i+1, strings.ToUpper(switchNames[k]), 5+k)
+				}
+				if p.wideDashboard() && b.Role == "pedal" {
+					if amp, _ := library.PedalTargets(blocks); amp >= 0 {
+						title += " " + pedalSide(i, amp)
+					}
+				}
 				name = cleanLabel(filepath.Base(b.File))
 			}
-			stages = append(stages, rackStage{title, name, fmt.Sprintf("%s  Mix %.0f%%", on(!s.Bypass), 100*s.Mix), s.Bypass, i})
+			stages = append(stages, rackStage{p.markStage(i, title), name, fmt.Sprintf("%s  Mix %.0f%%", on(!s.Bypass), 100*s.Mix), s.Bypass, i})
 		}
 		lines = append(lines, section(fmt.Sprintf("RIG  %d of %d", len(blocks), len(blocks)), w))
 		lines = append(lines, p.stageRow(w, stages)...)
@@ -263,7 +332,7 @@ func (p panel) rigRack(w, room int) []string {
 		for i, b := range blocks[:n] {
 			s := v.Blocks[i]
 			row := fmt.Sprintf("%2d  %-4s  %-3s  Mix %3.0f%%  %s", i+1, branchLabel(b.Branch), on(!s.Bypass), 100*s.Mix, cleanLabel(b.ID))
-			lines = append(lines, ansi.Truncate(row, w, "…"))
+			lines = append(lines, ansi.Truncate(p.markStage(i, row), w, "…"))
 		}
 	}
 	return lines

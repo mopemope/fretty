@@ -701,7 +701,7 @@ func TestSubcommandHelp(t *testing.T) {
 			t.Fatal(arg)
 		}
 	}
-	for _, command := range []string{"config setup", "config paths", "config validate", "model check", "library list", "diagnostics summary", "diagnostics compare", "rig restore", "recording play", "recording list"} {
+	for _, command := range []string{"config setup", "config paths", "config validate", "model check", "library list", "diagnostics summary", "diagnostics compare", "rig restore", "recording play", "recording list", "recording select-di", "recording clear-di"} {
 		for _, args := range [][]string{strings.Fields(command + " --help"), strings.Fields(command + " -h"), strings.Fields("help " + command)} {
 			var out, errs bytes.Buffer
 			if code := run(args, &out, &errs); code != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "fretty "+command) {
@@ -733,6 +733,39 @@ func TestFactorGuidance(t *testing.T) {
 		args := strings.Fields("tui --riff --compare-factors " + tail)
 		if runCLI(args, &out, &errs, nil) != 2 || out.Len() != 0 || !strings.Contains(errs.String(), want) || strings.Count(errs.String(), "\n") != 1 {
 			t.Fatal(args, out.String(), errs.String())
+		}
+	}
+}
+
+func TestReampCLI(t *testing.T) {
+	base := []string{"tui", "--file", "../../examples/config.json", "--reamp"}
+	calls := 0
+	play := func(c config.Config, _ io.Writer, interactive bool, d string, m *dsp.Mono) error {
+		calls++
+		if !interactive || !c.Riff || c.ReampDI != "take.wav" || c.Compare != [2]string{"a", "b"} || !c.Blind || !c.MatchLoudness || d != "" || m != nil {
+			t.Fatal(c)
+		}
+		return nil
+	}
+	if runCLI(append(base, "take.wav", "a", "b", "--blind", "--match-loudness"), io.Discard, io.Discard, play) != 0 || calls != 1 {
+		t.Fatal(calls)
+	}
+	for _, tail := range []string{"", "take.wav", "take.wav a --blind", "take.wav a b --blind --blind", "take.wav a b --riff", "take.wav a b --diagnostics path"} {
+		if runCLI(append(base, strings.Fields(tail)...), io.Discard, io.Discard, play) != 2 || calls != 1 {
+			t.Fatal(tail)
+		}
+	}
+}
+
+func TestMisplacedReampFlags(t *testing.T) {
+	for _, flag := range []string{"--reamp", "--blind", "--match-loudness"} {
+		for _, prefix := range []string{"--diagnostics", "--rig", "--preset"} {
+			args := []string{"tui", "--file", "../../examples/config.json", prefix, flag}
+			called := false
+			code := runCLI(args, io.Discard, io.Discard, func(config.Config, io.Writer, bool, string, *dsp.Mono) error { called = true; return nil })
+			if code != 2 || called {
+				t.Errorf("%v: exit %d playback=%v", args, code, called)
+			}
 		}
 	}
 }

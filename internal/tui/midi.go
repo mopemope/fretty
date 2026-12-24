@@ -13,8 +13,8 @@ var midiPath = regexp.MustCompile(`^/dev/snd/midiC[0-9]+D[0-9]+$`)
 func ValidMIDIPath(path string) bool { return midiPath.MatchString(path) }
 
 type midiEvent struct {
-	program       bool
-	number, value byte
+	program                bool
+	number, value, channel byte
 }
 
 const (
@@ -34,7 +34,7 @@ func (e midiEvent) playPedal() bool {
 // delivering. The session keeps running without MIDI until the next start.
 type midiLost struct{}
 
-// Listen on channel 1 only. Realtime messages may split any message,
+// The UI filters channels after decoding. Realtime messages may split any message,
 // even when running status omits the status byte.
 type midiParser struct {
 	status, cc byte
@@ -46,12 +46,12 @@ func (d *midiParser) feed(v byte) (midiEvent, bool) {
 	case v >= 0xf8:
 	case v >= 0x80:
 		d.status, d.pending = v, false
-	case d.status == 0xc0:
-		return midiEvent{program: true, number: v}, true
-	case d.status == 0xb0:
+	case d.status&0xf0 == 0xc0:
+		return midiEvent{program: true, number: v, channel: d.status & 15}, true
+	case d.status&0xf0 == 0xb0:
 		if d.pending {
 			d.pending = false
-			return midiEvent{number: d.cc, value: v}, true
+			return midiEvent{number: d.cc, value: v, channel: d.status & 15}, true
 		}
 		d.cc, d.pending = v, true
 	}
@@ -81,7 +81,7 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 			}
 		case ccRecord:
 			p.saveNotice = ""
-			p.toggleRecording()
+			p.toggleTake(false)
 		}
 		return p, nil
 	}
@@ -114,7 +114,17 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 		if b.midiTarget != nil {
 			current = b.midiTarget.Path
 		}
-		target := midiRig(b.session.Entries, current, e)
+		var target *library.Entry
+		if ref, i := b.session.Show.Program(int(e.number)); e.program && i >= 0 {
+			entry, status := b.session.ResolveRig(ref)
+			if status != library.RigSlotReady {
+				p.saveNotice = "PC Rig " + string(status)
+				return p, nil
+			}
+			target = &entry
+		} else {
+			target = midiRig(b.session.Entries, current, e)
+		}
 		if target == nil {
 			return p, nil
 		}
