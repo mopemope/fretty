@@ -40,3 +40,18 @@ func TestFactorAlignment(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 }
+
+func TestRenderLoopSyncedDelay(t *testing.T) {
+	p := config.Preset{Rig: &dsp.Rig{FX: dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: 10, Sync: "1/8.", Mix: 1}}, Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: "../nam/testdata/synthetic.nam", Mix: 1, Bypass: true}}}}
+	dry := make([]float32, 24000)
+	dry[500] = .5
+	out, _, err := RenderLoop(t.Context(), p, dry, nil, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, track := range out {
+		if track[500] != 0 || track[500+21600] != .5 {
+			t.Fatal("expected 450 ms at 100 BPM")
+		}
+	}
+}

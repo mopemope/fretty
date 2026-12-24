@@ -147,7 +147,7 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 					}
 				}
 			} else if mode == "Dry BYPASS" {
-				title = pageNames[p.page] + " " + mode
+				title = p.pageName() + " " + mode
 			}
 		}
 		if ansi.StringWidth(title+marker) <= limit {

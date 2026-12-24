@@ -341,3 +341,33 @@ func TestTransitionYieldCancellation(t *testing.T) {
 		t.Fatalf("pass=%t err=%v yields=%d", pass, err, yields)
 	}
 }
+
+func TestTransitionSyncedDelay(t *testing.T) {
+	spec := stereoRig(t, 1, 1)
+	spec.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Sync: "1/8.", Mix: 1}
+	route, err := newBypassRoute(1, 0, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := route.active.Load()
+	old.SetDelayTempo(100)
+	old.SetMuted(false)
+	poll := route.startFade(t.Context(), old, prepared(t, spec))
+	if poll == nil {
+		t.Fatal("admission")
+	}
+	route.pending.Load().deadline = time.Second
+	in := bytes.Repeat(pcm(.25), 128)
+	want := bytes.Repeat(pcm(.25, .25), 128)
+	out := make([]byte, len(want))
+	const delay = 21600 // 450 ms at 100 BPM, with the click stopped
+	for i := 0; i < delay+overlapSamples; i += 128 {
+		route.data(out, in, 128)
+		if !bytes.Equal(out, want) {
+			t.Fatal("gap", i)
+		}
+		if done, applied := poll(); done != (i+128 >= delay+overlapSamples) || applied != done {
+			t.Fatal("ack", i, done, applied)
+		}
+	}
+}

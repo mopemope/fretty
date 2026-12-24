@@ -175,6 +175,7 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 				}
 			}
 			m.chain.muted = !enabled
+			m.chain.dryFX = false
 		}
 		if !enabled || (target == 0 && m.dryMix == 0 && m.OversampleDelay() == 0) {
 			// Muted blocks advance history with silence.
@@ -253,7 +254,17 @@ const fadeSamples = 240 // 5 ms at 48 kHz
 // Both paths share the input gain and the final output gain.
 func (m *Mono) mixBypass(samples, right []float32, target int) bool {
 	for len(samples) > 0 {
-		n := copy(m.dry[:], samples)
+		n := min(len(m.dry), len(samples))
+		// The mix advances before each output sample. Stop PRE echoes
+		// before processing the first fully dry sample through downstream IRs.
+		if m.chain != nil && target == fadeSamples {
+			wetRemaining := target - m.dryMix - 1
+			m.chain.dryFX = wetRemaining <= 0
+			if wetRemaining > 0 {
+				n = min(n, wetRemaining)
+			}
+		}
+		copy(m.dry[:], samples[:n])
 		block := samples[:n]
 		if m.OversampleDelay() > 0 {
 			for i, v := range block {

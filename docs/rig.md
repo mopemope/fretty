@@ -107,6 +107,34 @@ See a [serial Rig](../examples/rig.toml), [split](../examples/rig-split.json) an
 
 After [hardware checks](../README.md#play-through-your-own-hardware), run `bin/fretty tui --rig ./clean.toml --library` for real input. Press i to mute and edit or g to keep playing while editing. Use m for immediate mute. Press v to preview, then y to keep or n to revert. Press p to apply directly. Preparation can take longer than the fade. Watch for a muted restart and only unmute on the playing screen. Esc cancels preparation or leaves the editor.
 
+### Optional FX
+
+Add any of these tables to a schema 1 Rig. Omit unused tables. In JSON the same fields go under the top-level `fx` object. Keep `time_ms` when using Sync. Omit `sync` or set it to an empty string for manual timing. Mix and feedback use fractions. See [Amp](amp.md#digital-delay-compressor-and-chorus) for ranges and controls.
+
+```toml
+[fx.delay]
+enabled = true
+time_ms = 350
+sync = "1/8."
+feedback = 0.30
+mix = 0.25
+pre = false
+
+[fx.compressor]
+enabled = true
+threshold_db = -18
+ratio = 4
+attack_ms = 10
+release_ms = 120
+makeup_db = 0
+
+[fx.chorus]
+enabled = true
+rate_hz = 0.8
+depth_percent = 40
+mix = 0.30
+```
+
 ### Credits in saved Rigs
 
 When you add a NAM or IR from Library or F6, Save As keeps its SHA256 and the author, public source and terms from a matching `tone import` receipt. Press **a** to check the scan result and **F5** in Library to refresh it. Without a verified receipt, embedded NAM metadata remains available and IRs can still be selected. **Credit could not be verified** means the receipt was ignored.

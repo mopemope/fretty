@@ -419,6 +419,11 @@ func TestCatalogFieldFilter(t *testing.T) {
 func TestTOMLRigRoundTrip(t *testing.T) {
 	dir, p := fixture(t)
 	p.Rig.Pitch = dsp.Pitch{Semitones: -3, Mix: 0.75}
+	p.Rig.FX = p.Rig.FX.WithDefaults()
+	p.Rig.FX.Delay.Enabled = true
+	p.Rig.FX.Delay.Sync = "1/8."
+	p.Rig.FX.Compressor.Enabled = true
+	p.Rig.FX.Chorus.Enabled = true
 	p.Rig.Master.Bass = 2
 	p.Rig.Gate.Enabled = true
 	p.Rig.Mixer = new(dsp.DefaultMixer())

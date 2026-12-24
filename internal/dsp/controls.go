@@ -21,6 +21,7 @@ type Controls struct {
 	corrections     [8]Correction
 	peaks           atomic.Uint64
 	generation      atomic.Uint64
+	delayBPM        atomic.Uint32
 	playback        atomic.Uint32
 	clickBeat       atomic.Uint32
 	rhythmGains     atomic.Uint32
@@ -120,6 +121,7 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 			next += newBeat
 		}
 		if c.playback.CompareAndSwap(old, next) {
+			c.SetDelayTempo(bpm)
 			return
 		}
 	}
@@ -128,6 +130,7 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 // ProbeRhythm configures a private admission probe from atomic controls
 // only. Measure the full pattern even during the quieter count-in.
 func (c *Controls) ProbeRhythm(source *Controls) {
+	c.SetDelayTempo(source.DelayTempo())
 	play := source.playback.Load()
 	c.playback.Store(play &^ (audible | countIn))
 	c.rhythmGains.Store(source.rhythmGains.Load())

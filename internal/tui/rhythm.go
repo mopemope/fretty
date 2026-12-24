@@ -47,6 +47,7 @@ func (r *rhythmPanel) tap(now time.Time) int {
 }
 
 func (p *panel) syncRhythm() {
+	p.controls.SetDelayTempo(p.click.BPM)
 	p.clickHint = true
 	if !p.clicking {
 		p.controls.SetMetronome(0)

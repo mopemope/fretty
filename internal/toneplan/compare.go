@@ -121,7 +121,7 @@ func MatchLoudness(rows []Comparison) {
 
 // RenderLoop renders a saved Rig at 1x and measures the actual faded loop.
 // All file access, inference and loudness processing precede device startup.
-func RenderLoop(ctx context.Context, p config.Preset, dry []float32, device *float64) ([2][]float32, Comparison, error) {
+func RenderLoop(ctx context.Context, p config.Preset, dry []float32, device *float64, bpm int) ([2][]float32, Comparison, error) {
 	var row Comparison
 	p, err := library.Pin(p)
 	if err != nil {
@@ -131,6 +131,7 @@ func RenderLoop(ctx context.Context, p config.Preset, dry []float32, device *flo
 	if err != nil {
 		return stereo{}, row, err
 	}
+	m.SetDelayTempo(bpm)
 	m.SetGains(p.InputDB, p.OutputDB)
 	m.ApplyAutoNAM(device)
 	m.SetMuted(false)

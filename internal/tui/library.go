@@ -107,6 +107,7 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 		s.Click = p.click
 	}
 	p.click = s.Click
+	p.controls.SetDelayTempo(p.click.BPM)
 	p.resumePack()
 	if s.TunerA4 != 0 {
 		p.tunerA4 = s.TunerA4
@@ -568,6 +569,7 @@ func (p panel) snapshotRig(base config.Preset) config.Preset {
 }
 
 func applyRigSettings(r *dsp.Rig, edit dsp.Edit) {
+	r.FX = edit.FX
 	r.Pitch, r.Gate, r.Master = edit.Pitch, edit.Gate, edit.Master
 	for i := range r.Blocks {
 		b, x := &r.Blocks[i], edit.Blocks[i]

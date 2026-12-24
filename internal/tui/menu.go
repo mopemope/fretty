@@ -122,6 +122,9 @@ func (p panel) menuLines(w int, state string) []string {
 		if p.latest != nil {
 			quick = "F10 Rhythm  " + quick
 		}
+		if p.canEditFX() {
+			quick += "  F5 FX"
+		}
 		note = append(note, quick)
 	}
 	count := min(total, p.height-len(lines)-1-len(note))
