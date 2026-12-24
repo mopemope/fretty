@@ -22,7 +22,7 @@ Press **Ctrl+K** on Amp or Play to find a command. Use ↑/↓ and Enter to open
 
 - **Ctrl+F** opens My Tones search where available, like **o** then **/**. **Ctrl+S** opens the same Rig save dialog as **s**. Use **s** if the terminal intercepts Ctrl+S. Shift+S still opens Save As for a saved Rig.
 - Search for `theme` or `density` and press Enter to cycle the current panel setting. For startup defaults set `FRETTY_THEME` to `default`, `contrast` (bright white on black) or `mono` (no colors). A nonempty `NO_COLOR` starts in mono. Set `FRETTY_DENSITY` to `auto`, `compact` (one column on Amp and Play) or `roomy` (use up to 135 content columns on larger terminals). These settings do not change Rig files.
-- At 120×32, **CHANGES** shows the count and up to three differences from the save baseline. A ● in a stage title marks an edited stage. The signal path shows Delay before or after the stages. With dry input, **GET STARTED** lists setup and sound selection steps.
+- At 32 lines or taller, the two-column Amp view can show **CHANGES** for an edited Rig. It counts differences from the last load or save and lists up to three. A ● in a stage title marks an edited stage. The signal path shows Delay before or after the stages. With dry input, **GET STARTED** lists setup and sound selection steps.
 - Wide **PRE** advice follows the current input. NO SIGNAL means zero input for this interval. MAX holds the peak until reset. Low is below −24 dBFS, OK extends to just below −6 dBFS, and Hot begins at −6 dBFS. These are meter ranges, not calibration targets. **CLIP** takes priority. Press **r** to clear peak history.
 
 **Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. On a Rig the menu starts on the current panel. On a standalone input Amp it starts on **Tones**. On Amp and Play, `:` also opens Go to. Use the arrow keys and Enter to reach FX, Show, Rhythm, Rig slots, Play or Amp, and Practice when available. Home and End jump to the first and last entries. These routes work even if the terminal intercepts a function key. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
@@ -43,6 +43,12 @@ Open **Ctrl+G** from Amp or Play, or search for Settings in **Ctrl+K**. Select w
 To change a binding, mute first (**m** stops recording), select the action and press **Enter**. Tones, Pedal, Amp, Cab, Bypass, Tone Down and Mix default to **o p n c b j x**. Choose an unused key from that set or **f h l y ;**. To swap two bindings, move one to a free key first. Reserved keys and collisions are rejected. Mute, unmute and recording keys stay fixed. These mappings apply on Amp and Play. Text entry, other pages and confirmation prompts keep their own keys.
 
 Press **s** to save the current display and bindings, **Esc** to cancel, or **0** then **s** to reset all preferences. During assignment, the first **Esc** cancels just that key. The local file is `$XDG_STATE_HOME/fretty/display.json` (default `~/.local/state/fretty/display.json`). Invalid settings open read-only. Move the file aside and restart to use defaults. Valid theme and density environment variables override saved values at startup, with nonempty `NO_COLOR` taking priority. Palette changes are temporary until saved through Settings.
+
+## Precision and My Tones
+
+- Select a numeric field on Amp, Chain, Mix, Rig edit or FX. Press `=`, mute before typing, enter a number without the unit and press Enter. Esc cancels. Percentages use 0–100. Integer fields reject fractions. Synced Delay time follows the beat.
+- Hold Shift with the adjustment arrows for five steps while muted. Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
+- In [My Tones](models.md#find-a-sound), use `f` for favorites and `s` to cycle views.
 
 ## Gain A/B
 
@@ -99,6 +105,8 @@ Look next to **MODEL** or open **? Help** on Amp and press **End** for the full 
 - Press `s` to save the Rig or Shift+S to save a copy directly from the table. Press `x`, Enter or Esc to return to the knobs. This keeps your edits in the current session.
 
 ## Stage switches
+
+In the [two-column Amp view](images/amp-demo.png), **01 PEDAL [5]** means the first stage in the chain responds to key `5`. Moving the pedal changes its position number. The switch key follows the stage type.
 
 **Stage switches** on the standard Amp screen and in the demo work independently. Press `5` for a pedal NAM, `6` for an amp NAM or `7` for a Cab IR. Only loaded stages appear. Press again to restore a bypassed stage. Live switches crossfade over 5 ms. Start at low volume because the two settings can differ in level. When several stages share a key, the screen shows the number enabled (for example, `1/2`). Choose a stage with ↑/↓ and press Enter to toggle it or Esc to cancel.
 
@@ -190,11 +198,4 @@ With **Unsaved** edits, quitting, loading a full tone, removing the last stage o
 
 ## Resume after an interruption
 
-Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. The result stays visible until the next key. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.
-
-## Precision and My Tones
-
-- Select a numeric field on Amp, Chain, Mix, Rig edit or FX. Press `=`, mute before typing, enter a number without the unit and press Enter. Esc cancels. Percentages use 0–100. Integer fields reject fractions. Synced Delay time follows the beat.
-- Hold Shift with the adjustment arrows for five steps while muted. Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
-- In **My Tones**, press `f` to star a file and `s` to cycle All, Favorites, Recent and Frequent. ▶ marks the loaded file. The session remembers the applied filter and selected file. Recent and Frequent count successful direct loads, excluding failed opens and Library stage picks. Starred files, up to 32 recent identities and counts use path and content hashes in the local FretTTY state directory (`tone-usage.json`). The file contains no search text or raw paths.
-- Successful Rig saves and tone loads clear after four seconds. Esc dismisses Amp errors. Clip warnings follow the held peaks.
+Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. Success messages marked ✓ disappear after four seconds. Press Esc to dismiss errors marked ×. Use `r` to clear held peaks and clip warnings. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.
