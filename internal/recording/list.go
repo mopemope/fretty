@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -15,7 +16,7 @@ type Take struct {
 	Frames int
 }
 
-var takeName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}\.wav$`)
+var takeName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}(\.di)?\.wav$`)
 
 // Recent lists private takes by UTC filename, reading only their headers.
 // Listing writes nothing, so it works from any working directory.
@@ -51,6 +52,7 @@ func Recent(limit int) ([]Take, error) {
 		if len(takes) >= limit {
 			break
 		}
+		di := strings.HasSuffix(name, ".di.wav")
 		if !takeName.MatchString(name) {
 			continue
 		}
@@ -71,7 +73,7 @@ func Recent(limit int) ([]Take, error) {
 		if err != nil {
 			return nil, err
 		}
-		n, err := recordingBytes(f, info)
+		n, err := recordingBytes(f, info, di)
 		f.Close()
 		if err == nil {
 			takes = append(takes, Take{Path: filepath.Join(path, name), Frames: n / 4})

@@ -4,6 +4,7 @@ package recording
 type Status struct {
 	Generation                uint64
 	Frames                    int
+	DI                        bool
 	Preparing, Active, Saving bool
 	Path                      string
 	Err                       error

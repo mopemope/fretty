@@ -149,3 +149,24 @@ func TestComparisonResetGuard(t *testing.T) {
 		t.Fatal("muted reset blocked")
 	}
 }
+
+func TestReampBlind(t *testing.T) {
+	var mono dsp.Mono
+	p := newPanel(&mono.Controls, "", config.Preset{})
+	c := &Comparison{Names: [2]string{"clean.json", "lead.json"}, LoopFrames: 48000 * 30, Loudness: true, Blind: true, MatchDB: [2]float64{-6, 0}}
+	p.comparison = c
+	send := func(msg tea.Msg) { m, _ := p.Update(msg); p = m.(panel) }
+	send(tea.WindowSizeMsg{Width: 38, Height: 10})
+	for range 2 {
+		view := p.View().Content
+		if strings.Contains(view, ".json") || strings.Contains(view, "-6.0 dB") || !strings.Contains(view, "Enter Reveal") || !strings.Contains(view, "30.00 s") {
+			t.Fatal(view)
+		}
+		send(tea.KeyPressMsg{Code: 'c'})
+	}
+	send(tea.KeyPressMsg{Code: tea.KeyEnter})
+	view := p.View().Content
+	if !strings.Contains(view, "clean.json") || !strings.Contains(view, "lead.json") || !strings.Contains(view, "-6.0 dB") || !mono.Muted() {
+		t.Fatal(view)
+	}
+}

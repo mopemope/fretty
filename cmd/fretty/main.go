@@ -49,6 +49,7 @@ const usage = `Usage:
   fretty tui --demo     (interactive terminal, silent, no audio device)
   fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
+  fretty tui [--file PATH] --reamp DI.wav RIG [RIG [--match-loudness] [--blind]]  (stereo loop, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam [--extended] [--match-rms]  (Linux + cgo, compare models, starts muted)
   fretty tui [--file PATH] --riff --compare-factors PATH.nam A B [--extended]  (two distinct factors from 1, 2, 4, RMS matched, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
@@ -248,6 +249,14 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
 			path, opts = opts[1], opts[2:]
 		}
+		// Never consume playback-only options as paths in a live-input command.
+		isReampFlag := func(s string) bool {
+			return s == "--reamp" || s == "--match-loudness" || s == "--blind"
+		}
+		if isReampFlag(path) || slices.ContainsFunc(opts, isReampFlag) && (args[0] != "tui" || opts[0] != "--reamp") {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
 		startAI := args[0] == "tui" && len(opts) == 1 && opts[0] == "--ai"
 		if startAI {
 			opts = nil
@@ -310,7 +319,35 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		}
 		var compare [2]string
 		var factors [2]int
-		var extended, matchRMS bool
+		var extended, matchRMS, matchLoudness, blind bool
+		var di string
+		if args[0] == "tui" && rig == "" && preset == "" && model == "" && len(opts) > 0 && opts[0] == "--reamp" {
+			valid := func(s string) bool { return strings.TrimSpace(s) != "" && !strings.HasPrefix(s, "--") }
+			if len(opts) < 3 || !valid(opts[1]) || !valid(opts[2]) {
+				fmt.Fprint(stderr, usage)
+				return 2
+			}
+			di, compare[0], opts = opts[1], opts[2], opts[3:]
+			if len(opts) > 0 {
+				if !valid(opts[0]) {
+					fmt.Fprintln(stderr, "Provide two Rigs for A/B options")
+					return 2
+				}
+				compare[1], opts = opts[0], opts[1:]
+			}
+			for _, option := range opts {
+				switch {
+				case option == "--match-loudness" && !matchLoudness:
+					matchLoudness = true
+				case option == "--blind" && !blind:
+					blind = true
+				default:
+					fmt.Fprint(stderr, usage)
+					return 2
+				}
+			}
+			opts = nil
+		}
 		// A comparison owns the entire remainder of the command line.
 		if args[0] == "tui" && rig == "" && preset == "" && len(opts) >= 2 && opts[0] == "--riff" {
 			validPath := func(v string) bool { return strings.TrimSpace(v) != "" && !strings.HasPrefix(v, "--") }
@@ -415,10 +452,15 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		}
 		if compare[0] != "" {
 			if cfg.ModelFile != "" {
-				fmt.Fprintln(stderr, "Clear model_file before using --compare")
+				if di != "" {
+					fmt.Fprintln(stderr, "Clear model_file before using --reamp")
+				} else {
+					fmt.Fprintln(stderr, "Clear model_file before using --compare")
+				}
 				return 1
 			}
 			cfg.Compare, cfg.CompareFactors = compare, factors
+			cfg.ReampDI, cfg.MatchLoudness, cfg.Blind = di, matchLoudness, blind
 			cfg.ExtendedRiff, cfg.MatchRMS = extended, matchRMS
 		} else if rig != "" {
 			if cfg.ModelFile != "" {

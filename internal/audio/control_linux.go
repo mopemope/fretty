@@ -193,7 +193,11 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	var source riffSource
 	var comparison *tui.Comparison
 	if cfg.Compare != [2]string{} {
-		if err := writeStartup(ctx, w, "Rendering both versions of the same riff. Press Ctrl+C to cancel.\n"); err != nil || ctx.Err() != nil {
+		message := "Rendering both versions of the same riff. Press Ctrl+C to cancel.\n"
+		if cfg.ReampDI != "" {
+			message = "Rendering DI loop. Press Ctrl+C to cancel.\n"
+		}
+		if err := writeStartup(ctx, w, message); err != nil || ctx.Err() != nil {
 			return err
 		}
 		source, comparison, err = prepareComparison(ctx, cfg)

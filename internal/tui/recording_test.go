@@ -21,6 +21,7 @@ func (r *testRecorder) Start(...string) {
 	r.event = recording.Status{Generation: r.event.Generation + 1, Preparing: true}
 }
 
+func (r *testRecorder) StartDI(...string) { r.Start(); r.event.DI = true }
 func (r *testRecorder) Stop() {
 	if r.event.Busy() {
 		r.event = recording.Status{Generation: r.event.Generation, Saving: true}
@@ -292,4 +293,26 @@ func TestLibraryRecordingResult(t *testing.T) {
 	rec.event = recording.Status{Generation: 2, Err: errors.New("full")}
 	applyPackMessage(&p, meterTick{})
 	panelView(t, p, "WAV error")
+}
+
+func TestDIRecordingKeys(t *testing.T) {
+	var m dsp.Mono
+	p := newPanel(&m.Controls, "", config.Preset{})
+	p.recorder = &testRecorder{}
+	send := func(msg tea.Msg) { next, _ := p.Update(msg); p = next.(panel) }
+	send(tea.WindowSizeMsg{Width: 38, Height: 10})
+	key := tea.KeyPressMsg{Code: 'v', Mod: tea.ModShift}
+	send(key)
+	if p.take.Busy() {
+		t.Fatal("started muted")
+	}
+	send(tea.KeyPressMsg{Code: 'u'})
+	send(key)
+	if !p.take.DI || !p.take.Preparing {
+		t.Fatal(p.take)
+	}
+	send(tea.KeyPressMsg{Code: 'v'})
+	if !p.take.Saving {
+		t.Fatal(p.take)
+	}
 }

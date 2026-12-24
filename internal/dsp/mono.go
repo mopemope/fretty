@@ -335,3 +335,18 @@ func (g *gainRamp) next() float32 {
 	}
 	return float32(g.current)
 }
+
+// ApplyPlaybackGain advances one shared gain ramp for both pre-rendered
+// channels. Only the comparison callback owns this bypass processor.
+func (m *Mono) ApplyPlaybackGain(left, right []float32) Peaks {
+	m.applyGains(m.gains.Load(), true)
+	var p Peaks
+	for i, l := range left {
+		g := m.inputGain.next() * m.outputGain.next()
+		r := right[i]
+		left[i], right[i] = l*g, r*g
+		p.Input = max(p.Input, l, -l, r, -r)
+		p.Output = max(p.Output, left[i], -left[i], right[i], -right[i])
+	}
+	return p
+}
