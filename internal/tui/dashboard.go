@@ -90,6 +90,9 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 			footer += " F12 Amp  F1 Go to"
 		}
 		footer += " / :"
+		if w >= wideBody {
+			footer += "  Ctrl+K Commands"
+		}
 		if p.wideDashboard() {
 			footer += "  F12 Play"
 		}
@@ -525,8 +528,14 @@ func (p panel) playingLines(w int, state string) []string {
 			switchDetail = b.restartLabel
 		}
 	}
+	if play && w >= wideBody && p.height >= 28 && p.canNavigate() {
+		return p.performance(w, header, footer, model, reason, switchDetail, required, packKeys(w, append(p.sessionActions(), "↑↓ Gain  ←→ 1 dB", reset)...))
+	}
 	if w >= wideBody && p.wideDashboard() {
 		return p.wideAmp(w, header, footer, model, reason, switchDetail, required)
+	}
+	if clip == "" && p.page == 0 && time.Now().Before(p.peaksClearedUntil) && p.height >= 14+len(required) {
+		required = append(required, "Peaks cleared")
 	}
 	if clip != "" {
 		if p.page == 1 || p.page == 3 {

@@ -22,6 +22,9 @@ func shortcut(msg tea.KeyPressMsg) string {
 		case "+", "?", ":", "{", "}":
 			return msg.Text
 		case "":
+			if msg.Mod == tea.ModShift && (msg.Code == '/' || msg.Code == '?') {
+				return "?"
+			}
 			if msg.Mod == tea.ModShift && msg.Code == '=' {
 				return "+"
 			}

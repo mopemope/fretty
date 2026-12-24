@@ -34,6 +34,7 @@ func (p *panel) saveShow(next library.Show) bool {
 		p.show.hint = "Save failed: " + err.Error()
 		return false
 	}
+	p.cacheNextRig()
 	p.show.hint = "Saved locally"
 	return true
 }
@@ -191,6 +192,7 @@ func (p *panel) deleteShowItem() {
 			} else if s.SongIndex > m.row+1 {
 				s.SongIndex--
 			}
+			p.cacheNextRig()
 			m.row = max(0, min(m.row, len(v.Songs)-1))
 		}
 		return
@@ -284,6 +286,7 @@ func (p *panel) editSong(k string) {
 			} else if s.SongIndex == j+1 {
 				s.SongIndex = m.row + 1
 			}
+			p.cacheNextRig()
 			m.row = j
 		}
 		return

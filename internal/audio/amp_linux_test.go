@@ -374,14 +374,14 @@ func TestAmpRestart(t *testing.T) {
 						// Change both the EQ and the gain before loading the saved Rig.
 						// The first failed open must restore these unsaved edits.
 						send("2\x1b[C\x1b[A\x1b[D" + "a\x1b[Dao")
-						wait("RIG   Club")
+						wait("Club · ")
 						send("\x1b[B\r")
 						discard()
 						if frame := wait("restored muted"); !strings.Contains(frame, "Unsaved") || !strings.Contains(frame, "[A  +2 dB]  B  -1 dB") {
 							t.Fatal(frame)
 						}
 						send("o")
-						wait("RIG   Club")
+						wait("Club · ")
 						send("\x1b[B\r")
 						discard()
 						wait("Club / RIG")
@@ -390,8 +390,9 @@ func TestAmpRestart(t *testing.T) {
 						send("Encore\r")
 						wait("Encore.json · New Rig")
 						// Switching back to NAM also restores the current Rig on failure.
+						// A monochrome terminal diff can reuse the RIG prefix.
 						send("2\x1b[Co")
-						wait("RIG   Club")
+						wait("Club · ")
 						send("\r")
 						discard()
 						wait("restored muted")
@@ -404,7 +405,7 @@ func TestAmpRestart(t *testing.T) {
 							t.Fatal(edited, err)
 						}
 						send("o")
-						wait("RIG   Club")
+						wait("Club · ")
 						send("\r")
 						wait("s Save Rig")
 						want = 9

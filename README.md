@@ -12,6 +12,8 @@ From the source root, run `make demo` with GNU Make, [Go 1.27.5 or newer](go.mod
 
 The demo uses synthetic input and never opens audio devices. Press `u` to animate the POST meter, `o` to choose a fictional tone, `:` or F1 for Go to and `?` for help. Press `q` to quit. [Try the demo exercises](docs/demo.md) to build and save a Rig for the session.
 
+Press **Ctrl+K** on Amp or Play to search commands. Mute before typing. Muting stops recording. Try `theme` or `density` in the demo and press Enter to cycle the setting. At 120×32, Amp also shows unsaved changes. See [display settings and shortcuts](docs/amp.md#navigation).
+
 ## Install on Linux
 
 Install GNU Make and Go 1.27.5 or newer, then run one target from the source root. Both audio builds require a C compiler.

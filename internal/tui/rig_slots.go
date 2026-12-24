@@ -39,6 +39,7 @@ func (p panel) hasRigSlots() bool {
 // Cache labels on entry, not on every meter tick. Always resolve again on recall.
 func (p *panel) setPlayView(on bool) {
 	p.playView = on
+	p.cacheNextRig()
 	if p.browser == nil {
 		return
 	}

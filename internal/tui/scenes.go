@@ -142,6 +142,7 @@ func (p *panel) startSong(index int) {
 		p.practice = &practicePanel{player: p.practice.player}
 	}
 	s.SongIndex = index + 1
+	p.cacheNextRig()
 	p.click.BPM = song.BPM
 	p.syncRhythm()
 	p.tunerDisplay = tunerDisplay{set: song.Tuning, target: guide}
