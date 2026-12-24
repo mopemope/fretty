@@ -343,6 +343,11 @@ func TestTransitionYieldCancellation(t *testing.T) {
 }
 
 func TestTransitionSyncedDelay(t *testing.T) {
+	t.Run("inherit", func(t *testing.T) { checkTransitionTempo(t, 100, 0) })
+	t.Run("song", func(t *testing.T) { checkTransitionTempo(t, 150, 100) })
+}
+
+func checkTransitionTempo(t *testing.T, oldBPM, songBPM int) {
 	spec := stereoRig(t, 1, 1)
 	spec.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Sync: "1/8.", Mix: 1}
 	route, err := newBypassRoute(1, 0, 128)
@@ -350,9 +355,13 @@ func TestTransitionSyncedDelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := route.active.Load()
-	old.SetDelayTempo(100)
+	old.SetDelayTempo(oldBPM)
 	old.SetMuted(false)
-	poll := route.startFade(t.Context(), old, prepared(t, spec))
+	next := prepared(t, spec)
+	if songBPM > 0 {
+		next.SetDelayTempo(songBPM)
+	}
+	poll := route.startFade(t.Context(), old, next)
 	if poll == nil {
 		t.Fatal("admission")
 	}

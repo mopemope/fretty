@@ -56,7 +56,7 @@ func TestMIDIStream(t *testing.T) {
 			t.Fatal("reader did not exit")
 		}
 		cancel()
-		if !idle && !slices.Equal(events, []midiEvent{{false, 20, 127}, {false, 21, 0}, {true, 2, 0}, {true, 3, 0}}) {
+		if !idle && !slices.Equal(events, []midiEvent{{false, 20, 127, 0}, {false, 21, 0, 0}, {false, 7, 30, 1}, {true, 2, 0, 0}, {true, 3, 0, 0}}) {
 			t.Fatal(events)
 		}
 		// The closed writer ends input like an unplugged device. Shutdown does not.
@@ -371,5 +371,38 @@ func TestMIDILatestInvalidKeepsOriginal(t *testing.T) {
 	got := m.(panel)
 	if cmd != nil || s.Next != nil || got.controls != p.controls || got.browser.busy || got.browser.status == "" || got.browser.original.Name != "original" {
 		t.Fatal("failed replacement did not preserve original")
+	}
+}
+
+func TestMIDILearnedNextDuringPreparation(t *testing.T) {
+	p, s := midiPresets(t)
+	s.Show.Bindings = []library.Binding{{Action: "Next Rig", CC: 31}}
+	load := applyPackMessage(&p, midiEvent{program: true})
+	stale := load()
+	applyPackMessage(&p, midiEvent{number: 31, value: 127})
+	last := applyPackMessage(&p, stale)
+	if last == nil {
+		t.Fatal("ignored next during preparation")
+	}
+	applyPackMessage(&p, last())
+	if s.Next == nil || s.Next.Preset.Name != "b" {
+		t.Fatal("wrong target")
+	}
+}
+
+func TestMIDILearnedToggleRestart(t *testing.T) {
+	p, s := midiPresets(t)
+	s.Show.Bindings = []library.Binding{{Action: "Next Rig", CC: 31, Toggle: true}}
+	for i, value := range []byte{127, 0, 127} {
+		load := applyPackMessage(&p, midiEvent{number: 31, value: value})
+		if load == nil {
+			t.Fatal("missed edge", i)
+		}
+		applyPackMessage(&p, load())
+		if s.Next == nil || s.Next.Preset.Name != []string{"a", "b", "c"}[i] {
+			t.Fatal("unexpected Rig", i)
+		}
+		p = sessionPanel(s.Next, s)
+		s.Next = nil
 	}
 }

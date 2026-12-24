@@ -1,0 +1,37 @@
+# Scenes and setlists
+
+Use a saved Rig in [Rig playback with the Library](rig.md#files-and-playback). The Rig must appear in the scanned library. In **Amp** or **Play**, press **F6** to open Show. Tab and Shift+Tab move between Scenes, Setlist and [MIDI Learn](midi.md#midi-learn). Press **m** to mute before editing. Esc returns to the playing screen. Show never unmutes the stream.
+
+## Build three sounds for one Rig
+
+1. Set the gains and effects for a clean sound. Press **F6**, select **A** with ↑/↓, press **s**, type a name and press Enter.
+2. Return with Esc. Adjust the sound for rhythm and lead, then store **B** and **C** the same way. Replacing a scene asks for confirmation and updates every song that uses that slot.
+3. From Amp or Play, press **F7**, **F8** or **F9** for A, B or C, or use Enter in Scenes. The star marks a matching sound. Ctrl+Z undoes the last scene change. A live gain increase during undo can require a second press.
+
+A scene stores the active input and output gains, gate, pitch, master EQ, stage gains, bypass, EQ, Mix, Compressor, Chorus and Digital Delay. It leaves the other gain memory alone. Switching scenes on the same Rig reuses the running processor. Check levels before live use. If automatic input trim blocks a change, mute and retry.
+
+To change models, stage order or routing, save and scan a new Rig first. Use Delete and confirm to clear a scene after removing it from any songs.
+
+## Arrange songs
+
+From Setlist, press **a** to add the current saved Rig and its matching scene, tempo and tuner guide. Type the song title and press Enter. If the sound has been edited, store a scene first. Return to Amp and load another Rig to add songs with different sounds.
+
+| Key | Action |
+|---|---|
+| ↑ / ↓, Home / End | Select a song, the first song or the last song |
+| [ / ] | Move the selected song up or down |
+| r / Delete | Rename or remove the song |
+| ← / → | Adjust tempo by 1 BPM |
+| s | Cycle through the original Rig and its stored scenes |
+| t | Choose Standard, Drop D or Half down for the tuner guide |
+| Enter | Load the selected song |
+
+From Amp or Play, use **Ctrl+→** for the next song and **Ctrl+←** for the previous one. Navigation wraps. A song sets the rhythm and synchronized delay tempo and selects a tuner guide. The guide does not retune the instrument. The song position advances only after a successful switch.
+
+A song with a different Rig or the original saved sound uses the [Rig switching path](rig.md#rig-slots). Save changes to the other gain memory or chain before leaving. Allow time for preparation and check for a muted restart. If a live change is unavailable while rhythm is playing, mute and try again. Finish recording before opening Show or changing songs. The three scene shortcuts remain available during recording.
+
+## Local storage
+
+Edits are saved per library under `$XDG_STATE_HOME/fretty/shows/` (fallback `~/.local/state/fretty/shows/`). The file holds up to 128 songs and 128 banks of three scenes, plus MIDI assignments. Rig files remain unchanged. Songs and assigned programs refer to a specific path and Rig revision. If a Rig is moved or overwritten, rescan and register the new revision. Scenes also check the loaded chain and asset hashes.
+
+An unreadable show disables MIDI control and blocks edits to protect the saved file. Check the state directory and restore a known good copy before restarting.

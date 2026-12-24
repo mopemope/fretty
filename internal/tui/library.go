@@ -107,7 +107,12 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 		s.Click = p.click
 	}
 	p.click = s.Click
-	p.controls.SetDelayTempo(p.click.BPM)
+	for i, latched := range s.LatchedCC {
+		if latched {
+			p.ccDown[i], p.ccAccepted[i] = true, true
+		}
+	}
+	s.LatchedCC = [128]bool{}
 	p.resumePack()
 	if s.TunerA4 != 0 {
 		p.tunerA4 = s.TunerA4
@@ -119,7 +124,12 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	}
 	if !s.Offline && p.rig != nil {
 		p.markAmpClean()
+		if n := s.PendingSong; n > 0 && n <= len(s.Show.Songs) && s.Show.Songs[n-1].Rig == p.rigRef() {
+			p.startSong(n - 1)
+		}
+		s.PendingSong = 0
 	}
+	p.controls.SetDelayTempo(p.click.BPM)
 }
 
 func (b *browser) interruptSwitch() {
@@ -344,6 +354,7 @@ func (b *browser) finishRescan(result rescanResult) {
 }
 
 type libraryResult struct {
+	song             int
 	packAction       string
 	packDraft        *config.Preset
 	packDraftVersion *dsp.Rig
@@ -468,6 +479,9 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.fade != nil && !p.muted {
+		if msg.song > 0 {
+			msg.fade.Mono.SetDelayTempo(b.session.Show.Songs[msg.song-1].BPM)
+		}
 		if poll := msg.fade.Start(); poll != nil {
 			msg.fade.Start = nil
 			b.poll, b.pending = poll, msg
@@ -479,7 +493,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	// A failed in-flight fade still takes the mandatory muted restart path.
 	if p.clicking && !p.muted && !p.controls.Muted() && msg.packAction == "" {
 		b.notice = keepRhythmNotice
-		if direct && b.prompt == "" || b.session.Return != nil {
+		if (direct || msg.song > 0) && b.prompt == "" || b.session.Return != nil {
 			b.visible = false
 		}
 		return p, nil
@@ -507,9 +521,11 @@ func (p panel) adopt(msg libraryResult) panel {
 	// Workers started after the switch must still stop with the program.
 	next.scanCtx = p.scanCtx
 	next.setTuning = p.setTuning
-	next.pedalDown = p.pedalDown
+	next.ccDown = p.ccDown
 	next.clicking, next.drums = p.clicking && !p.muted && !next.controls.Muted(), p.drums
 	next.recorder, next.take, next.recLostFocus = p.recorder, p.take, p.recLostFocus
+	p.handoffPedals()
+	p.browser.session.PendingSong = msg.song
 	next.attachLibrary(p.browser.session, msg.next.Preset)
 	if msg.packAction != "" {
 		next.page, next.block, next.field, next.band = p.page, p.block, p.field, p.band
@@ -541,7 +557,9 @@ func (p panel) savePreview(msg libraryResult) {
 func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
 	p.savePreview(msg)
 	msg.next.Mono.SetMuted(true)
+	p.handoffPedals()
 	p.browser.session.Next = msg.next
+	p.browser.session.PendingSong = msg.song
 	if msg.packAction != "" {
 		p.browser.completePack(msg, true)
 		h := p.browser.session.PackRestart

@@ -455,13 +455,20 @@ func (p panel) playingLines(w int, state string) []string {
 			if p.hasEffects {
 				keys = append(keys, "b Bypass  a Gain A/B")
 				if p.browser != nil && p.browser.session.MIDIDevice != "" && p.browser.inactive() {
-					keys = append(keys, "CC85 Drums  86 Click  87 Record")
+					if hint := p.midiHint(); hint != "" {
+						keys = append(keys, hint)
+					} else {
+						keys = append(keys, "CC85 Drums  86 Click  87 Record")
+					}
 				}
 			}
 			summary = ""
 		}
 		if !p.resetUntil.IsZero() && time.Now().Before(p.resetUntil) {
 			required = append(required, "Press 0 again: "+p.resetTarget+" → 0 dB")
+		}
+		if p.browser != nil && p.browser.session.MIDIDevice != "" && p.browser.session.ShowError != nil {
+			required = append(required, p.midiHint())
 		}
 		if p.pendingAI != "" && p.saveNotice == "" {
 			required = append(required, "AI ready · Shift+A")
@@ -578,6 +585,11 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 		if hint := take(row); hint != "" {
 			top = append(top, accent.Render(hint))
+		}
+	}
+	if p.page == 0 && room > 1 && p.canPerform() {
+		if status := take(p.songStatus()); status != "" {
+			top = append(top, accent.Render(status))
 		}
 	}
 	if play && room > 1 {

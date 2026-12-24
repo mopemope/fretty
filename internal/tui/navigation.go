@@ -94,6 +94,9 @@ func (p panel) playActions() []string {
 		}
 		keys = append(keys, hint)
 	}
+	if p.canPerform() {
+		keys = append(keys, "F6 Show  F7–9 Scenes")
+	}
 	if p.canRecord() && !p.take.Busy() {
 		if p.muted {
 			keys = append(keys, "Unmute with u before recording")
@@ -193,13 +196,20 @@ func (p panel) helpBody(w int) []string {
 			if p.latest != nil {
 				lines = append(lines, "F10 Rhythm · D Next drum pattern", "{ } ±10 BPM · Space Tap in Rhythm")
 			}
+			if p.browser != nil && !p.browser.session.Offline && p.rig != nil {
+				lines = append(lines, "F6 Scenes / Setlist / MIDI Learn", "Ctrl+←/→ Previous / next song")
+			}
 			lines = append(lines, p.ampHelp()...)
 		}
 		lines = append(lines, "F1 Go to a panel after closing Help")
 		if p.canOpenRigSlots() {
 			lines = append(lines, "o Tones  F11 Recall a Rig slot", "F12 Play → F2/F3/F4 Rig 1/2/3")
 			if p.browser.session.MIDIDevice != "" {
-				lines = append(lines, "Play MIDI CC82–84 Rigs 1–3", "85 Drums  86 Click  87 Record")
+				if hint := p.midiHint(); hint != "" {
+					lines = append(lines, hint)
+				} else {
+					lines = append(lines, "Play MIDI CC82–84 Rigs 1–3", "85 Drums  86 Click  87 Record")
+				}
 			}
 		}
 		lines = append(lines, packKeys(w, append(p.libraryActions(), p.playActions()...)...)...)

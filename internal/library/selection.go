@@ -332,6 +332,7 @@ func (c *Catalog) selectionKey() string {
 // RestoreSelection runs once before opening a device. Missing or invalid
 // state leaves the normal first-run defaults in place.
 func (s *Session) RestoreSelection() {
+	s.ShowError = s.loadShow()
 	_ = s.readSelection()
 }
 
@@ -342,6 +343,7 @@ func (c *Catalog) PrepareSelection(previous *Catalog) (*Session, error) {
 		return nil, nil
 	}
 	next := &Session{Catalog: c}
+	next.ShowError = next.loadShow()
 	if err := next.readSelection(); err != nil {
 		return nil, fmt.Errorf("Cannot read destination history: %w", err)
 	}
@@ -401,6 +403,7 @@ func (s *Session) SwitchLibrary(next *Session) error {
 	if err := s.SaveSelection(); err != nil {
 		return err
 	}
+	s.Show, s.ShowError, s.SongIndex, s.PendingSong = next.Show, next.ShowError, 0, 0
 	s.Catalog, s.selection, s.Clock = next.Catalog, next.selection, next.Clock
 	s.queries, s.files, s.offline = next.queries, next.files, next.offline
 	return nil
