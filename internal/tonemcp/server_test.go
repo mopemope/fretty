@@ -26,7 +26,7 @@ const listLine = `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
 func TestDIRevokedBeforeDelivery(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	var out bytes.Buffer
-	s := session{out: &out, allowDI: true}
+	s := session{out: &out, options: Options{DI: true}}
 	pending := toneplan.Result{Version: 1, Code: "ok", DI: &toneplan.DIReport{ID: "stale"}, Measurements: []toneplan.Measurement{{Code: "ok"}}}
 	if err := s.toolReply(1, pending); err != nil || !strings.Contains(out.String(), "di_not_selected") || strings.Contains(out.String(), "stale") || strings.Contains(out.String(), "measurements") {
 		t.Fatal(out.String(), err)

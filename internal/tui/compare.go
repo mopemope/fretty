@@ -8,8 +8,11 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/riff"
 )
+
+const ProfileFrames = riff.Rate * 4 / 10
 
 // Comparison shares only playback commands and progress with the callback.
 // Names, stimulus and trims are immutable after preparation.
@@ -24,6 +27,21 @@ type Comparison struct {
 	Second                    atomic.Bool
 	Generation                atomic.Uint64 // increment before each unmute
 	Frame                     atomic.Uint32
+	Heard                     [2]atomic.Uint32
+	VoteA                     library.ToneVote
+	confirmVote, waitingVote  bool
+	voteNotice                string
+}
+
+func (c *Comparison) heardBoth() bool {
+	return c.Heard[0].Load() >= ProfileFrames && c.Heard[1].Load() >= ProfileFrames
+}
+
+func (c *Comparison) side() string {
+	if c.Second.Load() {
+		return "B"
+	}
+	return "A"
 }
 
 func (c *Comparison) singleRig() bool {
@@ -97,10 +115,22 @@ func (p panel) comparisonLines(w int, state string) []string {
 	if hidden {
 		names = [2]string{"Hidden", "Hidden"}
 		lines[9] = "Enter Reveal  ? Help  q Quit"
+		if c.Loudness {
+			lines[9] = "f Prefer  Enter Reveal  ? Help  q"
+			if c.waitingVote && !c.heardBoth() {
+				lines[9] = "Play A and B first  c Switch  u Play"
+			}
+			if c.confirmVote {
+				lines[9] = fmt.Sprintf("Save %s to profile? y Yes  n Back", c.side())
+			}
+		}
 	} else {
 		names = comparisonNames(c.Names, w-5)
 	}
 
+	if c.voteNotice != "" {
+		lines[9] = c.voteNotice
+	}
 	if time.Now().Before(p.resetUntil) {
 		lines[9] = "Press 0 again: OUTPUT → 0 dB  q Quit"
 	}
@@ -146,4 +176,24 @@ func comparisonNames(paths [2]string, width int) [2]string {
 		}
 	}
 	return names
+}
+
+// The decision is made while blind and muted. The UI owns the write.
+// A failed write keeps identities hidden and allows a retry.
+func (c *Comparison) saveVote() {
+	c.confirmVote = false
+	v := c.VoteA
+	pick := c.side()
+	if pick == "B" {
+		v = v.Reverse()
+	}
+	if v == (library.ToneVote{}) {
+		c.voteNotice = "No clear difference · not saved"
+	} else if profile, err := library.SaveToneVote(v); err != nil {
+		c.voteNotice = "Not saved  f Retry  Enter Reveal"
+		return
+	} else {
+		c.voteNotice = fmt.Sprintf("Saved %s · Profile %d  ? Help  q Quit", pick, profile.Count)
+	}
+	c.Revealed = true
 }

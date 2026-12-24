@@ -15,11 +15,17 @@ var prompts = []prompt{
 	{"similar-tones", "Rank similar local NAM captures.", "Confirm my local reference NAM with tone_search. Send only its id and sha256 as reference to tone_similar. Choose the nearest goal, including tighter_responsive for less bass and more picking contrast. Use query only to filter alternatives. Follow next_offset as offset and combine pages by lowest distance_db. Explain actual vs_reference differences, skipped models and clip_samples. These are raw NAM responses, without a separate cabinet or Rig. Ask about cabinet roles before planning. Let me judge by ear." + permissions},
 }
 
-func sessionPrompts(di bool) []prompt {
-	if !di {
-		return prompts
+func sessionPrompts(opts Options) []prompt {
+	list := prompts[:len(prompts):len(prompts)]
+	if opts.DI {
+		list = append(list, prompt{"my-playing-tone", "Choose local amps and settings using my selected dry performance.", diPrompt + permissions})
 	}
-	return append(prompts[:len(prompts):len(prompts)], prompt{"my-playing-tone", "Choose local amps and settings using my selected dry performance.", diPrompt + permissions})
+	if opts.Profile {
+		list = append(list, prompt{"my-tone-profile", "Suggest a small adjustment from my blind comparisons.", profilePrompt + permissions})
+	}
+	return list
 }
+
+const profilePrompt = "Use tone_profile. Show higher and lower counts separately for each trend. Treat mixed or insufficient results as unknown. Explain that paired differences may be correlated. Ask for my current goal and confirmed plan or history selection. Prioritize my explicit request. Try one supported 1 dB EQ suggestion with tone_refine on the same assets. Use tone_evaluate for the original and variant. Only if I ask and DI access is enabled, use tone_di_analyze then tone_di_evaluate in settings mode on those plans. Compare vs_reference and check clips. Crest describes peak relative to RMS, never a direct gain target. If there is no reliable trend, ask my preference. With approval only send the original successful refine result to tone_stage."
 
 const diPrompt = "Ask what I want and confirm the reference by tone_search or tone_history. Never assume access to the current TUI. Use tone_di_analyze. If no take is available ask me to run fretty recording select-di locally. Never ask for a path or audio. Stop for clipped or silent input. If selection changes, start over with my confirmation. Use di.selection_id for tone_di_evaluate. Confirm cabinet roles and any IR. For amp advice shortlist up to two alternatives using tone_similar (synthetic only) or tone_guide. Compare flat version 1 tone_plan plans in amp mode, reference first, same cabinet role and same external IR. Skip amp search for a fixed model. Use tone_shape or tone_refine on the chosen plan, then compare its plans array in settings mode. Only compare measurements within a call. Exclude invalid or clipped outputs and flag true peaks at or above 1. Compare vs_reference separately from volume. Check contrast_db and window_signal_lost. Never infer playing technique or claim preserved dynamics if contrast is unavailable. For slightly tighter bass with preserved dynamics prefer a low_balance_db change from -2 to -0.5 dB and at most 1 dB contrast loss vs reference. Prefer smaller edits and allow no match. Explain the suggested settings, measured changes, tradeoffs and what to listen for. With separate approval only send the original successful plan, shape or refine result to tone_stage. Its synthetic recheck is separate from the DI measurement."

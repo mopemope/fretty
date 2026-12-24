@@ -147,6 +147,9 @@ func (p panel) helpBody(w int) []string {
 	case p.comparison != nil:
 		if p.comparison.Blind {
 			lines = append(lines, "Enter Reveal A/B identities")
+			if p.comparison.Loudness {
+				lines = append(lines, "f Prefer current before reveal", "Listen to both, y Save to profile", "n Cancel  Enter Reveal without vote")
+			}
 		}
 		play := "c Switch A/B  u Play from start"
 		if p.comparison.singleRig() {

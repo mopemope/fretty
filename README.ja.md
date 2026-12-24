@@ -93,6 +93,7 @@ pactl list sinks
 | 手元の WAV に合わせて練習する | 実機入力の Amp／Play で **Ctrl+P** を押し、**o** で WAV を開きます。**u** でミュート解除、**Space** で再生・一時停止。**a / b** で区間指定、**− / +** で速度変更、**g** で周回ごとに加速します。[練習モード](docs/practice.md) |
 | 練習を録音・再生する | 対応する実機入力の Amp でミュート解除後に **v** で録音、もう一度 **v** で停止。WAV はリズム込みの最終ステレオ出力です。`fretty recording list` で一覧表示。[録音と再生](docs/playing.md#recording) |
 | ゲインや EQ を調整して保存する | [Amp の操作](docs/amp.md)・[今の音を Rig として保存](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
+| 音色の好みを記録する | [Personal Tone Profile](docs/opencode-ja.md#音色の好みを活かす)・音量を合わせた Blind A/B で **f** → **y**。`fretty profile show` で傾向を確認 |
 | 同じ演奏で音色を聴き比べる | **Shift+V** で加工前のギターを最大30秒録音し、**v** で停止。**fretty recording list** で拡張子 .di.wav のファイルを確認。[リアンプ・音量合わせ・ブラインド比較](docs/playing.md#reamp-a-di) |
 | 似た音の NAM を探す | オフラインまたはミュート中の [Library で F9](docs/rig.md#find-similar-nams) → Tab で目標を変更 → Enter で候補に移動。音色は切り替わりません。 |
 | Rig を整理する、フットスイッチで切り替える | [Rig Library](docs/rig.md)・[シーンとセットリスト](docs/performance.md)・[MIDI Learn](docs/midi.md) |

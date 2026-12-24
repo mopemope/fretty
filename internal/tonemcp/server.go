@@ -39,7 +39,7 @@ type event struct {
 type session struct {
 	out                io.Writer
 	list               []tool
-	allowDI            bool
+	options            Options
 	listPrefix         []byte
 	initialized, ready bool
 	active             any
@@ -54,18 +54,20 @@ func Serve(in io.ReadCloser, out io.Writer, allowStage bool) error {
 }
 
 func serve(in io.ReadCloser, out io.Writer, allowStage bool, execute executeFunc) error {
-	return serveOptions(in, out, allowStage, false, execute)
+	return serveOptions(in, out, Options{Stage: allowStage}, execute)
 }
 
-func ServeWithDI(in io.ReadCloser, out io.Writer, allowStage, allowDI bool) error {
-	return serveOptions(in, out, allowStage, allowDI, toneplan.Execute)
+type Options struct{ Stage, DI, Profile bool }
+
+func ServeWithOptions(in io.ReadCloser, out io.Writer, opts Options) error {
+	return serveOptions(in, out, opts, toneplan.Execute)
 }
 
-func serveOptions(in io.ReadCloser, out io.Writer, allowStage, allowDI bool, execute executeFunc) error {
+func serveOptions(in io.ReadCloser, out io.Writer, opts Options, execute executeFunc) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer in.Close()
 	defer cancel()
-	s := session{out: out, list: sessionTools(allowStage, allowDI), allowDI: allowDI, events: make(chan event, 1), execute: execute}
+	s := session{out: out, list: sessionTools(opts), options: opts, events: make(chan event, 1), execute: execute}
 	go s.read(ctx, in)
 	for {
 		e := <-s.events
@@ -234,7 +236,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 	}
 	switch req.Method {
 	case "prompts/list":
-		return s.reply(id, "result", object{"prompts": sessionPrompts(s.allowDI)})
+		return s.reply(id, "result", object{"prompts": sessionPrompts(s.options)})
 	case "prompts/get":
 		var p struct {
 			Name      string         `json:"name"`
@@ -246,7 +248,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			p.Arguments != nil && (p.Arguments.Kind() != '{' || json.Unmarshal(p.Arguments, &struct{}{}, json.RejectUnknownMembers(true)) != nil) {
 			return s.fail(id, -32602, "Invalid params")
 		}
-		for _, prompt := range sessionPrompts(s.allowDI) {
+		for _, prompt := range sessionPrompts(s.options) {
 			if prompt.Name == p.Name {
 				message := object{"role": "user", "content": object{"type": "text", "text": prompt.text}}
 				return s.reply(id, "result", object{"description": prompt.Description, "messages": []object{message}})
@@ -279,7 +281,9 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			s.active, s.stage = id, t.stage
 			go func() {
 				var r toneplan.Result
-				if s.allowDI && (t.operation == "di_analyze" || t.operation == "di_evaluate") {
+				if s.options.Profile && t.operation == "profile" {
+					r = toneplan.ProfileResult(p.Args)
+				} else if s.options.DI && (t.operation == "di_analyze" || t.operation == "di_evaluate") {
 					r = toneplan.ExecuteDI(ctx, t.operation, p.Args)
 				} else {
 					r = s.execute(ctx, t.operation, p.Args)

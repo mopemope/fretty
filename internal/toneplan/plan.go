@@ -29,8 +29,9 @@ var (
 )
 
 type Result struct {
-	DI           *DIReport   `json:"di,omitempty"`
-	Similarity   *Similarity `json:"similarity,omitempty"`
+	Profile      *library.ToneProfile `json:"profile,omitempty"`
+	DI           *DIReport            `json:"di,omitempty"`
+	Similarity   *Similarity          `json:"similarity,omitempty"`
 	*GuideResult `json:",inline"`
 	// Pass only PlanResult from guide or compare to evaluate or stage.
 	PlanResult   *Result        `json:"plan_result,omitempty"`

@@ -106,6 +106,24 @@ fretty tui --reamp /path/take.di.wav clean.toml lead.toml --match-loudness --bli
 - **--blind** randomizes A/B per launch and hides names and trim values until **Enter** reveals them. Both options are independent and require two Rigs.
 - The loops use saved Rig settings and the configured NAM input reference at 1× with a 5 ms fade at each edge. Device room and rhythm are excluded. Playback ends each loop at the end of the DI, including any silence you recorded. Restart the command to try different settings. No Rig changes or processed files are saved.
 
+## Personal Tone Profile
+
+Use the [two-Rig reamp command above](#reamp-a-di) with both `--match-loudness` and `--blind`. Follow the hardware checks first. Listen at the same output setting. Use **c** to switch. The profile needs at least 400 ms of non-silent playback blocks on each side, excluding crossfades.
+
+Before revealing names, select the side you prefer and press **f**. Playback mutes and the screen asks you to confirm the selected side. **y** records that choice and reveals both Rigs. **n** or **Esc** cancels and stays muted. **Enter** outside confirmation reveals without saving. A launch contributes at most one choice. If saving fails, you can retry while still blind.
+
+~~~sh
+fretty profile show
+fretty profile show --json
+fretty profile undo
+~~~
+
+`undo` removes the latest choice. To delete the whole profile, use `fretty profile clear --yes`. These commands do not open audio.
+
+The profile compares the selected stereo loop with the other loop after randomization and listening trims. For each of low, mid and high it removes the overall RMS difference from the band difference (250 Hz and 3 kHz splits). Crest measures peak relative to RMS. A difference under 0.5 dB in either direction is ignored for that metric. If all four are ignored, the choice is skipped. Only the four directions are stored per choice, without names, audio or paths, in `$XDG_STATE_HOME/fretty/tone-profile.json` (default `~/.local/state/fretty/tone-profile.json`). The latest 100 choices are retained across libraries.
+
+A trend needs at least three counted comparisons for that metric and at least two thirds in one direction. Otherwise it is `insufficient` or `mixed`. These are observations about the pairs you chose. Multiple differences can move together. Try one small EQ suggestion at a time and check by ear. Nothing changes automatically. See [optional MCP access](tone.md#personal-tone-profile).
+
 ## Listen to a saved take
 
 Run `fretty recording list` offline to see durations and absolute paths for the ten newest takes by UTC filename. Use `--limit 3` for just three (1–100). The list checks headers of private, single-link files with their original filename format and scans up to 4096 directory entries. It never starts playback.
