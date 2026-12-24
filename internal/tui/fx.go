@@ -127,6 +127,9 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 			if d != 0 {
 				h.Rate = max(.1, (math.Round(h.Rate*10)+float64(d))/10)
 			}
+			if math.Abs(h.Rate*10-math.Round(h.Rate*10)) > .001 {
+				return fmt.Sprintf("Rate  %.2f Hz", h.Rate)
+			}
 			return fmt.Sprintf("Rate  %.1f Hz", h.Rate)
 		case 2:
 			return adjust("Depth", &h.Depth, 1, "%")

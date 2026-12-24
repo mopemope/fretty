@@ -98,7 +98,7 @@ func (p panel) recallScene(index int) panel {
 	// The existing automatic-trim guard can reject a switch while live.
 	before := p.ampState()
 	if err := p.controls.UpdateLiveEffects(v.Edit); err != nil {
-		p.saveNotice = err.Error()
+		p.failureNotice(err.Error())
 		return p
 	}
 	p.input, p.output = v.Input, v.Output

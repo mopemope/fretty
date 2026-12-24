@@ -33,6 +33,7 @@ type panel struct {
 	tone      *toneCompare
 	rhythm    *rhythmPanel
 
+	number            *numberEntry
 	recentCommands    [5]string
 	palette           *commandPalette
 	display           displayOptions
@@ -93,6 +94,10 @@ type panel struct {
 	chainChanged             bool
 	rigSource                config.Preset
 	saveNotice, muteReason   string
+	errorNotice              string
+	expiringNotice           string
+	noticeDeadline           time.Time
+	tones                    *toneHistory
 	pendingAI                string
 	aiTicks                  int
 	knob                     int
@@ -128,7 +133,7 @@ func panelFor(controls *dsp.Controls, name string, preset config.Preset, muted b
 	}, name)
 	// Match the old attenuation at startup, then keep click gain independent.
 	p := panel{
-		knobCache: new(knobCache),
+		tones: new(toneHistory), knobCache: new(knobCache),
 		rackCache: new(rackCache),
 		tunerNow:  time.Now, tunerA4: tuner.DefaultA4,
 		rigSource: preset, editor: editor{rig: preset.Rig}, click: new(library.DefaultClick(preset.OutputDB)), controls: controls, hasEffects: preset.HasEffects(), name: name, muted: muted,
@@ -166,7 +171,15 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	model := newPanel(controls, name, preset)
 	model.display = displayDefaults()
 	model.latest, model.setTuning = pitch.Latest, pitch.SetActive
+	if amp != nil {
+		amp.tones.restore()
+	} else if session != nil {
+		model.tones.restore()
+	}
 	model.attachAmp(amp)
+	if amp != nil && !amp.tones.save() {
+		model.failureNotice("Tone history save failed")
+	}
 	if comparison == nil && pitch.Latest != nil && backing != nil && (session == nil || !session.Offline) {
 		model.practice = &practicePanel{player: backing}
 	}
@@ -269,7 +282,7 @@ func (p *panel) interruptInput() {
 	if p.comparison != nil {
 		p.comparison.confirmVote = false
 	}
-	if p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.number != nil || p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
 		p.inputNotice = "Text entry interrupted"
 	}
 }
@@ -313,6 +326,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.show.naming != "" {
 				p.show.text = p.show.input.edit(p.show.text, msg, 96)
 			}
+			return p, nil
+		}
+		if p.number != nil {
 			return p, nil
 		}
 		if p.palette != nil {
@@ -388,6 +404,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case meterTick:
+		if p.expiringNotice != "" && time.Now().After(p.noticeDeadline) {
+			if p.saveNotice == p.expiringNotice {
+				p.saveNotice = ""
+			}
+			p.expiringNotice = ""
+		}
 		if c := p.chooser; c != nil && (c.scanning || c.loading) {
 			c.wait, _ = c.wait.Update(c.wait.Tick())
 		}
@@ -462,7 +484,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.interruptInput()
 			p.show = nil
 			p.rhythm = nil
-			p.help, p.menuOpen, p.helpSearch, p.palette = false, false, nil, nil
+			p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
 			p.rigSlots = nil
 			p.pendingInput = nil
 			p.interruptChooser()
@@ -485,14 +507,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Keep steady Amp playback running, but never record unattended.
 		p.cancelToneLoad()
 		if !p.practicing() && p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
-			p.show == nil && p.chooser == nil && !p.menuOpen && p.palette == nil && p.rigSlots == nil && p.browser.inactive() {
+			p.show == nil && p.chooser == nil && !p.menuOpen && p.palette == nil && p.number == nil && p.rigSlots == nil && p.browser.inactive() {
 			p.stopRecording()
 		} else {
 			p.interruptMute("Focus lost")
 			p.closePractice()
 		}
 		p.rhythm = nil
-		p.help, p.menuOpen, p.helpSearch, p.palette = false, false, nil, nil
+		p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
 		p.rigSlots = nil
 		p.show = nil
 		p.browser.interruptSwitch()
@@ -589,8 +611,40 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.show != nil {
 			return p.showKey(msg)
 		}
+		if p.number != nil {
+			return p.numberKey(msg)
+		}
 		if p.palette != nil {
 			return p.paletteKey(msg)
+		}
+		if p.chooser == nil && p.rhythm == nil && p.rigSlots == nil && !p.menuOpen && p.canNavigate() {
+			if key == "=" && !msg.IsRepeat {
+				a := p.ampState()
+				if p.numberTarget(&a).assign != nil {
+					p.number = &numberEntry{}
+				}
+				return p, nil
+			}
+			left, right := "left", "right"
+			if p.stageMix.chain {
+				left, right = "down", "up"
+			}
+			if key == "shift+"+left || key == "shift+"+right || !p.canPerform() && (key == "ctrl+"+left || key == "ctrl+"+right) {
+				delta := 1.0
+				if strings.HasPrefix(key, "shift+") {
+					delta = 5
+				}
+				if strings.HasSuffix(key, left) {
+					delta = -delta
+				}
+				hint := p.applyNumber("", delta)
+				if p.page == 0 {
+					p.saveNotice = hint
+				} else {
+					p.editNotice = hint
+				}
+				return p, nil
+			}
 		}
 		if p.chooser == nil && p.rhythm == nil && p.rigSlots == nil && !p.menuOpen && p.page == 0 && p.canNavigate() && !msg.IsRepeat {
 			switch key {
@@ -665,7 +719,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.rhythm = &rhythmPanel{editDrums: p.drums, entryBPM: p.click.BPM}
 			return p, nil
 		}
-		p.saveNotice = ""
+		if p.noticeError() {
+			if key == "esc" && !p.help && !p.menuOpen && p.page == 0 && p.rigSlots == nil && p.canNavigate() {
+				p.saveNotice = ""
+				return p, nil
+			}
+		} else {
+			p.saveNotice = ""
+		}
 		if !msg.IsRepeat && p.canPerform() {
 			switch key {
 			case "f6":
@@ -1184,6 +1245,10 @@ func (p panel) renderView() tea.View {
 		v.SetContent(p.layout(p.rhythmLines(w, state)))
 		return v
 	}
+	if p.number != nil {
+		v.SetContent(p.layout(p.numberLines(w, state)))
+		return v
+	}
 	if p.palette != nil {
 		v.SetContent(p.layout(p.paletteLines(w, state)))
 		return v
@@ -1315,7 +1380,7 @@ func (p *panel) cycleToneDown() {
 		v.Pitch = dsp.Pitch{Semitones: -1, Mix: 1}
 	}
 	if err := p.controls.UpdateEffects(v); err != nil {
-		p.saveNotice = err.Error()
+		p.failureNotice(err.Error())
 	} else {
 		p.remember(before)
 	}

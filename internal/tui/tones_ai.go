@@ -444,7 +444,7 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 		v.Master.Bass, v.Master.Middle, v.Master.Treble = m.Bass, m.Middle, m.Treble
 		v.Blocks[0].InDB = target.Rig.Blocks[0].InDB
 		if err := p.controls.UpdateEffects(v); err != nil {
-			p.saveNotice = "AI candidate unchanged"
+			p.failureNotice("AI candidate unchanged")
 			return p, nil
 		}
 		p.edits = ampHistory{}

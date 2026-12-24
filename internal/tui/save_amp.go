@@ -245,6 +245,7 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 	} else {
 		p.saveNotice += " · New Rig"
 	}
+	p.successNotice(p.saveNotice)
 	p.closeChooser()
 	return p.resumeAfterSave(c.afterSave)
 }

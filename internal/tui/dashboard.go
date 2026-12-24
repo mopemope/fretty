@@ -501,7 +501,7 @@ func (p panel) playingLines(w int, state string) []string {
 			required = append(required, "AI ready · Shift+A")
 		}
 		if p.saveNotice != "" {
-			required = append(required, p.saveNotice)
+			required = append(required, p.noticeRow())
 		}
 		if p.knob != 0 && p.editNotice != "" {
 			required = append(required, p.editNotice)

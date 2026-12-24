@@ -227,7 +227,7 @@ func (p panel) dispatchMIDI(e midiEvent) (tea.Model, tea.Cmd) {
 		p.learnEvent(e)
 		return p, nil
 	}
-	if p.palette != nil || p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil {
+	if p.number != nil || p.palette != nil || p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil {
 		return p, nil
 	}
 	if !e.program {
@@ -367,7 +367,7 @@ func (p *panel) setSwitch(b library.Binding, on bool) {
 	}
 	*flag = on
 	if err := p.controls.UpdateLiveEffects(edit); err != nil {
-		p.saveNotice = err.Error()
+		p.failureNotice(err.Error())
 	} else {
 		p.edits = ampHistory{}
 	}

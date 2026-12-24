@@ -183,3 +183,10 @@ With **Unsaved** edits, quitting, loading a full tone, removing the last stage o
 ## Resume after an interruption
 
 Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. The result stays visible until the next key. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.
+
+## Precision and My Tones
+
+- Select a numeric field on Amp, Chain, Mix, Rig edit or FX. Press `=`, mute before typing, enter a number without the unit and press Enter. Esc cancels. Percentages use 0–100. Integer fields reject fractions. Synced Delay time follows the beat.
+- Hold Shift with the adjustment arrows for five steps while muted. Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
+- In **My Tones**, press `f` to star a file and `s` to cycle All, Favorites, Recent and Frequent. ▶ marks the loaded file. The session remembers the applied filter and selected file. Recent and Frequent count successful direct loads, excluding failed opens and Library stage picks. Starred files, up to 32 recent identities and counts use path and content hashes in the local FretTTY state directory (`tone-usage.json`). The file contains no search text or raw paths.
+- Successful Rig saves and tone loads clear after four seconds. Esc dismisses Amp errors. Clip warnings follow the held peaks.
