@@ -418,7 +418,7 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 	}
 	current := p.ampSnapshot()
 	if !sameAssets(current, ai.Presets[ai.Slot]) {
-		p.saveNotice = "AI set changed · o Tones"
+		p.saveNotice = p.hint("AI set changed · o Tones")
 		return p, nil
 	}
 	n := len(ai.Presets)

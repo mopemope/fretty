@@ -130,6 +130,7 @@ func TestPerformanceMIDIAndScenes(t *testing.T) {
 }
 
 func TestDisplayOptionsAndDryStart(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("NO_COLOR", "1")
 	t.Setenv("FRETTY_DENSITY", "roomy")
 	p := ampPanel("")

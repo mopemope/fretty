@@ -39,14 +39,14 @@ func (p panel) toneDownLabel(space int) string {
 		}
 		return " ↓" + step
 	}
-	label := "  j Tone Down  " + step
+	label := p.hint("  j Tone Down  ") + step
 	if step != "Off" {
 		label += " step"
 	}
 	if len(label) <= space {
 		return label
 	}
-	return " j↓" + step
+	return p.hint(" j↓") + step
 }
 
 func (p panel) playingFrame(w int, state string) (header, footer, reset, reason string) {
@@ -155,7 +155,7 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 				if p.playingView() {
 					title = "PLAY " + mode
 					if ansi.StringWidth(title+" Unsaved") > limit {
-						title = "PLAY " + strings.TrimSuffix(mode, " j↓Off")
+						title = "PLAY " + strings.TrimSuffix(mode, p.hint(" j↓Off"))
 					}
 				}
 			} else if mode == "Dry BYPASS" {
@@ -201,18 +201,24 @@ func (p panel) gainMemory() string {
 	return "GAIN A"
 }
 
+func (p panel) bypassKey() string {
+	if p.page != 0 {
+		return "b"
+	}
+	return p.display.bound("b")
+}
 func (p panel) bypassAction() string {
 	if !p.controls.Bypassed() {
-		return "b Bypass"
+		return p.bypassKey() + " Bypass"
 	}
 	return p.bypassHint()
 }
 
 func (p panel) bypassHint() string {
 	if p.rig != nil {
-		return "b Resume Rig"
+		return p.bypassKey() + " Resume Rig"
 	}
-	return "b Resume NAM"
+	return p.bypassKey() + " Resume NAM"
 }
 
 // The scrollable Help view always includes the full status, even when
@@ -334,7 +340,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
 		load = "LOAD    " + load
 	}
-	loads = packKeys(w, append([]string{load}, p.libraryActions()...)...)
+	loads = packKeys(w, append([]string{p.hint(load)}, p.libraryActions()...)...)
 	keys = p.playActions()
 	// Share the last Library row with editing controls on short terminals.
 	if p.height == 10 && len(loads) > 1 && len(keys) > 0 {
@@ -370,7 +376,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			keys = append([]string{p.bypassHint()}, keys...)
 			keys = append(keys, "a Gain A/B")
 		} else {
-			keys = append(keys, shortHelp(binding("b", "Bypass"), binding("a", "Gain A/B")))
+			keys = append(keys, shortHelp(binding(p.bypassKey(), "Bypass"), binding("a", "Gain A/B")))
 		}
 	}
 	if p.hasKnobs() && !p.stageMix.active {
@@ -394,7 +400,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if !p.stageMix.active && p.knob == 0 {
 		keys = append(keys, "F12 Play")
 	}
-	keys = packKeys(w, keys...)
+	keys = packKeys(w, p.hints(keys)...)
 	summary = "Input → Dry → Output"
 	if p.demoTick != nil {
 		summary = "Preview only · Meters use dry signal"
@@ -816,7 +822,7 @@ func (p panel) playingLines(w int, state string) []string {
 			hint = "←→ Adjust guitar output level"
 		}
 		if p.amp != nil && !p.hasEffects && p.canNavigate() && p.amp.Disabled == "" {
-			hint = "o Tones → Choose a NAM → Enter"
+			hint = p.hint("o Tones → Choose a NAM → Enter")
 		}
 		levels = append(levels, hint)
 		shortcuts = append([]string{""}, shortcuts...)
@@ -840,7 +846,7 @@ func (p panel) playingLines(w int, state string) []string {
 	lines = append(lines, rhythm...)
 	lines = append(lines, levels...)
 	lines = append(lines, fields...)
-	lines = append(lines, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w))
+	lines = append(lines, p.meterRow("PRE", p.current.Input, p.held.Input, w), output, p.meterRow("POST", p.current.Output, p.held.Output, w))
 	lines = append(lines, shortcuts...)
 	return append(lines, strong.Render(footer))
 }

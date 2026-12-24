@@ -14,6 +14,8 @@ The demo uses synthetic input and never opens audio devices. Press `u` to animat
 
 Press **Ctrl+K** on Amp or Play to search commands. Mute before typing. Muting stops recording. Try `theme` or `density` in the demo and press Enter to cycle the setting. At 120×32, Amp also shows unsaved changes. See [display settings and shortcuts](docs/amp.md#navigation).
 
+Open **Ctrl+G** on Amp or Play to save display preferences and customize seven sound shortcuts. Mute before assigning keys. Press **s** to save, **Esc** to cancel or **0** then **s** to restore defaults.
+
 ## Install on Linux
 
 Install GNU Make and Go 1.27.5 or newer, then run one target from the source root. Both audio builds require a C compiler.

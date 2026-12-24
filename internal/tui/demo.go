@@ -293,7 +293,7 @@ func (p *panel) saveDemo(name string, overwrite bool) {
 		p.demoSource = name
 	}
 	p.markAmpClean()
-	p.saveNotice = "Saved · o Tones → " + cleanLabel(name)
+	p.saveNotice = p.hint("Saved · o Tones → ") + cleanLabel(name)
 	p.closeChooser()
 }
 

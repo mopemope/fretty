@@ -36,6 +36,14 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 - **Library** opens muted with `i`. Use `g` to stay live when already unmuted with live switching available. Press `m` before typing. Esc cancels search. At the discard prompt, `y` discards and `n` or Esc cancels. Preview uses `y` to keep or `n` to revert.
 - See [Playing and recording](playing.md) for level resets, Tuner, Rhythm, recording and Compare. See [My Tones](models.md) for loading sounds and comparing AI candidates.
 
+### Display and shortcut preferences
+
+Open **Ctrl+G** from Amp or Play, or search for Settings in **Ctrl+K**. Select with ↑/↓ and change with ←/→. Simple meters keep the peak, live bar and CLIP warning while omitting the extra current value and scale on wide screens. Sound shortcuts and Changes control the SOUND and CHANGES sections of the two-column Amp view. Recording and transport information stay visible.
+
+To change a binding, mute first (**m** stops recording), select the action and press **Enter**. Tones, Pedal, Amp, Cab, Bypass, Tone Down and Mix default to **o p n c b j x**. Choose an unused key from that set or **f h l y ;**. To swap two bindings, move one to a free key first. Reserved keys and collisions are rejected. Mute, unmute and recording keys stay fixed. These mappings apply on Amp and Play. Text entry, other pages and confirmation prompts keep their own keys.
+
+Press **s** to save the current display and bindings, **Esc** to cancel, or **0** then **s** to reset all preferences. During assignment, the first **Esc** cancels just that key. The local file is `$XDG_STATE_HOME/fretty/display.json` (default `~/.local/state/fretty/display.json`). Invalid settings open read-only. Move the file aside and restart to use defaults. Valid theme and density environment variables override saved values at startup, with nonempty `NO_COLOR` taking priority. Palette changes are temporary until saved through Settings.
+
 ## Gain A/B
 
 Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp first. **Gain A/B** works with a NAM, a Rig or the silent demo. A saved Rig restores both INPUT/OUTPUT pairs and selects the one active at save time. Older Rigs without A/B data start on A with identical values in B. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
