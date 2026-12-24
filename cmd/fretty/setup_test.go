@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 // Synthetic devices use the pactl 16/17 JSON field names and types.
@@ -97,7 +97,7 @@ func TestSetupWizard(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "fretty", "config.toml")
 	for _, keys := range []string{"", "\x1b", "1\n\x03", "1\n1\n\x04", "1\n1\n1\n", "1\n1\n1\n\x1b", "2\r\n2\r\n1\r\n"} {
 		var out bytes.Buffer
-		if _, err := setupWizard(strings.NewReader(keys), &out, path, inputs, outputs); !errors.Is(err, errSetupCanceled) {
+		if _, err := setupWizard(strings.NewReader(keys), &out, config.Setup{Path: path}, inputs, outputs); !errors.Is(err, errSetupCanceled) {
 			t.Fatalf("keys %q: %v", keys, err)
 		}
 		if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) {
@@ -108,7 +108,7 @@ func TestSetupWizard(t *testing.T) {
 	// A single sink still needs a selection. Blank and out-of-range
 	// channel values never advance the wizard, even for one-channel input.
 	keys := "3\r\r2\r1\r\r2\r1\r\r"
-	audio, err := setupWizard(strings.NewReader(keys), &out, path, inputs, outputs)
+	audio, err := setupWizard(strings.NewReader(keys), &out, config.Setup{Path: path}, inputs, outputs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +116,9 @@ func TestSetupWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := out.String()
+	if !strings.Contains(output, "Invalid selection. Choose 1–1.") {
+		t.Fatal(output)
+	}
 	for _, message := range []string{"Audio input", "Input channel", "Channel 1", "Stereo output", "Review & save", path, "input_channel = 0"} {
 		_, rest, ok := strings.Cut(output, message)
 		if !ok {
@@ -134,7 +137,7 @@ func TestSetupWizard(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	audio, err = setupWizard(strings.NewReader("2\r\n2\r\n1\r\n\r\n"), &out, path, inputs, outputs)
+	audio, err = setupWizard(strings.NewReader("2\r\n2\r\n1\r\n\r\n"), &out, config.Setup{Path: path}, inputs, outputs)
 	if err != nil || audio.InputChannel != 1 {
 		t.Fatal(audio, err)
 	}
@@ -172,8 +175,8 @@ func TestSetupExistingAndNonTTY(t *testing.T) {
 	if err := config.SaveSetup(filepath.Join(system, "fretty/config.toml"), config.Audio{InputDevice: "in", OutputDevice: "out"}); err != nil {
 		t.Fatal(err)
 	}
-	if exists, err := existingSetup(&out); !exists || err != nil || !strings.Contains(out.String(), system) {
-		t.Fatal(exists, out.String(), err)
+	if _, err := config.PrepareSetup(); err == nil || !strings.Contains(err.Error(), system) {
+		t.Fatal("system configuration should remain read-only", err)
 	}
 	body := []byte("broken user config")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -182,7 +185,7 @@ func TestSetupExistingAndNonTTY(t *testing.T) {
 	if err := os.WriteFile(path, body, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := existingSetup(&out); err == nil || !strings.Contains(err.Error(), path) {
+	if _, err := config.PrepareSetup(); err == nil || !strings.Contains(err.Error(), path) {
 		t.Fatal(err)
 	}
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(body, after) {
@@ -271,13 +274,49 @@ func TestSetupReviewBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	const back = "1\r\n2\r\n1\r\nb\r\n"
 	var out bytes.Buffer
-	audio, err := setupWizard(strings.NewReader(back+"2\r\n2\r\n1\r\n2\r\n\r\n"), &out, path, inputs, outputs)
+	audio, err := setupWizard(strings.NewReader(back+"2\r\n2\r\n1\r\n2\r\n\r\n"), &out, config.Setup{Path: path}, inputs, outputs)
 	if err != nil || audio.InputDevice != "mono" || audio.InputChannel != 0 || audio.OutputDevice != "second" || strings.Count(out.String(), "Review & save") != 2 || !strings.Contains(out.String(), "b + Enter") {
 		t.Fatal(audio, err, out.String())
 	}
 	for _, keys := range []string{back, back + "\x1b", back + "2\n1\n2\n", back + back + "\x03", "1\n2\n1\nbad\n"} {
-		if _, err := setupWizard(strings.NewReader(keys), io.Discard, path, inputs, outputs); !errors.Is(err, errSetupCanceled) {
+		if _, err := setupWizard(strings.NewReader(keys), io.Discard, config.Setup{Path: path}, inputs, outputs); !errors.Is(err, errSetupCanceled) {
 			t.Fatal(keys, err)
 		}
+	}
+}
+
+func TestSetupWizardCurrentChoices(t *testing.T) {
+	inputs := []setupDevice{{Name: "mono", Channels: 1}, {Name: "interface", Channels: 2}}
+	outputs := []setupDevice{{Name: "first", Channels: 2}, {Name: "second", Channels: 2}}
+	current := config.Config{Audio: config.Audio{
+		InputDevice: "interface", InputChannel: 1, OutputDevice: "second",
+		SampleRateHz: 48000, BlockFrames: 256,
+	}}
+	current.ModelFile = "saved.nam"
+	setup := config.Setup{Path: "config.toml", Current: &current}
+	var out bytes.Buffer
+	// The current items are all second in their lists. Blank answers keep
+	// those exact choices, even after going back from review.
+	got, err := setupWizard(strings.NewReader("1\n1\n1\nb\n\n\n\n\n"), &out, setup, inputs, outputs)
+	if err != nil || got.InputDevice != "interface" || got.InputChannel != 1 || got.OutputDevice != "second" {
+		t.Fatal(got, err, out.String())
+	}
+	if text := out.String(); !strings.Contains(text, "256 frames") || strings.Contains(text, "BYPASS") ||
+		!strings.Contains(text, "current") || !strings.Contains(text, "Enter to keep") {
+		t.Fatal(text)
+	}
+	current.Audio.InputDevice = "offline\x1b[2J"
+	current.Audio.OutputDevice = "unplugged"
+	current.Audio.AutoNAMDBu = new(float64)
+	out.Reset()
+	// Missing devices and a channel outside the new source's range must
+	// require a number. The final Enter is still a separate confirmation.
+	got, err = setupWizard(strings.NewReader("\n1\n\n1\n\n2\n\n"), &out, setup, inputs, outputs)
+	if err != nil || got.InputDevice != "mono" || got.InputChannel != 0 || got.OutputDevice != "second" ||
+		strings.Count(out.String(), "Invalid selection") != 3 || strings.Contains(out.String(), "\x1b") {
+		t.Fatal(got, err, out.String())
+	}
+	if text := out.String(); !strings.Contains(text, "unplugged") || !strings.Contains(text, "auto_nam_dbu") {
+		t.Fatalf("missing unavailable output or retained input calibration warning: %s", text)
 	}
 }

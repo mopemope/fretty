@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/recording"
+	"github.com/mopemope/fretty/internal/recording"
 )
 
 func TestTakeControlsStop(t *testing.T) {

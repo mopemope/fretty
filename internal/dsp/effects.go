@@ -6,6 +6,9 @@ import (
 	"math"
 )
 
+// ErrAutoNAMLive prevents large trim jumps at the automatic/manual boundary.
+var ErrAutoNAMLive = errors.New("Mute before switching automatic NAM trim")
+
 type Gate struct {
 	Enabled   bool `json:"enabled"`
 	Threshold int  `json:"threshold_db"`
@@ -27,35 +30,76 @@ type gateParams struct {
 	hold                        int
 }
 type gateState struct {
-	gain float64
-	hold int
-	open bool
+	previous, older     float64
+	gain, opening       float64
+	below               int
+	open                bool
+	floor, target, step float64
+	remaining           int
+}
+
+const gateAttackStep = 0.1
+
+// Confirm a peak with a second sample above the lower threshold.
+// Allow a zero crossing between them. No audio is buffered.
+func (g *gateState) confirm(level float64, p gateParams) {
+	recent := max(g.previous, g.older)
+	g.older, g.previous = g.previous, level
+	if level < p.close {
+		return
+	}
+	if recent >= p.open {
+		// Credit the first attack step of the earlier peak without
+		// passing an unconfirmed impulse.
+		g.opening = max(g.opening, gateAttackStep)
+		g.open = true
+	} else if level >= p.open && recent >= p.close {
+		g.open = true
+	}
 }
 
 func (g *gateState) process(x []float32, p gateParams) {
-	if p.floor == 1 {
-		g.gain = 1
-		return
+	// The attenuation floor is always positive. Apply it directly at
+	// startup, then ramp from the current value even on a rapid reversal.
+	if g.target != p.floor {
+		if g.target == 0 {
+			g.floor = p.floor
+		} else {
+			g.remaining = fadeSamples
+			g.step = (p.floor - g.floor) / fadeSamples
+		}
+		g.target = p.floor
 	}
 	for i, v := range x {
+		if g.remaining > 0 {
+			g.floor += g.step
+			g.remaining--
+			if g.remaining == 0 {
+				g.floor = g.target
+			}
+		}
 		level := math.Abs(float64(v))
-		if level >= p.open {
-			g.open = true
+		if !g.open {
+			g.confirm(level, p)
 		}
 		if g.open {
 			if level >= p.close {
-				g.hold = p.hold
-			} else if g.hold > 0 {
-				g.hold--
+				g.below = 0
+			} else if g.below < p.hold {
+				g.below++
 			} else {
 				g.open = false
+				g.previous, g.older = 0, 0
 			}
 		}
 		if g.open {
-			g.gain = min(1, g.gain+.1)
+			g.opening = min(1, g.opening+gateAttackStep)
 		} else {
-			g.gain = max(p.floor, g.gain-p.release)
+			g.opening = max(0, g.opening-p.release)
 		}
+		// Keep detecting at zero range. A depth edit must not restart
+		// the note or inherit a full release from the previous floor.
+		g.gain = g.floor + (1-g.floor)*g.opening
 		x[i] *= float32(g.gain)
 	}
 }
@@ -67,15 +111,20 @@ type BlockEdit struct {
 	EQ          EQ
 }
 type Edit struct {
+	Pitch  Pitch
 	Gate   Gate
 	Master Master
 	Blocks [8]BlockEdit
 }
 type blockParams struct {
-	in, out   float32
-	pre, post filters
+	fadeBypass bool
+	in, out    float32
+	pre, post  filters
 }
 type plan struct {
+	trim   inputTrim
+	autoDB float64
+	shift  *shifter // prepared off-thread, history owned by processing only
 	Edit
 	gate   gateParams
 	master filters
@@ -92,7 +141,7 @@ func (e Edit) compile(n int) (*plan, error) {
 		return nil, errors.New("Invalid Gate range")
 	}
 	floor := linear(-float64(g.Range))
-	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - 5), floor, (1 - floor) / float64(g.Release*48), g.Hold * 48}
+	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - 5), floor, 1 / float64(g.Release*48), g.Hold * 48}
 	m := e.Master
 	if m.DC {
 		// First-order high-pass, 10 Hz.
@@ -127,6 +176,15 @@ func (e Edit) compile(n int) (*plan, error) {
 	return p, nil
 }
 
+// A nonzero manual trim overrides the automatic reference, including after
+// saving or undoing edits. Stage ramps smooth the change on the audio thread.
+func (p *plan) setAuto(db float64) {
+	p.autoDB = db
+	if p.Blocks[0].InDB == 0 {
+		p.params[0].in = float32(linear(db))
+	}
+}
+
 // Settings returns a value copy. Only the control side builds new snapshots.
 func (c *Controls) Settings() Edit {
 	if p := c.effects.Load(); p != nil {
@@ -134,14 +192,49 @@ func (c *Controls) Settings() Edit {
 	}
 	return Edit{}
 }
+
+// UpdateEffects applies stage bypass changes immediately.
 func (c *Controls) UpdateEffects(e Edit) error {
+	return c.updateEffects(e, false)
+}
+
+// UpdateLiveEffects crossfades manual stage switches during playback.
+func (c *Controls) UpdateLiveEffects(e Edit) error {
+	return c.updateEffects(e, !c.Muted())
+}
+
+func (c *Controls) updateEffects(e Edit, fadeBypass bool) error {
 	old := c.effects.Load()
 	if old == nil {
 		return errors.New("Missing Rig")
 	}
+	if err := e.Pitch.Validate(); err != nil {
+		return err
+	}
 	p, err := e.compile(old.count)
 	if err != nil {
 		return err
+	}
+	p.trim = old.trim
+	if old.autoDB != 0 {
+		// A one-step knob edit across zero may switch between two very
+		// different input levels. Keep live edits within the current mode.
+		if !c.Muted() && (old.Blocks[0].InDB == 0) != (p.Blocks[0].InDB == 0) {
+			return ErrAutoNAMLive
+		}
+		p.setAuto(old.autoDB)
+	}
+	// Unrelated edits must not interrupt a switch, even if both snapshots
+	// arrive before the next callback.
+	for i := range p.count {
+		p.params[i].fadeBypass = old.params[i].fadeBypass
+		if e.Blocks[i].Bypass != old.Blocks[i].Bypass {
+			p.params[i].fadeBypass = fadeBypass
+		}
+	}
+	p.shift = old.shift
+	if e.Pitch != old.Pitch {
+		p.shift = e.Pitch.prepare()
 	}
 	c.effects.Store(p)
 	return nil

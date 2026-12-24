@@ -6,7 +6,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 // Lock the directory, not the inode that rename replaces. Concurrent Amp

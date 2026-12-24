@@ -36,8 +36,11 @@ type DirectorySetting struct {
 type Config struct {
 	directoryValues   [4]string
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
-	Oversample        bool      // CLI-only request, subject to the playback budget.
+	Oversample        string    `json:"-"` // CLI-only request, subject to the playback budget.
 	Compare           [2]string // CLI-only NAM files for playback-only riff comparison.
+	CompareFactors    [2]int    `json:"-"` // Nonzero only for two renders of one capture.
+	ExtendedRiff      bool      `json:"-"` // CLI-only comparison options.
+	MatchRMS          bool      `json:"-"`
 	StartAI           bool      `json:"-"` // CLI-only, open the AI chooser once.
 	ConfiguredLibrary bool      // --library without an explicit folder.
 	LibraryDir        string    // CLI-only, never persisted.
@@ -57,23 +60,29 @@ type Audio struct {
 	InputChannel int
 	SampleRateHz int
 	BlockFrames  int
+	RoomPercent  int
+	AutoNAMDBu   *float64
 }
 
 // A nil pointer represents a missing or null required field.
+type fileAudio struct {
+	InputDevice  *string   `json:"input_device"`
+	OutputDevice *string   `json:"output_device"`
+	InputChannel *int      `json:"input_channel"`
+	SampleRateHz *int      `json:"sample_rate_hz"`
+	BlockFrames  *int      `json:"block_frames"`
+	RoomPercent  *int      `json:"room_percent"`
+	AutoNAMDBu   **float64 `json:"auto_nam_dbu"`
+}
+
 type fileConfig struct {
-	SchemaVersion *int `json:"schema_version"`
-	Audio         *struct {
-		InputDevice  *string `json:"input_device"`
-		OutputDevice *string `json:"output_device"`
-		InputChannel *int    `json:"input_channel"`
-		SampleRateHz *int    `json:"sample_rate_hz"`
-		BlockFrames  *int    `json:"block_frames"`
-	} `json:"audio"`
-	PresetDir *string `json:"preset_dir"`
-	RigDir    *string `json:"rig_dir"`
-	IRDir     *string `json:"ir_dir"`
-	ModelDir  *string `json:"model_dir"`
-	ModelFile *string `json:"model_file"`
+	SchemaVersion *int       `json:"schema_version"`
+	Audio         *fileAudio `json:"audio"`
+	PresetDir     *string    `json:"preset_dir"`
+	RigDir        *string    `json:"rig_dir"`
+	IRDir         *string    `json:"ir_dir"`
+	ModelDir      *string    `json:"model_dir"`
+	ModelFile     *string    `json:"model_file"`
 }
 
 // Preserve floating-point syntax even for 1.0 so integer fields stay strict.
@@ -187,14 +196,29 @@ func ValidBlockFrames(n int) bool {
 }
 
 func Load(path string) (Config, error) {
+	cfg, _, err := loadConfig(path)
+	return cfg, err
+}
+
+// Keep the exact bytes that supplied the settings for setup's final version check.
+func loadConfig(path string) (Config, []byte, error) {
 	// Missing model_file means bypass. Explicit null clears the pointer.
 	raw := fileConfig{
+		// Omission keeps the room dry and calibration disabled. Explicit null
+		// is invalid, and 0 dBu is a valid full-scale reference.
+		Audio:     &fileAudio{RoomPercent: new(int), AutoNAMDBu: new(*float64)},
 		ModelFile: new(string), ModelDir: new(string), IRDir: new(string),
 		PresetDir: new(string), RigDir: new(string),
 	}
-	if _, err := readFile(path, &raw); err != nil {
-		return Config{}, err
+	source, err := readFile(path, &raw)
+	if err != nil {
+		return Config{}, nil, err
 	}
+	cfg, err := raw.validate(path)
+	return cfg, source, err
+}
+
+func (raw fileConfig) validate(path string) (Config, error) {
 	if raw.SchemaVersion == nil || *raw.SchemaVersion != 1 {
 		return Config{}, errors.New("Set schema_version to 1")
 	}
@@ -229,6 +253,15 @@ func Load(path string) (Config, error) {
 	if a.BlockFrames == nil {
 		return Config{}, errors.New("Missing audio.block_frames")
 	}
+	if a.RoomPercent == nil || *a.RoomPercent < 0 || *a.RoomPercent > 100 {
+		return Config{}, errors.New("Set audio.room_percent between 0 and 100")
+	}
+	if a.AutoNAMDBu == nil {
+		return Config{}, errors.New("Omit audio.auto_nam_dbu to disable calibration")
+	}
+	if v := *a.AutoNAMDBu; v != nil && !(*v >= -40 && *v <= 40) {
+		return Config{}, errors.New("Set audio.auto_nam_dbu between -40 and 40")
+	}
 	if !ValidBlockFrames(*a.BlockFrames) {
 		return Config{}, errors.New("Set audio.block_frames to 64, 128, 256 or 512")
 	}
@@ -257,6 +290,8 @@ func Load(path string) (Config, error) {
 			InputChannel: *a.InputChannel,
 			SampleRateHz: *a.SampleRateHz,
 			BlockFrames:  *a.BlockFrames,
+			RoomPercent:  *a.RoomPercent,
+			AutoNAMDBu:   *a.AutoNAMDBu,
 		},
 		Preset: Preset{ModelFile: *raw.ModelFile},
 	}, nil
@@ -306,6 +341,16 @@ func LoadResolved(path string) (Config, error) {
 	}
 	cfg.SourcePath = path
 	base := filepath.Dir(path)
+	// Dir cleans ".." lexically, which can change the parent that the OS
+	// actually used to open the config. Do not resolve the config file itself:
+	// a symlink to a config still uses the directory of the named file.
+	if strings.Contains(path, "/../") {
+		dir, _ := filepath.Split(path)
+		base, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			return Config{}, fmt.Errorf("%q: %w", dir, err)
+		}
+	}
 	for i, dir := range []*string{&cfg.ModelDir, &cfg.IRDir, &cfg.PresetDir, &cfg.RigDir} {
 		cfg.directoryValues[i] = *dir
 		if *dir != "" && !filepath.IsAbs(*dir) {

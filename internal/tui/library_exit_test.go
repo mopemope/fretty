@@ -1,10 +1,13 @@
 package tui
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 func TestLibraryOfflineDiscard(t *testing.T) {
@@ -77,5 +80,76 @@ func TestLibrarySaveFailureKeepsDirty(t *testing.T) {
 	}
 	if !p.browser.unsaved() || sendLibrary(&p, 'q') != nil || p.quitting {
 		t.Fatal(p.View().Content)
+	}
+}
+
+func TestRegressionLibraryQuitKeepsAmpEdits(t *testing.T) {
+	p, _ := testLibrary(t)
+	sendLibrary(&p, tea.KeyRight)
+	checkUnsaved(t, p, true)
+	sendLibrary(&p, 'i')
+	if cmd := sendLibrary(&p, 'q'); cmd != nil || p.confirm == nil || p.quitting {
+		t.Fatal("Library quit discarded the Amp edit without confirmation")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if !p.ampUnsaved() {
+		t.Fatal("cancel lost the Amp edit")
+	}
+	if !p.browser.visible || p.quitting {
+		t.Fatal("cancel did not return to Library")
+	}
+}
+
+func TestRegressionLibraryQuitWithBothEdits(t *testing.T) {
+	p, _ := testLibrary(t)
+	sendLibrary(&p, tea.KeyRight)
+	sendLibrary(&p, 'i')
+	sendLibrary(&p, 'd')
+	if !p.browser.unsaved() {
+		t.Fatal("expected a distinct Library draft edit")
+	}
+	if cmd := sendLibrary(&p, 'q'); cmd != nil || p.browser.exitAction != "quit" {
+		t.Fatal("missing Library confirmation")
+	}
+	if cmd := sendLibrary(&p, 'y'); cmd != nil || p.confirm == nil || p.quitting {
+		t.Fatal("discarding the Library draft also discarded Amp edits")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if !p.ampUnsaved() || !p.browser.visible || p.browser.unsaved() || p.quitting {
+		t.Fatal("cancel did not preserve Amp edits and discard only the Library draft")
+	}
+}
+
+func TestRegressionLibraryQuitSavesAmpEdit(t *testing.T) {
+	p, s := testLibrary(t)
+	sendLibrary(&p, tea.KeyRight)
+	sendLibrary(&p, 'i')
+	sendLibrary(&p, 'q')
+	sendLibrary(&p, 's')
+	applyPackMessage(&p, tea.PasteMsg{Content: "amp-edit"})
+	cmd := sendLibrary(&p, tea.KeyEnter)
+	if cmd == nil || p.quitting {
+		t.Fatal("must save before quitting")
+	}
+	m, quit := p.Update(cmd())
+	if quit == nil || !m.(panel).quitting {
+		t.Fatal("successful save did not quit")
+	}
+	q, err := config.LoadRig(filepath.Join(s.Dir, "amp-edit.json"))
+	if err != nil || q.InputDB != 1 {
+		t.Fatal(q.InputDB, err)
+	}
+}
+
+func TestRegressionLibraryQuitInterruptsPreparation(t *testing.T) {
+	p, _ := testLibrary(t)
+	sendLibrary(&p, tea.KeyRight)
+	sendLibrary(&p, 'i')
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p.browser.busy, p.browser.switching, p.browser.cancel = true, true, cancel
+	p.browser.request.Action = "Apply"
+	if cmd := sendLibrary(&p, 'q'); cmd != nil || p.confirm == nil || ctx.Err() != context.Canceled {
+		t.Fatal("quit confirmation left switch preparation running")
 	}
 }

@@ -3,10 +3,12 @@ package toneplan
 import (
 	"context"
 	"math"
+	"sync"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/riff"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/riff"
 )
 
 type Channel struct {
@@ -17,48 +19,86 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
-	Slot    int      `json:"stage_slot,omitzero"`
-	Left    Channel  `json:"left"`
-	Right   Channel  `json:"right"`
-	Opposed bool     `json:"negative_correlation"`
-	Code    string   `json:"code"`
-	Trim    *float64 `json:"audition_db,omitempty"`
+	Settings     *ToneSettings `json:"settings,omitempty"`
+	Relative     *ToneDelta    `json:"vs_reference,omitempty"`
+	LoudnessTrim *float64      `json:"loudness_trim_db,omitempty"`
+	LUFS         *float64      `json:"integrated_lufs,omitempty"`
+	TruePeak     float64       `json:"true_peak"`
+	Sections     []Section     `json:"sections,omitempty"`
+	Correlation  *float64      `json:"correlation,omitempty"`
+	MonoRMS      float64       `json:"mono_rms"`
+	Slot         int           `json:"stage_slot,omitzero"`
+	Left         Channel       `json:"left"`
+	Right        Channel       `json:"right"`
+	Opposed      bool          `json:"negative_correlation"`
+	Code         string        `json:"code"`
+	Trim         *float64      `json:"audition_db,omitempty"`
 }
 
-func channel(samples []float32) Channel {
-	var c Channel
-	for _, sample := range samples {
-		x := math.Abs(float64(sample))
-		if math.IsNaN(x) || math.IsInf(x, 0) {
-			c.NonFinite++
-			continue
-		}
-		c.Peak = max(c.Peak, x)
-		c.RMS += x * x
-		if x >= 1 {
-			c.Clips++
-		}
-	}
-	c.RMS = math.Sqrt(c.RMS / float64(max(1, len(samples))))
-	c.Silent = c.Peak == 0 && c.NonFinite == 0
-	return c
+// Accumulate in sample order, including across block boundaries. RMS is
+// finalized once so small blocks do not get disproportionate weight.
+type channelStats struct {
+	peak, squares    float64
+	clips, nonFinite int
 }
-func measure(l, r []float32) Measurement {
-	m := Measurement{Left: channel(l), Right: channel(r), Code: "ok"}
+
+func (c *channelStats) add(sample float32) {
+	x := math.Abs(float64(sample))
+	if math.IsNaN(x) || math.IsInf(x, 0) {
+		c.nonFinite++
+		return
+	}
+	c.peak = max(c.peak, x)
+	c.squares += x * x
+	if x >= 1 {
+		c.clips++
+	}
+}
+
+func (c channelStats) result(n int) Channel {
+	return Channel{
+		Peak:      c.peak,
+		RMS:       math.Sqrt(c.squares / float64(max(1, n))),
+		Clips:     c.clips,
+		NonFinite: c.nonFinite,
+		Silent:    c.peak == 0 && c.nonFinite == 0,
+	}
+}
+
+type stereoStats struct {
+	left, right channelStats
+	dot, mono   float64
+	frames      int
+}
+
+func (s *stereoStats) add(l, r []float32) {
+	for i, x := range l {
+		s.left.add(x)
+		s.right.add(r[i])
+		s.dot += float64(x) * float64(r[i])
+		sum := (float64(x) + float64(r[i])) * .5
+		s.mono += sum * sum
+	}
+	s.frames += len(l)
+}
+
+func (s stereoStats) result() Measurement {
+	m := Measurement{Left: s.left.result(s.frames), Right: s.right.result(s.frames), Code: "ok"}
 	switch {
 	case m.Left.NonFinite+m.Right.NonFinite > 0:
 		m.Code = "non_finite"
 	case m.Left.Silent && m.Right.Silent:
 		m.Code = "silent"
 	default:
-		var dot float64
-		for i, x := range l {
-			dot += float64(x) * float64(r[i])
+		m.Opposed = s.dot < 0
+		m.MonoRMS = math.Sqrt(s.mono / float64(s.frames))
+		if den := math.Sqrt(s.left.squares * s.right.squares); den > 0 {
+			m.Correlation = new(max(-1., min(1., s.dot/den)))
 		}
-		m.Opposed = dot < 0
 	}
 	return m
 }
+
 func (m Measurement) level() float64 { return math.Hypot(m.Left.RMS, m.Right.RMS) / math.Sqrt2 }
 
 // Limit the common target by both the quietest RMS and every channel's
@@ -76,24 +116,52 @@ func match(ms []Measurement) {
 		}
 	}
 }
-func render(ctx context.Context, p config.Preset, dry []float32) Measurement {
+
+func render(ctx context.Context, p config.Preset) Measurement {
 	ready, err := library.Prepare(p)
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
 	}
-	m := ready.Mono
+	return MeasureRig(ctx, ready.Mono)
+}
+
+// Keep the synthetic phrase private and read-only. Each render writes
+// to its own stereo buffers and advances its own processor.
+var evaluationRiff = sync.OnceValue(riff.Extended)
+
+// MeasureRig consumes a fresh offline instance and never touches live controls.
+func MeasureRig(ctx context.Context, m *dsp.Mono) Measurement {
+	dry := evaluationRiff()
 	m.SetMuted(false)
-	l, r := make([]float32, len(dry)), make([]float32, len(dry))
-	for i := 0; i < len(dry); i += 128 {
-		if ctx.Err() != nil {
-			return Measurement{Code: "cancelled"}
+	var l, r [128]float32
+	var stats stereoStats
+	var meter levelMeter
+	var bands [2]bandState
+	var sections []Section
+	for _, part := range riff.Sections() {
+		var section sectionStats
+		for i := part.Start; i < part.End; i += len(l) {
+			if ctx.Err() != nil {
+				return Measurement{Code: "cancelled"}
+			}
+			n := min(len(l), part.End-i)
+			if ok, muted := m.ProcessStereoGeneration(l[:n], r[:n], dry[i:i+n], 0); !ok || muted {
+				return Measurement{Code: "processing_failed"}
+			}
+			stats.add(l[:n], r[:n])
+			meter.add(l[:n], r[:n])
+			for k := range n {
+				section.add(l[k], r[k], part.End-part.Start, &bands)
+			}
 		}
-		j := min(i+128, len(dry))
-		if ok, muted := m.ProcessStereoGeneration(l[i:j], r[i:j], dry[i:j], 0); !ok || muted {
-			return Measurement{Code: "processing_failed"}
-		}
+		sections = append(sections, section.result(part.Name))
 	}
-	return measure(l, r)
+	result := stats.result()
+	if result.Code != "non_finite" {
+		result.Sections = sections
+		result.LUFS, result.TruePeak = meter.finish()
+	}
+	return result
 }
 func Evaluate(c *library.Catalog, specs []PlanSpec, stage bool) Result {
 	r := (&Resolver{Catalog: c}).evaluate(context.Background(), specs)
@@ -110,20 +178,26 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 	if !validComparison(r.Plans) {
 		return Failure(Invalid)
 	}
-	dry := riff.Dry()
 	comparable := false
 	for _, p := range presets {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m := render(ctx, p, dry)
+		m := render(ctx, p)
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
+		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate))
 		r.Measurements = append(r.Measurements, m)
 		comparable = comparable || m.Code == "ok"
 	}
 	match(r.Measurements)
+	ref := referenceIndex(r.Plans)
+	for i, m := range r.Measurements {
+		if i != ref {
+			r.Measurements[i].Relative = relative(m, r.Measurements[ref], ref+1)
+		}
+	}
 	if !comparable {
 		r.Code = "no_comparable_audio"
 	}

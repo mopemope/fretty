@@ -7,7 +7,7 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 var chainDirection = map[string]string{"left": "up", "right": "down", "up": "right", "down": "left"}
@@ -108,6 +108,10 @@ func (p panel) removeLines(state string) []string {
 		hint = "Esc Cancel"
 	}
 	lines := []string{accent.Render("CHAIN") + "  " + state, question, cleanLabel(filepath.Base(b.File))}
+	lines = append(lines, p.chooserAlerts(p.contentWidth())...)
+	if p.take.Busy() {
+		return append(lines, p.blockedHint())
+	}
 	if len(blocks) == 1 && p.ampUnsaved() {
 		lines = append(lines, "Unsaved · Dry discards edits")
 	}

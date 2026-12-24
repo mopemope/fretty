@@ -2,9 +2,9 @@
 
 ## Make a saved tone
 
-Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](../README.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
+Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](amp.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
 
-1. Run `fretty tui --library` for the silent editor. For a single file you can [play immediately](../README.md#play-one-local-file).
+1. Run `fretty tui --library` for the silent editor. For a single file you can [play immediately](models.md#play-one-local-file).
 2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. On the IR step, **h** leaves the head alone. Esc cancels the selection.
 3. Check **F8 Signal flow**. Press **s** and give the Rig a new `.toml` or `.json` filename. Save As keeps relative asset references and refuses overwrites.
 
@@ -12,7 +12,7 @@ A **NAM Capture** is one `.nam` model of equipment. A **Cab IR** is a cabinet re
 
 ## Edit a saved Rig on Amp
 
-Use [Amp’s save controls](../README.md#edit-and-save-a-loaded-rig) for a Rig loaded from Tones or `--rig`. Cabinet replacement keeps the stage ID, branch, Mix, bypass, gains and EQ. The new WAV supplies its own file reference and credits. IR stages with the cab role or an unspecified role are selectable. Room and reverb stages are excluded. Without a cabinet, adding one places it before trailing shared room or reverb stages. A stereo cabinet must be the final stage. Invalid edits leave the previous sound muted.
+Use [Amp’s save controls](amp.md#edit-and-save-a-loaded-rig) for a Rig loaded from Tones or `--rig`. Cabinet replacement keeps the stage ID, branch, Mix, bypass, gains and EQ. The new WAV supplies its own file reference and credits. IR stages with the cab role or an unspecified role are selectable. Room and reverb stages are excluded. Without a cabinet, adding one places it before trailing shared room or reverb stages. A stereo cabinet must be the final stage. Invalid edits leave the previous sound muted.
 
 Rig files keep the selected pair in `input_db` and `output_db`. The optional `gain_memory` table records `active` (A or B), `other_input_db` and `other_output_db`. Without it, A is selected and B starts with the same gains. Older versions that reject unknown fields cannot open files containing this table.
 
@@ -20,7 +20,7 @@ Overwriting changes the Rig file’s hash. Reassign Library slots that report **
 
 ## Build a Rig
 
-**Playing** identifies the current sound. **Selected** is the highlighted file. **Unsaved draft** marks changes to the editable Rig. Signal flow separates global processing from stages, shows bypassed stages and groups parallel paths by channel. For [real input](../README.md#keep-a-model-in-the-library), F11 opens Rigs from Amp when slot recall is available. Use `v` to preview the draft, `n` to revert and `y` to keep the preview. Use `p` to apply directly. Neither operation saves a file.
+**Playing** identifies the current sound. **Selected** is the highlighted file. **Unsaved draft** marks changes to the editable Rig. Signal flow separates global processing from stages, shows bypassed stages and groups parallel paths by channel. For [real input](#files-and-playback), F11 opens Rigs from Amp when slot recall is available. Use `v` to preview the draft, `n` to revert and `y` to keep the preview. Use `p` to apply directly. Neither operation saves a file.
 
 Leave the device config's model_file empty for presets and Rigs. Use [configured folders](../README.md#configuration-paths) or pass a directory to limit scanning and saving.
 
@@ -30,7 +30,7 @@ bin/fretty tui --library
 bin/fretty rig check --file ./clean.toml
 ```
 
-These commands run offline. Check [configured folders](../README.md#keep-a-model-in-the-library) before adding files. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
+These commands run offline. Check [configured folders](../README.md#configuration-paths) before adding files. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
 
 Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
 
@@ -39,6 +39,31 @@ The library stores search text, history, path hashes and a separate recoverable 
 In the `/` search field, type or paste a single line, browse matching history with ↑/↓ and press Enter to apply. Delete removes a selected query. Ctrl+Z and Ctrl+Y undo and redo deletions. Repeating a search protects that term from earlier deletions in the same tab.
 
 Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
+
+## Compare Rigs and NAM oversampling
+
+```sh
+fretty rig compare ./clean.toml
+fretty rig compare --dry ./guitar.wav --oversample 2 ./clean.toml ./lead.toml
+```
+
+The first command uses the four-second [extended riff](playing.md#compare) at 1×, 2× and 4×. The second runs one local guitar take through two Rigs at 2×. Put options before the Rig paths. Choose `--oversample 1`, `2`, `4` or `all` (default). A Rig without a NAM only has a 1× row. Requesting 2× or 4× alone for it fails. There is no live CPU budget test or automatic fallback.
+
+Use an unprocessed mono 48 kHz WAV (PCM16, PCM24 or float32, up to 30 seconds). Stereo mixes such as FretTTY's output recordings are rejected. The file is read once. Each Rig uses its saved gains, pinned assets, configured automatic NAM reference and optional `--full-scale-dbu N` as in the offline sound check. No device opens, no output file is created and no settings change.
+
+- **delay** is the added resampling delay in samples. The comparison removes that delay and flushes the same number of samples with silence. The measurement spans exactly the original input length. Include silence in the take to measure tails.
+- **Δ prev** compares each factor with the preceding factor of the same Rig. It shows the RMS of the stereo difference relative to the earlier signal in dB before matching. Identical signals give −Inf. A missing or silent reference gives n/a. This includes filter differences and cannot isolate aliasing or rank tone quality.
+- **LUFS** and **dBTP** show [integrated loudness and estimated true peak](tone.md#read-the-measurements). RMS uses linear units. Clips count samples reaching full scale per side.
+- **trim** estimates the attenuation in dB to match the quietest measurable row, reducing the target further if a matched peak would exceed full scale. Values are rounded to two decimals. Listen at a low volume when applying adjustments yourself.
+
+## Offline sound check
+
+Run `fretty rig check --file ./clean.toml --sound` to test the saved Rig without opening a device. For explicit calibration, put `--full-scale-dbu N` before `--sound`. The test uses the configured automatic NAM reference when available, 1× processing and the [extended phrase](playing.md#compare). Rig IRs are included. The built-in device room is excluded. The command leaves gains, timing and files unchanged.
+
+- Cab status follows the declared paths and current stage switches. Mix 0% and bypass remove the cabinet from the count. Unlabelled IRs follow Amp's Cab convention. Label room and reverb IRs explicitly to exclude them from cabinet analysis.
+- Each Cab channel reports the first tap reaching 1% of its absolute peak and the sign of that tap. For mixed stages, the check compares the actual blend to the same dry and wet magnitudes in phase, including stage IN and EQ. It shows the strongest loss of at least 3 dB from 20 Hz through 12 kHz in 10 Hz steps, down to −120 dB. Narrow dips between points may be missed. Try Mix 100% for comparison.
+- L/R correlation is the normalized dot product of the final outputs. A negative value can indicate cancellation. The mono figure compares the RMS of `(L + R) / 2` with the stereo energy average. A silent side leaves correlation undefined.
+- The [section measurements](tone.md#read-the-measurements) show the response to picking strength, brightness, a chord and a rest. Full scale is 1. The rest can contain earlier reverb tails.
 
 ## Rig slots
 
@@ -50,6 +75,8 @@ For quick changes, press **F12** on Amp with Library enabled. In Play view, **F2
 
 **Playing with drums or click** keeps the rhythm running during preparation and the live crossfade, including count-in, beat position and ringing drum hits. This also works with MIDI Rig changes and live Library (`g`) apply, preview and revert. If the new Rig cannot fade in safely, **Rig unchanged** means the current Rig and rhythm are still playing. To switch anyway, mute with `m`, retry and check levels before pressing `u`. A stream fault or missed deadline during the fade still interrupts playback.
 
+Keyboard recall confirms unsaved Amp edits before replacing a Rig. While rhythm is running, save the edits or mute before retrying rather than interrupting playback with a prompt. MIDI Program Change remains immediate.
+
 Slots belong to the active Library and keep their numbers across restarts and rescans. A renamed or removed Rig shows **Missing** after a rescan. A modified Rig shows **Changed**. Press F5 in Library to rescan, then select the intended Rig and assign it again.
 
 ## Compare Folder Variants
@@ -60,7 +87,7 @@ The preview starts from the current playing Rig. Esc or n restores it. Press y t
 
 ## Move Rigs to another machine
 
-Set `rig_dir`, `model_dir` and `ir_dir` in your FretTTY config. Back up the Rigs in `rig_dir` or add `--rig FILE` with a path relative to that directory to select one.
+Set `rig_dir`, `model_dir` and `ir_dir` in your FretTTY config. Back up the Rigs in `rig_dir` or add `--rig FILE` with a path relative to that directory to select one. A full backup stops at an unreadable folder, a folder past the scan depth or a symbolic link to a folder or Rig file instead of omitting the Rigs it could contain.
 
 ```sh
 fretty rig backup --out my-rigs.fretty.json

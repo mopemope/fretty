@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -11,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // GainMemory supplements the active input_db/output_db pair. Its zero
@@ -130,7 +131,7 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 		if err := json.Unmarshal(data, &fields); err != nil {
 			return Preset{}, err
 		}
-		if _, ok := fields["sha256"]; ok && len(b.SHA256) != 64 {
+		if _, ok := fields["sha256"]; ok && !validSHA256(b.SHA256) {
 			return Preset{}, errors.New("Invalid sha256")
 		}
 		if _, ok := fields["branch"]; ok && b.Branch == "" {
@@ -142,14 +143,8 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 		if !validNonemptyString(b.File) || strings.TrimSpace(b.ID) == "" {
 			return Preset{}, errors.New("Each block needs file and id")
 		}
-		switch b.Role {
-		case "room", "reverb":
-			if b.Kind != "ir" {
-				return Preset{}, errors.New("Only IR stages support room or reverb")
-			}
-		case "", "unknown", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq":
-		default:
-			return Preset{}, fmt.Errorf("Unknown role %q", b.Role)
+		if err := ValidateBlockRole(b.Kind, b.Role); err != nil {
+			return Preset{}, err
 		}
 		var base string
 		switch b.Kind {
@@ -169,6 +164,20 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 		return Preset{}, err
 	}
 	return Preset{RigPath: source, RigHash: fmt.Sprintf("%x", sha256.Sum256(sourceBytes)), Name: raw.Name, InputDB: *raw.Input, OutputDB: *raw.Output, GainMemory: raw.Memory, Rig: r}, nil
+}
+
+// ValidateBlockRole keeps Rig files and reference backups on the same schema.
+func ValidateBlockRole(kind, role string) error {
+	switch role {
+	case "room", "reverb":
+		if kind != "ir" {
+			return errors.New("Only IR stages support room or reverb")
+		}
+	case "", "unknown", "amp_head", "amp_cab", "cab", "pedal", "preamp", "power_amp", "eq":
+	default:
+		return fmt.Errorf("Unknown role %q", role)
+	}
+	return nil
 }
 
 func (p Preset) HasEffects() bool { return p.ModelFile != "" || p.Rig != nil }
@@ -227,4 +236,11 @@ func decodeBands(data []byte, bands *[6]dsp.Band) error {
 		}
 	}
 	return nil
+}
+
+// A pinned hash is 64 hexadecimal digits. Reject anything else on load so a
+// typo is reported as invalid instead of as a changed asset later.
+func validSHA256(s string) bool {
+	_, err := hex.DecodeString(s)
+	return len(s) == 64 && err == nil
 }

@@ -86,17 +86,45 @@ func estimateLag(left, right []float32) int {
 		}
 		return total
 	}
-	norm := math.Sqrt(energy(left) * energy(right))
+	leftEnergy, rightEnergy := energy(left), energy(right)
+	norm := math.Sqrt(leftEnergy * rightEnergy)
 	if norm == 0 {
 		return 0
 	}
+
+	// Once either input has spent 60% of its energy, Cauchy-Schwarz
+	// bounds the remaining normalized dot by sqrt(.4), rounded up to .65.
+	// A score below minPeak-minGap can neither win nor veto a winner.
+	// Zeroing it also preserves any valley between two relevant peaks.
+	const minPeak, minGap = .85, .1
+	minPartial := (minPeak - minGap - .65) * norm
+	cut := func(x []float32, total float64) int {
+		var sum float64
+		for i, v := range x {
+			sum += float64(v) * float64(v)
+			if sum >= .6*total {
+				return i + 1
+			}
+		}
+		return len(x)
+	}
+	leftCut, rightCut := cut(left, leftEnergy), cut(right, rightEnergy)
 	scores := make([]float64, 2*MaxLaneDelay+1)
 	peak := 0
 	for i := range scores {
 		d := i - MaxLaneDelay
-		l, r := left[max(0, -d):], right[max(0, d):]
+		a, b := max(0, -d), max(0, d)
+		l, r := left[a:], right[b:]
+		// Samples skipped by the lag already count toward the energy cut.
+		stop := max(0, min(leftCut-a, rightCut-b))
 		var dot float64
-		for j := range min(len(l), len(r)) {
+		for j := range stop {
+			dot += float64(l[j]) * float64(r[j])
+		}
+		if math.Abs(dot) < minPartial {
+			continue
+		}
+		for j := stop; j < min(len(l), len(r)); j++ {
 			dot += float64(l[j]) * float64(r[j])
 		}
 		scores[i] = math.Abs(dot) / norm
@@ -119,7 +147,7 @@ func estimateLag(left, right []float32) int {
 			second = max(second, score)
 		}
 	}
-	if best < .85 || best-second < .1 {
+	if best < minPeak || best-second < minGap {
 		return 0
 	}
 	return peak - MaxLaneDelay

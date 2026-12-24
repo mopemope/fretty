@@ -3,19 +3,28 @@ package toneplan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 // InvalidRequest keeps transport-level rejections in the operation's wire format.
 func InvalidRequest(operation string) Result {
-	if operation == "guide" || operation == "prepare" {
+	r := Failure(Invalid)
+	switch operation {
+	case "guide", "prepare":
 		return guideError(Invalid, "check_request", "Check the style, query and confirmed references.")
+	case "compare":
+		r.Hints = []string{"Choose two or three picks, reference first. Each needs one base plan or a batch and stage_slot.",
+			"Omit focus or choose one of " + strings.Join(FocusSections(), ", ") + "."}
+	case "history":
+		r.Hints = []string{fmt.Sprintf("Use an empty object for recent sets or specify a limit from 1 to %d.", MaxHistoryLimit)}
 	}
-	return Failure(Invalid)
+	return r
 }
 
 // Execute is the read-only JSON boundary shared by the CLI and stdio tools.
@@ -23,6 +32,7 @@ func InvalidRequest(operation string) Result {
 func Execute(ctx context.Context, operation string, data []byte) Result {
 	var q Query
 	var refinement Refinement
+	var comparison compareRequest
 	var req struct {
 		Plans []PlanSpec `json:"plans"`
 	}
@@ -33,6 +43,12 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
+	case "history":
+		return history(ctx, data)
+	case "compare":
+		if Decode(data, &comparison) != nil || !comparison.valid() {
+			return InvalidRequest(operation)
+		}
 	case "discover", "downloads":
 		return discovery(ctx, operation, data)
 	case "prepare":
@@ -56,6 +72,16 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		if Decode(data, &refinement) != nil {
 			return Failure(Invalid)
 		}
+	case "shape":
+		var shape shapeRequest
+		if Decode(data, &shape) != nil {
+			return Failure(Invalid)
+		}
+		var err error
+		refinement, err = shape.refinement()
+		if err != nil {
+			return Failure(err)
+		}
 	case "evaluate":
 		if Decode(data, &evaluation) != nil || evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
 			return Failure(Invalid)
@@ -63,19 +89,21 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	default:
 		return Failure(Invalid)
 	}
-	cfg, c, err := catalog(ctx)
+	cfg, c, err := catalog(ctx, q.Kind)
 	// A missing library still permits a plan made entirely from Downloads.
 	// A regular reference against a nil catalog retains the NoMatch result.
 	if err != nil && (err != NoMatch || operation == "search") {
 		return Failure(err)
 	}
 	switch operation {
+	case "compare":
+		return comparison.compare(ctx, &Resolver{Catalog: c})
 	case "search":
 		return SearchLocal(c, q, cfg.Audio)
 	case "plan":
 		return Plan(c, req.Plans)
-	case "refine":
-		return Refine(c, refinement)
+	case "refine", "shape":
+		return refinement.variants(ctx, c, operation == "shape")
 	default:
 		return (&Resolver{Catalog: c}).evaluate(ctx, evaluation.Plans)
 	}
@@ -83,7 +111,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 
 var cancelled = errors.New("cancelled")
 
-func catalog(ctx context.Context) (cfg config.Config, c *library.Catalog, err error) {
+func catalog(ctx context.Context, kind string) (cfg config.Config, c *library.Catalog, err error) {
 	if ctx.Err() != nil {
 		return cfg, nil, cancelled
 	}
@@ -91,7 +119,7 @@ func catalog(ctx context.Context) (cfg config.Config, c *library.Catalog, err er
 	if err != nil {
 		return cfg, nil, ConfigError
 	}
-	// ScanConfig skips symlink entries, but a parent of a scan root can redirect
+	// ScanToneAssets skips symlink entries, but a parent of a scan root can redirect
 	// the entire walk. Keep missing directories optional as in the library.
 	for _, dir := range []string{cfg.ModelDir, cfg.IRDir, cfg.RigDir, cfg.PresetDir} {
 		if dir == "" {
@@ -101,15 +129,15 @@ func catalog(ctx context.Context) (cfg config.Config, c *library.Catalog, err er
 			return cfg, nil, libraryError
 		}
 	}
-	c, err = library.ScanConfig(cfg)
+	c, err = library.ScanToneAssets(ctx, cfg, kind)
+	if ctx.Err() != nil {
+		return cfg, nil, cancelled
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || cfg.ModelDir == "" && cfg.IRDir == "" {
 			return cfg, nil, NoMatch
 		}
 		return cfg, nil, libraryError
-	}
-	if ctx.Err() != nil {
-		return cfg, nil, cancelled
 	}
 	return cfg, c, nil
 }

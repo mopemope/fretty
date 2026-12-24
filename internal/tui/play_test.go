@@ -5,7 +5,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/recording"
+	"github.com/mopemope/fretty/internal/recording"
 )
 
 func TestLiveGainReset(t *testing.T) {

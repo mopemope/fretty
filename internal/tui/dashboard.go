@@ -7,15 +7,46 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 var (
-	accent = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(6))
-	strong = lipgloss.NewStyle().Bold(true)
+	accent       = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.ANSIColor(6))
+	strong       = lipgloss.NewStyle().Bold(true)
+	titleStripes = strong.Foreground(brass).Render("╱╱") +
+		strong.Foreground(coral).Render("╱╱") +
+		strong.Foreground(violet).Render("╱╱")
 )
 
 func (p panel) interrupted() bool {
 	return p.muteReason == "Focus lost" || p.muteReason == "Window too small"
+}
+
+// Keep the key and interval together even when the footer is full.
+func (p panel) toneDownLabel(space int) string {
+	step := "Off"
+	if pitch := p.controls.Settings().Pitch; pitch.Mix == 1 {
+		switch pitch.Semitones {
+		case -1:
+			step = "Half"
+		case -2:
+			step = "Full"
+		}
+	}
+	if p.page != 0 || !p.canNavigate() {
+		if step == "Off" {
+			return ""
+		}
+		return " ↓" + step
+	}
+	label := "  j Tone Down  " + step
+	if step != "Off" {
+		label += " step"
+	}
+	if len(label) <= space {
+		return label
+	}
+	return " j↓" + step
 }
 
 func (p panel) playingFrame(w int, state string) (header, footer, reset, reason string) {
@@ -69,9 +100,30 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 	if p.muted {
 		if ansi.StringWidth(footer+" u Unmute") <= w {
 			footer = strings.Replace(footer, "m Mute", "m Mute u Unmute", 1)
-		} else if p.page == 0 {
+		} else if p.page != 0 || p.playingView() && p.ampUnsaved() {
+			footer = "m Mute u Unmute q Quit Esc Back ?"
+			if p.playingView() {
+				footer = "m Mute u Unmute q Quit Esc ? Help"
+			}
+			reset = "r Clear peaks"
+			if ansi.StringWidth(footer+" "+reset) <= w {
+				footer += " " + reset
+				reset = ""
+			}
+		} else {
 			state += " u Unmute"
 		}
+	}
+	const marker = " * Unsaved"
+	unsaved := p.ampUnsaved()
+	// Reserve the full transport state, including u Unmute on short rows.
+	limit := w - ansi.StringWidth(state) - 1
+	if p.hasEffects && !p.controls.Bypassed() && p.canToneDown() {
+		space := limit - ansi.StringWidth(title+" "+mode)
+		if unsaved {
+			space -= len(marker)
+		}
+		mode += p.toneDownLabel(space)
 	}
 	if mode != "" {
 		if ansi.StringWidth(title+" "+mode+" "+state) > w {
@@ -83,14 +135,17 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 		}
 		title += " " + mode
 	}
-	if p.ampUnsaved() {
-		// Reserve the full transport state, including u Unmute on short rows.
-		limit := w - ansi.StringWidth(state) - 1
-		const marker = " * Unsaved"
+	if unsaved {
 		if ansi.StringWidth(title+marker) > limit {
 			title = p.screenName()
 			if p.page == 0 && mode != "" {
 				title = mode
+				if p.playingView() {
+					title = "PLAY " + mode
+					if ansi.StringWidth(title+" Unsaved") > limit {
+						title = "PLAY " + strings.TrimSuffix(mode, " j↓Off")
+					}
+				}
 			} else if mode == "Dry BYPASS" {
 				title = pageNames[p.page] + " " + mode
 			}
@@ -112,11 +167,17 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 		state = "Save mutes  " + state
 	}
 	gap := max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))
-	space := strings.Repeat(" ", gap)
-	if gap >= 5 {
+	// Use only the existing gap so status and shortcuts never move.
+	var space string
+	switch {
+	case gap >= 10:
+		space = " " + titleStripes + border.Render(strings.Repeat("─", gap-8)) + " "
+	case gap >= 5:
 		space = border.Render(" " + strings.Repeat("─", gap-2) + " ")
+	default:
+		space = strings.Repeat(" ", gap)
 	}
-	header = accent.Render(title) + space + state
+	header = badgeStyle.Background(mint).Render(title) + space + state
 
 	return
 }
@@ -135,11 +196,35 @@ func (p panel) bypassHint() string {
 	return "b Resume NAM"
 }
 
+// The scrollable Help view always includes the full status, even when
+// a long model name or a narrow terminal leaves no space on Amp.
+func (p panel) soundStatus() (trim, cab string) {
+	if !p.hasEffects || p.demoTick != nil || p.controls.Bypassed() {
+		return "", ""
+	}
+	if label := p.controls.InputTrimLabel(); label != "" {
+		trim = "IN 1 " + label
+	} else if p.rig != nil && len(p.rig.Blocks) > 0 && (p.rig.Blocks[0].Kind != "nam" || p.rig.Blocks[0].Branch != "") {
+		trim = "Auto off · no serial NAM first"
+	}
+	if p.rig != nil {
+		cab = p.rig.CabinetLabel(p.controls.Settings())
+	} else if p.amp != nil && len(p.amp.Blocks) > 0 {
+		cab = (dsp.Rig{Blocks: p.amp.Blocks}).CabinetLabel(p.controls.Settings())
+	} else if p.rigSource.ModelFile != "" {
+		cab = "NAM cab unknown"
+	}
+	return trim, cab
+}
+
 func (p panel) ampControls(w int, reset string) (model, summary string, loads, keys []string) {
 	var load string
 	label := "MODEL   "
 	if p.hasEffects && p.height < 18 {
 		label = p.gainMemory() + "  MODEL "
+	}
+	if backend := p.controls.NAMBackend(); backend != "" {
+		label += "[" + p.controls.QualityLabel() + " " + backend + "] "
 	}
 	model = label + p.name
 	if p.amp != nil && !p.hasEffects {
@@ -352,8 +437,7 @@ func (p panel) playingLines(w int, state string) []string {
 	var loads, keys []string
 	if p.page != 0 {
 		var editKeys string
-		model, summary, input, output, editKeys = p.renderEdit(w, p.controls)
-		input = accent.Render(input)
+		model, summary, output, editKeys = p.renderEdit(w, p.controls)
 		keys = []string{editKeys, reset}
 		if p.page == 1 || p.page == 3 {
 			required = append([]string{model}, required...)
@@ -377,11 +461,7 @@ func (p panel) playingLines(w int, state string) []string {
 			summary = ""
 		}
 		if !p.resetUntil.IsZero() && time.Now().Before(p.resetUntil) {
-			target := "INPUT"
-			if p.outputSelected {
-				target = "OUTPUT"
-			}
-			required = append(required, "Press 0 again: "+target+" → 0 dB")
+			required = append(required, "Press 0 again: "+p.resetTarget+" → 0 dB")
 		}
 		if p.pendingAI != "" && p.saveNotice == "" {
 			required = append(required, "AI ready · Shift+A")
@@ -505,6 +585,14 @@ func (p panel) playingLines(w int, state string) []string {
 			top = append(top, accent.Render(slots))
 		}
 	}
+	if p.page == 0 && !play && model != "" {
+		trim, cab := p.soundStatus()
+		for _, label := range []string{trim, cab} {
+			if label != "" && ansi.StringWidth(model+" · "+label) <= w {
+				model += " · " + label
+			}
+		}
+	}
 	model = take(model)
 	// Keep the first shortcut row ahead of idle click details and stage status.
 	var shortcuts []string
@@ -581,10 +669,26 @@ func (p panel) playingLines(w int, state string) []string {
 	if summary != "" {
 		lines = append(lines, summary)
 	}
+	compare := p.canNavigate() && p.canCompareTone() && p.ampUnsaved() && !p.take.Busy() && !p.controls.Bypassed()
+	if spare < 2 && compare {
+		// A full rack can displace the KEYS heading. Use free space on existing rows.
+		hints := []string{"z Tone A/B"}
+		if len(p.edits.undo) > 0 {
+			hints = append(hints, "Ctrl+Z Undo")
+		}
+		for _, hint := range hints {
+			for i := len(shortcuts) - 1; i >= 0; i-- {
+				if row := shortcuts[i] + "  " + hint; ansi.StringWidth(row) <= w {
+					shortcuts[i] = row
+					break
+				}
+			}
+		}
+	}
 	if spare >= 2 {
 		heading := p.keysHeading()
 		if p.canNavigate() {
-			if p.canCompareTone() && p.ampUnsaved() && ansi.StringWidth(heading+"   z Tone A/B")+3 <= w {
+			if compare && ansi.StringWidth(heading+"   z Tone A/B")+3 <= w {
 				heading += "   z Tone A/B"
 			}
 			const undo, redo = "   Ctrl+Z Undo", "   Ctrl+Y Redo"
@@ -661,11 +765,17 @@ func (p panel) playingLines(w int, state string) []string {
 		// Keep the transport and meters together on tall terminals.
 		room = 1
 	}
+	fields := []string{input}
+	if p.page != 0 {
+		fields = p.fieldRows(w, room+1, p.controls)
+		room -= len(fields) - 1
+	}
 	lines = append(lines, make([]string, max(0, room))...)
 	lines = append(lines, required...)
 	lines = append(lines, rhythm...)
 	lines = append(lines, levels...)
-	lines = append(lines, input, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w))
+	lines = append(lines, fields...)
+	lines = append(lines, meterRow("PRE", p.current.Input, p.held.Input, w), output, meterRow("POST", p.current.Output, p.held.Output, w))
 	lines = append(lines, shortcuts...)
 	return append(lines, strong.Render(footer))
 }

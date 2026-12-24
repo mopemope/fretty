@@ -103,12 +103,15 @@ func (r Rig) hasReceiver(index int) bool {
 }
 
 type stage struct {
-	merged bool
-	second *irChannel
-	right  bool
-	active bool
+	ramp    stageRamp
+	cabWait int
+	merged  bool
+	second  *irChannel
+	right   bool
+	active  bool
 
 	model      namProcessor
+	resampler  resampledNAM
 	ir         *fir
 	pre, post  equalizer
 	correction float32
@@ -127,17 +130,19 @@ type rightChannel struct {
 }
 
 type chain struct {
-	bypassDelay laneState
-	muted       bool
-	pitch       *shifter
-	mixer       *branchMixer
-	right       *rightChannel
-	stereoIR    bool
-	splitAt     int
-	gate        gateState
-	master      equalizer
-	stages      []stage
-	dry         [512]float32
+	bypassDelay          laneState
+	muted                bool
+	pitch                *shifter
+	pitchStarted         bool
+	pitchFade, pitchWait int
+	mixer                *branchMixer
+	right                *rightChannel
+	stereoIR             bool
+	splitAt              int
+	gate                 gateSwitch
+	master               equalizer
+	stages               []stage
+	dry                  [512]float32
 }
 
 // DirectAssetPath rejects symbolic links in the file or its parent directories.
@@ -205,7 +210,15 @@ func (r Rig) Prepare() (*Mono, error) { return new(RigBuilder).Prepare(r) }
 // Prepare2x builds a private candidate. Playback requires a separate budget check.
 func (r Rig) Prepare2x() (*Mono, error) { return new(RigBuilder).Prepare2x(r) }
 
-func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
+// PrepareFactor builds a candidate off the audio thread. Measure before playback.
+func (builder *RigBuilder) PrepareFactor(r Rig, factor int) (*Mono, error) {
+	if factor != 1 && factor != 2 && factor != 4 {
+		return nil, fmt.Errorf("unsupported NAM factor %d", factor)
+	}
+	return builder.prepare(r, factor)
+}
+
+func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	var left, right int
 	if len(r.Blocks) < 1 || len(r.Blocks) > 8 {
 		return nil, fmt.Errorf("Specify 1 to 8 blocks")
@@ -227,11 +240,11 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 	}
 	remaining := partitionBudget
 	seen := map[string]bool{}
-	e := Edit{Gate: r.Gate, Master: r.Master}
+	e := Edit{Pitch: r.Pitch, Gate: r.Gate, Master: r.Master}
 	if e.Gate == (Gate{}) {
 		e.Gate = DefaultGate()
 	}
-	c.pitch = r.Pitch.prepare()
+
 	mono := &Mono{chain: c, dryGain: 1}
 	for index, b := range r.Blocks {
 		if b.ID == "" || seen[b.ID] {
@@ -265,6 +278,16 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 			}
 			s.model = m.model
 			info = m.info
+			if mono.backend == "" {
+				mono.backend = info.Backend
+			} else if mono.backend != info.Backend {
+				mono.backend = "Mixed"
+			}
+			// Only the first serial NAM sees the interface reference. Do not
+			// reinterpret a manual stage trim or an explicit correction.
+			if index == 0 && b.Branch == "" && !b.Calibrate {
+				mono.autoReference = info.InputLevelDBu
+			}
 			if len(r.Blocks) == 1 {
 				mono.info = info
 			}
@@ -279,7 +302,8 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 				return nil, fmt.Errorf("%q: %w", b.ID, err)
 			}
 			if limit == maxRoomTaps {
-				build = newPartitioned
+				// Finish after reserving all required room histories.
+				build = func(t []float32) *fir { return &fir{taps: t} }
 				channels := len(taps)
 				if s.merged {
 					channels = 2
@@ -288,6 +312,9 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 				if remaining < 0 {
 					return nil, fmt.Errorf("%q: Room / Reverb IR exceeds the 8 MiB Rig memory limit", b.ID)
 				}
+			}
+			if b.IsCabIR() {
+				s.cabWait = cabWait(taps)
 			}
 			s.ir = build(taps[0])
 			if s.merged {
@@ -326,12 +353,25 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 			}
 		}
 		// Align measures asset lag at 1x. Account for the fixed delay separately.
-		if doubled && s.model != nil {
-			odd, err := src.build(size)
-			if err != nil {
-				return nil, fmt.Errorf("%q: %w", b.ID, err)
+		if factor > 1 && s.model != nil {
+			models := make([]namProcessor, factor)
+			models[0] = s.model
+			for k := 1; k < factor; k++ {
+				next, err := src.build(size)
+				if err != nil {
+					return nil, fmt.Errorf("%q: %w", b.ID, err)
+				}
+				if next.info.Backend != info.Backend {
+					return nil, fmt.Errorf("%q: NAM backend changed across phases", b.ID)
+				}
+				models[k] = next.model
 			}
-			s.model = newDoubleNAM(s.model, odd.model, s.merged)
+			if factor == 2 {
+				s.resampler = newDoubleNAM(models[0], models[1], s.merged)
+			} else {
+				s.resampler = newHighNAM(models, s.merged)
+			}
+			s.model = s.resampler
 			if b.Branch != "right" {
 				left += namDelay
 			}
@@ -346,6 +386,7 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 		return nil, err
 	}
 	if max(left, right) > 0 {
+		mono.factor = factor
 		mono.oversampleDelay = max(left, right)
 		c.bypassDelay.delay = make([]float32, mono.oversampleDelay)
 	}
@@ -362,7 +403,12 @@ func (builder *RigBuilder) prepare(r Rig, doubled bool) (*Mono, error) {
 		}
 		c.mixer = mix.prepare(lag)
 	}
+	remaining = c.partitionRooms(r.Blocks, remaining)
 	c.partitionCabs(remaining)
+	if first := r.Blocks[0]; first.Kind == "nam" && first.Branch == "" {
+		p.trim = initialTrim(mono.autoReference, first.Calibrate)
+	}
+	p.shift = r.Pitch.prepare()
 	mono.effects.Store(p)
 	return mono, nil
 }
@@ -388,12 +434,8 @@ func (m *Mono) wet(x, right []float32) bool {
 }
 
 func (c *chain) process(left, right []float32, p *plan) bool {
-	if p.Gate.Enabled {
-		c.gate.process(left, p.gate)
-	} else {
-		c.gate = gateState{}
-	}
-	if c.pitch != nil && !c.pitch.process(left) {
+	c.gate.apply(left, c.dry[:len(left)], p.gate, p.Gate.Enabled)
+	if !c.applyPitch(left, p.shift) {
 		return false
 	}
 	mixer := c.mixer
@@ -412,65 +454,27 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if s.right {
 			x = right
 		}
-		d, doubled := s.model.(*doubleNAM)
-		if doubled {
-			d.alignDry(x, right, c.dry[:len(x)], b.Bypass)
+		n := s.wetFrames(len(x), b, a.fadeBypass && !c.muted)
+		if s.resampler != nil {
+			s.resampler.alignDry(x, right, c.dry[:len(x)], n)
 		}
-		if b.Bypass {
+		if n > 0 {
+			r := right
+			if r != nil {
+				r = r[:n]
+			}
+			if !s.processWet(x[:n], r, c.dry[:n], b, a, c.muted) {
+				return false
+			}
+		}
+		if b.Bypass && s.ramp.dry == fadeSamples {
+			tail := x[n:]
 			if s.second != nil && !s.merged {
-				copy(right, x)
+				copy(right[n:], tail)
 			}
-			if !s.bypass(c.dry[:len(x)]) {
+			if !s.bypass(c.dry[:len(tail)]) {
 				return false
 			}
-			continue
-		}
-		s.active = true
-		dry := c.dry[:len(x)]
-		if s.merged && s.second != nil {
-			// Finish R before reusing the dry scratch for L.
-			if b.Mix != 1 {
-				copy(dry, right)
-			}
-			if !scale(right, a.in*s.input) || !s.second.pre.process(right, &a.pre) {
-				return false
-			}
-			s.second.ir.process(right)
-			if !finishStage(right, dry, nil, &s.second.post, a, b.Mix, s.correction) {
-				return false
-			}
-		}
-		if !doubled && b.Mix != 1 {
-			copy(dry, x)
-		}
-		var monoRight []float32
-		if s.merged && s.model != nil {
-			// Average once before mono processing. Keep R intact for dry Mix.
-			monoRight = right
-			if !doubled {
-				for j, l := range x {
-					x[j] = float32((float64(l) + float64(right[j])) * .5)
-				}
-			}
-		}
-		if !scale(x, a.in*s.input) || !s.pre.process(x, &a.pre) {
-			return false
-		}
-		if s.second != nil && !s.merged {
-			// Serial stereo cab: pre-EQ and dry signal are shared.
-			copy(right, x)
-			s.second.ir.process(right)
-			if !finishStage(right, dry, nil, &s.second.post, a, b.Mix, s.correction) {
-				return false
-			}
-		}
-		if s.ir != nil {
-			s.ir.process(x)
-		} else {
-			s.model.Process(x, x)
-		}
-		if !finishStage(x, dry, monoRight, &s.post, a, b.Mix, s.correction) {
-			return false
 		}
 	}
 	if mixer != nil && !mixer.process(left, right) {
@@ -479,7 +483,58 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
 }
 
-func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, mix, correction float32) bool {
+func (s *stage) processWet(x, right, dry []float32, b *BlockEdit, a *blockParams, muted bool) bool {
+	ramp := &s.ramp
+	ramp.set(a, b.Mix, s.active && !muted)
+	s.active = true
+	if s.merged && s.second != nil {
+		// Finish R before reusing the dry scratch for L.
+		if ramp.needsDry() {
+			copy(dry, right)
+		}
+		other := *ramp
+		if !other.input(right, s.input) || !s.second.pre.process(right, &a.pre) {
+			return false
+		}
+		s.second.ir.process(right)
+		if !finishStage(right, dry, nil, &s.second.post, a, &other, s.correction) {
+			return false
+		}
+	}
+	if s.resampler == nil && ramp.needsDry() {
+		copy(dry, x)
+	}
+	var monoRight []float32
+	if s.merged && s.model != nil {
+		// Average once before mono processing. Keep R intact for dry Mix.
+		monoRight = right
+		if s.resampler == nil {
+			for j, l := range x {
+				x[j] = float32((float64(l) + float64(right[j])) * .5)
+			}
+		}
+	}
+	if !ramp.input(x, s.input) || !s.pre.process(x, &a.pre) {
+		return false
+	}
+	if s.second != nil && !s.merged {
+		// Serial stereo cab: pre-EQ and dry signal are shared.
+		copy(right, x)
+		other := *ramp
+		s.second.ir.process(right)
+		if !finishStage(right, dry, nil, &s.second.post, a, &other, s.correction) {
+			return false
+		}
+	}
+	if s.ir != nil {
+		s.ir.process(x)
+	} else {
+		s.model.Process(x, x)
+	}
+	return finishStage(x, dry, monoRight, &s.post, a, ramp, s.correction)
+}
+
+func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, ramp *stageRamp, correction float32) bool {
 	if !scale(x, correction) || !post.process(x, &a.post) {
 		return false
 	}
@@ -487,25 +542,31 @@ func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, m
 		if !finite(v) {
 			return false
 		}
+		mix, out, bypass := ramp.nextMix(), ramp.out.next(), ramp.nextDry()
 		if monoRight != nil {
-			r := v
-			if mix != 1 {
-				r = v*mix + monoRight[j]*(1-mix)
-			}
-			monoRight[j] = r * a.out
+			monoRight[j] = stageOutput(v, monoRight[j], mix, out, bypass)
 			if !finite(monoRight[j]) {
 				return false
 			}
 		}
-		if mix != 1 {
-			v = v*mix + dry[j]*(1-mix)
-		}
-		x[j] = v * a.out
+		x[j] = stageOutput(v, dry[j], mix, out, bypass)
 		if !finite(x[j]) {
 			return false
 		}
 	}
 	return true
+}
+
+// Mix includes OUT even at zero wet. Bypass skips the entire stage.
+func stageOutput(v, dry, mix, out, bypass float32) float32 {
+	if mix != 1 {
+		v = v*mix + dry*(1-mix)
+	}
+	v *= out
+	if bypass != 0 {
+		v = v*(1-bypass) + dry*bypass
+	}
+	return v
 }
 
 func scale(x []float32, gain float32) bool {
@@ -519,7 +580,24 @@ func scale(x []float32, gain float32) bool {
 	}
 	return true
 }
-func (c *Controls) Correction(i int) Correction { return c.corrections[i] }
+func (c *Controls) Correction(i int) Correction {
+	adj := c.corrections[i]
+	if i == 0 {
+		if p := c.effects.Load(); p != nil && p.Blocks[0].InDB == 0 {
+			adj.Input += p.autoDB
+		}
+	}
+	return adj
+}
+
+func (s *stage) resetIR() {
+	if s.ir != nil {
+		s.ir.reset()
+	}
+	if s.second != nil {
+		s.second.ir.reset()
+	}
+}
 
 // Drop pending FIR and EQ tails when a block leaves the signal path.
 // A previously active NAM must keep advancing with silence, even when
@@ -528,19 +606,16 @@ func (s *stage) bypass(scratch []float32) bool {
 	if s.active {
 		s.active = false
 		s.pre, s.post = equalizer{}, equalizer{}
-		if d, ok := s.model.(*doubleNAM); ok {
+		if d := s.resampler; d != nil {
 			// Bypass still needs the continuously delayed dry signal.
 			d.resetFilters()
 		}
-		if s.ir != nil {
-			s.ir.reset()
-			if s.second != nil {
-				s.second.ir.reset()
-				s.second.pre, s.second.post = equalizer{}, equalizer{}
-			}
+		s.resetIR()
+		if s.second != nil {
+			s.second.pre, s.second.post = equalizer{}, equalizer{}
 		}
 	}
-	if s.model != nil {
+	if s.model != nil && len(scratch) > 0 {
 		clear(scratch)
 		s.model.Process(scratch, scratch)
 		for _, v := range scratch {
@@ -550,4 +625,30 @@ func (s *stage) bypass(scratch []float32) bool {
 		}
 	}
 	return true
+}
+
+// ApplyAutoNAM configures a prepared, stopped processor. Keep this independent
+// of saved Rig edits and never apply a capture reference to the dry path.
+func (m *Mono) ApplyAutoNAM(device *float64) float64 {
+	ref := m.autoReference
+	if ref == nil {
+		return 0
+	}
+	p := *m.effects.Load()
+	p.trim = trimNoDevice
+	var db float64
+	if device != nil {
+		switch {
+		case !(*device >= -40 && *device <= 40 && *ref >= -40 && *ref <= 40):
+			p.trim = trimInvalid
+		case max(0, *device-*ref)+max(0, m.corrections[0].Output) > 12:
+			p.trim = trimLimit
+		default:
+			p.trim = trimAuto
+			db = *device - *ref
+		}
+	}
+	p.setAuto(db)
+	m.effects.Store(&p)
+	return m.Correction(0).Input
 }

@@ -7,8 +7,15 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
+
+func effectNotice(err error, fallback string) string {
+	if err == dsp.ErrAutoNAMLive {
+		return err.Error()
+	}
+	return fallback
+}
 
 type editor struct {
 	rig                      *dsp.Rig
@@ -28,12 +35,19 @@ func (p *panel) goPage(page int) {
 	p.editNotice = ""
 }
 
+func cutBand(b dsp.Band) bool {
+	return b.Kind == "low_cut" || b.Kind == "high_cut"
+}
+
 func (p *panel) editKey(key string) bool {
 	e := &p.editor
 	if e.page == 0 {
 		return false
 	}
 	switch key {
+	case "a":
+		e.editNotice = "Gain A/B on Amp · Esc Back"
+		return true
 	case "0":
 		e.editNotice = "Reset gain in Playing"
 		return true
@@ -41,23 +55,27 @@ func (p *panel) editKey(key string) bool {
 		n := len(e.rig.Blocks)
 		e.block = (e.block + n + map[string]int{"j": -1, "l": 1}[key]) % n
 	case "up", "down", "tab", "shift+tab":
-		n := [5]int{0, 4, 5, 6, 4}[e.page]
+		n := e.fieldCount()
 		d := 1
 		if key == "up" || key == "shift+tab" {
 			d = -1
 		}
 		e.field = (e.field + n + d) % n
 	case "left", "right":
-		defer p.remember(p.ampState())
 		v := p.controls.Settings()
+		if e.page == 3 && e.field == 4 && cutBand(v.Blocks[e.block].EQ.Bands[e.band]) {
+			e.editNotice = ""
+			return true
+		}
+		defer p.remember(p.ampState())
 		d := 1
 		if key == "left" {
 			d = -1
 		}
 		e.parameter(&v, d)
 		// Out-of-range steps leave the currently published snapshot unchanged.
-		if err := p.controls.UpdateEffects(v); err != nil {
-			e.editNotice = "Out of range, unchanged"
+		if err := p.controls.UpdateLiveEffects(v); err != nil {
+			e.editNotice = effectNotice(err, "Out of range, unchanged")
 			return true
 		}
 	default:
@@ -134,6 +152,9 @@ func (e *editor) parameter(v *dsp.Edit, d int) string {
 			band.Hz += float64(10 * d)
 			return fmt.Sprintf("Frequency  %.1f Hz", band.Hz)
 		case 4:
+			if cutBand(*band) {
+				return "Gain  — (cut filter)"
+			}
 			band.DB += float64(d)
 			return fmt.Sprintf("Gain  %+.1f dB", band.DB)
 		default:
@@ -169,10 +190,35 @@ func branchLabel(branch string) string {
 
 var pageNames = [...]string{"Amp", "Rig", "Gate", "EQ", "Master"}
 
-func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, field, detail, keys string) {
+func (e editor) fieldCount() int {
+	return [...]int{0, 4, 5, 6, 4}[e.page]
+}
+
+// Draw from a copy so listing another field cannot change the edit target.
+func (e editor) fieldRows(w, available int, c *dsp.Controls) []string {
+	v := c.Settings()
+	n := e.fieldCount()
+	if available < n {
+		position := fmt.Sprintf("  %d/%d", e.field+1, n)
+		return []string{accent.Render(ansi.Truncate("› "+e.parameter(&v, 0), w-len(position), "…") + position)}
+	}
+	selected := e.field
+	rows := make([]string, n)
+	for i := range rows {
+		e.field = i
+		value := e.parameter(&v, 0)
+		rows[i] = "  " + value
+		if i == selected {
+			rows[i] = accent.Render("› " + value)
+		}
+	}
+	return rows
+}
+
+func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, detail, keys string) {
 	v := c.Settings()
 	page := pageNames[e.page]
-	field = "› " + e.parameter(&v, 0)
+
 	keys = "↑↓ Select   ←→ Change"
 	if e.page == 1 || e.page == 3 {
 		block := e.rig.Blocks[e.block]
@@ -182,6 +228,9 @@ func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, field, detai
 		keys = "j/l Stage   " + keys
 		if e.page == 3 {
 			band := b.EQ.Bands[e.band]
+			if e.field == 4 && cutBand(band) {
+				keys = "j/l Stage   ↑↓ Select"
+			}
 			detail = fmt.Sprintf("Band %d %s %s", e.band+1, band.Kind, on(band.Enabled))
 		} else {
 			adj := c.Correction(e.block)

@@ -8,8 +8,8 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func runTone(args []string, in io.Reader, out io.Writer) int {

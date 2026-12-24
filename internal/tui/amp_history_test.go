@@ -1,12 +1,13 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func sendHistoryKey(p *panel, key rune) {
@@ -233,5 +234,78 @@ func TestAmpHistoryRejectedEdit(t *testing.T) {
 	sendHistoryKey(&p, 'y')
 	if p.ampState() != current {
 		t.Fatal("reset at unity lost redo")
+	}
+}
+
+func TestToneDown(t *testing.T) {
+	p := dirtyAmp(t)
+	sendHistoryKey(&p, 'z')
+	for _, semi := range []int{-1, -2, 0} {
+		sendLibrary(&p, 'j')
+		applyPackMessage(&p, tea.KeyPressMsg{Code: 'j', IsRepeat: true})
+		want := dsp.Pitch{Semitones: semi}
+		if semi != 0 {
+			want.Mix = 1
+		}
+		if got := p.ampSnapshot().Rig.Pitch; got != want {
+			t.Fatalf("saved %+v want %+v", got, want)
+		}
+		checkUnsaved(t, p, semi != 0)
+	}
+	sendHistoryKey(&p, 'z')
+	panelView(t, p, "j↓Full", "Unsaved", "u Unmute")
+	if p.controls.Settings().Pitch.Semitones != -2 {
+		t.Fatal("undo")
+	}
+}
+
+func TestToneDownHints(t *testing.T) {
+	p := dirtyAmp(t)
+	sendHistoryKey(&p, 'z')
+	for range 2 {
+		for _, step := range []string{"Off", "Half", "Full"} {
+			p.width, p.height = 38, 10
+			panelView(t, p, "j↓"+step, "u Unmute", "? Help", "POST")
+			sendLibrary(&p, '?')
+			panelView(t, p, "Half → Full → Off", "E → E♭", "E → D")
+			sendLibrary(&p, '?')
+			p.width, p.height = 80, 24
+			panelView(t, p, "j Tone Down  "+step)
+			sendLibrary(&p, 'j')
+		}
+		sendLibrary(&p, tea.KeyF12)
+	}
+}
+
+func TestToneDownRig(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.width, p.height = 100, 24
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'j')
+	if p.controls.Muted() || p.currentPreset().Rig.Pitch != (dsp.Pitch{Semitones: -1, Mix: 1}) {
+		t.Fatal("live pitch")
+	}
+	sendLibrary(&p, 'b')
+	if strings.Contains(panelView(t, p, "Dry BYPASS"), "j Tone Down") {
+		t.Fatal("inactive shortcut during bypass")
+	}
+	sendLibrary(&p, '?')
+	if strings.Contains(panelView(t, p, "b Resume Rig"), "Tone Down") {
+		t.Fatal("inactive shortcut in help")
+	}
+	sendLibrary(&p, '?')
+	sendLibrary(&p, 'j')
+	if p.controls.Settings().Pitch.Semitones != -1 {
+		t.Fatal("edited bypass")
+	}
+	sendLibrary(&p, 'b')
+	edit := p.controls.Settings()
+	edit.Pitch = dsp.Pitch{Semitones: -2, Mix: .5}
+	if err := p.controls.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	sendLibrary(&p, 'j')
+	if p.controls.Settings() != edit || strings.Contains(panelView(t, p), "j Tone Down") {
+		t.Fatal("Tone Down available over custom mix")
 	}
 }

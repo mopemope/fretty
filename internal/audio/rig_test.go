@@ -3,7 +3,7 @@ package audio
 import (
 	"bytes"
 	"encoding/binary"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 	"math"
 	"os"
 	"strconv"

@@ -167,8 +167,12 @@ func TestConcurrentEffects(t *testing.T) {
 		for i := range 300 {
 			v := m.Settings()
 			v.Master.Middle = i % 15
+			if i%30 == 0 {
+				v.Pitch = Pitch{Semitones: -(i / 30 % 3), Mix: 1}
+			}
 			v.Blocks[0].EQ.Bands[0].Enabled = i%2 == 0
-			if err := m.UpdateEffects(v); err != nil {
+			v.Blocks[0].Bypass = i%5 == 0
+			if err := m.UpdateLiveEffects(v); err != nil {
 				t.Error(err)
 			}
 		}
@@ -182,5 +186,76 @@ func TestConcurrentEffects(t *testing.T) {
 	<-done
 	if a := testing.AllocsPerRun(100, func() { m.Process(out, in) }); a != 0 {
 		t.Fatal(a)
+	}
+}
+
+// A new target during the first fade must start at the next sample after
+// that fade, independent of how the backend divides the same input.
+func TestEQQueuedEdit(t *testing.T) {
+	var boost, cut filters
+	for f, db := range map[*filters]float64{&boost: 12, &cut: -12} {
+		if err := f.add(Band{"bell", 440, db, 1, true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	render := func(step int) []float32 {
+		var e equalizer
+		x := tone(640)
+		for i := range x {
+			x[i] /= 8
+		}
+		if !e.process(x[:1], &filters{}) || !e.process(x[1:65], &boost) {
+			t.Fatal("prime")
+		}
+		for i := 65; i < len(x); i += step {
+			if !e.process(x[i:min(i+step, len(x))], &cut) {
+				t.Fatal("process")
+			}
+		}
+		if e.remaining != 0 || e.active.filters != cut {
+			t.Fatal("queued edit did not settle")
+		}
+		return x
+	}
+	ref := render(1)
+	for _, step := range []int{17, 64, 128, 256, 512} {
+		got := render(step)
+		var peak float64
+		for i, v := range got {
+			peak = max(peak, math.Abs(float64(v-ref[i])))
+		}
+		if peak != 0 {
+			t.Errorf("block %d: peak difference %g", step, peak)
+		}
+	}
+}
+
+func TestMasterEditPreservesDC(t *testing.T) {
+	rig := Rig{Master: Master{DC: true}, Blocks: []Block{
+		{ID: "amp", Kind: "nam", File: "../nam/testdata/synthetic.nam", Mix: 1},
+	}}
+	m, err := rig.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetMuted(false)
+	// Let the 10 Hz high-pass settle on the synthetic NAM's constant bias.
+	x := make([]float32, 48000)
+	if !m.Process(x, nil) || math.Abs(float64(x[len(x)-1])) > 1e-8 {
+		t.Fatal("DC did not settle")
+	}
+	e := m.Settings()
+	e.Master.Treble++
+	if err := m.UpdateEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Process(x[:4800], nil) {
+		t.Fatal("fault")
+	}
+	// Allow less than one float32 unit of roundoff at full scale.
+	peak := max(slices.Max(x[:4800]), -slices.Min(x[:4800]))
+	t.Logf("peak after Treble edit: %g", peak)
+	if peak > 1e-8 {
+		t.Fatal("DC returned during EQ edit")
 	}
 }

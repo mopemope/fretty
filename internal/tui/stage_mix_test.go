@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func TestStageMix(t *testing.T) {
@@ -127,4 +127,105 @@ func TestDemoStageMix(t *testing.T) {
 	panelView(t, p, "[+12 dB]")
 	keys('0', tea.KeyEnter)
 	panelView(t, p, "GATE", "x Mix")
+}
+
+func TestAutoNAMLiveEdit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "amp.nam")
+	data := []byte(`{"metadata":{"input_level_dbu":15},"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[1]}`)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	spec := dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", Role: "amp_cab", File: path, Mix: 1}}}
+	m, err := spec.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.ApplyAutoNAM(new(11.))
+	p := newPanel(&m.Controls, "RIG", config.Preset{Rig: &spec})
+	p.amp = &AmpPort{RigDir: filepath.Dir(path)}
+	p.width, p.height = 100, 40
+	panelView(t, p, "IN 1 Auto -4.00 dB", "Cab in NAM")
+	p.width, p.height = 38, 10
+	sendLibrary(&p, '?')
+	sendLibrary(&p, tea.KeyEnd)
+	panelView(t, p, "IN 1 Auto -4.00 dB", "Cab in NAM")
+	sendLibrary(&p, '?')
+	p.width, p.height = 100, 40
+	m.SetMuted(false)
+	const notice = "Mute before switching automatic NAM trim"
+	if !p.stageMixKey("x", false) || !p.stageMixKey("right", false) || p.saveNotice != notice {
+		t.Fatal(p.saveNotice)
+	}
+	p.goPage(1)
+	p.field = 1
+	if !p.editKey("left") || p.editNotice != notice || m.Settings().Blocks[0].InDB != 0 {
+		t.Fatal(p.editNotice)
+	}
+	m.SetMuted(true)
+	if !p.editKey("left") || m.Settings().Blocks[0].InDB != -1 || m.Correction(0).Input != 0 {
+		t.Fatal("muted manual override")
+	}
+	if label, _ := p.soundStatus(); label != "IN 1 Manual -1 dB" {
+		t.Fatal(label)
+	}
+	m.SetMuted(false)
+	if !p.editKey("right") || m.Settings().Blocks[0].InDB != -1 {
+		t.Fatal("live reset")
+	}
+}
+
+func TestStageGainConfirmation(t *testing.T) {
+	for _, mode := range []rune{'x', tea.KeyEnter} {
+		model, _ := testCapture(t, t.TempDir())
+		m, err := dsp.LoadSessionNAM(model, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := newPanel(&m.Controls, "Head", config.Preset{ModelFile: model})
+		p.amp = &AmpPort{ModelFile: model, Blocks: m.SessionBlocks(model)}
+		p.width, p.height = 38, 10
+		key := func(k rune) { sendLibrary(&p, k) }
+		key(mode)
+		less := rune(tea.KeyLeft)
+		if mode == tea.KeyEnter {
+			less = tea.KeyDown
+		}
+		for range 24 {
+			key(less)
+		}
+		key(tea.KeyTab)
+		key(less)
+		key('u')
+		key('0')
+		panelView(t, p, "Press 0 again", "1 OUT")
+		applyPackMessage(&p, tea.KeyPressMsg{Code: '0', IsRepeat: true})
+		if p.controls.Settings().Blocks[0].OutDB != -1 {
+			t.Fatal("repeat confirmed reset")
+		}
+		key(tea.KeyTab)
+		key(tea.KeyTab)
+		key('0')
+		panelView(t, p, "Press 0 again", "1 IN")
+		if p.controls.Settings().Blocks[0].InDB != -24 {
+			t.Fatal("confirmation crossed fields")
+		}
+		key('0')
+		if p.controls.Settings().Blocks[0].InDB != 0 {
+			t.Fatal("reset not applied")
+		}
+		key(tea.KeyTab)
+		key('0')
+		key('m')
+		key('0')
+		if p.controls.Settings().Blocks[0].OutDB != 0 {
+			t.Fatal("muted reset blocked")
+		}
+		key('u')
+		key(tea.KeyTab)
+		key(less)
+		key('0')
+		if p.controls.Settings().Blocks[0].Mix != 1 {
+			t.Fatal("wet mix reset blocked")
+		}
+	}
 }

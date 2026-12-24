@@ -7,14 +7,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 // AIProposal is a staged batch as full presets. Presets[i].Rig == nil
@@ -94,8 +95,10 @@ func (r *aiResult) read(ctx context.Context, modelDir, irDir string, fullScale *
 		m, amp := preset.Rig.Master, preset.Rig.Blocks[0]
 		ai.Presets = append(ai.Presets, preset)
 		label := fmt.Sprintf("%d %s EQ %+d/%+d/%+d IN %+d", i+1, filepath.Base(amp.File), m.Bass, m.Middle, m.Treble, amp.InDB)
-		if spec.Version == 3 {
-			variant := spec.Variant
+		if variant := spec.ShapeLabel(); spec.Version == 3 || variant != "" {
+			if variant == "" {
+				variant = spec.Variant
+			}
 			if variant == "" {
 				variant = "Custom"
 			}
@@ -330,9 +333,6 @@ func (p panel) aiLines(lines []string, w int) []string {
 	if c.status != "" {
 		footer = append([]string{c.status}, footer...)
 	}
-	if hint := p.clipHint(); hint != "" && len(lines)+len(footer)+2 <= p.height {
-		lines = append(lines, "CLIP "+hint)
-	}
 	if r := c.ai.Presets[c.aiSlot-1].Rig; r != nil && len(lines)+len(footer)+2 <= p.height {
 		role := "Amp+Cab"
 		if len(r.Blocks) > 1 {
@@ -390,7 +390,7 @@ func sameAssets(a, b config.Preset) bool {
 	}
 	for i, x := range a.Rig.Blocks {
 		y := b.Rig.Blocks[i]
-		if x.Kind != y.Kind || x.SHA256 == "" || x.SHA256 != y.SHA256 {
+		if x.Kind != y.Kind || x.SHA256 == "" || !strings.EqualFold(x.SHA256, y.SHA256) {
 			return false
 		}
 	}

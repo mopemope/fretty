@@ -2,12 +2,15 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"math"
 	"sync/atomic"
 
 	"charm.land/lipgloss/v2"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
+
+var knobLights = [...]color.Color{mint, brass, coral, violet}
 
 var knobNames = [...]string{"GATE", "BASS", "MIDDLE", "TREBLE"}
 
@@ -169,20 +172,24 @@ func (p panel) knobStrip(w int, full bool) []string {
 		}
 		cell := steel.Width(width).Align(lipgloss.Center)
 		title := fmt.Sprintf("%d %s", i+1, label)
-		color := brass
+		light := knobLights[i]
+		if i == 0 && !k.enabled {
+			light = lipgloss.Color("#aeb7c3")
+		}
+		labelCell := cell.Foreground(light).Bold(true)
 		if p.knob == i+1 {
 			cell = focus.Width(width).Align(lipgloss.Center)
-			color = mint
+			labelCell = badgeStyle.Background(light).Width(width).Align(lipgloss.Center)
 			title = "› " + title
 		}
-		rows[0] += cell.Foreground(color).Bold(true).Render(title)
+		rows[0] += labelCell.Render(title)
 		if full {
 			position := float64(k.db[i]+15) / 30
 			if i == 0 {
 				position = float64(k.db[i]+100) / 100
 			}
 			for y, s := range dial(position) {
-				rows[y+1] += cell.Foreground(color).Render(s)
+				rows[y+1] += cell.Foreground(light).Render(s)
 			}
 		}
 		rows[len(rows)-1] += cell.Render(k.value(i))

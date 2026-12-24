@@ -16,11 +16,11 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/assetcredit"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/tone3000"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/assetcredit"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/tone3000"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 // The only Get NAM publisher lives in a test binary, with a caller-owned

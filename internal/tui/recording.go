@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/recording"
+	"github.com/mopemope/fretty/internal/recording"
 )
 
 type Recorder interface {
@@ -65,7 +65,7 @@ func (p panel) recordingLines(w int) []string {
 		return nil
 	}
 	stop := "  v Stop"
-	if p.pendingInput != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.inputNotice != "" || p.helpSearch != nil || p.pendingInput != nil || p.chooser != nil && p.chooser.editing != "" {
 		stop = ""
 	}
 	reason := ""
@@ -88,7 +88,7 @@ func (p panel) recordingLines(w int) []string {
 		file := cleanLabel(filepath.Base(s.Path))
 		if !p.help && !p.menuOpen && !p.tuning() && (p.page == 0 || p.browser != nil && p.browser.session.Return != nil) {
 			prefix := reason + "Saved "
-			return []string{prefix + ansi.TruncateLeft(file, max(0, ansi.StringWidth(file)+len(prefix)-w+1), "…")}
+			return []string{prefix + ansi.TruncateLeft(file, max(0, ansi.StringWidth(file)+ansi.StringWidth(prefix)-w+1), "…")}
 		}
 		file = ansi.Truncate(file, w, "…")
 		dir := cleanLabel(filepath.Dir(s.Path))
@@ -98,6 +98,26 @@ func (p panel) recordingLines(w int) []string {
 		return []string{reason + "Saved", file, dir}
 	}
 	return nil
+}
+
+// Reserve warnings before sizing a chooser list. A saved path remains
+// available on Amp without reducing the number of visible choices.
+func (p panel) chooserAlerts(w int) []string {
+	var lines []string
+	if p.take.Busy() || p.take.Err != nil {
+		lines = p.recordingLines(w)
+	}
+	if hint := p.clipHint(); hint != "" {
+		lines = append(lines, "CLIP "+hint)
+	}
+	return lines
+}
+
+func (p panel) blockedHint() string {
+	if p.take.Saving {
+		return "Wait for save  Esc Back"
+	}
+	return "Stop REC first  Esc Back"
 }
 
 // Preserve the mode-specific controls when entering another screen.
@@ -114,6 +134,6 @@ func (p panel) recordingNotice(lines []string, w int) {
 	if p.muted {
 		state = "Muted"
 	}
-	title := fmt.Sprintf("TUNER A4=%d", p.tunerA4)
-	lines[0] = ansi.Truncate(title+"  "+notice+"  "+state, w, "")
+	title := fmt.Sprintf("TUNER / DRY A4=%d", p.tunerA4)
+	lines[0] = ansi.Truncate(title+"  "+notice+" "+state, w, "")
 }

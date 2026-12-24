@@ -9,10 +9,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/assetcredit"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/assetcredit"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 // Audition travels with the prepared processor, including on open rollback.
@@ -99,6 +99,7 @@ func (c *chooser) selectSaved(e library.Entry) {
 		c.info = make(map[namChoice]library.Entry)
 	}
 	c.info[item.choice] = e
+	c.rankChoices()
 	c.query, c.folder, c.status = "", "", "Saved · playback unchanged"
 	c.selected = item.choice
 	c.filter()

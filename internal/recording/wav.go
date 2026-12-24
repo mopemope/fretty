@@ -40,7 +40,9 @@ type WAV struct {
 	buf     [512 * 4]byte
 }
 
-func destination(exclude []string) (string, error) {
+// recordingsDir resolves the private take folder without checking where the
+// process runs. Writers must use destination instead.
+func recordingsDir() (string, error) {
 	base := os.Getenv("XDG_DATA_HOME")
 	if base == "" {
 		home, err := os.UserHomeDir()
@@ -53,7 +55,16 @@ func destination(exclude []string) (string, error) {
 	if !filepath.IsAbs(base) || filepath.Clean(base) != base || !utf8.ValidString(base) || strings.IndexFunc(base, unicode.IsControl) >= 0 {
 		return "", errors.New("Invalid recording path")
 	}
-	path := filepath.Join(base, "fretty", "recordings")
+	return filepath.Join(base, "fretty", "recordings"), nil
+}
+
+// A new take is never written inside the working directory or an asset
+// folder, so it cannot end up in a workspace by accident.
+func destination(exclude []string) (string, error) {
+	path, err := recordingsDir()
+	if err != nil {
+		return "", err
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err

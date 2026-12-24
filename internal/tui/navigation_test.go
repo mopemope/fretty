@@ -7,11 +7,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/recording"
-	"github.com/mopemope/fretty.go/internal/tuner"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/recording"
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 func panelView(t *testing.T, p panel, want ...string) string {
@@ -178,7 +178,7 @@ func TestTunerRecordingResult(t *testing.T) {
 	for _, c := range "uvt" {
 		sendLibrary(&p, c)
 	}
-	panelView(t, p, "Saving WAV", "Live")
+	panelView(t, p, "DRY", "Saving WAV", "Live")
 	rec.event = recording.Status{Generation: 1, Path: "/保存/音.wav"}
 	m, _ := p.Update(meterTick{})
 	p = m.(panel)
@@ -370,5 +370,61 @@ func TestAvailableActionHints(t *testing.T) {
 		if view := panelView(t, p); strings.Contains(view, "w Next AI") {
 			t.Fatal(view)
 		}
+	}
+}
+
+func TestHelpFilterIsolation(t *testing.T) {
+	p := dirtyAmp(t)
+	for _, k := range "u?/eqd" {
+		sendLibrary(&p, k)
+	}
+	panelView(t, p, "m Mute before typing", "Esc Cancel")
+	if p.quitting || p.confirm != nil || p.muted || !p.ampUnsaved() {
+		t.Fatal("typing escaped help")
+	}
+	sendLibrary(&p, 'm')
+	applyPackMessage(&p, tea.PasteMsg{Content: "undo"})
+	panelView(t, p, "Find undo", "Ctrl+Z Undo")
+	for _, k := range "q?uz" {
+		sendLibrary(&p, k)
+	}
+	panelView(t, p, "No matching shortcuts", "Esc Back")
+	if !p.muted || !p.help || p.quitting || p.confirm != nil {
+		t.Fatal("search executed a command")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	panelView(t, p, "/ Find", "Home/End")
+	sendLibrary(&p, '/')
+	applyPackMessage(&p, tea.BlurMsg{})
+	if p.help || p.helpSearch != nil {
+		t.Fatal("search survived focus loss")
+	}
+}
+
+func TestHelpFilterDuringRecording(t *testing.T) {
+	p := ampPanel("")
+	p.recorder = &testRecorder{}
+	for _, k := range "uv?/vqd" {
+		sendLibrary(&p, k)
+	}
+	view := panelView(t, p, "Preparing", "m stops REC", "Esc Cancel")
+	if !p.take.Preparing || strings.Contains(view, "v Stop") || p.quitting {
+		t.Fatal(view)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	panelView(t, p, "v Stop")
+	sendLibrary(&p, 'v')
+	if !p.take.Saving {
+		t.Fatal("lost stop after search")
+	}
+}
+
+func TestHelpFilterKeepsWrappedShortcut(t *testing.T) {
+	p := ampPanel("")
+	p.help = true
+	p.helpSearch = &helpFilter{query: "after closing"}
+	lines, _ := p.helpPage(24, "Muted", "")
+	if text := strings.Join(lines, "\n"); !strings.Contains(text, "F1 Go") || !strings.Contains(text, "closing Help") {
+		t.Fatal(text)
 	}
 }

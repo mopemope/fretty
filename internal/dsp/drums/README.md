@@ -10,4 +10,4 @@ Archive SHA-256 `f27eea5295e25bd9ae0bd5895b71514902cd0ba6294f6066951614380705253
 | Snare (hard) | `a7fabfb4bb6e1bff494be4d6cb3a81559de3473fc340b3f013854c9aec7e3ffa` | snare.wav, 480 ms |
 | Closed Hat (medium) | `da7987c20082b8ebd2cbe8a2a19dfe635f11a80f2d31a1f18db7df189c2cf081` | hat.wav, 120 ms |
 
-Each recording was downmixed to mono at 48 kHz, peak normalized, shortened with a 20 ms linear fade at the end and saved as 16-bit PCM. FretTTY applies separate instrument levels in the mixer. No runtime downloads are needed.
+Each recording was downmixed to mono at 48 kHz, peak normalized, shortened with a 20 ms linear fade at the end and saved as 16-bit PCM. When loading the kit, FretTTY applies a fixed EQ and soft clip to each hit, and per-instrument levels in the mixer (see [drums.go](../drums.go)). The WAV files stay unchanged. No runtime downloads are needed.

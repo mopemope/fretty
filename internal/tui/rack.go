@@ -3,32 +3,39 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 var (
-	steel = lipgloss.NewStyle().Background(lipgloss.Color("#19202b")).Foreground(lipgloss.Color("#efe9da"))
-	brass = lipgloss.Color("#f6c678")
-	mint  = lipgloss.Color("#83dfc5")
-	blue  = lipgloss.Color("#a8caff")
+	steel      = lipgloss.NewStyle().Background(lipgloss.Color("#19202b")).Foreground(lipgloss.Color("#efe9da"))
+	brass      = lipgloss.Color("#f6c678")
+	mint       = lipgloss.Color("#83dfc5")
+	blue       = lipgloss.Color("#a8caff")
+	coral      = lipgloss.Color("#ff967f")
+	violet     = lipgloss.Color("#c5a4ff")
+	ink        = lipgloss.Color("#151a24")
+	badgeStyle = lipgloss.NewStyle().Foreground(ink).Bold(true)
 )
 
 // Keep the stages aligned even with wide filenames and no color.
 type rackStage struct {
 	title, name, detail string
 	off                 bool
+	colorIndex          int // By position for a serial Rig, by switch kind for pedals.
 }
 
-func stageCard(title, name string, off bool) rackStage {
+func stageCard(title, name string, off bool, colorIndex int) rackStage {
 	detail := "● ON"
 	if off {
 		detail = "○ OFF"
 	}
-	return rackStage{title, name, detail, off}
+	return rackStage{title, name, detail, off, colorIndex}
 }
 
 func (stage rackStage) view(w int, color lipgloss.Style) string {
@@ -37,25 +44,36 @@ func (stage rackStage) view(w int, color lipgloss.Style) string {
 		color = steel.Background(lipgloss.Color("#939ba6"))
 		center = center.Foreground(lipgloss.Color("#aeb7c3"))
 	}
-	badge := color.Width(w - 2).Align(lipgloss.Center).Bold(true).Foreground(lipgloss.Color("#151a24"))
+	badge := badgeStyle.Background(color.GetBackground()).Width(w - 2).Align(lipgloss.Center)
 	body := strings.Join([]string{
 		badge.Render(ansi.Truncate(stage.title, w-2, "…")),
 		center.Bold(true).Render(ansi.Truncate(stage.name, w-2, "…")),
-		center.Render(stage.detail),
+		center.Foreground(color.GetBackground()).Render(stage.detail),
 	}, "\n")
-	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder())
+	frame := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(color.GetBackground())
 	if strings.HasPrefix(stage.title, "›") {
 		frame = frame.Border(lipgloss.ThickBorder()).BorderForeground(mint)
 	}
 	return frame.Render(body)
 }
 
-func stageRow(w int, stages []rackStage) []string {
-	colors := []lipgloss.Style{steel.Background(mint), steel.Background(brass), steel.Background(blue)}
-	return coloredStageRow(w, stages, colors)
+// Panel copies share only the most recent card row. Layout, meters and
+// compact text stay outside the cache.
+type rackCache = atomic.Pointer[rackRendering]
+
+type rackRendering struct {
+	width  int
+	stages []rackStage
+	rows   []string
 }
 
-func coloredStageRow(w int, stages []rackStage, colors []lipgloss.Style) []string {
+func (p panel) stageRow(w int, stages []rackStage) []string {
+	if p.rackCache != nil {
+		if c := p.rackCache.Load(); c != nil && c.width == w && slices.Equal(c.stages, stages) {
+			return slices.Clone(c.rows)
+		}
+	}
+	palette := [switchCount]lipgloss.Style{steel.Background(mint), steel.Background(brass), steel.Background(blue)}
 	link := "──▶"
 	if len(stages) > 4 {
 		link = "▶"
@@ -68,7 +86,7 @@ func coloredStageRow(w int, stages []rackStage, colors []lipgloss.Style) []strin
 	var parts []string
 	for i, stage := range stages {
 		if i > 0 {
-			parts = append(parts, link)
+			parts = append(parts, strong.Foreground(brass).Render(link))
 		}
 		width := side
 		if len(stages) > 4 {
@@ -78,9 +96,13 @@ func coloredStageRow(w int, stages []rackStage, colors []lipgloss.Style) []strin
 		} else if i == 1 {
 			width = available - side*(len(stages)-1)
 		}
-		parts = append(parts, stage.view(width, colors[i]))
+		parts = append(parts, stage.view(width, palette[stage.colorIndex]))
 	}
-	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Center, parts...), "\n")
+	rows := strings.Split(lipgloss.JoinHorizontal(lipgloss.Center, parts...), "\n")
+	if p.rackCache != nil {
+		p.rackCache.Store(&rackRendering{w, slices.Clone(stages), slices.Clone(rows)})
+	}
+	return rows
 }
 
 func (p panel) pedalRack(w, room int) []string {
@@ -95,8 +117,6 @@ func (p panel) pedalRack(w, room int) []string {
 	}
 	edit := p.stageSettings()
 	cards := room >= 5 && w >= len(blocks)*13
-	var colors []lipgloss.Style
-	palette := [switchCount]lipgloss.Style{steel.Background(mint), steel.Background(brass), steel.Background(blue)}
 	var stages []rackStage
 	var blockNumbers []int // Compact rows omit blocks that cannot be selected.
 	for i, b := range blocks {
@@ -123,11 +143,10 @@ func (p panel) pedalRack(w, room int) []string {
 			title = "› " + title
 		}
 		blockNumbers = append(blockNumbers, i+1)
-		colors = append(colors, palette[k])
-		stages = append(stages, stageCard(title, name, edit.Blocks[i].Bypass))
+		stages = append(stages, stageCard(title, name, edit.Blocks[i].Bypass, k))
 	}
 	if cards {
-		return coloredStageRow(w, stages, colors)
+		return p.stageRow(w, stages)
 	}
 
 	var lines []string
@@ -166,27 +185,27 @@ func (p panel) signalRack(w, room int) []string {
 	if p.rig != nil && !p.controls.Bypassed() {
 		return p.rigRack(w, room)
 	}
-	in := rackStage{"IN", fmt.Sprintf("%+d dB", p.input), "Gain", false}
-	out := rackStage{"OUT", fmt.Sprintf("%+d dB", p.output), "Gain", false}
-	center := rackStage{"DRY", "Direct", "BYPASS", false}
+	in := rackStage{"IN", fmt.Sprintf("%+d dB", p.input), "Gain", false, 0}
+	out := rackStage{"OUT", fmt.Sprintf("%+d dB", p.output), "Gain", false, 2}
+	center := rackStage{"DRY", "Direct", "BYPASS", false, 1}
 	if p.hasEffects && !p.controls.Bypassed() {
 		edit := p.controls.Settings()
-		center = stageCard("NAM", p.name, edit.Blocks[0].Bypass)
+		center = stageCard("NAM", p.name, edit.Blocks[0].Bypass, ampSwitch)
 		if p.amp != nil && p.amp.CabFile != "" {
-			out = stageCard("CAB / IR", p.cabName(), edit.Blocks[1].Bypass)
+			out = stageCard("CAB / IR", p.cabName(), edit.Blocks[1].Bypass, cabSwitch)
 		}
 	}
 	if p.demoTick != nil && !p.demoNoAmp {
 		d := demoRigs[p.demoIndex]
-		center = stageCard("AMP  /  NAM", d.amp, p.demoStages[p.demoPre].Bypass)
+		center = stageCard("AMP  /  NAM", d.amp, p.demoStages[p.demoPre].Bypass, ampSwitch)
 		if p.demoNAM {
 			center.title, center.name = "NAM", d.amp+".nam"
 		}
 		if p.demoCab != "" {
-			out = stageCard("CAB / IR", p.demoCab, p.demoStages[len(p.demoPedals)+1].Bypass)
+			out = stageCard("CAB / IR", p.demoCab, p.demoStages[len(p.demoPedals)+1].Bypass, cabSwitch)
 		}
 		if len(p.demoPedals) > 0 {
-			in = stageCard("PEDAL", p.demoPedals[0], p.demoStages[0].Bypass)
+			in = stageCard("PEDAL", p.demoPedals[0], p.demoStages[0].Bypass, pedalSwitch)
 		}
 	}
 	stages := []rackStage{in, center, out}
@@ -204,7 +223,7 @@ func (p panel) signalRack(w, room int) []string {
 		}
 		return lines
 	}
-	lines := stageRow(w, stages)
+	lines := p.stageRow(w, stages)
 	if room > len(lines) {
 		lines = append([]string{""}, lines...)
 	}
@@ -234,10 +253,10 @@ func (p panel) rigRack(w, room int) []string {
 				title += " · " + name
 				name = cleanLabel(filepath.Base(b.File))
 			}
-			stages = append(stages, rackStage{title, name, fmt.Sprintf("%s  Mix %.0f%%", on(!s.Bypass), 100*s.Mix), s.Bypass})
+			stages = append(stages, rackStage{title, name, fmt.Sprintf("%s  Mix %.0f%%", on(!s.Bypass), 100*s.Mix), s.Bypass, i})
 		}
 		lines = append(lines, section(fmt.Sprintf("RIG  %d of %d", len(blocks), len(blocks)), w))
-		lines = append(lines, stageRow(w, stages)...)
+		lines = append(lines, p.stageRow(w, stages)...)
 	} else {
 		n := min(room-2, len(blocks))
 		lines = append(lines, "", section(fmt.Sprintf("RIG  %d of %d", n, len(blocks)), w))

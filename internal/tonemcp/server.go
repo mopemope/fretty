@@ -9,7 +9,7 @@ import (
 	"io"
 	"strconv"
 
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 const maxLine = 32 << 10
@@ -39,6 +39,7 @@ type event struct {
 type session struct {
 	out                io.Writer
 	list               []tool
+	listPrefix         []byte
 	initialized, ready bool
 	active             any
 	stage              bool
@@ -109,8 +110,32 @@ func (s *session) toolReply(id any, r toneplan.Result) error {
 	return s.reply(id, "result", result)
 }
 
+// Tools and staging permissions are fixed per session. Only the event
+// loop writes replies, so the ID suffix can reuse the space after the
+// prefix once Write returns. Always encode IDs with the JSON encoder.
+func (s *session) replyList(id any) error {
+	if s.listPrefix == nil {
+		data, err := json.Marshal(object{"tools": s.list}, json.Deterministic(true))
+		if err != nil {
+			return err
+		}
+		const start = `{"jsonrpc":"2.0","result":`
+		s.listPrefix = make([]byte, 0, len(start)+len(data)+32)
+		s.listPrefix = append(s.listPrefix, start...)
+		s.listPrefix = append(s.listPrefix, data...)
+		s.listPrefix = append(s.listPrefix, `,"id":`...)
+	}
+	encoded, err := json.Marshal(id)
+	if err != nil {
+		return err
+	}
+	line := append(s.listPrefix, encoded...)
+	_, err = s.out.Write(append(line, '}', '\n'))
+	return err
+}
+
 func (s *session) reply(id any, field string, value any) error {
-	data, err := json.Marshal(object{"jsonrpc": "2.0", "id": id, field: value})
+	data, err := json.Marshal(object{"jsonrpc": "2.0", "id": id, field: value}, json.Deterministic(true))
 	if err != nil {
 		return err
 	}
@@ -219,7 +244,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 		}
 		return s.fail(id, -32602, "Invalid params")
 	case "tools/list":
-		return s.reply(id, "result", object{"tools": s.list})
+		return s.replyList(id)
 	case "tools/call":
 		var p call
 		if json.Unmarshal(req.Params, &p, json.RejectUnknownMembers(true)) != nil {

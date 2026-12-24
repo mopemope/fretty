@@ -3,7 +3,7 @@ package audio
 import (
 	"encoding/binary"
 	"fmt"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 	"os"
 	"testing"
 )
@@ -41,6 +41,18 @@ func TestAlignBranches(t *testing.T) {
 	rig.Mixer.Left.Solo = true
 	if l, r := prepared(t, rig).Alignment(); l != 0 || r != 0 {
 		t.Fatal(l, r)
+	}
+}
+
+// Auto alignment runs during preparation, before the first audio block.
+func BenchmarkAlignPrepare(b *testing.B) {
+	spec := alignedRig(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		m := prepared(b, spec)
+		if l, r := m.Alignment(); l != 17 || r != 0 {
+			b.Fatal(l, r)
+		}
 	}
 }
 

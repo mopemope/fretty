@@ -4,13 +4,14 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/tuner"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 func TestEscapeOneLevel(t *testing.T) {
 	for page := 0; page <= 4; page++ {
 		p, _ := testLibrary(t)
+		p.width = 80
 		p.latest = func() tuner.Reading { return tuner.Reading{} }
 		sendLibrary(&p, 'u')
 		for i := 0; i < page; i++ {
@@ -52,6 +53,9 @@ func TestEscapeOneLevel(t *testing.T) {
 			t.Fatal("Esc left Amp")
 		}
 		sendLibrary(&p, 'q')
+		if p.confirm != nil {
+			sendLibrary(&p, 'd')
+		}
 		if !p.quitting || !p.controls.Muted() {
 			t.Fatal("amp quit")
 		}

@@ -6,8 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func TestComparisonPanel(t *testing.T) {
@@ -20,7 +20,7 @@ func TestComparisonPanel(t *testing.T) {
 	size := tea.WindowSizeMsg{Width: 38, Height: 10}
 	send(size)
 	view := p.View().Content
-	if !strings.Contains(view, "Muted") || !strings.Contains(view, "› 1") || strings.Contains(view, "\x1b[2J") || strings.Count(view, "\n") != 9 {
+	if !strings.Contains(view, "Muted") || !strings.Contains(view, "› A") || strings.Contains(view, "\x1b[2J") || strings.Count(view, "\n") != 9 {
 		t.Fatal(view)
 	}
 	for _, line := range strings.Split(view, "\n") {
@@ -30,7 +30,7 @@ func TestComparisonPanel(t *testing.T) {
 	}
 	key('c')
 	send(tea.KeyPressMsg{Code: 'c', IsRepeat: true})
-	if !c.Second.Load() || !mono.Muted() || !strings.Contains(p.View().Content, "› 2") {
+	if !c.Second.Load() || !mono.Muted() || !strings.Contains(p.View().Content, "› B") {
 		t.Fatal("silent selection")
 	}
 	key('u')
@@ -95,6 +95,11 @@ func TestComparisonRestartDuringGainRamp(t *testing.T) {
 	key('u')
 	before := sample()
 	key('0')
+	if _, out := mono.GainTargets(); out != -18 {
+		t.Fatal("unconfirmed gain", out)
+	}
+	panelView(t, p, "Press 0 again", "OUTPUT", "q Quit")
+	key('0')
 	if x := sample(); x <= before || x >= 1 {
 		t.Fatal("expected gain ramp", x)
 	}
@@ -103,5 +108,44 @@ func TestComparisonRestartDuringGainRamp(t *testing.T) {
 	key('u')
 	if x := sample(); x != 1 || p.comparison.Generation.Load() != 2 {
 		t.Fatal("stale gain on restart", x)
+	}
+}
+
+func TestComparisonMatchPanel(t *testing.T) {
+	var mono dsp.Mono
+	c := &Comparison{Factors: [2]int{4, 1}, Extended: true, Matched: true, MatchDB: [2]float64{0, -6.02}}
+	p := newPanel(&mono.Controls, "", config.Preset{})
+	p.comparison = c
+	p.width, p.height = 38, 10
+	panelView(t, p, "› A 4x", "B 1x", "u From start", "soft", "RMS trim 0.0 dB")
+	sendLibrary(&p, 'u')
+	c.Second.Store(true)
+	c.Frame.Store(120000)
+	panelView(t, p, "› B 1x", "chord", "RMS trim -6.0 dB")
+	sendLibrary(&p, 'm')
+	if strings.Contains(panelView(t, p, "u From start", "0.00", "soft"), "2.50") {
+		t.Fatal("stale playhead")
+	}
+}
+
+func TestComparisonResetGuard(t *testing.T) {
+	var mono dsp.Mono
+	p := newPanel(&mono.Controls, "", config.Preset{OutputDB: -18})
+	p.width, p.height = 38, 10
+	p.comparison, p.outputSelected = &Comparison{Matched: true, Names: [2]string{"4x test", "1x test"}}, true
+	sendLibrary(&p, 'u')
+	p.held.Output = 1
+	sendLibrary(&p, '0')
+	applyPackMessage(&p, tea.KeyPressMsg{Code: '0', IsRepeat: true})
+	panelView(t, p, "Press 0 again", "CLIP", "m Mute")
+	sendLibrary(&p, 'c')
+	sendLibrary(&p, '0')
+	if p.output != -18 {
+		t.Fatal("selection or repeat confirmed reset")
+	}
+	sendLibrary(&p, 'm')
+	sendLibrary(&p, '0')
+	if !p.muted || p.output != 0 {
+		t.Fatal("muted reset blocked")
 	}
 }

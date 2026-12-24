@@ -90,14 +90,24 @@ type equalizer struct {
 	initialized  bool
 }
 
+func (e *equalizer) startFade(f *filters) {
+	if e.active.filters != *f {
+		e.next = bank{filters: *f}
+		// Only an unchanged prefix has seen the same input. In particular,
+		// keep the DC blocker settled across master tone edits.
+		for i := 0; i < min(e.active.count, f.count) && e.active.sections[i] == f.sections[i]; i++ {
+			e.next.z[i] = e.active.z[i]
+		}
+		e.remaining = fadeSamples
+	}
+}
+
 func (e *equalizer) process(x []float32, f *filters) bool {
 	if !e.initialized {
 		e.active.filters = *f
 		e.initialized = true
-	}
-	if e.remaining == 0 && e.active.filters != *f {
-		e.next = bank{filters: *f}
-		e.remaining = fadeSamples
+	} else if e.remaining == 0 {
+		e.startFade(f)
 	}
 	if e.remaining == 0 && e.active.count == 0 {
 		return true
@@ -110,6 +120,10 @@ func (e *equalizer) process(x []float32, f *filters) bool {
 			y = t*y + (1-t)*e.next.tick(float64(v))
 			if e.remaining == 0 {
 				e.active = e.next
+				// At a block boundary the next call may have a newer target.
+				if i+1 < len(x) {
+					e.startFade(f)
+				}
 			}
 		}
 		x[i] = float32(y)

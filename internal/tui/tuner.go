@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/tuner"
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 const (

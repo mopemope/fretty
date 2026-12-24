@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func TestOversampleAdmission(t *testing.T) {
@@ -32,7 +32,7 @@ func TestOversampleAdmission(t *testing.T) {
 			audio := a
 			audio.BlockFrames = tc.frames
 			var measured *dsp.Mono
-			ready, result, err := prepareOversample(t.Context(), p, audio, func(_ context.Context, m *dsp.Mono, got config.Audio) (admission, error) {
+			ready, result, err := prepareOversample(t.Context(), p, audio, "2", func(_ context.Context, m *dsp.Mono, got config.Audio) (admission, error) {
 				if got != audio || m.OversampleDelay() != 48 {
 					t.Fatal("wrong candidate")
 				}
@@ -51,11 +51,11 @@ func TestOversampleAdmission(t *testing.T) {
 		t.Fatal("modified source")
 	}
 	errDSP := errors.New("fault")
-	if _, _, err := prepareOversample(t.Context(), p, a, func(context.Context, *dsp.Mono, config.Audio) (admission, error) { return unassessed, errDSP }); !errors.Is(err, errDSP) {
+	if _, _, err := prepareOversample(t.Context(), p, a, "2", func(context.Context, *dsp.Mono, config.Audio) (admission, error) { return unassessed, errDSP }); !errors.Is(err, errDSP) {
 		t.Fatal("fault masked", err)
 	}
 	single := config.Preset{ModelFile: postNAM(t).File}
-	if _, _, err := prepareOversample(t.Context(), single, a, func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
+	if _, _, err := prepareOversample(t.Context(), single, a, "2", func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
 		if err := os.WriteFile(single.ModelFile, []byte(doubleGainModel+" "), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -103,6 +103,13 @@ func TestOversampleTransition(t *testing.T) {
 	if fade, err := r.evaluate(ctx, p, next); err != nil || fade != nil || !next.Mono.Muted() || trace.preflight.Load() != "delay_mismatch" {
 		t.Fatal("2x to 1x must restart", err)
 	}
+	next.Mono, err = new(dsp.RigBuilder).PrepareFactor(spec, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fade, err := r.evaluate(ctx, p, next); err != nil || fade != nil || !next.Mono.Muted() || trace.preflight.Load() != "factor_mismatch" {
+		t.Fatal("same delay with different factors must restart", err)
+	}
 	extra := spec.Blocks[0]
 	extra.ID = "extra"
 	spec.Blocks = append(spec.Blocks, extra)
@@ -133,5 +140,55 @@ func TestOversampleTransition(t *testing.T) {
 	}
 	if done, ok := poll(); !done || !ok || r.active.Load() != next.Mono {
 		t.Fatal("fade failed")
+	}
+}
+
+func TestAutoQuality(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	for _, tc := range []struct {
+		mode                string
+		limit, want, checks int
+	}{
+		{"auto", 4, 4, 1}, {"auto", 2, 2, 2}, {"auto", 1, 1, 2}, {"4", 2, 1, 1},
+	} {
+		calls := 0
+		ready, _, err := prepareOversample(t.Context(), config.Preset{Rig: &spec}, config.Audio{SampleRateHz: 48000, BlockFrames: 256}, tc.mode, func(_ context.Context, m *dsp.Mono, _ config.Audio) (admission, error) {
+			calls++
+			if m.OversampleFactor() != 4/calls {
+				t.Fatal("wrong order")
+			}
+			if m.OversampleFactor() > tc.limit {
+				return overBudget, nil
+			}
+			return admitted, nil
+		})
+		if err != nil || calls != tc.checks || ready.Mono.OversampleFactor() != tc.want || !ready.Mono.Muted() || ready.Mono.NAMBackend() != "Go" {
+			t.Fatal(tc, calls, err)
+		}
+	}
+}
+
+func TestAutoStopsOnError(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	fault := errors.New("inference failed")
+	for _, cancelled := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		calls := 0
+		ready, _, err := prepareOversample(ctx, config.Preset{Rig: &spec}, config.Audio{SampleRateHz: 48000, BlockFrames: 256}, "auto", func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
+			calls++
+			if cancelled {
+				cancel()
+				return overBudget, nil
+			}
+			return overBudget, fault
+		})
+		cancel()
+		want := fault
+		if cancelled {
+			want = context.Canceled
+		}
+		if !errors.Is(err, want) || calls != 1 || ready != nil {
+			t.Fatal("unexpected retry or masked failure", calls, err)
+		}
 	}
 }

@@ -92,8 +92,8 @@ func TestRockRoute(t *testing.T) {
 	in, out := make([]byte, 256*8), make([]byte, 256*8)
 	r.data(out, in, 256)
 	peaks := m.TakePeaks()
-	// First kick plus hat at 0 dB, bounded by 4 * (.032 + .009).
-	if peaks.Input != 0 || peaks.Output < .13 || peaks.Output > .164 {
+	// First kick plus hat at 0 dB, bounded by 4 * (.043 + .012).
+	if peaks.Input != 0 || peaks.Output < .15 || peaks.Output > .22 {
 		t.Fatal(peaks)
 	}
 	for i := range 256 {
@@ -105,5 +105,37 @@ func TestRockRoute(t *testing.T) {
 	r.data(out, in, 256)
 	if !bytes.Equal(out, make([]byte, len(out))) {
 		t.Fatal("drums after mute")
+	}
+}
+
+func TestRhythmLimit(t *testing.T) {
+	for _, drums := range []bool{false, true} {
+		r, err := newBypassRoute(1, 0, 256)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := r.active.Load()
+		m.SetMuted(false)
+		if drums {
+			m.SetRockDrums(120)
+		} else {
+			m.SetMetronome(120)
+		}
+		in, out := bytes.Repeat(pcm(.99), 256), make([]byte, 256*8)
+		r.data(out, in, 256)
+		p := m.TakePeaks()
+		if !p.RhythmLimited || p.Output != math.Nextafter32(1, 0) || p.Input != .99 {
+			t.Fatal(drums, p)
+		}
+		m.SetMetronome(0)
+		r.data(out, in, 256)
+		if p := m.TakePeaks(); p.RhythmLimited || p.Output != .99 {
+			t.Fatal(p)
+		}
+		m.SetMetronome(120)
+		r.data(out, bytes.Repeat(pcm(1.1), 256), 256)
+		if p := m.TakePeaks(); p.RhythmLimited || p.Output != 1.1 {
+			t.Fatal(p)
+		}
 	}
 }

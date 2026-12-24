@@ -122,3 +122,61 @@ func TestGuitarDefaults(t *testing.T) {
 		t.Fatalf("frames=%d IN=%d OUT=%d", cfg.Audio.BlockFrames, preset.InputDB, preset.OutputDB)
 	}
 }
+
+func TestRoomPercent(t *testing.T) {
+	for _, v := range []string{`"room_percent":null`, `"room_percent":-1`, `"room_percent":101`} {
+		if _, err := loadText(t, strings.Replace(valid, `"block_frames"`, v+`,"block_frames"`, 1)); err == nil {
+			t.Fatal(v)
+		}
+	}
+	cfg, err := loadText(t, strings.Replace(valid, `"block_frames"`, `"room_percent":8,"block_frames"`, 1))
+	if err != nil || cfg.Audio.RoomPercent != 8 {
+		t.Fatal(cfg, err)
+	}
+}
+
+func TestRoomPercentTOML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "live.toml")
+	body := `schema_version = 1
+[audio]
+input_device = "in"
+output_device = "out"
+room_percent = 8
+`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.Audio.RoomPercent != 8 {
+		t.Fatal(cfg, err)
+	}
+}
+func TestAutoNAMReference(t *testing.T) {
+	for _, v := range []string{`"auto_nam_dbu":null`, `"auto_nam_dbu":41`, `"auto_nam_dbu":-41`} {
+		if _, err := loadText(t, strings.Replace(valid, `"block_frames"`, v+`,"block_frames"`, 1)); err == nil {
+			t.Fatal(v)
+		}
+	}
+	cfg, err := loadText(t, strings.Replace(valid, `"block_frames"`, `"room_percent":8,"auto_nam_dbu":0,"block_frames"`, 1))
+	if err != nil || cfg.Audio.RoomPercent != 8 || cfg.Audio.AutoNAMDBu == nil || *cfg.Audio.AutoNAMDBu != 0 {
+		t.Fatal(cfg, err)
+	}
+}
+
+func TestAutoNAMReferenceTOML(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "live.toml")
+	body := `schema_version = 1
+[audio]
+input_device = "in"
+output_device = "out"
+room_percent = 8
+auto_nam_dbu = 10.5
+`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.Audio.RoomPercent != 8 || cfg.Audio.AutoNAMDBu == nil || *cfg.Audio.AutoNAMDBu != 10.5 {
+		t.Fatal(cfg, err)
+	}
+}

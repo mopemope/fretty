@@ -8,10 +8,10 @@ import (
 	"io"
 	"os"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/tui"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 // Only a failure returned directly by open is eligible for rollback.
@@ -29,12 +29,12 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 	port := &tui.AmpPort{StartAI: cfg.StartAI, Dir: cfg.ModelDir, IRDir: cfg.IRDir, RigDir: cfg.RigDir, Audio: cfg.Audio}
 	port.DownloadDir, _ = config.DownloadDir()
 	amp := &ampSession{port: port}
-	if d != nil || cfg.Oversample {
+	if d != nil || cfg.Oversample != "" {
 		if d != nil {
 			port.Disabled = "--diagnostics"
 		}
-		if cfg.Oversample {
-			port.Disabled += " --oversample 2"
+		if cfg.Oversample != "" {
+			port.Disabled += " --oversample " + cfg.Oversample
 		}
 		return runStream(ctx, cfg, in, w, true, d, nil, mono, start, amp, click)
 	}

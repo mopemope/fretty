@@ -14,8 +14,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func TestSetupTerminalWithoutPlayback(t *testing.T) {
@@ -86,5 +86,46 @@ esac`)
 	cfg, err := config.Load(path)
 	if err != nil || cfg.Audio.InputDevice != "input" || cfg.Audio.OutputDevice != "output" || cfg.Audio.InputChannel != 1 || cfg.ModelFile != "" {
 		t.Fatal(cfg, err)
+	}
+
+	// Re-run with a disconnected output. Enter keeps the available input and
+	// its second channel. Neither a canceled review nor a no-op should write.
+	const original = `schema_version = 1
+model_dir = "../models"
+model_file = "clean.nam"
+[audio]
+input_device = 'input' # interface
+input_channel = 1
+output_device = "disconnected" # speakers
+block_frames = 256
+room_percent = 13
+auto_nam_dbu = 0.0
+`
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i, keys := range []string{"\n\n1\n\x1b\n", "\n\n1\n\n", "\n\n\n\n"} {
+		before, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := master.WriteString(keys); err != nil {
+			t.Fatal(err)
+		}
+		var stderr bytes.Buffer
+		if code := runCLI([]string{"config", "setup"}, tty, &stderr, play); code != 0 || opens != 0 {
+			t.Fatal(code, opens, stderr.String())
+		}
+		after, err := os.Stat(path)
+		if err != nil || os.SameFile(before, after) != (i != 1) {
+			t.Fatalf("step %d: unexpected file replacement or missing update: %v", i, err)
+		}
+		want := original
+		if i != 0 {
+			want = strings.Replace(original, "disconnected", "output", 1)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Fatalf("step %d: %s, %v", i, got, err)
+		}
 	}
 }

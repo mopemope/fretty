@@ -1,17 +1,39 @@
 package dsp
 
-import "embed"
+import (
+	"embed"
+	"math"
+)
 
 //go:embed drums/*.wav
 var drumFiles embed.FS
 
 type drumKit struct{ kick, snare, hat []float32 }
 
-// Decode the immutable kit once, outside audio processing.
+// Peak levels of each hit before the rhythm gain.
+const (
+	kickLevel   = .043
+	snareLevel  = .036
+	hatLevel    = .012
+	offbeatHats = .65
+)
+
+// Decode and voice the immutable kit once, outside audio processing.
+// The raw kick sits below 120 Hz and the snare in 120-600 Hz, where small
+// speakers are weak and the guitar is dense. Trim those ranges, lift the
+// beater and the snare crack, and soft clip so the hits carry more body for
+// the same peak.
 var rockKit = drumKit{
-	kick:  drumSample("kick", 24000),
-	snare: drumSample("snare", 24000),
-	hat:   drumSample("hat", 6000),
+	kick: voiceDrum(drumSample("kick", 24000), 4.8, 2,
+		Band{Kind: "low_cut", Hz: 50},
+		Band{Kind: "bell", Hz: 380, DB: -4, Q: 1},
+		Band{Kind: "bell", Hz: 3500, DB: 13, Q: .9}),
+	snare: voiceDrum(drumSample("snare", 24000), 5.2, 2,
+		Band{Kind: "low_cut", Hz: 90},
+		Band{Kind: "bell", Hz: 450, DB: -5, Q: 1},
+		Band{Kind: "bell", Hz: 2500, DB: 8, Q: .9},
+		Band{Kind: "high_shelf", Hz: 6000, DB: 4}),
+	hat: voiceDrum(drumSample("hat", 6000), .75, .75, Band{Kind: "low_cut", Hz: 300}),
 }
 
 func drumSample(name string, limit int) []float32 {
@@ -24,6 +46,53 @@ func drumSample(name string, limit int) []float32 {
 		panic(err)
 	}
 	return channels[0]
+}
+
+// Filter, soft clip with separate attack and tail drive, and
+// normalize the peak to one. Fade the last 20 ms again, because the filters
+// leave a residue after the original fade that would click when the hit ends.
+func voiceDrum(samples []float32, drive, tailDrive float64, bands ...Band) []float32 {
+	var b bank
+	for _, band := range bands {
+		band.Enabled = true
+		if band.Q == 0 {
+			band.Q = math.Sqrt(.5)
+		}
+		if err := b.add(band); err != nil {
+			panic(err)
+		}
+	}
+	y := make([]float64, len(samples))
+	for i, x := range samples {
+		y[i] = b.tick(float64(x))
+	}
+	normalize := func() {
+		var peak float64
+		for _, v := range y {
+			peak = max(peak, math.Abs(v))
+		}
+		for i := range y {
+			y[i] /= peak
+		}
+	}
+	normalize()
+	// Ease the extra drive out from 75 to 125 ms, before the next
+	// possible Heavy kick at 240 BPM. Keep the hat drive constant.
+	const start, end = 48000 * 75 / 1000, 48000 * 125 / 1000
+	for i, v := range y {
+		t := float64(min(end, max(start, i))-start) / (end - start)
+		y[i] = math.Tanh((drive + t*(tailDrive-drive)) * v)
+	}
+	normalize()
+	fade := min(len(y), clickSamples)
+	for i := range fade {
+		y[len(y)-1-i] *= float64(i) / float64(fade)
+	}
+	out := make([]float32, len(y))
+	for i, v := range y {
+		out[i] = float32(v)
+	}
+	return out
 }
 
 type drumVoice struct {
@@ -75,14 +144,14 @@ func (r *rockPattern) strike(beat int, gain float32, kit *drumKit) {
 		return
 	}
 	if down && beat%2 == 1 {
-		r.snare = drumVoice{kit.snare, gain * .027}
+		r.snare = drumVoice{kit.snare, gain * snareLevel}
 	} else if down || r.pattern == Heavy && beat%2 == 0 {
-		r.kicks[r.kick] = drumVoice{kit.kick, gain * .032}
+		r.kicks[r.kick] = drumVoice{kit.kick, gain * kickLevel}
 		r.kick = (r.kick + 1) % len(r.kicks)
 	}
-	level := gain * .009
+	level := gain * hatLevel
 	if !down {
-		level *= .65
+		level *= offbeatHats
 	}
 	r.hats[r.hat] = drumVoice{kit.hat, level}
 	r.hat = 1 - r.hat
@@ -127,9 +196,9 @@ func (m *metronome) mixRock(dst, right []float32, bpm int, gain float32, kit *dr
 		for j := range r.hats {
 			hit += r.hats[j].next()
 		}
-		dst[i] = addClick(x, hit)
+		dst[i] = m.addClick(x, hit)
 		if right != nil {
-			right[i] = addClick(right[i], hit)
+			right[i] = m.addClick(right[i], hit)
 		}
 	}
 }

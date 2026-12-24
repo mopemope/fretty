@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func TestDashboard(t *testing.T) {
@@ -156,4 +157,32 @@ func TestCompactTonesHints(t *testing.T) {
 			t.Fatal(view)
 		}
 	}
+}
+
+func TestDashboardBackend(t *testing.T) {
+	m, err := (dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: "../nam/testdata/synthetic.nam", Mix: 1}}}).Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := ampPanel("")
+	p.controls = &m.Controls
+	p.width, p.height = 80, 24
+	p.hasEffects = true
+	p.name = "Clean Twin"
+	panelView(t, p, "[1x Go]", "Clean Twin", "Muted")
+}
+
+func TestDashboardQuality(t *testing.T) {
+	m, err := new(dsp.RigBuilder).PrepareFactor(dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: "../nam/testdata/synthetic.nam", Mix: 1}}}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetQualityRequest("auto")
+	p := ampPanel("")
+	p.controls = &m.Controls
+	p.width, p.height = 80, 24
+	p.hasEffects = true
+	p.name = "Clean Twin"
+	panelView(t, p, "Auto→4x Go", "Clean Twin", "Muted")
 }

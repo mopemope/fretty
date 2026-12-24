@@ -3,12 +3,12 @@ package dsp
 import (
 	"testing"
 
-	probe "github.com/mopemope/fretty.go/internal/audio/testdata/wave/probe"
+	"github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 )
 
-// Overlay only. Replace just the processors inside a freshly prepared
-// synthetic two-NAM chain, retaining production filters and delay state.
-func InstallWaveProbe(t testing.TB, m *Mono, load func() *probe.Model) {
+// Overlay only. Force the baseline to use the pinned Go processors,
+// retaining production filters and delay state.
+func InstallWaveProbe(t testing.TB, m *Mono, load func() *nam.Model) {
 	t.Helper()
 	for i := range 2 {
 		s := &m.chain.stages[i]

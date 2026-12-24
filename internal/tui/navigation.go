@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -56,9 +57,13 @@ func packKeys(w int, actions ...string) []string {
 func (p panel) libraryActions() []string {
 	var keys []string
 	if p.browser != nil && p.browser.session.Return == nil {
-		keys = append(keys, "i Open Library (muted)")
+		suffix := ""
+		if p.take.Active || p.take.Preparing {
+			suffix = " stops REC"
+		}
+		keys = append(keys, "i Open Library (muted)"+suffix)
 		if !p.muted && p.browser.session.Evaluate != nil {
-			keys = append(keys, "g Open Live Library")
+			keys = append(keys, "g Open Live Library"+suffix)
 		}
 	}
 	return keys
@@ -74,7 +79,11 @@ func (p panel) playActions() []string {
 		keys = append(keys, hint)
 	}
 	if p.rig != nil && p.page == 0 {
-		keys = append(keys, "e Edit")
+		hint := "e Edit"
+		if p.take.Active || p.take.Preparing {
+			hint += " stops REC"
+		}
+		keys = append(keys, hint)
 	}
 	if p.canRecord() && !p.take.Busy() {
 		if p.muted {
@@ -86,8 +95,30 @@ func (p panel) playActions() []string {
 	return keys
 }
 
+type helpFilter struct {
+	input fieldInput
+	query string
+}
+
+func (p *panel) filterHelp(msg tea.Msg) {
+	f := p.helpSearch
+	f.query = f.input.edit(f.query, msg, 128)
+	p.helpTop = 0
+}
+
 func (p panel) helpHeader(w int, state string) []string {
 	lines := []string{"Help / " + p.screenName() + "  " + state, "Esc or ? Close  m Mute  q Quit"}
+	if f := p.helpSearch; f != nil {
+		lines[1] = "m Mute before typing  Esc Cancel"
+		if p.take.Active || p.take.Preparing {
+			lines[1] = "m stops REC to type  Esc Cancel"
+		}
+		if p.muted {
+			lines[1] = "Find " + f.input.view(f.query, w-5)
+		}
+	} else if ansi.StringWidth(lines[0]+"  / Find") <= w {
+		lines[0] += "  / Find"
+	}
 	lines = append(lines, p.recordingLines(w)...)
 	if hint := p.clipHint(); hint != "" {
 		lines = append(lines, "CLIP "+hint)
@@ -99,7 +130,7 @@ func (p panel) helpBody(w int) []string {
 	var lines []string
 	switch {
 	case p.comparison != nil:
-		lines = append(lines, "c Switch model  u Play from start", "←→ Output  0 Reset  r Clear peaks")
+		lines = append(lines, "c Switch A/B  u Play from start", "←→ Output  0 Reset  r Clear peaks", "Live gain increase: 0 twice in 2s")
 	case p.tuning():
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide  0 Chromatic  1–6 Lock", "d Drop D  F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks")
 	default:
@@ -110,12 +141,12 @@ func (p panel) helpBody(w int) []string {
 		case p.page != 0:
 			lines = append(lines, "e Next  Esc Back to Amp  j/l Stage", "↑↓ / Tab Select  ←→ Change")
 		case p.stageMix.chain:
-			lines = append(lines, "←→ Stage  Tab Field  ↑↓ Adjust", "Space On/Off  Enter Replace", "Del Remove  0 Reset  Esc Done")
+			lines = append(lines, "←→ Stage  Tab Field  ↑↓ Adjust", "Space On/Off  Enter Replace", "Del Remove  0 Reset  Esc Done", "Live gain increase: 0 twice in 2s")
 			if p.chainPedalSelected() {
 				lines = append(lines, "[ ] Move pedal")
 			}
 		case p.stageMix.active:
-			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", "0 Reset  x / Enter / Esc Done")
+			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", "0 Reset  x / Enter / Esc Done", "Live gain increase: 0 twice in 2s")
 		case p.knob != 0:
 			lines = append(lines, "←→ 1 dB  0 Reset  ↑↓ Gains  Esc Done")
 		default:
@@ -124,6 +155,9 @@ func (p panel) helpBody(w int) []string {
 			}
 			lines = append(lines, "↑↓ / Tab Select  ←→ 1 dB  0 → 0 dB", "Live gain increase: 0 twice in 2s", "F12 Play view · Esc Back")
 		}
+		if p.page == 0 && p.canToneDown() && !p.controls.Bypassed() {
+			lines = append(lines, "Tap j  Tone Down  Half → Full → Off", "Half step: E → E♭   Full step: E → D", "All strings shift together")
+		}
 		if p.latest != nil {
 			lines = append(lines, "u Unmute then k Click / d Rock drums")
 			if !p.stageMix.chain {
@@ -131,9 +165,9 @@ func (p panel) helpBody(w int) []string {
 			}
 			lines = append(lines, ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit", "F10 then Tab selects Click / Drums", "4/4 · Same key stops, other swaps")
 		}
-		if p.hasGainMemory() {
+		if p.hasGainMemory() && p.page == 0 {
 			lines = append(lines, "a Switch gain A/B · [ ] marks active", "Only INPUT and OUTPUT switch.")
-			if p.page == 0 && !p.stageMix.active {
+			if !p.stageMix.active {
 				lines = append(lines, "Rigs save both pairs and selection.", "↓ then ← lowers OUTPUT. a compares.")
 			}
 		}
@@ -165,7 +199,30 @@ func (p panel) helpBody(w int) []string {
 		if p.canCompareTone() {
 			lines = append(lines, "z Tone A/B · Loaded vs edited", "Switch muted · Esc returns to edits")
 		}
+		if p.page == 0 {
+			trim, cab := p.soundStatus()
+			if trim != "" {
+				lines = append(lines, trim)
+			}
+			if cab != "" {
+				lines = append(lines, cab)
+			}
+		}
 		lines = append(lines, "Ctrl+Z Undo  Ctrl+Y Redo", "Live gain > +1 dB: repeat in 2s")
+	}
+	// Match entire shortcuts before wrapping so a line break cannot hide a result.
+	if f := p.helpSearch; f != nil && f.query != "" {
+		matches := lines[:0]
+		query := strings.ToLower(f.query)
+		for _, row := range lines {
+			if strings.Contains(strings.ToLower(row), query) {
+				matches = append(matches, row)
+			}
+		}
+		lines = matches
+		if len(lines) == 0 {
+			lines = []string{"No matching shortcuts"}
+		}
 	}
 	return strings.Split(ansi.Wrap(strings.Join(lines, "\n"), w, ""), "\n")
 }
@@ -251,6 +308,9 @@ func (p panel) helpPage(w int, state, key string) ([]string, int) {
 	}
 	lines := append(header, body[top:end]...)
 	footer := fmt.Sprintf("↑↓ PgUp/PgDn Home/End  %d–%d/%d", top+1, end, len(body))
+	if p.helpSearch != nil {
+		footer = fmt.Sprintf("↑↓ Scroll  Esc Back  %d–%d/%d", top+1, end, len(body))
+	}
 	return append(lines, footer), top
 }
 

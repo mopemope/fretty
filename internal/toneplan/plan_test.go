@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
 )
 
-func fixture(t *testing.T) (string, *library.Catalog, PlanSpec) {
+func fixture(t testing.TB) (string, *library.Catalog, PlanSpec) {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}}
@@ -128,6 +128,26 @@ func TestHeadCab(t *testing.T) {
 	if s.Cab.Role != "cab" || refined.Plans[0].Cab.Role != "cab" {
 		t.Fatal("variant mutated the original cab")
 	}
+	q, err := (shapeRequest{Base: &s, Goal: "warmer"}).refinement()
+	if err != nil {
+		t.Fatal(err)
+	}
+	shaped := q.variants(t.Context(), c, true)
+	if shaped.Count != 3 || !validComparison(shaped.Plans) || shaped.Plans[2].Cab == nil || *shaped.Plans[2].Cab != *s.Cab {
+		t.Fatal(shaped)
+	}
+	pair := compareRequest{Picks: []pick{{Base: &s}, {Base: &shaped.Plans[2]}}}
+	if got := pair.compare(t.Context(), &Resolver{Catalog: c}); got.Code != "ok" || got.PlanResult == nil ||
+		got.Count != 2 || *got.PlanResult.Plans[1].Cab != *s.Cab {
+		t.Fatal(got)
+	}
+	shaped.Plans[2].Cab.SHA = ""
+	if got := pair.compare(t.Context(), &Resolver{Catalog: c}); got.Code != "different_assets" || got.PlanResult != nil {
+		t.Fatal(got)
+	}
+	if validComparison(shaped.Plans) || *shaped.Plans[0].Cab != *s.Cab || s.Cab.SHA == "" {
+		t.Fatal("accepted a changed IR or shared the control's IR")
+	}
 	if err := os.Truncate(src, 1<<20+1); err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +245,14 @@ func TestPublicFields(t *testing.T) {
 		t.Fatal(r)
 	}
 	if r := SearchLocal(c, Query{Query: "otherDevice"}, audio); r.Count != 0 {
+		t.Fatal(r)
+	}
+	// A device name in another case is still an identifier.
+	audio = config.Audio{InputDevice: "DEVICE123", OutputDevice: "OTHERDEVICE"}
+	if r := SearchLocal(c, Query{Query: "SC20"}, audio); r.Count != 1 || r.Assets[0].Name != "" {
+		t.Fatal(r)
+	}
+	if r := SearchLocal(c, Query{Query: "otherdevice"}, audio); r.Count != 0 {
 		t.Fatal(r)
 	}
 }

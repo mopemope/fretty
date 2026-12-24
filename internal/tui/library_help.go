@@ -6,7 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 // One heading and seven rows leave room for the live status and navigation
@@ -65,9 +65,9 @@ var libraryKeys = [...]keyPage{
 		"No NAM needed for dry play",
 		"Add your first NAM",
 		"F2 Find the config file",
-		"Set model_dir = \"models\" above [audio]",
+		"Above [audio] in config.toml",
+		`model_dir = "models"`,
 		"Create models beside the config",
-		"See README for capture and import",
 		"F5 Rescan after setup",
 	}},
 	{"Rig slots", []string{
@@ -188,7 +188,16 @@ func (b *browser) searchHelp(msg tea.KeyPressMsg) {
 	case "up", "down":
 		s.cursor = s.list.move(msg, s.cursor, 1)
 	default:
-		s.query = s.input.edit(s.query, msg, library.QueryInputLimit)
+		// Moving the text cursor keeps the selected hit.
+		b.editHelpQuery(msg)
+	}
+}
+
+func (b *browser) editHelpQuery(msg tea.Msg) {
+	s := b.helpSearch
+	before := s.query
+	s.query = s.input.edit(s.query, msg, library.QueryInputLimit)
+	if s.query != before {
 		b.filterHelp()
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 const clean = `{"schema_version":1,"name":"Clean","model_file":"amps/clean.nam","input_db":0,"output_db":-6}`
@@ -138,6 +138,25 @@ func TestSplitConfig(t *testing.T) {
 	}
 	if p, err := load(r, l, strings.Replace(cab, "left", "right", 1)); err != nil || p.DoubleCab() {
 		t.Fatal("cross-path warning", err)
+	}
+}
+
+func TestBlockSHA256(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hash.json")
+	for _, tc := range []struct {
+		hash  string
+		valid bool
+	}{
+		{strings.Repeat("a", 64), true}, {strings.Repeat("A", 64), true},
+		{strings.Repeat("g", 64), false}, {strings.Repeat("a", 63), false}, {"", false},
+	} {
+		data := `{"schema_version":1,"name":"Hash","input_db":0,"output_db":-12,"blocks":[{"id":"amp","kind":"nam","file":"amp.nam","sha256":"` + tc.hash + `"}]}`
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadRig(path); (err == nil) != tc.valid {
+			t.Fatal(tc.hash, err)
+		}
 	}
 }
 

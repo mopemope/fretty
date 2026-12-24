@@ -24,7 +24,10 @@ Run from the source root on the same host with fixed Go version, block size and 
 export GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0
 go test -v -count=1 -run '^Test(NAM|Rig|RigEffects)Budget$' ./internal/audio
 go test -run '^$' -bench 'Benchmark(SwitchGapless|TransitionAdmission)$' -benchmem ./internal/audio
+go test -v -count=1 -cpu=1 -run '^TestXSTDWaveNet$' -bench '^BenchmarkXSTD128$' ./internal/wavenet
 ```
+
+The xSTD test compares the mixed 6/15-tap layout against the pinned Go engine on AVX2 systems. Its benchmark uses synthetic weights and measures 128 frames of inference after prewarming. It excludes callback processing and oversampling. The AVX2 benchmark skips when unavailable.
 
 Use FRETTY_LONG_BUDGET=1 for the longest IR. Report p99, maximum, overruns and allocations. Admission counts measure acceptance, not callback cost. See [historical measurements](records.md).
 
@@ -35,6 +38,13 @@ Use only authorized local files with [the pinned oracle](architecture.md#referen
 ```sh
 make check-nam-core NAM_RENDER="$render" NAM_CORE="$core"
 make check-nam-rig NAM_RENDER="$render" NAM_RIG="$rig"
+```
+
+To compare 1×, 2× and 4× without a Core install, run the following with the same authorized Princeton capture. Omit `-args -rig "$rig"` to use the bundled synthetic model. The test checks the model hash, aligns fixed delays and reports loudness, true peak, recommended attenuation and the untrimmed relative RMS difference on the extended riff. Separate steady tones measure the folded third harmonic after 1,024 warmup samples.
+
+```sh
+export GOWORK=off GOTOOLCHAIN=local
+CGO_ENABLED=0 go test -count=1 -v ./internal/nam -run '^TestNAMFactors$' -args -rig "$rig"
 ```
 
 ## A2 SIMD setup

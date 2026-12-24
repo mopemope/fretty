@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // Only the UI owns history. Keep parameter values, never processors, assets,
@@ -116,8 +116,8 @@ func (p *panel) applyHistory(key string) {
 		if p.demoTick != nil {
 			p.demoKnobs = knobSettings{v.Gate.Enabled, [4]int{v.Gate.Threshold, v.Master.Bass, v.Master.Middle, v.Master.Treble}}
 			p.demoStages = v.Blocks
-		} else if err := p.controls.UpdateEffects(v); err != nil {
-			h.notice = action + " failed · unchanged"
+		} else if err := p.controls.UpdateLiveEffects(v); err != nil {
+			h.notice = effectNotice(err, action+" failed · unchanged")
 			return
 		}
 	}
@@ -145,6 +145,8 @@ func (a *ampState) changeLabel(b *ampState) string {
 		return db("Input", a.input, b.input)
 	case a.output != b.output:
 		return db("Output", a.output, b.output)
+	case x.Pitch != y.Pitch:
+		return fmt.Sprintf("Pitch %+d → %+d st", x.Pitch.Semitones, y.Pitch.Semitones)
 	case x.Gate.Enabled != y.Gate.Enabled:
 		return "Gate " + on(y.Gate.Enabled)
 	case x.Gate.Threshold != y.Gate.Threshold:

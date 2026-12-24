@@ -8,9 +8,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func TestFirstNAMHelpAndLibrary(t *testing.T) {
@@ -52,7 +52,7 @@ func TestFirstNAMHelpAndLibrary(t *testing.T) {
 		checkLibraryView(t, p, "model_dir unset", "F2 Paths", "F5 Refresh")
 		sendLibrary(&p, '?')
 		sendLibrary(&p, '6')
-		checkLibraryView(t, p, "No NAM needed for dry play", "Add your first NAM", "model_dir", "F5 Rescan")
+		checkLibraryView(t, p, "No NAM needed for dry play", "Add your first NAM", "model_dir", "[audio]", "F5 Rescan")
 		sendLibrary(&p, tea.KeyEsc)
 
 		write("model_dir = 'models'\n" + settings)

@@ -10,9 +10,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func testLibrary(t *testing.T) (panel, *library.Session) {
@@ -2424,6 +2424,12 @@ func TestLibraryHelpSearch(t *testing.T) {
 	sendLibrary(&p, tea.KeyDown)
 	if !strings.Contains(p.View().Content, "Recent selections") {
 		t.Fatal(p.View().Content)
+	}
+	// Moving the text cursor does not reset the selected hit.
+	sendLibrary(&p, tea.KeyLeft)
+	sendLibrary(&p, tea.KeyRight)
+	if b.helpSearch.cursor != 1 {
+		t.Fatal(b.helpSearch.cursor, p.View().Content)
 	}
 	sendLibrary(&p, tea.KeyEnter)
 	if b.helpSearch != nil || b.helpPage != 3 || openOfflineLibrary(t, root).browser.session.HelpPage() != 3 {

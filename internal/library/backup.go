@@ -9,18 +9,19 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // Drafts may be empty or have an incomplete split. They are never playback
 // presets. Save and playback still perform their own asset validation.
 type backup struct {
-	Memory                   config.GainMemory `json:"gain_memory,omitzero"`
-	Version                  int
-	Name                     string
-	InputDB, OutputDB, Index int
-	Rig                      dsp.Rig
+	Memory            config.GainMemory `json:"gain_memory,omitzero"`
+	Version           int
+	Name              string
+	InputDB, OutputDB *int
+	Index             int
+	Rig               *dsp.Rig
 }
 
 const backupLimit = 1 << 20
@@ -61,7 +62,10 @@ func (s *Session) BackupDraft(d *Draft) error {
 			b.Source = ""
 		}
 	}
-	data, err := json.Marshal(backup{q.GainMemory, 1, q.Name, q.InputDB, q.OutputDB, d.Index, *q.Rig})
+	data, err := json.Marshal(backup{
+		Memory: q.GainMemory, Version: 1, Name: q.Name,
+		InputDB: &q.InputDB, OutputDB: &q.OutputDB, Index: d.Index, Rig: q.Rig,
+	})
 	if err != nil {
 		return err
 	}
@@ -93,12 +97,12 @@ func (s *Session) ReadBackup() (config.Preset, int, error) {
 	}
 	defer f.Close()
 	var v backup
-	valid := func(n int) bool { return n >= dsp.MinGainDB && n <= dsp.MaxGainDB }
+	valid := func(n *int) bool { return n != nil && *n >= dsp.MinGainDB && *n <= dsp.MaxGainDB }
 	if err := json.UnmarshalRead(io.LimitReader(f, backupLimit+1), &v, json.RejectUnknownMembers(true)); err != nil {
 		return empty, 0, bad
 	}
 	if v.Version != 1 || strings.TrimSpace(v.Name) == "" || !valid(v.InputDB) || !valid(v.OutputDB) ||
-		len(v.Rig.Blocks) > 8 || v.Index < 0 || v.Index >= max(1, len(v.Rig.Blocks)) || v.Rig.Pitch.Validate() != nil {
+		v.Rig == nil || len(v.Rig.Blocks) > 8 || v.Index < 0 || v.Index >= max(1, len(v.Rig.Blocks)) || v.Rig.Pitch.Validate() != nil {
 		return empty, 0, bad
 	}
 	for _, b := range v.Rig.Blocks {
@@ -106,5 +110,5 @@ func (s *Session) ReadBackup() (config.Preset, int, error) {
 			return empty, 0, bad
 		}
 	}
-	return config.Preset{Name: v.Name, GainMemory: v.Memory, InputDB: v.InputDB, OutputDB: v.OutputDB, Rig: &v.Rig}, v.Index, nil
+	return config.Preset{Name: v.Name, GainMemory: v.Memory, InputDB: *v.InputDB, OutputDB: *v.OutputDB, Rig: v.Rig}, v.Index, nil
 }

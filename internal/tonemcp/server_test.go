@@ -15,8 +15,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 const initLine = `{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
@@ -72,7 +72,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 			case 3:
-				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide"}
+				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape", "tone_history", "tone_compare"}
 				if stage {
 					want = append(want, "tone_stage", "tone_prepare")
 				}
@@ -80,7 +80,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 				for j, tool := range r.Result.Tools {
-					if tool.Name == "tone_guide" && (tool.Annotations["readOnlyHint"] != true || tool.Annotations["openWorldHint"] != false) {
+					if tool.Name != "tone_prepare" && tool.Name != "tone_stage" && (tool.Annotations["readOnlyHint"] != true || tool.Annotations["openWorldHint"] != false) {
 						t.Fatal(tool)
 					}
 					if tool.Name == "tone_guide" {
@@ -93,12 +93,16 @@ func TestBoundary(t *testing.T) {
 							t.Fatal(tool)
 						}
 					}
-					if tool.Name == "tone_refine" {
+					if tool.Name == "tone_refine" || tool.Name == "tone_shape" || tool.Name == "tone_compare" {
+						selector := tool.Input
+						if tool.Name == "tone_compare" {
+							selector = tool.Input["properties"].(object)["picks"].(object)["items"].(object)
+						}
 						wantChoices := []any{
 							object{"required": []any{"base"}, "properties": object{"batch": false, "stage_slot": false}},
 							object{"required": []any{"batch", "stage_slot"}, "properties": object{"base": false}},
 						}
-						if !reflect.DeepEqual(tool.Input["oneOf"], wantChoices) {
+						if !reflect.DeepEqual(selector["oneOf"], wantChoices) {
 							t.Fatal(tool)
 						}
 					}
@@ -122,6 +126,27 @@ func TestBoundary(t *testing.T) {
 		}
 	}
 }
+
+// Encoded map keys must not change order between replies or sessions.
+func TestDeterministicReplies(t *testing.T) {
+	input := strings.Join([]string{initLine, readyLine, listLine, `{"jsonrpc":"2.0","id":8,"method":"ping"}`, `{"jsonrpc":"2.0","id":9,"method":"play"}`}, "\n")
+	var first string
+	for i := range 20 {
+		var out bytes.Buffer
+		if err := serve(io.NopCloser(strings.NewReader(input)), &out, false, func(context.Context, string, []byte) toneplan.Result {
+			t.Error("unexpected dispatch")
+			return toneplan.Result{}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = out.String()
+		} else if out.String() != first {
+			t.Fatalf("replies differ:\n%s\n%s", first, out.String())
+		}
+	}
+}
+
 func TestLineLimit(t *testing.T) {
 	var out bytes.Buffer
 	if err := Serve(io.NopCloser(strings.NewReader(strings.Repeat("x", maxLine+1))), &out, false); err == nil || out.Len() != 0 {
@@ -135,6 +160,8 @@ func TestShutdown(t *testing.T) {
 
 func TestShutdownPrepare(t *testing.T) { testShutdown(t, "tone_prepare", "prepare") }
 func TestShutdownGuide(t *testing.T)   { testShutdown(t, "tone_guide", "guide") }
+func TestShutdownShape(t *testing.T)   { testShutdown(t, "tone_shape", "shape") }
+func TestShutdownCompare(t *testing.T) { testShutdown(t, "tone_compare", "compare") }
 
 func TestShutdownRefine(t *testing.T) {
 	testShutdown(t, "tone_refine", "refine")
@@ -297,8 +324,9 @@ func TestPromptDiscovery(t *testing.T) {
 			`{"jsonrpc":"2.0","id":2,"method":"prompts/list"}`,
 			`{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":"first-tone","arguments":{}}}`,
 			`{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"refine-tone"}}`,
-			`{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"first-tone","arguments":{"query":"secret"}}}`,
-			`{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"secret"}}`}
+			`{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"compare-tones"}}`,
+			`{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"first-tone","arguments":{"query":"secret"}}}`,
+			`{"jsonrpc":"2.0","id":7,"method":"prompts/get","params":{"name":"secret"}}`}
 		var out bytes.Buffer
 		if err := serve(io.NopCloser(strings.NewReader(strings.Join(input, "\n"))), &out, true, func(context.Context, string, []byte) toneplan.Result {
 			t.Error("prompt executed a tool")
@@ -307,7 +335,7 @@ func TestPromptDiscovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-		if len(lines) != 6 || !strings.Contains(lines[0], version) || !strings.Contains(lines[0], `"prompts":{}`) || strings.Contains(out.String(), "secret") {
+		if len(lines) != len(input)-1 || !strings.Contains(lines[0], version) || !strings.Contains(lines[0], `"prompts":{}`) || strings.Contains(out.String(), "secret") {
 			t.Fatal(out.String())
 		}
 		for i, p := range prompts {
@@ -329,7 +357,7 @@ func TestPromptDiscovery(t *testing.T) {
 				t.Fatal(p.Name, "prompt and Markdown differ")
 			}
 		}
-		for _, line := range lines[4:] {
+		for _, line := range lines[2+len(prompts):] {
 			if !strings.Contains(line, "-32602") {
 				t.Fatal(line)
 			}
@@ -402,8 +430,26 @@ func TestDownloadTools(t *testing.T) {
 			}
 			a := list.Downloads[0].Amp
 			args := fmt.Sprintf(`{"style":"metal","amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, a.ID, a.SHA)
-			if r := call("tone_guide", args); r.PlanResult == nil || r.PlanResult.Plans[0].Variant != "Tight" || toneplan.LatestBatchID() != "" {
-				t.Fatal(r)
+			guide := call("tone_guide", args)
+			if guide.PlanResult == nil || guide.PlanResult.Plans[0].Variant != "Tight" || toneplan.LatestBatchID() != "" {
+				t.Fatal(guide)
+			}
+			base, err := json.Marshal(guide.PlanResult.Plans[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			shaped := call("tone_shape", fmt.Sprintf(`{"base":%s,"goal":"warmer"}`, base))
+			if shaped.Count != 3 || shaped.Plans[2].Amp.ID != a.ID || shaped.Batch != "" || toneplan.LatestBatchID() != "" {
+				t.Fatal(shaped)
+			}
+			changed, err := json.Marshal(shaped.Plans[2])
+			if err != nil {
+				t.Fatal(err)
+			}
+			pair := call("tone_compare", fmt.Sprintf(`{"picks":[{"base":%s},{"base":%s}]}`, changed, base))
+			if pair.PlanResult == nil || pair.PlanResult.Plans[0].Amp.ID != a.ID || len(pair.Measurements) != 2 ||
+				pair.Measurements[1].Relative.Reference != 1 || pair.Batch != "" || call("tone_history", "{}").Count != 0 {
+				t.Fatal(pair)
 			}
 			r := call("tone_prepare", args)
 			if (r.Batch != "") != stage || r.Batch != toneplan.LatestBatchID() || stage && len(r.Measurements) != 3 {

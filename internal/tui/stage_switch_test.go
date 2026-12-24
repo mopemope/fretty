@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func TestAmpStageSwitches(t *testing.T) {
@@ -62,10 +62,16 @@ func TestAmpStageSwitches(t *testing.T) {
 		}
 	}
 	impulse(.25)
-	keys('7')
-	impulse(.25 * 16383 / 32768)
-	keys('7')
-	impulse(.25)
+	const wet = .25 * 16383 / 32768
+	for _, want := range []float32{wet, .25} {
+		keys('7')
+		var x [240]float32
+		x[0], x[239] = .25, .25
+		if !m.Process(x[:], x[:]) || x[0] <= wet || x[0] >= .25 || x[239] != want {
+			t.Fatal("cab transition", x[0], x[239], want)
+		}
+		impulse(want)
+	}
 	keys('6', '2', tea.KeyRight)
 	deliverAmp(t, &p, sendLibrary(&p, 'p'))
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
@@ -112,7 +118,8 @@ func TestAmpStageSwitches(t *testing.T) {
 	check("Y", [3]bool{false, true, false})
 }
 
-func TestSwitchMultipleStages(t *testing.T) {
+func multiStagePanel(t *testing.T) panel {
+	t.Helper()
 	dir := t.TempDir()
 	model, _ := testCapture(t, dir)
 	q := config.Preset{Name: "Stack", Rig: &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{
@@ -127,6 +134,11 @@ func TestSwitchMultipleStages(t *testing.T) {
 	p := newPanel(&ready.Mono.Controls, "RIG", ready.Preset)
 	p.width, p.height = 38, 10
 	p.amp = &AmpPort{}
+	return p
+}
+
+func TestSwitchMultipleStages(t *testing.T) {
+	p := multiStagePanel(t)
 	sendLibrary(&p, '5')
 	panelView(t, p, "drive", "boost", "Esc")
 	sendLibrary(&p, tea.KeyEsc)

@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"slices"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // NAMCache is an immutable snapshot of one successful chooser scan. The

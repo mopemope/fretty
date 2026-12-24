@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	gonam "github.com/meteuix/vst3go/v2/pkg/dsp/nam"
-	"github.com/mopemope/fretty.go/internal/a2"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/a2"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func TestA2Dispatch(t *testing.T) {
@@ -95,6 +95,14 @@ func TestA2Dispatch(t *testing.T) {
 		m, err := rig.Prepare()
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !strings.HasPrefix(m.NAMBackend(), "A2 "+s.name+" (") {
+			t.Fatal(m.NAMBackend())
+		}
+		mixed := dsp.Rig{Blocks: []dsp.Block{rig.Blocks[0], {ID: "other", Kind: "nam", File: "testdata/synthetic.nam", Mix: 1}}}
+		both, err := mixed.Prepare()
+		if err != nil || both.NAMBackend() != "Mixed" {
+			t.Fatal("mixed backend", err)
 		}
 		runtime.GC() // The temporary Mono used to construct this stage is gone.
 		m.SetMuted(false)

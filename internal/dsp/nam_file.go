@@ -59,7 +59,7 @@ func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
 		if err != nil {
 			return nil, err
 		}
-		cab := stage{ir: newFIR(taps[0]), input: 1, correction: 1}
+		cab := stage{ir: newFIR(taps[0]), cabWait: cabWait(taps), input: 1, correction: 1}
 		if len(taps) == 2 {
 			c.right, c.stereoIR = &rightChannel{}, true
 			cab.second = &irChannel{ir: newFIR(taps[1])}
@@ -75,7 +75,10 @@ func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
 		return nil, err
 	}
 	m.chain = c
+	m.autoReference = m.info.InputLevelDBu
+	p.trim = initialTrim(m.autoReference, false)
 	m.model = nil
+	p.shift = edit.Pitch.prepare()
 	m.effects.Store(p)
 	m.sessionNAM = data
 	return m, nil
@@ -189,23 +192,26 @@ func openAsset(path string, limit int64, tooLarge error) (*os.File, int64, error
 	if !info.Mode().IsRegular() {
 		return nil, 0, errors.New("Specify a regular file")
 	}
-	f, err := os.Open(path)
+	f, err := openAssetFile(path)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	info, err = f.Stat()
-	if err == nil && !info.Mode().IsRegular() {
+	opened, err := f.Stat()
+	if err == nil && !opened.Mode().IsRegular() {
 		err = errors.New("Specify a regular file")
 	}
-	if err == nil && (info.Size() < 0 || info.Size() > limit) {
+	if err == nil && !os.SameFile(info, opened) {
+		err = errors.New("File changed while opening")
+	}
+	if err == nil && (opened.Size() < 0 || opened.Size() > limit) {
 		err = tooLarge
 	}
 	if err != nil {
 		f.Close()
 		return nil, 0, err
 	}
-	return f, info.Size(), nil
+	return f, opened.Size(), nil
 }
 
 // ReadNAMInto reuses scan-local storage. The extra byte detects growth beyond

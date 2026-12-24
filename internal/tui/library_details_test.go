@@ -13,8 +13,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/assetcredit"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/assetcredit"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func detailScreen(t *testing.T, p panel) []string {

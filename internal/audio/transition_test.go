@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func TestTransitionBudget(t *testing.T) {
@@ -296,5 +296,48 @@ func TestTransitionRhythm(t *testing.T) {
 				t.Fatal("missing handoff")
 			}
 		})
+	}
+}
+
+func TestOversampleBurstBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		guard  bool
+		blocks []time.Duration
+		want   bool
+	}{
+		{"1x unchanged", false, []time.Duration{81, 99}, true},
+		{"exact threshold", true, []time.Duration{80, 80, 80}, true},
+		{"isolated spikes", true, []time.Duration{81, 80, 100}, true},
+		{"adjacent spikes", true, []time.Duration{79, 81, 99}, false},
+		{"deadline", true, []time.Duration{101}, false},
+		{"p99", true, []time.Duration{51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			limit := fadeBudget{period: 100, guard2x: tc.guard}
+			for i, n := range tc.blocks {
+				if got := limit.accept(n); got != (tc.want || i+1 < len(tc.blocks)) {
+					t.Fatalf("block %d accepted=%v", i, got)
+				}
+			}
+		})
+	}
+}
+
+func TestTransitionYieldCancellation(t *testing.T) {
+	a, b := &dsp.Mono{}, &dsp.Mono{}
+	r, err := newRoute(2, 0, 128, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	yields := 0
+	pass, err := r.runBudget(ctx, b, r.halted, func() {
+		yields++
+		cancel()
+	})
+	if err != nil || pass || yields != 1 {
+		t.Fatalf("pass=%t err=%v yields=%d", pass, err, yields)
 	}
 }

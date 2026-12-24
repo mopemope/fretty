@@ -6,7 +6,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 // All timestamps use one monotonic origin across device restarts.
@@ -20,12 +20,14 @@ type libraryReport struct {
 	Dropped         uint64          `json:"streams_dropped"`
 	SwitchesDropped uint64          `json:"switches_dropped"`
 	SetupError      string          `json:"setup_error,omitempty"`
+	Quality         string          `json:"quality,omitempty"`
 	Oversample      bool            `json:"requested_2x"`
 	remaining       int
 	awaitingRestart *streamReport
 }
 
 type streamReport struct {
+	Factor    int             `json:"nam_factor,omitempty"`
 	Delay     int             `json:"nam_delay_samples"`
 	Closing   time.Duration   `json:"closing_at_ns,omitempty"`
 	Open      time.Duration   `json:"open_at_ns"`
@@ -43,7 +45,11 @@ type streamReport struct {
 }
 
 func newLibraryReport(cfg config.Config) *libraryReport {
-	return &libraryReport{Version: 4, Mode: "library", Oversample: cfg.Oversample, Started: time.Now(), Requested: cfg.Audio.BlockFrames,
+	quality := cfg.Oversample
+	if quality == "2" {
+		quality = ""
+	}
+	return &libraryReport{Version: 4, Mode: "library", Quality: quality, Oversample: cfg.Oversample == "2", Started: time.Now(), Requested: cfg.Audio.BlockFrames,
 		Streams: make([]*streamReport, 0, 64), remaining: 128}
 }
 

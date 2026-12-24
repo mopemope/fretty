@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -12,13 +13,14 @@ import (
 // successful save can run it.
 type editPrompt struct {
 	action string
+	label  func(int) string
 	source *chooser
 	resume func(panel) (tea.Model, tea.Cmd)
 }
 
 const quitAction = "Quit"
 
-func (p panel) askEdits(action string, resume func(panel) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
+func (p panel) askEdits(action string, resume func(panel) (tea.Model, tea.Cmd)) (panel, tea.Cmd) {
 	p.muteFor("Confirm")
 	p.confirm = &editPrompt{action: action, resume: resume}
 	return p, nil
@@ -85,6 +87,9 @@ func (p panel) resumeAfterSave(ask *editPrompt) (tea.Model, tea.Cmd) {
 
 func (p panel) confirmLines(w int, state string) []string {
 	action := p.confirm.action
+	if label := p.confirm.label; label != nil {
+		action = "Load " + label(w-len("Load ?"))
+	}
 	lines := []string{accent.Render("Unsaved changes") + "  " + state, strong.Render(action + "?"), section("CHANGED", w)}
 	b := p.baseline
 	changed := p.changedControls()
@@ -98,11 +103,29 @@ func (p panel) confirmLines(w int, state string) []string {
 	if changed.memory {
 		changes = append(changes, "Gain A/B")
 	}
+	if changed.pitch {
+		changes = append(changes, fmt.Sprintf("Pitch %+d → %+d st", b.edit.Pitch.Semitones, p.controls.Settings().Pitch.Semitones))
+	}
 	if changed.knobs {
 		changes = append(changes, "Gate / EQ")
 	}
 	if changed.stages {
-		changes = append(changes, "Stages")
+		label := "Stages"
+		if p.demoTick == nil && !p.chainChanged {
+			var diff saveChanges
+			v := p.controls.Settings()
+			for i, block := range v.Blocks {
+				diff.stage(i+1, b.edit.Blocks[i], block)
+			}
+			if len(diff) > 0 {
+				// Save rows separate the field name and values with two spaces.
+				label, _, _ = strings.Cut(diff[0], "  ")
+				if len(diff) > 1 {
+					label += fmt.Sprintf(" +%d", len(diff)-1)
+				}
+			}
+		}
+		changes = append(changes, label)
 	}
 	lines = append(lines, packKeys(w, changes...)...)
 	lines = append(lines, section("OPTIONS", w))
@@ -128,7 +151,22 @@ func (p panel) loadCapture(path, hash string) (tea.Model, tea.Cmd) {
 		if path != "" {
 			action = "Load " + cleanLabel(filepath.Base(path))
 		}
-		return p.askEdits(action, func(p panel) (tea.Model, tea.Cmd) { return p.prepareCapture(path, hash) })
+		m, cmd := p.askEdits(action, func(p panel) (tea.Model, tea.Cmd) { return p.prepareCapture(path, hash) })
+		if path != "" {
+			name := cleanLabel(filepath.Base(path))
+			rank := toneRank{}
+			prefix, suffix := "", ""
+			if hash != "" {
+				choice := namChoice{path, hash}
+				rank = c.rank[choice]
+				prefix, name, suffix = c.toneParts(choice)
+				suffix = " · " + suffix
+			} else if i := c.dl.downloadRow; i >= 0 && i < len(c.dl.downloads) && c.dl.downloads[i].Path == path {
+				rank = c.dl.rank(i)
+			}
+			m.confirm.label = func(w int) string { return rankedLabel(prefix, name, suffix, rank, w) }
+		}
+		return m, cmd
 	}
 	return p.prepareCapture(path, hash)
 }

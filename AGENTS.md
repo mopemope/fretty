@@ -25,7 +25,7 @@ Use [architecture](docs/architecture.md) for contracts, [README](README.md) for 
 
 ## Branches and push
 
-The [branch ruleset](https://github.com/mopemope/fretty.go/rules/29858486) protects `develop` and `main` with no bypasses. Direct pushes, force pushes and deletion are prohibited. Both branches require a PR and the GitHub Actions check `Linux / Go`. GitHub requires neither reviewer approval nor an up-to-date PR branch. Still perform the [self-review](#review-and-draft-pr) before merging.
+The [branch ruleset](https://github.com/mopemope/fretty/rules/29858486) protects `develop` and `main` with no bypasses. Direct pushes, force pushes and deletion are prohibited. Both branches require a PR and the GitHub Actions check `Linux / Go`. GitHub requires neither reviewer approval nor an up-to-date PR branch. Still perform the [self-review](#review-and-draft-pr) before merging.
 
 Replace NAME with the task name. Never use `main` or `develop` as a Git push source or destination. Selecting `develop` as the head of a PR to `main` uses the existing remote branch.
 

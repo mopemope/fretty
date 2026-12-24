@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func BenchmarkPitch(b *testing.B) {
 	spec := testRig(b, 256, .5)
-	for _, semi := range []int{0, 24} {
+	for _, semi := range []int{0, -1, -2, 24} {
 		spec.Pitch = dsp.Pitch{Semitones: semi, Mix: 1}
 		for _, n := range []int{64, 128, 256, 512} {
 			for _, dual := range []bool{false, true} {
@@ -96,4 +96,59 @@ func testPitchFade(t *testing.T, spec dsp.Rig) {
 		}
 	}
 	t.Fatal("fade did not finish")
+}
+
+// Continuous input across block boundaries exercises chord tracking.
+// Precompute the signal outside the timed loop.
+func BenchmarkPitchChord(b *testing.B) {
+	benchmarkPitchVoicing(b, []float64{110, 138.5, 165})
+}
+
+// Open G at half-Hz spacing exercises independent partial tracking.
+func BenchmarkPitchOpenG(b *testing.B) {
+	benchmarkPitchVoicing(b, []float64{98, 123.5, 147, 196, 247, 392})
+}
+
+func benchmarkPitchVoicing(b *testing.B, notes []float64) {
+	spec := testRig(b, 256, .5)
+	for _, semi := range []int{0, -1, -2} {
+		spec.Pitch = dsp.Pitch{Semitones: semi, Mix: 1}
+		for _, n := range []int{64, 128, 256, 512} {
+			for _, dual := range []bool{false, true} {
+				b.Run(fmt.Sprintf("%d/%d/dual=%t", semi, n, dual), func(b *testing.B) {
+					o := overlapFixture(b, prepared(b, spec), prepared(b, spec), n)
+					// Loop two seconds at half-Hz spacing to avoid discontinuities.
+					in := make([]byte, 96000*8)
+					for i := range 96000 {
+						var v float64
+						for _, hz := range notes {
+							for h := 1; h <= 6; h++ {
+								v += .1 / float64(h) * math.Sin(2*math.Pi*hz*float64(h*i)/48000)
+							}
+						}
+						binary.NativeEndian.PutUint32(in[i*8:], math.Float32bits(float32(v)))
+					}
+					pos := 0
+					run := func() bool {
+						filled := copy(o.in, in[pos:])
+						pos += filled
+						if pos == len(in) {
+							pos = copy(o.in[filled:], in)
+						}
+						if dual {
+							return o.process(n)
+						}
+						ok, muted := o.a.process(o.out, o.in, uint32(n))
+						return ok && !muted
+					}
+					for range 48000 / n {
+						if !run() {
+							b.Fatal("prime")
+						}
+					}
+					reportOverlap(b, n, measureBlocks(b, run))
+				})
+			}
+		}
+	}
 }

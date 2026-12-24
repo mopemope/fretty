@@ -8,13 +8,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 var drumNames = [dsp.PatternCount]string{"Rock 8", "Rock 8 Heavy", "Rock 16", "Shuffle"}
 
 type rhythmPanel struct {
 	editDrums bool
+	entryBPM  int
 	digits    string
 	taps      []time.Time
 }
@@ -28,7 +29,8 @@ func (r *rhythmPanel) tap(now time.Time) int {
 		if gap < (time.Minute/dsp.MaxBPM)*9/10 {
 			return 0
 		}
-		if gap > time.Minute/dsp.MinBPM {
+		// Allow the same margin for a late tap at the slowest tempo.
+		if gap > (time.Minute/dsp.MinBPM)*11/10 {
 			r.taps = nil
 		}
 		if len(r.taps) == 5 {
@@ -41,7 +43,7 @@ func (r *rhythmPanel) tap(now time.Time) int {
 	}
 	elapsed := now.Sub(r.taps[0])
 	bpm := int((time.Minute*time.Duration(len(r.taps)-1) + elapsed/2) / elapsed)
-	return min(bpm, dsp.MaxBPM)
+	return max(dsp.MinBPM, min(bpm, dsp.MaxBPM))
 }
 
 func (p *panel) syncRhythm() {
@@ -142,6 +144,20 @@ func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
 		if !msg.IsRepeat {
 			p.click.CountIn = !p.click.CountIn
 		}
+	case "h", "x", "r":
+		if msg.IsRepeat || r.digits != "" {
+			return
+		}
+		r.taps = nil
+		switch key {
+		case "h":
+			p.click.BPM = max(dsp.MinBPM, (p.click.BPM+1)/2)
+		case "x":
+			p.click.BPM = min(dsp.MaxBPM, p.click.BPM*2)
+		case "r":
+			p.click.BPM = r.entryBPM
+		}
+		p.syncRhythm()
 	case "backspace":
 		if len(r.digits) > 0 {
 			r.digits = r.digits[:len(r.digits)-1]
@@ -219,33 +235,42 @@ func (p panel) rhythmLines(w int, state string) []string {
 		edit = "Space Tap again   Type BPM + Enter"
 	}
 	lines := []string{accent.Render("RHYTHM") + "   " + state, strong.Render(tempo)}
-	if p.height >= 16 {
-		lines = append(lines, section("PATTERN   ← →", w))
-		descriptions := []string{"Straight eighths", "Extra kicks", "Sixteenth hats", "Swing eighths"}
-		for i, name := range drumNames {
-			row := fmt.Sprintf("%-14s %s", name, descriptions[i])
-			if dsp.DrumPattern(i) == c.Pattern {
-				row = accent.Render("› " + row)
-			} else {
-				row = "  " + row
-			}
-			lines = append(lines, row)
-		}
-		lines = append(lines, section("CONTROLS", w))
+	if r.digits != "" {
+		lines = append(lines, drumNames[c.Pattern], edit, "Backspace Erase   Space Tap", click+"  "+drums, transport)
 	} else {
-		lines = append(lines, "← → Pattern   "+accent.Render(drumNames[c.Pattern]))
+		if p.height >= 16 {
+			lines = append(lines, section("PATTERN   ← →", w))
+			descriptions := []string{"Straight eighths", "Extra kicks", "Sixteenth hats", "Swing eighths"}
+			for i, name := range drumNames {
+				row := fmt.Sprintf("%-14s %s", name, descriptions[i])
+				if dsp.DrumPattern(i) == c.Pattern {
+					row = accent.Render("› " + row)
+				} else {
+					row = "  " + row
+				}
+				lines = append(lines, row)
+			}
+			label := fmt.Sprintf("CONTROLS   h Half  x Double  r Restore %d", r.entryBPM)
+			if w < 48 {
+				label = fmt.Sprintf("CONTROLS  h ½  x 2×  r %d", r.entryBPM)
+			}
+			lines = append(lines, section(label, w))
+		} else {
+			lines = append(lines, "← → Pattern   "+accent.Render(drumNames[c.Pattern]))
+		}
+		lines = append(lines,
+			"↑ ↓ BPM ±1   { } ±10   , . Volume",
+			edit,
+			"Tab  "+click+"  "+drums,
+			transport,
+		)
 	}
-	lines = append(lines,
-		"↑ ↓ BPM ±1   { } ±10   , . Volume",
-		edit,
-		"Tab  "+click+"  "+drums,
-		transport,
-	)
 	if clip := p.clipHint(); clip != "" {
 		lines = append(lines, clip)
 	}
-	if p.take.Busy() || p.take.Err != nil {
-		lines = append(lines, p.recordingLines(w)...)
+	lines = append(lines, p.recordingLines(w)...)
+	if r.digits != "" {
+		return append(lines, "m Mute   F10 Back   q Quit")
 	}
 	return append(lines, p.muteKey()+"   Esc Back   q Quit")
 }

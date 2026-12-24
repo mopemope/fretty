@@ -13,6 +13,7 @@ type Mono struct {
 	click                 metronome
 	inputGain, outputGain gainRamp
 	info                  NAMInfo
+	autoReference         *float64
 	model                 namProcessor
 	dry                   [512]float32
 	dryMix                int
@@ -126,6 +127,7 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		clear(dst)
 		return false, true
 	}
+	m.click.limited = false
 	enabled := play&audible != 0
 	dry := generation%2 != 0 || m.Bypassed()
 	m.applyGains(m.gains.Load(), enabled)
@@ -155,14 +157,6 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		if !enabled {
 			m.dryMix = target
 		}
-		if m.chain != nil && m.chain.pitch != nil {
-			s := m.chain.pitch
-			// Discard pending grains on entry to mute, even for a one-sample mute.
-			if !enabled && !s.muted {
-				clear(s.history[:])
-			}
-			s.muted = !enabled
-		}
 		if m.chain != nil && m.chain.mixer != nil {
 			b := m.chain.mixer
 			// Invalidate queued samples once on mute, independently of block size.
@@ -171,9 +165,14 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 			}
 			b.muted = !enabled
 		}
-		if m.OversampleDelay() > 0 {
+		if m.chain != nil {
 			if !enabled && !m.chain.muted {
-				m.chain.resetOversampling()
+				for i := range m.chain.stages {
+					m.chain.stages[i].resetIR()
+				}
+				if m.OversampleDelay() > 0 {
+					m.chain.resetOversampling()
+				}
 			}
 			m.chain.muted = !enabled
 		}
@@ -212,6 +211,9 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 	}
 	return true, !enabled
 }
+
+// RhythmLimited reports a clamped sum in this block, on the audio thread only.
+func (m *Mono) RhythmLimited() bool { return m.click.limited }
 
 func (m *Mono) mixRhythm(dst, right []float32, play uint32) {
 	if len(dst) > 0 {

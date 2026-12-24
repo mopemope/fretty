@@ -15,9 +15,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
@@ -115,6 +115,9 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 		p.otherInput, p.otherOutput = state.OtherInput, state.OtherOutput
 		p.memoryB, p.outputSelected = state.MemoryB, state.OutputSelected
 		s.BeforePreview = nil
+	}
+	if !s.Offline && p.rig != nil {
+		p.markAmpClean()
 	}
 }
 
@@ -565,7 +568,7 @@ func (p panel) snapshotRig(base config.Preset) config.Preset {
 }
 
 func applyRigSettings(r *dsp.Rig, edit dsp.Edit) {
-	r.Gate, r.Master = edit.Gate, edit.Master
+	r.Pitch, r.Gate, r.Master = edit.Pitch, edit.Gate, edit.Master
 	for i := range r.Blocks {
 		b, x := &r.Blocks[i], edit.Blocks[i]
 		b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = x.InDB, x.OutDB, x.Mix, x.Bypass, x.EQ
@@ -663,7 +666,7 @@ func (b *browser) historyCount(tabs []string) int {
 }
 
 func (b *browser) hasRecentData() bool {
-	return len(b.tabs[0].recentIDs) > 0 || b.session.CanUndoRecentDeletion() || b.session.CanRedoRecentDeletion()
+	return len(b.tabs[0].recentIDs) > 0 || b.session.CanUndoRecentDeletion() || b.session.CanRedoRecentDeletion() || b.session.HasOfflineRecent()
 }
 
 // Refresh the affected list and publish the change once per operation.
@@ -703,11 +706,13 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 	if quit || dirty {
 		p.mute(true)
 	}
+	if quit {
+		b.interruptSwitch()
+	}
 	if dirty && b.exitAction == "" {
 		b.exitAction = "back"
 		if quit {
 			b.exitAction = "quit"
-			b.interruptSwitch()
 		}
 		return p, nil
 	}
@@ -720,8 +725,10 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 	}
 	b.exitAction = ""
 	if quit {
-		p.quitting = true
-		return p, tea.Quit
+		if dirty {
+			b.draft = library.Draft{Preset: library.Clone(b.savedPreset)}
+		}
+		return p.requestQuit(false)
 	}
 	b.visible = false
 	p.setPlayView(p.playView)

@@ -8,10 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/tuner"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 func TestPanel(t *testing.T) {
@@ -129,6 +129,15 @@ func TestMeterDisplay(t *testing.T) {
 		t.Fatal(view)
 	}
 	update(tea.KeyPressMsg{Code: 'u'})
+	controls.PublishPeaks(dsp.Peaks{Output: .99999994, RhythmLimited: true})
+	controls.PublishPeaks(dsp.Peaks{Output: .2})
+	update(meterTick{})
+	if view := update(meterTick{}); !strings.Contains(view, "Mix limited: lower rhythm") || strings.Contains(view, "CLIP") {
+		t.Fatal(view)
+	}
+	if view := update(tea.KeyPressMsg{Code: 'r'}); strings.Contains(view, "Mix limited") {
+		t.Fatal(view)
+	}
 	controls.PublishPeaks(dsp.Peaks{Input: .9999, Output: 1.25})
 	view = update(meterTick{})
 	if strings.Count(view, "CLIP") != 1 || !strings.Contains(view, "1.9 dBFS CLIP") {

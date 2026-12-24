@@ -8,8 +8,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 var stageFields = [...]string{"IN", "OUT", "MIX"}
@@ -91,15 +91,25 @@ func (p *panel) stageMixKey(key string, repeat bool) bool {
 		if key == "0" && repeat {
 			return true
 		}
-		defer p.remember(p.ampState())
 		i := p.mixStages()[f.row].index
+		if key == "0" && f.field != 2 {
+			b := p.stageSettings().Blocks[i]
+			db := b.InDB
+			if f.field == 1 {
+				db = b.OutDB
+			}
+			if !p.confirmGainReset(fmt.Sprintf("%d %s", i+1, stageFields[f.field]), db) {
+				return true
+			}
+		}
+		defer p.remember(p.ampState())
 		if p.demoTick != nil {
 			adjustStage(&p.demoStages[i], f.field, key)
 		} else {
 			v := p.controls.Settings()
 			adjustStage(&v.Blocks[i], f.field, key)
 			if err := p.controls.UpdateEffects(v); err != nil {
-				p.saveNotice = "Stage unchanged"
+				p.saveNotice = effectNotice(err, "Stage unchanged")
 			}
 		}
 	default:
@@ -180,7 +190,15 @@ func (p panel) stageMixLines(w, room int) []string {
 		stage := stages[i]
 		b := edit.Blocks[stage.index]
 
-		if f.chain {
+		values := []string{fmt.Sprintf("%+d dB", b.InDB), fmt.Sprintf("%+d dB", b.OutDB), fmt.Sprintf("%.0f%%", 100*b.Mix)}
+		if compact && f.active {
+			mode := "MIX ←→"
+			if f.chain {
+				mode = "CHAIN ↑↓"
+			}
+			return []string{focus.Render(fmt.Sprintf("› %s %d %s %s [%s]", mode, stage.index+1, on(!b.Bypass), stageFields[f.field], values[f.field]))}
+		}
+		if f.chain || b.Bypass {
 			stage.name = fmt.Sprintf("%-3s %s", on(!b.Bypass), stage.name)
 		}
 		marker, rowStyle := "  ", steel
@@ -191,7 +209,6 @@ func (p panel) stageMixLines(w, room int) []string {
 			marker += stageFields[f.field] + " "
 		}
 		line := label(rowStyle, marker+stage.name)
-		values := []string{fmt.Sprintf("%+d dB", b.InDB), fmt.Sprintf("%+d dB", b.OutDB), fmt.Sprintf("%.0f%%", 100*b.Mix)}
 		for j, s := range values {
 			style := cell
 			if b.Bypass {

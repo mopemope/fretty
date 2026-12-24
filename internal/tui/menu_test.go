@@ -8,11 +8,11 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/recording"
-	"github.com/mopemope/fretty.go/internal/tuner"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/recording"
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 func choosePanel(t *testing.T, p *panel, index int) {
@@ -424,5 +424,28 @@ func TestEmptyTonesNextStep(t *testing.T) {
 	view := panelView(t, p, "Full Rig.nam", "/ Search", "F5 Rescan")
 	if strings.Contains(view, "Tab twice") {
 		t.Fatal(view)
+	}
+}
+
+func TestMenuQuickViews(t *testing.T) {
+	p := ampPanel("")
+	p.width, p.height = 80, 24
+	sendLibrary(&p, tea.KeyF1)
+	panelView(t, p, "F10 Rhythm", "F12 Play")
+	sendLibrary(&p, tea.KeyF10)
+	if p.menuOpen || p.rhythm == nil {
+		t.Fatal("rhythm shortcut")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	sendLibrary(&p, tea.KeyF1)
+	sendLibrary(&p, tea.KeyF12)
+	if p.menuOpen || !p.playingView() {
+		t.Fatal("play shortcut")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	for _, size := range [][2]int{{38, 10}, {80, 24}} {
+		p.width, p.height = size[0], size[1]
+		panelView(t, p, "model_dir unset", "config paths", "[audio]", "Open local .nam", "Use dry input")
 	}
 }

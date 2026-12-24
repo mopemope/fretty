@@ -8,8 +8,8 @@ import (
 
 	"charm.land/bubbles/v2/viewport"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/assetcredit"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/assetcredit"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 type detailField struct{ label, value string }

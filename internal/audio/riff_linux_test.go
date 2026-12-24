@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/gen2brain/malgo"
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 func TestRiff(t *testing.T) {

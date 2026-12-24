@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func TestRun(t *testing.T) {
@@ -33,6 +33,7 @@ func TestRun(t *testing.T) {
 		{"empty", nil, 0, usage},
 		{"help", []string{"help"}, 0, usage},
 		{"flag", []string{"--help"}, 0, usage},
+		{"short help", []string{"-h"}, 0, usage},
 
 		{"MIDI path", []string{"tui", "--file", "x", "--rig", "r", "--library", "d", "--midi", "/dev/zero"}, 2, ""},
 		{"MIDI requires library", []string{"tui", "--file", "x", "--rig", "r", "--midi", "/dev/snd/midiC0D0"}, 2, ""},
@@ -129,7 +130,10 @@ func TestPresetCommand(t *testing.T) {
 		{[]string{"tui", "--file", cfg, "--preset", preset, "--oversample", "2", "--block-frames", "128"}, 1, "terminal"},
 		{[]string{"tui", "--file", cfg, "--oversample", "2"}, 2, "NAM"},
 		{[]string{"nam", "--file", cfg, "--oversample", "2"}, 1, "model_file"},
-		{[]string{"nam", "--file", cfg, "--oversample", "4"}, 2, "Usage"},
+		{[]string{"nam", "--file", cfg, "--oversample", "4"}, 1, "model_file"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--oversample", "4"}, 1, "terminal"},
+		{[]string{"tui", "--file", cfg, "--preset", preset, "--oversample", "auto"}, 1, "terminal"},
+		{[]string{"nam", "--file", cfg, "--oversample", "8"}, 2, "Usage"},
 		{[]string{"bypass", "--file", cfg, "--oversample", "2"}, 2, "Usage"},
 		{[]string{"tui", "--file", cfg, "--block-frames", "0"}, 2, "--block-frames"},
 		{[]string{"tui", "--file", cfg, "--block-frames", "127"}, 2, "--block-frames"},
@@ -612,6 +616,123 @@ func TestTUIAI(t *testing.T) {
 	for _, args := range [][]string{{"nam", "--ai"}, {"tui", "--library", "--ai"}, {"tui", "--ai", "--diagnostics", "a"}, {"tui", "--ai", "--rig", "a"}} {
 		if runCLI(args, io.Discard, io.Discard, play) != 2 || calls != 1 {
 			t.Fatal(args)
+		}
+	}
+}
+
+func TestCommandHelp(t *testing.T) {
+	for _, topic := range []string{"tui", "config", "recording", "rig", "model", "library", "diagnostics", "bypass", "nam"} {
+		for _, args := range [][]string{{"help", topic}, {topic, "--help"}, {topic, "-h"}} {
+			var out, errs bytes.Buffer
+			if run(args, &out, &errs) != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "fretty "+topic+" ") || (topic == "tui" && !strings.Contains(out.String(), "--demo")) {
+				t.Fatalf("%v: %s %s", args, out.String(), errs.String())
+			}
+		}
+	}
+}
+
+func TestProtocolCommandHelp(t *testing.T) {
+	for _, topic := range []string{"tone", "mcp"} {
+		var out, errs bytes.Buffer
+		if run([]string{"help", topic}, &out, &errs) != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "fretty "+topic+" ") {
+			t.Errorf("%s: %s %s", topic, out.String(), errs.String())
+		}
+		if printCommandHelp([]string{topic, "--help"}, &out) {
+			t.Errorf("intercepted %s protocol arguments", topic)
+		}
+	}
+}
+
+func TestNAMDefaultQuality(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "nam.json")
+	raw, err := os.ReadFile("../../examples/config.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, bytes.Replace(raw, []byte(`""`), []byte(`"amp.nam"`), 1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ command, request, want string }{
+		{"nam", "", "2"}, {"nam", "1", ""}, {"nam", "2", "2"}, {"nam", "4", "4"}, {"nam", "auto", "auto"},
+		{"tui", "", ""}, {"tui", "2", "2"},
+	} {
+		args := []string{tc.command, "--file", cfg}
+		if tc.request != "" {
+			args = append(args, "--oversample", tc.request)
+		}
+		calls := 0
+		var stderr bytes.Buffer
+		code := runCLI(args, io.Discard, &stderr, func(c config.Config, _ io.Writer, interactive bool, _ string, m *dsp.Mono) error {
+			calls++
+			if c.Oversample != tc.want || interactive != (tc.command == "tui") || m != nil {
+				t.Errorf("%v got %q interactive=%v prepared=%v", args, c.Oversample, interactive, m != nil)
+			}
+			return nil
+		})
+		if code != 0 || calls != 1 {
+			t.Errorf("%v code=%d calls=%d %s", args, code, calls, stderr.String())
+		}
+	}
+}
+
+func TestCompareFactorsCLI(t *testing.T) {
+	base := []string{"tui", "--file", "../../examples/config.json", "--riff", "--compare-factors", "amp.nam"}
+	calls := 0
+	play := func(cfg config.Config, _ io.Writer, interactive bool, diagnostics string, m *dsp.Mono) error {
+		calls++
+		if !interactive || !cfg.Riff || !cfg.ExtendedRiff || !cfg.MatchRMS || cfg.Compare != [2]string{"amp.nam", "amp.nam"} || cfg.CompareFactors != [2]int{2, 4} || cfg.Oversample != "" || diagnostics != "" || m != nil {
+			t.Fatalf("unexpected comparison %+v", cfg)
+		}
+		return nil
+	}
+	if runCLI(append(base, "2", "4", "--extended"), io.Discard, io.Discard, play) != 0 || calls != 1 {
+		t.Fatal("factor comparison was not selected")
+	}
+	for _, args := range [][]string{{}, {"1"}, {"1", "1"}, {"2", "auto"}, {"0", "4"}, {"2", "8"}, {"1", "4", "--diagnostics", "output"}, {"1", "2", "--extended", "--extended"}} {
+		if runCLI(append(base, args...), io.Discard, io.Discard, play) != 2 || calls != 1 {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
+func TestSubcommandHelp(t *testing.T) {
+	for _, arg := range []string{"help tui extra", "help config unknown", "help config paths extra"} {
+		if printCommandHelp(strings.Fields(arg), io.Discard) {
+			t.Fatal(arg)
+		}
+	}
+	for _, command := range []string{"config setup", "config paths", "config validate", "model check", "library list", "diagnostics summary", "diagnostics compare", "rig restore", "recording play", "recording list"} {
+		for _, args := range [][]string{strings.Fields(command + " --help"), strings.Fields(command + " -h"), strings.Fields("help " + command)} {
+			var out, errs bytes.Buffer
+			if code := run(args, &out, &errs); code != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "fretty "+command) {
+				t.Fatalf("%v: %d %s %s", args, code, out.String(), errs.String())
+			}
+			for _, line := range strings.Split(out.String(), "\n") {
+				if strings.Contains(line, "fretty ") && !strings.Contains(line, "fretty "+command) {
+					t.Fatalf("unrelated usage: %s", line)
+				}
+			}
+		}
+	}
+	for _, args := range [][]string{{"tui", "--demo", "--help"}, {"tui", "--file", "missing", "-h"}, {"tui", "--help", "--demo"}} {
+		var out, errs bytes.Buffer
+		if runCLI(args, &out, &errs, nil) != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "silent demo") {
+			t.Fatal(args, out.String(), errs.String())
+		}
+	}
+	for _, topic := range []string{"tone", "mcp"} {
+		if printCommandHelp([]string{topic, "--stdio", "--help"}, io.Discard) {
+			t.Fatal(topic)
+		}
+	}
+}
+
+func TestFactorGuidance(t *testing.T) {
+	for tail, want := range map[string]string{"": "two distinct", "amp.nam 2 2": "1, 2, 4", "amp.nam 3 1": "two distinct", "amp.nam 1 4 --match-rms": "RMS automatically"} {
+		var out, errs bytes.Buffer
+		args := strings.Fields("tui --riff --compare-factors " + tail)
+		if runCLI(args, &out, &errs, nil) != 2 || out.Len() != 0 || !strings.Contains(errs.String(), want) || strings.Count(errs.String(), "\n") != 1 {
+			t.Fatal(args, out.String(), errs.String())
 		}
 	}
 }

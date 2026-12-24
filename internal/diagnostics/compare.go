@@ -74,6 +74,7 @@ func (e *event) UnmarshalJSON(data []byte) error {
 }
 
 type oversampling struct {
+	auto      bool
 	requested uint32
 	applied   *uint32
 	reason    string
@@ -81,24 +82,29 @@ type oversampling struct {
 
 func (n *oversampling) UnmarshalJSON(data []byte) error {
 	return object(data, map[string]any{
-		"requested": &n.requested, "applied": &n.applied, "fallback_reason": &n.reason,
-	})
+		"auto": &n.auto, "requested": &n.requested, "applied": &n.applied, "fallback_reason": &n.reason,
+	}, "auto")
 }
 
-func (n oversampling) valid(r *report) bool {
-	if n.requested != 1 && n.requested != 2 {
+func (n oversampling) valid(r *report, hasEvents bool) bool {
+	if n.requested != 4 && (n.auto || n.requested != 1 && n.requested != 2) {
 		return false
 	}
 	if r.fault != nil && r.fault.kind == "model" {
 		return r.count == 0 && n.applied == nil && n.reason == "none"
 	}
 	if n.applied == nil {
-		return r.mode == "rig" && n.reason == "no_nam"
+		// A cancelled startup preflight emits no applied factor, fault, or device periods.
+		cancelled := r.count == 0 && r.fault == nil && r.in == nil && r.out == nil && !hasEvents && r.dropped == 0 && n.reason == "none"
+		return cancelled || r.mode == "rig" && n.reason == "no_nam"
 	}
 	if *n.applied == n.requested {
 		return n.reason == "none"
 	}
-	return n.requested == 2 && *n.applied == 1 && (n.reason == "unassessed" || n.reason == "over_budget")
+	if n.auto && *n.applied == 2 {
+		return n.reason == "over_budget"
+	}
+	return n.requested > 1 && *n.applied == 1 && (n.reason == "unassessed" || n.reason == "over_budget")
 }
 
 func (n oversampling) String() string {
@@ -111,6 +117,9 @@ func (n oversampling) String() string {
 	}
 	if n.reason != "none" {
 		applied += "/" + n.reason
+	}
+	if n.auto {
+		return "Auto→" + applied
 	}
 	return fmt.Sprintf("%dx→%s", n.requested, applied)
 }
@@ -167,7 +176,7 @@ func (r *report) parse(data []byte) error {
 			return invalid
 		}
 	case 3:
-		if r.mode == "bypass" || !r.nam.valid(r) {
+		if r.mode == "bypass" || !r.nam.valid(r, len(events) != 0) {
 			return invalid
 		}
 	}

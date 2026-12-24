@@ -19,9 +19,9 @@ import (
 
 	"github.com/gen2brain/malgo"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/tui"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 func comparisonModels(t *testing.T, gains [2]int) [2]string {
@@ -39,7 +39,7 @@ func comparisonModels(t *testing.T, gains [2]int) [2]string {
 
 func TestComparisonAligned(t *testing.T) {
 	paths := comparisonModels(t, [2]int{1, 2})
-	source, c, err := prepareComparison(t.Context(), paths)
+	source, c, err := prepareComparison(t.Context(), config.Config{Compare: paths})
 	if err != nil || c.TrimDB != 0 {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestComparisonAligned(t *testing.T) {
 }
 
 func TestComparisonTrim(t *testing.T) {
-	source, c, err := prepareComparison(t.Context(), comparisonModels(t, [2]int{16, 32}))
+	source, c, err := prepareComparison(t.Context(), config.Config{Compare: comparisonModels(t, [2]int{16, 32})})
 	if err != nil || c.TrimDB >= 0 {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestComparisonRejectBeforeOpen(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := prepareComparison(ctx, cfg.Compare); !errors.Is(err, context.Canceled) {
+	if _, _, err := prepareComparison(ctx, cfg); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
@@ -292,6 +292,104 @@ func TestComparisonRapidRestart(t *testing.T) {
 		}
 		if c.Frame.Load() != 1 || !bytes.Equal(out, pcm(want, want)) {
 			t.Fatalf("restart %d: %x", i, out)
+		}
+	}
+}
+
+func TestComparisonMatchRMS(t *testing.T) {
+	for _, gains := range [][2]int{{1, 2}, {32, 16}} {
+		source, c, err := prepareComparison(t.Context(), config.Config{Compare: comparisonModels(t, gains), ExtendedRiff: true, MatchRMS: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.Extended || !c.Matched || c.MatchDB[0] > 0 || c.MatchDB[1] > 0 || math.Abs(c.MatchDB[1]-c.MatchDB[0]-20*math.Log10(float64(gains[0])/float64(gains[1]))) > 1e-6 {
+			t.Fatal(c.MatchDB)
+		}
+		r, _ := newBypassRoute(1, 0, 512)
+		cb := source(r)
+		r.active.Load().SetMuted(false)
+		loop := make([]byte, 192000*8)
+		for i := range gains {
+			c.Second.Store(i == 1)
+			c.Generation.Add(1)
+			for j := 0; j < len(loop); j += 512 * 8 {
+				var out [512 * 8]byte
+				cb(out[:], nil, 512)
+				if i == 0 {
+					copy(loop[j:], out[:])
+				} else if !bytes.Equal(loop[j:j+len(out)], out[:]) {
+					t.Fatal("unequal loops", j)
+				}
+			}
+			peak := r.active.Load().TakePeaks().Output
+			if peak <= 0 || peak > 1 || r.halted() || c.Frame.Load() != 0 {
+				t.Fatal(peak)
+			}
+		}
+	}
+	if _, _, err := prepareComparison(t.Context(), config.Config{Compare: comparisonModels(t, [2]int{1, 0}), MatchRMS: true}); err == nil {
+		t.Fatal("matched silence")
+	}
+}
+
+// Render each factor independently in 128-frame blocks with explicit
+// trailing silence. Check alignment and RMS trim through the stereo callback.
+func TestComparisonFactors(t *testing.T) {
+	path := comparisonModels(t, [2]int{1, 2})[0]
+	dry := dryRiff()
+	for _, factors := range [][2]int{{1, 2}, {2, 4}} {
+		cfg := config.Config{Compare: [2]string{path, path}, CompareFactors: factors}
+		source, c, err := prepareComparison(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := newBypassRoute(1, 0, 512)
+		cb := source(r)
+		r.active.Load().SetMuted(false)
+		for i, f := range factors {
+			if !c.Matched || c.MatchDB[i] > 0 || c.Factors[i] != f || c.Names[i] != filepath.Base(path) {
+				t.Fatal(c.Names, c.MatchDB)
+			}
+			rig := dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}
+			m, err := new(dsp.RigBuilder).PrepareFactor(rig, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.SetMuted(false)
+			delay := 0
+			if f > 1 {
+				delay = 48
+			}
+			want := make([]float32, len(dry)+delay)
+			copy(want, dry)
+			for j := 0; j < len(want); j += 128 {
+				block := want[j:min(j+128, len(want))]
+				if !m.Process(block, block) {
+					t.Fatal("reference failed")
+				}
+			}
+			want = want[delay:]
+			c.Second.Store(i == 1)
+			c.Generation.Add(1)
+			gain := math.Pow(10, c.MatchDB[i]/20)
+			for j := 0; j < len(want); j += 511 {
+				var out [511 * 8]byte
+				n := min(511, len(want)-j)
+				cb(out[:n*8], nil, uint32(n))
+				for k := range n {
+					frame := j + k
+					edge := float32(min(frame, len(want)-1-frame, 240)) / 240
+					expected := float64(want[frame]*edge) * gain
+					got := math.Float32frombits(binary.NativeEndian.Uint32(out[k*8:]))
+					// Allow one float32 rounding at unity after converting trim back from dB.
+					if !(math.Abs(float64(got)-expected) <= 1.2e-7) {
+						t.Fatalf("%dx frame %d got %g want %g", f, frame, got, expected)
+					}
+				}
+			}
+			if c.Frame.Load() != 0 || r.halted() {
+				t.Fatal("loop did not wrap cleanly")
+			}
 		}
 	}
 }

@@ -8,8 +8,8 @@ import (
 	"unsafe"
 
 	"github.com/gen2brain/malgo"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/riff"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/riff"
 )
 
 type riffSource func(*route) malgo.DataProc

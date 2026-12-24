@@ -86,8 +86,9 @@ func Detect(x *[Window]float32) Pitch {
 	prev, norm := 1., 1.
 	var firstPeriod, firstNorm float64
 	limit := maxLag
+	var group lagGroup
 	for lag := 1; lag <= limit; lag++ {
-		d := difference(x, lag)
+		d := group.difference(x, lag)
 		total += d
 		if total == 0 {
 			return Pitch{}
@@ -98,7 +99,7 @@ func Detect(x *[Window]float32) Pitch {
 			// Normalization can move the valley one sample earlier than
 			// the raw minimum. Recenter only if the next sample confirms it.
 			if period == 0 && d < mid && lag < maxLag {
-				right := difference(x, lag+1)
+				right := group.difference(x, lag+1)
 				if d <= right {
 					period = interpolate(lag, mid, d, right, 1)
 				}
@@ -136,13 +137,34 @@ func Detect(x *[Window]float32) Pitch {
 	return Pitch{}
 }
 
-func difference(x *[Window]float32, lag int) float64 {
-	var d float64
-	for i, v := range x[:comparison] {
-		delta := float64(v) - float64(x[i+lag])
-		d += delta * delta
+type lagGroup struct {
+	first int
+	sums  [4]float64
+}
+
+// Compute four adjacent lags together, keeping each sum in sample order.
+// The valley check can look one sample ahead across a group boundary.
+func (g *lagGroup) difference(x *[Window]float32, lag int) float64 {
+	// Overlap the previous group if the final one would exceed maxLag.
+	first := min(lag-(lag-1)%len(g.sums), maxLag-len(g.sums)+1)
+	index := lag - first
+	if g.first == first {
+		return g.sums[index]
 	}
-	return d
+	var a, b, c, d float64
+	for i, v := range x[:comparison] {
+		y := (*[4]float32)(x[i+first:])
+		u := float64(v)
+		da, db := u-float64(y[0]), u-float64(y[1])
+		dc, dd := u-float64(y[2]), u-float64(y[3])
+		a += da * da
+		b += db * db
+		c += dc * dc
+		d += dd * dd
+	}
+	g.first = first
+	g.sums = [4]float64{a, b, c, d}
+	return g.sums[index]
 }
 
 func nearDouble(first, period float64) bool {

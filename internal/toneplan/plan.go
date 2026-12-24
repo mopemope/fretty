@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/assetcredit"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/assetcredit"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 const MaxJSON = assetcredit.MaxJSON
@@ -30,31 +30,36 @@ var (
 
 type Result struct {
 	*GuideResult `json:",inline"`
-	Downloads    []Download    `json:"downloads,omitempty"`
-	Measurements []Measurement `json:"measurements,omitempty"`
-	Batch        string        `json:"batch,omitempty"`
-	Version      int           `json:"version"`
-	Count        int           `json:"count"`
-	Code         string        `json:"code"`
-	Hints        []string      `json:"hints,omitempty"`
-	Assets       []Asset       `json:"assets,omitempty"`
-	Plans        []PlanSpec    `json:"plans,omitempty"`
+	// Pass only PlanResult from guide or compare to evaluate or stage.
+	PlanResult   *Result        `json:"plan_result,omitempty"`
+	History      []HistoryBatch `json:"history,omitempty"`
+	Downloads    []Download     `json:"downloads,omitempty"`
+	Measurements []Measurement  `json:"measurements,omitempty"`
+	Batch        string         `json:"batch,omitempty"`
+	Version      int            `json:"version"`
+	Count        int            `json:"count"`
+	Code         string         `json:"code"`
+	Hints        []string       `json:"hints,omitempty"`
+	Assets       []Asset        `json:"assets,omitempty"`
+	Plans        []PlanSpec     `json:"plans,omitempty"`
 }
 
 func Failure(err error) Result {
 	// Never serialize arbitrary errors, even when they wrap a public code.
 	r := Result{Version: 1, Code: "internal_error"}
 	switch err {
-	case Changed, Unknown, Missing, Unsupported, NoMatch:
+	case Changed, Unknown, Missing, Unsupported, NoMatch, baseUnavailable, outOfRange:
 		r.Code = err.Error()
 		r.Hints = []string{map[error]string{
-			Changed:     "Search again and reselect the current file.",
-			Unknown:     "Confirm whether the capture includes a cabinet.",
-			Missing:     "Select a confirmed cabinet IR for this Head.",
-			Unsupported: "Check model compatibility and Rig settings.",
-			NoMatch:     "Try fewer search terms or check your local folders.",
+			Changed:         "Search again and reselect the current file.",
+			Unknown:         "Confirm whether the capture includes a cabinet.",
+			Missing:         "Select a confirmed cabinet IR for this Head.",
+			Unsupported:     "Check model compatibility and Rig settings.",
+			NoMatch:         "Try fewer search terms or check your local folders.",
+			baseUnavailable: "Check the batch and stage_slot or use the original plan as base.",
+			outOfRange:      "Try a smaller adjustment or choose another base. No changes were made.",
 		}[err]}
-	case baseUnavailable, outOfRange, Invalid, Double, ConfigError, libraryError, importFailed, cancelled:
+	case Invalid, Double, ConfigError, libraryError, importFailed, cancelled:
 		r.Code = err.Error()
 	}
 	return r
@@ -83,8 +88,14 @@ func clean(s string) string                     { return assetcredit.Clean(s) }
 func id(e library.Entry) string                 { return fmt.Sprintf("%x", sha256.Sum256([]byte(e.Path))) }
 func Search(c *library.Catalog, q Query) Result { return SearchLocal(c, q, config.Audio{}) }
 
+// Device names are compared without case so that a lowercased query or
+// metadata field cannot carry an identifier past the guard.
 func mentionsDevice(s string, a config.Audio) bool {
-	return a.InputDevice != "" && strings.Contains(s, a.InputDevice) || a.OutputDevice != "" && strings.Contains(s, a.OutputDevice)
+	if a.InputDevice == "" && a.OutputDevice == "" {
+		return false
+	}
+	s = strings.ToLower(s)
+	return a.InputDevice != "" && strings.Contains(s, strings.ToLower(a.InputDevice)) || a.OutputDevice != "" && strings.Contains(s, strings.ToLower(a.OutputDevice))
 }
 
 func safeField(s string, audio config.Audio) string {
@@ -94,14 +105,40 @@ func safeField(s string, audio config.Audio) string {
 	return clean(s)
 }
 
-func searchFields(e library.Entry, audio config.Audio) []string {
-	field := func(s string) string { return safeField(s, audio) }
-	fields := []string{field(e.Name), field(e.Make), field(e.Gear), field(e.Model)}
+// Keep validation local to one catalog query and one device configuration.
+// Makes, models and tags recur across captures. Names are usually unique.
+type searchFilter struct {
+	audio   config.Audio
+	common  map[string]string
+	scratch []string
+}
+
+func (f *searchFilter) metadata(s string) string {
+	if s == "" {
+		return ""
+	}
+	if v, ok := f.common[s]; ok {
+		return v
+	}
+	v := safeField(s, f.audio)
+	if f.common == nil {
+		f.common = make(map[string]string)
+	}
+	if len(f.common) < 128 {
+		f.common[s] = v
+	}
+	return v
+}
+
+// The returned slice is valid until the next entry.
+func (f *searchFilter) fields(e library.Entry) []string {
+	fields := append(f.scratch[:0], safeField(e.Name, f.audio), f.metadata(e.Make), f.metadata(e.Gear), f.metadata(e.Model))
 	for _, tag := range e.Tags {
-		if t := field(tag); t != "" {
+		if t := f.metadata(tag); t != "" {
 			fields = append(fields, t)
 		}
 	}
+	f.scratch = fields
 	return fields
 }
 
@@ -129,12 +166,13 @@ func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
 	words := strings.Fields(strings.ToLower(q.Query))
 	r := Result{Version: 1, Code: "ok"}
 	miss := NoMatch
+	filter := searchFilter{audio: audio}
 entries:
 	for _, e := range c.Entries {
 		if e.Kind != "nam" && e.Kind != "ir" || q.Kind != "" && q.Kind != e.Kind {
 			continue
 		}
-		fields := searchFields(e, audio)
+		fields := filter.fields(e)
 		text := strings.ToLower(strings.Join(fields, " "))
 		for _, w := range words {
 			if !strings.Contains(text, w) {

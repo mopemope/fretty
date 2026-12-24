@@ -10,8 +10,10 @@ At 48 kHz, room and reverb allow 96,000 samples per channel. Cab and unspecified
 
 ## Convolution
 
-Cab and unspecified IRs with at least 512 samples per channel can use the same partitioned FFT as Room and Reverb. The first 128 samples use direct convolution so the FFT adds no delay. Pure delays stay direct to preserve exact silence around the delayed sample. Automatic branch alignment measures the full impulse response before this optimization.
+Cab and unspecified IRs with at least 384 samples per channel can use the same partitioned FFT as Room and Reverb. The first 128 samples use direct convolution so the FFT adds no delay. Pure delays stay direct to preserve exact silence around the delayed sample. Automatic branch alignment measures the full impulse response before this optimization.
 
-Room and Reverb have priority within the 8 MiB per-Rig budget for partitioned processing. If a Cab stage does not fit, it keeps direct convolution. A mono IR after a stereo merge needs two independent histories.
+Room and Reverb have first priority within the 8 MiB per-Rig budget for partitioned processing. The Rig then considers Cabs of 512 samples or more, followed by those with 384–511 samples, in stage order within each group. If a Cab stage does not fit, it keeps direct convolution. A mono IR after a stereo merge needs two independent histories.
+
+For Room or Reverb at 16,384 samples or more, the first three FFT partitions cover samples 128–511. The remaining partitions use 512-sample hops. Both sizes spread the sums over 64-frame chunks. Each stereo pair uses the same layout. If the extra buffers exceed the remaining budget after reserving all rooms, the stage keeps 128-sample hops throughout.
 
 See [historical convolution benchmarks](history-room-ir.md).

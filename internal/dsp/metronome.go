@@ -4,14 +4,15 @@ import "math"
 
 const (
 	beatUnits    = 48000 * 60
-	clickSamples = 960 // 20 ms at 48 kHz
-	drumLevel    = 4   // +12 dB for the kit and its count-in
+	clickSamples = 960  // 20 ms at 48 kHz
+	clickPeak    = .032 // Downbeat peak of clickWaves(1)
+	drumLevel    = 4    // +12 dB for the kit and its count-in
 )
 
 // Boost the standalone click by 15.6 dB. Keep the lead-in matched to the
-// drum kit at the selected drum level.
+// drum kit at the selected drum level: its downbeat peaks with the kick.
 var clicks = clickWaves(6)
-var countInClicks = clickWaves(1)
+var countInClicks = clickWaves(kickLevel / clickPeak)
 
 // A cosine burst with a decaying envelope. Index zero is the downbeat.
 func clickWaves(level float64) [2][clickSamples]float32 {
@@ -19,7 +20,7 @@ func clickWaves(level float64) [2][clickSamples]float32 {
 	for k, hz := range []float64{1800, 1200} {
 		for i := range waves[k] {
 			decay := 1 - float64(i)/float64(len(waves[k]))
-			waves[k][i] = float32(level * (.032 - .012*float64(k)) * decay * decay * math.Cos(2*math.Pi*hz*float64(i)/48000))
+			waves[k][i] = float32(level * (clickPeak - .012*float64(k)) * decay * decay * math.Cos(2*math.Pi*hz*float64(i)/48000))
 		}
 	}
 	return waves
@@ -27,6 +28,7 @@ func clickWaves(level float64) [2][clickSamples]float32 {
 
 type metronome struct {
 	rock             rockPattern
+	limited          bool
 	session          uint32
 	level            float32
 	phase, beat, pos int
@@ -69,18 +71,22 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 		}
 		click := clicks[wave][m.pos] * m.level
 		m.pos++
-		dst[i] = addClick(x, click)
+		dst[i] = m.addClick(x, click)
 		if right != nil {
-			right[i] = addClick(right[i], click)
+			right[i] = m.addClick(right[i], click)
 		}
 	}
 }
 
 // Preserve guitar clipping and never create a new full-scale peak.
-func addClick(x, click float32) float32 {
+func (m *metronome) addClick(x, click float32) float32 {
 	const ceiling float32 = 1 - 1.0/(1<<24)
 	if x < -ceiling || x > ceiling {
 		return x
 	}
-	return max(-ceiling, min(ceiling, x+click))
+	sum := x + click
+	if sum > ceiling || sum < -ceiling {
+		m.limited = true
+	}
+	return max(-ceiling, min(ceiling, sum))
 }

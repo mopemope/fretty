@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 func downloadFixture(t *testing.T) (string, []byte) {

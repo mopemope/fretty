@@ -6,10 +6,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/riff"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/riff"
 )
 
 func TestStyleGuide(t *testing.T) {
@@ -33,6 +33,14 @@ func TestStyleGuide(t *testing.T) {
 	}
 	if r.Measurements[0].Left == r.Measurements[1].Left || r.Measurements[0].Left == r.Measurements[2].Left {
 		t.Fatal(r.Measurements)
+	}
+	if r.Measurements[2].Relative != nil || r.Measurements[0].Settings.Gate != -48 || r.Measurements[2].Settings.Gate != 0 {
+		t.Fatal(r.Measurements)
+	}
+	for _, m := range r.Measurements[:2] {
+		if m.Relative == nil || m.Relative.Reference != 3 {
+			t.Fatal(m)
+		}
 	}
 	for _, m := range r.Measurements {
 		t.Logf("left %+v", m.Left)
@@ -132,7 +140,7 @@ func TestMetalBlockSplits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dry := riff.Dry()
+	dry := riff.Extended()
 	renderBlocks := func(sizes ...int) []float32 {
 		ready, err := library.Prepare(library.Clone(p))
 		if err != nil {

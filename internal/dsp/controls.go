@@ -1,6 +1,7 @@
 package dsp
 
 import (
+	"fmt"
 	"math"
 	"sync/atomic"
 )
@@ -13,6 +14,8 @@ const (
 // Controls is the part of Mono shared with the UI. Its zero value is
 // muted at unity gain. Do not copy after first use.
 type Controls struct {
+	factor          int
+	request         string
 	oversampleDelay int // immutable after preparation
 	effects         atomic.Pointer[plan]
 	corrections     [8]Correction
@@ -23,6 +26,24 @@ type Controls struct {
 	rhythmGains     atomic.Uint32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
+	backend         string // immutable after model preparation
+}
+
+func (c *Controls) OversampleFactor() int  { return max(1, c.factor) }
+func (c *Controls) QualityRequest() string { return c.request }
+
+// SetQualityRequest is called on private playback instances before publication.
+func (c *Controls) SetQualityRequest(mode string) { c.request = mode }
+
+func (c *Controls) QualityLabel() string {
+	factor := c.OversampleFactor()
+	if c.request == "auto" {
+		return fmt.Sprintf("Auto→%dx", factor)
+	}
+	if c.request != "" && factor == 1 {
+		return c.request + "x→1x"
+	}
+	return fmt.Sprintf("%dx", factor)
 }
 
 // Each signed dB value occupies one byte. Zero represents immediate unity.
@@ -174,4 +195,60 @@ func (c *Controls) ContinueTuner(previous uint64) {
 func (c *Controls) GainTargets() (inputDB, outputDB int) {
 	pair := c.gains.Load()
 	return int(int8(pair)), int(int8(pair >> 8))
+}
+
+// NAMBackend is empty for a signal path without a NAM.
+func (c *Controls) NAMBackend() string { return c.backend }
+
+// Keep the reason alongside the gain in the control snapshot. Zero dB
+// can mean a valid match, a missing reference or a rejected boost.
+type inputTrim uint8
+
+const (
+	trimUnavailable inputTrim = iota
+	trimNoModel
+	trimNoDevice
+	trimExplicit
+	trimInvalid
+	trimLimit
+	trimAuto
+)
+
+func initialTrim(ref *float64, explicit bool) inputTrim {
+	if explicit {
+		return trimExplicit
+	}
+	if ref == nil {
+		return trimNoModel
+	}
+	return trimNoDevice
+}
+
+// InputTrimLabel describes stage 1, independently of the global input knob.
+func (c *Controls) InputTrimLabel() string {
+	p := c.effects.Load()
+	if p == nil || p.trim == trimUnavailable {
+		return ""
+	}
+	b := p.Blocks[0]
+	switch {
+	case b.Bypass:
+		return "Bypassed"
+	case b.Mix == 0:
+		return "Dry mix"
+	case p.trim == trimExplicit:
+		return fmt.Sprintf("Calibrated %+.2f dB", c.corrections[0].Input)
+	case b.InDB != 0:
+		return fmt.Sprintf("Manual %+d dB", b.InDB)
+	case p.trim == trimNoModel:
+		return "No NAM ref"
+	case p.trim == trimNoDevice:
+		return "No device ref"
+	case p.trim == trimInvalid:
+		return "Invalid reference"
+	case p.trim == trimLimit:
+		return "Over +12 dB limit"
+	default:
+		return fmt.Sprintf("Auto %+.2f dB", p.autoDB)
+	}
 }

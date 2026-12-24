@@ -16,8 +16,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 const (
@@ -41,6 +41,15 @@ type rigReference struct {
 	InputDB  *int    `json:"input_db"`
 	OutputDB *int    `json:"output_db"`
 	Rig      dsp.Rig `json:"rig"`
+}
+
+// mayHoldRigs reports a symbolic link named like a Rig or pointing to a folder.
+func mayHoldRigs(path string) bool {
+	if isRigBackupName(path) {
+		return true
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 type RestoreReference struct {
@@ -70,8 +79,12 @@ func BackupRigs(cfg config.Config, name, out string) error {
 			return err
 		}
 		for _, excluded := range catalog.Exclusions {
-			if excluded.Reason == unreadableDirectory {
+			if excluded.Reason == unreadableDirectory || excluded.Reason == depthLimitExceeded {
 				return fmt.Errorf("Cannot inspect folder %q: %s", catalog.RelativePath(excluded.Path), excluded.Reason)
+			}
+			// A linked folder or Rig file would also be omitted silently.
+			if excluded.Reason == symbolicLink && mayHoldRigs(excluded.Path) {
+				return fmt.Errorf("Cannot inspect %q: %s", catalog.RelativePath(excluded.Path), excluded.Reason)
 			}
 			if excluded.Kind != "rig" {
 				continue
@@ -353,6 +366,9 @@ func (b rigBackup) validate() error {
 				!backupText(b.License) || !publicBackupSource(b.Source) ||
 				b.Calibrate || b.SendCalibrated || len(b.Tags) != 0 {
 				return errors.New("Invalid Rig backup stage reference")
+			}
+			if err := config.ValidateBlockRole(b.Kind, b.Role); err != nil {
+				return fmt.Errorf("%q stage %q: %w", ref.Path, b.ID, err)
 			}
 		}
 	}

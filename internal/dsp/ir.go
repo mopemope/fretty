@@ -29,6 +29,10 @@ func decodeIR(w []byte) ([][]float32, error) {
 	return decodeWave(w, maxTaps)
 }
 func decodeWave(w []byte, limit int) ([][]float32, error) {
+	return decodeSamples(w, limit, false)
+}
+
+func decodeSamples(w []byte, limit int, di bool) ([][]float32, error) {
 	le := binary.LittleEndian
 	if len(w) < 12 || string(w[:4]) != "RIFF" || string(w[8:12]) != "WAVE" || uint64(le.Uint32(w[4:])) != uint64(len(w)-8) {
 		return nil, errWave
@@ -57,17 +61,28 @@ func decodeWave(w []byte, limit int) ([][]float32, error) {
 		}
 		rest = rest[end:]
 	}
-	if len(format) != 16 && !(len(format) == 18 && le.Uint16(format[16:]) == 0) {
+	// Some recorders wrap even mono PCM24 in WAVE_FORMAT_EXTENSIBLE.
+	// Only accept full-width PCM/float subtypes for explicitly selected DI.
+	var kind uint16
+	if di && len(format) == 40 && le.Uint16(format) == 0xfffe {
+		if le.Uint16(format[16:]) != 22 || le.Uint16(format[18:]) != le.Uint16(format[14:]) ||
+			string(format[26:]) != "\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71" {
+			return nil, errWave
+		}
+		kind = le.Uint16(format[24:])
+	} else if len(format) != 16 && !(len(format) == 18 && le.Uint16(format[16:]) == 0) {
 		return nil, errWave
+	} else {
+		kind = le.Uint16(format)
 	}
-	kind, bits := le.Uint16(format), le.Uint16(format[14:])
+	bits := le.Uint16(format[14:])
 	if !(kind == 1 && (bits == 16 || bits == 24) || kind == 3 && bits == 32) {
 		return nil, errWave
 	}
 	width := int(bits / 8)
 	channels := int(le.Uint16(format[2:]))
 	stride := channels * width
-	if (channels != 1 && channels != 2) || le.Uint32(format[4:]) != 48000 || le.Uint32(format[8:]) != 48000*uint32(stride) || int(le.Uint16(format[12:])) != stride || len(data) == 0 || len(data)%stride != 0 {
+	if (channels != 1 && (di || channels != 2)) || le.Uint32(format[4:]) != 48000 || le.Uint32(format[8:]) != 48000*uint32(stride) || int(le.Uint16(format[12:])) != stride || len(data) == 0 || len(data)%stride != 0 {
 		return nil, errWave
 	}
 	if len(data)/stride > limit {
@@ -97,7 +112,53 @@ func decodeWave(w []byte, limit int) ([][]float32, error) {
 	return planes, nil
 }
 
+// dot16 adds a nonempty FIR to 16 adjacent sums. The history must
+// contain at least len(taps)+15 samples in newest-first order.
+var dot16 func(sum *firSums, taps, history []float32)
+
+type firSums [16]float64
+
+// limit is the number of contiguous samples left in both the input
+// and the ring. Only the 16-sample path requires AVX2.
+func firGroup(limit int) int {
+	switch {
+	case limit >= 16 && dot16 != nil:
+		return 16
+	case limit >= 4:
+		return 4
+	default:
+		return 1
+	}
+}
+
+// add accumulates a group in newest-first order. Keeping each sum
+// in float64 lets the decimator insert its center tap between calls.
+func (s *firSums) add(n int, taps, h []float32) {
+	switch n {
+	case 16:
+		dot16(s, taps, h)
+	case 4:
+		a, b, c, d := s[0], s[1], s[2], s[3]
+		for j, k := range taps {
+			v := (*[4]float32)(h[j:])
+			t := float64(k)
+			a += t * float64(v[0])
+			b += t * float64(v[1])
+			c += t * float64(v[2])
+			d += t * float64(v[3])
+		}
+		s[0], s[1], s[2], s[3] = a, b, c, d
+	case 1:
+		sum := s[0]
+		for j, k := range taps {
+			sum += float64(k) * float64(h[j])
+		}
+		s[0] = sum
+	}
+}
+
 type fir struct {
+	sum           firSums
 	tail          *fftTail
 	length        int
 	taps, history []float32
@@ -108,8 +169,48 @@ func newFIR(taps []float32) *fir {
 	return &fir{length: len(taps), taps: taps, history: make([]float32, 2*len(taps))}
 }
 
-// Mirror the ring so that each dot product reads a contiguous window.
+// Compute adjacent outputs in groups of 16 (AVX2) or four. Each sum
+// keeps the original tap order. Mirror the newest inputs only after
+// the group has consumed all the samples it needs from the old mirror.
 func (f *fir) process(x []float32) {
+	n := len(f.taps)
+	if n < 4 {
+		f.scalar(x)
+		return
+	}
+	for len(x) >= 4 {
+		if f.pos == 0 {
+			f.pos = n
+		}
+		if f.pos < 4 {
+			// Finish the ring before placing a group contiguously.
+			m := f.pos
+			f.scalar(x[:m])
+			x = x[m:]
+			continue
+		}
+		m := firGroup(min(len(x), f.pos))
+		f.pos -= m
+		h := f.history[f.pos : f.pos+n+m-1]
+		for i, v := range x[:m] {
+			h[m-1-i] = v
+		}
+		clear(f.sum[:m])
+		f.sum.add(m, f.taps, h)
+		copy(f.history[f.pos+n:], h[:m])
+		for i, v := range x[:m] {
+			y := f.sum[m-1-i]
+			if f.tail != nil {
+				y += f.tail.step(v)
+			}
+			x[i] = float32(y)
+		}
+		x = x[m:]
+	}
+	f.scalar(x)
+}
+
+func (f *fir) scalar(x []float32) {
 	n := len(f.taps)
 	for i, v := range x {
 		if f.pos == 0 {
@@ -127,4 +228,19 @@ func (f *fir) process(x []float32) {
 		}
 		x[i] = float32(sum)
 	}
+}
+
+// ReadDI accepts an explicitly selected dry guitar take. Reject stereo
+// (including final mix recordings) rather than guessing a capture channel.
+func ReadDI(path string) ([]float32, error) {
+	const frames = 30 * 48000
+	data, err := readAsset(path, 4*frames+65536, errors.New("Dry WAV too large (30 seconds maximum)"))
+	if err != nil {
+		return nil, err
+	}
+	channels, err := decodeSamples(data, frames, true)
+	if err != nil || len(channels) != 1 {
+		return nil, errors.New("Use a 48 kHz mono dry WAV up to 30 seconds (PCM16, PCM24 or float32)")
+	}
+	return channels[0], nil
 }

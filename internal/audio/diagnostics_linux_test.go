@@ -15,9 +15,9 @@ import (
 	"time"
 
 	"github.com/gen2brain/malgo"
-	"github.com/mopemope/fretty.go/internal/config"
-	compare "github.com/mopemope/fretty.go/internal/diagnostics"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	compare "github.com/mopemope/fretty/internal/diagnostics"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func TestDiagnosticsClock(t *testing.T) {
@@ -317,28 +317,39 @@ func TestDiagnosticsCompareOversampling(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		preset  config.Preset
-		request bool
+		request string
 		result  admission
 		want    string
 	}{
-		{"default", nam, false, unassessed, "1x→1x"},
-		{"single", nam, true, admitted, "2x→2x"},
-		{"rig", config.Preset{Rig: &rig}, true, admitted, "2x→2x"},
-		{"budget", nam, true, overBudget, "2x→1x/over_budget"},
-		{"unknown", config.Preset{Rig: &rig}, true, unassessed, "2x→1x/unassessed"},
-		{"ir", config.Preset{Rig: &ir}, true, unassessed, "2x→—/no_nam"},
+		{"default", nam, "", unassessed, "1x→1x"},
+		{"high", nam, "4", admitted, "4x→4x"},
+		{"high fallback", nam, "4", overBudget, "4x→1x/over_budget"},
+		{"auto", nam, "auto", admitted, "Auto→4x"},
+		{"lower", nam, "auto", admitted, "Auto→2x/over_budget"},
+		{"fallback", nam, "auto", overBudget, "Auto→1x/over_budget"},
+		{"single", nam, "2", admitted, "2x→2x"},
+		{"rig", config.Preset{Rig: &rig}, "2", admitted, "2x→2x"},
+		{"budget", nam, "2", overBudget, "2x→1x/over_budget"},
+		{"unknown", config.Preset{Rig: &rig}, "2", unassessed, "2x→1x/unassessed"},
+		{"ir", config.Preset{Rig: &ir}, "2", unassessed, "2x→—/no_nam"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := config.Config{Preset: tc.preset, Oversample: tc.request, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
 			d := newDiagnostics(cfg, true)
-			m, err := prepareFixed(t.Context(), cfg, d, func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
-				if !tc.request || tc.preset.Rig == &ir {
+			m, err := prepareFixed(t.Context(), cfg, d, func(_ context.Context, probe *dsp.Mono, _ config.Audio) (admission, error) {
+				if tc.name == "lower" && probe.OversampleFactor() == 4 {
+					return overBudget, nil
+				}
+				if tc.request == "" || tc.preset.Rig == &ir {
 					t.Fatal("unexpected budget check")
 				}
 				return tc.result, nil
 			})
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.preset.Rig == &ir && m.QualityRequest() != "" {
+				t.Fatal("IR-only Rig advertised NAM processing")
 			}
 			if (m.OversampleDelay() > 0) != (tc.result == admitted) {
 				t.Fatal("wrong playback topology")
@@ -394,7 +405,7 @@ func nullDiagnostic(t *testing.T, a config.Audio, m *dsp.Mono, d *diagnostics) {
 
 func TestDiagnosticsCompareModelFailure(t *testing.T) {
 	path := t.TempDir() + "/report"
-	cfg := config.Config{Preset: config.Preset{ModelFile: path + ".missing"}, Oversample: true, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
+	cfg := config.Config{Preset: config.Preset{ModelFile: path + ".missing"}, Oversample: "2", Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
 	if err := runWith(t.Context(), cfg, nil, io.Discard, false, path, nil, nil); err == nil {
 		t.Fatal("missing model")
 	}
@@ -407,7 +418,7 @@ func TestDiagnosticsCompareModelFailure(t *testing.T) {
 func TestDiagnosticsCompareIRStartup(t *testing.T) {
 	rig := testRig(t, 1, 1)
 	rig.Blocks = rig.Blocks[1:]
-	cfg := config.Config{Preset: config.Preset{Rig: &rig}, Oversample: true, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
+	cfg := config.Config{Preset: config.Preset{Rig: &rig}, Oversample: "2", Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128}}
 	path := t.TempDir() + "/report"
 	stop := errors.New("stop before opening device")
 	start := func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis, *recorder) (*stream, error) {

@@ -21,7 +21,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 const (
@@ -157,25 +157,6 @@ func parseSetupDevices(data []byte, kind string) ([]setupDevice, error) {
 	return devices, nil
 }
 
-func existingSetup(stdout io.Writer) (bool, error) {
-	path, err := config.DefaultPath()
-	if errors.Is(err, config.ErrNoConfig) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	cfg, err := config.LoadResolved(path)
-	if err == nil {
-		err = cfg.Audio.ValidatePlayback()
-	}
-	if err != nil {
-		return false, fmt.Errorf("Existing configuration %q needs attention: %w", path, err)
-	}
-	_, err = fmt.Fprintf(stdout, "Using existing configuration %q.\n%s\n", path, setupPlayback)
-	return true, err
-}
-
 func runSetup(in *os.File, stdout, stderr io.Writer) int {
 	err := setupTerminal(in, stdout)
 	if errors.Is(err, errSetupCanceled) {
@@ -198,10 +179,7 @@ func setupTerminal(in *os.File, stdout io.Writer) error {
 	if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(in.Fd()) {
 		return errors.New("config setup requires an interactive terminal on stdin and stdout")
 	}
-	if exists, err := existingSetup(out); exists || err != nil {
-		return err
-	}
-	path, err := config.UserPath()
+	setup, err := config.PrepareSetup()
 	if err != nil {
 		return err
 	}
@@ -215,24 +193,32 @@ func setupTerminal(in *os.File, stdout io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	audio, err := setupTerminalChoices(ctx, in, out, path, inputs, outputs)
+	audio, err := setupTerminalChoices(ctx, in, out, setup, inputs, outputs)
 	if err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
 		return errSetupCanceled
 	}
-	if err := config.SaveSetupContext(ctx, path, audio); err != nil {
+	changed, err := setup.Save(ctx, audio)
+	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return errSetupCanceled
 		}
-		return fmt.Errorf("Could not create configuration %q: %w", path, err)
+		return fmt.Errorf("Could not save configuration %q: %w", setup.Path, err)
 	}
-	fmt.Fprintf(out, "Saved BYPASS configuration to %q.\n%s\n", path, setupPlayback)
+	switch {
+	case !changed:
+		fmt.Fprintf(out, "No changes to %q.\n", setup.Path)
+	case setup.Current != nil:
+		fmt.Fprintf(out, "Updated audio devices in %q. Other settings unchanged.\n%s\n", setup.Path, setupPlayback)
+	default:
+		fmt.Fprintf(out, "Saved BYPASS configuration to %q.\n%s\n", setup.Path, setupPlayback)
+	}
 	return nil
 }
 
-func setupTerminalChoices(ctx context.Context, in, out *os.File, path string, inputs, outputs []setupDevice) (audio config.Audio, err error) {
+func setupTerminalChoices(ctx context.Context, in, out *os.File, setup config.Setup, inputs, outputs []setupDevice) (audio config.Audio, err error) {
 	state, err := term.MakeRaw(in.Fd())
 	if err != nil {
 		return audio, err
@@ -246,7 +232,7 @@ func setupTerminalChoices(ctx context.Context, in, out *os.File, path string, in
 	// The CLI exits on cancellation, including when the terminal read is blocked.
 	// This reader cannot publish a config, even if input arrives after a signal.
 	go func() {
-		audio, err := setupWizard(in, setupTerminalOutput{out}, path, inputs, outputs)
+		audio, err := setupWizard(in, setupTerminalOutput{out}, setup, inputs, outputs)
 		done <- selection{audio, err}
 	}()
 	select {
@@ -267,12 +253,34 @@ func (out setupTerminalOutput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func setupWizard(in io.Reader, out io.Writer, path string, inputs, outputs []setupDevice) (config.Audio, error) {
+func setupWizard(in io.Reader, out io.Writer, setup config.Setup, inputs, outputs []setupDevice) (config.Audio, error) {
 	keys := &setupInput{reader: bufio.NewReader(in)}
 	inputLabels, outputLabels := deviceLabels(inputs), deviceLabels(outputs)
+	currentInput, currentChannel, currentOutput := -1, -1, -1
+	rate, frames, mode := config.DefaultSampleRateHz, config.DefaultBlockFrames, "BYPASS"
+	if cfg := setup.Current; cfg != nil {
+		currentInput = slices.IndexFunc(inputs, func(d setupDevice) bool { return d.Name == cfg.Audio.InputDevice })
+		currentOutput = slices.IndexFunc(outputs, func(d setupDevice) bool { return d.Name == cfg.Audio.OutputDevice })
+		currentChannel = cfg.Audio.InputChannel
+		rate, frames = cfg.Audio.SampleRateHz, cfg.Audio.BlockFrames
+		if cfg.ModelFile != "" {
+			mode = "NAM"
+		}
+		var intro strings.Builder
+		fmt.Fprintf(&intro, "Editing %q. Only audio devices and the input channel can change.\n", setup.Path)
+		if currentInput < 0 {
+			fmt.Fprintf(&intro, "Saved input %q is unavailable. Choose an input.\n", cfg.Audio.InputDevice)
+		}
+		if currentOutput < 0 {
+			fmt.Fprintf(&intro, "Saved output %q is unavailable. Choose a stereo output.\n", cfg.Audio.OutputDevice)
+		}
+		if _, err := io.WriteString(out, intro.String()); err != nil {
+			return config.Audio{}, err
+		}
+	}
 selectDevices:
 	for {
-		input, err := setupSelect(keys, out, "Audio input", inputLabels)
+		input, err := setupSelect(keys, out, "Audio input", inputLabels, currentInput)
 		if err != nil {
 			return config.Audio{}, err
 		}
@@ -282,11 +290,11 @@ selectDevices:
 		for i := range channels {
 			channels[i] = fmt.Sprintf("Channel %d", i+1)
 		}
-		channel, err := setupSelect(keys, out, "Input channel", channels)
+		channel, err := setupSelect(keys, out, "Input channel", channels, currentChannel)
 		if err != nil {
 			return config.Audio{}, err
 		}
-		output, err := setupSelect(keys, out, "Stereo output", outputLabels)
+		output, err := setupSelect(keys, out, "Stereo output", outputLabels, currentOutput)
 		if err != nil {
 			return config.Audio{}, err
 		}
@@ -294,11 +302,16 @@ selectDevices:
 		if err := audio.ValidatePlayback(); err != nil {
 			return config.Audio{}, err
 		}
-		_, err = fmt.Fprintf(out, "\nReview & save\n  File %q\n  Input %s\n  Channel %d (input_channel = %d)\n  Output %s\n  %d Hz / %d frames / BYPASS\n",
-			path, inputLabels[input], channel+1, channel, outputLabels[output],
-			config.DefaultSampleRateHz, config.DefaultBlockFrames)
+		_, err = fmt.Fprintf(out, "\nReview & save\n  File %q\n  Input %s\n  Channel %d (input_channel = %d)\n  Output %s\n  %d Hz / %d frames / %s\n",
+			setup.Path, inputLabels[input], channel+1, channel, outputLabels[output],
+			rate, frames, mode)
 		if err != nil {
 			return config.Audio{}, err
+		}
+		if cfg := setup.Current; cfg != nil && cfg.Audio.AutoNAMDBu != nil && (input != currentInput || channel != currentChannel) {
+			if _, err := fmt.Fprintf(out, "  Keeping auto_nam_dbu = %g. Check the calibration for this input and gain before playing.\n", *cfg.Audio.AutoNAMDBu); err != nil {
+				return config.Audio{}, err
+			}
 		}
 		for {
 			if _, err := fmt.Fprint(out, "Enter to save, b + Enter to reselect devices, Esc to cancel: "); err != nil {
@@ -330,25 +343,39 @@ func deviceLabels(devices []setupDevice) []string {
 	return labels
 }
 
-func setupSelect(keys *setupInput, out io.Writer, title string, labels []string) (int, error) {
+func setupSelect(keys *setupInput, out io.Writer, title string, labels []string, current int) (int, error) {
 	var menu strings.Builder
 	fmt.Fprintf(&menu, "\n%s\n", title)
 	for i, label := range labels {
+		if i == current {
+			label += " [current]"
+		}
 		fmt.Fprintf(&menu, "  %d. %s\n", i+1, label)
 	}
 	if _, err := io.WriteString(out, menu.String()); err != nil {
 		return 0, err
 	}
+	keep := current >= 0 && current < len(labels)
+	prompt := fmt.Sprintf("Enter a number (1–%d), then Enter. Esc cancels: ", len(labels))
+	if keep {
+		prompt = fmt.Sprintf("Enter to keep %d, or type a number (1–%d) then Enter. Esc cancels: ", current+1, len(labels))
+	}
 	for {
-		if _, err := fmt.Fprintf(out, "Enter a number (1–%d), then Enter. Esc cancels: ", len(labels)); err != nil {
+		if _, err := io.WriteString(out, prompt); err != nil {
 			return 0, err
 		}
 		value, err := keys.line(out, false)
 		if err != nil {
 			return 0, err
 		}
+		if value == "" && keep {
+			return current, nil
+		}
 		if n, err := strconv.Atoi(value); err == nil && n >= 1 && n <= len(labels) {
 			return n - 1, nil
+		}
+		if _, err := fmt.Fprintf(out, "Invalid selection. Choose 1–%d.\n", len(labels)); err != nil {
+			return 0, err
 		}
 	}
 }

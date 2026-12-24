@@ -13,9 +13,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 // stageAI stages three proposals over one synthetic NAM in a temp cache.
@@ -660,5 +661,16 @@ func TestAISelectionAndSave(t *testing.T) {
 		if strings.Contains(panelView(t, p, "File exists"), "Saved 試奏") {
 			t.Fatal(p.View().Content)
 		}
+	}
+}
+
+// Rig files may spell a hash in upper case; it names the same asset.
+func TestSameAssetsIgnoresHashCase(t *testing.T) {
+	hash := strings.Repeat("ab", 32)
+	preset := func(h string) config.Preset {
+		return config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{{Kind: "nam", SHA256: h}}}}
+	}
+	if !sameAssets(preset(hash), preset(strings.ToUpper(hash))) || sameAssets(preset(hash), preset(strings.Repeat("cd", 32))) {
+		t.Fatal("hash comparison")
 	}
 }

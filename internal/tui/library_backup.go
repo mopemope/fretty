@@ -1,6 +1,6 @@
 package tui
 
-import "github.com/mopemope/fretty.go/internal/config"
+import "github.com/mopemope/fretty/internal/config"
 
 func (b *browser) offerRecovery() {
 	q, index, err := b.session.ReadBackup()

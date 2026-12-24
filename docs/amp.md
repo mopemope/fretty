@@ -1,0 +1,162 @@
+# Amp controls
+
+[Startup checks](../README.md#play-through-your-own-hardware) · [Knobs](#gate-and-eq) · [Chain](#chain) · [Pedals](#place-pedals-before-and-after-the-amp) · [Cabinet](#add-a-cabinet-to-a-standalone-nam) · [Save](#save-the-current-amp-sound-as-a-rig) · [Undo](#undo-and-redo)
+
+On **Amp**, start at the top to choose a sound. Use the lower controls while playing. Try the layout with `make demo` for a silent session. Model loading needs a Tones-enabled session such as `fretty tui`.
+
+| Area | What to look for |
+|---|---|
+| **SOUND** | Open **o Tones** to select a model. In a Rig Library session, **F11 Rigs** recalls a slot live during a rhythm or muted otherwise, **F12 Play** enables [F2–F4 quick recall](rig.md#rig-slots) and **i** opens Library muted. The model name stays visible during bypass. **Dry BYPASS** means you hear the dry signal when live. |
+| **Tone Down** | With a NAM or Rig on Amp or Play, tap `j` to lower all strings by a half step, again for a full step and once more to turn it off. [Read the header and check the shortcut](pitch-shift.md#tone-down). |
+| **RIG** | Follow the signal from left to right. Longer chains and parallel branches can use a list. Check on/off state, Mix and, when space allows, Gate and master EQ. With a Rig, use `e` to edit. |
+| **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
+| **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
+
+An 80×24 terminal fits the main sections. Compact layouts down to 38×10 prioritize mute status, warnings, meters and controls over section headings and extra hints.
+
+## Navigation
+
+**Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. On a Rig the menu starts on the current panel. On a standalone input Amp it starts on **Tones**. From the Amp menu, F12 toggles Play and F10 opens Rhythm when available. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
+
+**For Help**, press `?` to read the current panel’s keys. Press `/` to find shortcuts. Mute before typing. Muting stops recording. Esc leaves the search, then `?` or Esc closes Help.
+
+Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. Applied changes stay in effect. In Amp, Esc releases a knob selection or leaves **F12 Play** without ending the session. In standalone Compare, Esc quits. Use `q` to quit outside text entry. Amp asks before discarding unsaved edits. Library and Preview keep their own controls.
+
+- **Help** outside search allows `m` to mute and `q` to quit. Close Help before pressing `u` to unmute. Ctrl+C exits immediately.
+- **Rig edit** cycles through Rig → Gate → EQ → Master → Amp with `e`. Select a field with ↑/↓ or Tab, change it with ←/→ and select stages with `j` or `l`. When the list fits, the arrow marks the active field. Smaller views show its position and the total field count.
+- **Library** opens muted with `i`. Use `g` to stay live when already unmuted with live switching available. Press `m` before typing. Esc cancels search. At the discard prompt, `y` discards and `n` or Esc cancels. Preview uses `y` to keep or `n` to revert.
+- See [Playing and recording](playing.md) for level resets, Tuner, Rhythm, recording and Compare. See [My Tones](models.md) for loading sounds and comparing AI candidates.
+
+## Gain A/B
+
+Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp first. **Gain A/B** works with a NAM, a Rig or the silent demo. A saved Rig restores both INPUT/OUTPUT pairs and selects the one active at save time. Older Rigs without A/B data start on A with identical values in B. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
+
+1. On Amp, press `a` if needed to select B. Press ↓ for OUTPUT and tap ← six times to lower B by 6 dB.
+2. Press `a` again to compare with A. Use ↑ to adjust INPUT before the effects. Gate, EQ and stage settings stay the same.
+3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Demo saves last for the session.
+
+## Gate and EQ
+
+Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model and the three EQ bands follow it. These settings last for the current sound. Loading a new capture resets them. Gain A/B switches only the input and output gains.
+
+**Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for Bass, `3` for Middle or `4` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
+
+### Adjust the noise gate
+
+On a Rig, press `e` until you reach Gate. Set Threshold just above the idle noise and check that quiet notes still open the gate. The detector follows the signal after INPUT gain. It starts counting Hold once the level drops 5 dB below Threshold.
+
+A closed gate ignores isolated one-sample spikes. Within three samples, one must reach Threshold and a second must reach the closing level. This can delay opening by up to two samples (42 µs at 48 kHz) for a qualifying pick. Very short isolated sounds may stay attenuated. The gate cannot remove hum while you play.
+
+- Increase Hold if low notes break up. Changing Hold uses the time already spent below the closing level.
+- Increase Release for a longer fade after Hold. Shorten it for tighter stops.
+- Range sets the final attenuation. Try a smaller value if complete silence sounds abrupt. At 0 dB the signal passes unchanged while detection continues. Live Range changes blend over 5 ms.
+
+## Check the input and cabinet
+
+Look next to **MODEL** or open **? Help** on Amp and press **End** for the full status. Global dry bypass hides these details.
+
+- **IN 1** describes the first serial NAM. **Auto +0.00 dB** means the device and NAM references agree. **Manual** shows the stage IN overriding auto trim. **Calibrated** shows explicit Rig input correction, which can coexist with manual gain.
+- **No NAM ref** or **No device ref** identifies missing calibration data. Only set `audio.auto_nam_dbu` from a measurement at the current hardware gain. **Over +12 dB limit** means automatic trim was skipped because the positive input and output corrections together would exceed the boost limit.
+- **Double Cab** means at least two active cabinet stages share a path. Check the NAM role before adding an IR. **NAM cab?** or **NAM cab unknown** means the capture's cabinet status is unconfirmed. **Mixed** indicates some dry signal remains. Use the [offline sound check](rig.md#offline-sound-check) to look for phase cancellation.
+
+## Mix
+
+**x Mix** on the standard Amp screen and in the demo replaces the knob strip with the loaded pedal, amp and Cab IR stages. Each stage has its own IN gain, OUT gain and wet MIX. The main INPUT and OUTPUT gains stay independent. Turn off global bypass first.
+
+- Choose a row with ↑/↓ and a column with Tab or Shift+Tab. Adjust with ←/→ in 1 dB steps (−60 to +12 dB) or 1 percentage point (0–100%). Press `0` to reset the selected gain to 0 dB or MIX to 100%. In Mix and Chain, resetting a negative live IN or OUT gain requires a second press within two seconds. Another key cancels the confirmation.
+- Changes apply immediately. At 0% MIX the stage passes dry audio through its OUT gain. Bypassing the stage skips that gain too. You can edit a bypassed stage before turning it back on.
+- Press `s` to save the Rig or Shift+S to save a copy directly from the table. Press `x`, Enter or Esc to return to the knobs. This keeps your edits in the current session.
+
+## Stage switches
+
+**Stage switches** on the standard Amp screen and in the demo work independently. Press `5` for a pedal NAM, `6` for an amp NAM or `7` for a Cab IR. Only loaded stages appear. Press again to restore a bypassed stage. Live switches crossfade over 5 ms. Start at low volume because the two settings can differ in level. When several stages share a key, the screen shows the number enabled (for example, `1/2`). Choose a stage with ↑/↓ and press Enter to toggle it or Esc to cancel.
+
+A stage marked **OFF** stays loaded and keeps its settings. Use **s** to save the individual switches with the Rig or **Shift+S** to save a copy. Global dry bypass (`b`) is temporary. Turn it off to use the stage switches again.
+
+## Chain
+
+**Enter Chain** from INPUT or OUTPUT selects the first loaded stage. From a knob, press ↑ first. The highlighted card and the marked row identify the same stage. This works on Amp, including `make demo` and `make demo-guitar`.
+
+| In Chain | Action |
+|---|---|
+| ← / → | Select a pedal, amp or Cab IR in signal order. |
+| Space | Toggle only that stage. |
+| Tab / Shift+Tab | Select IN, OUT or MIX. Use ↑/↓ to adjust and `0` to reset. |
+| Enter | Pick a replacement for the selected stage. |
+| Delete then `y` | Remove the stage from the chain. Esc cancels. Files stay on disk. |
+| `[` / `]` | Move a pedal earlier or later, including across the amp. |
+| Esc | Return to the main controls. |
+
+Topology changes restart muted. Stop recording first. Replacing a standalone amp keeps its settings in an unsaved Rig. Removing the only amp keeps the remaining stages in order. Press `n` to add an amp after the leading pedals. Removing the final stage returns to dry input. Save edits with `s` or Shift+S. Outside Chain and the pedal picker, `[` and `]` still adjust the metronome.
+
+## Edit and save a loaded Rig
+
+These controls apply to ordinary Amp sessions. In `--library`, use the [Library draft editor](rig.md#build-a-rig).
+
+On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with `1`–`4` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
+
+- **n Amp** replaces just the amp NAM. Choose a capture from `model_dir` or **Open local .nam…**. The list includes all usable NAMs. Use Tab to select the target if the Rig has multiple amp stages. Unclassified NAMs are eligible too. Press Enter to apply muted or Esc to cancel. The pedal, Cab IR, Gate, EQ, gains and stage settings stay in place. Check whether the new capture already includes a cabinet and check levels before unmuting. Use **o Tones** to switch the entire sound.
+- **c Cab IR** opens the WAV list. If the Rig has multiple cabinets, Tab selects the target stage. Choose a WAV to replace it or **Remove Cab IR** to remove that stage. Press Enter to apply muted. Other stages and current knob settings are kept. The Rig file stays unchanged until you save.
+- **s Save** mutes and shows the loaded file. Press **y** to replace it, **a** for Save As or Esc to cancel. The file is rewritten from the Rig settings, so comments and formatting are lost. A changed, missing or symlinked file cannot be overwritten.
+- **Shift+S Save As** creates a new file under the same rules as a standalone NAM save. After saving, the new copy becomes the active Rig and subsequent overwrites target it.
+
+### Place pedals before and after the amp
+
+On Amp with a standalone NAM or a saved Rig, press **p Pedal**. Choose a pedal capture from `model_dir` or **Open local .nam…**. The list shows all usable NAMs. Use `a` to inspect a capture, `/` to search or F5 to rescan. Mute before typing. Stop recording and wait for the save to finish before applying a change.
+
+- Choose **1 PRE** to append a pedal before the first amp or **2 POST** to append one after it. Select a NAM and press Enter. With no pedals, Enter defaults to PRE. With pedals loaded, `+` also opens PRE addition. The limit is eight stages including the amp and Cab IR.
+- The usual order is **PRE pedals → Amp → POST pedals → Cab IR**. An unclassified NAM counts as an amp. POST includes consecutive pedal NAMs immediately after the first amp on its branch and stops before a cabinet or other stage.
+- To replace, press **p**, use Tab to target a pedal, choose a NAM and press Enter. To move it, use `[` toward the input or `]` toward the output. Each key swaps it with the neighboring pedal or the adjacent amp and restarts muted. A pedal keeps its settings and cannot cross branches.
+- Use **5** to toggle individual pedals. In **x Mix**, select a stage with ↑/↓, cycle through IN, OUT and MIX with Tab and adjust with ←/→.
+- To remove the selected pedal, choose **Remove Pedal NAM** with End and press Enter. Esc cancels. Changes preserve the cabinet, Gate, EQ and gains and restart muted. Check silence and levels before unmuting.
+- Adding a pedal to a standalone NAM creates an unsaved Rig. Keep any local trial capture in My Tones first if you want a managed copy. All referenced files must remain available. Press **s** to name the Rig. For a saved Rig, use **s** → **y** to overwrite or **Shift+S** to save a copy.
+
+### Add a cabinet to a standalone NAM
+
+In a standard `fretty tui` session, load a NAM with **o Tones** or start with `--model`. Check whether the capture already includes a cabinet before adding another. Amp starts without an IR.
+
+1. Press **c Cab IR** on Amp. Select a WAV from `ir_dir` with ↑/↓ or choose **Open local .wav…** to enter an absolute path or a path relative to the working directory. Use `/` to search, `a` for details and F5 to rescan. Mute before typing.
+2. Stop recording and wait for saving to finish. Press Enter to load or replace the cabinet. Amp mutes and prepares the NAM → Cab IR chain. Esc cancels preparation. Check silence and PRE at low volume before unmuting.
+3. To return to the NAM alone, press `c`, choose **Remove Cab IR** and press Enter. Changes keep the loaded NAM, gain targets, Gate, EQ, bypass and tempo. Choosing another NAM or dry input clears the cabinet. No config is written.
+
+Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096 samples per channel and 1 MiB. The chooser uses the same session restrictions as Tones.
+
+## Save the current Amp sound as a Rig
+
+From a standalone NAM on Amp, press **s Save Rig**. This mutes the session. Check the chain, knobs and destination, type a new name and press Enter. Esc cancels before confirmation. Finish recording and wait for any recording save first.
+
+- FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Save As refuses existing filenames.
+- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, master EQ and both gain memories with the active selection. Global bypass and mute are temporary. The app stores rhythm settings separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
+- Keep the original assets in place. The Rig stores relative references and SHA256 hashes. Saving fails if a loaded file changed. Saving leaves the current session muted and does not switch models.
+
+Check the file offline with `fretty rig check --file /path/to/name.json`. See [Rigs and the library](rig.md) for editing and recall.
+
+When saving an edited Rig, **CHANGES** compares the current sound with the last load or successful save. It lists the active gain pair and each pair’s edits separately. Stage numbers refer to positions in the chain. Use ↑/↓ or PgUp/PgDn to scroll through changes while keeping the destination and save controls visible.
+
+## Undo and redo
+
+On **Amp** and **Rig edit**, use **Ctrl+Z** to undo and **Ctrl+Y** to redo up to 64 edits to gains, A/B selection, Gate, EQ, stage levels, mix and stage bypass. A held arrow counts as one edit when the terminal reports repeats. If restoring an input, output or stage gain would raise it by more than 1 dB while unmuted, press the same shortcut again within two seconds to confirm.
+
+Saving keeps the history. A new edit clears redo. Loading another sound, changing the chain, switching AI candidates or changing gain or stage bypass via MIDI clears the history. Library drafts have separate undo and redo.
+
+## Compare the whole tone
+
+On **Amp**, press **z** with unsaved edits to compare the whole tone. **A** is the last loaded or saved sound. **B** is your current edit. The lowercase **a** shortcut on Amp still switches only the gain pair.
+
+- **z** opens on A and switches between A and B. Each switch mutes playback and stops the rhythm. Check levels before pressing **u** to listen. **m** mutes. Use ↑/↓ or PgUp/PgDn to review the changes from A to B.
+- **Esc** or **q** returns to B muted instead of quitting. Editing, saving and recording are disabled during comparison. Your edits and undo history survive the comparison.
+- Stop recording and wait for the write to finish before comparing. Turn off global bypass first. A different signal chain requires a muted stream restart. If preparation fails, your edited sound stays available.
+
+## Unsaved edits
+
+**Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes both gain pairs, the A/B selection, Gate, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
+
+With **Unsaved** edits, quitting, loading a full tone, removing the last stage or switching to an AI candidate that replaces edits opens a muted confirmation. Individual stage replacements keep the edit session. Library drafts have their own confirmation.
+
+- **s Save** opens the usual save dialog. The requested action continues only after a successful save. Canceling the save, losing focus or shrinking below 38×10 cancels the pending action. An already confirmed write can still finish.
+- **d Discard** continues without saving. **Esc** cancels and keeps your edits muted. Press **u** on Amp when ready to play again.
+- **Ctrl+C** exits immediately without asking. Demo saves last only until exit, so the demo quit prompt offers discard and cancel.
+
+## Resume after an interruption
+
+Amp shows why playback muted when space allows. After a focus or window-size interruption, check **Focus lost** or **Window too small**. Loading a tone or opening Save mutes playback. The result stays visible until the next key. If a load fails and the previous tone is restored, it stays muted. Press **u** when ready to resume.

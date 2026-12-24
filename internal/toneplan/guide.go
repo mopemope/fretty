@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 type guideRequest struct {
@@ -17,15 +17,13 @@ type guideRequest struct {
 	Cab   *Ref   `json:"cab"`
 }
 
-// GuideResult extends only guide replies. PlanResult is the complete, unchanged
-// input for evaluate or stage, never the surrounding guide.
+// GuideResult extends guide and discovery replies.
 type GuideResult struct {
 	Status     string  `json:"status"`
 	NextAction string  `json:"next_action"`
 	Message    string  `json:"message"`
 	Candidates []Asset `json:"candidates"`
 	HasMore    bool    `json:"has_more"`
-	PlanResult *Result `json:"plan_result,omitempty"`
 	Link       string  `json:"link,omitempty"`
 }
 
@@ -69,7 +67,11 @@ func guide(ctx context.Context, data []byte, prepare bool) Result {
 	if Decode(data, &q) != nil || !q.valid() {
 		return InvalidRequest("guide")
 	}
-	cfg, c, err := catalog(ctx)
+	kind := "nam"
+	if q.Cab != nil {
+		kind = ""
+	}
+	cfg, c, err := catalog(ctx, kind)
 	switch err {
 	case nil, NoMatch:
 	case ConfigError:
@@ -128,7 +130,8 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 		}
 		return reselect()
 	}
-	if rank, _ := relevance(searchFields(e, audio), q.Query); rank == 0 {
+	filter := searchFilter{audio: audio}
+	if rank, _ := newGuideQuery(q.Query).relevance(filter.fields(e)); rank == 0 {
 		return broaden()
 	}
 	if amp.Role == "" || amp.Role == "要確認" {
@@ -183,44 +186,68 @@ var toneTerms = strings.NewReplacer(
 
 func normalized(s string) string { return toneTerms.Replace(strings.ToLower(s)) }
 
+type guideQuery struct {
+	raw, phrase string
+	words       []string
+}
+
+func newGuideQuery(query string) guideQuery {
+	words := strings.Fields(normalized(query))
+	return guideQuery{raw: query, phrase: strings.Join(words, " "), words: words}
+}
+
 // Whole fields outrank words, then substrings. Keep the matched word count
 // separately so we can suggest the closest alternatives on a miss.
-func relevance(fields []string, query string) (rank, matched int) {
-	if exactName(fields[0], query) {
+func (q guideQuery) relevance(fields []string) (rank, matched int) {
+	if exactName(fields[0], q.raw) {
 		return 4, 0
 	}
-	words := strings.Fields(normalized(query))
+	words := q.words
 	if len(words) == 0 {
 		return 1, 0
 	}
-	phrase := strings.Join(words, " ")
 	var textFields strings.Builder
+	size := len(fields)
 	for _, field := range fields {
-		field = normalized(field)
-		if field == phrase || field == phrase+".nam" {
+		size += len(field)
+	}
+	textFields.Grow(size)
+	withExtension := q.phrase + ".nam"
+	for _, field := range fields {
+		if field == "" {
+			continue
+		}
+		start := textFields.Len()
+		toneTerms.WriteString(&textFields, strings.ToLower(field))
+		part := textFields.String()[start:]
+		if part == q.phrase || part == withExtension {
 			return 3, len(words)
 		}
-		textFields.WriteString(field)
 		textFields.WriteByte(' ')
 	}
 	text := textFields.String()
-	tokens := strings.Fields(text)
-	rank = 2
 	for _, word := range words {
 		if strings.Contains(text, word) {
 			matched++
-			if !slices.Contains(tokens, word) {
-				rank = 1
-			}
 		}
 	}
 	if matched < len(words) {
-		rank = 0
+		return 0, matched
 	}
-	return rank, matched
+	// Only full matches need token boundaries to break ties.
+	tokens := strings.Fields(text)
+	for _, word := range words {
+		if !slices.Contains(tokens, word) {
+			return 1, matched
+		}
+	}
+	return 2, matched
 }
 
 func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio config.Audio) Result {
+	const limit = 4 // Three candidates plus one to establish HasMore.
+	q := newGuideQuery(query)
+	filter := searchFilter{audio: audio}
 	var ranks [5][]Asset
 	bestPartial := 0
 	var alternatives []Asset
@@ -232,9 +259,13 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 		if e.Kind != "nam" {
 			continue
 		}
-		fields := searchFields(e, audio)
-		score, matched := relevance(fields, query)
-		if score == 0 && (matched < bestPartial || matched == bestPartial && len(alternatives) >= 4) {
+		fields := filter.fields(e)
+		score, matched := q.relevance(fields)
+		// Path order settles ties. Keep looking for higher ranks.
+		if score > 0 && len(ranks[score]) == limit {
+			continue
+		}
+		if score == 0 && (matched < bestPartial || matched == bestPartial && len(alternatives) >= limit) {
 			continue
 		}
 		a, err := candidate(e, fields[0], audio)
@@ -251,9 +282,9 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 			alternatives = append(alternatives, a)
 			continue
 		}
-		// ScanConfig already orders ties by path. Keep just one overflow item per rank.
-		if len(ranks[score]) < 4 {
-			ranks[score] = append(ranks[score], a)
+		ranks[score] = append(ranks[score], a)
+		if len(ranks[4]) == limit || len(q.words) == 0 && len(ranks[1]) == limit {
+			break
 		}
 	}
 	matches := slices.Concat(ranks[4], ranks[3], ranks[2], ranks[1])
@@ -262,7 +293,7 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 	}
 	if !available {
 		r := guidance("no_nam", "find_online", "No local NAM. Open link, check the terms and download one Amp + Cab NAM. Then run tone_downloads to choose it without importing.")
-		r.Link = SearchLink(query, audio)
+		r.Link = toneLink(query, audio)
 		return r
 	}
 	if len(matches) == 0 {
@@ -274,7 +305,7 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 			return withCandidates(r, alternatives)
 		}
 		r := broaden()
-		r.Link = SearchLink(query, audio)
+		r.Link = toneLink(query, audio)
 		return r
 	}
 	r := confirmRole()

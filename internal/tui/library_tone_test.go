@@ -10,10 +10,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/toneplan"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func tonePanel(t *testing.T) (panel, *library.Session) {
@@ -273,6 +273,33 @@ func TestToneImportRescanAdopt(t *testing.T) {
 	if b.Author != cr.Author || b.Source != cr.Source || b.License != cr.License || b.SHA256 != ref.SHA {
 		t.Fatal(b)
 	}
+}
+
+func TestToneShapedBatch(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p, s := testLibrary(t)
+	a := toneplan.Search(s.Catalog, toneplan.Query{}).Assets[0].Ref
+	a.Role = "amp_cab"
+	one := toneplan.PlanSpec{Version: 1, Amp: a}
+	two := toneplan.PlanSpec{Version: 2, Amp: a, Steps: []toneplan.Adjustment{{Field: "tighter", Delta: 2}}}
+	r := toneplan.Evaluate(s.Catalog, []toneplan.PlanSpec{one, two}, true)
+	if r.Code != "ok" || r.Batch == "" {
+		t.Fatal(r)
+	}
+	sendLibrary(&p, 'i')
+	finishTone(t, &p, tea.KeyF4)
+	text := strings.Join(p.browser.paths.text, "\n")
+	if !strings.Contains(text, "2 tighter 2 dB") || strings.Contains(text, "NAM input +2 dB") {
+		t.Fatal(text)
+	}
+	finishTone(t, &p, '2')
+	if got := p.browser.draft.Preset.Rig; got.Master.Bass != -2 || got.Master.Middle != 2 || got.Blocks[0].InDB != 0 {
+		t.Fatal(got)
+	}
+	amp := ampPanel(filepath.Dir(s.Entries[0].Path))
+	amp.width, amp.height = 80, 24
+	openAI(t, &amp)
+	panelView(t, amp, "2 tighter 2 dB IN+0 EQ-2/+2/+0 Goff")
 }
 
 func TestToneRefinedBatch(t *testing.T) {

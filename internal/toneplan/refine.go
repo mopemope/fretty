@@ -1,12 +1,13 @@
 package toneplan
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 const MaxSteps = 8
@@ -29,32 +30,21 @@ type Refinement struct {
 	Deltas []int     `json:"deltas_db"`
 }
 
-func (r Refinement) selected() (PlanSpec, error) {
-	if r.Base != nil && r.Batch == nil && r.Slot == nil {
-		return *r.Base, nil
-	}
-	if r.Base != nil || r.Batch == nil || !batchName.MatchString(*r.Batch+".plan") || r.Slot == nil || *r.Slot < 1 || *r.Slot > 3 {
-		return PlanSpec{}, Invalid
-	}
-	// Match only IDs enumerated by the private queue. Never construct a path from input.
-	batches, err := readBatches(false)
-	if err == nil {
-		for _, b := range batches {
-			if b.ID == *r.Batch && *r.Slot <= len(b.Plans) {
-				return b.Plans[*r.Slot-1], nil
-			}
-		}
-	}
-	return PlanSpec{}, baseUnavailable
-}
-
 // Refine keeps the selected plan as a control. Each variant forks from it,
 // never from the previous variant. Plan resolves every asset again.
 func Refine(c *library.Catalog, r Refinement) Result {
+	return r.variants(context.Background(), c, false)
+}
+
+func (r Refinement) variants(ctx context.Context, c *library.Catalog, coordinated bool) Result {
+	if _, ok := shapes[r.Field]; ok != coordinated {
+		return Failure(Invalid)
+	}
 	if len(r.Deltas) < 1 || len(r.Deltas) > 2 || len(r.Deltas) == 2 && r.Deltas[0] == r.Deltas[1] {
 		return Failure(Invalid)
 	}
-	base, err := r.selected()
+	var queue proposalSnapshot
+	base, err := queue.selectPlan(pick{Base: r.Base, Batch: r.Batch, Slot: r.Slot})
 	if err != nil {
 		return Failure(err)
 	}
@@ -71,7 +61,8 @@ func Refine(c *library.Catalog, r Refinement) Result {
 		next.Reason, next.Warnings = "", nil
 		specs = append(specs, next)
 	}
-	return Plan(c, specs)
+	result, _ := (&Resolver{Catalog: c}).resolvePlans(ctx, specs)
+	return result
 }
 
 // Settings returns final EQ, NAM input gain, Gate and reason without resolving assets. Validate
@@ -145,15 +136,30 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 		case "amp_gain_db":
 			target, label = &gain, "NAM 入力"
 		default:
-			return m, gain, gate, "", Invalid
+			v, ok := shapes[step.Field]
+			if !ok || step.Delta < 1 {
+				return m, gain, gate, "", Invalid
+			}
+			gain += v.gain * step.Delta
+			m.Bass += v.bass * step.Delta
+			m.Middle += v.middle * step.Delta
+			m.Treble += v.treble * step.Delta
+			reason = fmt.Sprintf("%s %d dB（NAM 入力 %+d、最終 EQ %+d/%+d/%+d dB）", step.Field, step.Delta, gain, m.Bass, m.Middle, m.Treble)
 		}
-		*target += step.Delta
+		if target != nil {
+			*target += step.Delta
+			reason = fmt.Sprintf("%s %+d dB（調整後 %+d dB）", label, step.Delta, *target)
+		}
 		if !valid() {
 			return m, gain, gate, "", outOfRange
 		}
-		reason = fmt.Sprintf("%s %+d dB（調整後 %+d dB）", label, step.Delta, *target)
 	}
 	return m, gain, gate, reason, nil
+}
+
+func (s PlanSpec) sameAssets(other PlanSpec) bool {
+	return s.Amp == other.Amp && (s.Cab == nil && other.Cab == nil ||
+		s.Cab != nil && other.Cab != nil && *s.Cab == *other.Cab)
 }
 
 // A refined comparison must have the shape returned by Refine. Individual
@@ -171,8 +177,7 @@ func validComparison(plans []PlanSpec) bool {
 	version := max(2, base.Version)
 	var first Adjustment
 	for i, p := range plans[1:] {
-		if p.Version != version || p.Amp != base.Amp || (p.Cab == nil) != (base.Cab == nil) ||
-			p.Cab != nil && *p.Cab != *base.Cab ||
+		if p.Version != version || !p.sameAssets(base) ||
 			p.Style != base.Style || p.Variant != base.Variant || p.GateDB != base.GateDB || p.Middle != base.Middle ||
 			p.Bass != base.Bass || p.Treble != base.Treble || p.Gain != base.Gain ||
 			len(p.Steps) != n+1 || !slices.Equal(p.Steps[:n], base.Steps) {

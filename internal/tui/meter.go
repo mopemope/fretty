@@ -25,15 +25,7 @@ func meterRow(label string, current, held float32, width int) string {
 	prefix += "NOW "
 	// Reserve the full warning and the widest finite float32 dB value.
 	n := max(0, width-ansi.StringWidth(prefix)-len(" MAX -897.1 dBFS CLIP"))
-	db := 20 * math.Log10(float64(current))
-	filled := int(math.Round(float64(n) * max(0, min(1, (db+60)/60))))
-	color := "\x1b[32m"
-	if current >= 1 {
-		color = "\x1b[1;31m"
-	} else if db >= -6 {
-		color = "\x1b[33m"
-	}
-	bar := color + strings.Repeat("█", filled) + "\x1b[2;37m" + strings.Repeat("░", n-filled) + "\x1b[0m"
+	bar := meterBar(n, current, held)
 	value := "−∞"
 	if held > 0 {
 		peak := 20 * math.Log10(float64(held))
@@ -47,6 +39,50 @@ func meterRow(label string, current, held float32, width int) string {
 		warning = " \x1b[1;31mCLIP\x1b[0m"
 	}
 	return fmt.Sprintf("%s%s MAX %6s dBFS%s", prefix, bar, value, warning)
+}
+
+// Keep the -60..0 dBFS scale and hold the peak in the unlit part of
+// the bar. A full last cell alone cannot distinguish -0.01 dB from clip.
+func meterBar(n int, current, held float32) string {
+	cells := func(db float64) int {
+		return int(math.Round(float64(n) * max(0, min(1, (db+60)/60))))
+	}
+	db := 20 * math.Log10(float64(current))
+	filled, peak := cells(db), cells(20*math.Log10(float64(held)))
+	var bar strings.Builder
+	bar.Grow(3*n + 64)
+	pos := 0
+	paint := func(end int, color, glyph string) {
+		if end > pos {
+			bar.WriteString(color)
+			bar.WriteString(strings.Repeat(glyph, end-pos))
+			pos = end
+		}
+	}
+	// Cyan below -24 dB, green to -6 dB and amber near full scale.
+	paint(min(filled, 3*n/5), "\x1b[36m", "█")
+	green := filled
+	if db >= -6 {
+		green = min(max(0, filled-1), 9*n/10)
+	}
+	paint(green, "\x1b[32m", "█")
+	hot := "\x1b[1;33m"
+	if current >= 1 {
+		hot = "\x1b[1;31m"
+	}
+	paint(filled, hot, "█")
+	const empty = "\x1b[2;37m"
+	if peak > filled {
+		paint(peak-1, empty, "░")
+		marker := "\x1b[1;35m"
+		if held >= 1 {
+			marker = "\x1b[1;31m"
+		}
+		paint(peak, marker, "▎")
+	}
+	paint(n, empty, "░")
+	bar.WriteString("\x1b[0m")
+	return bar.String()
 }
 
 func (p panel) clipHint() string {
@@ -65,6 +101,8 @@ func (p panel) clipHint() string {
 			return "POST: lower output"
 		}
 		return "POST: lower Rig/output"
+	case p.held.RhythmLimited:
+		return "Mix limited: lower rhythm"
 	}
 	return ""
 }

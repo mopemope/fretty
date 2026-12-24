@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 const (
@@ -44,7 +44,7 @@ func switchKind(b dsp.Block) int {
 		return pedalSwitch
 	case library.IsAmp(b):
 		return ampSwitch
-	case b.Kind == "ir" && (b.Role == "cab" || b.Role == "" || b.Role == "unknown"):
+	case b.IsCabIR():
 		return cabSwitch
 	}
 	return -1
@@ -84,7 +84,7 @@ func (p *panel) toggleBlock(i int) {
 	}
 	edit := p.stageSettings()
 	edit.Blocks[i].Bypass = !edit.Blocks[i].Bypass
-	if err := p.controls.UpdateEffects(edit); err != nil {
+	if err := p.controls.UpdateLiveEffects(edit); err != nil {
 		p.saveNotice = "Stage unchanged"
 	}
 }
@@ -93,7 +93,7 @@ func (p *panel) pickerKey(msg tea.KeyPressMsg) {
 	picker := p.chooser.bypass
 	switch msg.Keystroke() {
 	case "up", "down", "home", "end":
-		picker.row = picker.list.move(msg, picker.row, p.height-3)
+		picker.row = picker.list.move(msg, picker.row, p.height-3-len(p.chooserAlerts(p.contentWidth())))
 	case "enter":
 		p.toggleBlock(picker.indices[picker.row])
 		p.closeChooser()
@@ -104,7 +104,8 @@ func (p panel) pickerLines(w int, state string) []string {
 	picker := p.chooser.bypass
 	edit := p.stageSettings()
 	lines := []string{accent.Render("Stage bypass") + "  " + state}
-	lines = append(lines, picker.list.lines(picker.row, w, min(p.height-3, len(picker.indices)), func(i, _ int) string {
+	lines = append(lines, p.chooserAlerts(w)...)
+	lines = append(lines, picker.list.lines(picker.row, w, min(p.height-len(lines)-2, len(picker.indices)), func(i, _ int) string {
 		b := p.switchBlocks()[i]
 		if p.demoTick != nil {
 			return fmt.Sprintf("%d %-3s %s", i+1, on(!edit.Blocks[i].Bypass), b.ID)

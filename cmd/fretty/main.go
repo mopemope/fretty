@@ -13,32 +13,35 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
-	"github.com/mopemope/fretty.go/internal/audio"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/diagnostics"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/tonemcp"
-	"github.com/mopemope/fretty.go/internal/tui"
+	"github.com/mopemope/fretty/internal/audio"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/diagnostics"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/recording"
+	"github.com/mopemope/fretty/internal/tonemcp"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 const usage = `Usage:
-  fretty help | --help
+  fretty help [COMMAND [SUBCOMMAND]] | -h | --help
   fretty version
+  fretty recording list [--limit N]
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
   fretty diagnostics summary FILE
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
-  fretty config setup  (Linux + cgo, interactive terminal)
+  fretty config setup  (choose or change audio devices, Linux + cgo, interactive terminal)
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
   fretty mcp --stdio [--allow-stage]
-  fretty tone guide|search|plan|refine --json  (read JSON from stdin)
+  fretty tone guide|search|plan|refine|shape|history|compare --json  (read JSON from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
-  fretty rig check --file PATH [--full-scale-dbu N]
+  fretty rig check --file PATH [--full-scale-dbu N] [--sound]
+  fretty rig compare [--dry WAV] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
   fretty rig backup [--config PATH] [--rig RELATIVE_PATH] --out FILE
   fretty rig restore [--config PATH] --file FILE (--check | --out-dir NEW_DIR)
   fretty model check --file PATH.nam [--size default|smallest|full]
@@ -46,10 +49,11 @@ const usage = `Usage:
   fretty tui --demo     (interactive terminal, silent, no audio device)
   fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
-  fretty tui [--file PATH] --riff --compare A.nam B.nam  (Linux + cgo, compare models, starts muted)
+  fretty tui [--file PATH] --riff --compare A.nam B.nam [--extended] [--match-rms]  (Linux + cgo, compare models, starts muted)
+  fretty tui [--file PATH] --riff --compare-factors PATH.nam A B [--extended]  (two distinct factors from 1, 2, 4, RMS matched, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
-  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
-  fretty nam [--file PATH] [--oversample 2] [--diagnostics PATH]     (Linux + cgo, requires model_file, starts muted)
+  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2|4|auto] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
+  fretty nam [--file PATH] [--oversample 1|2|4|auto] [--diagnostics PATH]     (Linux + cgo, requires model_file, tries 2x by default, starts muted)
   fretty bypass [--file PATH] [--diagnostics PATH]  (Linux + cgo, starts muted)
 `
 
@@ -61,15 +65,89 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return runCLI(args, stdout, stderr, playback)
 }
 
+// Handle help before opening files, devices or interactive sessions.
+// Keep the tone and MCP protocol entry points unchanged.
+func printCommandHelp(args []string, out io.Writer) bool {
+	if len(args) < 2 || args[0] == "tone" || args[0] == "mcp" {
+		return false
+	}
+	explicit := args[0] == "help"
+	if explicit {
+		args = args[1:]
+	} else if i := slices.IndexFunc(args, func(arg string) bool { return arg == "-h" || arg == "--help" }); i > 0 {
+		args = args[:i]
+	} else {
+		return false
+	}
+	topic := args[0]
+	sub := ""
+	switch topic {
+	case "recording", "diagnostics", "config", "library", "rig", "model":
+		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
+			sub = args[1]
+		}
+	}
+	if explicit && (len(args) > 2 || len(args) == 2 && sub == "") {
+		return false
+	}
+	var lines []string
+	for line := range strings.SplitSeq(usage, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[1] != topic {
+			continue
+		}
+		if sub == "" || len(fields) > 2 && fields[2] == sub {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return false
+	}
+	if topic == "tui" {
+		fmt.Fprintln(out, "Try the silent demo with fretty tui --demo")
+	}
+	fmt.Fprintln(out, "Usage:")
+	fmt.Fprintln(out, strings.Join(lines, "\n"))
+	return true
+}
+
 func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io.Writer, bool, string, *dsp.Mono) error) int {
+	if printCommandHelp(args, stdout) {
+		return 0
+	}
 	if len(args) > 0 && args[0] == "recording" {
+		if len(args) > 1 && args[1] == "list" {
+			limit := 10
+			if len(args) == 4 && args[2] == "--limit" {
+				limit, _ = strconv.Atoi(args[3])
+			} else if len(args) != 2 {
+				limit = 0
+			}
+			if limit < 1 || limit > 100 {
+				fmt.Fprintln(stderr, "fretty recording list [--limit N] (1–100)")
+				return 2
+			}
+			takes, err := recording.Recent(limit)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			if len(takes) == 0 {
+				fmt.Fprintln(stdout, "No matching recordings.")
+			}
+			for _, take := range takes {
+				ms := int64(take.Frames) * 1000 / recording.Rate
+				fmt.Fprintf(stdout, "%02d:%02d.%03d  %q\n", ms/60000, ms/1000%60, ms%1000, take.Path)
+			}
+			return 0
+		}
 		path := ""
 		if len(args) == 6 && args[4] == "--config" && strings.TrimSpace(args[5]) != "" {
 			path = args[5]
 			args = args[:4]
 		}
 		if len(args) != 4 || args[1] != "play" || args[2] != "--file" || strings.TrimSpace(args[3]) == "" {
-			fmt.Fprintln(stderr, "fretty recording play --file PATH [--config PATH]")
+			fmt.Fprintln(stderr, "fretty recording list [--limit N]\nfretty recording play --file PATH [--config PATH]")
 			return 2
 		}
 		if err := playRecording(args[3], path, stdout); err != nil {
@@ -98,7 +176,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		return runRigReferences(args[1], args[2:], stdout, stderr)
 	}
 	switch {
-	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help"):
+	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h"):
 		fmt.Fprint(stdout, usage)
 	case len(args) == 3 && args[0] == "diagnostics" && args[1] == "summary":
 		if err := diagnostics.Summary(stdout, args[2]); err != nil {
@@ -231,10 +309,46 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			preset, opts = opts[1], opts[2:]
 		}
 		var compare [2]string
-		// Comparison loads neither a preset nor a Rig, so reject them as usage errors.
-		if args[0] == "tui" && rig == "" && preset == "" && len(opts) == 4 && opts[0] == "--riff" && opts[1] == "--compare" &&
-			strings.TrimSpace(opts[2]) != "" && strings.TrimSpace(opts[3]) != "" {
-			compare = [2]string{opts[2], opts[3]}
+		var factors [2]int
+		var extended, matchRMS bool
+		// A comparison owns the entire remainder of the command line.
+		if args[0] == "tui" && rig == "" && preset == "" && len(opts) >= 2 && opts[0] == "--riff" {
+			validPath := func(v string) bool { return strings.TrimSpace(v) != "" && !strings.HasPrefix(v, "--") }
+			switch {
+			case opts[1] == "--compare" && len(opts) >= 4 && validPath(opts[2]) && validPath(opts[3]):
+				compare, opts = [2]string{opts[2], opts[3]}, opts[4:]
+			case opts[1] == "--compare-factors":
+				const factorHelp = "--compare-factors PATH.nam A B requires two distinct factors from 1, 2, 4"
+				if len(opts) < 5 || !validPath(opts[2]) {
+					fmt.Fprintln(stderr, factorHelp)
+					return 2
+				}
+				allowed := map[string]int{"1": 1, "2": 2, "4": 4}
+				factors = [2]int{allowed[opts[3]], allowed[opts[4]]}
+				if factors[0] == 0 || factors[1] == 0 || factors[0] == factors[1] {
+					fmt.Fprintln(stderr, factorHelp)
+					return 2
+				}
+				compare, opts = [2]string{opts[2], opts[2]}, opts[5:]
+				matchRMS = true
+			default:
+				fmt.Fprint(stderr, usage)
+				return 2
+			}
+			for _, opt := range opts {
+				switch {
+				case opt == "--extended" && !extended:
+					extended = true
+				case opt == "--match-rms" && factors[0] != 0:
+					fmt.Fprintln(stderr, "--compare-factors matches RMS automatically. Remove --match-rms.")
+					return 2
+				case opt == "--match-rms" && !matchRMS:
+					matchRMS = true
+				default:
+					fmt.Fprint(stderr, usage)
+					return 2
+				}
+			}
 		}
 		riff := compare[0] != "" || preset != "" && len(opts) == 1 && opts[0] == "--riff"
 		if riff {
@@ -256,9 +370,21 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			}
 			midi, opts = opts[1], opts[2:]
 		}
-		oversample := args[0] != "bypass" && len(opts) >= 2 && opts[0] == "--oversample" && opts[1] == "2"
-		if oversample {
-			opts = opts[2:]
+		var oversample string
+		// Only the fixed NAM player defaults to a budgeted 2x request.
+		// TUI editing relies on the original single-rate processor.
+		if args[0] == "nam" {
+			oversample = "2"
+		}
+		if args[0] != "bypass" && len(opts) >= 2 && opts[0] == "--oversample" {
+			switch opts[1] {
+			case "2", "4", "auto":
+				oversample, opts = opts[1], opts[2:]
+			case "1":
+				if args[0] == "nam" {
+					oversample, opts = "", opts[2:]
+				}
+			}
 		}
 		var frames int
 		if args[0] == "tui" && len(opts) >= 2 && opts[0] == "--block-frames" {
@@ -292,7 +418,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				fmt.Fprintln(stderr, "Clear model_file before using --compare")
 				return 1
 			}
-			cfg.Compare = compare
+			cfg.Compare, cfg.CompareFactors = compare, factors
+			cfg.ExtendedRiff, cfg.MatchRMS = extended, matchRMS
 		} else if rig != "" {
 			if cfg.ModelFile != "" {
 				fmt.Fprintln(stderr, "Clear model_file before using --rig")
@@ -324,8 +451,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		if frames != 0 {
 			cfg.Audio.BlockFrames = frames
 		}
-		if oversample && !cfg.HasEffects() {
-			fmt.Fprintln(stderr, "--oversample 2 requires a NAM or Rig")
+		if oversample != "" && !cfg.HasEffects() {
+			fmt.Fprintln(stderr, "--oversample requires a NAM or Rig")
 			return 2
 		}
 		cfg.StartAI = startAI
@@ -360,7 +487,17 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-	case (len(args) == 4 || len(args) == 6 && args[4] == "--full-scale-dbu") && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+	case len(args) >= 2 && args[0] == "rig" && args[1] == "compare":
+		return compareRigs(args[2:], stdout, stderr)
+	case len(args) >= 4 && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
+		sound := len(args) > 4 && args[len(args)-1] == "--sound"
+		if sound {
+			args = args[:len(args)-1]
+		}
+		if len(args) != 4 && !(len(args) == 6 && args[4] == "--full-scale-dbu") {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
 		cfg, err := optionalConfig("")
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -378,16 +515,33 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				return 2
 			}
 		}
-		m, err := p.Rig.Prepare()
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		m.SetGains(p.InputDB, p.OutputDB)
-		m.SetMuted(false)
-		if !m.ProbeRig() {
-			fmt.Fprintln(stderr, "Non-finite Rig output. Check stage levels")
-			return 1
+		var m *dsp.Mono
+		if sound {
+			// Pin every asset so the probe, Cab inspection and fresh
+			// comparison render all use the same bytes.
+			ready, err := library.Prepare(p)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			p, m = ready.Preset, ready.Mono
+			m.ApplyAutoNAM(cfg.Audio.AutoNAMDBu)
+			if err := checkSound(stdout, p, m); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+		} else {
+			m, err = p.Rig.Prepare()
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			m.SetGains(p.InputDB, p.OutputDB)
+			m.SetMuted(false)
+			if !m.ProbeRig() {
+				fmt.Fprintln(stderr, "Non-finite Rig output. Check stage levels")
+				return 1
+			}
 		}
 		for i, b := range p.Rig.Blocks {
 			if b.Branch != "" {
@@ -566,7 +720,12 @@ func warnRig(w io.Writer, p config.Preset) {
 		if branch == "" {
 			branch = "shared"
 		}
-		fmt.Fprintf(w, "Warning: %s stage %d amp_cab feeds stage %d cab IR. Check for double cabinet filtering.\n", branch, pair.NAM, pair.IR)
+		amp, cab := p.Rig.Blocks[pair.NAM-1], p.Rig.Blocks[pair.IR-1]
+		hint := "Check for double cabinet filtering."
+		if amp.Bypass || cab.Bypass || amp.Mix == 0 || cab.Mix == 0 {
+			hint = "Pair inactive while bypassed or at zero Mix."
+		}
+		fmt.Fprintf(w, "Warning: %s stage %d amp_cab feeds stage %d cab IR. %s\n", branch, pair.NAM, pair.IR, hint)
 	}
 }
 

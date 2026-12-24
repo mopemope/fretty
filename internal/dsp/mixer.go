@@ -53,6 +53,22 @@ type branchMixer struct {
 	lag         int
 }
 
+func (m Mixer) gains(b Lane, otherSolo bool) (float32, float32) {
+	if otherSolo && !b.Solo {
+		return 0, 0
+	}
+	// Linear pan preserves the sum when folded to mono. Balance trims
+	// the opposite output after panning; fold both into the matrix.
+	gain := float32(1)
+	if b.Invert {
+		gain = -1
+	}
+	pan := float32(b.Pan*(100+m.Spread)) / 100
+	l := gain * (100 - pan) / 200 * float32(100-max(0, m.Balance)) / 100
+	r := gain * (100 + pan) / 200 * float32(100+min(0, m.Balance)) / 100
+	return l, r
+}
+
 func (m Mixer) prepare(lag int) *branchMixer {
 	m.Left.DelaySamples += max(0, lag)
 	m.Right.DelaySamples += max(0, -lag)
@@ -60,18 +76,8 @@ func (m Mixer) prepare(lag int) *branchMixer {
 		if otherSolo && !b.Solo {
 			return laneState{}
 		}
-		// Linear pan preserves the sum when folded to mono. Balance trims
-		// the opposite output after panning; fold both into the matrix.
-		gain := float32(1)
-		if b.Invert {
-			gain = -1
-		}
-		pan := float32(b.Pan*(100+m.Spread)) / 100
-		return laneState{
-			delay: make([]float32, b.DelaySamples),
-			l:     gain * (100 - pan) / 200 * float32(100-max(0, m.Balance)) / 100,
-			r:     gain * (100 + pan) / 200 * float32(100+min(0, m.Balance)) / 100,
-		}
+		l, r := m.gains(b, otherSolo)
+		return laneState{delay: make([]float32, b.DelaySamples), l: l, r: r}
 	}
 	return &branchMixer{lag: lag, left: compile(m.Left, m.Right.Solo), right: compile(m.Right, m.Left.Solo)}
 }
@@ -105,17 +111,35 @@ func (m *branchMixer) process(left, right []float32) bool {
 }
 
 // WarmupSamples is the input history to fill before fading into a fresh Rig.
-// It covers the explicitly buffered effects, not latency inherent in assets.
+// Count each branch together with its own delay, including auto alignment.
 func (m *Mono) WarmupSamples() int {
 	if m.chain == nil {
 		return 0
 	}
 	n := 0
-	if m.chain.pitch != nil {
-		n = pitchHistory
+	var left, right int
+	if p := m.effects.Load(); p != nil {
+		if p.shift != nil {
+			n = pitchHistory
+		}
+		for i := range m.chain.stages {
+			s := &m.chain.stages[i]
+			if s.cabWait == 0 || p.Blocks[i].Bypass || p.Blocks[i].Mix == 0 {
+				continue
+			}
+			switch {
+			case i < m.chain.splitAt || s.merged:
+				n += s.cabWait
+			case s.right:
+				right += s.cabWait
+			default:
+				left += s.cabWait
+			}
+		}
 	}
 	if b := m.chain.mixer; b != nil {
-		n += max(len(b.left.delay), len(b.right.delay))
+		left += len(b.left.delay)
+		right += len(b.right.delay)
 	}
-	return n + 2*m.OversampleDelay()
+	return n + max(left, right) + 2*m.OversampleDelay()
 }

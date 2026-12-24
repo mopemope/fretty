@@ -13,8 +13,8 @@ import (
 	"unsafe"
 
 	"github.com/gen2brain/malgo"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // miniaudio's PulseAudio ID is a NUL-terminated char[256], not the
@@ -144,6 +144,16 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 	r, err := newRoute(channels, channel, a.BlockFrames, mono)
 	if err != nil {
 		return nil, err
+	}
+	if !riff && a.AutoNAMDBu != nil {
+		r.configureAutoNAM(a.AutoNAMDBu)
+		if label := mono.InputTrimLabel(); label != "" {
+			fmt.Fprintln(w, "Stage 1 IN", label)
+		}
+	}
+	if !riff && a.RoomPercent > 0 {
+		r.configureRoom(a.RoomPercent)
+		fmt.Fprintf(w, "Stereo room %d%%\n", a.RoomPercent)
 	}
 	r.analysis = analysis
 	r.recording = rec

@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/recording"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/recording"
 )
 
 func TestTonesTabsAndSearch(t *testing.T) {
@@ -204,5 +204,166 @@ func TestTonesSearchMetadata(t *testing.T) {
 	c.filter()
 	if c.matches != 0 || c.selected.path != "" {
 		t.Fatal(c.visible)
+	}
+}
+
+func TestToneExclusions(t *testing.T) {
+	c := &chooser{editing: "Search"}
+	for _, e := range []library.Entry{
+		{Path: "Studio/Twin.nam", Author: "春"},
+		{Path: "Live/Twin.nam", Model: "Bright"},
+		{Path: "Studio/!Demo.nam"},
+	} {
+		c.entries = append(c.entries, newSearchableNAM(e))
+	}
+	for _, tc := range []struct {
+		query string
+		count int
+		first string
+	}{
+		{"twin !BRIGHT !demo", 1, "Studio/Twin.nam"},
+		{"!春 !studio", 1, "Live/Twin.nam"},
+		{"!live", 2, "Studio/Twin.nam"},
+		{"!", 1, "Studio/!Demo.nam"},
+		{"!!demo", 1, "Studio/!Demo.nam"},
+		{"twin !twin", 0, ""},
+	} {
+		c.text = tc.query
+		c.filter()
+		if c.matches != tc.count || c.matches > 0 && c.visible[0].path != tc.first {
+			t.Errorf("%q: %v", tc.query, c.visible)
+		}
+	}
+}
+
+func TestToneVariantLabels(t *testing.T) {
+	dir := t.TempDir()
+	stem := strings.Repeat("春のライブ用アンプ", 4)
+	for _, name := range []string{"Clean.nam", "Drive.nam"} {
+		if err := os.WriteFile(filepath.Join(dir, stem+name), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := ampPanel(dir)
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	for _, w := range []int{38, 80} {
+		p.width = w
+		panelView(t, p, "Clean.nam", "Drive.nam", "#1", "#2")
+	}
+	sendLibrary(&p, '/')
+	for _, k := range "drive" {
+		sendLibrary(&p, k)
+	}
+	panelView(t, p, "#2", "Drive.nam")
+	if !strings.HasSuffix(p.chooser.selected.path, "Drive.nam") {
+		t.Fatal(p.chooser.selected)
+	}
+}
+
+func TestDuplicateToneLabels(t *testing.T) {
+	dir := t.TempDir()
+	for _, root := range []string{"a", "b"} {
+		folder := filepath.Join(dir, root, "shared")
+		if err := os.MkdirAll(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "Twin.nam"), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := ampPanel(dir)
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	p.width = 38
+	panelView(t, p, "#1 Twin.nam", "#2 Twin.nam")
+}
+
+func TestSearchScanAndPaging(t *testing.T) {
+	dir := t.TempDir()
+	for _, letter := range "abcdefghij" {
+		if err := os.WriteFile(filepath.Join(dir, string(letter)+".nam"), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range []string{"clip", "recording", "pedal", "search", "both"} {
+		p := ampPanel(dir)
+		cmd := sendLibrary(&p, 'o')
+		sendLibrary(&p, '/')
+		sendLibrary(&p, 'b')
+		deliverAmp(t, &p, cmd)
+		sendLibrary(&p, tea.KeyEsc)
+		c := p.chooser
+		if c.selected != c.visible[0] {
+			t.Fatal("initial selection lost")
+		}
+		switch mode {
+		case "clip":
+			p.held.Output = 1
+		case "pedal":
+			c.stage = pedalStage
+		case "recording":
+			p.recorder = &testRecorder{}
+			p.take.Active = true
+		case "search", "both":
+			p.held.Output = 1
+			if mode == "both" {
+				p.take.Err = os.ErrPermission
+			}
+			sendLibrary(&p, '/')
+		}
+		shown := strings.Count(p.View().Content, ".nam")
+		if shown < 2 || shown > 4 {
+			t.Fatal(mode, p.View().Content)
+		}
+		sendLibrary(&p, tea.KeyPgDown)
+		if c.selected != c.visible[shown] {
+			t.Fatal(mode, shown, c.selected)
+		}
+		sendLibrary(&p, tea.KeyPgUp)
+		if c.selected != c.visible[0] {
+			t.Fatal(mode, c.selected)
+		}
+	}
+}
+
+func TestLibrarySearchPaste(t *testing.T) {
+	for _, key := range []rune{'?', tea.KeyF6} {
+		p, _ := testLibrary(t)
+		for _, k := range []rune{'i', key, '/'} {
+			sendLibrary(&p, k)
+		}
+		for _, text := range []string{"q\n", strings.Repeat("x", library.QueryInputLimit+1), "mix"} {
+			applyPackMessage(&p, tea.PasteMsg{Content: text})
+		}
+		if key == '?' {
+			if s := p.browser.helpSearch; s == nil || s.query != "mix" {
+				t.Fatal(s)
+			}
+		} else if v := p.browser.pack; v == nil || v.text != "mix" || !v.editing {
+			t.Fatal(v)
+		}
+		if !p.muted || p.quitting {
+			t.Fatal("paste executed")
+		}
+	}
+}
+
+func TestRetryManualPath(t *testing.T) {
+	p := ampPanel(t.TempDir())
+	deliverAmp(t, &p, sendLibrary(&p, 'o'))
+	sendLibrary(&p, tea.KeyEnter)
+	path := filepath.Join(t.TempDir(), strings.Repeat("日本語", 5), "missing.nam")
+	applyPackMessage(&p, tea.PasteMsg{Content: path})
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	panelView(t, p, "File not found", "missing.nam")
+	if p.chooser.text != path || !p.muted || p.amp.Next != nil {
+		t.Fatal("lost retry")
+	}
+	sendLibrary(&p, tea.KeyBackspace)
+	if p.chooser.text != path[:len(path)-1] || p.chooser.pathHint != "" {
+		t.Fatal("cannot correct path")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if p.chooser.text != "" || p.chooser.editing != "" {
+		t.Fatal("path retained")
 	}
 }

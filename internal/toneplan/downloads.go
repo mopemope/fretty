@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/assetcredit"
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
-	"github.com/mopemope/fretty.go/internal/library"
+	"github.com/mopemope/fretty/internal/assetcredit"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 // Keep the source in the opaque reference through refinement and handoff.
@@ -42,13 +42,15 @@ func discovery(ctx context.Context, op string, data []byte) Result {
 	}
 	if op == "discover" {
 		r := guidance("find_online", "open_link", "Open the TONE3000 search, check the terms and download a single Amp + Cab NAM yourself. Then request tone_downloads.")
-		query := safeField(q.Query, cfg.Audio)
-		r.Link = SearchLink(normalized(query), cfg.Audio)
+		r.Link = toneLink(q.Query, cfg.Audio)
 		return r
 	}
 	files, zips, err := recentDownloads(ctx)
 	if ctx.Err() != nil {
 		return Failure(cancelled)
+	}
+	if errors.Is(err, library.ErrDownloadEntries) {
+		return guideError(errors.New("downloads_unavailable"), "check_folder", "Downloads has too many entries. Move the intended .nam into your configured NAM folder.")
 	}
 	if err != nil {
 		return guideError(errors.New("downloads_unavailable"), "check_folder", "Check the local Downloads folder and its permissions.")

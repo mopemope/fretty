@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"slices"
 	"strings"
 
-	"github.com/mopemope/fretty.go/internal/config"
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // Ready owns a fresh, muted processor. The offline probe is never played.
@@ -95,6 +96,7 @@ type Session struct {
 	selection  selection
 	queries    deletionHistory[queryDeletion]
 	files      deletionHistory[recentDeletion]
+	offline    offlineSelection
 	MIDIDevice string
 	*Catalog
 	PreparePlayback func(context.Context, config.Preset) (*Ready, error)
@@ -189,6 +191,10 @@ func push[T any](stack []T, p T) []T {
 }
 
 func (d *Draft) Change(p config.Preset) {
+	// A reload can produce a new Rig pointer with identical settings.
+	if reflect.DeepEqual(d.Preset, p) {
+		return
+	}
 	d.undo = push(d.undo, d.Preset)
 	d.Preset = p
 	d.Index = min(d.Index, max(0, len(p.Rig.Blocks)-1))

@@ -1,6 +1,7 @@
 package dsp
 
 import (
+	"math"
 	"slices"
 	"testing"
 )
@@ -17,14 +18,14 @@ func TestRockClock(t *testing.T) {
 			for i, x := range buf {
 				want := float32(0)
 				if start+i == (step*(beatUnits/2)+bpm-1)/bpm {
-					want = .009
+					want = hatLevel
 					switch step % 4 {
 					case 0:
-						want += .032
+						want += kickLevel
 					case 2:
-						want += .027
+						want += snareLevel
 					default:
-						want *= .65
+						want *= offbeatHats
 					}
 					step++
 				}
@@ -82,7 +83,7 @@ func TestRockTempoAndGain(t *testing.T) {
 	var left, right [9001]float32
 	m.mixRock(left[:6000], right[:6000], 120, 1, &kit, Rock8)
 	m.mixRock(left[6000:], right[6000:], 240, .5, &kit, Rock8)
-	if left != right || left[8999] != .032 || left[9000] != float32(.009)*.5*.65 {
+	if left != right || left[8999] != kickLevel || left[9000] != float32(hatLevel)*.5*offbeatHats {
 		t.Fatal(left[8999:], right[8999:])
 	}
 }
@@ -104,7 +105,7 @@ func TestDrumPatterns(t *testing.T) {
 				hits = append(hits, i)
 			}
 		}
-		if !slices.Equal(hits, want) || (out[12000] > .03) != (pattern == Heavy) {
+		if !slices.Equal(hits, want) || (out[12000] > kickLevel) != (pattern == Heavy) {
 			t.Fatal(pattern, hits, out[12000])
 		}
 	}
@@ -139,7 +140,7 @@ func TestFastHatTails(t *testing.T) {
 	kit := drumKit{hat: hat}
 	var out [3001]float32
 	m.mixRock(out[:], nil, 240, 1, &kit, Rock16)
-	if out[3000] != float32(.009)+float32(.009)*.65 {
+	if out[3000] != float32(hatLevel)+float32(hatLevel)*offbeatHats {
 		t.Fatal(out[3000])
 	}
 }
@@ -160,5 +161,81 @@ func TestPatternChangeBetweenBeats(t *testing.T) {
 	}
 	if !slices.Equal(hits, []int{0, 16000, 24000, 30000}) {
 		t.Fatal(hits)
+	}
+}
+
+// The voiced kick and snare must carry more of their energy above 1.5 kHz
+// and more body for the same peak than the raw recordings.
+func TestDrumVoicing(t *testing.T) {
+	presence := func(x []float32) float64 {
+		var b bank
+		if err := b.add(Band{Kind: "low_cut", Hz: 1500, Q: math.Sqrt(.5), Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+		var high, all float64
+		for _, v := range x {
+			h := b.tick(float64(v))
+			high += h * h
+			all += float64(v) * float64(v)
+		}
+		return 10 * math.Log10(high/all)
+	}
+	// RMS of the first 50 ms relative to the peak.
+	body := func(x []float32) float64 {
+		var sum, peak float64
+		for i, v := range x {
+			peak = max(peak, math.Abs(float64(v)))
+			if i < 2400 {
+				sum += float64(v) * float64(v)
+			}
+		}
+		return 10*math.Log10(sum/2400) - 20*math.Log10(peak)
+	}
+	for _, tc := range []struct {
+		name          string
+		raw, voiced   []float32
+		lift, minBody float64
+	}{
+		{"kick", drumSample("kick", 24000), rockKit.kick, 12, 1.5},
+		{"snare", drumSample("snare", 24000), rockKit.snare, 6, 3},
+		{"hat", drumSample("hat", 6000), rockKit.hat, 0, 1},
+	} {
+		lift := presence(tc.voiced) - presence(tc.raw)
+		gain := body(tc.voiced) - body(tc.raw)
+		t.Logf("%s: presence %+.1f dB, body %+.1f dB", tc.name, lift, gain)
+		peak := slices.Max(tc.voiced)
+		if -slices.Min(tc.voiced) > peak {
+			peak = -slices.Min(tc.voiced)
+		}
+		if len(tc.voiced) != len(tc.raw) || peak != 1 || tc.voiced[len(tc.voiced)-1] != 0 || lift < tc.lift || gain < tc.minBody {
+			t.Fatalf("%s: length %d/%d, peak %g, presence %+.1f dB, body %+.1f dB", tc.name, len(tc.voiced), len(tc.raw), peak, lift, gain)
+		}
+	}
+}
+
+// Heavy kicks can overlap more strongly below the fastest tempo.
+// Include the peak regions found by sweeping 40–240 BPM at maximum gain.
+func TestDrumOverlapHeadroom(t *testing.T) {
+	for pattern := Rock8; pattern < PatternCount; pattern++ {
+		for _, bpm := range []int{186, 187, 205, 212, 224, MaxBPM} {
+			var m Mono
+			m.SetMuted(false)
+			m.SetRhythmGains(0, MaxGainDB)
+			m.SetDrums(bpm, pattern, false)
+			var block [256]float32
+			var peak float64
+			for pos := 0; pos < 5*beatUnits/bpm; pos += len(block) {
+				if !m.Process(block[:], nil) {
+					t.Fatal("processing failed")
+				}
+				for _, x := range block {
+					peak = max(peak, math.Abs(float64(x)))
+				}
+			}
+			// Leave at least 1 dB of sample headroom on the solo kit.
+			if !(peak > 0 && peak < math.Pow(10, -1.0/20)) {
+				t.Fatalf("pattern %d at %d BPM: peak %g", pattern, bpm, peak)
+			}
+		}
 	}
 }

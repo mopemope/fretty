@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 const (
@@ -18,6 +18,8 @@ const (
 )
 
 type route struct {
+	room              *stereoRoom
+	autoNAMDBu        *float64
 	recording         *recorder
 	analysis          *analysis
 	active            atomic.Pointer[dsp.Mono]
@@ -45,6 +47,12 @@ func newRoute(channels, channel, frames int, mono *dsp.Mono) (*route, error) {
 	r := &route{channels: channels, channel: channel, scratch: make([]float32, frames), right: make([]float32, frames)}
 	r.active.Store(mono)
 	return r, nil
+}
+
+// Configure each processor before publishing it to a callback.
+func (r *route) configureAutoNAM(ref *float64) float64 {
+	r.autoNAMDBu = ref
+	return r.active.Load().ApplyAutoNAM(ref)
 }
 
 // data borrows malgo's native-endian F32 buffers for this call only.
@@ -116,21 +124,28 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	}
 	right := r.right[:frames]
 	var rhythm dsp.RhythmBlock
-	if change == nil {
+	if change == nil && r.room == nil {
 		ok, muted = mono.ProcessStereoGeneration(samples, right, samples, gen)
 	} else {
 		ok, muted, rhythm = mono.ProcessStereoGuitar(samples, right, samples, gen)
 	}
 	if change != nil && ok && !muted {
 		ok, muted = change.mix(samples, right)
-		if ok && !muted {
-			rhythm.Mix(samples, right)
-		}
 		if muted || mono.Muted() || change.next.Muted() {
 			clear(samples)
 			clear(right)
 			muted = true
 		}
+	}
+	if r.room != nil {
+		if dry := gen%2 != 0 || mono.Bypassed(); muted || !ok {
+			r.room.resetMuted(dry)
+		} else {
+			ok = r.room.process(samples, right, dry)
+		}
+	}
+	if ok && !muted {
+		rhythm.Mix(samples, right)
 	}
 	if !ok {
 		clear(out)
@@ -184,7 +199,10 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	if staged {
 		r.analysis.write.Add(1)
 	}
-	peaks := dsp.Peaks{Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak)}
+	peaks := dsp.Peaks{
+		Input: math.Float32frombits(inputPeak), Output: math.Float32frombits(outputPeak),
+		RhythmLimited: !muted && mono.RhythmLimited(),
+	}
 	mono.PublishPeaks(peaks)
 	// A meter tick may adopt the new controls before reading the old ones.
 	// Preserve the actual mixed POST peak across that handoff.

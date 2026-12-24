@@ -18,7 +18,7 @@ func TestLiveTypingCannotTriggerSwitch(t *testing.T) {
 				deliverAmp(t, &p, sendLibrary(&p, 'o'))
 			}
 			before := p.controls
-			for _, k := range []rune{'/', 'p', 'v', 'x', '+', tea.KeyEnter} {
+			for _, k := range []rune{'/', 'p', 'v', 'x', '+', 'q', 'd', tea.KeyEnter} {
 				if sendLibrary(&p, k) != nil || p.muted || p.controls != before || s.Next != nil || p.browser.busy || p.browser.unsaved() || p.browser.pack != nil && mode != "Pack" {
 					t.Fatalf("live search leaked %q into commands\n%s", k, p.View().Content)
 				}
@@ -124,5 +124,117 @@ func TestTonesInputGuardLifetime(t *testing.T) {
 		if p.pendingInput != nil || p.chooser != nil || !p.controls.Muted() || p.amp.Next != nil {
 			t.Fatal("old input resumed")
 		}
+	}
+}
+
+func TestSearchWhileScanning(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		for _, finish := range []int{0, 2, 4} {
+			p, _ := testLibrary(t)
+			sendLibrary(&p, tea.KeyRight)
+			if !p.ampUnsaved() {
+				t.Fatal("expected unsaved gain")
+			}
+			if live {
+				sendLibrary(&p, 'u')
+			}
+			scan := sendLibrary(&p, 'o')
+			for i, key := range "/eqd" {
+				if i == finish {
+					deliverAmp(t, &p, scan)
+				}
+				sendLibrary(&p, key)
+				if p.quitting || p.confirm != nil || p.muted == live || !p.ampUnsaved() {
+					t.Fatalf("live=%v finish=%d key=%c escaped search", live, finish, key)
+				}
+			}
+			if finish == 4 {
+				deliverAmp(t, &p, scan)
+			}
+			if live {
+				sendLibrary(&p, 'm')
+			} else if p.chooser.text != "eqd" {
+				t.Fatal(p.chooser.text)
+			}
+			if p.chooser.editing != "Search" || !p.muted {
+				t.Fatal("search not active")
+			}
+			sendLibrary(&p, tea.KeyEsc)
+			sendLibrary(&p, 'q')
+			if p.confirm == nil {
+				t.Fatal("explicit quit lost")
+			}
+		}
+	}
+}
+
+func TestInterruptedSearchKeys(t *testing.T) {
+	for _, mode := range []string{"Search", "Pending", "Help", "Info", "AI", "Edit Rig", "Get NAM"} {
+		t.Run(mode, func(t *testing.T) {
+			p := dirtyAmp(t)
+			if mode == "Help" {
+				sendLibrary(&p, '?')
+			} else {
+				if mode == "Pending" {
+					sendLibrary(&p, 'u')
+				}
+				deliverAmp(t, &p, sendLibrary(&p, 'o'))
+				switch mode {
+				case "Info":
+					sendLibrary(&p, 'a')
+				case "AI":
+					sendLibrary(&p, tea.KeyTab)
+				case "Get NAM":
+					sendLibrary(&p, tea.KeyTab)
+					sendLibrary(&p, tea.KeyTab)
+				case "Edit Rig":
+					sendLibrary(&p, tea.KeyLeft)
+				}
+			}
+			sendLibrary(&p, '/')
+			switch mode {
+			case "Search", "Help":
+				applyPackMessage(&p, tea.BlurMsg{})
+				applyPackMessage(&p, tea.FocusMsg{})
+			case "Pending":
+				applyPackMessage(&p, tea.WindowSizeMsg{Width: 37, Height: 10})
+				applyPackMessage(&p, tea.WindowSizeMsg{Width: 38, Height: 10})
+			default:
+				panelView(t, p, "Search unavailable")
+			}
+			applyPackMessage(&p, tea.KeyPressMsg{Code: tea.KeyEsc, IsRepeat: true})
+			for _, k := range "ueqd" {
+				sendLibrary(&p, k)
+				if !p.muted || p.quitting || p.confirm != nil || !p.ampUnsaved() {
+					t.Fatal(p.View().Content)
+				}
+			}
+			panelView(t, p, "Esc Back")
+			sendLibrary(&p, tea.KeyEsc)
+			sendLibrary(&p, 'q')
+			if p.confirm == nil {
+				t.Fatal("quit not restored")
+			}
+		})
+	}
+}
+
+func TestInterruptedSearchMIDI(t *testing.T) {
+	p, _ := testLibrary(t)
+	sendLibrary(&p, '?')
+	sendLibrary(&p, '/')
+	applyPackMessage(&p, tea.BlurMsg{})
+	applyPackMessage(&p, tea.FocusMsg{})
+	panelView(t, p, "Text entry interrupted")
+	before := p.output
+	gain := midiEvent{number: 7, value: 127}
+	applyPackMessage(&p, gain)
+	if p.output != before {
+		t.Fatal("hidden MIDI gain change", before, p.output)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	applyPackMessage(&p, gain)
+	if p.output == before {
+		t.Fatal("MIDI not restored")
 	}
 }

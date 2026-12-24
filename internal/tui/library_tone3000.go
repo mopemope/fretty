@@ -9,8 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/mopemope/fretty.go/internal/library"
-	"github.com/mopemope/fretty.go/internal/tone3000"
+	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/tone3000"
 )
 
 // Only the test harness supplies a fixture source. Release entry points

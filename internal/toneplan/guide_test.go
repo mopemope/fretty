@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/config"
+	"github.com/mopemope/fretty/internal/config"
 )
 
 func TestGuideCatalog(t *testing.T) {
@@ -163,9 +163,25 @@ func TestSearchLink(t *testing.T) {
 		{"", config.Audio{}, want},
 		{"warm clean", config.Audio{}, want + "&q=warm+clean"},
 		{"TestInput clean", config.Audio{InputDevice: "TestInput"}, want},
+		{"testinput clean", config.Audio{InputDevice: "TestInput"}, want},
+		{"TESTOUTPUT clean", config.Audio{OutputDevice: "TestOutput"}, want},
 		{"bad\x00", config.Audio{}, want},
 	} {
 		if got := SearchLink(tc.query, tc.audio); got != tc.want {
+			t.Errorf("%q: %q", tc.query, got)
+		}
+	}
+	// Mapping terms must not rewrite a device name past the guard.
+	for _, tc := range []struct {
+		query string
+		audio config.Audio
+		want  string
+	}{
+		{"highgain_usb clean", config.Audio{InputDevice: "HighGain_USB"}, want},
+		{"クリーンout warm", config.Audio{OutputDevice: "クリーンOut"}, want},
+		{"クリーン Warm", config.Audio{InputDevice: "HighGain_USB"}, want + "&q=clean+warm"},
+	} {
+		if got := toneLink(tc.query, tc.audio); got != tc.want {
 			t.Errorf("%q: %q", tc.query, got)
 		}
 	}
@@ -193,6 +209,11 @@ func TestGuideFindOnline(t *testing.T) {
 	guideModelDir(t, dir)
 	r := Guide(t.Context(), []byte(`{"query":"warm clean"}`))
 	if r.Status != "no_nam" || r.NextAction != "find_online" || r.Link != want+"&q=warm+clean" {
+		t.Fatalf("%+v", r.GuideResult)
+	}
+	// The link uses the same terms as discover.
+	r = Guide(t.Context(), []byte(`{"query":"クリーン Warm"}`))
+	if r.Status != "no_nam" || r.Link != want+"&q=clean+warm" {
 		t.Fatalf("%+v", r.GuideResult)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "a.nam"), []byte(`{"metadata":{"name":"Crunch","gear_type":"Full Rig"}}`), 0600); err != nil {

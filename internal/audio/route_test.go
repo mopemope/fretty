@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/mopemope/fretty.go/internal/dsp"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 func newBypassRoute(channels, channel, frames int) (*route, error) {
