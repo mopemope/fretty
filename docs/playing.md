@@ -16,7 +16,7 @@ The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yel
 | `a` | Alternate between two gain settings for the same sound. Save a Rig to keep both pairs. |
 | `j` | [Tone Down](pitch-shift.md) on Amp or Play. Cycle through −1 semitone, −2 semitones and off. |
 | `r` | Clear held peaks and clip indicators. |
-| F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. A wide Play view also shows available scenes and the next song in a setlist. Use F12 again to return to Amp. |
+| F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. At 100×28 the performance view shows MIDI status and effect switches. With Show, A/B/C cards mark the matching scene and the next song includes its Rig when available. Use F12 again to return to Amp. After selecting a knob, Chain or Mix, F12 returns directly to Play. |
 | Esc | Release a selected knob, then leave Play view. |
 | `q` | Quit outside text entry. |
 

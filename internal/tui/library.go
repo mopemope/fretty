@@ -27,6 +27,7 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 	}
 	p := config.Preset{Name: "New Rig", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate()}}
 	model := newPanel(&dsp.Controls{}, "OFFLINE", p)
+	model.display = displayDefaults()
 	session := &library.Session{Catalog: c, Offline: true}
 	session.RestoreSelection()
 	session.EnableBackup()
@@ -523,6 +524,7 @@ func (p panel) adopt(msg libraryResult) panel {
 	next.width, next.height, next.latest, next.blurred = p.width, p.height, p.latest, p.blurred
 	// Workers started after the switch must still stop with the program.
 	next.scanCtx = p.scanCtx
+	next.display, next.midiUnavailable = p.display, p.midiUnavailable
 	if p.practice != nil {
 		next.practice = &practicePanel{player: p.practice.player}
 	}

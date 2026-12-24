@@ -190,7 +190,7 @@ func (p panel) helpBody(w int) []string {
 			}
 		}
 		if p.page == 0 && p.canToneDown() && !p.controls.Bypassed() {
-			lines = append(lines, "Tap j  Tone Down  Half → Full → Off", "Half step: E → E♭   Full step: E → D", "All strings shift together")
+			lines = append(lines, "j Tone Down · Half → Full → Off", "Half step: E → E♭   Full step: E → D", "All strings shift together")
 		}
 		compactBeat := p.height <= 12 && p.page == 0 && !p.stageMix.active && p.latest != nil && !p.canToneDown() && !p.controls.Bypassed()
 		beat := []string{"u Unmute then k Click / d Rock drums", "[ Slower   ] Faster  (40–240 BPM)", ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit"}
@@ -257,7 +257,13 @@ func (p panel) helpBody(w int) []string {
 		}
 		lines = append(lines, "─ NAVIGATION", "F1 Go to a panel after closing Help")
 		if p.page == 0 {
-			lines = append(lines, ": Go to · same as F1")
+			lines = append(lines, ": Go to · same as F1", "Ctrl+K Commands · mute to type")
+			if p.canSearchTones() {
+				lines = append(lines, "Ctrl+F Search Tones")
+			}
+			if p.canSaveRig() && !p.take.Busy() {
+				lines = append(lines, "Ctrl+S Save Rig · mutes")
+			}
 		}
 		if p.canOpenRigSlots() {
 			lines = append(lines, "o Tones  F11 Recall a Rig slot")
@@ -292,6 +298,12 @@ func (p panel) helpBody(w int) []string {
 				continue
 			}
 			for _, action := range strings.Split(row, "  ") {
+				switch action {
+				case "F5 FX", "F5 FX stops REC":
+					action += " · Delay / Compressor / Chorus"
+				case "v Record", "v Record · after unmute":
+					action = strings.Replace(action, "Record", "Record · start recording", 1)
+				}
 				if helpMatches(action, f.query) {
 					matches = append(matches, action)
 				}
@@ -366,7 +378,7 @@ func (p panel) ampHelp() []string {
 	} else if p.amp != nil {
 		lines = append(lines, "o Tones · No Rig needed")
 		if p.watchAI() {
-			lines = append(lines, "Shift+A AI  [ Older  ] Newer", "↑↓ Select  Enter Load muted  F5 Scan")
+			lines = append(lines, "Shift+A AI  [ Older  ] Newer", "↑↓ Select  Enter Load muted  AI: F5 Scan")
 			if p.hasNextAI() && !p.take.Busy() {
 				lines = append(lines, "w Next AI · Loaded set only")
 			}
@@ -414,7 +426,7 @@ func (p panel) helpPage(w int, state, key string) ([]string, int) {
 			top = last
 		}
 	}
-	if key == "left" || key == "right" && top < last {
+	if key == "left" || key == "right" {
 		step := 1
 		if key == "left" {
 			step = -1
@@ -437,7 +449,7 @@ func (p panel) helpPage(w int, state, key string) ([]string, int) {
 		lines = append(lines, body[top:end]...)
 	}
 	footer := fmt.Sprintf("↑↓ PgUp/PgDn Home/End  %d–%d/%d", top+1, end, len(body))
-	if w >= 54 && p.comparison == nil && !p.tuning() && (last > 0 || top > 0) {
+	if w >= 54 && p.comparison == nil && !p.tuning() {
 		footer = "←→ Category  " + footer
 	}
 	if p.helpSearch != nil {

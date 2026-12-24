@@ -22,16 +22,23 @@ import (
 )
 
 type panel struct {
-	practice   *practicePanel
-	knobCache  *knobCache
-	rackCache  *rackCache
-	setTuning  func(bool)
-	scanCtx    context.Context
-	amp        *AmpPort
-	chooser    *chooser
-	confirm    *editPrompt
-	tone       *toneCompare
-	rhythm     *rhythmPanel
+	practice  *practicePanel
+	knobCache *knobCache
+	rackCache *rackCache
+	setTuning func(bool)
+	scanCtx   context.Context
+	amp       *AmpPort
+	chooser   *chooser
+	confirm   *editPrompt
+	tone      *toneCompare
+	rhythm    *rhythmPanel
+
+	palette           *commandPalette
+	display           displayOptions
+	nextRig           string
+	midiUnavailable   bool
+	peaksClearedUntil time.Time
+
 	menuOpen   bool
 	menuIndex  int
 	help       bool
@@ -156,6 +163,7 @@ type Tuner struct {
 
 func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, pitch Tuner, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings, backing *practice.Player) error {
 	model := newPanel(controls, name, preset)
+	model.display = displayDefaults()
 	model.latest, model.setTuning = pitch.Latest, pitch.SetActive
 	model.attachAmp(amp)
 	if comparison == nil && pitch.Latest != nil && backing != nil && (session == nil || !session.Offline) {
@@ -260,7 +268,7 @@ func (p *panel) interruptInput() {
 	if p.comparison != nil {
 		p.comparison.confirmVote = false
 	}
-	if p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
 		p.inputNotice = "Text entry interrupted"
 	}
 }
@@ -306,6 +314,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		}
+		if p.palette != nil {
+			p.palette.edit(msg)
+			return p, nil
+		}
 		if p.help && p.helpSearch != nil {
 			p.filterHelp(msg)
 			return p, nil
@@ -338,6 +350,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.resetUntil = time.Time{}
 		return p.dispatchMIDI(msg)
 	case midiLost:
+		p.midiUnavailable = true
 		if p.browser != nil {
 			for _, b := range p.browser.session.Show.Bindings {
 				if p.ccAccepted[b.CC] && !b.Toggle && heldControl(b.Action) {
@@ -448,7 +461,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.interruptInput()
 			p.show = nil
 			p.rhythm = nil
-			p.help, p.menuOpen, p.helpSearch = false, false, nil
+			p.help, p.menuOpen, p.helpSearch, p.palette = false, false, nil, nil
 			p.rigSlots = nil
 			p.pendingInput = nil
 			p.interruptChooser()
@@ -471,14 +484,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Keep steady Amp playback running, but never record unattended.
 		p.cancelToneLoad()
 		if !p.practicing() && p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
-			p.show == nil && p.chooser == nil && !p.menuOpen && p.rigSlots == nil && p.browser.inactive() {
+			p.show == nil && p.chooser == nil && !p.menuOpen && p.palette == nil && p.rigSlots == nil && p.browser.inactive() {
 			p.stopRecording()
 		} else {
 			p.interruptMute("Focus lost")
 			p.closePractice()
 		}
 		p.rhythm = nil
-		p.help, p.menuOpen, p.helpSearch = false, false, nil
+		p.help, p.menuOpen, p.helpSearch, p.palette = false, false, nil, nil
 		p.rigSlots = nil
 		p.show = nil
 		p.browser.interruptSwitch()
@@ -574,6 +587,25 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.show != nil {
 			return p.showKey(msg)
+		}
+		if p.palette != nil {
+			return p.paletteKey(msg)
+		}
+		if p.chooser == nil && p.rhythm == nil && p.rigSlots == nil && !p.menuOpen && p.page == 0 && p.canNavigate() && !msg.IsRepeat {
+			switch key {
+			case "ctrl+k":
+				p.palette = &commandPalette{}
+				return p, nil
+			case "ctrl+f":
+				if p.canSearchTones() {
+					return p.searchTones()
+				}
+				// Absorb any following search text, including unmute and quit.
+				p.inputNotice = "Search unavailable here"
+				return p, nil
+			case "ctrl+s":
+				key = "s"
+			}
 		}
 		if p.help && p.helpSearch != nil && key != "ctrl+c" {
 			switch key {
@@ -757,7 +789,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.clearSwitchNotice()
 		if key == "f12" && p.page == 0 && p.canNavigate() {
 			if !msg.IsRepeat {
-				p.setPlayView(!p.playView)
+				p.setPlayView(!p.playingView())
 				p.knob = 0
 				p.stageMix = stageMixFocus{}
 			}
@@ -911,6 +943,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p.requestQuit(key == "ctrl+c")
 		case "r":
 			p.clearPeaks()
+			p.peaksClearedUntil = time.Now().Add(1500 * time.Millisecond)
 		case "t":
 			if p.latest != nil && !msg.IsRepeat {
 				p.switchTuner()
@@ -1072,12 +1105,21 @@ func (p panel) contentWidth() int {
 	if p.width >= minPaneWidth+2 && (p.help || p.tone == nil && p.confirm == nil && p.inputNotice == "" &&
 		p.pendingInput == nil && p.show == nil && !p.practicing() && p.rhythm == nil && p.rigSlots == nil &&
 		!p.menuOpen && !p.tuning() && p.comparison == nil && (p.browser == nil || !p.browser.visible)) {
-		return min(115, max(minPaneWidth, p.width-5))
+		limit := 115
+		if p.page == 0 && !p.help && p.palette == nil {
+			switch p.display.densityName() {
+			case "compact":
+				limit = 75
+			case "roomy":
+				limit = 135
+			}
+		}
+		return min(limit, max(minPaneWidth, p.width-5))
 	}
 	return max(0, min(68, p.width-2))
 }
 
-func (p panel) View() tea.View {
+func (p panel) renderView() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.ReportFocus = true
@@ -1139,6 +1181,10 @@ func (p panel) View() tea.View {
 	}
 	if p.rhythm != nil {
 		v.SetContent(p.layout(p.rhythmLines(w, state)))
+		return v
+	}
+	if p.palette != nil {
+		v.SetContent(p.layout(p.paletteLines(w, state)))
 		return v
 	}
 	if p.menuOpen && p.canNavigate() {
@@ -1233,6 +1279,9 @@ func (p panel) ampLines(w int, state string) []string {
 			lines[1] = b.notice
 		}
 		return lines
+	}
+	if p.page == 0 && p.display.densityName() == "compact" {
+		p.height = min(24, p.height)
 	}
 	return p.playingLines(w, state)
 }

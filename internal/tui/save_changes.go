@@ -36,7 +36,7 @@ func (d *saveChanges) db(label string, before, after int) {
 	}
 }
 
-// The muted save prompt blocks edits and MIDI. Compare once when it opens.
+// Amp and the muted save prompt share the same comparison against the baseline.
 func (p panel) saveChanges() saveChanges {
 	if !p.ampUnsaved() {
 		return nil

@@ -16,6 +16,13 @@ At 100×28 and above, Amp puts the signal path, controls and levels on the left 
 
 ## Navigation
 
+Press **Ctrl+K** on Amp or Play to find a command. Use ↑/↓ and Enter to open a result or Esc to cancel. Type `delay feed` to select Feedback directly when FX is available. Search requires mute. Pressing **m** at the prompt stops recording. Once typing, **m**, **u** and **q** enter text.
+
+- **Ctrl+F** opens My Tones search where available, like **o** then **/**. **Ctrl+S** opens the same Rig save dialog as **s**. Use **s** if the terminal intercepts Ctrl+S. Shift+S still opens Save As for a saved Rig.
+- Search for `theme` or `density` and press Enter to cycle the current panel setting. For startup defaults set `FRETTY_THEME` to `default`, `contrast` (bright white on black) or `mono` (no colors). A nonempty `NO_COLOR` starts in mono. Set `FRETTY_DENSITY` to `auto`, `compact` (one column on Amp and Play) or `roomy` (use up to 135 content columns on larger terminals). These settings do not change Rig files.
+- At 120×32, **CHANGES** shows the count and up to three differences from the save baseline. A ● in a stage title marks an edited stage. The signal path shows Delay before or after the stages. With dry input, **GET STARTED** lists setup and sound selection steps.
+- Wide **PRE** advice follows the held peak. Low is below −24 dBFS, OK extends to just below −6 dBFS, and Hot begins at −6 dBFS. These are meter ranges, not calibration targets. **CLIP** takes priority. Press **r** to clear peak history.
+
 **Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. On a Rig the menu starts on the current panel. On a standalone input Amp it starts on **Tones**. On Amp and Play, `:` also opens Go to. Use the arrow keys and Enter to reach FX, Show, Rhythm, Rig slots, Play or Amp, and Practice when available. Home and End jump to the first and last entries. These routes work even if the terminal intercepts a function key. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
 
 **For Help**, press `?` to read the current panel’s keys. Use ←/→ to jump between categories while playing, or press `/` to find shortcuts by key or name, such as `shift+v`, `bass` or `gain ab`. Mute before typing. Muting stops recording. Esc leaves the search, then `?` or Esc closes Help.

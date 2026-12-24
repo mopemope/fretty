@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -13,6 +14,9 @@ func (p panel) wideAmp(w int, header, footer, model, reason, detail string, requ
 	right := min(32, 28+(w-wideBody)/4)
 	left := w - right - 3
 	height := min(28, p.height-4)
+	if p.display.densityName() == "roomy" {
+		height = min(32, p.height-4)
+	}
 	for _, line := range []string{reason, detail} {
 		if line != "" {
 			required = append(required, line)
@@ -64,25 +68,30 @@ func (p panel) wideAmp(w int, header, footer, model, reason, detail string, requ
 	body = append(body, rhythm...)
 	body = append(body, alerts...)
 	gain := p.knob == 0 && !p.stageMix.active
-	label := "LEVELS"
-	if p.hasGainMemory() {
-		label += "   " + p.gainMemory() + "   a Switch A/B"
-	}
-	hint := "PRE before input gain   ·   POST after output gain"
-	if clip := p.clipHint(); clip != "" {
-		hint = strong.Render("CLIP  " + clip + "  r Clear peaks")
-	}
-	body = append(body, panelSection(label, left, gain),
-		p.ampGainRow("INPUT", p.input, p.otherInput, !p.outputSelected && gain, left),
-		meterRow("PRE", p.current.Input, p.held.Input, left),
-		p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gain, left),
-		meterRow("POST", p.current.Output, p.held.Output, left), hint)
+	body = append(body, p.levelRows(left, gain)...)
 	lines := append([]string{header}, full...)
 	lines = append(lines, joinPanes(body, p.wideKeys(right, height), left, right)...)
 	return append(lines, strong.Render(footer))
 }
 
 func (p panel) wideSound(w, room int) []string {
+	if !p.hasEffects && p.demoTick == nil {
+		guide := []string{section("GET STARTED   ·   DRY", w)}
+		if p.muted {
+			guide = append(guide, "u Unmute   ·   Check PRE while playing   ·   m Mute")
+		}
+		if p.canSearchTones() {
+			guide = append(guide, "o Tones   ·   Ctrl+F Search Tones")
+		}
+		if p.amp == nil || p.amp.Dir == "" {
+			guide = append(guide, "Set model_dir to your local NAM folder")
+		}
+		if p.canChooseCab() {
+			guide = append(guide, "c Choose Cab IR")
+		}
+		guide = append(guide, "Ctrl+K Commands   ·   ? Help")
+		return guide[:min(len(guide), max(0, room))]
+	}
 	var knobs []string
 	if p.hasKnobs() {
 		knobs = p.knobStrip(w, room >= 12)
@@ -98,15 +107,32 @@ func (p panel) wideSound(w, room int) []string {
 			lines = lines[1:]
 		}
 	}
+	if p.controls.Bypassed() && p.hasEffects && n > len(lines) {
+		var names []string
+		for _, block := range p.switchBlocks() {
+			names = append(names, cleanLabel(filepath.Base(block.File)))
+		}
+		lines = append(lines, border.Render("Bypassed · "+p.bypassHint()+"   "+strings.Join(names, "  ")))
+	}
 	if !p.controls.Bypassed() && n > len(lines) {
 		if stages := p.stageSummary(); stages != "" {
 			lines = append(lines, accent.Render(stages))
 		}
 	}
 	lines = append(lines, knobs...)
-	if p.hasEffects && !p.controls.Bypassed() && len(lines) < room {
+	if p.hasEffects && p.demoTick == nil && !p.controls.Bypassed() && len(lines) < room {
 		fx := p.controls.Settings().FX
-		lines = append(lines, fmt.Sprintf("FX   Delay %s   ·   Compressor %s   ·   Chorus %s", on(fx.Delay.Enabled), on(fx.Compressor.Enabled), on(fx.Chorus.Enabled)))
+		before, after := "", ""
+		if fx.Delay.Pre {
+			before = " → Delay " + on(fx.Delay.Enabled)
+		} else {
+			after = " → Delay " + on(fx.Delay.Enabled)
+		}
+		pitch := ""
+		if p.controls.Settings().Pitch.Semitones != 0 {
+			pitch = "Pitch → "
+		}
+		lines = append(lines, "Gate → "+pitch+"Comp "+on(fx.Compressor.Enabled)+before+" → Stages → Chorus "+on(fx.Chorus.Enabled)+after+" → EQ")
 	}
 	return lines
 }
@@ -140,11 +166,6 @@ func (p panel) wideStages(w, room int) []string {
 
 func (p panel) wideKeys(w, height int) []string {
 	var keys []string
-	if p.take.Active || p.take.Preparing {
-		keys = append(keys, focus.Render("v Stop recording"))
-	} else if p.take.Saving {
-		keys = append(keys, "Saving recording…")
-	}
 	keys = append(keys, panelSection(p.keysHeading(), w, true))
 	switch {
 	case p.stageMix.chain:
@@ -222,33 +243,67 @@ func (p panel) wideKeys(w, height int) []string {
 			session = append(session, p.stopsREC("g Live Library"))
 		}
 	}
-	if len(session) > 6 {
+	if len(session) > 5 {
 		session = packKeys(w, session...)
 	}
 	if p.canRecord() && !p.take.Busy() {
 		if p.muted {
 			session = append(session, section("AFTER UNMUTE", w))
 		}
-		session = append(session, "v Record", "Shift+V DI (30s)")
+		session = append(session, packKeys(w, "v Record", "Shift+V DI (30s)")...)
 	}
-	if p.take.Busy() {
-		session = append(session, "Wait for recording save")
+
+	if p.take.Active || p.take.Preparing {
+		session = append([]string{focus.Render("v Stop recording")}, session...)
+	} else if p.take.Saving {
+		session = append([]string{"Saving recording…"}, session...)
 	}
 	if len(session) > 0 {
 		session = append([]string{section("SESSION", w)}, session...)
 	}
+	// Keep transport stationary. Library also needs room for the slot controls.
+	reserved := 9
+	if p.browser != nil {
+		reserved = 10
+	}
+	start := height - reserved
+	var changes saveChanges
+	if height >= 28 && p.baseline != nil && p.baseline.rig != nil {
+		changes = p.saveChanges()
+	}
+	if len(changes) > 0 {
+		start -= 4
+	}
 	if len(sound) > 0 {
 		keys = append(keys, section("SOUND", w))
-		if len(keys)+len(sound)+len(session) > height {
+		if len(keys)+len(sound) > start {
 			sound = packKeys(w, sound...)
 		}
 		keys = append(keys, sound...)
 	}
-	if len(keys)+len(session) > height {
-		keys = keys[:max(0, height-len(session))]
+	if len(keys) > start {
+		keys = keys[:start]
 	}
-	if len(session) > 0 && len(keys)+len(session) < height {
-		keys = append(keys, make([]string, min(2, height-len(keys)-len(session)))...)
+	if len(changes) > 0 {
+		keys = append(keys, section(fmt.Sprintf("CHANGES · %d", len(changes)), w))
+		for _, change := range changes[:min(3, len(changes))] {
+			keys = append(keys, strings.Join(strings.Fields(change), " "))
+		}
 	}
+	keys = append(keys, make([]string, max(0, height-reserved-len(keys)))...)
 	return append(keys, session...)
+}
+
+func (p panel) levelRows(w int, gain bool) []string {
+	label := "LEVELS"
+	if p.hasGainMemory() {
+		label += "   " + p.gainMemory() + "   a Switch A/B"
+	}
+	hint := p.levelAdvice()
+
+	return []string{panelSection(label, w, gain),
+		p.ampGainRow("INPUT", p.input, p.otherInput, !p.outputSelected && gain, w),
+		meterRow("PRE", p.current.Input, p.held.Input, w),
+		p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gain, w),
+		meterRow("POST", p.current.Output, p.held.Output, w), hint}
 }

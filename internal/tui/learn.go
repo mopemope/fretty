@@ -227,7 +227,7 @@ func (p panel) dispatchMIDI(e midiEvent) (tea.Model, tea.Cmd) {
 		p.learnEvent(e)
 		return p, nil
 	}
-	if p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil {
+	if p.palette != nil || p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil {
 		return p, nil
 	}
 	if !e.program {
