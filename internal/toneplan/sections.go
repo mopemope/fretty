@@ -38,6 +38,12 @@ type bandState struct{ low, mid float64 }
 var lowStep = 1 - math.Exp(-2*math.Pi*250/riff.Rate)
 var midStep = 1 - math.Exp(-2*math.Pi*3000/riff.Rate)
 
+func (f *bandState) split(x float64) (low, mid, high float64) {
+	f.low += lowStep * (x - f.low)
+	f.mid += midStep * (x - f.mid)
+	return f.low, f.mid - f.low, x - f.mid
+}
+
 const edgeFrames = riff.Rate / 20
 
 func (s *sectionStats) add(l, r float32, length int, state *[2]bandState) {
@@ -56,10 +62,8 @@ func (s *sectionStats) add(l, r float32, length int, state *[2]bandState) {
 		s.mean[ch] += d / float64(s.n)
 		s.ac += d * (x - s.mean[ch])
 		// Complementary one-pole bands, with history across sections.
-		f := &state[ch]
-		f.low += lowStep * (x - f.low)
-		f.mid += midStep * (x - f.mid)
-		for i, y := range [3]float64{f.low, f.mid - f.low, x - f.mid} {
+		low, mid, high := state[ch].split(x)
+		for i, y := range [3]float64{low, mid, high} {
 			s.bands[i] += y * y
 		}
 	}

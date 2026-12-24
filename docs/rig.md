@@ -79,6 +79,14 @@ Keyboard recall confirms unsaved Amp edits before replacing a Rig. While rhythm 
 
 Slots belong to the active Library and keep their numbers across restarts and rescans. A renamed or removed Rig shows **Missing** after a rescan. A modified Rig shows **Changed**. Press F5 in Library to rescan, then select the intended Rig and assign it again.
 
+## Find similar NAMs
+
+In the offline Library or a muted Library, highlight a NAM and press **F9**. FretTTY measures that capture and other distinct NAMs in the current filtered tab, one at a time. Use **/** to narrow a large library first. The counter includes the reference. Results can move while analysis runs.
+
+**Tab** and **Shift+Tab** change the goal using already measured results. Lower distance means closer to that goal. Check the selected candidate’s differences from the original in dB for low, mid, high, palm low end, picking contrast, sustain and crest factor. **CLIP** flags full-scale samples in either response. See [measurement details](tone.md#find-similar-local-nams). The test uses the default NAM size and no additional cabinet, EQ or effects.
+
+Use **↑/↓** to pick a result. **Enter** stops the search and highlights the file in Library, leaving the Rig unchanged. Check its cabinet role before using it. **Esc** cancels and returns to the reference. After file changes, use **F5** in Library to rescan.
+
 ## Compare Folder Variants
 
 In Library, press F6 to open **Folder Variants**. Each group is a local folder, independent of TONE3000 releases. Tab switches NAM and IR, Page Up and Page Down choose one folder, and ↑/↓ pick a file. The folders come from the configured model and IR directories. An explicit `--library DIR` sets the NAM root for that session. While muted or offline, use `/` to search the current folder and Enter to confirm the filter. Press a to inspect the selected file and check compatibility, then Esc to return. Use j/l to choose the target stage before Enter to try a replacement, or use + to add a stage.

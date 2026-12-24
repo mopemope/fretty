@@ -352,6 +352,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.browser.notice = "MIDI unavailable. Check --midi and restart"
 		}
 		return p, nil
+	case similarResult:
+		return p, p.browser.finishSimilar(msg)
 	case rescanResult:
 		if b := p.browser; b != nil && b == msg.owner && b.rescanning && b.scanID == msg.id {
 			b.finishRescan(msg)
@@ -506,6 +508,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		if key == "ctrl+c" && p.browser != nil {
+			p.browser.closeSimilar()
 			p.browser.closeTone3000()
 		}
 		if p.blurred && key == "m" {
@@ -1119,6 +1122,9 @@ func (p panel) muteKey() string {
 }
 
 func (p panel) ampLines(w int, state string) []string {
+	if b := p.browser; b != nil && b.similar != nil {
+		return b.similarLines(p.height)
+	}
 	if b := p.browser; b != nil && b.tone3000 != nil {
 		return b.tone3000.lines()
 	}
@@ -1161,7 +1167,11 @@ func (p panel) ampLines(w int, state string) []string {
 			if ansi.StringWidth(lines[0]+hint) > w {
 				hint = " ?"
 			}
-			for _, extra := range []string{"  F2 Paths  F8 Flow  F6 Folder Variants", "  F2 Paths F8 Flow", "  F2 Paths", " F8 Flow"} {
+			extraKeys := "  F2 Paths  F8 Flow  F6 Folder Variants"
+			if len(b.ids) > 0 && b.entry().Kind == "nam" && ansi.StringWidth(lines[0]+hint+extraKeys+"  F9 Similar") <= w {
+				extraKeys += "  F9 Similar"
+			}
+			for _, extra := range []string{extraKeys, "  F2 Paths F8 Flow", "  F2 Paths", " F8 Flow"} {
 				if ansi.StringWidth(lines[0]+hint+extra) <= w {
 					hint += extra
 					break

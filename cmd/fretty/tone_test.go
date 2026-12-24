@@ -56,6 +56,11 @@ func TestToneCLI(t *testing.T) {
 		t.Fatal(r)
 	}
 	a := r.Assets[0]
+	req := fmt.Sprintf(`{"reference":{"id":%q,"sha256":%q}}`, a.ID, a.SHA)
+	_, matches := call(req, "similar", "--json")
+	if matches.Code != "ok" || matches.Similarity == nil || matches.Similarity.Goal != "similar" || matches.Similarity.Total != 0 || matches.Similarity.Reference.Asset.ID != a.ID {
+		t.Fatal(matches)
+	}
 	raw := fmt.Sprintf(`{"plans":[{"version":1,"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}]}`, a.ID, a.SHA)
 	plan, r := call(raw, "plan", "--json")
 	if r.Count != 1 {
