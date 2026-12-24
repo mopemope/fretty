@@ -70,6 +70,9 @@ func recordingBytes(f *os.File, info os.FileInfo, di bool) (int, error) {
 		if di {
 			return 0, errors.New("Expected FretTTY 48 kHz float32 mono DI WAV")
 		}
+		if err == nil && n <= MaxDIFrames*4 && h == diHeader(n) {
+			return 0, errors.New("Dry DI recording. Use fretty tui --reamp DI.wav RIG")
+		}
 		return 0, errors.New("Expected FretTTY 48 kHz PCM16 stereo WAV")
 	}
 	return n, nil

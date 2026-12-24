@@ -249,6 +249,14 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
 			path, opts = opts[1], opts[2:]
 		}
+		// Never consume playback-only options as paths in a live-input command.
+		isReampFlag := func(s string) bool {
+			return s == "--reamp" || s == "--match-loudness" || s == "--blind"
+		}
+		if isReampFlag(path) || slices.ContainsFunc(opts, isReampFlag) && (args[0] != "tui" || opts[0] != "--reamp") {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
 		startAI := args[0] == "tui" && len(opts) == 1 && opts[0] == "--ai"
 		if startAI {
 			opts = nil
@@ -444,7 +452,11 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		}
 		if compare[0] != "" {
 			if cfg.ModelFile != "" {
-				fmt.Fprintln(stderr, "Clear model_file before using --compare")
+				if di != "" {
+					fmt.Fprintln(stderr, "Clear model_file before using --reamp")
+				} else {
+					fmt.Fprintln(stderr, "Clear model_file before using --compare")
+				}
 				return 1
 			}
 			cfg.Compare, cfg.CompareFactors = compare, factors

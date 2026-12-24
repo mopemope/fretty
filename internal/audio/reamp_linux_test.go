@@ -59,6 +59,8 @@ func TestDIReamp(t *testing.T) {
 	if player, e := recording.OpenPlayer(s.Path); e == nil {
 		player.Close()
 		t.Fatal("DI accepted as stereo")
+	} else if !strings.Contains(e.Error(), "--reamp") {
+		t.Fatal(e)
 	}
 	dry, err := dsp.ReadDI(s.Path)
 	if err != nil || len(dry) != n {

@@ -756,3 +756,16 @@ func TestReampCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestMisplacedReampFlags(t *testing.T) {
+	for _, flag := range []string{"--reamp", "--blind", "--match-loudness"} {
+		for _, prefix := range []string{"--diagnostics", "--rig", "--preset"} {
+			args := []string{"tui", "--file", "../../examples/config.json", prefix, flag}
+			called := false
+			code := runCLI(args, io.Discard, io.Discard, func(config.Config, io.Writer, bool, string, *dsp.Mono) error { called = true; return nil })
+			if code != 2 || called {
+				t.Errorf("%v: exit %d playback=%v", args, code, called)
+			}
+		}
+	}
+}
