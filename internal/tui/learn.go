@@ -220,6 +220,9 @@ func (p panel) dispatchMIDI(e midiEvent) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	if p.practicing() {
+		return p, nil
+	}
 	if p.show != nil {
 		p.learnEvent(e)
 		return p, nil

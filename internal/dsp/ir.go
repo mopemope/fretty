@@ -33,6 +33,21 @@ func decodeWave(w []byte, limit int) ([][]float32, error) {
 }
 
 func decodeSamples(w []byte, limit int, di bool) ([][]float32, error) {
+	return readWave(w, limit, di, nil)
+}
+
+// DecodeBacking accepts CD-rate tracks as well as native-rate WAVs.
+// Keep the exact sample rate and channel constraints of IRs and DI.
+func DecodeBacking(w []byte, seconds int) ([][]float32, int, error) {
+	var rate int
+	planes, err := readWave(w, seconds, false, &rate)
+	if err != nil {
+		return nil, 0, fmt.Errorf("Use 44.1/48 kHz WAV up to %ds", seconds)
+	}
+	return planes, rate, nil
+}
+
+func readWave(w []byte, limit int, di bool, backingRate *int) ([][]float32, error) {
 	le := binary.LittleEndian
 	if len(w) < 12 || string(w[:4]) != "RIFF" || string(w[8:12]) != "WAVE" || uint64(le.Uint32(w[4:])) != uint64(len(w)-8) {
 		return nil, errWave
@@ -62,9 +77,9 @@ func decodeSamples(w []byte, limit int, di bool) ([][]float32, error) {
 		rest = rest[end:]
 	}
 	// Some recorders wrap even mono PCM24 in WAVE_FORMAT_EXTENSIBLE.
-	// Only accept full-width PCM/float subtypes for explicitly selected DI.
+	// Only accept full-width PCM/float subtypes for explicitly selected recordings.
 	var kind uint16
-	if di && len(format) == 40 && le.Uint16(format) == 0xfffe {
+	if (di || backingRate != nil) && len(format) == 40 && le.Uint16(format) == 0xfffe {
 		if le.Uint16(format[16:]) != 22 || le.Uint16(format[18:]) != le.Uint16(format[14:]) ||
 			string(format[26:]) != "\x00\x00\x00\x00\x10\x00\x80\x00\x00\xaa\x00\x38\x9b\x71" {
 			return nil, errWave
@@ -82,7 +97,15 @@ func decodeSamples(w []byte, limit int, di bool) ([][]float32, error) {
 	width := int(bits / 8)
 	channels := int(le.Uint16(format[2:]))
 	stride := channels * width
-	if (channels != 1 && (di || channels != 2)) || le.Uint32(format[4:]) != 48000 || le.Uint32(format[8:]) != 48000*uint32(stride) || int(le.Uint16(format[12:])) != stride || len(data) == 0 || len(data)%stride != 0 {
+	rate := le.Uint32(format[4:])
+	if backingRate != nil {
+		if rate != 44100 && rate != 48000 {
+			return nil, errWave
+		}
+		*backingRate = int(rate)
+		limit *= int(rate)
+	}
+	if (channels != 1 && (di || channels != 2)) || (backingRate == nil && rate != 48000) || le.Uint32(format[8:]) != rate*uint32(stride) || int(le.Uint16(format[12:])) != stride || len(data) == 0 || len(data)%stride != 0 {
 		return nil, errWave
 	}
 	if len(data)/stride > limit {

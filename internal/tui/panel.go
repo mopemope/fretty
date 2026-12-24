@@ -16,11 +16,13 @@ import (
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/practice"
 	"github.com/mopemope/fretty/internal/recording"
 	"github.com/mopemope/fretty/internal/tuner"
 )
 
 type panel struct {
+	practice   *practicePanel
 	knobCache  *knobCache
 	rackCache  *rackCache
 	setTuning  func(bool)
@@ -151,10 +153,13 @@ type Tuner struct {
 	SetActive func(bool)
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, pitch Tuner, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, pitch Tuner, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings, backing *practice.Player) error {
 	model := newPanel(controls, name, preset)
 	model.latest, model.setTuning = pitch.Latest, pitch.SetActive
 	model.attachAmp(amp)
+	if comparison == nil && pitch.Latest != nil && backing != nil && (session == nil || !session.Offline) {
+		model.practice = &practicePanel{player: backing}
+	}
 	if click != nil {
 		model.click = click
 		controls.SetDelayTempo(click.BPM)
@@ -213,6 +218,9 @@ func (p panel) small() bool { return p.width < 38 || p.height < 10 }
 
 func (p *panel) mute(on bool) {
 	if on {
+		if p.practicing() {
+			p.practice.stop()
+		}
 		p.resumeBeat = p.resumeBeat || p.clicking
 		p.resetUntil = time.Time{}
 		p.stopRecording()
@@ -248,7 +256,7 @@ func (p *panel) interruptMute(reason string) {
 // A focus or size interruption can close a field between two typed
 // characters. Discard the remaining keystrokes until an explicit dismissal.
 func (p *panel) interruptInput() {
-	if p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
 		p.inputNotice = "Text entry interrupted"
 	}
 }
@@ -258,6 +266,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case practiceResult:
+		p.finishPractice(msg)
+		return p, nil
 	case toneReady:
 		return p.finishTone(msg)
 	case ampSaved:
@@ -277,6 +288,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p.finishCapture(msg)
 	case tea.PasteMsg:
 		if p.inputNotice != "" || p.confirm != nil || !p.muted || p.blurred || p.small() || p.pendingInput != nil {
+			return p, nil
+		}
+		if p.practicing() {
+			if m := p.practice; m.typing {
+				m.path = m.input.edit(m.path, msg, 4096)
+			}
 			return p, nil
 		}
 		if p.show != nil {
@@ -434,6 +451,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.editNotice = ""
 			p.cancelToneLoad()
 			p.interruptMute("Window too small")
+			p.closePractice()
 		}
 	case tea.FocusMsg:
 		p.blurred = false
@@ -446,11 +464,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// Keep steady Amp playback running, but never record unattended.
 		p.cancelToneLoad()
-		if p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
+		if !p.practicing() && p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
 			p.show == nil && p.chooser == nil && !p.menuOpen && p.rigSlots == nil && p.browser.inactive() {
 			p.stopRecording()
 		} else {
 			p.interruptMute("Focus lost")
+			p.closePractice()
 		}
 		p.rhythm = nil
 		p.help, p.menuOpen, p.helpSearch = false, false, nil
@@ -526,6 +545,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 		}
+		if p.practicing() {
+			return p.practiceKey(msg)
+		}
 		if p.show != nil {
 			return p.showKey(msg)
 		}
@@ -565,6 +587,18 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.menuOpen && !msg.IsRepeat && p.page == 0 && p.canNavigate() && (key == "f12" || key == "f10" && p.latest != nil || key == "f5" && p.canEditFX()) {
 			p.menuOpen = false
+		}
+		if key == "ctrl+p" && !msg.IsRepeat && p.canPractice() {
+			if p.take.Busy() {
+				p.saveNotice = recordingBlocked
+				return p, nil
+			}
+			p.muteFor("Practice")
+			if p.practice.song != p.practiceSong() {
+				p.practice = &practicePanel{player: p.practice.player}
+			}
+			p.practice.open = true
+			return p, nil
 		}
 		if key == "f10" && !msg.IsRepeat && p.latest != nil && p.page == 0 && !p.menuOpen && p.rigSlots == nil && p.canNavigate() {
 			p.rhythm = &rhythmPanel{editDrums: p.drums, entryBPM: p.click.BPM}
@@ -1041,6 +1075,10 @@ func (p panel) View() tea.View {
 	}
 	if p.chooser != nil {
 		v.SetContent(p.layout(p.chooserLines(w, state)))
+		return v
+	}
+	if p.practicing() {
+		v.SetContent(p.layout(p.practiceLines(w, state)))
 		return v
 	}
 	if p.show != nil {

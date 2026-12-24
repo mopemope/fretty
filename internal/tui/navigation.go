@@ -94,6 +94,9 @@ func (p panel) playActions() []string {
 		}
 		keys = append(keys, hint)
 	}
+	if p.canPractice() {
+		keys = append(keys, "Ctrl+P Practice")
+	}
 	if p.canPerform() {
 		keys = append(keys, "F6 Show  F7–9 Scenes")
 	}
@@ -198,6 +201,9 @@ func (p panel) helpBody(w int) []string {
 			}
 			if p.browser != nil && !p.browser.session.Offline && p.rig != nil {
 				lines = append(lines, "F6 Scenes / Setlist / MIDI Learn", "Ctrl+←/→ Previous / next song")
+			}
+			if p.practice != nil {
+				lines = append(lines, "Ctrl+P Practice · WAV / loop / speed")
 			}
 			lines = append(lines, p.ampHelp()...)
 		}

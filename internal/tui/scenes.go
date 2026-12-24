@@ -116,6 +116,9 @@ func (p *panel) captureScene(index int, name string) {
 func (p *panel) startSong(index int) {
 	s := p.browser.session
 	song := s.Show.Songs[index]
+	if p.practice != nil {
+		p.practice = &practicePanel{player: p.practice.player}
+	}
 	s.SongIndex = index + 1
 	p.click.BPM = song.BPM
 	p.syncRhythm()

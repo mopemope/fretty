@@ -90,6 +90,7 @@ pactl list sinks
 | チューニングを確認する、半音・全音下げで弾く | **t** で Tuner、対応する NAM／Rig を読み込んだ Amp または Play では **j** で Tone Down（半音下げ、全音下げ、オフ）。無音デモやバイパス、有効な独自ピッチ設定では使えません。[演奏ガイド](docs/playing.md) |
 | ディレイ・コンプレッサー・コーラスを使う | Rig または単体 NAM の Amp 画面で **F5**。詳しくは [FX の操作](docs/amp.md#digital-delay-compressor-and-chorus) を参照してください。 |
 | クリックやドラムに合わせて弾く | **F10** の **Rhythm** でテンポ・音量・パターンを設定。[クリックとドラム](docs/playing.md#click) |
+| 手元の WAV に合わせて練習する | 実機入力の Amp／Play で **Ctrl+P** を押し、**o** で WAV を開きます。**u** でミュート解除、**Space** で再生・一時停止。**a / b** で区間指定、**− / +** で速度変更、**g** で周回ごとに加速します。[練習モード](docs/practice.md) |
 | 練習を録音・再生する | 対応する実機入力の Amp でミュート解除後に **v** で録音、もう一度 **v** で停止。WAV はリズム込みの最終ステレオ出力です。`fretty recording list` で一覧表示。[録音と再生](docs/playing.md#recording) |
 | ゲインや EQ を調整して保存する | [Amp の操作](docs/amp.md)・[今の音を Rig として保存](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
 | 同じ演奏で音色を聴き比べる | **Shift+V** で加工前のギターを最大30秒録音し、**v** で停止。**fretty recording list** で拡張子 .di.wav のファイルを確認。[リアンプ・音量合わせ・ブラインド比較](docs/playing.md#reamp-a-di) |

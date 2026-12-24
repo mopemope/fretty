@@ -40,6 +40,7 @@ type SceneBank struct {
 }
 
 type Song struct {
+	Practice    *Practice `json:"practice,omitempty"`
 	Name        string
 	Rig         RigRef
 	Scene       int // 0 uses the saved Rig, 1-3 select A-C
@@ -171,6 +172,9 @@ func (s Show) validate() error {
 		}
 	}
 	for _, v := range s.Songs {
+		if v.Practice != nil && !v.Practice.valid() {
+			return errors.New("Invalid practice settings")
+		}
 		if !validLabel(v.Name) || !validRef(v.Rig) || v.Scene < 0 || v.Scene > 3 || v.BPM < dsp.MinBPM || v.BPM > dsp.MaxBPM || v.Tuning < 0 || v.Tuning > 2 {
 			return errors.New("Invalid song")
 		}

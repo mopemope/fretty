@@ -267,3 +267,28 @@ func TestDryExtensible(t *testing.T) {
 		t.Fatal("unknown subtype")
 	}
 }
+
+func TestPracticeWaveFormats(t *testing.T) {
+	for _, width := range []int{2, 3, 4} {
+		w := monoWave(width, 7)
+		binary.LittleEndian.PutUint32(w[24:], 44100)
+		binary.LittleEndian.PutUint32(w[28:], 44100*uint32(width))
+		if _, err := decodeWave(w, 7); err == nil {
+			t.Fatal("CD rate IR accepted")
+		}
+		if _, err := decodeSamples(w, 7, true); err == nil {
+			t.Fatal("CD rate DI accepted")
+		}
+		planes, rate, err := DecodeBacking(w, 1)
+		if err != nil || rate != 44100 || len(planes) != 1 || len(planes[0]) != 7 {
+			t.Fatal(width, rate, err)
+		}
+	}
+	bad := monoWave(4, 1)
+	binary.LittleEndian.PutUint32(bad[44:], math.Float32bits(float32(math.NaN())))
+	for _, data := range [][]byte{bad, monoWave(2, 48001), nil, monoWave(2, 4)[:45]} {
+		if _, _, err := DecodeBacking(data, 1); err == nil {
+			t.Fatal("invalid WAV accepted")
+		}
+	}
+}

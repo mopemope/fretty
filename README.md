@@ -93,6 +93,7 @@ Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative 
 | Try or keep a capture | [My Tones](docs/models.md) |
 | Compare saved Rigs on your playing | [Shift+V for dry recording, reamp loops, loudness matching and blind A/B](docs/playing.md#reamp-a-di) |
 | Add delay, compression or chorus | **F5** from Amp with a Rig or NAM · [FX controls](docs/amp.md#digital-delay-compressor-and-chorus) |
+| Practice with a local backing track | **Ctrl+P** in Amp or Play · [A–B loops, speed and count-in](docs/practice.md) |
 | Tune, set tempo or record | [Playing](docs/playing.md) · [Click and drums](docs/playing.md#click) · [Recording](docs/playing.md#recording) |
 | Change the signal chain or save a sound | [Amp controls](docs/amp.md) · [Save a Rig](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
 | Manage Rigs or use footswitches | [Rig Library](docs/rig.md) · [Scenes and setlists](docs/performance.md) · [MIDI](docs/midi.md) |

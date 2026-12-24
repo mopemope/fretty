@@ -1,0 +1,43 @@
+# Practice with a local backing track
+
+After the [hardware checks](../README.md#play-through-your-own-hardware), start the interactive TUI with a guitar input. From Amp or Play, press **Ctrl+P**. Entering Practice mutes the stream and stops the click or drums. Finish any recording first. Practice is unavailable in the silent demo, offline editor, riff playback and comparisons.
+
+## Loop a phrase
+
+1. Press **o**, type or paste a local WAV path without quotes and press Enter. Use a regular file, 250 ms to 10 minutes long, mono or stereo, 44.1 or 48 kHz, PCM16, PCM24 or float32. FretTTY reads the whole file into memory. A long stereo file can require several hundred MB during loading.
+2. With your output volume low, press **u** to hear your guitar. **Space** starts the backing. It starts at −18 dB for a new track. Preparation can take a moment for long tracks at reduced speeds. Press **m** to cancel and mute.
+3. Press **a** at the start of the phrase. This stops the backing and marks A. Seek to the end, or play on and press **b** to mark B. B must be at least 250 ms after A. The cursor returns to A. Press **Space** to repeat the phrase.
+4. Use **−** or **+** to change speed in five percentage point steps from 50% to 125%. Try 75%, then press **g** for +5 points on each pass up to 100%. Press **c** for a four-beat count-in, then **Space**. The count-in follows the selected speed. The track keeps its original pitch target. Transients can sound different at slower speeds.
+
+## Controls
+
+**Tab** switches the shortcut guide. Both sets of keys work on either page.
+
+| Key | Action |
+|---|---|
+| Space | Play, pause or resume at the current speed and pass |
+| ← / → | Move one second backward or forward |
+| Shift+← / Shift+→ | Move 100 ms |
+| Page Up / Page Down | Move ten seconds |
+| Home / End | Go to A or the end of the track |
+| a / b | Mark A or B and enable the loop |
+| l / r | Toggle looping or reset both markers and rewind |
+| − / + | Change speed while preserving pitch |
+| g | Cycle +5, +10 and off below 100%. Enabling acceleration turns on looping |
+| [ / ] | Adjust the source BPM for the count-in |
+| c | Toggle a one-bar count-in before starting |
+| ↑ / ↓ | Raise or lower the guitar's Amp output gain |
+| , / . | Lower or raise the backing and count-in level from −60 to 0 dB |
+| m / u | Mute and stop, or unmute the guitar |
+| s | Save settings while muted |
+| Esc | Stop the backing and return to Amp or Play |
+
+Changing position, markers, speed, tempo or count-in stops the backing. Press Space to start again at the configured starting speed. A start outside the active loop goes to A. With looping off, playback continues to the end. The guitar remains audible when pausing or leaving Practice unless muted. Focus loss or a too-small window mutes and closes Practice. Returning focus never restarts playback.
+
+**LIMIT** means the stereo sum ran out of headroom. Reduce the backing or guitar level. Check input gain at the interface if PRE clips. The backing bypasses the Rig, including its pitch effects. MIDI cannot start playback or change Rigs in Practice.
+
+## Save and recall
+
+Press **m**, then **s**. With no current setlist song, FretTTY saves the markers, loop, speed, acceleration, tempo, count-in and backing volume under `$XDG_STATE_HOME/fretty/practice/` (fallback `~/.local/state/fretty/practice/`). Reopening the same WAV restores the settings even after a rename. Guitar gain is an Amp edit.
+
+For separate exercises on the same WAV, first [create and load a setlist song](performance.md#arrange-songs) with the desired Rig and scene. Open Practice and check the song name. Saving here updates the song's BPM and practice settings in the local show. Replacing a different WAV association requires confirmation. Recall the song, press Ctrl+P and open the same file to resume its settings. Only the file hash and frame count identify the recording. Audio and file paths are never saved in the show, and selecting a song never opens a WAV.
