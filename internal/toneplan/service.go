@@ -45,6 +45,12 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
+	case "match":
+		var req matchRequest
+		if Decode(data, &req) != nil || req.Base.Version == 0 || req.Target.Version == 0 {
+			return Failure(Invalid)
+		}
+		return req.run(ctx, evaluationRiff(), diWindows{}, Result{Version: 1, Code: "ok"})
 	case "similar":
 		return similar(ctx, data)
 	case "history":

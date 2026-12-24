@@ -3,6 +3,7 @@ package toneplan
 import (
 	"context"
 
+	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/recording"
 )
@@ -78,12 +79,8 @@ func (q diRequest) evaluate(ctx context.Context, dry []float32, w diWindows, r R
 }
 
 func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float32, w diWindows, r Result) Result {
-	for _, p := range q.Plans {
-		for _, e := range c.Entries {
-			if e.Kind == "nam" && e.Hash == p.Amp.SHA && id(e) == p.Amp.ID && e.Role != "" && e.Role != p.Amp.Role {
-				return Failure(Unknown)
-			}
-		}
+	if !confirmedRoles(c, q.Plans) {
+		return Failure(Unknown)
 	}
 	resolved, presets := (&Resolver{Catalog: c}).resolvePlans(ctx, q.Plans)
 	if resolved.Code != "ok" {
@@ -94,19 +91,9 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m := Measurement{Code: "prepare_failed"}
-		var bands [3]float64
-		if ready, err := library.Prepare(p); err == nil {
-			ready.Mono.SetMuted(false)
-			out, err := alignedRender(ctx, ready.Mono, dry)
-			if ctx.Err() != nil {
-				return Failure(cancelled)
-			}
-			if err != nil {
-				m.Code = "processing_failed"
-			} else {
-				m, bands = measureTake(out, w)
-			}
+		m, bands := renderTake(ctx, p, dry, w)
+		if ctx.Err() != nil {
+			return Failure(cancelled)
 		}
 		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate))
 		if i == 0 {
@@ -125,4 +112,30 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 		r.Hints = append(r.Hints, "Reference unavailable. Choose a usable unclipped reference before comparing.")
 	}
 	return r
+}
+
+func confirmedRoles(c *library.Catalog, plans []PlanSpec) bool {
+	for _, p := range plans {
+		for _, e := range c.Entries {
+			if e.Kind == "nam" && e.Hash == p.Amp.SHA && id(e) == p.Amp.ID && e.Role != "" && e.Role != p.Amp.Role {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64) {
+	m := Measurement{Code: "prepare_failed"}
+	var bands [3]float64
+	if ready, err := library.Prepare(p); err == nil {
+		ready.Mono.SetMuted(false)
+		out, err := alignedRender(ctx, ready.Mono, dry)
+		if err != nil {
+			m.Code = "processing_failed"
+		} else {
+			m, bands = measureTake(out, w)
+		}
+	}
+	return m, bands
 }
