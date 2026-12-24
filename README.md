@@ -31,7 +31,7 @@ The demo uses synthetic input and never opens an audio device. It starts muted. 
 
 Mute before typing or assigning keys. In a live session, muting stops recording. [Demo Rigs](docs/demo.md) disappear on exit. Saved display preferences and shortcuts carry over to future sessions.
 
-With local files, use Ctrl+F to [search My Tones](docs/models.md#find-a-sound) where available. Press `f` there to star a file or `s` to cycle views. Back on Amp, `s` or Ctrl+S opens Rig save.
+With local files, use Ctrl+F to [search My Tones](docs/models.md#find-a-sound) where available. Press Enter to apply the search without loading a file. In the results list, press `f` to star a file or `s` to cycle views. Back on Amp with a loaded model or Rig, `s` or Ctrl+S opens Rig save.
 
 ## Install on Linux
 

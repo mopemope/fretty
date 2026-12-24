@@ -15,7 +15,7 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), run `f
 
 From Amp or Play, Ctrl+F opens search directly when available. In **My Tones**, finish typing with Enter before using the list shortcuts. The cursor marks your selection and ▶ marks the loaded file.
 
-- Press `f` to add or remove ★ on the selected file. Press `s` to cycle **All → Favorites → Recent → Frequent → All**. On Amp, `s` opens Rig save.
+- Press `f` to add or remove ★ on the selected file. Press `s` to cycle **All → Favorites → Recent → Frequent → All**. On Amp with a loaded model or Rig, `s` opens Rig save.
 - **Recent** lists up to 32 distinct files, newest first. **Frequent** shows load counts and sorts by them. Only successful direct loads count. Failed opens and Library stage selections do not count.
 - If a file seems missing, return to **All** and clear the search with `/`, Ctrl+U, Enter. Reopening My Tones in the same session restores your search and selection.
 
