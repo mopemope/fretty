@@ -42,7 +42,11 @@ func (p panel) sceneCards(w int) []string {
 				style = focus
 			}
 		}
-		cards = append(cards, style.Border(lipgloss.RoundedBorder()).Width(width).Align(lipgloss.Center).Render(ansi.Truncate(label, width-2, "…")))
+		frame := lipgloss.RoundedBorder()
+		if valid && slot != nil && active == i+1 {
+			frame = lipgloss.ThickBorder()
+		}
+		cards = append(cards, style.Border(frame).Width(width).Align(lipgloss.Center).Render(ansi.Truncate(label, width-2, "…")))
 	}
 	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, cards[0], "  ", cards[1], "  ", cards[2]), "\n")
 }
@@ -93,20 +97,36 @@ func (p panel) performance(w int, header, footer, model, reason, detail string, 
 	if p.canPerform() {
 		body = append(body, section("SHOW   "+cleanLabel(p.songStatus()), w))
 		body = append(body, p.sceneCards(w)...)
-		if n := len(p.browser.session.Show.Songs); n > 1 && !p.take.Busy() {
+		if n := len(p.browser.session.Show.Songs); n > 1 {
 			s := p.browser.session
-			body = append(body, "Ctrl+→ Next  "+ansi.Truncate(cleanLabel(s.Show.Songs[s.SongIndex%n].Name), w/2, "…")+"  · Rig "+p.nextRig)
+			next := "Ctrl+→ Next  "
+			if p.take.Busy() {
+				next = "Next (locked)  "
+			}
+			body = append(body, next+ansi.Truncate(cleanLabel(s.Show.Songs[s.SongIndex%n].Name), w/2, "…")+"  · Rig "+p.nextRig)
 		}
+	}
+	if !p.canPerform() && p.hasEffects && !p.controls.Bypassed() && room >= 14 {
+		body = append(body, p.signalRack(w, 6)...)
 	}
 	if slots := p.playSlots(w); slots != "" {
 		body = append(body, slots)
 	}
 	if p.latest != nil {
-		beat := "RHYTHM"
+		beat := fmt.Sprintf("RHYTHM   %d BPM", p.click.BPM)
 		if p.clicking {
-			beat += fmt.Sprintf("   %d BPM    ", p.click.BPM)
-			for _, dot := range p.pulse() {
-				beat += "  " + string(dot) + "  "
+			bar, position := p.controls.ClickPosition()
+			if bar > 0 {
+				beat += fmt.Sprintf("    BAR %03d   ", bar)
+			} else if position > 0 {
+				beat += "   COUNT IN   "
+			}
+			for i := 1; i <= 4; i++ {
+				if position == i {
+					beat += "  [●●●]  "
+				} else {
+					beat += fmt.Sprintf("   ·%d·   ", i)
+				}
 			}
 		}
 		body = append(body, panelSection(beat, w, p.clicking))
@@ -129,10 +149,13 @@ func (p panel) performance(w int, header, footer, model, reason, detail string, 
 		if p.controls.Bypassed() {
 			stages = "BYPASSED"
 		}
-		body = append(body, accent.Render(p.bypassAction()+"   "+stages))
+		if stages != "" {
+			stages = "   [ " + strings.ReplaceAll(stages, "  ", " ]  [ ") + " ]"
+		}
+		body = append(body, accent.Render(p.bypassAction()+stages))
 		if !p.controls.Bypassed() && p.demoTick == nil {
 			fx := p.controls.Settings().FX
-			body = append(body, "Comp "+on(fx.Compressor.Enabled)+"    Chorus "+on(fx.Chorus.Enabled)+"    Delay "+on(fx.Delay.Enabled))
+			body = append(body, "[ Comp "+on(fx.Compressor.Enabled)+" ]   [ Chorus "+on(fx.Chorus.Enabled)+" ]   [ Delay "+on(fx.Delay.Enabled)+" ]")
 		}
 	}
 	body = append(body, p.midiStatus())

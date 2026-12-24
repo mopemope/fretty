@@ -115,7 +115,7 @@ func (p panel) wideSound(w, room int) []string {
 		lines = append(lines, border.Render("Bypassed · "+p.bypassHint()+"   "+strings.Join(names, "  ")))
 	}
 	if !p.controls.Bypassed() && n > len(lines) {
-		if stages := p.stageSummary(); stages != "" {
+		if stages := p.stageSummary(); stages != "" && (len(lines) < 5 || strings.Contains(stages, "/")) {
 			lines = append(lines, accent.Render(stages))
 		}
 	}
@@ -169,8 +169,13 @@ func (p panel) wideKeys(w, height int) []string {
 	keys = append(keys, panelSection(p.keysHeading(), w, true))
 	switch {
 	case p.stageMix.chain:
-		keys = append(keys, "←→ Stage   ↑↓ Adjust", "Tab Field   0 Reset", "Space On/Off   Del Remove", "Enter Replace   Esc Done")
-		if p.chainPedalSelected() {
+		keys = append(keys, "←→ Stage   ↑↓ Adjust", "Tab Field   0 Reset")
+		if p.take.Busy() {
+			keys = append(keys, "Space On/Off  Esc Done", border.Render("Locked · Move/Remove/Load"))
+		} else {
+			keys = append(keys, "Space On/Off   Del Remove", "Enter Replace   Esc Done")
+		}
+		if !p.take.Busy() && p.chainPedalSelected() {
 			keys = append(keys, "[ ] Move pedal")
 		}
 	case p.stageMix.active:
@@ -268,7 +273,7 @@ func (p panel) wideKeys(w, height int) []string {
 	}
 	start := height - reserved
 	var changes saveChanges
-	if height >= 28 && p.baseline != nil && p.baseline.rig != nil {
+	if p.height >= 32 && p.baseline != nil && p.baseline.rig != nil {
 		changes = p.saveChanges()
 	}
 	if len(changes) > 0 {
@@ -282,10 +287,15 @@ func (p panel) wideKeys(w, height int) []string {
 		keys = append(keys, sound...)
 	}
 	if len(keys) > start {
-		keys = keys[:start]
+		keys = keys[:max(0, start)]
 	}
 	if len(changes) > 0 {
-		keys = append(keys, section(fmt.Sprintf("CHANGES · %d", len(changes)), w))
+		keys = append(keys, make([]string, max(0, start-len(keys)))...)
+		heading := fmt.Sprintf("CHANGES · %d", len(changes))
+		if len(changes) > 3 {
+			heading += fmt.Sprintf("  +%d more", len(changes)-3)
+		}
+		keys = append(keys, section(heading, w))
 		for _, change := range changes[:min(3, len(changes))] {
 			keys = append(keys, strings.Join(strings.Fields(change), " "))
 		}
@@ -300,6 +310,28 @@ func (p panel) levelRows(w int, gain bool) []string {
 		label += "   " + p.gainMemory() + "   a Switch A/B"
 	}
 	hint := p.levelAdvice()
+	if w >= 64 {
+		// Align dB marks to the meter cells below the two gain controls.
+		n := meterCells(w)
+		marks := []byte(strings.Repeat(" ", n))
+		for _, db := range []int{-60, -36, -24, -12, -6, 0} {
+			if n < 36 && (db == -6 || db == -36) {
+				continue
+			}
+			v := fmt.Sprint(db)
+			start := max(0, (n-1)*(db+60)/60-len(v)+1)
+			copy(marks[start:], v)
+		}
+		label = "LEVELS"
+		if p.hasGainMemory() {
+			label += " " + p.gainMemory() + "  a A/B"
+		}
+		offset := 25
+		if gain {
+			offset -= 2
+		}
+		label = fmt.Sprintf("%-*s%s dBFS", offset, label, marks)
+	}
 
 	return []string{panelSection(label, w, gain),
 		p.ampGainRow("INPUT", p.input, p.otherInput, !p.outputSelected && gain, w),

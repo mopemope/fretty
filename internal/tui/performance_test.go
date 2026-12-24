@@ -113,7 +113,7 @@ func TestWideAmpOverview(t *testing.T) {
 	panelView(t, p, "Peaks cleared")
 	p.peaksClearedUntil = p.peaksClearedUntil.Add(-2 * time.Second)
 	for held, want := range map[float32]string{.01: "Low", .1: "OK", .9: "Hot"} {
-		p.held.Input = held
+		p.current.Input = held
 		panelView(t, p, "PRE before input gain · "+want)
 	}
 }

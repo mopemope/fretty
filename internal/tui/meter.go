@@ -11,6 +11,8 @@ import (
 
 // The bar tracks the latest interval. The number and warning keep the
 // highest sample since reset, so a single pick attack remains readable.
+func meterCells(width int) int { return max(0, width-27-len(" MAX -897.1 dBFS CLIP")) }
+
 func meterRow(label string, current, held float32, width int) string {
 	prefix := fmt.Sprintf("%-4s ", label)
 	if width >= 52 {
@@ -26,6 +28,14 @@ func meterRow(label string, current, held float32, width int) string {
 	prefix += "NOW "
 	// Reserve the full warning and the widest finite float32 dB value.
 	n := max(0, width-ansi.StringWidth(prefix)-len(" MAX -897.1 dBFS CLIP"))
+	if width >= 64 && label != "MIX" {
+		now := "−∞"
+		if current > 0 {
+			now = fmt.Sprintf("%.1f", 20*math.Log10(float64(current)))
+		}
+		prefix += now + strings.Repeat(" ", 8-ansi.StringWidth(now))
+		n = meterCells(width)
+	}
 	bar := meterBar(n, current, held)
 	value := "−∞"
 	if held > 0 {
@@ -119,8 +129,10 @@ func (p panel) levelAdvice() string {
 		return "Peaks cleared"
 	}
 	label := "Low"
-	db := 20 * math.Log10(float64(p.held.Input))
-	if db >= -6 {
+	db := 20 * math.Log10(float64(p.current.Input))
+	if p.current.Input == 0 {
+		label = "NO SIGNAL"
+	} else if db >= -6 {
 		label = "Hot"
 	} else if db >= -24 {
 		label = "OK"

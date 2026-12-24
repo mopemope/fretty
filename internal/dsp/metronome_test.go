@@ -287,3 +287,27 @@ func TestRhythmBarLevels(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderedBar(t *testing.T) {
+	var m Mono
+	m.SetMuted(false)
+	m.SetMetronome(240)
+	block := make([]float32, 48001)
+	m.Process(block, nil)
+	if bar, beat := m.ClickPosition(); bar != 2 || beat != 1 {
+		t.Fatal(bar, beat)
+	}
+	m.SetDrums(240, Rock8, true)
+	m.Process(block[:1], nil)
+	if bar, beat := m.ClickPosition(); bar != 0 || beat != 1 {
+		t.Fatal(bar, beat)
+	}
+	m.Process(block[1:], nil)
+	if bar, beat := m.ClickPosition(); bar != 1 || beat != 1 {
+		t.Fatal(bar, beat)
+	}
+	m.SetMetronome(0)
+	if bar, beat := m.ClickPosition(); bar != 0 || beat != 0 {
+		t.Fatal(bar, beat)
+	}
+}

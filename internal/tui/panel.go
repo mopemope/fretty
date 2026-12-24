@@ -33,6 +33,7 @@ type panel struct {
 	tone      *toneCompare
 	rhythm    *rhythmPanel
 
+	recentCommands    [5]string
 	palette           *commandPalette
 	display           displayOptions
 	nextRig           string
