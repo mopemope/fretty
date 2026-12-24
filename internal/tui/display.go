@@ -7,17 +7,33 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 var themes = []string{"default", "contrast", "mono"}
 var densities = []string{"auto", "compact", "roomy"}
 
-type displayOptions struct{ theme, density int }
+type displayOptions struct {
+	theme, density                                   int
+	simple, hideKeys, hideChanges, persist, readOnly bool
+	keys                                             string
+}
 
 func displayDefaults() displayOptions {
-	d := displayOptions{
-		theme:   max(0, slices.Index(themes, os.Getenv("FRETTY_THEME"))),
-		density: max(0, slices.Index(densities, os.Getenv("FRETTY_DENSITY"))),
+	d := displayOptions{persist: true}
+	v := displayPreferences{Theme: "default", Density: "auto", Keys: remappable}
+	if err := library.DisplaySettings.Load(&v); err != nil || !validKeys(v.Keys) || !slices.Contains(themes, v.Theme) || !slices.Contains(densities, v.Density) {
+		d.readOnly = true
+	} else {
+		d.theme = slices.Index(themes, v.Theme)
+		d.density = slices.Index(densities, v.Density)
+		d.simple, d.hideKeys, d.hideChanges, d.keys = v.SimpleMeters, v.HideShortcuts, v.HideChanges, v.Keys
+	}
+	if i := slices.Index(themes, os.Getenv("FRETTY_THEME")); i >= 0 {
+		d.theme = i
+	}
+	if i := slices.Index(densities, os.Getenv("FRETTY_DENSITY")); i >= 0 {
+		d.density = i
 	}
 	if os.Getenv("NO_COLOR") != "" {
 		d.theme = 2

@@ -13,7 +13,7 @@ import (
 // highest sample since reset, so a single pick attack remains readable.
 func meterCells(width int) int { return max(0, width-27-len(" MAX -897.1 dBFS CLIP")) }
 
-func meterRow(label string, current, held float32, width int) string {
+func (p panel) meterRow(label string, current, held float32, width int) string {
 	prefix := fmt.Sprintf("%-4s ", label)
 	if width >= 52 {
 		switch label {
@@ -28,7 +28,7 @@ func meterRow(label string, current, held float32, width int) string {
 	prefix += "NOW "
 	// Reserve the full warning and the widest finite float32 dB value.
 	n := max(0, width-ansi.StringWidth(prefix)-len(" MAX -897.1 dBFS CLIP"))
-	if width >= 64 && label != "MIX" {
+	if !p.display.simple && width >= 64 && label != "MIX" {
 		now := "−∞"
 		if current > 0 {
 			now = fmt.Sprintf("%.1f", 20*math.Log10(float64(current)))

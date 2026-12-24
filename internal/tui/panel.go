@@ -34,6 +34,7 @@ type panel struct {
 	rhythm    *rhythmPanel
 
 	number            *numberEntry
+	settings          *settingsPanel
 	recentCommands    [5]string
 	palette           *commandPalette
 	display           displayOptions
@@ -282,7 +283,7 @@ func (p *panel) interruptInput() {
 	if p.comparison != nil {
 		p.comparison.confirmVote = false
 	}
-	if p.number != nil || p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.settings != nil && p.settings.capture || p.number != nil || p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
 		p.inputNotice = "Text entry interrupted"
 	}
 }
@@ -328,7 +329,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		}
-		if p.number != nil {
+		if p.settings != nil || p.number != nil {
 			return p, nil
 		}
 		if p.palette != nil {
@@ -484,6 +485,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.interruptInput()
 			p.show = nil
 			p.rhythm = nil
+			p.settings = nil
 			p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
 			p.rigSlots = nil
 			p.pendingInput = nil
@@ -507,13 +509,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Keep steady Amp playback running, but never record unattended.
 		p.cancelToneLoad()
 		if !p.practicing() && p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
-			p.show == nil && p.chooser == nil && !p.menuOpen && p.palette == nil && p.number == nil && p.rigSlots == nil && p.browser.inactive() {
+			p.show == nil && p.chooser == nil && !p.menuOpen && p.settings == nil && p.palette == nil && p.number == nil && p.rigSlots == nil && p.browser.inactive() {
 			p.stopRecording()
 		} else {
 			p.interruptMute("Focus lost")
 			p.closePractice()
 		}
 		p.rhythm = nil
+		p.settings = nil
 		p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
 		p.rigSlots = nil
 		p.show = nil
@@ -611,6 +614,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.show != nil {
 			return p.showKey(msg)
 		}
+		if p.settings != nil {
+			return p.settingsKey(msg)
+		}
 		if p.number != nil {
 			return p.numberKey(msg)
 		}
@@ -618,6 +624,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p.paletteKey(msg)
 		}
 		if p.chooser == nil && p.rhythm == nil && p.rigSlots == nil && !p.menuOpen && p.canNavigate() {
+			if p.page == 0 {
+				if key == "ctrl+g" && !msg.IsRepeat {
+					p.openSettings()
+					return p, nil
+				}
+				key = p.display.resolve(key)
+			}
 			if key == "=" && !msg.IsRepeat {
 				a := p.ampState()
 				if p.numberTarget(&a).assign != nil {
@@ -1013,7 +1026,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "c", "p":
 			if p.demoTick != nil && !msg.IsRepeat {
 				if key == "p" && p.demoNoAmp {
-					p.saveNotice = "n Add amp first"
+					p.saveNotice = p.hint("n Add amp first")
 					return p, nil
 				}
 				p.openDemoChoices(key)
@@ -1243,6 +1256,10 @@ func (p panel) renderView() tea.View {
 	}
 	if p.rhythm != nil {
 		v.SetContent(p.layout(p.rhythmLines(w, state)))
+		return v
+	}
+	if p.settings != nil {
+		v.SetContent(p.layout(p.settingsLines(w, state)))
 		return v
 	}
 	if p.number != nil {

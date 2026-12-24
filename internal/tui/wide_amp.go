@@ -90,7 +90,7 @@ func (p panel) wideSound(w, room int) []string {
 			guide = append(guide, "c Choose Cab IR")
 		}
 		guide = append(guide, "Ctrl+K Commands   ·   ? Help")
-		return guide[:min(len(guide), max(0, room))]
+		return p.hints(guide)[:min(len(guide), max(0, room))]
 	}
 	var knobs []string
 	if p.hasKnobs() {
@@ -273,11 +273,17 @@ func (p panel) wideKeys(w, height int) []string {
 	}
 	start := height - reserved
 	var changes saveChanges
-	if p.height >= 32 && p.baseline != nil && p.baseline.rig != nil {
+	if !p.display.hideChanges && p.height >= 32 && p.baseline != nil && p.baseline.rig != nil {
 		changes = p.saveChanges()
 	}
 	if len(changes) > 0 {
 		start -= 4
+	}
+	keys = p.hints(keys)
+	if p.display.hideKeys {
+		sound = nil
+	} else {
+		sound = p.hints(sound)
 	}
 	if len(sound) > 0 {
 		keys = append(keys, section("SOUND", w))
@@ -285,6 +291,9 @@ func (p panel) wideKeys(w, height int) []string {
 			sound = packKeys(w, sound...)
 		}
 		keys = append(keys, sound...)
+	}
+	if len(keys) < start {
+		keys = append(keys, "Ctrl+G Settings")
 	}
 	if len(keys) > start {
 		keys = keys[:max(0, start)]
@@ -310,7 +319,7 @@ func (p panel) levelRows(w int, gain bool) []string {
 		label += "   " + p.gainMemory() + "   a Switch A/B"
 	}
 	hint := p.levelAdvice()
-	if w >= 64 {
+	if w >= 64 && !p.display.simple {
 		// Align dB marks to the meter cells below the two gain controls.
 		n := meterCells(w)
 		marks := []byte(strings.Repeat(" ", n))
@@ -335,7 +344,7 @@ func (p panel) levelRows(w int, gain bool) []string {
 
 	return []string{panelSection(label, w, gain),
 		p.ampGainRow("INPUT", p.input, p.otherInput, !p.outputSelected && gain, w),
-		meterRow("PRE", p.current.Input, p.held.Input, w),
+		p.meterRow("PRE", p.current.Input, p.held.Input, w),
 		p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gain, w),
-		meterRow("POST", p.current.Output, p.held.Output, w), hint}
+		p.meterRow("POST", p.current.Output, p.held.Output, w), hint}
 }

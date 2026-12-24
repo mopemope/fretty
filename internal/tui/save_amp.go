@@ -33,7 +33,7 @@ func (p panel) canSaveRig() bool {
 
 func (p panel) rigDestination() string {
 	if p.demoTick != nil {
-		return "Demo session only · o Tones"
+		return p.hint("Demo session only · o Tones")
 	}
 	if p.amp == nil && p.browser != nil {
 		return p.browser.session.Dir

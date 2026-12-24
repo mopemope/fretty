@@ -178,7 +178,7 @@ func (p panel) helpBody(w int) []string {
 				lines = append(lines, "[ ] Move pedal")
 			}
 		case p.stageMix.active:
-			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", "0 Reset  x / Enter / Esc Done", "Live gain increase: 0 twice in 2s")
+			lines = append(lines, "↑↓ Stage  Tab Field  ←→ Adjust", p.hint("0 Reset  x / Enter / Esc Done"), "Live gain increase: 0 twice in 2s")
 		case p.knob != 0:
 			lines = append(lines, "←→ 1 dB  0 Reset  ↑↓ Gains  Esc Done")
 		default:
@@ -190,7 +190,7 @@ func (p panel) helpBody(w int) []string {
 			}
 		}
 		if p.page == 0 && p.canToneDown() && !p.controls.Bypassed() {
-			lines = append(lines, "j Tone Down · Half → Full → Off", "Half step: E → E♭   Full step: E → D", "All strings shift together")
+			lines = append(lines, p.hint("j Tone Down · Half → Full → Off"), "Half step: E → E♭   Full step: E → D", "All strings shift together")
 		}
 		compactBeat := p.height <= 12 && p.page == 0 && !p.stageMix.active && p.latest != nil && !p.canToneDown() && !p.controls.Bypassed()
 		beat := []string{"u Unmute then k Click / d Rock drums", "[ Slower   ] Faster  (40–240 BPM)", ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit"}
@@ -258,7 +258,7 @@ func (p panel) helpBody(w int) []string {
 		lines = append(lines, "= Enter value · mute to type", "Shift+adjust ×5 · muted only", "Ctrl+adjust Fine · when available")
 		lines = append(lines, "─ NAVIGATION", "F1 Go to a panel after closing Help")
 		if p.page == 0 {
-			lines = append(lines, ": Go to · same as F1", "Ctrl+K Commands · mute to type")
+			lines = append(lines, ": Go to · same as F1", "Ctrl+K Commands · mute to type", "Ctrl+G Settings · display and keys")
 			if p.canSearchTones() {
 				lines = append(lines, "Ctrl+F Search Tones")
 			}
@@ -267,7 +267,7 @@ func (p panel) helpBody(w int) []string {
 			}
 		}
 		if p.canOpenRigSlots() {
-			lines = append(lines, "o Tones  F11 Recall a Rig slot")
+			lines = append(lines, p.hint("o Tones  F11 Recall a Rig slot"))
 			if p.playingView() {
 				lines = append(lines, "F2/F3/F4 Rig 1/2/3")
 			} else {
@@ -367,17 +367,17 @@ func (p panel) ampHelp() []string {
 	if !p.controls.Bypassed() && len(p.mixStages()) > 0 {
 		if !p.stageMix.active {
 			if p.knob == 0 {
-				lines = append(lines, "Enter Chain  x Mix")
+				lines = append(lines, p.hint("Enter Chain  x Mix"))
 			} else {
-				lines = append(lines, "↑ then Enter Chain  x Mix")
+				lines = append(lines, p.hint("↑ then Enter Chain  x Mix"))
 			}
 		}
 		lines = append(lines, p.stageSummary(), "5–7 Toggle or pick a stage")
 	}
 	if demo {
-		lines = append(lines, "o Tones · Demo NAM or Rig", "Demo saves last this session only")
+		lines = append(lines, p.hint("o Tones · Demo NAM or Rig"), "Demo saves last this session only")
 	} else if p.amp != nil {
-		lines = append(lines, "o Tones · No Rig needed")
+		lines = append(lines, p.hint("o Tones · No Rig needed"))
 		if p.watchAI() {
 			lines = append(lines, "Shift+A AI  [ Older  ] Newer", "↑↓ Select  Enter Load muted  AI: F5 Scan")
 			if p.hasNextAI() && !p.take.Busy() {
@@ -386,13 +386,13 @@ func (p panel) ampHelp() []string {
 		}
 	}
 	if demo && !p.demoNoAmp || p.canChoosePedal() {
-		lines = append(lines, "p Pedal · 1 Add PRE  2 Add POST", "Pedal picker · Tab Target  [ ] Move")
+		lines = append(lines, p.hint("p Pedal · 1 Add PRE  2 Add POST"), "Pedal picker · Tab Target  [ ] Move")
 	}
 	if p.canSwapAmp() {
-		lines = append(lines, "n Amp · Add or replace amp NAM")
+		lines = append(lines, p.hint("n Amp · Add or replace amp NAM"))
 	}
 	if demo || p.canChooseCab() {
-		lines = append(lines, "c Cab IR · Load or remove muted")
+		lines = append(lines, p.hint("c Cab IR · Load or remove muted"))
 	}
 	if p.canSaveRig() && !p.take.Busy() {
 		if p.hasSavedRig() {

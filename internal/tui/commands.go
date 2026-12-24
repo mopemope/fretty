@@ -82,13 +82,13 @@ func (p panel) commands() []commandItem {
 	}
 	if len(p.mixStages()) > 0 && !p.controls.Bypassed() {
 		add(commandItem{label: "Chain · Enter", key: "chain"})
-		add(commandItem{label: "Stage Mix · x", key: "mix"})
+		add(commandItem{label: "Stage Mix · " + p.display.bound("x"), key: "mix"})
 	}
 	if p.canToneDown() && !p.controls.Bypassed() {
-		add(commandItem{label: "Tone Down · j", key: "j", value: fmt.Sprintf("%+d st", p.controls.Settings().Pitch.Semitones)})
+		add(commandItem{label: "Tone Down · " + p.display.bound("j"), key: "j", value: fmt.Sprintf("%+d st", p.controls.Settings().Pitch.Semitones)})
 	}
 	if p.hasEffects {
-		add(commandItem{label: "Bypass · b", key: "b", value: on(p.controls.Bypassed())})
+		add(commandItem{label: "Bypass · " + p.display.bound("b"), key: "b", value: on(p.controls.Bypassed())})
 	}
 	if p.canRecord() {
 		add(commandItem{label: "Record · v / Shift+V DI", blocked: "Esc → u Unmute → v Record"})
@@ -122,6 +122,7 @@ func (p panel) commands() []commandItem {
 			}
 		}
 	}
+	add(commandItem{label: "Settings · Ctrl+G", key: "settings"})
 	add(commandItem{label: "Theme · " + p.display.themeName() + " · cycle", key: "theme"})
 	add(commandItem{label: "Density · " + p.display.densityName() + " · cycle", key: "density"})
 	if len(result) == 0 {
@@ -232,12 +233,15 @@ func (p panel) paletteKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			p.applyHistory(item.key)
 		case item.key == "ctrl+f":
 			return p.searchTones()
+		case item.key == "settings":
+			p.openSettings()
 		case item.key == "theme":
 			p.display.theme = (p.display.theme + 1) % len(themes)
 		case item.key == "density":
 			p.display.density = (p.display.density + 1) % len(densities)
 		default:
-			return p.Update(tea.KeyPressMsg{Code: rune(item.key[0]), Text: item.key})
+			k := p.display.bound(item.key)
+			return p.Update(tea.KeyPressMsg{Code: rune(k[0]), Text: k})
 		}
 	default:
 		c.edit(msg)
