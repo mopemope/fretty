@@ -10,20 +10,20 @@ On **Amp**, start at the top to choose a sound. Use the lower controls while pla
 | **Tone Down** | With a NAM or Rig on Amp or Play, tap `j` to lower all strings by a half step, again for a full step and once more to turn it off. [Read the header and check the shortcut](pitch-shift.md#tone-down). |
 | **RIG** | Follow the signal from left to right. Longer chains and parallel branches can use a list. Check on/off state, Mix and, when space allows, Gate and master EQ. With a Rig, use `e` to edit. |
 | **LEVELS** | The arrow marks INPUT or OUTPUT. Tab switches between them. Adjust with ←/→ in 1 dB steps. PRE measures the incoming signal before software gain. Lower the interface gain if PRE clips. POST shows the final level. |
-| **KEYS** | Check the available shortcuts at the bottom. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
+| **KEYS** | Check the available shortcuts on the right or below the levels. Press `?` for help. In My Tones, the bottom row tells you what Enter will do for the selected item. |
 
-An 80×24 terminal fits the main sections. Compact layouts down to 38×10 prioritize mute status, warnings, meters and controls over section headings and extra hints.
+At 100×28 and above, Amp puts the signal path, controls and levels on the left and shortcuts on the right. PRE and POST stay in place when a take starts or a clip warning appears. At 80×24, Amp uses a single column. Compact layouts down to 38×10 prioritize mute status, warnings, meters and controls over section headings and extra hints.
 
 ## Navigation
 
-**Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. On a Rig the menu starts on the current panel. On a standalone input Amp it starts on **Tones**. From the Amp menu, F12 toggles Play and F10 opens Rhythm when available. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
+**Go to EQ** from Amp with a Rig by pressing F1, moving ↓ three times to **Edit: EQ** and pressing Enter once. Use ↑/↓ to browse, Esc to close or Enter to go. On a Rig the menu starts on the current panel. On a standalone input Amp it starts on **Tones**. On Amp and Play, `:` also opens Go to. Use the arrow keys and Enter to reach FX, Show, Rhythm, Rig slots, Play or Amp, and Practice when available. Home and End jump to the first and last entries. These routes work even if the terminal intercepts a function key. Editing or tuning stops recording. Tuner uses dry input and Library mutes audio.
 
-**For Help**, press `?` to read the current panel’s keys. Press `/` to find shortcuts. Mute before typing. Muting stops recording. Esc leaves the search, then `?` or Esc closes Help.
+**For Help**, press `?` to read the current panel’s keys. Use ←/→ to jump between categories while playing, or press `/` to find shortcuts by key or name, such as `shift+v`, `bass` or `gain ab`. Mute before typing. Muting stops recording. Esc leaves the search, then `?` or Esc closes Help.
 
 Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. Applied changes stay in effect. In Amp, Esc releases a knob selection or leaves **F12 Play** without ending the session. In standalone Compare, Esc quits. Use `q` to quit outside text entry. Amp asks before discarding unsaved edits. Library and Preview keep their own controls.
 
 - **Help** outside search allows `m` to mute and `q` to quit. Close Help before pressing `u` to unmute. Ctrl+C exits immediately.
-- **Rig edit** cycles through Rig → Gate → EQ → Master → Amp with `e`. Select a field with ↑/↓ or Tab, change it with ←/→ and select stages with `j` or `l`. When the list fits, the arrow marks the active field. Smaller views show its position and the total field count.
+- **Rig edit** cycles through Rig → Gate → EQ → Master → Amp with `e`. Select a field with ↑/↓ or Tab, change it with ←/→ and select stages with `j` or `l`. When the list fits, the arrow marks the active field. Smaller views show its position and the total field count. Wide Rig and FX editors show **CURRENT** beside **BASELINE** when the loaded or saved settings still match the chain. Synced delay times use the current tempo in both columns.
 - **Library** opens muted with `i`. Use `g` to stay live when already unmuted with live switching available. Press `m` before typing. Esc cancels search. At the discard prompt, `y` discards and `n` or Esc cancels. Preview uses `y` to keep or `n` to revert.
 - See [Playing and recording](playing.md) for level resets, Tuner, Rhythm, recording and Compare. See [My Tones](models.md) for loading sounds and comparing AI candidates.
 

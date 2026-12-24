@@ -8,9 +8,9 @@ English · [日本語](README.ja.md)
 
 ## Try without audio
 
-From the source root, run `make demo` with GNU Make, [Go 1.27.5 or newer](go.mod) and an interactive terminal (minimum 38×10, recommended 80×24). The first build may download Go modules.
+From the source root, run `make demo` with GNU Make, [Go 1.27.5 or newer](go.mod) and an interactive terminal (minimum 38×10, 80×24 for one column or 100×28 for two). The first build may download Go modules.
 
-The demo uses synthetic input and never opens audio devices. Press `u` to animate the POST meter, `o` to choose a fictional tone and `?` for help. Press `q` to quit. [Try the demo exercises](docs/demo.md) to build and save a Rig for the session.
+The demo uses synthetic input and never opens audio devices. Press `u` to animate the POST meter, `o` to choose a fictional tone, `:` or F1 for Go to and `?` for help. Press `q` to quit. [Try the demo exercises](docs/demo.md) to build and save a Rig for the session.
 
 ## Install on Linux
 

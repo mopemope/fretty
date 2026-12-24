@@ -1,0 +1,254 @@
+package tui
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/charmbracelet/x/ansi"
+)
+
+// Leave six rows at the bottom for the two gain/meter pairs and clip advice.
+// A recording, a reset confirmation or a long error displaces decoration first.
+func (p panel) wideAmp(w int, header, footer, model, reason, detail string, required []string) []string {
+	right := min(32, 28+(w-wideBody)/4)
+	left := w - right - 3
+	height := min(28, p.height-4)
+	for _, line := range []string{reason, detail} {
+		if line != "" {
+			required = append(required, line)
+		}
+	}
+	if p.saveNotice == "" && !p.take.Busy() && !p.stageMix.active {
+		if trial := p.aiTrial(); trial != "" {
+			required = append(required, trial)
+		}
+	}
+	var rhythm []string
+	if p.latest != nil {
+		rhythm = p.clickLines(left)
+	}
+	// Give notices the full width when necessary, e.g. for a saved path.
+	var full []string
+	var alerts []string
+	for _, row := range required {
+		if ansi.StringWidth(row) > left {
+			full = append(full, row)
+		} else {
+			alerts = append(alerts, row)
+		}
+	}
+	height -= len(full)
+	room := height - 6 - len(rhythm) - len(alerts)
+	var sound []string
+	if model != "" {
+		sound = append(sound, strong.Render(ansi.Truncate(model, left, "…")))
+	}
+	trim, cab := p.soundStatus()
+	sound = append(sound, packKeys(left, trim, cab)...)
+	if p.canPerform() {
+		if song := p.songStatus(); song != "" {
+			sound = append(sound, song)
+		}
+	}
+	if p.stageMix.active {
+		sound = append(sound, p.wideStages(left, room-len(sound))...)
+	} else {
+		sound = append(sound, p.wideSound(left, room-len(sound))...)
+	}
+	// Keep the rhythm and levels stationary as the sound information changes.
+	if len(sound) < room && len(rhythm) > 0 {
+		rhythm = append([]string{section("RHYTHM", left)}, rhythm...)
+		room--
+	}
+	body := append(sound, make([]string, max(0, room-len(sound)))...)
+	body = append(body, rhythm...)
+	body = append(body, alerts...)
+	gain := p.knob == 0 && !p.stageMix.active
+	label := "LEVELS"
+	if p.hasGainMemory() {
+		label += "   " + p.gainMemory() + "   a Switch A/B"
+	}
+	hint := "PRE before input gain   ·   POST after output gain"
+	if clip := p.clipHint(); clip != "" {
+		hint = strong.Render("CLIP  " + clip + "  r Clear peaks")
+	}
+	body = append(body, panelSection(label, left, gain),
+		p.ampGainRow("INPUT", p.input, p.otherInput, !p.outputSelected && gain, left),
+		meterRow("PRE", p.current.Input, p.held.Input, left),
+		p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gain, left),
+		meterRow("POST", p.current.Output, p.held.Output, left), hint)
+	lines := append([]string{header}, full...)
+	lines = append(lines, joinPanes(body, p.wideKeys(right, height), left, right)...)
+	return append(lines, strong.Render(footer))
+}
+
+func (p panel) wideSound(w, room int) []string {
+	var knobs []string
+	if p.hasKnobs() {
+		knobs = p.knobStrip(w, room >= 12)
+		if room > len(knobs)+6 {
+			knobs = append([]string{panelSection("GATE & EQ   ·   Gate "+on(p.knobs().enabled), w, p.knob != 0)}, knobs...)
+		}
+	}
+	n := room - len(knobs)
+	var lines []string
+	if n >= 4 {
+		lines = p.signalRack(w, min(n, 6))
+		if len(lines) > 0 && lines[0] == "" {
+			lines = lines[1:]
+		}
+	}
+	if !p.controls.Bypassed() && n > len(lines) {
+		if stages := p.stageSummary(); stages != "" {
+			lines = append(lines, accent.Render(stages))
+		}
+	}
+	lines = append(lines, knobs...)
+	if p.hasEffects && !p.controls.Bypassed() && len(lines) < room {
+		fx := p.controls.Settings().FX
+		lines = append(lines, fmt.Sprintf("FX   Delay %s   ·   Compressor %s   ·   Chorus %s", on(fx.Delay.Enabled), on(fx.Compressor.Enabled), on(fx.Chorus.Enabled)))
+	}
+	return lines
+}
+
+func (p panel) wideStages(w, room int) []string {
+	var lines []string
+	if p.stageMix.chain && room >= 8 {
+		lines = p.signalRack(w, 5)
+	}
+	stages := p.mixStages()
+	i := stages[p.stageMix.row].index
+	stage := p.switchBlocks()[i]
+	axis := "←→ Adjust"
+	if p.stageMix.chain {
+		axis = "↑↓ Adjust"
+	}
+	lines = append(lines, panelSection(fmt.Sprintf("%d %s  ·  %s  ·  %s", i+1, switchNames[stages[p.stageMix.row].kind], stageFields[p.stageMix.field], axis), w, true))
+	lines = append(lines, p.stageMixLines(w, room-len(lines))...)
+	if len(lines) < room && stage.File != "" {
+		lines = append(lines, cleanLabel(filepath.Base(stage.File)))
+	}
+	if len(lines) < room && p.baseline != nil && !p.chainChanged && p.demoTick == nil {
+		b := p.baseline.edit.Blocks[i]
+		lines = append(lines, fmt.Sprintf("Baseline   %s   IN %+d dB   OUT %+d dB   MIX %.0f%%", on(!b.Bypass), b.InDB, b.OutDB, b.Mix*100))
+	}
+	if len(lines) < room && p.stageMix.chain && p.demoTick == nil {
+		lines = append(lines, "Changing the chain mutes audio")
+	}
+	return lines
+}
+
+func (p panel) wideKeys(w, height int) []string {
+	var keys []string
+	if p.take.Active || p.take.Preparing {
+		keys = append(keys, focus.Render("v Stop recording"))
+	} else if p.take.Saving {
+		keys = append(keys, "Saving recording…")
+	}
+	keys = append(keys, panelSection(p.keysHeading(), w, true))
+	switch {
+	case p.stageMix.chain:
+		keys = append(keys, "←→ Stage   ↑↓ Adjust", "Tab Field   0 Reset", "Space On/Off   Del Remove", "Enter Replace   Esc Done")
+		if p.chainPedalSelected() {
+			keys = append(keys, "[ ] Move pedal")
+		}
+	case p.stageMix.active:
+		keys = append(keys, "↑↓ Stage   ←→ Adjust", "Tab Field   0 Reset", "Enter Done   x / Esc Done")
+	case p.knob != 0:
+		keys = append(keys, "←→ 1 dB   0 Reset", "↑↓ Gains   Esc Done")
+		if p.knob == 1 {
+			keys = append(keys, "Enter Gate "+on(!p.knobs().enabled))
+		}
+	default:
+		keys = append(keys, "↑↓ / Tab   Select gain", "←→         Adjust 1 dB", "0          Reset to 0 dB")
+		if p.hasGainMemory() {
+			keys = append(keys, "a          Gain A/B")
+		}
+	}
+	var sound []string
+	if p.hasTones() {
+		sound = append(sound, "o Tones")
+	}
+	if p.canChoosePedal() || p.demoTick != nil && !p.demoNoAmp {
+		sound = append(sound, "p Pedal")
+	}
+	if p.canSwapAmp() {
+		sound = append(sound, "n Amp")
+	}
+	if p.canChooseCab() || p.demoTick != nil {
+		sound = append(sound, "c Cab IR")
+	}
+	if p.hasKnobs() {
+		if !p.stageMix.active && len(p.mixStages()) > 0 {
+			if p.knob == 0 {
+				sound = append(sound, "Enter Chain")
+			}
+			sound = append(sound, "x Mix")
+		}
+		sound = append(sound, "1–4 Knobs")
+		if p.knob != 1 {
+			sound = append(sound, "1→Enter Gate on/off")
+		}
+	}
+	if p.hasEffects {
+		sound = append(sound, p.bypassAction())
+	}
+	if p.canCompareTone() && p.ampUnsaved() && !p.take.Busy() && !p.controls.Bypassed() {
+		sound = append(sound, "z Tone A/B · mutes")
+	}
+	if p.hasNextAI() && !p.take.Busy() {
+		sound = append(sound, "w Next AI")
+	}
+	if len(p.edits.undo) > 0 {
+		sound = append(sound, "Ctrl+Z Undo")
+	}
+	if len(p.edits.redo) > 0 {
+		sound = append(sound, "Ctrl+Y Redo")
+	}
+	session := p.sessionActions()
+	if p.canOpenRigSlots() {
+		session = append(session, "F11 Rig slots")
+	}
+	if p.canSaveRig() && !p.take.Busy() {
+		if p.hasSavedRig() {
+			session = append(session, "s Overwrite  Shift+S Save As")
+		} else {
+			session = append(session, "s Save Rig")
+		}
+	}
+	if p.browser != nil {
+		session = append(session, p.stopsREC("i Library · mutes"))
+		if !p.muted && p.browser.session.Evaluate != nil {
+			session = append(session, p.stopsREC("g Live Library"))
+		}
+	}
+	if len(session) > 6 {
+		session = packKeys(w, session...)
+	}
+	if p.canRecord() && !p.take.Busy() {
+		if p.muted {
+			session = append(session, section("AFTER UNMUTE", w))
+		}
+		session = append(session, "v Record", "Shift+V DI (30s)")
+	}
+	if p.take.Busy() {
+		session = append(session, "Wait for recording save")
+	}
+	if len(session) > 0 {
+		session = append([]string{section("SESSION", w)}, session...)
+	}
+	if len(sound) > 0 {
+		keys = append(keys, section("SOUND", w))
+		if len(keys)+len(sound)+len(session) > height {
+			sound = packKeys(w, sound...)
+		}
+		keys = append(keys, sound...)
+	}
+	if len(keys)+len(session) > height {
+		keys = keys[:max(0, height-len(session))]
+	}
+	if len(session) > 0 && len(keys)+len(session) < height {
+		keys = append(keys, make([]string, min(2, height-len(keys)-len(session)))...)
+	}
+	return append(keys, session...)
+}

@@ -509,7 +509,7 @@ func (c *chooser) loadNotice(q config.Preset) string {
 
 func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c := p.chooser
-	key := msg.Keystroke()
+	key := shortcut(msg)
 	if key == "ctrl+c" || key == "q" && c.editing == "" && !c.saveRig {
 		return p.requestQuit(key == "ctrl+c")
 	}
@@ -599,7 +599,7 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				c.afterAmp = key == "2"
 			}
 			return p, nil
-		case "+", "shift+=":
+		case "+":
 			if !msg.IsRepeat && len(c.namTargets) > 0 {
 				p.setPedalAdd(!c.addPedal)
 			}
@@ -1244,7 +1244,7 @@ func (p panel) chooserLines(w int, state string) []string {
 		left := list.lines(cursor, width, n, c.toneLabel)
 		if width < w && len(c.selected.hash) == 64 {
 			e := c.info[c.selected]
-			right := []string{"Selected NAM Capture", cleanLabel(filepath.Base(c.selected.path)), cleanLabel(filepath.Dir(c.selected.path)), "SHA256", c.selected.hash[:32], c.selected.hash[32:], "Role " + assetRole(e), "Author " + known(e.Author), "Source " + known(e.Source), "Terms " + known(e.License)}
+			right := []string{"Selected NAM Capture", cleanLabel(filepath.Base(c.selected.path)), "Role " + assetRole(e), cleanLabel(filepath.Dir(c.selected.path)), "SHA256", c.selected.hash[:32], c.selected.hash[32:], "Author " + known(e.Author), "Source " + known(e.Source), "Terms " + known(e.License)}
 			if e.Kind == "rig" {
 				right = []string{"Selected Rig", cleanLabel(e.Name), cleanLabel(filepath.Base(e.Path)), cleanLabel(filepath.Dir(e.Path)), "Stages"}
 				for i, b := range e.Stages {
@@ -1252,7 +1252,33 @@ func (p panel) chooserLines(w int, state string) []string {
 				}
 			} else if c.cab {
 				right[0] = "Selected Cab IR"
-				right[6] = "48 kHz WAV · mono or stereo"
+				right[2] = "48 kHz WAV · mono or stereo"
+			}
+			if p.amp != nil && w >= wideBody && p.height >= 20 {
+				current := p.amp.ModelFile
+				switch {
+				case c.cab:
+					current = p.amp.CabFile
+					if c.cabIndex >= 0 && p.rig != nil && c.cabIndex < len(p.rig.Blocks) {
+						current = p.rig.Blocks[c.cabIndex].File
+					}
+				case e.Kind == "rig":
+					current = p.rigSource.RigPath
+				case c.stage != "":
+					current = ""
+					if !c.addPedal && c.namRow >= 0 && c.namRow < len(c.namTargets) {
+						if i := c.namTargets[c.namRow]; i >= 0 && i < len(p.switchBlocks()) {
+							current = p.switchBlocks()[i].File
+						}
+					}
+				}
+				if current != "" {
+					label := "Current: " + cleanLabel(filepath.Base(current))
+					if current == e.Path {
+						label = "Same file as loaded"
+					}
+					right = slices.Insert(right, 3, label)
+				}
 			}
 			if rows := min(p.height-len(lines)-2, len(right)); len(left) < rows {
 				left = append(left, make([]string, rows-len(left))...)

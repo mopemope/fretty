@@ -764,7 +764,7 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	b := p.browser
 	s := b.session
-	key := msg.Keystroke()
+	key := shortcut(msg)
 	if !b.visible {
 		if msg.IsRepeat {
 			return p, nil
@@ -816,9 +816,6 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	defer b.trackDraft(b.draft.Preset, b.savedPreset)
-	if msg.Text == "?" {
-		key = "?"
-	}
 	if b.helpSearch != nil {
 		if !msg.IsRepeat || (key != "esc" && key != "enter") {
 			b.searchHelp(msg)
@@ -1169,6 +1166,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		b.prompt, b.text = "Save As", ""
+	case "H", "shift+h":
+		b.showHelpPage(3)
 	case "ctrl+p":
 		if b.hasRecentData() {
 			b.prompt = "PurgeRecent"
@@ -1229,6 +1228,8 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		if err := b.draft.Apply(key, e); err != nil {
 			b.status = err.Error()
+		} else if key == "x" {
+			b.status = "Removed from draft · Ctrl+Z Undo"
 		} else if selectAsset {
 			b.markRecent()
 		}
@@ -1754,7 +1755,7 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		}
 		edit := ""
 		if len(blocks) > 0 {
-			edit = "x Del "
+			edit = "x Remove "
 			if len(blocks) < 8 {
 				edit += "d Copy "
 			}
@@ -1763,7 +1764,7 @@ func (b *browser) lines(w, height int, muted bool) []string {
 			}
 		}
 		edit += "r Name j Pitch"
-		controls := []string{selectionHelp, help, libraryHelp, edit}
+		controls := []string{selectionHelp, help, libraryHelp, edit, "Shift+H History   : Rig slots"}
 		if muted || s.Offline {
 			controls = append(controls, "? / role  Search key bindings")
 		} else {

@@ -16,7 +16,7 @@ The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yel
 | `a` | Alternate between two gain settings for the same sound. Save a Rig to keep both pairs. |
 | `j` | [Tone Down](pitch-shift.md) on Amp or Play. Cycle through −1 semitone, −2 semitones and off. |
 | `r` | Clear held peaks and clip indicators. |
-| F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. |
+| F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. A wide Play view also shows available scenes and the next song in a setlist. Use F12 again to return to Amp. |
 | Esc | Release a selected knob, then leave Play view. |
 | `q` | Quit outside text entry. |
 
@@ -86,9 +86,11 @@ Without saved settings, tempo starts at 120 BPM, count-in is off and both volume
 2. Press `v` again to stop. You can also stop from Tones, Go to, Help or Rhythm outside text entry. In Library, `v` previews a Rig. With MIDI, use [CC 87 in Play](midi.md#play-footswitches).
 3. Check the save result. The WAV contains the final stereo output, including rhythm, at 48 kHz and 16 bits per sample.
 
+On Amp, `e`, F5 and `t` stop recording when they open an editor or Tuner. Go to shows the warning before you confirm. Wait until saving finishes before saving a Rig or opening Practice, Show or Rig slots.
+
 In Tones or Help, pressing `m` to type a search mutes audio and stops the take. Press Esc to cancel the prompt and keep recording. Opening the Library also stops the take. Its header shows saving, success or failure.
 
-Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, Tuner or Library, quitting or reaching ten minutes. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
+Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, FX, Tuner or Library, quitting or reaching ten minutes. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
 
 ## Reamp a DI
 

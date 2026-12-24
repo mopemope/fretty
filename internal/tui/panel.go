@@ -52,6 +52,7 @@ type panel struct {
 	ccAccepted               [128]bool
 	resetUntil               time.Time
 	resetTarget              string
+	resetFrom                int
 	recLostFocus             bool
 	resumeBeat               bool
 	pendingInput             *tea.KeyPressMsg
@@ -487,7 +488,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.blurred = true
 	case tea.KeyPressMsg:
 		p.clickHint, p.patternHint = false, false
-		key := msg.Keystroke()
+		key := shortcut(msg)
 		p.edits.onKey(key, msg.IsRepeat)
 		if key != "0" {
 			p.resetUntil = time.Time{}
@@ -608,8 +609,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.rhythmPanelKey(msg)
 			return p, nil
 		}
-		if p.menuOpen && !msg.IsRepeat && p.page == 0 && p.canNavigate() && (key == "f12" || key == "f10" && p.latest != nil || key == "f5" && p.canEditFX()) {
-			p.menuOpen = false
+		if p.menuOpen && !msg.IsRepeat && p.page == 0 {
+			switch key {
+			case "enter", "f5", "f6", "f11", "ctrl+p":
+				p.refreshRecording()
+			}
+			key = p.menuShortcut(key)
 		}
 		if key == "ctrl+p" && !msg.IsRepeat && p.canPractice() {
 			if p.take.Busy() {
@@ -711,7 +716,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.menuKey(key, msg.IsRepeat)
 			return p, nil
 		}
-		if key == "f1" && p.canNavigate() {
+		if (key == "f1" || key == ":" && p.page == 0) && p.canNavigate() {
 			if !msg.IsRepeat {
 				p.menuOpen, p.menuIndex = true, p.page
 				if p.page >= delayPage {
@@ -723,7 +728,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return p, nil
 		}
-		if p.canHelp() && (key == "?" || msg.Text == "?") {
+		if p.canHelp() && key == "?" {
 			if !msg.IsRepeat {
 				p.help = !p.help
 				p.helpTop = 0
@@ -736,7 +741,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.helpSearch = &helpFilter{}
 				p.helpTop = 0
 				return p, nil
-			case "up", "down", "pgup", "pgdown", "home", "end":
+			case "up", "down", "pgup", "pgdown", "home", "end", "left", "right":
 				_, p.helpTop = p.helpPage(p.contentWidth(), "", key)
 				return p, nil
 			case "esc":
@@ -761,7 +766,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.playingView() && p.browser.inactive() && !msg.IsRepeat && (key == "f2" || key == "f3" || key == "f4") {
 			return p.quickRig(int(key[1] - '2'))
 		}
-		if key == rigSlotsKey && !msg.IsRepeat && p.canOpenRigSlots() {
+		if (key == rigSlotsKey || key == ":" && p.browser != nil && p.browser.visible) && !msg.IsRepeat && p.canOpenRigSlots() {
 			p.openRigSlots()
 			return p, nil
 		}
@@ -989,7 +994,7 @@ func (p *panel) confirmGainReset(target string, db int) bool {
 	if !p.muted && db < 0 {
 		now := time.Now()
 		if target != p.resetTarget || !now.Before(p.resetUntil) {
-			p.resetTarget = target
+			p.resetTarget, p.resetFrom = target, db
 			p.resetUntil = now.Add(2 * time.Second)
 			return false
 		}
@@ -1048,6 +1053,12 @@ func gainScale(label string, db int, selected bool, width int, values string) st
 	return row
 }
 
+const wideBody = 95 // 100 terminal cells minus the frame, margins and last column.
+
+func (p panel) wideDashboard() bool {
+	return p.page == 0 && !p.playingView() && p.width >= wideBody+5 && p.height >= 28 && p.canNavigate()
+}
+
 func (p panel) contentWidth() int {
 	// Keep the last terminal column clear. Preserve the minimum editor width
 	// and the two-pane breakpoint even when only a left rail fits.
@@ -1057,6 +1068,11 @@ func (p panel) contentWidth() int {
 	}
 	if wide && p.width >= minPaneWidth+2 {
 		return min(139, max(minPaneWidth, p.width-5))
+	}
+	if p.width >= minPaneWidth+2 && (p.help || p.tone == nil && p.confirm == nil && p.inputNotice == "" &&
+		p.pendingInput == nil && p.show == nil && !p.practicing() && p.rhythm == nil && p.rigSlots == nil &&
+		!p.menuOpen && !p.tuning() && p.comparison == nil && (p.browser == nil || !p.browser.visible)) {
+		return min(115, max(minPaneWidth, p.width-5))
 	}
 	return max(0, min(68, p.width-2))
 }

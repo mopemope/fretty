@@ -85,6 +85,15 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 			footer += " F12"
 		}
 	}
+	if w >= 72 && p.canNavigate() && p.page == 0 {
+		if p.playingView() {
+			footer += " F12 Amp  F1 Go to"
+		}
+		footer += " / :"
+		if p.wideDashboard() {
+			footer += "  F12 Play"
+		}
+	}
 	if p.canHelp() && ansi.StringWidth(footer+" ?") <= w {
 		if ansi.StringWidth(footer+" ? Help") <= w {
 			footer += " ? Help"
@@ -163,7 +172,7 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 			reason = "Muted · " + p.muteReason
 		}
 	}
-	if !p.muted && p.page == 0 && p.canSaveRig() && ansi.StringWidth(title+" Save mutes  "+state) <= w {
+	if !p.muted && p.page == 0 && p.canSaveRig() && !p.take.Busy() && ansi.StringWidth(title+" Save mutes  "+state) <= w {
 		state = "Save mutes  " + state
 	}
 	gap := max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))
@@ -187,6 +196,13 @@ func (p panel) gainMemory() string {
 		return "GAIN B"
 	}
 	return "GAIN A"
+}
+
+func (p panel) bypassAction() string {
+	if !p.controls.Bypassed() {
+		return "b Bypass"
+	}
+	return p.bypassHint()
 }
 
 func (p panel) bypassHint() string {
@@ -278,10 +294,10 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	} else if pedal {
 		load += "  p Pedal"
 	}
-	if p.canSaveRig() {
+	if p.canSaveRig() && !p.take.Busy() {
 		save := "  s Save Rig"
 		if p.hasSavedRig() {
-			save = "  s Save  S Save As"
+			save = "  s Save  Shift+S Save As"
 		}
 		if !swap && ansi.StringWidth(load+save) > w {
 			load = "o Tones  c Cab IR"
@@ -302,13 +318,13 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if mixAvailable && ansi.StringWidth(load+"  x Mix") <= w {
 		load += "  x Mix"
 	}
-	if p.hasNextAI() {
+	if p.hasNextAI() && !p.take.Busy() {
 		if ansi.StringWidth(load+"  w Next AI") <= w {
 			load += "  w Next AI"
 		} else {
 			load = "o Tones  w Next AI  s Save Rig"
 			if p.hasSavedRig() {
-				load = "o Tones  w Next AI  S Save As"
+				load = "o Tones  w Next AI  Shift+S Save As"
 			}
 		}
 	}
@@ -366,7 +382,11 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			}
 			keys = append(keys, "1–4 Knobs")
 		}
-		keys = append(keys, "1→Enter Gate on/off")
+		if p.knob == 1 {
+			keys = append(keys, "Enter Gate "+on(!p.knobs().enabled))
+		} else {
+			keys = append(keys, "1→Enter Gate on/off")
+		}
 	}
 	if !p.stageMix.active && p.knob == 0 {
 		keys = append(keys, "F12 Play")
@@ -453,7 +473,7 @@ func (p panel) playingLines(w int, state string) []string {
 			loads = nil
 			keys = packKeys(w, append(p.playActions(), "↑↓ Gain  ←→ 1 dB", reset)...)
 			if p.hasEffects {
-				keys = append(keys, "b Bypass  a Gain A/B")
+				keys = append(keys, p.bypassAction()+"  a Gain A/B")
 				if p.browser != nil && p.browser.session.MIDIDevice != "" && p.browser.inactive() {
 					if hint := p.midiHint(); hint != "" {
 						keys = append(keys, hint)
@@ -465,7 +485,11 @@ func (p panel) playingLines(w int, state string) []string {
 			summary = ""
 		}
 		if !p.resetUntil.IsZero() && time.Now().Before(p.resetUntil) {
-			required = append(required, "Press 0 again: "+p.resetTarget+" → 0 dB")
+			hint := fmt.Sprintf("Press 0 again: %s %+d → 0 dB", p.resetTarget, p.resetFrom)
+			if ansi.StringWidth(hint) > w {
+				hint = "Press 0 again: " + p.resetTarget + " → 0 dB"
+			}
+			required = append(required, hint)
 		}
 		if p.browser != nil && p.browser.session.MIDIDevice != "" && p.browser.session.ShowError != nil {
 			required = append(required, p.midiHint())
@@ -500,6 +524,9 @@ func (p panel) playingLines(w int, state string) []string {
 		if b.restartLabel != "" {
 			switchDetail = b.restartLabel
 		}
+	}
+	if w >= wideBody && p.wideDashboard() {
+		return p.wideAmp(w, header, footer, model, reason, switchDetail, required)
 	}
 	if clip != "" {
 		if p.page == 1 || p.page == 3 {
@@ -595,6 +622,13 @@ func (p panel) playingLines(w int, state string) []string {
 	if play && room > 1 {
 		if slots := take(p.playSlots(w)); slots != "" {
 			top = append(top, accent.Render(slots))
+		}
+	}
+	if play && w >= 72 && p.canPerform() && room > 4 {
+		for _, row := range p.playShow(w) {
+			if room > 4 {
+				top = append(top, take(row))
+			}
 		}
 	}
 	if p.page == 0 && !play && model != "" {
@@ -744,6 +778,16 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	room -= len(strip)
+	if !play && !p.stageMix.active && p.page == 0 && w >= minPaneWidth && room < 4 {
+		if route := p.shortRoute(w); route != "" {
+			if room > 0 {
+				lines = append(lines, route)
+				room--
+			} else if spare >= 3 {
+				lines[1] = section("SOUND  "+route, w)
+			}
+		}
+	}
 	if !play && p.page == 0 && room >= 4 {
 		rack := p.signalRack(w, room)
 		lines = append(lines, rack...)
@@ -779,8 +823,8 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	fields := []string{input}
 	if p.page != 0 {
-		fields = p.fieldRows(w, room+1, p.controls)
-		room -= len(fields) - 1
+		fields = p.editRows(w, room+1)
+		room = min(1, room-len(fields)+1)
 	}
 	lines = append(lines, make([]string, max(0, room))...)
 	lines = append(lines, required...)

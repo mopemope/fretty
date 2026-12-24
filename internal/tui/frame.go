@@ -76,8 +76,10 @@ func (p panel) layout(lines []string) string {
 		leftGap, rightGap := " ", " "
 		switch {
 		case strings.HasPrefix(line, divider):
-			left, end = leftJoin, rightJoin
-			leftGap, rightGap = divider, divider
+			left, leftGap = leftJoin, divider
+			if strings.HasSuffix(ansi.Strip(line), "─") {
+				end, rightGap = rightJoin, divider
+			}
 		case !separate && i == 0:
 			left, end = topLeft, topRight
 		case !separate && i == len(lines)-1:
@@ -110,4 +112,17 @@ func (p panel) layout(lines []string) string {
 		out.WriteString(border.Render("╰" + bar + "╯"))
 	}
 	return out.String()
+}
+
+// Join cell-aligned columns in place, using the left pane as the row budget.
+func joinPanes(left, right []string, lw, rw int) []string {
+	for i, row := range left {
+		row = ansi.Truncate(row, lw, "…")
+		line := row + strings.Repeat(" ", max(0, lw-ansi.StringWidth(row))) + " │ "
+		if i < len(right) {
+			line += ansi.Truncate(right[i], rw, "…")
+		}
+		left[i] = line
+	}
+	return left
 }

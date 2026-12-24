@@ -86,7 +86,7 @@ func (v *tonePackView) target() (dsp.Block, bool) {
 }
 
 func (p panel) packKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	b, key := p.browser, msg.Keystroke()
+	b, key := p.browser, shortcut(msg)
 	v := b.pack
 	if msg.IsRepeat && key != "up" && key != "down" {
 		return p, nil

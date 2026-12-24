@@ -38,7 +38,7 @@ The library stores search text, history, path hashes and a separate recoverable 
 
 In the `/` search field, type or paste a single line, browse matching history with ↑/↓ and press Enter to apply. Delete removes a selected query. Ctrl+Z and Ctrl+Y undo and redo deletions. Repeating a search protects that term from earlier deletions in the same tab.
 
-Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
+In the file list, Shift+H opens the recent selection shortcuts. Press ← for the search history shortcuts. Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
 
 ## Compare Rigs and NAM oversampling
 
@@ -67,9 +67,9 @@ Run `fretty rig check --file ./clean.toml --sound` to test the saved Rig without
 
 ## Rig slots
 
-In Library, highlight a saved Rig and press F11 to open **Assign to 1–3**. Pick one of the three numbered slots and press Enter. Confirm with y to replace an occupied slot. Delete followed by y clears only the selected slot. Esc backs out. Library Help (?) lists the slot keys.
+In Library, highlight a saved Rig and press F11 or `:` to open **Assign to 1–3**. Pick one of the three numbered slots and press Enter. Confirm with y to replace an occupied slot. Delete followed by y clears only the selected slot. Esc backs out. Library Help (?) lists the slot keys.
 
-On the Amp screen, press F11, pick a slot, then press Enter to recall it. Opening the menu leaves the current sound alone. With drums or click playing, recall tries a live switch. Otherwise it mutes before preparation and leaves Amp muted after the switch. Check the loaded Rig and the PRE meter before pressing u. Use m to mute or Esc to cancel during preparation. In the offline Library, use F11 and r to recall into the editable draft. Use u in the Library to undo a draft change.
+On the Amp screen, press F11, pick a slot, then press Enter to recall it. Opening the menu leaves the current sound alone. With drums or click playing, recall tries a live switch. Otherwise it mutes before preparation and leaves Amp muted after the switch. Check the loaded Rig and the PRE meter before pressing u. Use m to mute or Esc to cancel during preparation. In the offline Library, use F11 and r to recall into the editable draft. In the Library list, `x` removes a stage from the draft. Use `u` or Ctrl+Z to undo a draft change.
 
 For quick changes, press **F12** on Amp with Library enabled. In Play view, **F2**, **F3** and **F4** apply slots 1, 2 and 3 directly. The keys still open the usual tools inside Library. Check your levels before switching. A live switch uses the same admission checks as MIDI Program Change. Play view stays selected. Without accompaniment, an unavailable fade still triggers a muted restart. Stop recording and wait for the save before switching.
 

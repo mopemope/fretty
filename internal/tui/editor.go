@@ -204,11 +204,20 @@ func (e editor) fieldCount() int {
 }
 
 // Draw from a copy so listing another field cannot change the edit target.
-func (e editor) fieldRows(w, available int, c *dsp.Controls) []string {
-	v := c.Settings()
+func (p panel) editRows(w, available int) []string {
+	bpm := p.controls.DelayTempo()
+	if w < wideBody || p.baseline == nil || p.chainChanged || available <= p.fieldCount() {
+		return p.fieldRows(w, available, p.controls.Settings(), bpm)
+	}
+	width := (w - 3) / 2
+	current := append([]string{section("CURRENT", width)}, p.fieldRows(width, available-1, p.controls.Settings(), bpm)...)
+	base := append([]string{section("BASELINE", width)}, p.fieldRows(width, available-1, p.baseline.edit, bpm)...)
+	return joinPanes(current, base, width, width)
+}
+
+func (e editor) fieldRows(w, available int, v dsp.Edit, bpm int) []string {
 	field := func() string {
 		if e.page == delayPage && e.field == 2 && v.FX.Delay.Sync != "" {
-			bpm := c.DelayTempo()
 			return fmt.Sprintf("Time  %.1f ms @ %d BPM", float64(v.FX.Delay.Frames(bpm))/48, bpm)
 		}
 		return e.parameter(&v, 0)
