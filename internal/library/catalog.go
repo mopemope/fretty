@@ -42,6 +42,8 @@ type SavedStage struct {
 }
 
 type Entry struct {
+	soundKey                                                                 [32]byte
+	layoutKey                                                                string
 	InputDB, OutputDB                                                        int // Saved gains for the Rig preview.
 	CreditState                                                              assetcredit.State
 	dirs                                                                     config.AssetDirs // Reopen a Rig with the same bases used during inspection.
@@ -449,6 +451,8 @@ func (e *Entry) inspect() error {
 			e.Stages = []SavedStage{{Path: p.ModelFile, Kind: "nam"}}
 			return nil
 		}
+		e.layoutKey = chainKey(p.Rig, false)
+		e.soundKey = soundKey(p.Rig)
 		e.Stages = make([]SavedStage, 0, len(p.Rig.Blocks))
 		for _, b := range p.Rig.Blocks {
 			e.Stages = append(e.Stages, SavedStage{

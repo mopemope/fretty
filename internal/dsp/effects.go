@@ -137,6 +137,18 @@ type plan struct {
 
 func linear(db float64) float64 { return math.Pow(10, db/20) }
 
+// Validate checks a stored scene before it can reach a processor.
+func (e Edit) Validate(n int) error {
+	if n < 1 || n > len(e.Blocks) {
+		return errors.New("Invalid stage count")
+	}
+	if err := e.Pitch.Validate(); err != nil {
+		return err
+	}
+	_, err := e.compile(n)
+	return err
+}
+
 func (e Edit) compile(n int) (*plan, error) {
 	if err := e.FX.Validate(); err != nil {
 		return nil, err

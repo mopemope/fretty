@@ -78,6 +78,11 @@ func (c *Controls) SetDelayTempo(bpm int) {
 	}
 }
 
+// InheritDelayTempo preserves a song tempo selected before fade warmup.
+func (c *Controls) InheritDelayTempo(source *Controls) {
+	c.delayBPM.CompareAndSwap(0, uint32(source.DelayTempo()))
+}
+
 func (c *Controls) DelayTempo() int {
 	if bpm := c.delayBPM.Load(); bpm != 0 {
 		return int(bpm)

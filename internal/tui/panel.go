@@ -39,13 +39,15 @@ type panel struct {
 	take       recording.Status
 	browser    *browser
 	rigSlots   *rigSlotMenu
+	show       *showMenu
 	comparison *Comparison
 	editor
 	tunerDisplay
 
 	playView                 bool
 	slotLabels               [library.RigSlotCount]string
-	pedalDown                [ccRecord - ccRig1 + 1]bool
+	ccDown                   [128]bool
+	ccAccepted               [128]bool
 	resetUntil               time.Time
 	resetTarget              string
 	recLostFocus             bool
@@ -246,7 +248,7 @@ func (p *panel) interruptMute(reason string) {
 // A focus or size interruption can close a field between two typed
 // characters. Discard the remaining keystrokes until an explicit dismissal.
 func (p *panel) interruptInput() {
-	if p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
 		p.inputNotice = "Text entry interrupted"
 	}
 }
@@ -275,6 +277,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p.finishCapture(msg)
 	case tea.PasteMsg:
 		if p.inputNotice != "" || p.confirm != nil || !p.muted || p.blurred || p.small() || p.pendingInput != nil {
+			return p, nil
+		}
+		if p.show != nil {
+			if p.show.naming != "" {
+				p.show.text = p.show.input.edit(p.show.text, msg, 96)
+			}
 			return p, nil
 		}
 		if p.help && p.helpSearch != nil {
@@ -306,22 +314,23 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case midiEvent:
-		if msg.playPedal() {
-			// Track releases even while a prompt or focus loss suppresses actions.
-			down := &p.pedalDown[msg.number-ccRig1]
-			pressed := msg.value >= 64
-			edge := pressed && !*down
-			*down = pressed
-			if !edge {
-				return p, nil
-			}
-		}
 		p.resetUntil = time.Time{}
-		if p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil {
-			return p, nil
-		}
-		return p.midi(msg)
+		return p.dispatchMIDI(msg)
 	case midiLost:
+		if p.browser != nil {
+			for _, b := range p.browser.session.Show.Bindings {
+				if p.ccAccepted[b.CC] && !b.Toggle && heldControl(b.Action) {
+					p.setSwitch(b, false)
+				}
+			}
+			p.ccDown, p.ccAccepted = [128]bool{}, [128]bool{}
+		}
+		if p.show != nil {
+			p.show.learning = false
+			p.show.learned = nil
+			p.show.confirm = ""
+			p.show.hint = "MIDI unavailable"
+		}
 		if p.browser != nil {
 			p.browser.notice = "MIDI unavailable. Check --midi and restart"
 		}
@@ -414,6 +423,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.small() {
 			p.interruptInput()
+			p.show = nil
 			p.rhythm = nil
 			p.help, p.menuOpen, p.helpSearch = false, false, nil
 			p.rigSlots = nil
@@ -437,7 +447,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Keep steady Amp playback running, but never record unattended.
 		p.cancelToneLoad()
 		if p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
-			p.chooser == nil && !p.menuOpen && p.rigSlots == nil && p.browser.inactive() {
+			p.show == nil && p.chooser == nil && !p.menuOpen && p.rigSlots == nil && p.browser.inactive() {
 			p.stopRecording()
 		} else {
 			p.interruptMute("Focus lost")
@@ -445,6 +455,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.rhythm = nil
 		p.help, p.menuOpen, p.helpSearch = false, false, nil
 		p.rigSlots = nil
+		p.show = nil
 		p.browser.interruptSwitch()
 		p.pendingInput = nil
 		p.interruptChooser()
@@ -515,6 +526,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 		}
+		if p.show != nil {
+			return p.showKey(msg)
+		}
 		if p.help && p.helpSearch != nil && key != "ctrl+c" {
 			switch key {
 			case "esc":
@@ -557,6 +571,23 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		p.saveNotice = ""
+		if !msg.IsRepeat && p.canPerform() {
+			switch key {
+			case "f6":
+				if p.take.Busy() {
+					p.saveNotice = recordingBlocked
+				} else {
+					p.show = &showMenu{}
+				}
+				return p, nil
+			case "f7", "f8", "f9":
+				return p.recallScene(int(key[1] - '7')), nil
+			case "ctrl+right":
+				return p.stepSong(1)
+			case "ctrl+left":
+				return p.stepSong(-1)
+			}
+		}
 		if key == "z" && !msg.IsRepeat && p.canCompareTone() {
 			return p.startTone()
 		}
@@ -1010,6 +1041,10 @@ func (p panel) View() tea.View {
 	}
 	if p.chooser != nil {
 		v.SetContent(p.layout(p.chooserLines(w, state)))
+		return v
+	}
+	if p.show != nil {
+		v.SetContent(p.layout(p.showLines(state)))
 		return v
 	}
 	if p.rhythm != nil {

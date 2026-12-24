@@ -1,0 +1,371 @@
+package tui
+
+import (
+	"fmt"
+	"slices"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
+)
+
+const learnProgram = library.LearnProgram
+
+var learnActions = library.LearnActions()
+
+func expression(a string) bool { return a == "Input" || a == "Output" }
+
+func (p panel) midiHint() string {
+	s := p.browser.session
+	if s.ShowError != nil {
+		return "MIDI disabled · Show unreadable"
+	}
+	if len(s.Show.Bindings) > 0 || len(s.Show.Programs) > 0 || s.Show.Channel != 0 {
+		return fmt.Sprintf("MIDI Ch %d · F6 MIDI Learn", s.Show.Channel+1)
+	}
+	return ""
+}
+
+func (p panel) holdsSwitch() bool {
+	for _, b := range p.browser.session.Show.Bindings {
+		if p.ccAccepted[b.CC] && !b.Toggle && heldControl(b.Action) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p panel) learnLines() []string {
+	s, m := p.browser.session, p.show
+	v := s.Show
+	lines := []string{fmt.Sprintf("[ ] Channel %d    ↑↓ Action", v.Channel+1)}
+	if i := m.row - len(learnActions); i >= 0 {
+		pc := v.Programs[i]
+		e, status := s.ResolveRig(pc.Rig)
+		return append(lines, fmt.Sprintf("PC %d · %s", pc.PC, status), cleanLabel(e.Name), "Del Restore PC default")
+	}
+	a := learnActions[m.row]
+	b, i := v.Binding(a)
+	lines = append(lines, fmt.Sprintf("%d/%d  %s", m.row+1, len(learnActions), a))
+	if a == learnProgram {
+		lines = append(lines, cleanLabel(p.rigSource.Name), "End View PC assignments")
+	} else if i < 0 {
+		hint := "No custom CC"
+		if cc, ok := factoryCC[a]; ok {
+			hint = fmt.Sprintf("Default CC %d", cc)
+			for _, x := range v.Bindings {
+				if x.CC == int(cc) {
+					hint = "CC used by " + x.Action
+				}
+			}
+		}
+		lines = append(lines, hint)
+	} else {
+		if expression(a) {
+			lines = append(lines, fmt.Sprintf("CC %d  %+d to %+d dB", b.CC, b.Low, b.High), "←→ Low    -/+ High")
+		} else {
+			mode := "Momentary"
+			if b.Toggle {
+				mode = "Toggle"
+			}
+			lines = append(lines, fmt.Sprintf("CC %d  %s   t Mode", b.CC, mode))
+		}
+	}
+	if s.MIDIDevice == "" {
+		return append(lines, "Start with --midi to learn")
+	}
+	return append(lines, "Enter Learn    Del Reset")
+}
+
+func (p *panel) learnKey(k string) {
+	m, s := p.show, p.browser.session
+	v := s.Show
+	if k == "[" || k == "]" {
+		if k == "[" {
+			v.Channel = (v.Channel + 15) % 16
+		} else {
+			v.Channel = (v.Channel + 1) % 16
+		}
+		if p.saveShow(v) {
+			p.ccDown, p.ccAccepted = [128]bool{}, [128]bool{}
+		}
+		return
+	}
+	if m.row >= len(learnActions) {
+		return
+	}
+	a := learnActions[m.row]
+	if k == "enter" {
+		if s.MIDIDevice == "" {
+			m.hint = "Start with --midi to learn"
+			return
+		}
+		if a == learnProgram {
+			if !p.savedChain() {
+				m.hint = "Save and scan this Rig first"
+				return
+			}
+		}
+		m.learning = true
+		return
+	}
+	b, i := v.Binding(a)
+	if i < 0 {
+		return
+	}
+	if expression(a) {
+		switch k {
+		case "left":
+			b.Low = max(dsp.MinGainDB, b.Low-1)
+		case "right":
+			b.Low = min(b.High, b.Low+1)
+		case "-":
+			b.High = max(b.Low, b.High-1)
+		case "+", "=":
+			b.High = min(dsp.MaxGainDB, b.High+1)
+		default:
+			return
+		}
+	} else if k == "t" {
+		b.Toggle = !b.Toggle
+	} else {
+		return
+	}
+	v.Bindings = slices.Clone(v.Bindings)
+	v.Bindings[i] = b
+	p.saveShow(v)
+}
+
+func (p *panel) learnEvent(e midiEvent) {
+	m := p.show
+	if !p.muted || !m.learning || m.learned != nil || p.blurred || p.small() {
+		return
+	}
+	a := learnActions[m.row]
+	if e.program != (a == learnProgram) {
+		return
+	}
+	if !e.program && e.number >= 120 {
+		return
+	}
+	n := int(e.number)
+	m.learned = &e
+	if e.program {
+		m.confirm = fmt.Sprintf("Assign PC %d", n)
+		if _, i := p.browser.session.Show.Program(n); i >= 0 {
+			m.confirm = fmt.Sprintf("Replace PC %d", n)
+		}
+	} else {
+		m.confirm = fmt.Sprintf("Use CC %d", n)
+		for action, cc := range factoryCC {
+			if cc == e.number && action != a {
+				if _, i := p.browser.session.Show.Binding(action); i < 0 {
+					m.confirm = fmt.Sprintf("CC %d replaces %s", n, action)
+				}
+			}
+		}
+		for _, b := range p.browser.session.Show.Bindings {
+			if b.CC == n && b.Action != a {
+				m.confirm = fmt.Sprintf("CC %d replaces %s", n, b.Action)
+			}
+		}
+	}
+}
+
+func (p *panel) bindMIDI(e midiEvent) {
+	v := p.browser.session.Show
+	n := int(e.number)
+	if e.program {
+		v.Programs = slices.DeleteFunc(slices.Clone(v.Programs), func(b library.Program) bool { return b.PC == n })
+		v.Programs = append(v.Programs, library.Program{PC: n, Rig: p.rigRef()})
+	} else {
+		a := learnActions[p.show.row]
+		b, _ := v.Binding(a)
+		b.CC = n
+		v.Bindings = slices.DeleteFunc(slices.Clone(v.Bindings), func(x library.Binding) bool { return x.CC == n || x.Action == a })
+		v.Bindings = append(v.Bindings, b)
+	}
+	if p.saveShow(v) {
+		p.ccAccepted = [128]bool{}
+	}
+}
+
+// Match physical edges before checking modal state. An event used to learn a
+// switch, or a press while focus is lost, cannot become a second live press.
+func (p panel) dispatchMIDI(e midiEvent) (tea.Model, tea.Cmd) {
+	if p.browser == nil || p.browser.session.ShowError != nil {
+		return p, nil
+	}
+	v := p.browser.session.Show
+	if int(e.channel) != v.Channel || e.number > 127 {
+		return p, nil
+	}
+	on := e.value >= 64
+	edge, accepted := false, false
+	if !e.program {
+		edge = p.ccDown[e.number] != on
+		p.ccDown[e.number] = on
+		accepted = p.ccAccepted[e.number]
+		if !on {
+			p.ccAccepted[e.number] = false
+			// A held effect or tuner owns its release even inside a menu.
+			// A press suppressed by a modal never owns a release.
+			if accepted {
+				for _, b := range v.Bindings {
+					if b.CC == int(e.number) && !b.Toggle && heldControl(b.Action) {
+						p.setSwitch(b, false)
+						return p, nil
+					}
+				}
+			}
+		}
+	}
+	if p.show != nil {
+		p.learnEvent(e)
+		return p, nil
+	}
+	if p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil {
+		return p, nil
+	}
+	if !e.program {
+		for _, b := range v.Bindings {
+			if b.CC == int(e.number) {
+				if !on && !accepted && !expression(b.Action) {
+					return p, nil
+				}
+				return p.mappedCC(e, b, edge, on)
+			}
+		}
+		// A reassigned control no longer listens to its old CC.
+		for _, b := range v.Bindings {
+			if cc, ok := factoryCC[b.Action]; ok && cc == e.number {
+				return p, nil
+			}
+		}
+		if e.playPedal() && (!edge || !on) {
+			return p, nil
+		}
+	}
+	return p.midi(e)
+}
+
+var factoryCC = map[string]byte{
+	"Output": 7, "Input": 11, "Tuner": 64, "Next Rig": 80, "Previous Rig": 81,
+	"Slot 1": ccRig1, "Slot 2": ccRig2, "Slot 3": ccRig3, "Drums": ccDrums, "Click": ccClick, "Record": ccRecord,
+	"Stage 1": 20, "Stage 2": 21, "Stage 3": 22, "Stage 4": 23, "Stage 5": 24, "Stage 6": 25, "Stage 7": 26, "Stage 8": 27,
+}
+
+func (p panel) mappedCC(e midiEvent, b library.Binding, edge, on bool) (tea.Model, tea.Cmd) {
+	a := b.Action
+	replaceRig := (a == "Next Rig" || a == "Previous Rig") && p.browser.midiTarget != nil
+	if !p.canPerform() && !replaceRig && !(a == "Tuner" && p.tuning() && p.browser.inactive() && !p.blurred && !p.small() && !p.help && p.rhythm == nil && p.rigSlots == nil) {
+		return p, nil
+	}
+	if expression(a) {
+		gain := b.Low + (int(e.value)*(b.High-b.Low)+63)/127
+		if a == "Input" && gain == p.input || a == "Output" && gain == p.output {
+			return p, nil
+		}
+		if a == "Input" {
+			p.input = gain
+		} else {
+			p.output = gain
+		}
+		p.edits = ampHistory{}
+		p.publishGains()
+		return p, nil
+	}
+	if !edge {
+		return p, nil
+	}
+	if (midiEvent{number: factoryCC[a]}).playPedal() {
+		if !p.playingView() || a == "Record" && (!p.canRecord() || p.muted) || (a == "Click" || a == "Drums") && (p.latest == nil || p.muted) {
+			return p, nil
+		}
+	}
+	if on {
+		p.ccAccepted[e.number] = true
+	}
+	if heldControl(a) {
+		if on {
+			p.setSwitch(b, true)
+		}
+		return p, nil
+	}
+	// Momentary sends one high edge per press. A latching controller
+	// alternates high/low on consecutive presses for one-shot actions.
+	if !on && !b.Toggle {
+		return p, nil
+	}
+	switch a {
+	case "Scene A", "Scene B", "Scene C":
+		return p.recallScene(int(a[len(a)-1] - 'A')), nil
+	case "Next song":
+		return p.stepSong(1)
+	case "Previous song":
+		return p.stepSong(-1)
+	}
+	if cc, ok := factoryCC[a]; ok {
+		e.number, e.value = cc, 127
+		return p.midi(e)
+	}
+	return p, nil
+}
+
+// A new Rig must not receive releases for effects on the old Rig.
+// Carry latching navigation across both fades and stopped restarts.
+func (p panel) handoffPedals() {
+	s := p.browser.session
+	for _, b := range s.Show.Bindings {
+		if b.Toggle && !heldControl(b.Action) && p.ccAccepted[b.CC] {
+			s.LatchedCC[b.CC] = true
+		}
+	}
+}
+
+func heldControl(a string) bool {
+	cc := factoryCC[a]
+	return a == "Delay" || a == "Compressor" || a == "Chorus" || a == "Tuner" || cc >= 20 && cc < 28
+}
+
+func (p *panel) setSwitch(b library.Binding, on bool) {
+	if b.Action == "Tuner" {
+		if p.latest != nil && (b.Toggle || on != p.tuning()) {
+			p.switchTuner()
+		}
+		return
+	}
+	edit := p.controls.Settings()
+	defaults := edit.FX.WithDefaults()
+	var flag *bool
+	switch b.Action {
+	case "Delay":
+		edit.FX.Delay = defaults.Delay
+		flag = &edit.FX.Delay.Enabled
+	case "Compressor":
+		edit.FX.Compressor = defaults.Compressor
+		flag = &edit.FX.Compressor.Enabled
+	case "Chorus":
+		edit.FX.Chorus = defaults.Chorus
+		flag = &edit.FX.Chorus.Enabled
+	default:
+		i := int(factoryCC[b.Action]) - 20
+		if i < 0 || i >= len(p.rig.Blocks) {
+			return
+		}
+		flag = &edit.Blocks[i].Bypass
+		on = !on
+	}
+	if b.Toggle {
+		on = !*flag
+	}
+	if *flag == on {
+		return
+	}
+	*flag = on
+	if err := p.controls.UpdateLiveEffects(edit); err != nil {
+		p.saveNotice = err.Error()
+	} else {
+		p.edits = ampHistory{}
+	}
+}
