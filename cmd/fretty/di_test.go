@@ -50,7 +50,7 @@ func TestDIMCP(t *testing.T) {
 		out, reply := io.Pipe()
 		defer host.Close()
 		defer out.Close()
-		go func() { reply.CloseWithError(tonemcp.ServeWithDI(in, reply, false, allow)) }()
+		go func() { reply.CloseWithError(tonemcp.ServeWithOptions(in, reply, tonemcp.Options{DI: allow})) }()
 		scan := bufio.NewScanner(out)
 		id := 0
 		send := func(method, args string) string {

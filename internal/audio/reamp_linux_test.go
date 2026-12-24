@@ -125,6 +125,9 @@ func TestDIReamp(t *testing.T) {
 			}
 		}
 	}
+	if c.Heard[0].Load() != 5120 || c.Heard[1].Load() < 19200 || c.VoteA != [4]int{} {
+		t.Fatal("played counts or level-only preference", c.Heard[0].Load(), c.Heard[1].Load(), c.VoteA)
+	}
 	if a := testing.AllocsPerRun(100, func() { cb(out, nil, 512) }); a != 0 {
 		t.Fatal(a)
 	}

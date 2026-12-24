@@ -256,6 +256,9 @@ func (p *panel) interruptMute(reason string) {
 // A focus or size interruption can close a field between two typed
 // characters. Discard the remaining keystrokes until an explicit dismissal.
 func (p *panel) interruptInput() {
+	if p.comparison != nil {
+		p.comparison.confirmVote = false
+	}
 	if p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
 		p.inputNotice = "Text entry interrupted"
 	}
@@ -523,6 +526,23 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "esc" && msg.IsRepeat && (p.browser == nil || !p.browser.visible) {
 			return p, nil
 		}
+		if c := p.comparison; c != nil && c.confirmVote {
+			if msg.IsRepeat {
+				return p, nil
+			}
+			switch key {
+			case "y":
+				c.saveVote()
+				return p, nil
+			case "q", "ctrl+c", "m":
+				c.confirmVote = false
+			case "esc", "n":
+				c.confirmVote = false
+				return p, nil
+			default:
+				return p, nil
+			}
+		}
 		if p.tone != nil {
 			return p.toneKey(msg)
 		}
@@ -745,8 +765,21 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.openRigSlots()
 			return p, nil
 		}
-		if p.comparison != nil {
+		if c := p.comparison; c != nil {
+			if !msg.IsRepeat && !c.Revealed {
+				c.voteNotice = ""
+			}
 			switch key {
+			case "f":
+				if c.Blind && c.Loudness && !c.Revealed && !msg.IsRepeat {
+					if !c.heardBoth() {
+						c.waitingVote = true
+					} else {
+						p.mute(true)
+						c.confirmVote = true
+					}
+				}
+				return p, nil
 			case "enter":
 				if p.comparison.Blind && !msg.IsRepeat {
 					p.comparison.Revealed = true

@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -8,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func TestComparisonPanel(t *testing.T) {
@@ -168,5 +171,80 @@ func TestReampBlind(t *testing.T) {
 	view := p.View().Content
 	if !strings.Contains(view, "clean.json") || !strings.Contains(view, "lead.json") || !strings.Contains(view, "-6.0 dB") || !mono.Muted() {
 		t.Fatal(view)
+	}
+}
+
+func TestProfileBlindVote(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var mono dsp.Mono
+	p := newPanel(&mono.Controls, "", config.Preset{})
+	p.width, p.height = 38, 10
+	c := &Comparison{Names: [2]string{"first.json", "second.json"}, LoopFrames: 48000, Loudness: true, Blind: true, VoteA: library.ToneVote{1, -1, 0, 0}}
+	p.comparison = c
+	sendLibrary(&p, 'f')
+	panelView(t, p, "Play A and B first")
+	c.Heard[0].Store(ProfileFrames)
+	c.Heard[1].Store(ProfileFrames)
+	panelView(t, p, "f Prefer", "Enter Reveal")
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'c')
+	sendLibrary(&p, 'f')
+	if !p.muted || !mono.Muted() || strings.Contains(panelView(t, p, "Save B to profile"), ".json") {
+		t.Fatal("leak or unmuted")
+	}
+	applyPackMessage(&p, tea.BlurMsg{})
+	applyPackMessage(&p, tea.FocusMsg{})
+	sendLibrary(&p, 'y')
+	if c.Revealed || c.confirmVote {
+		t.Fatal("stale confirmation")
+	}
+	sendLibrary(&p, 'f')
+	sendLibrary(&p, 'n')
+	if v, err := library.ReadToneProfile(); err != nil || v.Count != 0 {
+		t.Fatal(v, err)
+	}
+	sendLibrary(&p, 'f')
+	sendLibrary(&p, 'c')
+	sendLibrary(&p, 'y')
+	panelView(t, p, "Saved B", "second.json")
+	sendLibrary(&p, 'f')
+	sendLibrary(&p, 'y')
+	if v, err := library.ReadToneProfile(); err != nil || v.Count != 1 || v.Low.Lower != 1 || v.Middle.Higher != 1 {
+		t.Fatal(v, err)
+	}
+}
+
+func TestProfileSaveGuards(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	var mono dsp.Mono
+	p := newPanel(&mono.Controls, "", config.Preset{})
+	p.width, p.height = 38, 10
+	c := &Comparison{Names: [2]string{"first.json", "second.json"}, LoopFrames: 48000, VoteA: library.ToneVote{-1, 1, 0, 0}}
+	p.comparison = c
+	c.Heard[0].Store(ProfileFrames)
+	c.Heard[1].Store(ProfileFrames)
+	for _, mode := range [][3]bool{{true, false, false}, {false, true, false}, {true, true, true}} {
+		c.Blind, c.Loudness, c.Revealed = mode[0], mode[1], mode[2]
+		sendLibrary(&p, 'f')
+		if c.confirmVote {
+			t.Fatal("voting outside matched blind session")
+		}
+	}
+	c.Revealed = false
+	if err := os.WriteFile(filepath.Join(dir, "fretty"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	sendLibrary(&p, 'f')
+	sendLibrary(&p, 'y')
+	if c.Revealed || strings.Contains(panelView(t, p, "Not saved"), ".json") {
+		t.Fatal("failed save revealed names")
+	}
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	sendLibrary(&p, 'f')
+	sendLibrary(&p, 'y')
+	panelView(t, p, "Saved A")
+	if v, err := library.ReadToneProfile(); err != nil || v.Count != 1 || v.Low.Lower != 1 {
+		t.Fatal(v, err)
 	}
 }

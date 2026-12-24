@@ -91,6 +91,7 @@ Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative 
 |---|---|
 | Practice without hardware | [Silent demo exercises](docs/demo.md) |
 | Try or keep a capture | [My Tones](docs/models.md) |
+| Learn from blind A/B choices | [Personal Tone Profile](docs/playing.md#personal-tone-profile) · `fretty profile show` |
 | Compare saved Rigs on your playing | [Shift+V for dry recording, reamp loops, loudness matching and blind A/B](docs/playing.md#reamp-a-di) |
 | Add delay, compression or chorus | **F5** from Amp with a Rig or NAM · [FX controls](docs/amp.md#digital-delay-compressor-and-chorus) |
 | Practice with a local backing track | **Ctrl+P** in Amp or Play · [A–B loops, speed and count-in](docs/practice.md) |

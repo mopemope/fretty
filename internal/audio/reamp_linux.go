@@ -85,5 +85,10 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 			c.MatchDB[0], c.MatchDB[1] = c.MatchDB[1], c.MatchDB[0]
 		}
 	}
+	// Extract only after randomization so the stored direction follows
+	// the actual buttons, independent of the original argument order.
+	if c.Blind && c.Loudness {
+		c.VoteA = toneplan.BlindVote(tracks)
+	}
 	return func(r *route) malgo.DataProc { return stereoComparison(r, c, tracks) }, c, nil
 }

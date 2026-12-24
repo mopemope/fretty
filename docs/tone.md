@@ -81,6 +81,12 @@ Replace `BATCH_ID` with the returned ID. The first proposal keeps the existing s
 
 Each variation adds one step to its history, up to eight. If either control would exceed its limit, the entire request fails with `adjustment_out_of_range`. Try a smaller amount or another goal. The names describe starting points. Check the actual response of the capture before choosing.
 
+## Personal Tone Profile
+
+To share the [blind comparison summary](playing.md#personal-tone-profile), add `--allow-profile` to the MCP arguments and restart the host. Choose **my-tone-profile** or ask the host to call `tone_profile` with `{}`. The tool returns aggregate counts, trends and suggestions. It cannot read individual choices, add votes, undo or clear history. Your host may send these results to an external AI.
+
+Use `tone_refine` on a confirmed plan to test one suggested EQ change. Compare the result with the original using `tone_evaluate` or, with separate `--allow-di` access, your selected DI. Profile access alone never enables DI access or `--allow-stage`. Remove the flag and restart the host to stop sharing.
+
 ## Compare on my playing
 
 Start the MCP server with `["mcp","--stdio","--allow-di"]`. In a local terminal run `fretty recording select-di` and choose one [native Shift+V take](playing.md#reamp-a-di) by number. All DI-enabled sessions sharing that user and data directory can analyze the selection for 30 minutes. Run `fretty recording clear-di` to revoke early. Expiry blocks access. Clearing removes the private selection record, leaving the WAV untouched. Hosts can forward metrics and model information to external AI. These tools return no recording name, path or audio.

@@ -152,6 +152,8 @@ func stereoComparison(r *route, c *tui.Comparison, tracks [2][2][]float32) malgo
 		if generation != played {
 			pos, mix = 0, target
 		}
+		// Count only complete blocks on one side, never a crossfade.
+		steady := mix == target
 		for i := range int(frames) {
 			if mix < target {
 				mix++
@@ -174,6 +176,15 @@ func stereoComparison(r *route, c *tui.Comparison, tracks [2][2][]float32) malgo
 		if r.halted() || mono.Muted() || c.Generation.Load() != generation {
 			clear(out)
 			return
+		}
+		if c.Blind && c.Loudness && steady && peaks.Output > 0 {
+			side := 0
+			if target != 0 {
+				side = 1
+			}
+			if c.Heard[side].Load() < tui.ProfileFrames {
+				c.Heard[side].Add(frames)
+			}
 		}
 		mono.PublishPeaks(peaks)
 		played = generation

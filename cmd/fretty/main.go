@@ -26,6 +26,9 @@ import (
 const usage = `Usage:
   fretty help [COMMAND [SUBCOMMAND]] | -h | --help
   fretty version
+  fretty profile show [--json]
+  fretty profile undo
+  fretty profile clear --yes
   fretty recording list [--limit N]
   fretty recording select-di
   fretty recording clear-di
@@ -37,7 +40,7 @@ const usage = `Usage:
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
-  fretty mcp --stdio [--allow-stage] [--allow-di]
+  fretty mcp --stdio [--allow-stage] [--allow-di] [--allow-profile]
   fretty tone guide|search|similar|plan|refine|shape|history|compare --json  (read JSON from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
@@ -85,7 +88,7 @@ func printCommandHelp(args []string, out io.Writer) bool {
 	topic := args[0]
 	sub := ""
 	switch topic {
-	case "recording", "diagnostics", "config", "library", "rig", "model":
+	case "profile", "recording", "diagnostics", "config", "library", "rig", "model":
 		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
 			sub = args[1]
 		}
@@ -117,6 +120,9 @@ func printCommandHelp(args []string, out io.Writer) bool {
 func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io.Writer, bool, string, *dsp.Mono) error) int {
 	if printCommandHelp(args, stdout) {
 		return 0
+	}
+	if len(args) > 0 && args[0] == "profile" {
+		return runProfile(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "recording" {
 		if len(args) == 2 && (args[1] == "select-di" || args[1] == "clear-di") {
@@ -173,23 +179,25 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		return 0
 	}
 	if len(args) > 0 && args[0] == "mcp" {
-		stage, di := false, false
+		var opts tonemcp.Options
 		valid := len(args) >= 2 && args[1] == "--stdio"
 		for _, flag := range args[min(len(args), 2):] {
 			switch {
-			case flag == "--allow-di" && !di:
-				di = true
-			case flag == "--allow-stage" && !stage:
-				stage = true
+			case flag == "--allow-di" && !opts.DI:
+				opts.DI = true
+			case flag == "--allow-profile" && !opts.Profile:
+				opts.Profile = true
+			case flag == "--allow-stage" && !opts.Stage:
+				opts.Stage = true
 			default:
 				valid = false
 			}
 		}
 		if !valid {
-			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-di]")
+			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-di] [--allow-profile]")
 			return 2
 		}
-		if err := tonemcp.ServeWithDI(os.Stdin, stdout, stage, di); err != nil {
+		if err := tonemcp.ServeWithOptions(os.Stdin, stdout, opts); err != nil {
 			// stdout carries only protocol messages. Hosts log stderr.
 			fmt.Fprintln(stderr, "mcp:", err)
 			return 1
