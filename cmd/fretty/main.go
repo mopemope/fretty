@@ -20,6 +20,7 @@ import (
 	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/recording"
 	"github.com/mopemope/fretty/internal/tonemcp"
+	"github.com/mopemope/fretty/internal/toneplan"
 	"github.com/mopemope/fretty/internal/tui"
 )
 
@@ -40,8 +41,9 @@ const usage = `Usage:
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
-  fretty mcp --stdio [--allow-stage] [--allow-di] [--allow-profile]
+  fretty mcp --stdio [--allow-stage] [--allow-di] [--allow-profile] [--reference WAV]
   fretty tone guide|search|similar|match|plan|refine|shape|history|compare --json  (read JSON from stdin)
+  fretty tone match --json --reference WAV [--dry WAV]  (read {"base": PLAN} from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
@@ -181,8 +183,13 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 	if len(args) > 0 && args[0] == "mcp" {
 		var opts tonemcp.Options
 		valid := len(args) >= 2 && args[1] == "--stdio"
-		for _, flag := range args[min(len(args), 2):] {
+		var reference string
+		for i := 2; i < len(args); i++ {
+			flag := args[i]
 			switch {
+			case flag == "--reference" && reference == "" && i+1 < len(args) && args[i+1] != "" && !strings.HasPrefix(args[i+1], "--"):
+				i++
+				reference = args[i]
 			case flag == "--allow-di" && !opts.DI:
 				opts.DI = true
 			case flag == "--allow-profile" && !opts.Profile:
@@ -194,8 +201,16 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			}
 		}
 		if !valid {
-			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-di] [--allow-profile]")
+			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-di] [--allow-profile] [--reference WAV]")
 			return 2
+		}
+		if reference != "" {
+			ref, err := toneplan.LoadReference(reference, "")
+			if err != nil {
+				fmt.Fprintln(stderr, "mcp:", err)
+				return 1
+			}
+			opts.Reference = ref
 		}
 		if err := tonemcp.ServeWithOptions(os.Stdin, stdout, opts); err != nil {
 			// stdout carries only protocol messages. Hosts log stderr.

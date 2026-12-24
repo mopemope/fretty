@@ -97,7 +97,7 @@ Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative 
 | Practice with a local backing track | **Ctrl+P** in Amp or Play · [A–B loops, speed and count-in](docs/practice.md) |
 | Tune, set tempo or record | [Playing](docs/playing.md) · [Click and drums](docs/playing.md#click) · [Recording](docs/playing.md#recording) |
 | Change the signal chain or save a sound | [Amp controls](docs/amp.md) · [Save a Rig](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
-| Match gain and EQ to a target | [Tone matching](docs/tone.md#tone-matching) · `fretty tone match --json` |
+| Match gain and EQ to a target | [Tone matching](docs/tone.md#tone-matching) · [Reference WAV](docs/tone.md#match-a-reference-wav) |
 | Find similar local NAMs | [Library F9](docs/rig.md#find-similar-nams) · [CLI and MCP](docs/tone.md#find-similar-local-nams) |
 | Manage Rigs or use footswitches | [Rig Library](docs/rig.md) · [Scenes and setlists](docs/performance.md) · [MIDI](docs/midi.md) |
 | Compare amps on your own playing | [Select a private DI for MCP](docs/tone.md#compare-on-my-playing) |

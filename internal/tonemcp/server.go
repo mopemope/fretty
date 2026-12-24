@@ -57,7 +57,10 @@ func serve(in io.ReadCloser, out io.Writer, allowStage bool, execute executeFunc
 	return serveOptions(in, out, Options{Stage: allowStage}, execute)
 }
 
-type Options struct{ Stage, DI, Profile bool }
+type Options struct {
+	Stage, DI, Profile bool
+	Reference          *toneplan.Reference
+}
 
 func ServeWithOptions(in io.ReadCloser, out io.Writer, opts Options) error {
 	return serveOptions(in, out, opts, toneplan.Execute)
@@ -281,7 +284,9 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			s.active, s.stage = id, t.stage
 			go func() {
 				var r toneplan.Result
-				if s.options.Profile && t.operation == "profile" {
+				if s.options.Reference != nil && t.operation == "match_wav" {
+					r = s.options.Reference.Match(ctx, p.Args)
+				} else if s.options.Profile && t.operation == "profile" {
 					r = toneplan.ProfileResult(p.Args)
 				} else if s.options.DI && (t.operation == "di_analyze" || t.operation == "di_evaluate" || t.operation == "di_match") {
 					r = toneplan.ExecuteDI(ctx, t.operation, p.Args)
