@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -31,18 +32,22 @@ func (p panel) searchTones() (tea.Model, tea.Cmd) {
 }
 
 type commandItem struct {
-	label       string
-	menu        *menuChoice
-	page, field int
-	key         string
+	label, value, blocked string
+	menu                  *menuChoice
+	page, field           int
+	key                   string
 }
 
 func (p panel) commands() []commandItem {
-	var result []commandItem
+	var result, fuzzy []commandItem
 	add := func(item commandItem) {
 		// Recording completion must not change matches or shift the selected command.
-		if helpMatches(strings.TrimSuffix(item.label, waitForSave), p.palette.query) {
+		label := strings.TrimSuffix(item.label, waitForSave)
+		aliases := map[string]string{"chain": " signal path", "mix": " blend", "b": " dry", "j": " pitch transpose", "ctrl+z": " revert", "ctrl+y": " repeat"}
+		if helpMatches(label+aliases[item.key], p.palette.query) {
 			result = append(result, item)
+		} else if commandMatch(label, p.palette.query) {
+			fuzzy = append(fuzzy, item)
 		}
 	}
 	for _, item := range p.menuChoices() {
@@ -75,9 +80,32 @@ func (p panel) commands() []commandItem {
 			add(commandItem{label: "Save As · Shift+S" + wait, key: "S"})
 		}
 	}
+	if len(p.mixStages()) > 0 && !p.controls.Bypassed() {
+		add(commandItem{label: "Chain · Enter", key: "chain"})
+		add(commandItem{label: "Stage Mix · x", key: "mix"})
+	}
+	if p.canToneDown() && !p.controls.Bypassed() {
+		add(commandItem{label: "Tone Down · j", key: "j", value: fmt.Sprintf("%+d st", p.controls.Settings().Pitch.Semitones)})
+	}
+	if p.hasEffects {
+		add(commandItem{label: "Bypass · b", key: "b", value: on(p.controls.Bypassed())})
+	}
+	if p.canRecord() {
+		add(commandItem{label: "Record · v / Shift+V DI", blocked: "Esc → u Unmute → v Record"})
+	}
+	for _, a := range []struct {
+		name, key string
+		n         int
+	}{{"Undo", "ctrl+z", len(p.edits.undo)}, {"Redo", "ctrl+y", len(p.edits.redo)}} {
+		item := commandItem{label: a.name + " · " + a.key, key: a.key}
+		if a.n == 0 {
+			item.blocked = "No edits to " + strings.ToLower(a.name)
+		}
+		add(item)
+	}
 	if p.hasKnobs() {
 		for i, name := range knobNames {
-			add(commandItem{label: fmt.Sprintf("%s · %d", name, i+1), key: fmt.Sprint(i + 1)})
+			add(commandItem{label: fmt.Sprintf("%s · %d", name, i+1), key: fmt.Sprint(i + 1), value: fmt.Sprintf("%+d dB", p.knobs().db[i])})
 		}
 	}
 	if p.canEditFX() {
@@ -86,17 +114,66 @@ func (p panel) commands() []commandItem {
 			e := editor{page: delayPage + i}
 			for j := range e.fieldCount() {
 				e.field = j
-				field, _, _ := strings.Cut(e.fxParameter(&fx, 0), "  ")
+				field, value, _ := strings.Cut(e.fxParameter(&fx, 0), "  ")
 				if j == 0 {
 					field = "On/Off"
 				}
-				add(commandItem{label: "FX · " + name + " " + field, page: e.page, field: j})
+				add(commandItem{label: "FX · " + name + " " + field, page: e.page, field: j, value: value})
 			}
 		}
 	}
 	add(commandItem{label: "Theme · " + p.display.themeName() + " · cycle", key: "theme"})
 	add(commandItem{label: "Density · " + p.display.densityName() + " · cycle", key: "density"})
+	if len(result) == 0 {
+		q := strings.TrimSpace(strings.ToLower(p.palette.query))
+		if q != "" {
+			first := string([]rune(q)[0])
+			slices.SortStableFunc(fuzzy, func(a, b commandItem) int {
+				score := func(i commandItem) int {
+					if strings.HasPrefix(strings.ToLower(i.label), first) {
+						return 0
+					}
+					return 1
+				}
+				return score(a) - score(b)
+			})
+		}
+		return fuzzy
+	}
+	if p.palette.query == "" {
+		rank := func(a commandItem) int {
+			if i := slices.Index(p.recentCommands[:], strings.TrimSuffix(a.label, waitForSave)); i >= 0 {
+				return i
+			}
+			return len(p.recentCommands)
+		}
+		slices.SortStableFunc(result, func(a, b commandItem) int { return rank(a) - rank(b) })
+	}
 	return result
+}
+
+// Fall back to ordered letters only when no word-prefix query matched.
+func commandMatch(label, q string) bool {
+	for _, word := range strings.Fields(strings.ToLower(q)) {
+		rest := strings.ToLower(label)
+		for _, r := range word {
+			_, tail, ok := strings.Cut(rest, string(r))
+			if !ok {
+				return false
+			}
+			rest = tail
+		}
+	}
+	return true
+}
+
+func (p *panel) rememberCommand(label string) {
+	i := slices.Index(p.recentCommands[:], label)
+	if i < 0 {
+		i = len(p.recentCommands) - 1
+	}
+	copy(p.recentCommands[1:], p.recentCommands[:i])
+	p.recentCommands[0] = label
 }
 
 func (p panel) paletteKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -135,9 +212,10 @@ func (p panel) paletteKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		item := items[c.row]
 		p.refreshRecording()
-		if (item.key == "s" || item.key == "S") && p.take.Busy() || item.menu != nil && item.menu.blocked {
+		if item.blocked != "" || (item.key == "s" || item.key == "S") && p.take.Busy() || item.menu != nil && item.menu.blocked {
 			return p, nil
 		}
+		p.rememberCommand(strings.TrimSuffix(item.label, waitForSave))
 		p.palette = nil
 		switch {
 		case item.menu != nil:
@@ -147,6 +225,11 @@ func (p panel) paletteKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			p.knob = 0
 			p.goPage(item.page)
 			p.field = item.field
+		case item.key == "chain" || item.key == "mix":
+			p.knob = 0
+			p.stageMix = stageMixFocus{active: true, chain: item.key == "chain"}
+		case item.key == "ctrl+z" || item.key == "ctrl+y":
+			p.applyHistory(item.key)
 		case item.key == "ctrl+f":
 			return p.searchTones()
 		case item.key == "theme":
@@ -181,12 +264,23 @@ func (p panel) paletteLines(w int, state string) []string {
 	row := min(c.row, len(items)-1)
 	first := min(max(0, row-n/2), len(items)-n)
 	for i := first; i < first+n; i++ {
-		label := ansi.Truncate(items[i].label, w-2, "…")
+		item := items[i]
+		label := ansi.Truncate(item.label, w-2, "…")
+		if item.value != "" {
+			label = ansi.Truncate(label, w-4-ansi.StringWidth(item.value), "…")
+			label += strings.Repeat(" ", w-2-ansi.StringWidth(label+item.value)) + item.value
+		}
+		if item.blocked != "" {
+			label = border.Render(label + " · unavailable")
+		}
 		if i == row {
 			lines = append(lines, focus.Render("› "+label))
 		} else {
 			lines = append(lines, "  "+label)
 		}
+	}
+	if items[row].blocked != "" {
+		return append(lines, items[row].blocked+"  Esc Back")
 	}
 	return append(lines, fmt.Sprintf("↑↓ Pick  Enter Open  Esc Back  %d/%d", row+1, len(items)))
 }

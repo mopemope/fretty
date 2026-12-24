@@ -218,18 +218,18 @@ func (m *Mono) RhythmLimited() bool { return m.click.limited }
 
 func (m *Mono) mixRhythm(dst, right []float32, play uint32) {
 	if len(dst) > 0 {
-		session, beat, counting := m.click.session, m.click.beat, m.click.rock.counting
+		session, beat, bar := m.click.session, m.click.beat, m.click.bar
 		pair := m.rhythmGains.Load()
 		if play&rockMode != 0 { // Includes the drum count-in.
 			pair >>= 8
 		}
 		m.click.mix(dst, right, play, coefficients[int(int8(pair))-MinGainDB])
-		if session != m.click.session || beat != m.click.beat || counting != m.click.rock.counting {
+		if session != m.click.session || beat != m.click.beat || bar != m.click.bar {
 			value := m.click.session*newBeat | uint32(m.click.beat+1)
 			if m.click.rock.counting {
 				value |= countIn
 			}
-			m.clickBeat.Store(value)
+			m.clickBeat.Store(uint64(m.click.bar)<<32 | uint64(value))
 		}
 	}
 }

@@ -179,6 +179,7 @@ func (m *metronome) mixRock(dst, right []float32, bpm int, gain float32, kit *dr
 				m.phase -= beatUnits
 				m.beat = (m.beat + 1) % 4
 				if m.beat == 0 {
+					m.bar++
 					r.counting = false
 				}
 				r.next = 0

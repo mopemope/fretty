@@ -42,7 +42,7 @@ func PracticeLeadIn(bpm, percent int) []float32 {
 type metronome struct {
 	rock             rockPattern
 	limited          bool
-	session          uint32
+	session, bar     uint32
 	level            float32
 	phase, beat, pos int
 }
@@ -54,6 +54,9 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 	if session != m.session {
 		*m = metronome{session: session}
 		m.rock.counting = play&countIn != 0
+		if !m.rock.counting {
+			m.bar = 1
+		}
 	}
 	bpm := int(play & tempoMask)
 	if play&rockMode != 0 {
@@ -69,6 +72,9 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 		if m.phase >= beatUnits {
 			m.phase -= beatUnits
 			m.beat = (m.beat + 1) % 4
+			if m.beat == 0 {
+				m.bar++
+			}
 			m.pos = 0
 		}
 		m.phase += bpm
