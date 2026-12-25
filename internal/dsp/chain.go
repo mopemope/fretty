@@ -18,6 +18,7 @@ type Block struct {
 	License   string   `json:"license,omitempty"`
 	Tags      []string `json:"tags,omitempty"`
 
+	AmpGain        AmpGain `json:"amp_gain,omitzero"`
 	EQ             EQ      `json:"eq,omitzero"`
 	Normalize      bool    `json:"normalize"`
 	Calibrate      bool    `json:"calibrate,omitzero"`
@@ -32,6 +33,21 @@ type Block struct {
 	OutDB          int     `json:"out_db"`
 	Mix            float32 `json:"mix"`
 	Bypass         bool    `json:"bypass"`
+}
+
+func (b Block) IsAmp() bool {
+	if b.Kind != "nam" {
+		return false
+	}
+	switch b.Role {
+	case "", "unknown", "amp_head", "amp_cab", "preamp", "power_amp":
+		return true
+	}
+	return false
+}
+
+func (b Block) ValidAmpGain() bool {
+	return b.AmpGain == (AmpGain{}) || b.IsAmp() && b.AmpGain.Valid()
 }
 
 type Rig struct {
@@ -258,7 +274,10 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 		if b.EQ == (EQ{}) {
 			b.EQ = DefaultEQ()
 		}
-		e.Blocks[index] = BlockEdit{b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
+		if !b.ValidAmpGain() {
+			return nil, fmt.Errorf("Invalid amp gain on stage %d", index+1)
+		}
+		e.Blocks[index] = BlockEdit{b.AmpGain, b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
 		s := stage{right: b.Branch == "right", merged: b.Branch == "post"}
 		var info NAMInfo
 		data, hash, err := r.ReadBlockAsset(index)
@@ -414,16 +433,18 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	}
 	p.prepareFX(nil)
 	p.shift = r.Pitch.prepare()
+	for i, b := range r.Blocks {
+		p.amps[i] = b.IsAmp()
+	}
 	mono.effects.Store(p)
 	return mono, nil
 }
 
-func (m *Mono) wet(x, right []float32) bool {
+func (m *Mono) wet(x, right []float32, p *plan) bool {
 	if m.chain == nil {
 		m.model.Process(x, x)
 		return true
 	}
-	p := m.effects.Load()
 	m.chain.tempo = m.DelayTempo()
 	for len(x) > 0 {
 		n := min(len(x), 512)
@@ -521,7 +542,7 @@ func (s *stage) processWet(x, right, dry []float32, b *BlockEdit, a *blockParams
 			copy(dry, right)
 		}
 		other := *ramp
-		if !other.input(right, s.input) || !s.second.pre.process(right, &a.pre) {
+		if !other.in.scale(right, s.input) || !s.second.pre.process(right, &a.pre) {
 			return false
 		}
 		s.second.ir.process(right)
@@ -542,7 +563,7 @@ func (s *stage) processWet(x, right, dry []float32, b *BlockEdit, a *blockParams
 			}
 		}
 	}
-	if !ramp.input(x, s.input) || !s.pre.process(x, &a.pre) {
+	if !ramp.in.scale(x, s.input) || !s.pre.process(x, &a.pre) {
 		return false
 	}
 	if s.second != nil && !s.merged {
@@ -557,7 +578,14 @@ func (s *stage) processWet(x, right, dry []float32, b *BlockEdit, a *blockParams
 	if s.ir != nil {
 		s.ir.process(x)
 	} else {
+		// Leave automatic trim, pre-EQ history and the dry side of Mix alone.
+		if !ramp.drive.scale(x, 1) {
+			return false
+		}
 		s.model.Process(x, x)
+		if !ramp.wetTrim.scale(x, 1) {
+			return false
+		}
 	}
 	return finishStage(x, dry, monoRight, &s.post, a, ramp, s.correction)
 }

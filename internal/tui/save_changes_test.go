@@ -10,7 +10,7 @@ import (
 func TestSaveChangesPairs(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 80, 24
-	for _, k := range []rune{tea.KeyLeft, 'a', tea.KeyDown, tea.KeyRight, '2', tea.KeyRight, 's'} {
+	for _, k := range []rune{tea.KeyLeft, 'a', tea.KeyDown, tea.KeyRight, '3', tea.KeyRight, 's'} {
 		sendLibrary(&p, k)
 	}
 	view := panelView(t, p, "CHANGES · 4", "A → B", "Input A", "+0 → -1 dB", "Output B", "+0 → +1 dB", "Bass", "+2 → +3 dB", "DESTINATION", "y Overwrite")
@@ -31,7 +31,7 @@ func TestSaveChangesPairs(t *testing.T) {
 func TestSaveChangesScroll(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 38, 10
-	for _, k := range []rune{'1', tea.KeyEnter, tea.KeyRight, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyLeft, '6', 's'} {
+	for _, k := range []rune{'1', tea.KeyEnter, tea.KeyRight, '3', tea.KeyRight, '4', tea.KeyLeft, '5', tea.KeyLeft, '7', 's'} {
 		sendLibrary(&p, k)
 	}
 	panelView(t, p, "CHANGES · 6", "Gate", "ON → OFF", "Threshold", "-52 → -51 dB", "PgUp/PgDn", "Sunset Crunch", "y Overwrite")

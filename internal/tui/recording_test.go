@@ -163,7 +163,7 @@ func TestRecordingSaveVisibleInRhythm(t *testing.T) {
 
 func TestRecordingStageDialogs(t *testing.T) {
 	for _, size := range [][2]int{{38, 10}, {80, 24}} {
-		for _, keys := range [][]rune{{'5'}, {tea.KeyEnter, tea.KeyDelete}, {'o'}} {
+		for _, keys := range [][]rune{{'6'}, {tea.KeyEnter, tea.KeyDelete}, {'o'}} {
 			p := multiStagePanel(t)
 			p.width, p.height = size[0], size[1]
 			rec := &testRecorder{}

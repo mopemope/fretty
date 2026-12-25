@@ -141,7 +141,7 @@ func TestDemoGainMemory(t *testing.T) {
 	check("[A  +0 dB]  B  +0 dB", "› INPUT")
 	panelView(t, p, "a Switch A/B")
 	key('?')
-	panelView(t, p, "Rigs save both pairs", "Only INPUT and OUTPUT switch.")
+	panelView(t, p, "Rigs save both slots", "Switch INPUT, OUTPUT, GAIN and trim.")
 	key('?')
 	key('a')
 	key(tea.KeyDown)

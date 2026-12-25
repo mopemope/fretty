@@ -14,7 +14,9 @@ A **NAM Capture** is one `.nam` model of equipment. A **Cab IR** is a cabinet re
 
 Use [Amp’s save controls](amp.md#edit-and-save-a-loaded-rig) for a Rig loaded from Tones or `--rig`. Cabinet replacement keeps the stage ID, branch, Mix, bypass, gains and EQ. The new WAV supplies its own file reference and credits. IR stages with the cab role or an unspecified role are selectable. Room and reverb stages are excluded. Without a cabinet, adding one places it before trailing shared room or reverb stages. A stereo cabinet must be the final stage. Invalid edits leave the previous sound muted.
 
-Rig files keep the selected pair in `input_db` and `output_db`. The optional `gain_memory` table records `active` (A or B), `other_input_db` and `other_output_db`. Without it, A is selected and B starts with the same gains. Older versions that reject unknown fields cannot open files containing this table.
+Rig files keep the selected pair in `input_db` and `output_db`. The optional `gain_memory` table records `active` (A or B), `other_input_db` and `other_output_db`. Without it, A is selected and B starts with the same INPUT and OUTPUT.
+
+Each amp stage can store [GAIN](amp.md#amp-gain) in `amp_gain`. The active slot uses `db` and `compensate`. The other uses `other_db` and `other_compensate`. Both default to 0 dB with trim off. Changing the stage to a non-amp role clears these settings. Older versions that reject unknown fields cannot open files containing the new table.
 
 Overwriting changes the Rig file’s hash. Reassign Library slots that report **Changed** after a rescan. Save As leaves the original file and its slots intact.
 

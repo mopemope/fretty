@@ -204,7 +204,7 @@ func (p panel) helpBody(w int) []string {
 			lines = append(lines, p.bypassAction())
 		}
 		if p.hasGainMemory() && p.page == 0 {
-			lines = append(lines, "a Switch gain A/B", "Only INPUT and OUTPUT switch.", "Rigs save both pairs and selection.")
+			lines = append(lines, "a Switch gain A/B", "Switch INPUT, OUTPUT, GAIN and trim.", "Rigs save both slots and selection.")
 		}
 		lines = append(lines, "Ctrl+Z Undo  Ctrl+Y Redo", "Live gain > +1 dB: repeat in 2s")
 		if p.page == 0 {
@@ -362,7 +362,10 @@ func (p panel) ampHelp() []string {
 	var lines []string
 	demo := p.demoTick != nil
 	if p.hasKnobs() && !p.stageMix.active {
-		lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate", "EQ · 2 Bass / 3 Middle / 4 Treble")
+		if i, _ := p.gainStage(); i >= 0 {
+			lines = append(lines, "2 GAIN · ±12 dB · 2 Next amp", "Enter Level trim · a Gain A/B")
+		}
+		lines = append(lines, p.knobHint()+"  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate", "EQ · 3 Bass / 4 Middle / 5 Treble")
 	}
 	if !p.controls.Bypassed() && len(p.mixStages()) > 0 {
 		if !p.stageMix.active {
@@ -372,7 +375,7 @@ func (p panel) ampHelp() []string {
 				lines = append(lines, p.hint("↑ then Enter Chain  x Mix"))
 			}
 		}
-		lines = append(lines, p.stageSummary(), "5–7 Toggle or pick a stage")
+		lines = append(lines, p.stageSummary(), "6–8 Toggle or pick a stage")
 	}
 	if demo {
 		lines = append(lines, p.hint("o Tones · Demo NAM or Rig"), "Demo saves last this session only")

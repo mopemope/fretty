@@ -362,7 +362,7 @@ func TestAmpRestart(t *testing.T) {
 						t.Fatal(frame)
 					}
 					if mode == "cab" {
-						send("2\x1b[Cs")
+						send("3\x1b[Cs")
 						wait("New file only")
 						send("Club\r")
 						wait("Club.json · New Rig")
@@ -373,7 +373,7 @@ func TestAmpRestart(t *testing.T) {
 						}
 						// Change both the EQ and the gain before loading the saved Rig.
 						// The first failed open must restore these unsaved edits.
-						send("2\x1b[C\x1b[A\x1b[D" + "a\x1b[Dao")
+						send("3\x1b[C\x1b[A\x1b[D" + "a\x1b[Dao")
 						wait("Club · ")
 						send("r\r") // Jump to the Rig even when the cursor was restored.
 						discard()
@@ -391,7 +391,7 @@ func TestAmpRestart(t *testing.T) {
 						wait("Encore.json · New Rig")
 						// Switching back to NAM also restores the current Rig on failure.
 						// A monochrome terminal diff can reuse the RIG prefix.
-						send("2\x1b[Co")
+						send("3\x1b[Co")
 						wait("Club · ")
 						send("\x1b[H\r") // Select the first NAM explicitly.
 						discard()
@@ -411,7 +411,7 @@ func TestAmpRestart(t *testing.T) {
 						want = 9
 					}
 					if mode == "tone" {
-						send("2\x1b[Cz")
+						send("3\x1b[Cz")
 						wait("restored muted") // A failed, B is still editable.
 						send("z")
 						wait("Tone A · Loaded")

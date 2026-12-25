@@ -55,7 +55,7 @@ func TestAmpPedal(t *testing.T) {
 		}
 		p = start(n.Preset, n.Mono)
 	}
-	sendLibrary(&p, '2')
+	sendLibrary(&p, '3')
 	sendLibrary(&p, tea.KeyRight)
 	choose(tea.KeyHome)
 	panelView(t, p, "A.nam", "PEDAL", "s Save Rig")

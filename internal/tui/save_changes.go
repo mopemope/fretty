@@ -91,6 +91,19 @@ func (p panel) saveChanges() saveChanges {
 			}
 			d.add(label, l, r)
 			d.stage(i+1, a.Blocks[i], v.Blocks[i])
+			before, after := a.Blocks[i].AmpGain, v.Blocks[i].AmpGain
+			if old == "B" {
+				before = before.Swapped()
+			}
+			if active == "B" {
+				after = after.Swapped()
+			}
+			for _, slot := range []string{"A", "B"} {
+				prefix := fmt.Sprintf("S%d ", i+1)
+				d.db(prefix+"GAIN "+slot, before.DB, after.DB)
+				d.add(prefix+"Trim "+slot, on(before.Compensate), on(after.Compensate))
+				before, after = before.Swapped(), after.Swapped()
+			}
 		}
 	}
 	if len(d) == 0 {

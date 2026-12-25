@@ -17,7 +17,7 @@ func sendHistoryKey(p *panel, key rune) {
 func TestAmpHistoryRepeat(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 38, 10
-	sendLibrary(&p, '2')
+	sendLibrary(&p, '3')
 	sendLibrary(&p, tea.KeyRight)
 	for range 3 {
 		applyPackMessage(&p, tea.KeyPressMsg{Code: tea.KeyRight, IsRepeat: true})
@@ -53,7 +53,7 @@ func TestAmpHistorySettings(t *testing.T) {
 	if in, out := p.controls.GainTargets(); in != 0 || out != 0 {
 		t.Fatal(in, out)
 	}
-	for _, keys := range [][]rune{{'a'}, {'1', tea.KeyEnter}, {'2', tea.KeyRight}, {'6'}, {'x', tea.KeyRight}, {tea.KeyTab, tea.KeyLeft}, {tea.KeyTab, tea.KeyLeft}, {tea.KeyEsc, tea.KeyEnter, tea.KeyUp}, {' '}} {
+	for _, keys := range [][]rune{{'a'}, {'1', tea.KeyEnter}, {'3', tea.KeyRight}, {'7'}, {'x', tea.KeyRight}, {tea.KeyTab, tea.KeyLeft}, {tea.KeyTab, tea.KeyLeft}, {tea.KeyEsc, tea.KeyEnter, tea.KeyUp}, {' '}} {
 		before, mem := p.controls.Settings(), p.savedGainMemory()
 		for _, k := range keys {
 			sendLibrary(&p, k)

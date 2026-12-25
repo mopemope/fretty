@@ -6,9 +6,9 @@ English · [日本語](README.ja.md)
 
 [Silent demo](#try-without-audio) · [Install](#install-on-linux) · [Connect your guitar](#play-through-your-own-hardware) · [Guides](#guides) · [Troubleshooting](#troubleshooting)
 
-![FretTTY silent demo showing the Sunset Crunch pedal, amp and cab, Gate and EQ, level meters and shortcuts](docs/images/amp-demo.png)
+![FretTTY silent demo showing the Sunset Crunch pedal, amp and cab, Gate, GAIN and EQ, level meters and shortcuts](docs/images/amp-demo.png)
 
-*Amp view in a 112×28 terminal. The numbers in brackets are toggle keys. Press `5` to bypass Gold Drive and press it again to bring it back.*
+*Amp view in a 112×28 terminal. Keys `1`–`5` select Gate, GAIN, Bass, Middle and Treble from left to right. The numbers in brackets are toggle keys. Press `6` to bypass Gold Drive and press it again to bring it back.*
 
 ## Try without audio
 
@@ -23,6 +23,8 @@ The demo uses synthetic input and never opens an audio device. It starts muted. 
 | Try it in the demo | Default keys |
 |---|---|
 | Choose a fictional tone | `o`, then ↑/↓ and Enter |
+| Adjust [amp GAIN](docs/amp.md#amp-gain) | `2`, then ←/→ for less or more drive. Enter toggles level trim. |
+| [Try delay, compression and chorus](docs/demo.md#try-fx) | F5 cycles effects. On the first row, → enables and ← disables each effect. |
 | Set the input gain to −3 dB | `m` to mute, ↑ to select INPUT, `=`, type `-3`, then Enter |
 | Switch between Amp and [Play](docs/playing.md#levels-and-play-view) | F12 |
 | Find a command or see the current keys | Ctrl+K for commands, `?` for help, F1 or `:` for navigation |

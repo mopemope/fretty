@@ -266,6 +266,9 @@ func (d *Draft) setRole(kind, role string) error {
 	}
 	b := r.Blocks[i]
 	b.Role, b.SHA256 = role, hash
+	if !b.IsAmp() {
+		b.AmpGain = dsp.AmpGain{}
+	}
 	if kind == "ir" {
 		if err := b.ValidateIR(data); err != nil {
 			return fmt.Errorf("Stage %d %w", i+1, err)
@@ -334,6 +337,9 @@ func (d *Draft) Apply(key string, e Entry) error {
 				b.Role = old.Role
 			}
 			b.Branch = blocks[i].Branch
+			if b.IsAmp() {
+				b.AmpGain = old.AmpGain
+			}
 			b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = blocks[i].InDB, blocks[i].OutDB, blocks[i].Mix, blocks[i].Bypass, blocks[i].EQ
 			blocks[i] = b
 		} else {

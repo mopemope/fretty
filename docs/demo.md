@@ -10,8 +10,8 @@ Each load or removal mutes the demo. Press `u` to resume the POST meter. These p
 
 Use a 112×28 terminal with the default theme and Auto density. Start the silent demo on **Sunset Crunch** and press `u`. The [Amp screenshot](images/amp-demo.png) shows one instant of the repeating synthetic input. The NOW readings change as the simulated note decays.
 
-1. Follow the signal from Gold Drive through Ember 45 to the cabinet. Press `5` twice to switch the pedal off and back on. The demo changes the cards while the synthetic meter signal stays the same.
-2. Press `m`, then ↑ to select INPUT. Press `=`, type `-3` and press Enter. Check the gain label. Press `0` while muted to restore 0 dB.
+1. Follow the signal from Gold Drive through Ember 45 to the cabinet. Press `6` twice to switch the pedal off and back on. The demo changes the cards while the synthetic meter signal stays the same.
+2. Press `1` through `5` to select Gate, GAIN, Bass, Middle and Treble from left to right. Press `m`, then ↑ to select INPUT. Press `=`, type `-3` and press Enter. Check the gain label. Press `0` while muted to restore 0 dB.
 3. Press Ctrl+K, type `chn` and choose Chain. Press Esc to return. Try F12 to switch to Play, then F12 again to return to Amp.
 4. Press Ctrl+G and change Density with ↓ then →. Esc discards the draft. Pressing `s` instead saves [preferences](amp.md#display-and-shortcut-preferences) across sessions, including live sessions. The exercises below use the default keys.
 
@@ -23,15 +23,21 @@ Use a 112×28 terminal with the default theme and Auto density. Start the silent
 
 ## Edit Sunset Crunch
 
+### Try FX
+
+On **Sunset Crunch**, press **F5** then → to enable Digital Delay. Press ↓ twice to select Time. While muted, press `=`, type `400` and press Enter. Press F5 again for Compressor and once more for Chorus. Each [effect](amp.md#digital-delay-compressor-and-chorus) has its own switch on the first row. The meters stay dry.
+
+Press Esc to return to Amp. Use Shift+S to name a copy, then `o` → End → Enter to recall it. Press F5 to check that Delay is on at 400 ms. The copy lasts until you quit.
+
 ### Route pedals
 
 - Try a post-amp chain on **Sunset Crunch**. Press `p` → `2` → ↓ → Enter to put **Silk Comp** between Ember 45 and the Cab IR. Press `p` → `]` to move Gold Drive across the amp. Press `p` → `]` again to put Gold Drive after Silk Comp. Press `p` → `[` to move the first post pedal back before the amp.
-- On **Sunset Crunch**, press `p` → `+` → ↓ → Enter to add **Silk Comp** after **Gold Drive**. Press `p` → Tab → `[` to move Silk Comp first. Press `5` → ↓ → Enter to bypass just Gold Drive. Use `x` to set each pedal’s gains and Mix. Save with Shift+S, then recall with `o` → End → Enter.
+- On **Sunset Crunch**, press `p` → `+` → ↓ → Enter to add **Silk Comp** after **Gold Drive**. Press `p` → Tab → `[` to move Silk Comp first. Press `6` → ↓ → Enter to bypass just Gold Drive. Use `x` to set each pedal’s gains and Mix. Save with Shift+S, then recall with `o` → End → Enter.
 
 ### Blend or bypass stages
 
 - Press **x Mix** on **Sunset Crunch**. Press ↓ to select Amp, then Tab twice to reach MIX. Hold ← to blend in the dry signal. Press Shift+S to save a copy. Recall it with `o` → End → Enter and press `x` to check the values.
-- Try `5` and `7` on **Sunset Crunch**. The pedal and cabinet turn gray. Press Shift+S to name a copy, then `o` → End → Enter to recall it with both stages off. Use `6` to toggle the amp.
+- Try `6` and `8` on **Sunset Crunch**. The pedal and cabinet turn gray. Press Shift+S to name a copy, then `o` → End → Enter to recall it with both stages off. Use `7` to toggle the amp.
 
 ### Replace the amp or cabinet
 

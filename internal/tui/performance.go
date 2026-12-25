@@ -153,10 +153,10 @@ func (p panel) performance(w int, header, footer, model, reason, detail string, 
 			stages = "   [ " + strings.ReplaceAll(stages, "  ", " ]  [ ") + " ]"
 		}
 		body = append(body, accent.Render(p.bypassAction()+stages))
-		if !p.controls.Bypassed() && p.demoTick == nil {
-			fx := p.controls.Settings().FX
-			body = append(body, "[ Comp "+on(fx.Compressor.Enabled)+" ]   [ Chorus "+on(fx.Chorus.Enabled)+" ]   [ Delay "+on(fx.Delay.Enabled)+" ]")
-		}
+	}
+	if p.hasFXSource() && !p.controls.Bypassed() {
+		fx := p.stageSettings().FX
+		body = append(body, "[ Comp "+on(fx.Compressor.Enabled)+" ]   [ Chorus "+on(fx.Chorus.Enabled)+" ]   [ Delay "+on(fx.Delay.Enabled)+" ]")
 	}
 	body = append(body, p.midiStatus())
 	body = append(body, keys...)

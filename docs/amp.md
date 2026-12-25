@@ -50,12 +50,20 @@ Press **s** to save the current display and bindings, **Esc** to cancel, or **0*
 - Hold Shift with the adjustment arrows for five steps while muted. Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
 - In [My Tones](models.md#find-a-sound), use `f` for favorites and `s` to cycle views.
 
+## Amp GAIN
+
+Press **2 GAIN** on Amp and adjust with ←/→ in 1 dB steps from −12 to +12 dB. Try +2 dB for more drive or −2 dB for a cleaner sound. The response depends on the capture. GAIN starts at 0 dB. Press `0` to reset it. When live, press twice within two seconds to reset a negative gain. Use ↑ or ↓ to return to INPUT or OUTPUT.
+
+GAIN changes the signal entering the selected amp NAM. It leaves upstream pedals, the Gate detector, stage IN and automatic input calibration alone. With several amps, press `2` again to cycle through them. The number after GAIN identifies the stage. An unclassified NAM counts as an amp. The knob has no audible effect on a bypassed stage or at 0% Mix.
+
+**Enter** toggles level trim while GAIN is selected. It starts off. When enabled, the ↕ marker appears and the wet signal gets half the opposite adjustment after the NAM. For example, +4 dB of GAIN applies −2 dB of trim. This can reduce volume changes, but loudness still depends on the model. Check POST and lower OUTPUT if needed.
+
 ## Gain A/B
 
 Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp first. **Gain A/B** works with a NAM, a Rig or the silent demo. A saved Rig restores both INPUT/OUTPUT pairs and selects the one active at save time. Older Rigs without A/B data start on A with identical values in B. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
 
 1. On Amp, press `a` if needed to select B. Press ↓ for OUTPUT and tap ← six times to lower B by 6 dB.
-2. Press `a` again to compare with A. Use ↑ to adjust INPUT before the effects. Gate, EQ and stage settings stay the same.
+2. Press `2` and adjust GAIN for B. Press `a` again to compare with A. Each slot stores INPUT, OUTPUT and each amp's GAIN and level trim. Gate, EQ and Mix stay the same.
 3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Demo saves last for the session.
 
 ## Digital Delay, Compressor and Chorus
@@ -74,9 +82,9 @@ The [Rig file](rig.md#optional-fx) holds one of each effect. Mute or full dry by
 
 ## Gate and EQ
 
-Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model and the three EQ bands follow it. These settings last for the current sound. Loading a new capture resets them. Gain A/B switches only the input and output gains.
+Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model and the three EQ bands follow it. These settings last for the current sound. Loading a new capture resets them.
 
-**Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for Bass, `3` for Middle or `4` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
+**Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for [GAIN](#amp-gain) when an amp is loaded, `3` for Bass, `4` for Middle or `5` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
 
 ### Adjust the noise gate
 
@@ -106,9 +114,9 @@ Look next to **MODEL** or open **? Help** on Amp and press **End** for the full 
 
 ## Stage switches
 
-In the [two-column Amp view](images/amp-demo.png), **01 PEDAL [5]** means the first stage in the chain responds to key `5`. Moving the pedal changes its position number. The switch key follows the stage type.
+In the [two-column Amp view](images/amp-demo.png), **01 PEDAL [6]** means the first stage in the chain responds to key `6`. Moving the pedal changes its position number. The switch key follows the stage type.
 
-**Stage switches** on the standard Amp screen and in the demo work independently. Press `5` for a pedal NAM, `6` for an amp NAM or `7` for a Cab IR. Only loaded stages appear. Press again to restore a bypassed stage. Live switches crossfade over 5 ms. Start at low volume because the two settings can differ in level. When several stages share a key, the screen shows the number enabled (for example, `1/2`). Choose a stage with ↑/↓ and press Enter to toggle it or Esc to cancel.
+**Stage switches** on the standard Amp screen and in the demo work independently. Press `6` for a pedal NAM, `7` for an amp NAM or `8` for a Cab IR. Only loaded stages appear. Press again to restore a bypassed stage. Live switches crossfade over 5 ms. Start at low volume because the two settings can differ in level. When several stages share a key, the screen shows the number enabled (for example, `1/2`). Choose a stage with ↑/↓ and press Enter to toggle it or Esc to cancel.
 
 A stage marked **OFF** stays loaded and keeps its settings. Use **s** to save the individual switches with the Rig or **Shift+S** to save a copy. Global dry bypass (`b`) is temporary. Turn it off to use the stage switches again.
 
@@ -132,7 +140,7 @@ Topology changes restart muted. Stop recording first. Replacing a standalone amp
 
 These controls apply to ordinary Amp sessions. In `--library`, use the [Library draft editor](rig.md#build-a-rig).
 
-On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate and EQ with `1`–`4` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
+On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate, GAIN and EQ with `1`–`5` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
 
 - **n Amp** replaces just the amp NAM. Choose a capture from `model_dir` or **Open local .nam…**. The list includes all usable NAMs. Use Tab to select the target if the Rig has multiple amp stages. Unclassified NAMs are eligible too. Press Enter to apply muted or Esc to cancel. The pedal, Cab IR, Gate, EQ, gains and stage settings stay in place. Check whether the new capture already includes a cabinet and check levels before unmuting. Use **o Tones** to switch the entire sound.
 - **c Cab IR** opens the WAV list. If the Rig has multiple cabinets, Tab selects the target stage. Choose a WAV to replace it or **Remove Cab IR** to remove that stage. Press Enter to apply muted. Other stages and current knob settings are kept. The Rig file stays unchanged until you save.

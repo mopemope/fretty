@@ -157,7 +157,7 @@ func TestAINextMutedOnRise(t *testing.T) {
 		p.mute(false)
 		if knob {
 			sendLibrary(&p, 'w')
-			sendLibrary(&p, '2')
+			sendLibrary(&p, '3')
 			for range 5 {
 				sendLibrary(&p, tea.KeyLeft)
 			}

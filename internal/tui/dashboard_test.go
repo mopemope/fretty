@@ -124,7 +124,7 @@ func TestDemoStandalone(t *testing.T) {
 	panelView(t, p, "Ember 45.nam", "Midnight Lead", "Esc Back")
 	keys(tea.KeyDown, tea.KeyEnter)
 	panelView(t, p, "Pearl 22.nam", "c Cab IR")
-	keys('2', tea.KeyRight, 'u', 'c')
+	keys('3', tea.KeyRight, 'u', 'c')
 	panelView(t, p, "Cab: None", "Enter Load muted")
 	keys(tea.KeyEnter)
 	if !p.muted || !p.controls.Muted() {

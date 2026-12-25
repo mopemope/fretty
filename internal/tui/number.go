@@ -35,10 +35,15 @@ func (p panel) numberTarget(a *ampState) numberField {
 		switch {
 		case p.stageMix.active:
 			e.page, e.block, e.field = 1, p.mixStages()[p.stageMix.row].index, p.stageMix.field+1
+		case p.knob == gainKnob:
+			if i, _ := p.gainStage(); i >= 0 {
+				return integer("GAIN dB", &v.Blocks[i].AmpGain.DB)
+			}
+			return numberField{}
 		case p.knob == 1:
 			e.page, e.field = 2, 1
 		case p.knob > 1:
-			e.page, e.field = 4, p.knob-1
+			e.page, e.field = 4, knobIndex(p.knob)
 		case p.outputSelected:
 			return integer("OUTPUT dB", &a.output)
 		default:
@@ -83,7 +88,7 @@ func (p panel) numberTarget(a *ampState) numberField {
 		}
 	case 4:
 		if e.field > 0 {
-			return integer(knobNames[e.field]+" dB", []*int{nil, &v.Master.Bass, &v.Master.Middle, &v.Master.Treble}[e.field])
+			return integer(knobNames[e.field+1]+" dB", []*int{nil, &v.Master.Bass, &v.Master.Middle, &v.Master.Treble}[e.field])
 		}
 	case delayPage:
 		v.FX.Delay = fx.Delay
@@ -164,16 +169,19 @@ func (p *panel) applyNumber(text string, delta float64) string {
 	if next.edit != before.edit {
 		v := next.edit
 		if p.demoTick != nil {
+			if v.FX.Validate() != nil {
+				return "Out of range"
+			}
 			if v.Gate.Threshold < -100 || v.Gate.Threshold > 0 || v.Master.Bass < -15 || v.Master.Bass > 15 || v.Master.Middle < -15 || v.Master.Middle > 15 || v.Master.Treble < -15 || v.Master.Treble > 15 {
 				return "Out of range"
 			}
 			for _, b := range v.Blocks {
-				if b.Mix < 0 || b.Mix > 1 || b.InDB < dsp.MinGainDB || b.InDB > dsp.MaxGainDB || b.OutDB < dsp.MinGainDB || b.OutDB > dsp.MaxGainDB {
+				if !b.AmpGain.Valid() || b.Mix < 0 || b.Mix > 1 || b.InDB < dsp.MinGainDB || b.InDB > dsp.MaxGainDB || b.OutDB < dsp.MinGainDB || b.OutDB > dsp.MaxGainDB {
 					return "Out of range"
 				}
 			}
 			p.demoKnobs = knobSettings{v.Gate.Enabled, [4]int{v.Gate.Threshold, v.Master.Bass, v.Master.Middle, v.Master.Treble}}
-			p.demoStages = v.Blocks
+			p.demoStages, p.demoFX = v.Blocks, v.FX
 		} else if err := p.controls.UpdateLiveEffects(v); err != nil {
 			return effectNotice(err, "Out of range · unchanged")
 		}

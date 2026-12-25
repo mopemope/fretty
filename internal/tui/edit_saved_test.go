@@ -83,7 +83,7 @@ func TestEditLoadedRig(t *testing.T) {
 	checkUnsaved(t, p, true)
 	choose(tea.KeyHome)
 	checkUnsaved(t, p, false)
-	keys('a', tea.KeyLeft, 'a', '1', tea.KeyEnter, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight)
+	keys('a', tea.KeyLeft, 'a', '1', tea.KeyEnter, '3', tea.KeyRight, '4', tea.KeyLeft, '5', tea.KeyRight)
 	choose(tea.KeyDown)
 	panelView(t, p, "B.wav", "+1 dB", "Unsaved")
 	keys('s')
@@ -105,7 +105,7 @@ func TestEditLoadedRig(t *testing.T) {
 	if !v.Rig.Gate.Enabled || v.Rig.Master.Bass != 1 || v.Rig.Master.Middle != -1 || v.Rig.Master.Treble != 1 || len(b) != 3 || b[0].Mix != .6 || b[2].ID != "speaker" || filepath.Base(b[2].File) != "B.wav" || b[2].Mix != .8 || b[2].OutDB != -2 || v.InputDB != 2 || v.OutputDB != -12 {
 		t.Fatal(v.Rig)
 	}
-	keys('2', tea.KeyRight, 's')
+	keys('3', tea.KeyRight, 's')
 	deliverAmp(t, &p, sendLibrary(&p, 'y'))
 	if read(src).Rig.Master.Bass != 2 {
 		t.Fatal("second overwrite")
@@ -149,7 +149,7 @@ func TestDemoEditSaved(t *testing.T) {
 			}
 		}
 	}
-	keys('c', tea.KeyDown, tea.KeyEnter, '2', tea.KeyRight, 's')
+	keys('c', tea.KeyDown, tea.KeyEnter, '3', tea.KeyRight, 's')
 	panelView(t, p, "Overwrite Rig?", "Sunset Crunch", "1×12 Alnico.wav", "y Overwrite")
 	keys('y', 'o', tea.KeyEnter, 'o', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyEnter)
 	panelView(t, p, "Sunset Crunch", "1×12 Alnico.wav", "+3 dB", "Gold Drive")

@@ -15,7 +15,11 @@ The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yel
 | Tab or ↑/↓ | Select INPUT or OUTPUT. |
 | ←/→ | Adjust the selected gain by 1 dB (−60 to +12 dB). |
 | `0` | Reset to 0 dB. If this raises a live gain, press again within two seconds. Another key cancels. |
-| `a` | Alternate between two gain settings for the same sound. Save a Rig to keep both pairs. |
+| `1` | Select Gate threshold. Press Enter to toggle Gate. |
+| `2` | Select [amp GAIN](amp.md#amp-gain). Adjust with ←/→ and toggle level trim with Enter. |
+| `3` / `4` / `5` | Select Bass, Middle or Treble. Adjust with ←/→. |
+| `6` / `7` / `8` | Toggle a pedal, amp or cabinet, or pick a stage when several share a key. |
+| `a` | Alternate between two settings for INPUT, OUTPUT, amp GAIN and level trim. Save a Rig to keep both. |
 | `j` | [Tone Down](pitch-shift.md) on Amp or Play. Cycle through −1 semitone, −2 semitones and off. |
 | `r` | Clear held peaks and clip indicators. |
 | F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. At 100×28 the performance view shows MIDI status and effect switches. With Show, A/B/C cards mark the matching scene and the next song includes its Rig when available. Use F12 again to return to Amp. After selecting a knob, Chain or Mix, F12 returns directly to Play. |

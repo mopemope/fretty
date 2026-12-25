@@ -84,7 +84,7 @@ func (a *ampState) raisesGain(b *ampState) bool {
 	}
 	for i := range a.edit.Blocks {
 		x, y := &a.edit.Blocks[i], &b.edit.Blocks[i]
-		if y.InDB > x.InDB+1 || y.OutDB > x.OutDB+1 {
+		if y.InDB > x.InDB+1 || y.OutDB > x.OutDB+1 || y.AmpGain.DB > x.AmpGain.DB+1 || y.AmpGain.TrimDB() > x.AmpGain.TrimDB()+1 {
 			return true
 		}
 	}
@@ -120,19 +120,28 @@ func (p *panel) applyHistory(key string) {
 		h.notice = shortcut + " again to raise gain"
 		return
 	}
+	gainsChanged := current.input != target.input || current.output != target.output
+	joint := gainsChanged && current.edit != target.edit && p.demoTick == nil
 	if current.edit != target.edit {
 		v := target.edit
 		if p.demoTick != nil {
 			p.demoKnobs = knobSettings{v.Gate.Enabled, [4]int{v.Gate.Threshold, v.Master.Bass, v.Master.Middle, v.Master.Treble}}
-			p.demoStages = v.Blocks
+			p.demoStages, p.demoFX = v.Blocks, v.FX
+		} else if joint {
+			if err := p.controls.UpdateEffectsAndGains(v, target.input, target.output); err != nil {
+				h.notice = effectNotice(err, action+" failed · unchanged")
+				return
+			}
 		} else if err := p.controls.UpdateLiveEffects(v); err != nil {
 			h.notice = effectNotice(err, action+" failed · unchanged")
 			return
 		}
 	}
-	if current.input != target.input || current.output != target.output {
+	if gainsChanged {
 		p.input, p.output = target.input, target.output
-		p.publishGains()
+		if !joint {
+			p.publishGains()
+		}
 	}
 	p.otherInput, p.otherOutput, p.memoryB = target.otherInput, target.otherOutput, target.memoryB
 	(*from)[i] = nil
@@ -188,6 +197,10 @@ func (a *ampState) changeLabel(b *ampState) string {
 		}
 		name := fmt.Sprintf("Stage %d", i+1)
 		switch {
+		case u.AmpGain.DB != v.AmpGain.DB:
+			return db(name+" GAIN", u.AmpGain.DB, v.AmpGain.DB)
+		case u.AmpGain.Compensate != v.AmpGain.Compensate:
+			return name + " Level trim " + on(v.AmpGain.Compensate)
 		case u.InDB != v.InDB:
 			return db(name+" IN", u.InDB, v.InDB)
 		case u.OutDB != v.OutDB:

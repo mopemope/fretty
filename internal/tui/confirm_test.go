@@ -55,7 +55,7 @@ func TestConfirmQuit(t *testing.T) {
 func TestConfirmDemoLoad(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 38, 10
-	for _, k := range []rune{'a', tea.KeyRight, tea.KeyDown, tea.KeyLeft, '2', tea.KeyLeft, '7', 'o', tea.KeyDown, tea.KeyEnter} {
+	for _, k := range []rune{'a', tea.KeyRight, tea.KeyDown, tea.KeyLeft, '3', tea.KeyLeft, '8', 'o', tea.KeyDown, tea.KeyEnter} {
 		sendLibrary(&p, k)
 	}
 	panelView(t, p, "Input", "Output", "Gain A/B", "Gate / EQ", "Stages", "Load NAM", "s Save", "Esc Cancel")
@@ -201,7 +201,7 @@ func TestConfirmPathAndLateLoad(t *testing.T) {
 
 func TestConfirmLiveAI(t *testing.T) {
 	p := aiPanel(t)
-	sendLibrary(&p, '2')
+	sendLibrary(&p, '3')
 	sendLibrary(&p, tea.KeyRight)
 	before := p.controls.Settings()
 	sendLibrary(&p, 'w')
