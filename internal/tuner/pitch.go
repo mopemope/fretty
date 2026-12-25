@@ -45,7 +45,15 @@ const (
 	Present
 )
 
+// History holds preceding measurements from one uninterrupted stream,
+// newest first. Seven 40 ms hops cover MaxAge. Zero Hz records a failed detection.
+type History [7]struct {
+	At time.Time
+	Hz float64
+}
+
 type Reading struct {
+	Previous *History // immutable worker snapshot, nil for standalone readings
 	Pitch
 	Level      InputLevel
 	Generation uint64
@@ -102,6 +110,28 @@ func Analyze(x *[Window]float32) Reading {
 	}
 	if ac < Window*minRMS*minRMS {
 		return Reading{Level: Weak}
+	}
+	// Second differences emphasize broadband noise. A 1400 Hz sine has
+	// a ratio of 0.0011, white noise about 6. Leave smooth signals alone.
+	var roughness float64
+	for i := 2; i < len(x); i++ {
+		d := float64(x[i]) - 2*float64(x[i-1]) + float64(x[i-2])
+		roughness += d * d
+	}
+	if roughness > .01*ac {
+		// Smooth only the detector input, after measuring the original level.
+		// Look ahead so the first comparison samples get a full window.
+		const width = 9
+		var smooth [Window]float32
+		var rolling float64
+		for i := len(x) - 1; i >= 0; i-- {
+			rolling += float64(x[i])
+			if i+width < len(x) {
+				rolling -= float64(x[i+width])
+			}
+			smooth[i] = float32(rolling / float64(min(width, len(x)-i)))
+		}
+		x = &smooth
 	}
 	return Reading{Pitch: detectPitch(x), Level: Present}
 }

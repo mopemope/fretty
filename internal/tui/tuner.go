@@ -140,12 +140,35 @@ func (p *panel) recentReading(r tuner.Reading, now time.Time) bool {
 
 func (p *panel) updatePitch(r tuner.Reading) {
 	now := p.tunerNow()
+	if h := r.Previous; h != nil && p.recentReading(r, now) && r.At.After(p.seen) {
+		// Find unconsumed measurements, respecting the target-change cutoff.
+		n := 0
+		for n < len(h) && h[n].At.After(p.seen) {
+			n++
+		}
+		if n == len(h) || !h[n].At.Equal(p.seen) {
+			// Worker reset or history overrun: continuity cannot be assumed.
+			p.clearPitch()
+		}
+		for i := n - 1; i >= 0; i-- {
+			p.consumePitch(tuner.Reading{Generation: r.Generation, At: h[i].At, Pitch: tuner.Pitch{Hz: h[i].Hz}}, now)
+		}
+	}
+	r.Previous = nil
+	p.consumePitch(r, now)
+}
+
+func (p *panel) clearPitch() {
+	p.inRangeSince = time.Time{}
+	p.history = [3]tuner.Reading{}
+	p.stringNo = 0
+}
+
+func (p *panel) consumePitch(r tuner.Reading, now time.Time) {
 	r.Pitch = tuner.PitchAt(r.Hz, p.tunerA4)
 	current := p.recentReading(r, now) && !r.At.Before(p.seen)
 	if !current || r.Hz == 0 {
-		p.inRangeSince = time.Time{}
-		p.history = [3]tuner.Reading{}
-		p.stringNo = 0
+		p.clearPitch()
 		if current {
 			// Keep the level for input guidance, never the old pitch.
 			p.seen = r.At
