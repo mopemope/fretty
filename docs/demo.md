@@ -25,9 +25,15 @@ Use a 112×28 terminal with the default theme and Auto density. Start the silent
 
 ### Try FX
 
-On **Sunset Crunch**, press **F5** then → to enable Digital Delay. Press ↓ twice to select Time. While muted, press `=`, type `400` and press Enter. Press F5 again for Compressor and once more for Chorus. Each [effect](amp.md#digital-delay-compressor-and-chorus) has its own switch on the first row. The meters stay dry.
+On **Sunset Crunch**, press **F5** then → to enable Digital Delay. Press ↓ twice to select Time. Press Space twice to switch Delay off and on while keeping Time selected. While muted, press `=`, type `400` and press Enter. Press F5 again for Compressor and once more for Chorus. Each [effect](amp.md#digital-delay-compressor-and-chorus) has its own switch on the first row. The meters stay dry.
 
 Press Esc to return to Amp. Use Shift+S to name a copy, then `o` → End → Enter to recall it. Press F5 to check that Delay is on at 400 ms. The copy lasts until you quit.
+
+On Delay, try tapping Shift+T twice about half a second apart. While muted press `f` → `1` → `s` to save the effect, change Time, then press `f` → `1` → Enter to restore it. The [FX presets](amp.md#fx-presets) last for this demo session.
+
+To try **Dotted Eighth**, press **f**, Right, **3**, then **d** to compare it with the current Delay. Press Enter to recall it. Press **a** to start [FX A/B](amp.md#fx-ab) and Space to switch Delay off on B. Look for `Dotted Eighth *`. Press **w** to see the [echo preview](amp.md#fx-graphs-and-differences), then **w** again to see Delay change from ON to OFF. Press **a** again to return to A with Delay on. The difference still reads from A to B. Press Esc to return to the editor.
+
+Press **f**, **2**, **n**, type a name and press Enter to keep a copy in User slot 2. Press Delete followed by **y** to remove that copy. While still in the list, press **Ctrl+Z** to restore it.
 
 ### Route pedals
 

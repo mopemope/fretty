@@ -17,11 +17,15 @@ type rhythmPanel struct {
 	editDrums bool
 	entryBPM  int
 	digits    string
-	taps      []time.Time
+	tempoTaps
+}
+
+type tempoTaps struct {
+	taps []time.Time
 }
 
 // Average the last four intervals. A long pause starts a fresh estimate.
-func (r *rhythmPanel) tap(now time.Time) int {
+func (r *tempoTaps) tap(now time.Time) int {
 	if n := len(r.taps); n > 0 {
 		gap := now.Sub(r.taps[n-1])
 		// Allow 10% timing variation near the fastest beat. Dropping

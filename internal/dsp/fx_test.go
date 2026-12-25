@@ -296,3 +296,111 @@ func TestFXProbe(t *testing.T) {
 		t.Fatal("probe missed delayed impulse")
 	}
 }
+
+func TestGainReductionMeter(t *testing.T) {
+	m := fxProcessor(t, FX{Compressor: Compressor{true, -20, 2, 1, 10, 6}})
+	loud := make([]float32, 2400)
+	for i := range loud {
+		loud[i] = 1
+	}
+	quiet := make([]float32, 9600)
+	// 20 dB above threshold at 2:1 removes 10 dB before makeup.
+	// Allow 0.001 dB for float32 conversion and envelope convergence.
+	m.Process(make([]float32, len(loud)), loud)
+	m.Process(quiet, quiet)
+	if got := m.TakeGainReductionDB(); math.Abs(got-10) > .001 || m.TakeGainReductionDB() != 0 {
+		t.Fatal(got)
+	}
+	m.SetMuted(true)
+	m.Process(quiet[:len(loud)], loud)
+	if m.TakeGainReductionDB() != 0 {
+		t.Fatal("muted")
+	}
+	m.SetMuted(false)
+	out := make([]float32, len(loud))
+	if n := testing.AllocsPerRun(20, func() { m.Process(out, loud); m.TakeGainReductionDB() }); n != 0 {
+		t.Fatal(n)
+	}
+}
+
+func TestConcurrentReductionMeter(t *testing.T) {
+	var c Controls
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 5000 {
+			c.publishReduction(.5)
+		}
+		c.publishReduction(.9)
+	}()
+	peak := 0.
+	for range 5000 {
+		peak = max(peak, c.TakeGainReductionDB())
+	}
+	<-done
+	peak = max(peak, c.TakeGainReductionDB())
+	if math.Abs(peak-20) > 1e-9 {
+		t.Fatal("lost peak", peak)
+	}
+}
+
+// Switching to a bypassed A/B side must sound like turning the old side
+// off. Only the outgoing effect contributes during the fade.
+func TestFXBypassDuringAB(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		active, off FX
+	}{
+		{"Compressor", FX{Compressor: Compressor{true, 0, 1, 1, 10, 0}}, FX{Compressor: Compressor{false, 0, 1, 1, 10, 12}}},
+		{"Detector", FX{Compressor: Compressor{true, -24, 4, 2, 10, 0}}, FX{Compressor: Compressor{false, 0, 1, 1, 10, 0}}},
+		{"Delay", FX{Delay: Delay{Enabled: true, TimeMS: 1, Mix: .8}}, FX{Delay: Delay{TimeMS: 5, Feedback: .95}}},
+		{"Chorus", FX{Chorus: Chorus{true, 2, 80, .6}}, FX{Chorus: Chorus{false, .1, 0, 0}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			render := func(off FX, block int) []float32 {
+				m := fxProcessor(t, tc.active)
+				in := tone(4096 + fadeSamples + 1)
+				if tc.name == "Compressor" {
+					// A unity-ratio compressor and dry path should pass this exactly.
+					for i := range in {
+						in[i] = .25
+					}
+				}
+				if !m.Process(in[:4096], in[:4096]) {
+					t.Fatal("warmup")
+				}
+				v := m.Settings()
+				v.FX = off
+				if err := m.UpdateLiveEffects(v); err != nil {
+					t.Fatal(err)
+				}
+				out := in[4096:]
+				for start := 0; start < len(out); start += block {
+					x := out[start:min(start+block, len(out))]
+					if !m.Process(x, x) {
+						t.Fatal("fade")
+					}
+				}
+				return out
+			}
+			unchanged := tc.active
+			unchanged.Compressor.Enabled, unchanged.Delay.Enabled, unchanged.Chorus.Enabled = false, false, false
+			want := render(unchanged, fadeSamples+1)
+			if tc.name == "Compressor" {
+				for i, x := range want {
+					if x != .25 {
+						t.Fatalf("unity bypass sample %d: got %g want 0.25", i, x)
+					}
+				}
+			}
+			for _, block := range []int{fadeSamples + 1, 37, 1} {
+				got := render(tc.off, block)
+				for i, x := range got {
+					if x != want[i] {
+						t.Fatalf("block %d sample %d: got %g want %g", block, i, x, want[i])
+					}
+				}
+			}
+		})
+	}
+}

@@ -42,3 +42,23 @@ func (c *Controls) PublishPeaks(block Peaks) {
 
 // TakePeaks starts a fresh interval and returns the preceding one.
 func (c *Controls) TakePeaks() Peaks { return unpackPeaks(c.peaks.Swap(0)) }
+
+// One audio producer, one UI consumer, independent of PRE/POST metering.
+// Positive float bits are ordered. Only a drain can interrupt the merge.
+func (c *Controls) publishReduction(peak float64) {
+	bits := math.Float64bits(peak)
+	old := c.reductionPeak.Load()
+	if !c.reductionPeak.CompareAndSwap(old, max(bits, old)) {
+		c.reductionPeak.Store(bits)
+	}
+}
+
+// TakeGainReductionDB drains the largest compressor attenuation before makeup.
+// Convert to dB only on the reader, flooring the remaining gain at -120 dB.
+func (c *Controls) TakeGainReductionDB() float64 {
+	peak := math.Float64frombits(c.reductionPeak.Swap(0))
+	if peak == 0 {
+		return 0
+	}
+	return -20 * math.Log10(max(1e-6, 1-peak))
+}

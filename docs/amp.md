@@ -68,7 +68,9 @@ Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp f
 
 ## Digital Delay, Compressor and Chorus
 
-With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The three switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
+With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Shift+F5 goes back one effect. Press **Space** on any row to toggle the selected effect without leaving the parameter. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The three switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
+
+Amp shows DLY (Delay), CMP (Compressor) and CHO (Chorus) when space allows. A filled circle means on. The FX cards follow F5 order. The signal path below them shows processing order and follows Delay Position. Short screens use a status row. Numeric fields show sliders and larger screens add dials. While muted, press **0** to reset the selected numeric field to its default. Synced Time is read-only in the editor and shows the same tempo-derived value in Ctrl+K.
 
 | Effect | Controls | Try this |
 |---|---|---|
@@ -79,6 +81,60 @@ With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay
 Delay Sync offers quarter, dotted eighth (`1/8.`), eighth and sixteenth notes. Set the tempo in **F10 Rhythm** from Amp. The Time row shows the resulting delay even with the click stopped. At 120 BPM a dotted eighth lasts 375 ms. Turn Sync off to edit the stored millisecond value again. Rigs store the subdivision. DI reamp uses the saved Rhythm tempo for both tracks, defaulting to 120 BPM. Offline `rig compare` uses 120 BPM. Loop playback keeps the DI length and cuts tails at the loop boundary.
 
 The [Rig file](rig.md#optional-fx) holds one of each effect. Mute or full dry bypass clears pending echoes. The click and drums stay dry.
+
+### FX A/B
+
+Press **a** on an FX page to switch between two settings for that effect. The first switch copies A to B. Adjust B or recall another preset there, then press **a** to compare. Brackets mark the active side. Press **x** to copy the active settings to the other side without switching. Ctrl+Z and Ctrl+Y undo and redo these operations.
+
+Delay, Compressor and Chorus have independent pairs. Switching preserves the other effects, [Gain A/B](#gain-ab), Rhythm tempo and mute state. While live, a switch that raises effective Compressor Makeup by more than 1 dB requires a second press of **a** within two seconds. A bypassed Compressor counts as 0 dB Makeup.
+
+After recall, each side shows its preset name or User slot number. A trailing `*` means the active values differ from the referenced slot, including its on/off switch and any stored manual Delay time. Restore those values or overwrite that slot to clear the mark. Reopening the list refreshes User names and values. The header's **Unsaved** marker still compares the sound to the Rig.
+
+The pairs are temporary. Rig saves include only the active setting of each effect. Loading a different sound starts a fresh comparison.
+
+### FX graphs and differences
+
+On an FX page press **w** to cycle through the graph, A/B differences and the normal editor. Esc returns directly to the editor. Use ↑↓ to select a field and ←→ to edit while watching the display. Larger layouts also show a preview alongside the editor when space permits.
+
+The graphs preview the settings even when the effect is off. They use no audio samples.
+
+- **Compressor** plots steady output against input in dB. The dotted line marks Threshold. Ratio changes the slope above it and Makeup shifts the curve. Watch [Gain reduction](#gain-reduction) for the actual response to playing, including Attack and Release.
+- **Delay** shows up to eight echoes. Mix sets the first level and Feedback scales each successive echo. Levels below −60 dB disappear. The time axis follows Time or the synced subdivision at the current Rhythm tempo.
+- **Chorus** shows how Rate and Depth vary the delay around 12 ms. The graph spans two seconds or one full cycle, whichever is longer.
+
+**FX A → B** lists only changed fields for this effect, including stored manual Delay time during Sync. The order stays A to B even when **a** switches the active side. Press **x** to copy the active settings to the other side and clear the differences.
+
+### Tap Tempo
+
+On Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
+
+### Gain reduction
+
+On Compressor, **GAIN REDUCTION** shows the strongest attenuation before Makeup since the previous meter update. The bar fills at 24 dB and the number can go higher. A reading of 10 dB means the compressor removed 10 dB. Watch POST separately for the final level. The silent demo has dry meters only.
+
+### FX presets
+
+Each effect has six independent slots shared across Rigs. Mute with **m**, press **f** on its FX page, then select a slot with **1–6** or ↑/↓.
+
+- **n** saves the current effect with a name in an empty slot. On an occupied slot it edits only the name. Press Enter to save or Esc to cancel. Names accept up to 96 bytes of printable text. A blank name leaves the sound in the slot.
+- **s** saves that effect, including its switch. For an occupied slot press **y** to replace the sound and keep its name or **Esc** to cancel.
+- **Delete** then **y** removes just that effect and its name. Esc cancels. The current sound and other effects in the same slot stay intact.
+- **Ctrl+Z** in the User list restores the latest deletion or overwrite for this effect, including its name. After overwriting, reopen the list with **f** first. The hint shows the target slot even when another row is selected. Restoring a preset leaves the current sound and its edit history alone.
+- **d** shows changed values from **current → selected**. The list shows the same comparison when there is room. For synced Delay, Manual time is the value used when Sync is turned off. Use ↑/↓ to compare other slots or Esc to return to the list.
+- **Enter** recalls that effect and stays muted. Delay presets use the current tempo for Sync. Check Makeup and levels before unmuting. Use Ctrl+Z to undo a recall, or save the Rig to keep the change with the sound.
+- **Esc** closes the list. If another session saved a change, reopen it before trying again.
+
+Press **←/→** to switch between User and Factory. The four read-only examples for each effect start enabled. To make a copy, recall one, adjust it, then press **f**, select an empty User slot and press **n**.
+
+The User list keeps up to 16 restore steps per effect in memory. Renaming a slot or filling it again after deletion clears earlier steps for that slot. If another session has changed it, Undo will skip the conflicting restore. Use Undo before switching Rigs or leaving the session.
+
+| Effect | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- |
+| Digital Delay | Slapback | Rock Solo | Dotted Eighth | Ambient |
+| Compressor | Clean Sustain | Funk Tight | Country Pick | Gentle Leveling |
+| Chorus | Classic Clean | Wide Chorus | Subtle Shimmer | Deep Modulation |
+
+User presets live in `$XDG_STATE_HOME/fretty/fx-presets.json` (default `~/.local/state/fretty/fx-presets.json`). Existing unnamed banks stay in version 1. Saving a name switches the bank to version 2, which older builds cannot open. Clearing the last name restores version 1. The silent demo keeps a separate bank in memory until exit.
 
 ## Gate and EQ
 
@@ -154,7 +210,7 @@ On Amp with a standalone NAM or a saved Rig, press **p Pedal**. Choose a pedal c
 - Choose **1 PRE** to append a pedal before the first amp or **2 POST** to append one after it. Select a NAM and press Enter. With no pedals, Enter defaults to PRE. With pedals loaded, `+` also opens PRE addition. The limit is eight stages including the amp and Cab IR.
 - The usual order is **PRE pedals → Amp → POST pedals → Cab IR**. An unclassified NAM counts as an amp. POST includes consecutive pedal NAMs immediately after the first amp on its branch and stops before a cabinet or other stage.
 - To replace, press **p**, use Tab to target a pedal, choose a NAM and press Enter. To move it, use `[` toward the input or `]` toward the output. Each key swaps it with the neighboring pedal or the adjacent amp and restarts muted. A pedal keeps its settings and cannot cross branches.
-- Use **5** to toggle individual pedals. In **x Mix**, select a stage with ↑/↓, cycle through IN, OUT and MIX with Tab and adjust with ←/→.
+- Use **6** to toggle individual pedals. In **x Mix**, select a stage with ↑/↓, cycle through IN, OUT and MIX with Tab and adjust with ←/→.
 - To remove the selected pedal, choose **Remove Pedal NAM** with End and press Enter. Esc cancels. Changes preserve the cabinet, Gate, EQ and gains and restart muted. Check silence and levels before unmuting.
 - Adding a pedal to a standalone NAM creates an unsaved Rig. Keep any local trial capture in My Tones first if you want a managed copy. All referenced files must remain available. Press **s** to name the Rig. For a saved Rig, use **s** → **y** to overwrite or **Shift+S** to save a copy.
 

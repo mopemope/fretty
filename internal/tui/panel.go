@@ -33,6 +33,13 @@ type panel struct {
 	tone      *toneCompare
 	rhythm    *rhythmPanel
 
+	delayTaps   tempoTaps
+	reductionDB float64
+	fxMenu      *fxPresetMenu
+	pairs       fxPairs
+	fxView      fxView
+	fxPresetState
+
 	number            *numberEntry
 	settings          *settingsPanel
 	recentCommands    [5]string
@@ -257,10 +264,16 @@ func (p *panel) mute(on bool) {
 	p.muteReason = ""
 	p.muted = on
 	p.controls.SetMuted(on)
+	if on {
+		p.reductionDB = 0
+		p.controls.TakeGainReductionDB()
+	}
 }
 
 func (p *panel) clearPeaks() {
 	p.controls.TakePeaks()
+	p.reductionDB = 0
+	p.controls.TakeGainReductionDB()
 	p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
 	p.heldOutputWithEffects, p.meterModeChanged = false, false
 }
@@ -284,7 +297,7 @@ func (p *panel) interruptInput() {
 	if p.comparison != nil {
 		p.comparison.confirmVote = false
 	}
-	if p.settings != nil && p.settings.capture || p.number != nil || p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.fxMenu != nil && p.fxMenu.input != nil || p.settings != nil && p.settings.capture || p.number != nil || p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
 		p.inputNotice = "Text entry interrupted"
 	}
 }
@@ -327,6 +340,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.show != nil {
 			if p.show.naming != "" {
 				p.show.text = p.show.input.edit(p.show.text, msg, 96)
+			}
+			return p, nil
+		}
+		if m := p.fxMenu; m != nil {
+			if m.input != nil {
+				m.text = m.input.edit(m.text, msg, 96)
 			}
 			return p, nil
 		}
@@ -456,6 +475,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.updatePitch(p.latest())
 		}
 		p.current = p.controls.TakePeaks()
+		p.reductionDB = p.controls.TakeGainReductionDB()
 		p.held.Input = max(p.held.Input, p.current.Input)
 		p.held.RhythmLimited = p.held.RhythmLimited || p.current.RhythmLimited
 		// Keep the hint with the peak, even after a bypass or tuner switch.
@@ -486,6 +506,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.interruptInput()
 			p.show = nil
 			p.rhythm = nil
+			p.fxMenu = nil
+			p.delayTaps.taps = nil
 			p.settings = nil
 			p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
 			p.rigSlots = nil
@@ -517,6 +539,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.closePractice()
 		}
 		p.rhythm = nil
+		p.fxMenu = nil
+		p.delayTaps.taps = nil
 		p.settings = nil
 		p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
 		p.rigSlots = nil
@@ -530,6 +554,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.clickHint, p.patternHint = false, false
 		key := shortcut(msg)
 		p.edits.onKey(key, msg.IsRepeat)
+		if key != "T" && key != "shift+t" {
+			p.delayTaps.taps = nil
+		}
 		if key != "0" {
 			p.resetUntil = time.Time{}
 		}
@@ -617,6 +644,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.settings != nil {
 			return p.settingsKey(msg)
+		}
+		if p.fxMenu != nil {
+			if key == "ctrl+c" {
+				p.fxMenu = nil
+				return p.requestQuit(true)
+			}
+			if !msg.IsRepeat || p.fxMenu.input != nil {
+				p.fxPresetKey(msg)
+			}
+			return p, nil
 		}
 		if p.number != nil {
 			return p.numberKey(msg)
@@ -982,9 +1019,49 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.knobKey(key, msg.IsRepeat) {
 				return p, nil
 			}
+			if p.page >= delayPage && p.canEditFX() {
+				switch key {
+				case "w":
+					if !msg.IsRepeat {
+						p.fxView = (p.fxView + 1) % 3
+						p.editNotice = ""
+					}
+					return p, nil
+				case "esc":
+					if p.fxView != fxNormal {
+						p.fxView = fxNormal
+						return p, nil
+					}
+				case "a", "x":
+					if !msg.IsRepeat {
+						p.compareFX(key == "x")
+					}
+					return p, nil
+				case "T", "shift+t":
+					if p.page == delayPage && !msg.IsRepeat {
+						p.tapDelay(time.Now())
+					}
+					return p, nil
+				case "f":
+					if !msg.IsRepeat {
+						p.openFXPresets()
+					}
+					return p, nil
+				case "space", " ":
+					if !msg.IsRepeat {
+						p.toggleFX()
+					}
+					return p, nil
+				case "shift+f5":
+					if !msg.IsRepeat {
+						p.nextFX(-1)
+					}
+					return p, nil
+				}
+			}
 			if (key == "f5" || key == "e" && p.page >= delayPage) && p.canEditFX() {
 				if !msg.IsRepeat {
-					p.nextFX()
+					p.nextFX(1)
 				}
 				return p, nil
 			}
@@ -1282,6 +1359,10 @@ func (p panel) renderView() tea.View {
 	}
 	if p.settings != nil {
 		v.SetContent(p.layout(p.settingsLines(w, state)))
+		return v
+	}
+	if p.fxMenu != nil {
+		v.SetContent(p.layout(p.fxPresetLines(w)))
 		return v
 	}
 	if p.number != nil {

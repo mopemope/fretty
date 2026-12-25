@@ -13,6 +13,7 @@ import (
 type toneCompare struct {
 	edited              ampState
 	history             ampHistory
+	presets             fxPresetState
 	changes             saveChanges
 	top                 int
 	onA, loading, leave bool
@@ -40,7 +41,7 @@ func (p panel) startTone() (tea.Model, tea.Cmd) {
 	case !p.ampUnsaved():
 		p.saveNotice = "Tone A/B · No edits to compare"
 	default:
-		p.tone = &toneCompare{edited: p.ampState(), history: p.edits, changes: p.saveChanges()}
+		p.tone = &toneCompare{edited: p.ampState(), history: p.edits, presets: p.fxPresetState, changes: p.saveChanges()}
 		return p.switchTone(false)
 	}
 	return p, nil

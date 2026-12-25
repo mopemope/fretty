@@ -203,6 +203,7 @@ func (p *panel) applyDemoChoice(i int) {
 	case c.cab:
 		p.demoCab = c.selected.path
 	case i >= len(demoRigs):
+		p.pairs = fxPairs{}
 		d := p.demoSaved[i-len(demoRigs)]
 		p.demoStages, p.demoPre, p.demoNoAmp = d.stages, d.pre, d.noAmp
 		p.demoSource, p.demoPedals, p.demoFX = d.name, d.pedals, d.fx
@@ -212,6 +213,7 @@ func (p *panel) applyDemoChoice(i int) {
 		}
 		p.restoreGainMemory(d.memory)
 	default:
+		p.pairs = fxPairs{}
 		p.restoreGainMemory(config.GainMemory{})
 		p.demoSource, p.demoCab, p.demoPedals, p.demoPre = "", "", nil, 0
 		p.demoStages = defaultDemoStages()
@@ -359,6 +361,7 @@ func (p *panel) removeDemoBlock(i int) {
 	copy(p.demoStages[i:], p.demoStages[i+1:])
 	p.demoStages[len(p.demoStages)-1] = dsp.BlockEdit{Mix: 1}
 	if len(blocks) == 1 {
+		p.pairs = fxPairs{}
 		p.demoSource = ""
 		p.demoFX = dsp.FX{}
 		p.demoKnobs = knobSettings{db: [4]int{-55}}

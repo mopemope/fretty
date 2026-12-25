@@ -32,6 +32,7 @@ func (p *panel) goPage(page int) {
 	}
 	p.stageMix = stageMixFocus{}
 	p.page, p.field = page, 0
+	p.fxView = fxNormal
 	p.editNotice = ""
 }
 
@@ -49,6 +50,14 @@ func (p *panel) editKey(key string) bool {
 		e.editNotice = "Gain A/B on Amp · Esc Back"
 		return true
 	case "0":
+		if e.page >= delayPage {
+			if f := e.editNumber(&dsp.Edit{}); f.assign != nil && !e.syncedTime(p.stageSettings().FX) {
+				e.editNotice = p.applyNumber(strconv.FormatFloat(f.value, 'f', -1, 64), 0)
+			} else {
+				e.editNotice = "Select an adjustable number"
+			}
+			return true
+		}
 		e.editNotice = "Reset gain in Playing"
 		return true
 	case "j", "l":
@@ -66,6 +75,10 @@ func (p *panel) editKey(key string) bool {
 		e.field = (e.field + n + d) % n
 	case "left", "right":
 		v := p.stageSettings()
+		if e.syncedTime(v.FX) {
+			e.editNotice = ""
+			return true
+		}
 		if e.page == 3 && e.field == 4 && cutBand(v.Blocks[e.block].EQ.Bands[e.band]) {
 			e.editNotice = ""
 			return true
@@ -204,7 +217,7 @@ var pageNames = [...]string{"Amp", "Rig", "Gate", "EQ", "Master"}
 
 func (e editor) fieldCount() int {
 	if e.page >= delayPage {
-		return [...]int{6, 6, 4}[e.page-delayPage]
+		return len(fxControls[e.page-delayPage])
 	}
 	return [...]int{0, 4, 5, 6, 4}[e.page]
 }
@@ -223,8 +236,8 @@ func (p panel) editRows(w, available int) []string {
 
 func (e editor) fieldRows(w, available int, v dsp.Edit, bpm int) []string {
 	field := func() string {
-		if e.page == delayPage && e.field == 2 && v.FX.Delay.Sync != "" {
-			return fmt.Sprintf("Time  %.1f ms @ %d BPM", float64(v.FX.Delay.Frames(bpm))/48, bpm)
+		if e.page >= delayPage {
+			return e.fxDisplay(v.FX, bpm)
 		}
 		return e.parameter(&v, 0)
 	}
@@ -238,6 +251,13 @@ func (e editor) fieldRows(w, available int, v dsp.Edit, bpm int) []string {
 	for i := range rows {
 		e.field = i
 		value := field()
+		if e.page >= delayPage && w >= 36 {
+			if scale, ok := e.fxScale(v.FX); ok {
+				n := min(30, w-22)
+				pos := int(math.Round(scale * (float64(n) - 1)))
+				value = fmt.Sprintf("%-20s", value) + strings.Repeat("━", pos) + "●" + strings.Repeat("─", n-pos-1)
+			}
+		}
 		rows[i] = "  " + value
 		if i == selected {
 			rows[i] = accent.Render("› " + value)
@@ -246,8 +266,9 @@ func (e editor) fieldRows(w, available int, v dsp.Edit, bpm int) []string {
 	return rows
 }
 
-func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, detail, keys string) {
-	v := c.Settings()
+func (p panel) renderEdit(w int) (stage, summary, detail, keys string) {
+	e := p.editor
+	v := p.stageSettings()
 	page := e.pageName()
 
 	keys = "↑↓ Select   ←→ Change"
@@ -264,22 +285,28 @@ func (e editor) renderEdit(w int, c *dsp.Controls) (stage, summary, detail, keys
 			}
 			detail = fmt.Sprintf("Band %d %s %s", e.band+1, band.Kind, on(band.Enabled))
 		} else {
-			adj := c.Correction(e.block)
+			adj := p.controls.Correction(e.block)
 			detail = fmt.Sprintf("Trim IN %+.1f OUT %+.1f dB", adj.Input, adj.Output)
 		}
-	} else {
+	} else if e.page < delayPage {
 		stage = page + " All"
-		if e.page >= delayPage {
-			keys = "F5 Next   " + keys
-			stage = page + "  " + on(v.FX.Delay.Enabled)
-			switch e.page {
-			case compressorPage:
-				stage = page + "  " + on(v.FX.Compressor.Enabled)
-			case chorusPage:
-				stage = page + "  " + on(v.FX.Chorus.Enabled)
+	} else {
+		stage = p.fxComparisonLine(w, v.FX)
+		keys = "F5 Next  Space On/Off  ↑↓ Select"
+		if w < 44 {
+			keys = "F5 Next  Space On/Off  ↑↓"
+		}
+		if !e.syncedTime(v.FX) {
+			if w < 44 {
+				keys += "  ←→"
+			} else {
+				keys += "  ←→ Change"
+			}
+			if _, ok := e.fxScale(v.FX); ok && w >= 63 {
+				keys += "  = Value  0 Default"
 			}
 		}
-		summary, detail = "", ""
+		detail = e.fxHint(v.FX)
 	}
 	if e.editNotice != "" {
 		detail = e.editNotice

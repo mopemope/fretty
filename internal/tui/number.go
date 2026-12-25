@@ -17,18 +17,21 @@ type numberField struct {
 	assign            func(float64)
 }
 
+func integer(name string, v *int) numberField {
+	return numberField{name, float64(*v), 1, 1, func(x float64) { *v = int(x) }}
+}
+
+func percent(name string, v *float32) numberField {
+	return numberField{name + " %", float64(*v) * 100, 1, .1, func(x float64) { *v = float32(x / 100) }}
+}
+
+func decimal(name string, v *float64, step, fine float64) numberField {
+	return numberField{name, *v, step, fine, func(x float64) { *v = x }}
+}
+
 // The binding points into a private copy. Publish once through the same
 // validation and history path as an ordinary edit.
 func (p panel) numberTarget(a *ampState) numberField {
-	integer := func(name string, v *int) numberField {
-		return numberField{name, float64(*v), 1, 1, func(x float64) { *v = int(x) }}
-	}
-	percent := func(name string, v *float32) numberField {
-		return numberField{name + " %", float64(*v) * 100, 1, .1, func(x float64) { *v = float32(x / 100) }}
-	}
-	decimal := func(name string, v *float64, step, fine float64) numberField {
-		return numberField{name, *v, step, fine, func(x float64) { *v = x }}
-	}
 	e := p.editor
 	v := &a.edit
 	if p.page == 0 {
@@ -50,6 +53,10 @@ func (p panel) numberTarget(a *ampState) numberField {
 			return integer("INPUT dB", &a.input)
 		}
 	}
+	return e.editNumber(v)
+}
+
+func (e editor) editNumber(v *dsp.Edit) numberField {
 	b := &v.Blocks[e.block]
 	fx := v.FX.WithDefaults()
 	switch e.page {
