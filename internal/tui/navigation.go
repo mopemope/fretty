@@ -166,7 +166,7 @@ func (p panel) helpBody(w int) []string {
 		p.help = false
 		switch {
 		case p.page >= delayPage:
-			lines = append(lines, "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User")
+			lines = append(lines, "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User")
 			if p.page == delayPage {
 				lines = append(lines, "T Tap delay · Sync taps Rhythm BPM", "1/8. = dotted eighth")
 			}

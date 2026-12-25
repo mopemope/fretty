@@ -92,6 +92,18 @@ After recall, each side shows its preset name or User slot number. A trailing `*
 
 The pairs are temporary. Rig saves include only the active setting of each effect. Loading a different sound starts a fresh comparison.
 
+### FX graphs and differences
+
+On an FX page press **w** to cycle through the graph, A/B differences and the normal editor. Esc returns directly to the editor. Use ↑↓ to select a field and ←→ to edit while watching the display. Larger layouts also show a preview alongside the editor when space permits.
+
+The graphs preview the settings even when the effect is off. They use no audio samples.
+
+- **Compressor** plots steady output against input in dB. The dotted line marks Threshold. Ratio changes the slope above it and Makeup shifts the curve. Watch [Gain reduction](#gain-reduction) for the actual response to playing, including Attack and Release.
+- **Delay** shows up to eight echoes. Mix sets the first level and Feedback scales each successive echo. Levels below −60 dB disappear. The time axis follows Time or the synced subdivision at the current Rhythm tempo.
+- **Chorus** shows how Rate and Depth vary the delay around 12 ms. The graph spans two seconds or one full cycle, whichever is longer.
+
+**FX A → B** lists only changed fields for this effect, including stored manual Delay time during Sync. The order stays A to B even when **a** switches the active side. Press **x** to copy the active settings to the other side and clear the differences.
+
 ### Tap Tempo
 
 On Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.

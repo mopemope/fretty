@@ -87,7 +87,10 @@ func (p panel) fxComparisonLine(w int, current dsp.FX) string {
 			label += "  " + ansi.Truncate(name, w-len(label)-2-len(mark), "…") + mark
 		}
 	}
-	const keys = "   a Switch  x Copy"
+	if p.fxView != fxNormal {
+		return label
+	}
+	const keys = "   a Switch  x Copy  w Graph"
 	if ansi.StringWidth(label+keys) <= w {
 		label += keys
 	} else if ansi.StringWidth(label+"  a A/B") <= w {

@@ -166,8 +166,28 @@ func (p panel) fxRows(w, available int) []string {
 			rows = append(rows, path)
 		}
 	}
-	if spare >= len(rows)+4 && w >= 80 {
+	// Keep the Rig baseline on wide screens. Otherwise share the field
+	// rows with a preview instead of displacing the pedal cards.
+	inline := w >= 75 && (w < wideBody || p.baseline == nil || p.chainChanged) && available-len(rows) >= 6
+	if !inline && spare-len(rows) >= 6 {
+		h := min(8, spare-len(rows))
+		width := (w - 3) / 2
+		if diff := p.fxDiffRows(f, width); w >= 75 && h >= len(diff) {
+			rows = append(rows, joinPanes(p.fxGraphRows(f, width, h), diff, width, width)...)
+		} else {
+			rows = append(rows, p.fxGraphRows(f, w, h)...)
+		}
+	}
+	if spare >= len(rows)+4 && w >= 80 && (!inline || available-len(rows) >= 10) {
 		rows = append(rows, p.fxDials(w, f)...)
+	}
+	if inline {
+		width := (w - 3) / 2
+		fields := p.editRows(width, available-len(rows))
+		for len(fields) < 6 {
+			fields = append(fields, "")
+		}
+		return append(rows, joinPanes(fields, p.fxGraphRows(f, width, 6), width, width)...)
 	}
 	return append(rows, p.editRows(w, available-len(rows))...)
 }
