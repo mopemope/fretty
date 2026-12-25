@@ -7,12 +7,16 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/practice"
 )
 
 type practicePanel struct {
+	sections                                 library.Sections
+	naming                                   int
+	deleting                                 bool
 	song                                     *library.Song
 	player                                   *practice.Player
 	track                                    *practice.Track
@@ -55,6 +59,7 @@ func (p *panel) closePractice() {
 	}
 	m := p.practice
 	m.stop()
+	m.naming, m.deleting = 0, false
 	m.open, m.typing, m.replace, m.options = false, false, false, false
 	m.path, m.hint = "", ""
 }
@@ -106,6 +111,7 @@ func (p *panel) finishPractice(v practiceResult) {
 	}
 	if v.track != nil {
 		m.song = p.practiceSong()
+		m.sections = library.Sections{}
 		m.track, m.frame, m.options = v.track, 0, false
 		m.settings = practice.Default(v.track.Len(), p.click.BPM)
 		m.readOnly = v.err != nil
@@ -116,6 +122,7 @@ func (p *panel) finishPractice(v practiceResult) {
 		}
 		if saved != nil {
 			if saved.Hash == v.track.Hash && saved.Frames == v.track.Len() {
+				m.sections = saved.Sections
 				m.settings = saved.Settings
 				if song := p.practiceSong(); song != nil {
 					m.settings.BPM = song.BPM
@@ -148,7 +155,7 @@ func (p *panel) savePractice() {
 		m.hint = "Saved settings unreadable"
 		return
 	}
-	v := library.Practice{Hash: m.track.Hash, Frames: m.track.Len(), Settings: m.settings}
+	v := library.Practice{Hash: m.track.Hash, Frames: m.track.Len(), Settings: m.settings, Sections: m.sections}
 	if song := p.practiceSong(); song != nil {
 		if song.Practice != nil && song.Practice.Hash != v.Hash && !m.replace {
 			m.replace = true
@@ -184,9 +191,20 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.typing {
 		switch k {
 		case "esc":
-			m.typing = false
+			m.typing, m.naming = false, 0
 		case "enter":
 			if msg.IsRepeat || strings.TrimSpace(m.path) == "" {
+				return p, nil
+			}
+			if m.naming > 0 {
+				name := strings.TrimSpace(m.path)
+				if len(name) > 96 || cleanLabel(name) != name {
+					m.hint = "Use a shorter printable name"
+					return p, nil
+				}
+				m.sections[m.naming-1] = &library.Section{Name: name, Settings: m.settings}
+				m.typing, m.naming, m.path = false, 0, ""
+				m.hint = "Section added · s Save"
 				return p, nil
 			}
 			m.typing = false
@@ -195,7 +213,11 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.track = nil
 			return p, p.beginPractice(true)
 		default:
-			m.path = m.input.edit(m.path, msg, 4096)
+			limit := 4096
+			if m.naming != 0 {
+				limit = 96
+			}
+			m.path = m.input.edit(m.path, msg, limit)
 		}
 		return p, nil
 	}
@@ -205,7 +227,15 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.hint = ""
 	if k == "m" {
 		p.muteFor("Practice")
-		m.replace = false
+		m.replace, m.deleting = false, false
+		return p, nil
+	}
+	if m.deleting {
+		m.deleting = false
+		if k == "1" || k == "2" || k == "3" {
+			m.sections[k[0]-'1'] = nil
+			m.hint = "Section cleared · s Save"
+		}
 		return p, nil
 	}
 	if m.replace {
@@ -241,6 +271,29 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.mute(false)
 	case "s":
 		p.savePractice()
+	case "delete":
+		if p.muted {
+			m.deleting = true
+			m.hint = "Clear 1/2/3 · Esc Cancel"
+		} else {
+			m.hint = "m Mute before clearing"
+		}
+	case "1", "2", "3":
+		i := int(k[0] - '1')
+		if !p.muted {
+			m.hint = "m Mute before sections"
+			break
+		}
+		if section := m.sections[i]; section != nil {
+			m.stop()
+			m.settings = section.Settings
+			m.frame = m.settings.A
+			m.hint = section.Name
+		} else if !s.Loop {
+			m.hint = "Set an A/B loop first"
+		} else {
+			m.typing, m.naming, m.path, m.input = true, i+1, "", fieldInput{}
+		}
 	case "space", " ":
 		if p.muted {
 			m.hint = "u Unmute before playback"
@@ -275,7 +328,7 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m *practicePanel) edit(k string) {
 	switch k {
-	case "left", "right", "shift+left", "shift+right", "pgup", "pgdown", "home", "end", "a", "b", "l", "r", "-", "+", "=", "c", "[", "]", "g":
+	case "left", "right", "shift+left", "shift+right", "pgup", "pgdown", "home", "end", "a", "b", "l", "r", "-", "+", "=", "c", "[", "]", "g", "t", "h":
 		m.stop()
 	default:
 		return
@@ -325,6 +378,29 @@ func (m *practicePanel) edit(k string) {
 		s.BPM = max(dsp.MinBPM, s.BPM-1)
 	case "]":
 		s.BPM = min(dsp.MaxBPM, s.BPM+1)
+	case "h":
+		switch s.Meter {
+		case "":
+			s.Meter = "3/4"
+		case "3/4":
+			s.Meter = "6/8"
+		default:
+			s.Meter = ""
+		}
+		m.hint = "Count-in " + m.meter()
+	case "t":
+		if s.Speed >= 100 {
+			m.hint = "Set speed below 100%"
+			break
+		}
+		if s.Target == 0 {
+			s.Target = s.Speed
+		}
+		s.Target += 5
+		if s.Target >= 100 {
+			s.Target = 0
+		}
+		m.hint = fmt.Sprintf("Target %d%% · g Speed step", s.Goal())
 	case "g":
 		if s.Speed >= 100 {
 			m.hint = "Set speed below 100%"
@@ -336,9 +412,19 @@ func (m *practicePanel) edit(k string) {
 			s.Loop = true
 		}
 	}
+	if s.Speed >= s.Goal() {
+		s.Target = 0
+	}
 	if !s.Loop || s.Speed >= 100 {
 		s.Step = 0
 	}
+}
+
+func (m *practicePanel) meter() string {
+	if m.settings.Meter == "" {
+		return "4/4"
+	}
+	return m.settings.Meter
 }
 
 func frameTime(frame int) string {
@@ -354,6 +440,9 @@ func (p panel) practiceLines(w int, state string) []string {
 	}
 	lines := []string{state + "  " + title}
 	if m.typing {
+		if m.naming > 0 {
+			return append(lines, fmt.Sprintf("Section %d name", m.naming), m.input.view(m.path, w), m.hint, "Enter Add   Esc Cancel")
+		}
 		return append(lines, "Local WAV path", m.input.view(m.path, w), "Enter Load   Esc Cancel")
 	}
 	hint := m.hint
@@ -388,7 +477,15 @@ func (p panel) practiceLines(w int, state string) []string {
 		fmt.Sprintf("%d%%  +%d%%/lap  %d BPM  Count %s", speed, s.Step, s.BPM, on(s.CountIn)),
 		fmt.Sprintf("Guitar %+d dB  Track %+d dB", p.output, s.Volume))
 	if m.options {
-		lines = append(lines, "↑↓ Guitar  , . Track  [ ] BPM", "c Count-in  g Speed step  s Save", "Shift+←→ 0.1s  PgUp/Dn 10s  r Reset")
+		var slots []string
+		for i, slot := range m.sections {
+			name := "+"
+			if slot != nil {
+				name = ansi.Truncate(slot.Name, max(1, (w-19)/3), "…")
+			}
+			slots = append(slots, fmt.Sprintf("%d %s", i+1, name))
+		}
+		lines = append(lines, strings.Join(slots, "  ")+"  Del Clear", fmt.Sprintf("c Count h %s  g Step t %d%%  s Save", m.meter(), s.Goal()), "↑↓ Guitar  , . Track  [ ] BPM")
 	} else {
 		lines = append(lines, "Space Play/Pause  u Live  m Mute", "←→ Seek  a b Mark  l Loop  Home A", "- + Speed   o Open   Esc Back")
 	}

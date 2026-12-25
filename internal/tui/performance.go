@@ -86,7 +86,7 @@ func (p panel) midiStatus() string {
 func (p panel) performance(w int, header, footer, model, reason, detail string, required, keys []string) []string {
 	lines := []string{header}
 	if p.canRecord() && !p.take.Busy() {
-		rec := "v Record   Shift+V DI (30s)"
+		rec := "v Record   Shift+V DI (30s)   Alt+V Mix+DI (30s)"
 		if p.muted {
 			rec = "u Unmute → " + rec
 		}

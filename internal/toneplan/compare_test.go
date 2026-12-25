@@ -55,3 +55,30 @@ func TestRenderLoopSyncedDelay(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareReampTempo(t *testing.T) {
+	p := config.Preset{Rig: &dsp.Rig{FX: dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: 10, Sync: "1/8.", Mix: 1}}, Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: "../nam/testdata/synthetic.nam", Mix: 1, Bypass: true}}}}
+	for bpm, delay := range map[int]int{90: 24000, 120: 18000} {
+		dry := make([]float32, delay+1024)
+		dry[500] = .5
+		out, _, err := RenderLoop(t.Context(), p, dry, nil, bpm)
+		if err != nil || out[0][500+delay] != .5 {
+			t.Fatal(bpm, err)
+		}
+		for _, n := range []int{500 + delay, 501 + delay} {
+			rows, err := CompareRigAtTempo(p, dry[:n], nil, []int{1, 2, 4}, bpm)
+			if err != nil || len(rows) != 3 {
+				t.Fatal(err)
+			}
+			want := 0.
+			if n > 500+delay {
+				want = .5
+			}
+			for _, row := range rows {
+				if row.Left.Peak != want || row.Right.Peak != want {
+					t.Fatal(bpm, n, row)
+				}
+			}
+		}
+	}
+}

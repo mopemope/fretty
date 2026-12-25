@@ -197,7 +197,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 		model.click = click
 		controls.SetDelayTempo(click.BPM)
 	}
-	if comparison == nil && (session == nil || session.MIDIDevice != "") {
+	if comparison == nil && (session == nil || !session.Offline) {
 		model.recorder = rec
 	}
 	model.comparison = comparison
@@ -1117,9 +1117,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				p.openDemoChoices(key)
 			}
-		case "v", "V", "shift+v":
+		case "v", "V", "shift+v", "alt+v":
 			if !msg.IsRepeat {
-				p.toggleTake(key != "v")
+				p.toggleTake(key == "V" || key == "shift+v", key == "alt+v")
 			}
 		case "k", "d", "D", "shift+d", "[", "]", "{", "}", "shift+[", "shift+]", ",", ".":
 			if p.latest != nil {

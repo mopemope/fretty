@@ -247,7 +247,7 @@ func (p panel) wideKeys(w, height int) []string {
 		if p.muted {
 			session = append(session, section("AFTER UNMUTE", w))
 		}
-		session = append(session, packKeys(w, "v Record", "Shift+V DI (30s)")...)
+		session = append(session, packKeys(w, "v Record", "Shift+V DI (30s)", "Alt+V Mix+DI (30s)")...)
 	}
 
 	if p.take.Active || p.take.Preparing {

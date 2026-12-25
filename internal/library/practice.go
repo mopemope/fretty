@@ -11,15 +11,28 @@ import (
 	"github.com/mopemope/fretty/internal/practice"
 )
 
+type Section struct {
+	Name     string
+	Settings practice.Settings
+}
+
+type Sections [3]*Section
+
 // Practice stores no audio or source path. Only reopening the same WAV can
 // restore its markers. Setlist songs may share a WAV with different loops.
 type Practice struct {
+	Sections Sections `json:"sections,omitzero"`
 	Hash     string
 	Frames   int
 	Settings practice.Settings
 }
 
 func (v Practice) valid() bool {
+	for _, section := range v.Sections {
+		if section != nil && (!validLabel(section.Name) || !section.Settings.Valid(v.Frames) || !section.Settings.Loop) {
+			return false
+		}
+	}
 	return len(v.Hash) == 64 && strings.Trim(v.Hash, "0123456789abcdef") == "" && v.Settings.Valid(v.Frames)
 }
 

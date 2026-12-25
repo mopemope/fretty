@@ -55,6 +55,8 @@ Run `fretty version` to see `NAM build: A2 SIMD` or `NAM build: Go`. Both builds
 
 Start in **BYPASS** to hear your dry guitar. You need an interactive terminal and PulseAudio or PipeWire with PulseAudio compatibility. Guided setup requires `pactl` from PulseAudio 16 or newer with JSON support. Otherwise use [manual configuration](#manual-configuration).
 
+Run `fretty doctor` or `fretty doctor --file PATH` to inspect the build, config, device name format, configured library folders, model file readability and recording location before playing. Exit status 1 indicates a problem. A missing recording directory is reported without creating it. Device availability, model compatibility, write access and filesystem features still need separate checks.
+
 ### Set up or change audio devices
 
 Run `fretty config setup` for first use or to change devices. It lists devices without changing system defaults or starting playback.

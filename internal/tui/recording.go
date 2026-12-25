@@ -11,6 +11,7 @@ import (
 type Recorder interface {
 	Start(extraDirs ...string)
 	StartDI(extraDirs ...string)
+	StartPair(extraDirs ...string)
 	Stop()
 	Status() recording.Status
 }
@@ -31,10 +32,10 @@ func (p *panel) stopRecording() {
 }
 
 func (p panel) canRecord() bool {
-	return p.recorder != nil && p.page == 0 && p.demoTick == nil && (p.browser == nil || p.browser.session.MIDIDevice != "" && p.browser.inactive())
+	return p.recorder != nil && p.page == 0 && p.demoTick == nil && (p.browser == nil || !p.browser.session.Offline && p.browser.inactive())
 }
 
-func (p *panel) toggleTake(di bool) {
+func (p *panel) toggleTake(di, pair bool) {
 	if !p.canRecord() || p.muted {
 		return
 	}
@@ -56,7 +57,9 @@ func (p *panel) toggleTake(di bool) {
 			}
 		}
 	}
-	if di {
+	if pair {
+		p.recorder.StartPair(dirs...)
+	} else if di {
 		p.recorder.StartDI(dirs...)
 	} else {
 		p.recorder.Start(dirs...)
@@ -76,13 +79,15 @@ func (p panel) recordingLines(w int) []string {
 	reason := ""
 	if p.recLostFocus {
 		reason = "Focus lost · "
-	} else if s.DI && s.Frames == recording.MaxDIFrames {
+	} else if (s.DI || s.Pair) && s.Frames == recording.MaxDIFrames {
 		reason = "DI 30s max "
 	} else if s.Frames == recording.MaxFrames {
 		reason = "10m max "
 	}
 	kind := ""
-	if s.DI {
+	if s.Pair {
+		kind = "Mix+DI "
+	} else if s.DI {
 		kind = "DI "
 	}
 	if stop != "" && (s.Active || s.Preparing) {
@@ -106,6 +111,9 @@ func (p panel) recordingLines(w int) []string {
 		file := cleanLabel(filepath.Base(s.Path))
 		if !p.help && !p.menuOpen && !p.tuning() && (p.page == 0 || p.browser != nil && p.browser.session.Return != nil) {
 			prefix := reason + "Saved "
+			if s.Pair {
+				prefix = reason + "Mix+DI saved "
+			}
 			return []string{prefix + ansi.TruncateLeft(file, max(0, ansi.StringWidth(file)+ansi.StringWidth(prefix)-w+1), "…")}
 		}
 		file = ansi.Truncate(file, w, "…")

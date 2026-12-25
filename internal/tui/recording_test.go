@@ -21,7 +21,8 @@ func (r *testRecorder) Start(...string) {
 	r.event = recording.Status{Generation: r.event.Generation + 1, Preparing: true}
 }
 
-func (r *testRecorder) StartDI(...string) { r.Start(); r.event.DI = true }
+func (r *testRecorder) StartPair(...string) { r.Start(); r.event.Pair = true }
+func (r *testRecorder) StartDI(...string)   { r.Start(); r.event.DI = true }
 func (r *testRecorder) Stop() {
 	if r.event.Busy() {
 		r.event = recording.Status{Generation: r.event.Generation, Saving: true}
@@ -276,8 +277,7 @@ func TestRecordingAlertsInTones(t *testing.T) {
 }
 
 func TestLibraryRecordingResult(t *testing.T) {
-	p, s := testLibrary(t)
-	s.MIDIDevice = "test"
+	p, _ := testLibrary(t)
 	rec := &testRecorder{}
 	p.recorder = rec
 	sendLibrary(&p, 'u')
@@ -314,5 +314,24 @@ func TestDIRecordingKeys(t *testing.T) {
 	send(tea.KeyPressMsg{Code: 'v'})
 	if !p.take.Saving {
 		t.Fatal(p.take)
+	}
+}
+
+func TestLibraryKeyboardPair(t *testing.T) {
+	p, _ := testLibrary(t)
+	p.recorder = &testRecorder{}
+	key := tea.KeyPressMsg{Code: 'v', Mod: tea.ModAlt}
+	applyPackMessage(&p, key)
+	if p.take.Busy() {
+		t.Fatal("started muted")
+	}
+	sendLibrary(&p, 'u')
+	applyPackMessage(&p, key)
+	if !p.take.Pair || !p.take.Preparing {
+		t.Fatal(p.take)
+	}
+	sendLibrary(&p, 'v')
+	if !p.take.Saving {
+		t.Fatal("pair did not stop")
 	}
 }

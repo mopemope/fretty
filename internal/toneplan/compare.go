@@ -21,6 +21,13 @@ type stereo [2][]float32
 // CompareRig pins one Rig once. Only two renders are needed to compare
 // adjacent NAM factors. Output levels include the Rig's saved gains.
 func CompareRig(p config.Preset, dry []float32, device *float64, factors []int) ([]Comparison, error) {
+	return CompareRigAtTempo(p, dry, device, factors, 120)
+}
+
+func CompareRigAtTempo(p config.Preset, dry []float32, device *float64, factors []int, bpm int) ([]Comparison, error) {
+	if bpm < dsp.MinBPM || bpm > dsp.MaxBPM {
+		return nil, fmt.Errorf("Invalid comparison tempo")
+	}
 	p, err := library.Pin(p)
 	if err != nil {
 		return nil, err
@@ -39,6 +46,7 @@ func CompareRig(p config.Preset, dry []float32, device *float64, factors []int) 
 			}
 			return nil, fmt.Errorf("Cannot use %dx without a NAM", factor)
 		}
+		m.SetDelayTempo(bpm)
 		m.SetGains(p.InputDB, p.OutputDB)
 		m.ApplyAutoNAM(device)
 		m.SetMuted(false)

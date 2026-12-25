@@ -90,7 +90,7 @@ Without saved settings, tempo starts at 120 BPM, count-in is off and both volume
 
 ## Recording
 
-1. On Amp with real input, unmute and press `v`. Wait for **REC**. Recording works with dry input, a NAM or a Rig. In a `--library` session, recording requires `--midi` and the Library browser must be closed.
+1. On Amp with real input, unmute and press `v`. Wait for **REC**. Recording works with dry input, a NAM or a Rig. In a live `--library` session, close the Library browser first. MIDI is optional.
 2. Press `v` again to stop. You can also stop from Tones, Go to, Help or Rhythm outside text entry. In Library, `v` previews a Rig. With MIDI, use [CC 87 in Play](midi.md#play-footswitches).
 3. Check the save result. The WAV contains the final stereo output, including rhythm, at 48 kHz and 16 bits per sample.
 
@@ -100,6 +100,8 @@ In Tones or Help, pressing `m` to type a search mutes audio and stops the take. 
 
 Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, FX, Tuner or Library, quitting or reaching ten minutes. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
 
+For both files in one take, start with **Alt+V**, wait for **REC Mix+DI** and stop with **v**. The stereo mix and dry mono input share a 30-second limit and identical frame boundaries. Look for the same filename stem with `.wav` and `.di.wav`. If only one file is published, check the error for which one succeeded and use `fretty recording list` to locate it.
+
 ## Reamp a DI
 
 On Amp, **Shift+V** starts a separate dry take wherever normal recording is available. Wait for **REC DI**, play a phrase, then press **v** to stop. Leave a little silence for the decay. The normal stop conditions apply, with a 30-second limit. The file ends in `.di.wav` and contains the selected mono input at 48 kHz float32, before software gain, effects and rhythm. The normal **v** recording still captures the stereo mix. Only one take can run at a time.
@@ -108,7 +110,7 @@ Find the absolute path with `fretty recording list`. You can use the DI for [off
 
 ~~~sh
 fretty tui --reamp /path/take.di.wav clean.toml
-fretty tui --reamp /path/take.di.wav clean.toml lead.toml --match-loudness --blind
+fretty tui --reamp /path/take.di.wav clean.toml lead.toml --match-loudness --blind --bpm 90
 ~~~
 
 - Press **u** to loop the entire take. **c** crossfades between two Rigs at the same position. **m** mutes and the next **u** starts from the beginning. Use ←/→ for output and **q** to quit.

@@ -27,6 +27,7 @@ import (
 const usage = `Usage:
   fretty help [COMMAND [SUBCOMMAND]] | -h | --help
   fretty version
+  fretty doctor [--file PATH]
   fretty profile show [--json]
   fretty profile undo
   fretty profile clear --yes
@@ -46,10 +47,12 @@ const usage = `Usage:
   fretty tone match --json --reference WAV [--dry WAV]  (read {"base": PLAN} from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
+  fretty show backup [--config PATH] [--dir DIR] [--part show|slots] --out FILE
+  fretty show restore [--config PATH] [--dir DIR] --file FILE (--check | --apply TOKEN)
   fretty show check [--file PATH] [--dir DIR]
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N] [--sound]
-  fretty rig compare [--dry WAV] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
+  fretty rig compare [--bpm N] [--dry WAV] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
   fretty rig backup [--config PATH] [--rig RELATIVE_PATH] --out FILE
   fretty rig restore [--config PATH] --file FILE (--check | --out-dir NEW_DIR)
   fretty model check --file PATH.nam [--size default|smallest|full]
@@ -57,7 +60,7 @@ const usage = `Usage:
   fretty tui --demo     (interactive terminal, silent, no audio device)
   fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
-  fretty tui [--file PATH] --reamp DI.wav RIG [RIG [--match-loudness] [--blind]]  (stereo loop, starts muted)
+  fretty tui [--file PATH] --reamp DI.wav RIG [RIG [--match-loudness] [--blind]] [--bpm N]  (stereo loop, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam [--extended] [--match-rms]  (Linux + cgo, compare models, starts muted)
   fretty tui [--file PATH] --riff --compare-factors PATH.nam A B [--extended]  (two distinct factors from 1, 2, 4, RMS matched, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
@@ -239,6 +242,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
+	case len(args) >= 2 && args[0] == "show" && (args[1] == "backup" || args[1] == "restore"):
+		return showTransfer(args[1], args[2:], stdout, stderr)
 	case len(args) >= 2 && (args[0] == "library" && args[1] == "list" || args[0] == "show" && args[1] == "check"):
 		opts := args[2:]
 		var path, dir, query string
@@ -279,6 +284,12 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		if catalog.Skipped != 0 {
 			fmt.Fprintf(stderr, "Skipped %d entries\n", catalog.Skipped)
 		}
+	case (len(args) == 1 || len(args) == 3 && args[1] == "--file" && args[2] != "") && args[0] == "doctor":
+		var file string
+		if len(args) == 3 {
+			file = args[2]
+		}
+		return doctor(file, stdout)
 	case len(args) == 1 && args[0] == "version":
 		version := "devel"
 		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
@@ -374,6 +385,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		var factors [2]int
 		var extended, matchRMS, matchLoudness, blind bool
 		var di string
+		var reampBPM int
 		if args[0] == "tui" && rig == "" && preset == "" && model == "" && len(opts) > 0 && opts[0] == "--reamp" {
 			valid := func(s string) bool { return strings.TrimSpace(s) != "" && !strings.HasPrefix(s, "--") }
 			if len(opts) < 3 || !valid(opts[1]) || !valid(opts[2]) {
@@ -381,6 +393,14 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				return 2
 			}
 			di, compare[0], opts = opts[1], opts[2], opts[3:]
+			if n := len(opts); n >= 2 && opts[n-2] == "--bpm" {
+				bpm, err := parseBPM(opts[n-1])
+				if err != nil {
+					fmt.Fprintln(stderr, err)
+					return 2
+				}
+				reampBPM, opts = bpm, opts[:n-2]
+			}
 			if len(opts) > 0 {
 				if !valid(opts[0]) {
 					fmt.Fprintln(stderr, "Provide two Rigs for A/B options")
@@ -525,6 +545,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				return 1
 			}
 			cfg.Compare, cfg.CompareFactors = compare, factors
+			cfg.ReampBPM = reampBPM
 			cfg.ReampDI, cfg.MatchLoudness, cfg.Blind = di, matchLoudness, blind
 			cfg.ExtendedRiff, cfg.MatchRMS = extended, matchRMS
 		} else if rig != "" {

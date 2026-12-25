@@ -91,7 +91,7 @@ func (p panel) commands() []commandItem {
 		add(commandItem{label: "Bypass · " + p.display.bound("b"), key: "b", value: on(p.controls.Bypassed())})
 	}
 	if p.canRecord() {
-		add(commandItem{label: "Record · v / Shift+V DI", blocked: "Esc → u Unmute → v Record"})
+		add(commandItem{label: "Record · v / Shift+V DI / Alt+V Mix+DI", blocked: "Esc → u Unmute → v Record"})
 	}
 	for _, a := range []struct {
 		name, key string

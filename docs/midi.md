@@ -50,6 +50,6 @@ The six Play actions below still require Play. Learning a pedal never grants per
 | CC 86 | Start or stop click |
 | CC 87 | Start or stop [stereo recording](playing.md#recording) |
 
-The six switches act only on the Play screen. Close menus, Help, Tuner and Rhythm first. Unmute manually before starting rhythm or recording. Selecting the other rhythm switches to it. Check **REC** before playing. On Amp, `v` also controls recording with `--library --midi`. Inside Library, `v` still previews a Rig.
+The six switches act only on the Play screen. Close menus, Help, Tuner and Rhythm first. Unmute manually before starting rhythm or recording. Selecting the other rhythm switches to it. Check **REC** before playing. On Amp, `v` also controls recording with or without MIDI. Inside Library, `v` still previews a Rig.
 
 Stop recording and wait for saving to finish before a Rig change. Slot recall and MIDI Rig changes are ignored while a take is busy. Entering Library or Tuner stops recording. A [live Rig change](rig.md#rig-slots) keeps the rhythm playing. If the fade is unavailable during accompaniment, the previous Rig stays live. Press `m` and retry for a muted switch.

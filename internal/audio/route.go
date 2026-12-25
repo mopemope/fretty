@@ -118,10 +118,13 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	// Stage the selected channel before processing can overwrite the input.
 	// Publish only after the complete block succeeds and passes the mute gate.
 	block := out
-	if capture != nil && capture.result.DI {
-		block = r.recording.diInput[:int(frames)*4]
+	if capture != nil && (capture.result.DI || capture.result.Pair) {
+		dry := r.recording.diInput[:int(frames)*4]
+		if capture.result.DI {
+			block = dry
+		}
 		for i, x := range samples {
-			binary.NativeEndian.PutUint32(block[i*4:], math.Float32bits(x))
+			binary.NativeEndian.PutUint32(dry[i*4:], math.Float32bits(x))
 		}
 	}
 	gen := mono.Generation()
