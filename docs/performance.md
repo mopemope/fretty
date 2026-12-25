@@ -25,12 +25,21 @@ From Setlist, press **a** to add the current saved Rig and its matching scene, t
 | s | Cycle through the original Rig and its stored scenes |
 | t | Choose Standard, Drop D or Half down for the tuner guide |
 | Enter | Load the selected song |
+| c | Check all song references while muted |
 
 From Amp or Play, use **Ctrl+→** for the next song and **Ctrl+←** for the previous one. Navigation wraps. A song sets the rhythm and synchronized delay tempo and selects a tuner guide. The guide does not retune the instrument. The song position advances only after a successful switch.
 
 A song with a different Rig or the original saved sound uses the [Rig switching path](rig.md#rig-slots). Save changes to the other gain memory or chain before leaving. Allow time for preparation and check for a muted restart. If a live change is unavailable while rhythm is playing, mute and try again. Finish recording before opening Show or changing songs. The three scene shortcuts remain available during recording.
 
 After loading a song, press **Ctrl+P** to [practice with a local WAV](practice.md). Saving in Practice links loop settings to that song and updates its BPM.
+
+## Check the setlist before playing
+
+Run `fretty show check` without opening audio or MIDI. Use `--file PATH` for a specific device config. If you play with `--library DIR`, supply the same folder with `--dir DIR` after any `--file` option. Each library has its own Show.
+
+The report gives one result per song, in order. It checks the Rig path and revision, reads each stage asset and verifies any saved SHA256, then compares the selected scene with the stage count and chain including asset hashes. The command exits with 1 if a song fails, the setlist is empty or the Show cannot be read. A missing scene is reported against its song even when it prevents playback from loading the Show.
+
+In a running session, mute with **m**, open **F6 → Setlist** and press **c**. This checks the current Show against the current catalog and reopens the referenced files. Use ↑/↓ to inspect a song and Esc to cancel or go back. Rescan after changing files. Neither check loads a song, changes assignments or measures playback. A passing check does not establish model compatibility, loudness or live switching performance.
 
 ## Local storage
 

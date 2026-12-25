@@ -62,6 +62,18 @@ func (p panel) midiStatus() string {
 	if s.ShowError != nil {
 		return p.midiHint()
 	}
+	if pedal := p.outputPedal; pedal.seen && s.MIDIOutput.Pickup {
+		if p.output < pedal.low || p.output > pedal.high {
+			return fmt.Sprintf("MIDI Pick-Up · OUTPUT %+d dB outside pedal range", p.output)
+		}
+		if pedal.last != p.output {
+			arrow := "↑"
+			if pedal.last > p.output {
+				arrow = "↓"
+			}
+			return fmt.Sprintf("MIDI Pick-Up · OUTPUT %+d dB / pedal %+d dB %s", p.output, pedal.last, arrow)
+		}
+	}
 	if hint := p.midiHint(); hint != "" {
 		for _, binding := range s.Show.Bindings {
 			hint += fmt.Sprintf("   CC%d %s", binding.CC, binding.Action)

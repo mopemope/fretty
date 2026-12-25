@@ -12,6 +12,15 @@ After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately
 
 During Program Change preparation the last valid PC or next/previous selection wins. Press m to cancel. Fades, manual library editing, preview, focus loss and undersized terminals suppress MIDI. Device and mappings stay outside Rig files.
 
+## Output pedal
+
+By default the pedal sets the output directly. Add either or both options immediately after `--midi DEVICE`, in the order shown. They apply to CC 7 or the learned Output control for this session.
+
+- `--midi-pickup` waits for the pedal to reach or cross the current output before taking control. After a scene, Rig or keyboard change, follow the ↑ or ↓ prompt in Play. If the output is outside the pedal range, use the keyboard to bring it into range or change the learned range.
+- `--midi-max-db -6` caps output pedal requests at −6 dB. Choose an integer from −60 to +12. With Pick-Up enabled, keep the cap within the learned range so the pedal can reach the target.
+
+The cap only affects output expression messages. Input gain, scene recall, keyboard edits and the audio signal itself remain uncapped by this option.
+
 ## MIDI Learn
 
 1. On Amp or Play, press **F6** and Shift+Tab to open MIDI Learn in [Show](performance.md). Press **m** to mute. Use **[** and **]** to change the input channel for all assignments.

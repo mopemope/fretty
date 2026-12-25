@@ -122,7 +122,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil, click)
 	}
-	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
+	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice, MIDIOutput: cfg.MIDIOutput}
 	session.RestoreSelection()
 	defer func() {
 		if saveErr := session.SaveSelection(); saveErr != nil {

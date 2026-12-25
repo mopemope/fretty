@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,13 +17,30 @@ const (
 	learnTab
 )
 
+type showCheck struct {
+	cancel  context.CancelFunc
+	results []library.SongCheck
+}
+type showChecked struct {
+	check   *showCheck
+	results []library.SongCheck
+}
+
 type showMenu struct {
+	check                       *showCheck
 	newSong                     library.Song // keep the selected scene if a pedal is released while typing
 	tab, row                    int
 	hint, confirm, naming, text string
 	input                       fieldInput
 	learning                    bool
 	learned                     *midiEvent
+}
+
+func (p *panel) closeShow() {
+	if p.show != nil && p.show.check != nil {
+		p.show.check.cancel()
+	}
+	p.show = nil
 }
 
 func (p *panel) saveShow(next library.Show) bool {
@@ -34,6 +52,9 @@ func (p *panel) saveShow(next library.Show) bool {
 		p.show.hint = "Save failed: " + err.Error()
 		return false
 	}
+	if p.show.tab == learnTab {
+		p.outputPedal = outputPedal{}
+	}
 	p.cacheNextRig()
 	p.show.hint = "Saved locally"
 	return true
@@ -42,6 +63,21 @@ func (p *panel) saveShow(next library.Show) bool {
 func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m, s := p.show, p.browser.session
 	k := msg.Keystroke()
+	if m.check != nil {
+		switch k {
+		case "esc", "f6", "ctrl+c":
+			m.check.cancel()
+			m.check = nil
+			if k == "ctrl+c" {
+				return p.quitAmp()
+			}
+			return p, nil
+		case "up", "down", "home", "end":
+			// Use the normal setlist navigation below.
+		default:
+			return p, nil
+		}
+	}
 	if k == "ctrl+c" {
 		return p.quitAmp()
 	}
@@ -95,9 +131,9 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	count := []int{3, len(s.Show.Songs), len(learnActions) + len(s.Show.Programs)}[m.tab]
 	switch k {
 	case "esc", "f6":
-		p.show = nil
+		p.closeShow()
 	case "q":
-		p.show = nil
+		p.closeShow()
 		return p.requestQuit(false)
 	case "tab", "shift+tab":
 		step := 1
@@ -122,7 +158,7 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.row = max(0, count-1)
 	default:
 		if k == "enter" && m.tab != learnTab && count > 0 {
-			p.show = nil
+			p.closeShow()
 			if m.tab == songsTab {
 				return p.recallSong(m.row)
 			}
@@ -155,6 +191,20 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 		case songsTab:
+			if k == "c" && count > 0 {
+				parent := p.scanCtx
+				if parent == nil {
+					parent = context.Background()
+				}
+				ctx, cancel := context.WithCancel(parent)
+				check := &showCheck{cancel: cancel}
+				m.check = check
+				run := s.SetlistCheck()
+				return p, func() tea.Msg {
+					defer cancel()
+					return showChecked{check, run(ctx)}
+				}
+			}
 			p.editSong(k)
 		case learnTab:
 			p.learnKey(k)
@@ -300,6 +350,37 @@ func (p panel) showLines(state string) []string {
 	m, s := p.show, p.browser.session
 	title := []string{"Scenes", "Setlist", "MIDI Learn"}[m.tab]
 	lines := []string{title + "   Tab Next   " + state}
+	if m.check != nil {
+		lines[0] = "Setlist check   " + state
+		if m.check.results == nil {
+			return append(lines, "Checking setlist…", "Esc Cancel")
+		}
+		passed := 0
+		for _, song := range m.check.results {
+			if song.Err == nil {
+				passed++
+			}
+		}
+		total := len(m.check.results)
+		lines = append(lines, fmt.Sprintf("References · %d/%d OK", passed, total))
+		count := min(total, max(1, p.height-7), 9)
+		start := min(max(0, m.row-count/2), total-count)
+		for i := start; i < start+count; i++ {
+			label := "OK"
+			if m.check.results[i].Err != nil {
+				label = "!"
+			}
+			mark := " "
+			if i == m.row {
+				mark = "›"
+			}
+			lines = append(lines, fmt.Sprintf("%s %d %s  %s", mark, i+1, label, cleanLabel(m.check.results[i].Name)))
+		}
+		if err := m.check.results[m.row].Err; err != nil {
+			lines = append(lines, cleanLabel(err.Error()))
+		}
+		return append(lines, "↑↓ Inspect   Esc Back")
+	}
 	if m.naming != "" {
 		return append(lines, m.naming+" name", m.text+"▏", m.hint, "Enter Save   Esc Cancel")
 	}
@@ -348,7 +429,7 @@ func (p panel) showLines(state string) []string {
 				fmt.Sprintf("%s · %s", []string{"Rig", "Scene A", "Scene B", "Scene C"}[x.Scene], cleanLabel(rig)),
 				fmt.Sprintf("%d BPM · %s", x.BPM, tunings[x.Tuning].name))
 		}
-		lines = append(lines, "↑↓ Pick  Enter Load  [ ] Move", "a Add  r Rename  Del Remove", "←→ BPM  s Scene  t Tuning")
+		lines = append(lines, "↑↓ Pick  Enter Load  [ ] Move", "a Add  r Rename  Del Remove", "←→ BPM  s Scene  t Tuning  c Check")
 	case learnTab:
 		lines = append(lines, p.learnLines()...)
 	}

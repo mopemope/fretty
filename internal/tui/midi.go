@@ -151,17 +151,7 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 			p.edits = ampHistory{}
 		}
 	case e.number == 7 || e.number == 11:
-		gain := dsp.MinGainDB + (int(e.value)*(dsp.MaxGainDB-dsp.MinGainDB)+63)/127
-		// An external edit must not be overwritten by a keyboard snapshot.
-		if e.number == 7 && gain != p.output || e.number == 11 && gain != p.input {
-			p.edits = ampHistory{}
-		}
-		if e.number == 7 {
-			p.output = gain
-		} else {
-			p.input = gain
-		}
-		p.controls.SetGainTarget(p.input, p.output)
+		p.expressionGain(e, e.number == 7, dsp.MinGainDB, dsp.MaxGainDB)
 	}
 	return p, nil
 }
@@ -203,4 +193,44 @@ func midiRig(entries []library.Entry, current string, e midiEvent) *library.Entr
 		return new(entries[first])
 	}
 	return new(entries[previous])
+}
+
+// Once picked up, the last pedal value equals the live target. Any other
+// edit moves the target away and requires another match or crossing.
+type outputPedal struct {
+	cc              byte
+	seen            bool
+	last, low, high int
+}
+
+func (p *panel) expressionGain(e midiEvent, output bool, low, high int) {
+	gain := low + (int(e.value)*(high-low)+63)/127
+	target := &p.input
+	if output {
+		target = &p.output
+		opts := p.browser.session.MIDIOutput
+		if opts.MaxDB != nil {
+			high = min(high, *opts.MaxDB)
+			gain = min(gain, high)
+		}
+		if opts.Pickup {
+			if !p.canPerform() {
+				return
+			}
+			prev := p.outputPedal
+			p.outputPedal = outputPedal{cc: e.number, seen: true, last: gain, low: low, high: high}
+			if *target < low || *target > high {
+				return
+			}
+			crossed := prev.seen && min(prev.last, gain) <= *target && *target <= max(prev.last, gain)
+			if gain != *target && !crossed {
+				return
+			}
+		}
+	}
+	if gain != *target {
+		*target = gain
+		p.edits = ampHistory{}
+		p.publishGains()
+	}
 }
