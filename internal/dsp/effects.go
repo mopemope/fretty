@@ -146,6 +146,7 @@ type Edit struct {
 	Blocks [8]BlockEdit
 }
 type blockParams struct {
+	settleGains             bool
 	fadeBypass              bool
 	in, out, drive, wetTrim float32
 	pre, post               filters
@@ -294,7 +295,15 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 	}
 	// Unrelated edits must not interrupt a switch, even if both snapshots
 	// arrive before the next callback.
+	muted := c.Muted()
 	for i := range p.count {
+		// Unmute can precede the next callback. Keep the reset through
+		// subsequent edits until each stage has processed the new settings.
+		prev, next := &old.params[i], &p.params[i]
+		next.settleGains = prev.settleGains
+		if pair != nil || next.in != prev.in || next.out != prev.out || next.drive != prev.drive || next.wetTrim != prev.wetTrim {
+			next.settleGains = muted
+		}
 		p.params[i].fadeBypass = old.params[i].fadeBypass
 		if e.Blocks[i].Bypass != old.Blocks[i].Bypass {
 			p.params[i].fadeBypass = fadeBypass

@@ -143,3 +143,36 @@ func TestAmpGainLimits(t *testing.T) {
 		r.Blocks[bad.i].AmpGain = AmpGain{}
 	}
 }
+
+// Both A and B have unity net gain. The muted callback has seen only A.
+// Combining A's drive with B's output would transiently add 24 dB.
+func TestAmpGainUnmuteBeforeCallback(t *testing.T) {
+	r := identityRig(t, "")
+	r.Blocks[0].AmpGain.DB = 12
+	m, err := r.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetGains(0, -12)
+	x := []float32{.25}
+	y := make([]float32, 1)
+	if !m.Process(y, x) || y[0] != 0 {
+		t.Fatal(y)
+	}
+	e := m.Settings()
+	e.Blocks[0].AmpGain.DB = -12
+	if err := m.UpdateEffectsAndGains(e, 0, 12); err != nil {
+		t.Fatal(err)
+	}
+	// An unrelated settings update must preserve the pending reset.
+	e.Gate.Threshold--
+	if err := m.UpdateEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	m.SetMuted(false)
+	for i := range fadeSamples {
+		if !m.Process(y, x) || math.Abs(float64(y[0])-.25) > 1e-7 {
+			t.Fatalf("frame %d expected unity, input %.3f output %.3f", i, x[0], y[0])
+		}
+	}
+}

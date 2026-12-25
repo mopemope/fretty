@@ -12,17 +12,18 @@ type stageRamp struct {
 }
 
 func (r *stageRamp) set(a *blockParams, mix float32, live bool) {
-	if !live || r.drive.target != a.drive {
-		r.drive.set(a.drive, live)
+	ramp := live && !a.settleGains
+	if !ramp || r.drive.target != a.drive {
+		r.drive.set(a.drive, ramp)
 	}
-	if !live || r.wetTrim.target != a.wetTrim {
-		r.wetTrim.set(a.wetTrim, live)
+	if !ramp || r.wetTrim.target != a.wetTrim {
+		r.wetTrim.set(a.wetTrim, ramp)
 	}
-	if !live || r.in.target != a.in {
-		r.in.set(a.in, live)
+	if !ramp || r.in.target != a.in {
+		r.in.set(a.in, ramp)
 	}
-	if !live || r.out.target != a.out {
-		r.out.set(a.out, live)
+	if !ramp || r.out.target != a.out {
+		r.out.set(a.out, ramp)
 	}
 	if !live {
 		r.mix, r.target, r.remaining = mix, mix, 0
