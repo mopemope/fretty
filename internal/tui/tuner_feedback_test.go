@@ -323,3 +323,69 @@ func TestTunerHistoryAfterTargetChange(t *testing.T) {
 		t.Fatalf("expected confirmation to start at first post-change reading, got %v", s.inRangeSince)
 	}
 }
+
+func TestTunerLockedHarmonics(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		target, multiple int
+		strength, cents  float64
+		recover          bool
+	}{
+		{"second", 5, 2, .05, 0, true},
+		{"third flat", 5, 3, .15, -4, true},
+		{"drop D", dropD, 3, .15, 4, true},
+		{"pure octave", 5, 2, 0, 0, false},
+		{"pure third harmonic", 5, 3, 0, 0, false},
+		{"chromatic", chromatic, 2, .05, 0, false},
+		{"guide", guide, 3, .15, 0, false},
+		{"wrong string", 6, 2, .05, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTuningScreen()
+			s.selectTarget(tc.target)
+			f := 110.0
+			if tc.target == dropD {
+				f = 440 * math.Exp2(-31.0/12)
+			}
+			f *= math.Exp2(tc.cents / 1200)
+			for step := range 5 {
+				var x [tuner.Window]float32
+				for i := range x {
+					a := 2 * math.Pi * f * float64(i+step*tuner.Hop) / 48000
+					x[i] = float32(.1 * (tc.strength*math.Sin(a) + math.Sin(float64(tc.multiple)*a)))
+				}
+				s.sample = tuner.Analyze(&x)
+				s.now = s.now.Add(40 * time.Millisecond)
+				s.sample.At, s.sample.Generation = s.now, s.generation
+				applyPackMessage(&s.panel, meterTick{})
+				if !(math.Abs(s.sample.Hz/f-float64(tc.multiple)) < .02) {
+					t.Fatalf("original estimate changed: %+v", s.sample)
+				}
+				want := s.sample.Hz
+				if tc.recover {
+					want = f
+				}
+				if got := s.displayedPitch(); !(math.Abs(1200*math.Log2(got.Hz/want)) < 3) {
+					t.Fatalf("got %+v want %.3f Hz", got, want)
+				}
+			}
+			if tc.target > 0 && strings.Contains(s.View().Content, "OK") != (tc.recover && tc.cents == 0) {
+				t.Fatal(s.View().Content)
+			}
+		})
+	}
+}
+
+func TestTunerLockedHistory(t *testing.T) {
+	s := newTuningScreen()
+	s.selectTarget(5)
+	h := new(tuner.History)
+	s.now = s.now.Add(200 * time.Millisecond)
+	for i := range 4 {
+		h[i].At = s.now.Add(-time.Duration(i+1) * 40 * time.Millisecond)
+		h[i].Hz, h[i].Candidate = 220, 110
+	}
+	s.sample = tuner.Reading{Generation: s.generation, At: s.now, Pitch: tuner.Pitch{Hz: 220}, Candidate: 110, Previous: h}
+	applyPackMessage(&s.panel, meterTick{})
+	panelView(t, s.panel, "110.00 Hz", "OK")
+}

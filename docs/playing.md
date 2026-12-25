@@ -38,11 +38,13 @@ You can tune while muted. `u` turns on dry monitoring. If the display says **No 
 
 At 80×22 or larger, the tuner shows the target note, measured note and adjustment side by side in large characters. An up arrow means raise the pitch, a down arrow means lower it, and a check mark confirms stable tuning. A question mark means check the selected string or lock a target. Choose compact density to keep the small layout.
 
-The tuner checks for new readings about every 50 ms. The meters refresh every 100 ms. The detector reduces broadband noise before estimating pitch. This leaves the input meter and the sound you hear unchanged.
+The tuner checks for new readings about every 33 ms. The meters refresh every 100 ms. The detector reduces broadband noise before estimating pitch. This leaves the input meter and the sound you hear unchanged.
 
 If you enter while recording, a successful save appears in the title for three seconds. Saving and failure notices stay visible until the status changes. Press `?` to scroll through the last recording paths and any error, including a failed half of a Mix+DI take.
 
 Compare **Input** (the measured note) with **Target**. In chromatic mode the target is the nearest note. Near the midpoint between notes, lock a string to see which way to tune. In Guide, lock a string if the tuner cannot choose one. A bracketed string is the current target.
+
+If the tuner shows an octave or a twelfth above the string you played, lock the string with `1`–`6` or use `d` for D2. When the waveform repeats more closely at twice or three times the detected period, the tuner can recover a weaker fundamental within a semitone of the locked target. A pure higher note still prompts you to check the string. Chromatic and Guide keep the original estimate.
 
 - **In range** means the displayed pitch is within ±3 cents. **◆ OK** requires consecutive readings within that range for at least 160 ms. A missed pitch or a reading outside the range restarts the timer, even between screen updates. Changing the target or A4 also restarts it.
 - **<** or **>** means the difference exceeds the ±50-cent scale. At 100 cents or more, check the string and tuning before adjusting it.

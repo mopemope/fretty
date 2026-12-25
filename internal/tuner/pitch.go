@@ -48,12 +48,14 @@ const (
 // History holds preceding measurements from one uninterrupted stream,
 // newest first. Seven 40 ms hops cover MaxAge. Zero Hz records a failed detection.
 type History [7]struct {
-	At time.Time
-	Hz float64
+	At        time.Time
+	Hz        float64
+	Candidate float64
 }
 
 type Reading struct {
-	Previous *History // immutable worker snapshot, nil for standalone readings
+	Candidate float64  // alternative fundamental in Hz for locked strings only
+	Previous  *History // immutable worker snapshot, nil for standalone readings
 	Pitch
 	Level      InputLevel
 	Generation uint64
@@ -133,7 +135,8 @@ func Analyze(x *[Window]float32) Reading {
 		}
 		x = &smooth
 	}
-	return Reading{Pitch: detectPitch(x), Level: Present}
+	pitch := detectPitch(x)
+	return Reading{Pitch: pitch, Candidate: lockedCandidate(x, pitch.Hz), Level: Present}
 }
 
 // YIN steps 2–5 (de Cheveigné & Kawahara, 2002). Keep the first deep
@@ -254,28 +257,66 @@ func minimum(left, mid, right float64) float64 {
 	return max(0, mid-slope*slope/(2*curvature))
 }
 
+func waveformDistance(x *[Window]float32, a, b int) float64 {
+	var aa, ab, bb float64
+	for i := range comparison {
+		u, v := float64(x[i+a]), float64(x[i+b])
+		aa += u * u
+		ab += u * v
+		bb += v * v
+	}
+	if aa == 0 || bb == 0 {
+		return math.NaN()
+	}
+	return 1 - ab/math.Sqrt(aa*bb)
+}
+
 // Compare normalized waveforms to remove amplitude decay. Center the
 // multi-cycle fit on the candidate to avoid extrapolating from the cutoff.
 func refinePeriod(x *[Window]float32, edge float64, cycles int, center float64) float64 {
 	target := edge * float64(cycles)
 	lag := int(math.Round(center * float64(cycles)))
-	distance := func(a, b int) float64 {
-		var aa, ab, bb float64
-		for i := range comparison {
-			u, v := float64(x[i+a]), float64(x[i+b])
-			aa += u * u
-			ab += u * v
-			bb += v * v
-		}
-		if aa == 0 || bb == 0 {
-			return math.NaN()
-		}
-		return 1 - ab/math.Sqrt(aa*bb)
-	}
-	mid := (distance(0, lag) + distance(1, lag+1)) / 2
-	p := interpolate(lag, distance(1, lag), mid, distance(0, lag+1), 1+target*edgeWindow) / float64(cycles)
+	mid := (waveformDistance(x, 0, lag) + waveformDistance(x, 1, lag+1)) / 2
+	p := interpolate(lag, waveformDistance(x, 1, lag), mid, waveformDistance(x, 0, lag+1), 1+target*edgeWindow) / float64(cycles)
 	if p > 0 && math.Abs(48000/p-48000/edge) < 5e-8 {
 		return edge
 	}
 	return p
+}
+
+// A strong harmonic also repeats after two or three cycles. Only offer
+// a lower pitch if the longer period matches substantially better.
+// Normalizing the two segments keeps amplitude decay out of the score.
+func lockedCandidate(x *[Window]float32, hz float64) float64 {
+	// Leave headroom above the highest lock (E4) for A4 adjustment
+	// and the one-semitone acceptance window.
+	const maxLockHz = 370
+	const minImprovement = .002
+	if hz < 2*65 || hz > 3*maxLockHz {
+		return 0
+	}
+	period := 48000 / hz
+	best := math.Inf(1)
+	for n := 1; n <= 3; n++ {
+		center := period * float64(n)
+		if center > maxPeriod*(1+octaveTolerance) {
+			break
+		}
+		lag := int(math.Round(center))
+		left, mid, right := waveformDistance(x, 0, lag-1), waveformDistance(x, 0, lag), waveformDistance(x, 0, lag+1)
+		fit := interpolate(lag, left, mid, right, 1+center*octaveTolerance)
+		if fit == 0 {
+			return 0
+		}
+		depth := minimum(left, mid, right)
+		if n > 1 && inRange(fit) && best-depth >= minImprovement && depth <= best*maxRatio {
+			return 48000 / fit
+		}
+		best = min(best, depth)
+		// A near-perfect shorter period cannot justify a correction.
+		if best < minImprovement {
+			return 0
+		}
+	}
+	return 0
 }

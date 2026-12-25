@@ -350,3 +350,39 @@ func TestPitchWhiteNoise(t *testing.T) {
 		}
 	}
 }
+
+func TestPitchLockedCandidate(t *testing.T) {
+	for _, tc := range []struct {
+		harmonic int
+		strength float64
+	}{{2, .05}, {3, .15}} {
+		h := tc.harmonic
+		for _, strength := range []float64{0, tc.strength} {
+			total, bad := 0, 0
+			for _, note := range []int{38, 39, 40, 44, 45, 49, 50, 54, 55, 58, 59, 63, 64} {
+				for _, c := range []float64{-10, -4, 0, 4, 10} {
+					f := 440 * math.Exp2((float64(note-69)+c/100)/12)
+					for i := range 12 {
+						var x [Window]float32
+						for j := range x {
+							a := 2*math.Pi*f*float64(j)/48000 + float64(i)*math.Pi/6
+							x[j] = float32(.1 * (strength*math.Sin(a) + math.Sin(float64(h)*a)))
+						}
+						r := Analyze(&x)
+						total++
+						if strength == 0 && r.Candidate != 0 || strength != 0 && !(math.Abs(1200*math.Log2(r.Candidate/f)) <= 3) {
+							if bad < 2 {
+								t.Logf("f %.2f got %+v", f, r)
+							}
+							bad++
+						}
+					}
+				}
+			}
+			t.Logf("harmonic %d strength %.2f failures %d/%d", h, strength, bad, total)
+			if bad != 0 {
+				t.Fail()
+			}
+		}
+	}
+}
