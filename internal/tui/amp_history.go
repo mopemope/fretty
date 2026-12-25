@@ -15,6 +15,7 @@ type ampState struct {
 	input, output, otherInput, otherOutput int
 	memoryB                                bool
 	edit                                   dsp.Edit
+	pairs                                  fxPairs
 }
 
 type ampHistory struct {
@@ -33,7 +34,7 @@ func (h *ampHistory) onKey(key string, repeat bool) {
 	if key != h.pending {
 		h.pending = ""
 	}
-	if !repeat || (key != "ctrl+z" && key != "ctrl+y") {
+	if !repeat || (key != "ctrl+z" && key != "ctrl+y" && key != h.pending) {
 		h.notice = ""
 	}
 }
@@ -49,7 +50,7 @@ func (p *panel) ampState() ampState {
 		v.Gate.Enabled, v.Gate.Threshold = k.enabled, k.db[0]
 		v.Master.Bass, v.Master.Middle, v.Master.Treble = k.db[1], k.db[2], k.db[3]
 	}
-	return ampState{p.input, p.output, p.otherInput, p.otherOutput, p.memoryB, v}
+	return ampState{p.input, p.output, p.otherInput, p.otherOutput, p.memoryB, v, p.pairs}
 }
 
 // Only a successful change starts a group. Repeated arrows retain the
@@ -91,6 +92,19 @@ func (a *ampState) raisesGain(b *ampState) bool {
 	return false
 }
 
+func (h *ampHistory) confirmGain(key, shortcut string, raises bool) bool {
+	now := time.Now()
+	confirmed := h.pending == key && now.Before(h.until)
+	h.pending = ""
+	h.until = now.Add(2 * time.Second)
+	if raises && !confirmed {
+		h.pending = key
+		h.notice = shortcut + " again to raise gain"
+		return false
+	}
+	return true
+}
+
 func (p *panel) applyHistory(key string) {
 	h := &p.edits
 	from, to := &h.undo, &h.redo
@@ -99,12 +113,10 @@ func (p *panel) applyHistory(key string) {
 		from, to = &h.redo, &h.undo
 		action, shortcut = "Redo", "Ctrl+Y"
 	}
-	now := time.Now()
-	confirmed := h.pending == key && now.Before(h.until)
-	h.pending = ""
-	h.until = now.Add(2 * time.Second)
 	p.editNotice = ""
 	if len(*from) == 0 {
+		h.pending = ""
+		h.until = time.Now().Add(2 * time.Second)
 		h.notice = "Nothing to undo"
 		if key == "ctrl+y" {
 			h.notice = "Nothing to redo"
@@ -115,9 +127,7 @@ func (p *panel) applyHistory(key string) {
 	target := (*from)[i]
 	current := p.ampState()
 	// A grouped gain change can restore dozens of dB in one keystroke.
-	if !p.muted && !confirmed && current.raisesGain(target) {
-		h.pending = key
-		h.notice = shortcut + " again to raise gain"
+	if !h.confirmGain(key, shortcut, !p.muted && current.raisesGain(target)) {
 		return
 	}
 	gainsChanged := current.input != target.input || current.output != target.output
@@ -143,6 +153,7 @@ func (p *panel) applyHistory(key string) {
 			p.publishGains()
 		}
 	}
+	p.pairs = target.pairs
 	p.otherInput, p.otherOutput, p.memoryB = target.otherInput, target.otherOutput, target.memoryB
 	(*from)[i] = nil
 	*from = (*from)[:i]
@@ -153,6 +164,17 @@ func (p *panel) applyHistory(key string) {
 func (a *ampState) changeLabel(b *ampState) string {
 	db := func(name string, x, y int) string { return fmt.Sprintf("%s %+d → %+d dB", name, x, y) }
 	x, y := &a.edit, &b.edit
+	for i, pair := range a.pairs {
+		if pair.b != b.pairs[i].b {
+			return fxNames[i] + " A/B"
+		}
+		if pair.source != b.pairs[i].source {
+			return fxNames[i] + " preset"
+		}
+		if pair != b.pairs[i] {
+			return fxNames[i] + " copy"
+		}
+	}
 	switch {
 	case a.memoryB != b.memoryB:
 		if b.memoryB {

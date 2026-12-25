@@ -45,6 +45,7 @@ func (p *panel) attachAmp(port *AmpPort) {
 	port.toneNext, port.toneRollback = nil, nil
 	if p.tone != nil {
 		p.edits = p.tone.history
+		p.pairs, p.fxPresetState = p.tone.edited.pairs, p.tone.presets
 		if p.tone.leave {
 			p.tone = nil
 		}

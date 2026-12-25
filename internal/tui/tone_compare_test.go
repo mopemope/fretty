@@ -106,6 +106,8 @@ func TestToneCompareRigReturn(t *testing.T) {
 	p.rig.Blocks[0].File = replacement
 	port.resume = p.baseline
 	p.attachAmp(port)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	showKeys(&p, tea.KeyF5, 'a', 'f', 's', 'f', tea.KeyEnter, 'f', tea.KeyDelete, 'y', tea.KeyEsc, tea.KeyEsc)
 	sendLibrary(&p, tea.KeyRight)
 	edited := p.ampState()
 
@@ -141,7 +143,7 @@ func TestToneCompareRigReturn(t *testing.T) {
 	sendLibrary(&p, tea.KeyEsc)
 	reopen(replacement)
 	checkUnsaved(t, p, true)
-	if p.ampState() != edited || !p.chainChanged {
+	if p.ampState() != edited || !p.chainChanged || len(p.presetUndo[0]) != 1 || p.fxBank == nil {
 		t.Fatal("lost B")
 	}
 	sendHistoryKey(&p, 'z')
