@@ -38,11 +38,13 @@ You can tune while muted. `u` turns on dry monitoring. If the display says **No 
 
 At 80×22 or larger, the tuner shows the target note, measured note and adjustment side by side in large characters. An up arrow means raise the pitch, a down arrow means lower it, and a check mark confirms stable tuning. A question mark means check the selected string or lock a target. Choose compact density to keep the small layout.
 
-The tuner reads pitch roughly every 50 ms while visible. The meters still refresh every 100 ms. If you enter while recording, a successful save appears in the title for three seconds. Saving and failure notices stay visible until the status changes. Press `?` to scroll through the last recording paths and any error, including a failed half of a Mix+DI take.
+The tuner checks for new readings about every 50 ms. The meters refresh every 100 ms. The detector reduces broadband noise before estimating pitch. This leaves the input meter and the sound you hear unchanged.
+
+If you enter while recording, a successful save appears in the title for three seconds. Saving and failure notices stay visible until the status changes. Press `?` to scroll through the last recording paths and any error, including a failed half of a Mix+DI take.
 
 Compare **Input** (the measured note) with **Target**. In chromatic mode the target is the nearest note. Near the midpoint between notes, lock a string to see which way to tune. In Guide, lock a string if the tuner cannot choose one. A bracketed string is the current target.
 
-- **In range** means the displayed pitch is within ±3 cents. **◆ OK** requires new readings that stay within that range for at least 160 ms.
+- **In range** means the displayed pitch is within ±3 cents. **◆ OK** requires consecutive readings within that range for at least 160 ms. A missed pitch or a reading outside the range restarts the timer, even between screen updates. Changing the target or A4 also restarts it.
 - **<** or **>** means the difference exceeds the ±50-cent scale. At 100 cents or more, check the string and tuning before adjusting it.
 - **now** indicates clipping in the latest meter interval. **held** marks an earlier peak. Press `r` to clear peaks.
 
@@ -110,7 +112,7 @@ On Amp, `e`, F5 and `t` stop recording when they open an editor or Tuner. Go to 
 
 In Tones or Help, pressing `m` to type a search mutes audio and stops the take. Press Esc to cancel the prompt and keep recording. Opening the Library also stops the take. Its header shows saving, success or failure.
 
-Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, FX, Tuner or Library, quitting or reaching ten minutes. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
+Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, FX, Tuner or Library, quitting or reaching the time limit. The limit is ten minutes for stereo alone and 30 seconds for any take that includes DI. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
 
 For both files in one take, start with **Alt+V**, wait for **REC Mix+DI** and stop with **v**. The stereo mix and dry mono input share a 30-second limit and identical frame boundaries. Look for the same filename stem with `.wav` and `.di.wav`. If only one file is published, check the error for which one succeeded and use `fretty recording list` to locate it.
 
@@ -128,6 +130,7 @@ fretty tui --reamp /path/take.di.wav clean.toml lead.toml --match-loudness --bli
 - Press **u** to loop the entire take. **c** crossfades between two Rigs at the same position. **m** mutes and the next **u** starts from the beginning. Use ←/→ for output and **q** to quit.
 - **--match-loudness** attenuates the rendered loops to a common integrated LUFS target, accounting for estimated true peaks. It needs measurable audio in both loops (at least 400 ms). Without it, common attenuation protects peaks and keeps the level difference. Output gain applies afterwards.
 - **--blind** randomizes A/B per launch and hides names and trim values until **Enter** reveals them. Both options are independent and require two Rigs.
+- For tempo-synced delay, put `--bpm N` last (40–240). Without it, reamp uses the saved rhythm tempo for synced delay. [Offline Rig comparison](rig.md#compare-rigs-and-nam-oversampling) defaults to 120 BPM. Set the same tempo explicitly in both commands to compare results.
 - The loops use saved Rig settings and the configured NAM input reference at 1× with a 5 ms fade at each edge. Device room and rhythm are excluded. Playback ends each loop at the end of the DI, including any silence you recorded. Restart the command to try different settings. No Rig changes or processed files are saved.
 
 ## Personal Tone Profile

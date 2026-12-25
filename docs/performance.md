@@ -64,4 +64,6 @@ Read the destination and changed rows (`-` old, `+` new) before replacing the en
 
 Edits are saved per library under `$XDG_STATE_HOME/fretty/shows/` (fallback `~/.local/state/fretty/shows/`). The file holds up to 128 songs and 128 banks of three scenes, plus MIDI assignments. Rig files remain unchanged. Songs and assigned programs refer to a specific path and Rig revision. If a Rig is moved or overwritten, rescan and register the new revision. Scenes also check the loaded chain and asset hashes.
 
+If you see **State changed on disk**, another session or a restore changed the saved file. FretTTY leaves the newer file in place. Note any unsaved changes, close the stale session and reopen the same library. Check the current values before reapplying edits. This protection also covers Rig slots, favorites and recent selections, which share a separate file from the Show.
+
 An unreadable show disables MIDI control and blocks edits to protect the saved file. Check the state directory and restore a known good copy before restarting.
