@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -355,27 +354,12 @@ func (s *Session) readSelection() error {
 	if err != nil {
 		return err
 	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() > selectionLimit {
-		return errors.New("Invalid state file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, selectionLimit+1))
-	if err != nil {
+	data, err := readState(path, selectionLimit)
+	if err != nil || data == nil {
 		return err
 	}
 	var state selectionFile
-	if len(data) > selectionLimit || json.Unmarshal(data, &state) != nil ||
+	if json.Unmarshal(data, &state) != nil ||
 		len(state.Favorites) > MaxEntries || len(state.Recent) > MaxEntries {
 		return errors.New("Invalid state file")
 	}
@@ -392,6 +376,7 @@ func (s *Session) readSelection() error {
 		}
 		state.Views[tab] = view
 	}
+	s.selectionBase = new(stateRevision(sha256.Sum256(data)))
 	s.selection = state.selection
 	s.queries.restore(state.QueryUndo, state.QueryRedo, validQueryStep)
 	s.restoreEntries(&state)
@@ -403,6 +388,7 @@ func (s *Session) SwitchLibrary(next *Session) error {
 	if err := s.SaveSelection(); err != nil {
 		return err
 	}
+	s.showBase, s.selectionBase = next.showBase, next.selectionBase
 	s.Show, s.ShowError, s.SongIndex, s.PendingSong = next.Show, next.ShowError, 0, 0
 	s.Catalog, s.selection, s.Clock = next.Catalog, next.selection, next.Clock
 	s.queries, s.files, s.offline = next.queries, next.files, next.offline
@@ -548,14 +534,27 @@ func (s *Session) SaveSelection() error {
 	if err != nil {
 		return err
 	}
-	if err := writeState(path, data); err != nil {
+	if err := s.selectionRevision().save(path, data, selectionLimit); err != nil {
 		return err
 	}
 	s.selection.dirty = false
 	return nil
 }
 
+// The single writer advances this shared revision in publication order.
+// Synchronous saves and library switches drain that writer first.
+func (s *Session) selectionRevision() *stateRevision {
+	if s.selectionBase == nil {
+		s.selectionBase = new(stateRevision)
+	}
+	return s.selectionBase
+}
+
 func writeState(path string, data []byte) error {
+	return writeStateBytes(path, append(data, '\n'))
+}
+
+func writeStateBytes(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -565,7 +564,7 @@ func writeState(path string, data []byte) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, err = f.Write(append(data, '\n'))
+	_, err = f.Write(data)
 	if err == nil {
 		// Recovery drafts must not reappear empty after a crash.
 		err = f.Sync()

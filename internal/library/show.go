@@ -5,8 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -222,33 +220,19 @@ func (s *Session) loadShow() error {
 	if err != nil {
 		return err
 	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() > showLimit {
-		return errors.New("Invalid show file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, showLimit+1))
-	if err != nil {
+	data, err := readState(path, showLimit)
+	if err != nil || data == nil {
 		return err
 	}
 	var file showFile
-	if len(data) > showLimit || json.Unmarshal(data, &file, json.RejectUnknownMembers(true)) != nil || file.Version != 1 {
+	if json.Unmarshal(data, &file, json.RejectUnknownMembers(true)) != nil || file.Version != 1 {
 		return errors.New("Invalid show file")
 	}
 	show := file.Show
 	if err := show.validate(); err != nil {
 		return err
 	}
+	s.showBase = sha256.Sum256(data)
 	s.Show = show
 	return nil
 }
@@ -273,7 +257,7 @@ func (s *Session) SaveShow(next Show) error {
 	if len(data) >= showLimit {
 		return errors.New("Show too large")
 	}
-	if err := writeState(path, data); err != nil {
+	if err := s.showBase.save(path, data, showLimit); err != nil {
 		return err
 	}
 	s.Show = next
