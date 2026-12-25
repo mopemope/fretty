@@ -87,8 +87,12 @@ func TestPanelTuner(t *testing.T) {
 	}
 }
 
+func tunerWithinRange(view string) bool {
+	return strings.Contains(view, "In range") || strings.Contains(view, "OK")
+}
+
 func TestTunerRows(t *testing.T) {
-	for c, want := range map[float64]string{-3.1: "Flat", -3: "OK", 3: "OK", 3.1: "Sharp"} {
+	for c, want := range map[float64]string{-10: "Flat", -3.1: "Fine tune", -3: "In range", 3: "In range", 3.1: "Fine tune", 10: "Sharp"} {
 		value := tunerHint(c)
 		if !strings.Contains(value, want) {
 			t.Error(value)
@@ -114,14 +118,14 @@ func TestTunerExpiryBetweenTicks(t *testing.T) {
 		result = tuner.Reading{Generation: m.Generation(), At: time.Now(), Pitch: tuner.Pitch{Note: "A4", Hz: 440}}
 		time.Sleep(240 * time.Millisecond)
 		send(meterTick{})
-		if !strings.Contains(ansi.Strip(p.View().Content), "Pitch A4") {
+		if !strings.Contains(ansi.Strip(p.View().Content), "Input A4") {
 			t.Fatal("missing pitch")
 		}
 		time.Sleep(10 * time.Millisecond)
 		// A key can trigger a redraw before another meter tick arrives.
 		send(tea.KeyPressMsg{Code: 'u'})
 		view := p.View().Content
-		if strings.Contains(ansi.Strip(view), "Pitch A4") || !strings.Contains(view, "one string") || !strings.Contains(view, "Live") {
+		if strings.Contains(ansi.Strip(view), "Input A4") || !strings.Contains(view, "one string") || !strings.Contains(view, "Live") {
 			t.Fatal(view)
 		}
 	})
@@ -157,24 +161,24 @@ func TestTunerTargets(t *testing.T) {
 	for i, hz := range []float64{329.628, 246.942, 195.998, 146.832, 110, 82.407, 73.416} {
 		key([]rune("123456d")[i])
 		pitch = tuner.Pitch{Note: []string{"E4", "B3", "G3", "D3", "A2", "E2", "D2"}[i], Hz: hz}
-		check("OK", "─●─")
+		check("In range", "─●─")
 	}
 	key('6')
-	check("S6  E2", "D2", "-200.0", "Tune up", "− ●")
+	check("S6  E2", "D2", "-200.0", "Check string", "− <")
 	pitch = tuner.Pitch{Note: "E2", Hz: 82.407}
 	key('d')
-	check("S6  D2", "+200.0", "Tune down", "● +")
+	check("S6  D2", "+200.0", "Check string", "> +")
 	pitch = tuner.Pitch{Note: "F6", Hz: 1399.99}
 	for _, size := range []tea.WindowSizeMsg{{Width: 38, Height: 10}, {Width: 39, Height: 12}, {Width: 38, Height: 14}, {Width: 80, Height: 24}} {
 		send(size)
-		check("Check string and target", "Pitch F6", "Drop D")
+		check("Check string and target", "Input F6", "Drop D")
 		if p.height >= 14 {
 			check("6:D2")
 		}
 	}
 	pitch = tuner.Pitch{Note: "A2", Hz: 110}
 	key('0')
-	check("Auto", "OK", "6:E2")
+	check("Auto", "In range", "6:E2")
 	key(tea.KeyDown)
 	key(tea.KeyRight)
 	key('6')
@@ -187,10 +191,10 @@ func TestTunerTargets(t *testing.T) {
 	key('t')
 	check("Auto")
 	pitch.Hz = 110 * math.Exp2(3.04/1200)
-	check("+3.0 cents", "OK", "─●─")
+	check("+3.0 cents", "In range", "─●─")
 	pitch.Hz = 110 * math.Exp2(-3.06/1200)
 	send(meterTick{}) // Two new readings move the three-point median.
-	check("-3.1 cents", "Tune up")
+	check("-3.1 cents", "Fine tune")
 	key('6')
 	key('t')
 	key('t')
@@ -210,15 +214,20 @@ func TestTunerGuide(t *testing.T) {
 		send(size)
 		key('b')
 		key('t')
-		check := func(ok bool, want ...string) {
+		check := func(inRange bool, want ...string) {
 			t.Helper()
 			now = now.Add(100 * time.Millisecond)
 			send(meterTick{})
 			view := ansi.Strip(p.View().Content)
-			if strings.Contains(view, "OK") != ok || !m.Muted() || !m.Bypassed() || p.input != -12 || p.output != -6 || p.clicking || p.click.BPM != 120 {
+			if tunerWithinRange(view) != inRange || !m.Muted() || !m.Bypassed() || p.input != -12 || p.output != -6 || p.clicking || p.click.BPM != 120 {
 				t.Fatal(view)
 			}
-			for _, s := range append(want, "Muted", "Pitch "+pitch.Note, "Target", "F6", "0 Chromatic", "1–6", "d Drop D", "m Mute", "u Unmute", "t Back", "q Quit") {
+			if size.Height == 10 && p.clipHint() != "" {
+				want = append(want, "0 Auto", "r Clear")
+			} else {
+				want = append(want, "0 Chromatic", "d S6 D2")
+			}
+			for _, s := range append(want, "Muted", "Input "+pitch.Note, "Target", "F6", "1–6", "m Mute", "u Unmute", "t Back", "q Quit") {
 				if !strings.Contains(view, s) {
 					t.Fatalf("missing %q\n%s", s, view)
 				}
@@ -234,7 +243,7 @@ func TestTunerGuide(t *testing.T) {
 		}
 		check(true, "Chromatic Auto  D2", "+0.0 cents")
 		key('6')
-		check(false, "Standard Fixed  S6  E2", "-200.0 cents", "Tune up", "− ●")
+		check(false, "Standard Fixed  S6  E2", "-200.0 cents", "Check string", "− <")
 		key(tea.KeyF6)
 		send(tea.KeyPressMsg{Code: tea.KeyF6, IsRepeat: true})
 		check(false, "Standard Guide", "Select a string")
@@ -285,10 +294,10 @@ func TestTunerGuide(t *testing.T) {
 		m.PublishPeaks(dsp.Peaks{Input: 1, Output: 1})
 		key('d')
 		pitch = tuner.Pitch{Note: "C#6", Hz: 440 * math.Exp2(16.0/12)}
-		check(false, "S6  D2", "+4700.0 cents", "● +", "CLIP")
+		check(false, "S6  D2", "+4700.0 cents", "> +", "CLIP")
 		key('1')
 		pitch = tuner.Pitch{Note: "C2", Hz: 440 * math.Exp2(-33.0/12)}
-		check(false, "S1  E4", "-2800.0 cents", "− ●")
+		check(false, "S1  E4", "-2800.0 cents", "− <")
 	}
 }
 
@@ -311,10 +320,10 @@ func TestTunerHistory(t *testing.T) {
 		r = tuner.Reading{At: now, Generation: p.generation, Pitch: tuner.Pitch{Note: note, Hz: base * math.Exp2(cents/1200), Cents: cents}}
 		send(meterTick{})
 	}
-	check := func(ok bool, want ...string) {
+	check := func(inRange bool, want ...string) {
 		t.Helper()
 		view := ansi.Strip(p.View().Content)
-		if strings.Contains(view, "OK") != ok {
+		if tunerWithinRange(view) != inRange {
 			t.Fatal(view)
 		}
 		for _, s := range want {
@@ -387,12 +396,12 @@ func TestTunerTargetRejectsPendingReading(t *testing.T) {
 	send(tea.KeyPressMsg{Code: tea.KeyF6})
 	now = now.Add(30 * time.Millisecond)
 	send(meterTick{})
-	if view := ansi.Strip(p.View().Content); strings.Contains(view, "OK") || strings.Contains(view, "Pitch D2") {
+	if view := ansi.Strip(p.View().Content); tunerWithinRange(view) || strings.Contains(view, "Input D2") {
 		t.Fatalf("pre-selection reading used for the new target\n%s", view)
 	}
 	r.At = now
 	send(meterTick{})
-	if view := ansi.Strip(p.View().Content); !strings.Contains(view, "OK") || !strings.Contains(view, "S6  D2") {
+	if view := ansi.Strip(p.View().Content); !tunerWithinRange(view) || !strings.Contains(view, "S6  D2") {
 		t.Fatal(view)
 	}
 }
@@ -436,10 +445,10 @@ func TestTunerReference(t *testing.T) {
 		r = tuner.Reading{Generation: p.generation, At: now, Pitch: tuner.PitchAt(hz, 440)}
 		send(meterTick{})
 	}
-	check := func(ok bool, want ...string) {
+	check := func(inRange bool, want ...string) {
 		t.Helper()
 		view := ansi.Strip(p.View().Content)
-		if !m.Muted() || strings.Count(view, "\n") != 9 || strings.Contains(view, "OK") != ok {
+		if !m.Muted() || strings.Count(view, "\n") != 9 || tunerWithinRange(view) != inRange {
 			t.Fatal(view)
 		}
 		for _, line := range strings.Split(view, "\n") {
@@ -447,7 +456,7 @@ func TestTunerReference(t *testing.T) {
 				t.Fatal(line)
 			}
 		}
-		for _, s := range append(want, "Muted", "F7−", "F8+", "F9=440 Hz", "F6", "1–6", "d Drop D", "m Mute", "u Unmute", "t Back", "q Quit") {
+		for _, s := range append(want, "Muted", "F7−", "F8+", "F9=440 Hz", "F6", "1–6", "d S6 D2", "m Mute", "u Unmute", "t Back", "q Quit") {
 			if !strings.Contains(view, s) {
 				t.Fatalf("missing %q\n%s", s, view)
 			}
@@ -466,7 +475,7 @@ func TestTunerReference(t *testing.T) {
 	send(meterTick{})
 	check(false, "A4=442 Hz", "one string")
 	read(440)
-	check(false, "Pitch A4", "440.00 Hz", "-7.9 cents", "Tune up")
+	check(false, "Input A4", "440.00 Hz", "-7.9 cents", "Tune up")
 	read(442)
 	check(true, "A4=442 Hz", "442.00 Hz", "+0.0 cents")
 	key('5')
@@ -481,7 +490,7 @@ func TestTunerReference(t *testing.T) {
 		key(tea.KeyF7)
 	}
 	read(108)
-	check(true, "A4=432 Hz", "Pitch A2", "108.00 Hz", "+0.0 cents")
+	check(true, "A4=432 Hz", "Input A2", "108.00 Hz", "+0.0 cents")
 	key(tea.KeyF6)
 	read(108)
 	check(true, "S5  A2", "+0.0 cents")
@@ -499,12 +508,12 @@ func TestTunerReference(t *testing.T) {
 	}
 	key('0')
 	read(450)
-	check(false, "A4=430 Hz", "Pitch A#4", "450.00 Hz")
+	check(false, "A4=430 Hz", "Input A#4", "450.00 Hz")
 	for range 22 {
 		key(tea.KeyF8)
 	}
 	read(450)
-	check(true, "A4=450 Hz", "Pitch A4")
+	check(true, "A4=450 Hz", "Input A4")
 	key(tea.KeyF8)
 	check(true, "A4=450 Hz")
 	key(tea.KeyF9)

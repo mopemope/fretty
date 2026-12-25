@@ -5,6 +5,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 func TestTunerFade(t *testing.T) {
@@ -300,6 +302,45 @@ func TestTunerNAMHistory(t *testing.T) {
 		want *= 1 - float32(239)/240
 		if !bytes.Equal(out, pcm(want, want)) || r.fault.Load() != 0 {
 			t.Fatal("history", muted, out)
+		}
+	}
+}
+
+func TestTunerInputLevel(t *testing.T) {
+	r, err := newBypassRoute(1, 0, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &analysis{}
+	r.analysis = a
+	gen := r.active.Load().ToggleTuner()
+	now := time.Unix(100, 0)
+	for _, tc := range []struct {
+		hz, amplitude, dc float64
+		level             tuner.InputLevel
+		pitched           bool
+	}{
+		{0, 0, 0, tuner.Silent, false},
+		{110, .001, .125, tuner.Weak, false}, // DC offset must not hide a low AC level.
+		{50, .125, 0, tuner.Present, false},  // below the detector's pitch range
+		{110, .125, 0, tuner.Present, true},
+	} {
+		for i := range 6 {
+			var x [512]float32
+			for j := range x {
+				x[j] = float32(tc.dc + tc.amplitude*math.Sin(2*math.Pi*tc.hz*float64(512*i+j)/48000))
+			}
+			out := make([]byte, 512*8)
+			r.data(out, pcm(x[:]...), 512)
+			if !bytes.Equal(out, make([]byte, len(out))) {
+				t.Fatal("audible while muted")
+			}
+		}
+		now = now.Add(64 * time.Millisecond)
+		a.update(now)
+		got := a.latest()
+		if got.Level != tc.level || got.Generation != gen || (got.Hz > 0) != tc.pitched {
+			t.Fatal(tc, got)
 		}
 	}
 }

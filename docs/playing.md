@@ -34,11 +34,19 @@ In the wide Play view, follow the tempo and highlighted beat while the rhythm ru
 
 Press `t` with real input. The tuner stops recording and rhythm. If unmuted, you hear dry guitar with the current gains. Press `t` again or Esc to return. The same Amp remembers your tuning and string.
 
+You can tune while muted. `u` turns on dry monitoring. If the display says **No signal**, check the input and channel. For **Signal too low**, pluck one string more firmly. For **No clear pitch**, mute the other strings and try again.
+
+Compare **Input** (the measured note) with **Target**. In chromatic mode the target is the nearest note. Near the midpoint between notes, lock a string to see which way to tune. In Guide, lock a string if the tuner cannot choose one. A bracketed string is the current target.
+
+- **In range** means the displayed pitch is within ±3 cents. **◆ OK** requires new readings that stay within that range for at least 160 ms.
+- **<** or **>** means the difference exceeds the ±50-cent scale. At 100 cents or more, check the string and tuning before adjusting it.
+- **now** indicates clipping in the latest meter interval. **held** marks an earlier peak. Press `r` to clear peaks.
+
 | Key | Action |
 |---|---|
 | F6 | Open the guide and cycle through standard, Drop D and half-step down. |
-| `d` | Select Drop D. |
-| `1`–`6` | Lock to one string. |
+| `d` | Lock just string 6 to D2. The set stays unchanged. For example, in Standard, pressing `6` afterwards targets E2 again. |
+| `1`–`6` | Lock to one string in the current set. |
 | `0` | Return to chromatic mode. |
 | F7 / F8 / F9 | Lower or raise A4 within 430–450 Hz, or reset to 440 Hz. |
 
