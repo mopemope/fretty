@@ -87,12 +87,13 @@ func (p panel) ampUnsaved() bool {
 // Keep the header marker and the discard summary in sync.
 func (p panel) changedControls() ampChanges {
 	b := p.baseline
-	if b == nil || p.demoTick != nil && p.demoNoAmp && p.demoCab == "" && len(p.demoPedals) == 0 {
+	if b == nil || p.demoTick != nil && !p.hasFXSource() {
 		return ampChanges{}
 	}
 	changes := ampChanges{input: p.input != b.input, output: p.output != b.output, memory: p.savedGainMemory() != b.memory}
 	if p.demoTick != nil {
 		d := b.demo
+		changes.fx = p.demoFX.WithDefaults() != d.fx.WithDefaults()
 		changes.knobs = p.demoKnobs != d.knobs
 		changes.stages = p.demoStages != d.stages || p.demoCab != d.cab || p.demoNoAmp != d.noAmp ||
 			!p.demoNoAmp && p.demoIndex != d.index || p.demoPre != d.pre || !slices.Equal(p.demoPedals, d.pedals)

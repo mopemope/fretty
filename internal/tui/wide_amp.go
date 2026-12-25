@@ -120,8 +120,8 @@ func (p panel) wideSound(w, room int) []string {
 		}
 	}
 	lines = append(lines, knobs...)
-	if p.hasEffects && p.demoTick == nil && !p.controls.Bypassed() && len(lines) < room {
-		fx := p.controls.Settings().FX
+	if p.hasFXSource() && !p.controls.Bypassed() && len(lines) < room {
+		fx := p.stageSettings().FX
 		before, after := "", ""
 		if fx.Delay.Pre {
 			before = " → Delay " + on(fx.Delay.Enabled)

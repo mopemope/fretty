@@ -88,6 +88,7 @@ type panel struct {
 	stageMix                 stageMixFocus
 	demoCab                  string
 	demoKnobs                knobSettings
+	demoFX                   dsp.FX
 	demoSaved                []demoSnapshot
 	demoSource               string
 	baseline                 *ampBaseline

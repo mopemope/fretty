@@ -65,7 +65,7 @@ func (p *panel) editKey(key string) bool {
 		}
 		e.field = (e.field + n + d) % n
 	case "left", "right":
-		v := p.controls.Settings()
+		v := p.stageSettings()
 		if e.page == 3 && e.field == 4 && cutBand(v.Blocks[e.block].EQ.Bands[e.band]) {
 			e.editNotice = ""
 			return true
@@ -77,7 +77,13 @@ func (p *panel) editKey(key string) bool {
 		}
 		e.parameter(&v, d)
 		// Out-of-range steps leave the currently published snapshot unchanged.
-		if err := p.controls.UpdateLiveEffects(v); err != nil {
+		if p.demoTick != nil {
+			if v.FX.Validate() != nil {
+				e.editNotice = "Out of range, unchanged"
+				return true
+			}
+			p.demoFX = v.FX
+		} else if err := p.controls.UpdateLiveEffects(v); err != nil {
 			e.editNotice = effectNotice(err, "Out of range, unchanged")
 			return true
 		}
@@ -207,10 +213,10 @@ func (e editor) fieldCount() int {
 func (p panel) editRows(w, available int) []string {
 	bpm := p.controls.DelayTempo()
 	if w < wideBody || p.baseline == nil || p.chainChanged || available <= p.fieldCount() {
-		return p.fieldRows(w, available, p.controls.Settings(), bpm)
+		return p.fieldRows(w, available, p.stageSettings(), bpm)
 	}
 	width := (w - 3) / 2
-	current := append([]string{section("CURRENT", width)}, p.fieldRows(width, available-1, p.controls.Settings(), bpm)...)
+	current := append([]string{section("CURRENT", width)}, p.fieldRows(width, available-1, p.stageSettings(), bpm)...)
 	base := append([]string{section("BASELINE", width)}, p.fieldRows(width, available-1, p.baseline.edit, bpm)...)
 	return joinPanes(current, base, width, width)
 }

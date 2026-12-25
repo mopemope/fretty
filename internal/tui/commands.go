@@ -109,7 +109,7 @@ func (p panel) commands() []commandItem {
 		}
 	}
 	if p.canEditFX() {
-		fx := p.controls.Settings().FX
+		fx := p.stageSettings().FX
 		for i, name := range fxNames {
 			e := editor{page: delayPage + i}
 			for j := range e.fieldCount() {

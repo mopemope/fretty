@@ -86,3 +86,63 @@ func TestFXMinimumAndSavedTime(t *testing.T) {
 		t.Fatal(changes)
 	}
 }
+
+func TestDemoFX(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	keys := func(keys ...rune) {
+		t.Helper()
+		for _, k := range keys {
+			if sendLibrary(&p, k) != nil {
+				t.Fatal("unexpected IO")
+			}
+		}
+	}
+	keys(tea.KeyF5)
+	panelView(t, p, "Digital Delay", "Delay  OFF")
+	keys(tea.KeyRight)
+	panelView(t, p, "Delay  ON", "Unsaved")
+	sendHistoryKey(&p, 'z')
+	if p.ampUnsaved() {
+		t.Fatal("undo did not restore clean demo")
+	}
+	sendHistoryKey(&p, 'y')
+	keys(tea.KeyDown, tea.KeyDown, '=', '4', '0', '0', tea.KeyEnter)
+	keys(tea.KeyF5, tea.KeyRight, tea.KeyF5, tea.KeyRight, tea.KeyEsc)
+	want := p.ampState().edit.FX
+	if !want.Delay.Enabled || want.Delay.TimeMS != 400 || !want.Compressor.Enabled || !want.Chorus.Enabled || len(p.saveChanges()) < 4 {
+		t.Fatal(want, p.saveChanges())
+	}
+	keys('S', 'F', 'X', tea.KeyEnter, 'o', tea.KeyEnter)
+	if p.ampState().edit.FX != (dsp.FX{}) {
+		t.Fatal("FX leaked into standalone NAM")
+	}
+	keys(tea.KeyF5)
+	panelView(t, p, "Delay  OFF")
+	keys(tea.KeyEsc, 'o', tea.KeyEnd, tea.KeyEnter)
+	if p.ampUnsaved() || p.ampState().edit.FX != want || p.controls.Settings().FX != (dsp.FX{}) {
+		t.Fatal("demo recall or dry meter state", p.ampState().edit.FX)
+	}
+}
+
+func TestDemoFXLimits(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	for _, key := range []rune{tea.KeyF5, tea.KeyDown, tea.KeyDown} {
+		sendLibrary(&p, key)
+	}
+	if p.applyNumber("1501", 0) == "" || p.ampUnsaved() {
+		t.Fatal("invalid time changed the demo")
+	}
+	if err := p.applyNumber("1500", 0); err != "" {
+		t.Fatal(err)
+	}
+	sendLibrary(&p, tea.KeyRight)
+	if p.demoFX.Delay.TimeMS != 1500 || p.editNotice == "" {
+		t.Fatal("arrow exceeded delay limit")
+	}
+	sendHistoryKey(&p, 'z')
+	if p.ampUnsaved() {
+		t.Fatal("rejected step entered undo history")
+	}
+}
