@@ -111,6 +111,13 @@ func (a *analysis) update(now time.Time) {
 			return
 		}
 		reading.Generation, reading.At = a.gen, now
+		// Publish a bounded immutable snapshot so slower UI polls can
+		// replay every decision, including undetected pitches.
+		reading.Previous = new(tuner.History)
+		if prev := a.result.Load(); prev != nil {
+			reading.Previous[0].At, reading.Previous[0].Hz = prev.At, prev.Hz
+			copy(reading.Previous[1:], prev.Previous[:])
+		}
 		a.result.Store(&reading)
 		// Keep sample cadence despite variable callback and polling sizes.
 		if a.next == 0 {

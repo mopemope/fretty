@@ -318,3 +318,35 @@ func TestPitchReference(t *testing.T) {
 		}
 	}
 }
+
+func TestPitchWhiteNoise(t *testing.T) {
+	for _, snr := range []float64{20, 12} {
+		rng := rand.New(rand.NewPCG(23, 17))
+		sigma := .075 * math.Pow(10, -snr/20) / math.Sqrt2
+		outside, total := 0, 0
+		for _, note := range []int{38, 40, 45, 50, 55, 59, 64} {
+			for _, c := range []float64{-10, 0, 10} {
+				hz := 440 * math.Exp2((float64(note-69)+c/100)/12)
+				for i := range 8 {
+					x := signal(hz, float64(i)*math.Pi/4, 0)
+					for j := range x {
+						x[j] += float32(sigma * rng.NormFloat64())
+					}
+					raw := x
+					r := Analyze(&x)
+					if x != raw || r.Level != Present || !(r.Hz > 0) {
+						t.Fatalf("SNR %g Hz %g: %+v", snr, hz, r)
+					}
+					if math.Abs(1200*math.Log2(r.Hz/hz)) > 3 {
+						outside++
+					}
+					total++
+				}
+			}
+		}
+		t.Logf("SNR %g dB: %d/%d errors over 3 cents", snr, outside, total)
+		if (snr == 20 && outside != 0) || outside*10 > total {
+			t.Error("expected all 20 dB and at least 90% of 12 dB estimates within 3 cents")
+		}
+	}
+}

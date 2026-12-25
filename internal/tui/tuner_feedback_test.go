@@ -265,3 +265,61 @@ func TestTunerUIInputExpiry(t *testing.T) {
 	applyPackMessage(&s.panel, meterTick{})
 	panelView(t, s.panel, "Waiting for input")
 }
+
+func TestTunerBetweenPolls(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		ratio  float64
+		wantOK bool
+	}{
+		{"continuous", 1, true},
+		{"lost pitch", 0, false},
+		{"excursion", math.Exp2(10.0 / 1200), false},
+		{"worker reset", 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTuningScreen()
+			for range 3 {
+				s.read(0)
+			}
+			panelView(t, s.panel, "OK")
+			h := new(tuner.History)
+			if tc.name != "worker reset" {
+				h[1].At, h[1].Hz = s.now, s.sample.Hz
+				h[0].At, h[0].Hz = s.now.Add(40*time.Millisecond), s.sample.Hz*tc.ratio
+			}
+			s.now = s.now.Add(80 * time.Millisecond)
+			s.sample.At, s.sample.Previous = s.now, h
+			for range 2 {
+				applyPackMessage(&s.panel, meterTick{})
+				if strings.Contains(s.View().Content, "OK") != tc.wantOK {
+					t.Fatal(s.View().Content)
+				}
+			}
+			if !tc.wantOK && !s.inRangeSince.Equal(s.now) {
+				t.Fatal("confirmation did not restart")
+			}
+			s.read(0)
+			s.read(0)
+			panelView(t, s.panel, "OK")
+		})
+	}
+}
+
+func TestTunerHistoryAfterTargetChange(t *testing.T) {
+	s := newTuningScreen()
+	s.read(0)
+	sendLibrary(&s.panel, '6')
+	cutoff := s.now
+	h := new(tuner.History)
+	for i := range h {
+		h[i].At = cutoff.Add(time.Duration(2-i) * 40 * time.Millisecond)
+		h[i].Hz = s.sample.Hz
+	}
+	s.now = cutoff.Add(120 * time.Millisecond)
+	s.sample.At, s.sample.Previous = s.now, h
+	applyPackMessage(&s.panel, meterTick{})
+	if !s.inRangeSince.Equal(h[1].At) || strings.Contains(s.View().Content, "OK") {
+		t.Fatalf("expected confirmation to start at first post-change reading, got %v", s.inRangeSince)
+	}
+}
