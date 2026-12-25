@@ -136,7 +136,9 @@ func (p panel) helpHeader(w int, state string) []string {
 	} else if ansi.StringWidth(lines[0]+"  / Find") <= w {
 		lines[0] += "  / Find"
 	}
-	lines = append(lines, p.recordingLines(w)...)
+	if !p.tuning() {
+		lines = append(lines, p.recordingLines(w)...)
+	}
 	if hint := p.clipHint(); hint != "" {
 		lines = append(lines, "CLIP "+hint)
 	}
@@ -159,6 +161,9 @@ func (p panel) helpBody(w int) []string {
 		}
 		lines = append(lines, "Esc Quit", play, "←→ Output  0 Reset  r Clear peaks", "Live gain increase: 0 twice in 2s")
 	case p.tuning():
+		if p.helpSearch == nil {
+			lines = append(lines, p.tunerRecordingDetails()...)
+		}
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide / Next set  0 Chromatic",
 			"1–6 Lock string in current set", "d S6 D2 only · keeps current set",
 			"F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks",

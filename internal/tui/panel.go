@@ -48,6 +48,7 @@ type panel struct {
 	nextRig           string
 	midiUnavailable   bool
 	peaksClearedUntil time.Time
+	tunerSavedUntil   time.Time
 
 	menuOpen   bool
 	menuIndex  int
@@ -431,6 +432,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p.finishTone3000(msg)
 	case libraryResult:
 		return p.finishLibrary(msg)
+	case *tunerTick:
+		if msg != nil && msg == p.midpoint && p.tuning() && msg.generation == p.generation {
+			p.midpoint = nil
+			p.updatePitch(p.latest())
+		}
+		return p, nil
 	case meterTick:
 		if p.expiringNotice != "" && time.Now().After(p.noticeDeadline) {
 			if p.saveNotice == p.expiringNotice {
@@ -478,8 +485,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.demoTick != nil {
 			p.demoTick()
 		}
+		var pitchTick tea.Cmd
 		if p.tuning() {
 			p.updatePitch(p.latest())
+			if !p.help && !p.small() && !p.blurred {
+				pitchTick = p.nextTunerTick()
+			} else {
+				p.midpoint = nil
+			}
 		}
 		p.current = p.controls.TakePeaks()
 		p.reductionDB = p.controls.TakeGainReductionDB()
@@ -498,8 +511,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.aiTicks++
 			if p.aiTicks == 30 {
 				p.aiTicks = -1
-				return p, tea.Batch(nextMeterTick(), p.pollAI())
+				return p, tea.Batch(nextMeterTick(), pitchTick, p.pollAI())
 			}
+		}
+		if pitchTick != nil {
+			return p, tea.Batch(nextMeterTick(), pitchTick)
 		}
 		return p, nextMeterTick()
 	case tea.WindowSizeMsg:
@@ -1277,6 +1293,9 @@ func (p panel) wideDashboard() bool {
 func (p panel) contentWidth() int {
 	// Keep the last terminal column clear. Preserve the minimum editor width
 	// and the two-pane breakpoint even when only a left rail fits.
+	if p.largeTuner() {
+		return min(115, p.width-5)
+	}
 	wide := p.chooser != nil || p.browser != nil && p.browser.pack != nil && p.browser.details == nil
 	if b := p.browser; p.rigSlots == nil && b != nil && b.visible && b.showList() && !p.tuning() && p.comparison == nil {
 		wide = true
@@ -1390,9 +1409,7 @@ func (p panel) renderView() tea.View {
 		return v
 	}
 	if p.tuning() {
-		lines := p.tunerLines(w, state)
-		p.recordingNotice(lines, w)
-		v.SetContent(p.layout(lines))
+		v.SetContent(p.layout(p.tunerLines(w, state)))
 		return v
 	}
 	if p.rigSlots != nil {

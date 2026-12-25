@@ -36,6 +36,10 @@ Press `t` with real input. The tuner stops recording and rhythm. If unmuted, you
 
 You can tune while muted. `u` turns on dry monitoring. If the display says **No signal**, check the input and channel. For **Signal too low**, pluck one string more firmly. For **No clear pitch**, mute the other strings and try again.
 
+At 80×22 or larger, the tuner shows the target note, measured note and adjustment side by side in large characters. An up arrow means raise the pitch, a down arrow means lower it, and a check mark confirms stable tuning. A question mark means check the selected string or lock a target. Choose compact density to keep the small layout.
+
+The tuner reads pitch roughly every 50 ms while visible. The meters still refresh every 100 ms. If you enter while recording, a successful save appears in the title for three seconds. Saving and failure notices stay visible until the status changes. Press `?` to scroll through the last recording paths and any error, including a failed half of a Mix+DI take.
+
 Compare **Input** (the measured note) with **Target**. In chromatic mode the target is the nearest note. Near the midpoint between notes, lock a string to see which way to tune. In Guide, lock a string if the tuner cannot choose one. A bracketed string is the current target.
 
 - **In range** means the displayed pitch is within ±3 cents. **◆ OK** requires new readings that stay within that range for at least 160 ms.

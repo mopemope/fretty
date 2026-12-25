@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/tuner"
 )
@@ -30,7 +31,19 @@ var tunings = [...]struct {
 	{"Half down", [6]int{63, 58, 54, 49, 44, 39}},
 }
 
+// Schedule a single pitch-only read halfway to the next meter tick.
+// Never start a second repeating timer. Only the last issued token is
+// valid, even if a slow redraw or a new tuner session delays delivery.
+type tunerTick struct{ generation uint64 }
+
+func (p *panel) nextTunerTick() tea.Cmd {
+	tick := &tunerTick{generation: p.generation}
+	p.midpoint = tick
+	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg { return tick })
+}
+
 type tunerDisplay struct {
+	midpoint     *tunerTick
 	set, target  int
 	stringNo     int
 	seen         time.Time
@@ -279,25 +292,50 @@ func (p panel) tunerClipHint(w int) string {
 	return clip
 }
 
+func (p panel) tunerHeader(w int, state string) (string, bool) {
+	title := fmt.Sprintf("TUNER / DRY  A4=%d Hz", p.tunerA4)
+	if notice := p.tunerRecordingNotice(); notice != "" {
+		title += " · " + notice
+		if ansi.StringWidth(title+" "+state) > w {
+			// Drop decoration first. Even the longest partial failure
+			// fits beside the reference and mute state at 38 columns.
+			state = "Live"
+			if p.muted {
+				state = "Muted"
+			}
+			title = fmt.Sprintf("TUNER / DRY A4=%d %s", p.tunerA4, notice)
+			if ansi.StringWidth(title+" "+state) > w {
+				title = strings.TrimPrefix(title, "TUNER / ")
+			}
+		}
+		if p.canHelp() && ansi.StringWidth(title+"  ? Details "+state) <= w {
+			title += "  ? Details"
+		}
+	}
+	listening := p.muted && ansi.StringWidth(title+" · Listening "+state) <= w
+	if listening {
+		title += " · Listening"
+	}
+	gap := w - ansi.StringWidth(title) - ansi.StringWidth(state)
+	return "\x1b[1m" + title + "\x1b[0m" + strings.Repeat(" ", max(0, gap)) + state, listening
+}
+
 func (p panel) tunerLines(w int, state string) []string {
 	center := func(s string) string {
 		return strings.Repeat(" ", max(0, (w-ansi.StringWidth(s))/2)) + s
 	}
-	header := fmt.Sprintf("TUNER / DRY  A4=%d Hz", p.tunerA4)
-	showListening := p.muted && ansi.StringWidth(header+" · Listening "+state) <= w
-	if showListening {
-		header += " · Listening"
-	}
+	header, showListening := p.tunerHeader(w, state)
 	pitch := p.displayedPitch()
 	label, n := p.tunerTarget(pitch, w)
 	lines := []string{
-		"\x1b[1m" + header + "\x1b[0m" + strings.Repeat(" ", max(0, w-ansi.StringWidth(header)-ansi.StringWidth(state))) + state,
+		header,
 		center("\x1b[36mTarget  " + label + "\x1b[0m"),
 	}
 	if p.height >= 14 {
 		lines = append(lines, center(p.stringRow(n, w)), section("PITCH", w))
 	}
 
+	measured := pitch.Note
 	var value, hint string
 	stable := false
 	if pitch.Hz == 0 {
@@ -323,6 +361,9 @@ func (p panel) tunerLines(w int, state string) []string {
 				hint = tunerHint(pitch.Cents)
 			}
 		}
+	}
+	if p.largeTuner() {
+		lines = append(lines, p.tunerReadout(w, n, measured, pitch, stable)...)
 	}
 	lines = append(lines, center(value))
 	if p.height >= 12 {
@@ -380,39 +421,48 @@ func (p panel) tunerLines(w int, state string) []string {
 	if ansi.StringWidth(shortcuts) > w {
 		shortcuts = "F7− F8+ F9=440 Hz d S6 D2 t Back"
 	}
-	// A preview needs its own return instructions on compact terminals.
-	if p.take.Path != "" && p.take.Err == nil && !p.take.Busy() && p.recorder != nil && (p.browser == nil || p.browser.session.Return == nil) {
-		saved := p.recordingLines(w)
-		if len(lines)+3 > p.height {
-			path := cleanLabel(p.take.Path)
-			lines = append(lines, ansi.TruncateLeft(path, max(0, ansi.StringWidth(path)-w+1), "…"))
-		} else {
-			lines = append(lines, saved[1:]...)
-		}
-		if len(lines)+2 <= p.height {
-			lines = append(lines, saved[0])
-		}
-	}
 	if b := p.browser; b != nil && b.session.Return != nil {
-		lines = append(lines, "Preview y Keep / n Revert after t")
+		preview := "Preview y Keep / n Revert after t"
+		if len(lines)+2 == p.height {
+			preview = "F6 1–6 · y Keep / n Revert after t"
+		}
+		lines = append(lines, preview)
 	}
 	if len(lines)+2 == p.height {
-		lines = append(lines, center(f6+" 0 Auto 1–6 "+lock+" t Back"))
+		compact := f6 + " 0 Auto 1–6 F7–F9 t Back"
+		if p.target == dropD {
+			compact = "F6 0 Auto 1–6 " + lock + " F7–F9 t Back"
+		}
+		lines = append(lines, center(compact))
 	} else if len(lines)+3 <= p.height {
 		lines = append(lines, center(f6+" 0 Chromatic 1–6 "+lock), center(shortcuts))
 	}
 	return append(lines, center(keys))
 }
 
-func tunerHint(cents float64) string {
+func tunerDirection(cents float64) string {
 	switch {
 	case math.Abs(cents) >= guideCents:
-		return "\x1b[1;33mCheck string and target note\x1b[0m"
-	case math.Abs(cents) <= inTuneCents:
-		return "In range · Hold steady"
+		return "?"
 	case math.Abs(cents) <= 4:
-		return "Fine tune · Hold steady"
+		return "·"
 	case cents < 0:
+		return "↑"
+	default:
+		return "↓"
+	}
+}
+
+func tunerHint(cents float64) string {
+	switch tunerDirection(cents) {
+	case "?":
+		return "\x1b[1;33mCheck string and target note\x1b[0m"
+	case "·":
+		if math.Abs(cents) <= inTuneCents {
+			return "In range · Hold steady"
+		}
+		return "Fine tune · Hold steady"
+	case "↑":
 		return "\x1b[1;33mFlat  →  Tune up\x1b[0m"
 	default:
 		return "\x1b[1;33mTune down  ←  Sharp\x1b[0m"
