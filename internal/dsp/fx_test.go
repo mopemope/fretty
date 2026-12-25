@@ -343,3 +343,64 @@ func TestConcurrentReductionMeter(t *testing.T) {
 		t.Fatal("lost peak", peak)
 	}
 }
+
+// Switching to a bypassed A/B side must sound like turning the old side
+// off. Only the outgoing effect contributes during the fade.
+func TestFXBypassDuringAB(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		active, off FX
+	}{
+		{"Compressor", FX{Compressor: Compressor{true, 0, 1, 1, 10, 0}}, FX{Compressor: Compressor{false, 0, 1, 1, 10, 12}}},
+		{"Detector", FX{Compressor: Compressor{true, -24, 4, 2, 10, 0}}, FX{Compressor: Compressor{false, 0, 1, 1, 10, 0}}},
+		{"Delay", FX{Delay: Delay{Enabled: true, TimeMS: 1, Mix: .8}}, FX{Delay: Delay{TimeMS: 5, Feedback: .95}}},
+		{"Chorus", FX{Chorus: Chorus{true, 2, 80, .6}}, FX{Chorus: Chorus{false, .1, 0, 0}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			render := func(off FX, block int) []float32 {
+				m := fxProcessor(t, tc.active)
+				in := tone(4096 + fadeSamples + 1)
+				if tc.name == "Compressor" {
+					// A unity-ratio compressor and dry path should pass this exactly.
+					for i := range in {
+						in[i] = .25
+					}
+				}
+				if !m.Process(in[:4096], in[:4096]) {
+					t.Fatal("warmup")
+				}
+				v := m.Settings()
+				v.FX = off
+				if err := m.UpdateLiveEffects(v); err != nil {
+					t.Fatal(err)
+				}
+				out := in[4096:]
+				for start := 0; start < len(out); start += block {
+					x := out[start:min(start+block, len(out))]
+					if !m.Process(x, x) {
+						t.Fatal("fade")
+					}
+				}
+				return out
+			}
+			unchanged := tc.active
+			unchanged.Compressor.Enabled, unchanged.Delay.Enabled, unchanged.Chorus.Enabled = false, false, false
+			want := render(unchanged, fadeSamples+1)
+			if tc.name == "Compressor" {
+				for i, x := range want {
+					if x != .25 {
+						t.Fatalf("unity bypass sample %d: got %g want 0.25", i, x)
+					}
+				}
+			}
+			for _, block := range []int{fadeSamples + 1, 37, 1} {
+				got := render(tc.off, block)
+				for i, x := range got {
+					if x != want[i] {
+						t.Fatalf("block %d sample %d: got %g want %g", block, i, x, want[i])
+					}
+				}
+			}
+		})
+	}
+}
