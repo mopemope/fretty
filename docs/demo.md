@@ -31,7 +31,9 @@ Press Esc to return to Amp. Use Shift+S to name a copy, then `o` → End → Ent
 
 On Delay, try tapping Shift+T twice about half a second apart. While muted press `f` → `1` → `s` to save the effect, change Time, then press `f` → `1` → Enter to restore it. The [FX presets](amp.md#fx-presets) last for this demo session.
 
-To try **Dotted Eighth**, press **f**, Right, **3**, then **d** to compare it with the current Delay. Press Enter to recall it. Press **f**, **2**, **n**, type a name and press Enter to keep a copy in User slot 2. Press Delete followed by **y** to remove that copy.
+To try **Dotted Eighth**, press **f**, Right, **3**, then **d** to compare it with the current Delay. Press Enter to recall it. Press **a** to start [FX A/B](amp.md#fx-ab) and Space to switch Delay off on B. Look for `Dotted Eighth *`. Press **a** again to return to A with Delay on.
+
+Press **f**, **2**, **n**, type a name and press Enter to keep a copy in User slot 2. Press Delete followed by **y** to remove that copy. While still in the list, press **Ctrl+Z** to restore it.
 
 ### Route pedals
 

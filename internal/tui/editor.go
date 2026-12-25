@@ -290,6 +290,7 @@ func (p panel) renderEdit(w int) (stage, summary, detail, keys string) {
 	} else if e.page < delayPage {
 		stage = page + " All"
 	} else {
+		stage = p.fxComparisonLine(w, v.FX)
 		keys = "F5 Next  Space On/Off  ↑↓ Select"
 		if w < 44 {
 			keys = "F5 Next  Space On/Off  ↑↓"

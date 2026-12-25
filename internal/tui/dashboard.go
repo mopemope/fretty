@@ -718,6 +718,10 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	spare := room - reserve
+	if p.page == compressorPage {
+		// Keep gain reduction ahead of optional headings in compact FX views.
+		spare--
+	}
 	lines := []string{header}
 	showFX := !play && p.page == 0 && !p.stageMix.active && p.hasFXSource() && !p.controls.Bypassed()
 	if showFX && spare < 3 && model != "" {

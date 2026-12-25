@@ -185,6 +185,7 @@ func (r *fxRamp) next() float64 {
 
 type fxState struct {
 	live            bool
+	activeComp      compressorParams
 	compMix, makeup fxRamp
 	reduction, peak float64
 	pre             delayState
@@ -199,6 +200,11 @@ func (s *fxState) compress(x []float32, enabled bool, p compressorParams) {
 	target := 0.
 	if enabled {
 		target = 1
+		s.activeComp = p
+	} else {
+		// A/B can disable the compressor and replace all its settings at
+		// once. Fade the old detector and makeup to dry.
+		p = s.activeComp
 	}
 	s.compMix.set(target, s.live)
 	s.makeup.set(p.makeup, s.live && s.compMix.value > 0)
@@ -267,7 +273,9 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 		mix = 0
 	}
 	s.mix.set(float64(mix), live)
-	s.feedback.set(float64(d.Feedback), s.tap != 0)
+	if enabled {
+		s.feedback.set(float64(d.Feedback), s.tap != 0)
+	}
 	if s.tap == 0 {
 		s.tap = frames
 	}
@@ -308,8 +316,8 @@ const (
 
 type chorusState struct {
 	tapHistory
-	mix, depth fxRamp
-	phase      float64
+	mix, depth  fxRamp
+	phase, step float64
 }
 
 func (s *chorusState) process(x, buf []float32, h Chorus, live bool) {
@@ -325,15 +333,17 @@ func (s *chorusState) process(x, buf []float32, h Chorus, live bool) {
 		mix = 0
 	}
 	s.mix.set(float64(mix), live)
-	s.depth.set(float64(h.Depth)*.01*chorusExcursion, s.valid > 0)
-	step := 2 * math.Pi * h.Rate / 48000
+	if h.Enabled {
+		s.depth.set(float64(h.Depth)*.01*chorusExcursion, s.valid > 0)
+		s.step = 2 * math.Pi * h.Rate / 48000
+	}
 	for i, v := range x {
 		// 12 ms centre, up to ±8 ms. Interpolate adjacent samples at the fractional tap.
 		delay := chorusCenter + s.depth.next()*math.Sin(s.phase)
 		n := int(delay)
 		f := float32(delay - float64(n))
 		wet := s.read(buf, n)*(1-f) + s.read(buf, n+1)*f
-		s.phase += step
+		s.phase += s.step
 		if s.phase >= 2*math.Pi {
 			s.phase -= 2 * math.Pi
 		}

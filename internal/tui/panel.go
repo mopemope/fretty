@@ -36,7 +36,8 @@ type panel struct {
 	delayTaps   tempoTaps
 	reductionDB float64
 	fxMenu      *fxPresetMenu
-	demoPresets *library.FXBank
+	pairs       fxPairs
+	fxPresetState
 
 	number            *numberEntry
 	settings          *settingsPanel
@@ -1019,6 +1020,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if p.page >= delayPage && p.canEditFX() {
 				switch key {
+				case "a", "x":
+					if !msg.IsRepeat {
+						p.compareFX(key == "x")
+					}
+					return p, nil
 				case "T", "shift+t":
 					if p.page == delayPage && !msg.IsRepeat {
 						p.tapDelay(time.Now())

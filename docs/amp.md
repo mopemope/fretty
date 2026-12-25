@@ -82,6 +82,16 @@ Delay Sync offers quarter, dotted eighth (`1/8.`), eighth and sixteenth notes. S
 
 The [Rig file](rig.md#optional-fx) holds one of each effect. Mute or full dry bypass clears pending echoes. The click and drums stay dry.
 
+### FX A/B
+
+Press **a** on an FX page to switch between two settings for that effect. The first switch copies A to B. Adjust B or recall another preset there, then press **a** to compare. Brackets mark the active side. Press **x** to copy the active settings to the other side without switching. Ctrl+Z and Ctrl+Y undo and redo these operations.
+
+Delay, Compressor and Chorus have independent pairs. Switching preserves the other effects, [Gain A/B](#gain-ab), Rhythm tempo and mute state. While live, a switch that raises effective Compressor Makeup by more than 1 dB requires a second press of **a** within two seconds. A bypassed Compressor counts as 0 dB Makeup.
+
+After recall, each side shows its preset name or User slot number. A trailing `*` means the active values differ from the referenced slot, including its on/off switch and any stored manual Delay time. Restore those values or overwrite that slot to clear the mark. Reopening the list refreshes User names and values. The header's **Unsaved** marker still compares the sound to the Rig.
+
+The pairs are temporary. Rig saves include only the active setting of each effect. Loading a different sound starts a fresh comparison.
+
 ### Tap Tempo
 
 On Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
@@ -96,12 +106,15 @@ Each effect has six independent slots shared across Rigs. Mute with **m**, press
 
 - **n** saves the current effect with a name in an empty slot. On an occupied slot it edits only the name. Press Enter to save or Esc to cancel. Names accept up to 96 bytes of printable text. A blank name leaves the sound in the slot.
 - **s** saves that effect, including its switch. For an occupied slot press **y** to replace the sound and keep its name or **Esc** to cancel.
-- **Delete** then **y** removes just that effect and its name. Esc cancels. The current sound and other effects in the same slot stay intact. Undo does not restore deleted presets.
+- **Delete** then **y** removes just that effect and its name. Esc cancels. The current sound and other effects in the same slot stay intact.
+- **Ctrl+Z** in the User list restores the latest deletion or overwrite for this effect, including its name. After overwriting, reopen the list with **f** first. The hint shows the target slot even when another row is selected. Restoring a preset leaves the current sound and its edit history alone.
 - **d** shows changed values from **current → selected**. The list shows the same comparison when there is room. For synced Delay, Manual time is the value used when Sync is turned off. Use ↑/↓ to compare other slots or Esc to return to the list.
 - **Enter** recalls that effect and stays muted. Delay presets use the current tempo for Sync. Check Makeup and levels before unmuting. Use Ctrl+Z to undo a recall, or save the Rig to keep the change with the sound.
 - **Esc** closes the list. If another session saved a change, reopen it before trying again.
 
 Press **←/→** to switch between User and Factory. The four read-only examples for each effect start enabled. To make a copy, recall one, adjust it, then press **f**, select an empty User slot and press **n**.
+
+The User list keeps up to 16 restore steps per effect in memory. Renaming a slot or filling it again after deletion clears earlier steps for that slot. If another session has changed it, Undo will skip the conflicting restore. Use Undo before switching Rigs or leaving the session.
 
 | Effect | 1 | 2 | 3 | 4 |
 | --- | --- | --- | --- | --- |

@@ -55,7 +55,7 @@ func TestFXPresetNamingInterrupted(t *testing.T) {
 	applyPackMessage(&p, tea.FocusMsg{})
 	showKeys(&p, 'u', 'q')
 	panelView(t, p, "Text entry interrupted")
-	if !p.muted || p.fxMenu != nil || p.demoPresets.Names[0].Delay != "" {
+	if !p.muted || p.fxMenu != nil || p.fxBank.Names[0].Delay != "" {
 		t.Fatal("interrupted rename")
 	}
 }
@@ -102,7 +102,7 @@ func TestFactoryPresets(t *testing.T) {
 			showKeys(&p, tea.KeyEsc, tea.KeyEnter)
 			want := before.edit.FX
 			p.copyFX(&want, preset.fx)
-			if !p.muted || p.demoPresets != nil || p.demoFX != want || p.fxMenu != nil {
+			if !p.muted || p.fxBank != nil || p.demoFX != want || p.fxMenu != nil {
 				t.Fatal(preset.name, p.demoFX, want)
 			}
 			sendHistoryKey(&p, 'z')
@@ -112,7 +112,7 @@ func TestFactoryPresets(t *testing.T) {
 		}
 	}
 	showKeys(&p, tea.KeyF5, 'f', tea.KeyLeft, '3', tea.KeyEnter, 'f', 's')
-	if p.demoPresets.Slots[0].Delay.Sync != "1/8." {
+	if p.fxBank.Slots[0].Delay.Sync != "1/8." {
 		t.Fatal("saving a factory copy")
 	}
 }

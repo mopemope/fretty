@@ -28,8 +28,8 @@ func (p *panel) openFXPresets() {
 	}
 	var bank library.FXBank
 	if p.demoTick != nil {
-		if p.demoPresets != nil {
-			bank = *p.demoPresets
+		if p.fxBank != nil {
+			bank = *p.fxBank
 		}
 	} else {
 		var err error
@@ -38,6 +38,7 @@ func (p *panel) openFXPresets() {
 			p.editNotice = "Cannot read FX presets · unchanged"
 			return
 		}
+		p.fxBank = &bank
 	}
 	p.fxMenu = &fxPresetMenu{bank: bank}
 	p.editNotice = ""
@@ -101,7 +102,13 @@ func (p panel) presetAt(row int) fxPreset {
 	if m.factory {
 		return factoryPresets[p.page-delayPage][row]
 	}
-	return fxPreset{*p.presetName(&m.bank.Names[row]), m.bank.Slots[row]}
+	return p.userPreset(&m.bank, row)
+}
+
+func (e editor) userPreset(bank *library.FXBank, row int) fxPreset {
+	var fx dsp.FX
+	e.copyFX(&fx, bank.Slots[row])
+	return fxPreset{*e.presetName(&bank.Names[row]), fx}
 }
 
 func (m *fxPresetMenu) count() int {
@@ -130,7 +137,11 @@ func (p *panel) fxPresetKey(msg tea.KeyPressMsg) {
 				p.copyFX(&bank.Slots[m.row], p.stageSettings().FX.WithDefaults())
 			}
 			*p.presetName(&bank.Names[m.row]) = strings.TrimSpace(m.text)
+			changed := p.userPreset(&bank, m.row) != p.presetAt(m.row)
 			if p.commitPresets(bank) {
+				if changed {
+					p.forgetPreset(m.row)
+				}
 				m.input = nil
 				m.hint = "Preset saved"
 			}
@@ -181,7 +192,9 @@ func (p *panel) fxPresetKey(msg tea.KeyPressMsg) {
 		}
 		v := p.stageSettings()
 		p.copyFX(&v.FX, selected.fx)
-		if p.applyFX(v) {
+		pair := p.pairs[p.page-delayPage]
+		pair.source = fxSource{slot: m.row + 1, factory: m.factory}
+		if p.applyFX(v, pair) {
 			label := selected.name
 			if label == "" {
 				label = fmt.Sprint(m.row + 1)
@@ -189,12 +202,14 @@ func (p *panel) fxPresetKey(msg tea.KeyPressMsg) {
 			p.editNotice = fmt.Sprintf("%s · recalled %s", p.pageName(), label)
 		}
 		p.fxMenu = nil
-	case "n", "delete", "s":
+	case "n", "delete", "s", "ctrl+z":
 		if m.factory {
 			m.hint = "Read only · Enter to recall"
 			return
 		}
 		switch key {
+		case "ctrl+z":
+			p.undoPreset()
 		case "n":
 			m.text = selected.name
 			m.input = &fieldInput{}
@@ -223,28 +238,34 @@ func (p *panel) writePreset(remove bool) {
 	} else {
 		p.copyFX(&bank.Slots[m.row], p.stageSettings().FX.WithDefaults())
 	}
+	before := p.presetAt(m.row)
 	if !p.commitPresets(bank) {
 		return
 	}
+	p.rememberPreset(m.row, before)
 	if remove {
 		m.hint = fmt.Sprintf("Deleted %s %d", p.pageName(), m.row+1)
 	} else {
 		p.editNotice = fmt.Sprintf("%s · saved %d", p.pageName(), m.row+1)
+		if p.hasPreset(before.fx) && before != p.presetAt(m.row) {
+			p.editNotice = fmt.Sprintf("Saved %d · f then Ctrl+Z to undo", m.row+1)
+		}
 		p.fxMenu = nil
 	}
 }
 
 func (p *panel) commitPresets(bank library.FXBank) bool {
 	m := p.fxMenu
-	if p.demoTick != nil {
-		p.demoPresets = &bank
-	} else if err := library.SaveFXPresets(m.bank, bank); err != nil {
-		m.hint = "Save failed · unchanged"
-		if errors.Is(err, library.ErrFXChanged) {
-			m.hint = "Presets changed · reopen with f"
+	if p.demoTick == nil {
+		if err := library.SaveFXPresets(m.bank, bank); err != nil {
+			m.hint = "Save failed · unchanged"
+			if errors.Is(err, library.ErrFXChanged) {
+				m.hint = "Presets changed · reopen with f"
+			}
+			return false
 		}
-		return false
 	}
+	p.fxBank = &bank
 	m.bank = bank
 	return true
 }
@@ -342,6 +363,16 @@ func (p panel) fxPresetLines(w int) []string {
 	}
 	if m.hint != "" {
 		hint = m.hint
+	}
+	if stack := p.presetUndo[p.page-delayPage]; !m.factory && len(stack) > 0 {
+		undo := fmt.Sprintf("Ctrl+Z Undo %d", stack[len(stack)-1].row+1)
+		if ansi.StringWidth(keys+"   "+undo) <= w {
+			keys += "   " + undo
+		} else if len(lines)+3 <= p.height {
+			lines = append(lines, undo)
+		} else {
+			keys = "s Save  Enter  d Diff  " + undo
+		}
 	}
 	return append(lines, hint, keys)
 }
