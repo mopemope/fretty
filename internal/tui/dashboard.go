@@ -382,16 +382,18 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	if p.hasKnobs() && !p.stageMix.active {
 		switch {
 		case p.knob != 0:
-			keys = append([]string{"↑↓ Gains  Esc Done", "1–4 Knobs"}, keys...)
+			keys = append([]string{"↑↓ Gains  Esc Done", p.knobHint()}, keys...)
 		case mixAvailable && p.height <= 12:
-			keys = append([]string{"Enter Chain", "1–4 Knobs"}, keys...)
+			keys = append([]string{"Enter Chain", p.knobHint()}, keys...)
 		default:
 			if mixAvailable {
 				keys = append([]string{"Enter Chain"}, keys...)
 			}
-			keys = append(keys, "1–4 Knobs")
+			keys = append(keys, p.knobHint())
 		}
-		if p.knob == 1 {
+		if p.knob == gainKnob {
+			keys = append([]string{p.gainHint()}, keys...)
+		} else if p.knob == 1 {
 			keys = append(keys, "Enter Gate "+on(!p.knobs().enabled))
 		} else {
 			keys = append(keys, "1→Enter Gate on/off")
@@ -438,6 +440,8 @@ func (p panel) keysHeading() string {
 		}
 		stage := stages[p.stageMix.row]
 		return fmt.Sprintf("KEYS   %s %d %s · %s", axis, stage.index+1, switchNames[stage.kind], stageFields[p.stageMix.field])
+	case p.knob == gainKnob:
+		return "KEYS   ←→ GAIN"
 	case p.knob != 0:
 		return "KEYS   ←→ " + knobNames[p.knob-1]
 	case p.outputSelected:
@@ -785,8 +789,17 @@ func (p panel) playingLines(w int, state string) []string {
 		switch {
 		case w >= 54 && room >= 5:
 			strip = p.knobStrip(w, true)
-		case w >= 44 && room >= 2:
+		case w >= 50 && room >= 2:
 			strip = p.knobStrip(w, false)
+		case p.knob == gainKnob:
+			if i, multi := p.gainStage(); i >= 0 {
+				g := p.stageSettings().Blocks[i].AmpGain
+				label := "› 8 GAIN"
+				if multi {
+					label += fmt.Sprintf(" %d", i+1)
+				}
+				strip = []string{focus.Render(fmt.Sprintf("%s %+d dB · Trim %s", label, g.DB, on(g.Compensate)))}
+			}
 		case focused:
 			i := p.knob - 1
 			strip = []string{focus.Render(fmt.Sprintf("› %d %s  %s  ←→ 1 dB", p.knob, knobNames[i], p.knobs().value(i)))}
@@ -809,7 +822,7 @@ func (p panel) playingLines(w int, state string) []string {
 		room -= len(rack)
 	}
 	if stripHeading {
-		label := "GATE & EQ"
+		label := p.knobHeading()
 		if p.stageMix.active {
 			label = "STAGES"
 		}

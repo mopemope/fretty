@@ -102,7 +102,7 @@ type panel struct {
 	tones                    *toneHistory
 	pendingAI                string
 	aiTicks                  int
-	knob                     int
+	knob, gainIndex          int
 	hasEffects               bool
 	name                     string
 	current, held            dsp.Peaks
@@ -1116,20 +1116,41 @@ func (p panel) hasGainMemory() bool {
 	return p.hasEffects || p.demoTick != nil
 }
 
-func (p *panel) publishGains() {
+func (p *panel) publishGains() { p.setGains(p.input, p.output) }
+
+func (p *panel) setGains(in, out int) {
 	// The silent demo processes only one sample per meter tick.
 	if p.demoTick != nil {
-		p.controls.SetGains(p.input, p.output)
+		p.controls.SetGains(in, out)
 	} else {
-		p.controls.SetGainTarget(p.input, p.output)
+		p.controls.SetGainTarget(in, out)
 	}
 }
 
 func (p *panel) swapMemory() {
+	v := p.stageSettings()
+	changed := false
+	for i, b := range v.Blocks {
+		if g := b.AmpGain.Swapped(); g != b.AmpGain {
+			v.Blocks[i].AmpGain = g
+			changed = true
+		}
+	}
+	if changed && p.demoTick == nil {
+		if err := p.controls.UpdateEffectsAndGains(v, p.otherInput, p.otherOutput); err != nil {
+			p.failureNotice(effectNotice(err, "Gain A/B unchanged"))
+			return
+		}
+	} else {
+		if p.demoTick != nil {
+			p.demoStages = v.Blocks
+		}
+		p.setGains(p.otherInput, p.otherOutput)
+	}
+
 	p.input, p.otherInput = p.otherInput, p.input
 	p.output, p.otherOutput = p.otherOutput, p.output
 	p.memoryB = !p.memoryB
-	p.publishGains()
 }
 
 func gainRow(label string, db int, selected bool, width int) string {

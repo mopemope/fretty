@@ -69,7 +69,7 @@ func (p *panel) stageMixKey(key string, repeat bool) bool {
 			*f = stageMixFocus{}
 		}
 		return true
-	case "1", "2", "3", "4":
+	case "1", "2", "3", "4", "8":
 		if !repeat {
 			*f = stageMixFocus{}
 		}

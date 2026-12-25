@@ -44,6 +44,8 @@ Manual stage switches use `UpdateLiveEffects` to crossfade between the stage inp
 
 ## Live guitar processing
 
+[Amp GAIN](amp.md#amp-gain) ramps after the stage's pre-EQ and immediately before NAM inference. Its optional level trim ramps on the wet output before post-EQ and Mix. Neither control changes the calibration decision. A/B switches that change amp settings publish the global gain pair with the effects plan. The callback reads one plan per block, including all bypass chunks. Ordinary global gain edits update the current pair in place.
+
 The first stage qualifies for automatic trim when it is a serial NAM with `input_level_dbu`, zero manual IN and no explicit calibration. Subtract the model reference from `audio.auto_nam_dbu`. Skip automatic trim for missing or invalid references and when combined positive input and output corrections would exceed 12 dB. Preserve a measured 0 dBu. The stage ramp follows the effective target. PRE, the gate detector, dry Mix and later stages receive no extra input trim. The global INPUT knob remains independent.
 
 The [stereo room](../internal/audio/stereo_room.go) follows guitar output and any crossfade, before rhythm, recording and POST. Four feedback delays give a first reflection at about 15 ms and nominal low-frequency decay of 0.6 s. A mute invalidates the delay history. The live route and isolated timing probes use separate buffers.

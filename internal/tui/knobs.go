@@ -35,6 +35,9 @@ func (p *panel) knobKey(key string, repeat bool) bool {
 	if !p.hasKnobs() {
 		return false
 	}
+	if key == "8" || p.knob == gainKnob && (key == "left" || key == "right" || key == "0" || key == "enter") {
+		return p.ampGainKey(key, repeat)
+	}
 	switch key {
 	case "1", "2", "3", "4":
 		if !repeat {
@@ -142,6 +145,9 @@ type knobCache = atomic.Pointer[knobRendering]
 
 type knobRendering struct {
 	settings        knobSettings
+	gain            dsp.AmpGain
+	stage           int
+	multi           bool
 	width, selected int
 	full            bool
 	rows            []string
@@ -149,8 +155,13 @@ type knobRendering struct {
 
 func (p panel) knobStrip(w int, full bool) []string {
 	k := p.knobs()
+	stage, multi := p.gainStage()
+	var gain dsp.AmpGain
+	if stage >= 0 {
+		gain = p.stageSettings().Blocks[stage].AmpGain
+	}
 	if p.knobCache != nil {
-		if c := p.knobCache.Load(); c != nil && c.settings == k && c.width == w && c.selected == p.knob && c.full == full {
+		if c := p.knobCache.Load(); c != nil && c.settings == k && c.gain == gain && c.stage == stage && c.multi == multi && c.width == w && c.selected == p.knob && c.full == full {
 			return c.rows
 		}
 	}
@@ -158,12 +169,16 @@ func (p panel) knobStrip(w int, full bool) []string {
 	if full {
 		rows = make([]string, 5)
 	}
-	for i, label := range knobNames {
-		width := (i+1)*w/4 - i*w/4
-		if w >= 54 && i > 0 {
+	order := []int{1, 2, 3, 4}
+	if stage >= 0 {
+		order = []int{1, gainKnob, 2, 3, 4}
+	}
+	for col, key := range order {
+		width := (col+1)*w/len(order) - col*w/len(order)
+		if w >= 54 && col > 0 {
 			width--
 			edge := rail
-			if p.knob == i || p.knob == i+1 {
+			if p.knob == order[col-1] || p.knob == key {
 				edge = focusRail
 			}
 			for j := range rows {
@@ -171,31 +186,49 @@ func (p panel) knobStrip(w int, full bool) []string {
 			}
 		}
 		cell := steel.Width(width).Align(lipgloss.Center)
-		title := fmt.Sprintf("%d %s", i+1, label)
-		light := knobLights[i]
-		if i == 0 && !k.enabled {
-			light = lipgloss.Color("#aeb7c3")
+		var title, value string
+		var light color.Color
+		var position float64
+		if key == gainKnob {
+			title, value, light = "8 GAIN", fmt.Sprintf("%+d dB", gain.DB), blue
+			position = float64(gain.DB+dsp.MaxAmpGainDB) / (2 * dsp.MaxAmpGainDB)
+			if multi {
+				title += fmt.Sprintf(" %d", stage+1)
+			}
+			if gain.Compensate {
+				value += " ↕"
+			}
+		} else {
+			i := key - 1
+			title = fmt.Sprintf("%d %s", key, knobNames[i])
+			value, light = k.value(i), knobLights[i]
+			position = float64(k.db[i]+15) / 30
+			if i == 0 {
+				position = float64(k.db[i]+100) / 100
+				if !k.enabled {
+					light = lipgloss.Color("#aeb7c3")
+					if width < 11 {
+						value = fmt.Sprintf("OFF %d", k.db[i])
+					}
+				}
+			}
 		}
 		labelCell := cell.Foreground(light).Bold(true)
-		if p.knob == i+1 {
+		if p.knob == key {
 			cell = focus.Width(width).Align(lipgloss.Center)
 			labelCell = badgeStyle.Background(light).Width(width).Align(lipgloss.Center)
 			title = "› " + title
 		}
 		rows[0] += labelCell.Render(title)
 		if full {
-			position := float64(k.db[i]+15) / 30
-			if i == 0 {
-				position = float64(k.db[i]+100) / 100
-			}
 			for y, s := range dial(position) {
 				rows[y+1] += cell.Foreground(light).Render(s)
 			}
 		}
-		rows[len(rows)-1] += cell.Render(k.value(i))
+		rows[len(rows)-1] += cell.Render(value)
 	}
 	if p.knobCache != nil {
-		p.knobCache.Store(&knobRendering{k, w, p.knob, full, rows})
+		p.knobCache.Store(&knobRendering{k, gain, stage, multi, w, p.knob, full, rows})
 	}
 	return rows
 }

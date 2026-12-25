@@ -3,20 +3,27 @@ package dsp
 // Both channels start each block with the same ramps. Only the left
 // (or single branch) render advances the persistent state.
 type stageRamp struct {
-	in, out     gainRamp
-	mix, target float32
-	remaining   int
+	in, out, drive, wetTrim gainRamp
+	mix, target             float32
+	remaining               int
 
 	bypass    bool
 	dry, hold int // bypass position in samples, and wet path refill time
 }
 
 func (r *stageRamp) set(a *blockParams, mix float32, live bool) {
-	if !live || r.in.target != a.in {
-		r.in.set(a.in, live)
+	ramp := live && !a.settleGains
+	if !ramp || r.drive.target != a.drive {
+		r.drive.set(a.drive, ramp)
 	}
-	if !live || r.out.target != a.out {
-		r.out.set(a.out, live)
+	if !ramp || r.wetTrim.target != a.wetTrim {
+		r.wetTrim.set(a.wetTrim, ramp)
+	}
+	if !ramp || r.in.target != a.in {
+		r.in.set(a.in, ramp)
+	}
+	if !ramp || r.out.target != a.out {
+		r.out.set(a.out, ramp)
 	}
 	if !live {
 		r.mix, r.target, r.remaining = mix, mix, 0
@@ -79,12 +86,12 @@ func (r *stageRamp) nextMix() float32 {
 	return r.mix
 }
 
-func (r *stageRamp) input(x []float32, correction float32) bool {
-	if r.in.remaining == 0 {
-		return scale(x, r.in.target*correction)
+func (r *gainRamp) scale(x []float32, correction float32) bool {
+	if r.remaining == 0 {
+		return scale(x, r.target*correction)
 	}
 	for i := range x {
-		x[i] *= r.in.next() * correction
+		x[i] *= r.next() * correction
 		if !finite(x[i]) {
 			return false
 		}

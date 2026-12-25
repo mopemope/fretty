@@ -130,7 +130,8 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 	m.click.limited = false
 	enabled := play&audible != 0
 	dry := generation%2 != 0 || m.Bypassed()
-	m.applyGains(m.gains.Load(), enabled)
+	plan := m.effects.Load()
+	m.applyGains(m.gainControl(plan).Load(), enabled)
 	if enabled {
 		for i := range dst {
 			gain := m.inputGain.next()
@@ -179,12 +180,12 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		}
 		if !enabled || (target == 0 && m.dryMix == 0 && m.OversampleDelay() == 0) {
 			// Muted blocks advance history with silence.
-			if !m.wet(dst, right) {
+			if !m.wet(dst, right, plan) {
 				clear(dst)
 				m.failed = true
 				return false, !enabled
 			}
-		} else if !m.mixBypass(dst, right, target) {
+		} else if !m.mixBypass(dst, right, target, plan) {
 			clear(dst)
 			m.failed = true
 			return false, false
@@ -252,7 +253,7 @@ const fadeSamples = 240 // 5 ms at 48 kHz
 
 // Keep the model history current even when only the dry signal is audible.
 // Both paths share the input gain and the final output gain.
-func (m *Mono) mixBypass(samples, right []float32, target int) bool {
+func (m *Mono) mixBypass(samples, right []float32, target int, plan *plan) bool {
 	for len(samples) > 0 {
 		n := min(len(m.dry), len(samples))
 		// The mix advances before each output sample. Stop PRE echoes
@@ -275,7 +276,7 @@ func (m *Mono) mixBypass(samples, right []float32, target int) bool {
 		if right != nil {
 			r, right = right[:n], right[n:]
 		}
-		if !m.wet(block, r) {
+		if !m.wet(block, r, plan) {
 			return false
 		}
 		for i, wet := range block {

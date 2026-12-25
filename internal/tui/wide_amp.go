@@ -96,7 +96,7 @@ func (p panel) wideSound(w, room int) []string {
 	if p.hasKnobs() {
 		knobs = p.knobStrip(w, room >= 12)
 		if room > len(knobs)+6 {
-			knobs = append([]string{panelSection("GATE & EQ   ·   Gate "+on(p.knobs().enabled), w, p.knob != 0)}, knobs...)
+			knobs = append([]string{panelSection(p.knobHeading()+"   ·   Gate "+on(p.knobs().enabled), w, p.knob != 0)}, knobs...)
 		}
 	}
 	n := room - len(knobs)
@@ -182,6 +182,9 @@ func (p panel) wideKeys(w, height int) []string {
 		keys = append(keys, "↑↓ Stage   ←→ Adjust", "Tab Field   0 Reset", "Enter Done   x / Esc Done")
 	case p.knob != 0:
 		keys = append(keys, "←→ 1 dB   0 Reset", "↑↓ Gains   Esc Done")
+		if p.knob == gainKnob {
+			keys = append(keys, p.gainHint(), "a Gain A/B")
+		}
 		if p.knob == 1 {
 			keys = append(keys, "Enter Gate "+on(!p.knobs().enabled))
 		}
@@ -211,7 +214,7 @@ func (p panel) wideKeys(w, height int) []string {
 			}
 			sound = append(sound, "x Mix")
 		}
-		sound = append(sound, "1–4 Knobs")
+		sound = append(sound, p.knobHint())
 		if p.knob != 1 {
 			sound = append(sound, "1→Enter Gate on/off")
 		}

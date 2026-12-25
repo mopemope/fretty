@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync/atomic"
 )
 
 // ErrAutoNAMLive prevents large trim jumps at the automatic/manual boundary.
@@ -104,7 +105,34 @@ func (g *gateState) process(x []float32, p gateParams) {
 	}
 }
 
+const MaxAmpGainDB = 12
+
+// AmpGain keeps the active and alternate gain with its stage across Rig edits.
+// Compensation is an optional fixed slope, independent of input calibration.
+type AmpGain struct {
+	DB              int  `json:"db"`
+	Compensate      bool `json:"compensate"`
+	OtherDB         int  `json:"other_db"`
+	OtherCompensate bool `json:"other_compensate"`
+}
+
+func (g AmpGain) Valid() bool {
+	return g.DB >= -MaxAmpGainDB && g.DB <= MaxAmpGainDB && g.OtherDB >= -MaxAmpGainDB && g.OtherDB <= MaxAmpGainDB
+}
+
+func (g AmpGain) TrimDB() float64 {
+	if g.Compensate {
+		return -float64(g.DB) / 2
+	}
+	return 0
+}
+
+func (g AmpGain) Swapped() AmpGain {
+	return AmpGain{g.OtherDB, g.OtherCompensate, g.DB, g.Compensate}
+}
+
 type BlockEdit struct {
+	AmpGain     AmpGain `json:",omitzero"`
 	InDB, OutDB int
 	Mix         float32
 	Bypass      bool
@@ -118,11 +146,15 @@ type Edit struct {
 	Blocks [8]BlockEdit
 }
 type blockParams struct {
-	fadeBypass bool
-	in, out    float32
-	pre, post  filters
+	settleGains             bool
+	fadeBypass              bool
+	in, out, drive, wetTrim float32
+	pre, post               filters
 }
 type plan struct {
+	// A/B publishes a new pair with the plan. Ordinary knob edits share it.
+	pair    *atomic.Uint32
+	amps    [8]bool
 	buffers fxBuffers
 	comp    compressorParams
 	trim    inputTrim
@@ -175,10 +207,13 @@ func (e Edit) compile(n int) (*plan, error) {
 	for i := range n {
 		b := &p.Blocks[i]
 		s := &p.params[i]
-		if b.InDB < MinGainDB || b.InDB > MaxGainDB || b.OutDB < MinGainDB || b.OutDB > MaxGainDB || !finite(b.Mix) || b.Mix < 0 || b.Mix > 1 {
+		if !b.AmpGain.Valid() || b.InDB < MinGainDB || b.InDB > MaxGainDB || b.OutDB < MinGainDB || b.OutDB > MaxGainDB || !finite(b.Mix) || b.Mix < 0 || b.Mix > 1 {
 			return nil, fmt.Errorf("Invalid gain or mix in block %d", i)
 		}
-		s.in, s.out = coefficients[b.InDB-MinGainDB], coefficients[b.OutDB-MinGainDB]
+		s.in = coefficients[b.InDB-MinGainDB]
+		s.drive = coefficients[b.AmpGain.DB-MinGainDB]
+		s.out = coefficients[b.OutDB-MinGainDB]
+		s.wetTrim = float32(linear(b.AmpGain.TrimDB()))
 		target := &s.post
 		if b.EQ.Position == "pre" {
 			target = &s.pre
@@ -213,15 +248,22 @@ func (c *Controls) Settings() Edit {
 
 // UpdateEffects applies stage bypass changes immediately.
 func (c *Controls) UpdateEffects(e Edit) error {
-	return c.updateEffects(e, false)
+	return c.updateEffects(e, false, nil)
 }
 
 // UpdateLiveEffects crossfades manual stage switches during playback.
 func (c *Controls) UpdateLiveEffects(e Edit) error {
-	return c.updateEffects(e, !c.Muted())
+	return c.updateEffects(e, !c.Muted(), nil)
 }
 
-func (c *Controls) updateEffects(e Edit, fadeBypass bool) error {
+// UpdateEffectsAndGains switches stage and global gains at the same block boundary.
+func (c *Controls) UpdateEffectsAndGains(e Edit, in, out int) error {
+	pair := new(atomic.Uint32)
+	pair.Store(c.targetPair(in, out))
+	return c.updateEffects(e, !c.Muted(), pair)
+}
+
+func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) error {
 	old := c.effects.Load()
 	if old == nil {
 		return errors.New("Missing Rig")
@@ -232,6 +274,15 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool) error {
 	p, err := e.compile(old.count)
 	if err != nil {
 		return err
+	}
+	p.pair, p.amps = old.pair, old.amps
+	if pair != nil {
+		p.pair = pair
+	}
+	for i, b := range e.Blocks {
+		if b.AmpGain != (AmpGain{}) && !p.amps[i] {
+			return fmt.Errorf("Stage %d is not an amp", i+1)
+		}
 	}
 	p.trim = old.trim
 	if old.autoDB != 0 {
@@ -244,7 +295,15 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool) error {
 	}
 	// Unrelated edits must not interrupt a switch, even if both snapshots
 	// arrive before the next callback.
+	muted := c.Muted()
 	for i := range p.count {
+		// Unmute can precede the next callback. Keep the reset through
+		// subsequent edits until each stage has processed the new settings.
+		prev, next := &old.params[i], &p.params[i]
+		next.settleGains = prev.settleGains
+		if pair != nil || next.in != prev.in || next.out != prev.out || next.drive != prev.drive || next.wetTrim != prev.wetTrim {
+			next.settleGains = muted
+		}
 		p.params[i].fadeBypass = old.params[i].fadeBypass
 		if e.Blocks[i].Bypass != old.Blocks[i].Bypass {
 			p.params[i].fadeBypass = fadeBypass

@@ -43,7 +43,7 @@ func (p panel) commands() []commandItem {
 	add := func(item commandItem) {
 		// Recording completion must not change matches or shift the selected command.
 		label := strings.TrimSuffix(item.label, waitForSave)
-		aliases := map[string]string{"chain": " signal path", "mix": " blend", "b": " dry", "j": " pitch transpose", "ctrl+z": " revert", "ctrl+y": " repeat"}
+		aliases := map[string]string{"8": " drive", "chain": " signal path", "mix": " blend", "b": " dry", "j": " pitch transpose", "ctrl+z": " revert", "ctrl+y": " repeat"}
 		if helpMatches(label+aliases[item.key], p.palette.query) {
 			result = append(result, item)
 		} else if commandMatch(label, p.palette.query) {
@@ -104,6 +104,9 @@ func (p panel) commands() []commandItem {
 		add(item)
 	}
 	if p.hasKnobs() {
+		if i, _ := p.gainStage(); i >= 0 {
+			add(commandItem{label: "GAIN · 8", key: "8", value: fmt.Sprintf("%+d dB", p.stageSettings().Blocks[i].AmpGain.DB)})
+		}
 		for i, name := range knobNames {
 			add(commandItem{label: fmt.Sprintf("%s · %d", name, i+1), key: fmt.Sprint(i + 1), value: fmt.Sprintf("%+d dB", p.knobs().db[i])})
 		}

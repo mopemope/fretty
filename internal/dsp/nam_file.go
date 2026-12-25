@@ -74,6 +74,7 @@ func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.amps[0] = true
 	m.chain = c
 	m.autoReference = m.info.InputLevelDBu
 	p.trim = initialTrim(m.autoReference, false)
