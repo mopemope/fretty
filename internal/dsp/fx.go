@@ -186,7 +186,7 @@ func (r *fxRamp) next() float64 {
 type fxState struct {
 	live            bool
 	compMix, makeup fxRamp
-	reduction       float64
+	reduction, peak float64
 	pre             delayState
 	post            [2]delayState
 	chorus          [2]chorusState
@@ -213,7 +213,9 @@ func (s *fxState) compress(x []float32, enabled bool, p compressorParams) {
 			k = p.attack
 		}
 		s.reduction += (reduction - s.reduction) * k
-		x[i] = v * float32(1+s.compMix.next()*((1-s.reduction)*s.makeup.next()-1))
+		mix := s.compMix.next()
+		s.peak = max(s.peak, mix*s.reduction)
+		x[i] = v * float32(1+mix*((1-s.reduction)*s.makeup.next()-1))
 		if !enabled && s.compMix.left == 0 {
 			s.reduction = 0
 			return

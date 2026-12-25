@@ -147,10 +147,19 @@ func (p panel) fxRows(w, available int) []string {
 		spare--
 	}
 	var rows []string
-	if spare >= 5 && w >= 60 {
+	// Reserve a meter row even when only the selected control fits.
+	meter := p.page == compressorPage && available >= 2
+	budget := spare
+	if meter {
+		budget--
+	}
+	if budget >= 5 && w >= 60 {
 		rows = p.fxCards(w, f)
-	} else if spare >= 1 || (spare < 0 && available >= 2) {
+	} else if budget > 0 || (budget < 0 && available >= 2 && (!meter || available >= 3)) {
 		rows = []string{strong.Render(fxStatus(f))}
+	}
+	if meter {
+		rows = append(rows, accent.Render(p.reductionLine(w)))
 	}
 	if spare > len(rows) && !p.controls.Bypassed() {
 		if path := p.fxPath(); ansi.StringWidth(path) <= w {

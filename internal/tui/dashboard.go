@@ -792,6 +792,12 @@ func (p panel) playingLines(w int, state string) []string {
 		label := "LEVELS"
 		if p.page != 0 {
 			label = "EDIT"
+			if p.page >= delayPage {
+				label += "   f Presets"
+				if p.page == delayPage {
+					label += "   T Tap"
+				}
+			}
 		} else if p.hasGainMemory() && p.height >= 18 {
 			label += "   " + p.gainMemory() + "   a Switch A/B"
 		}

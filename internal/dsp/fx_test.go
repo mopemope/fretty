@@ -296,3 +296,50 @@ func TestFXProbe(t *testing.T) {
 		t.Fatal("probe missed delayed impulse")
 	}
 }
+
+func TestGainReductionMeter(t *testing.T) {
+	m := fxProcessor(t, FX{Compressor: Compressor{true, -20, 2, 1, 10, 6}})
+	loud := make([]float32, 2400)
+	for i := range loud {
+		loud[i] = 1
+	}
+	quiet := make([]float32, 9600)
+	// 20 dB above threshold at 2:1 removes 10 dB before makeup.
+	// Allow 0.001 dB for float32 conversion and envelope convergence.
+	m.Process(make([]float32, len(loud)), loud)
+	m.Process(quiet, quiet)
+	if got := m.TakeGainReductionDB(); math.Abs(got-10) > .001 || m.TakeGainReductionDB() != 0 {
+		t.Fatal(got)
+	}
+	m.SetMuted(true)
+	m.Process(quiet[:len(loud)], loud)
+	if m.TakeGainReductionDB() != 0 {
+		t.Fatal("muted")
+	}
+	m.SetMuted(false)
+	out := make([]float32, len(loud))
+	if n := testing.AllocsPerRun(20, func() { m.Process(out, loud); m.TakeGainReductionDB() }); n != 0 {
+		t.Fatal(n)
+	}
+}
+
+func TestConcurrentReductionMeter(t *testing.T) {
+	var c Controls
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 5000 {
+			c.publishReduction(.5)
+		}
+		c.publishReduction(.9)
+	}()
+	peak := 0.
+	for range 5000 {
+		peak = max(peak, c.TakeGainReductionDB())
+	}
+	<-done
+	peak = max(peak, c.TakeGainReductionDB())
+	if math.Abs(peak-20) > 1e-9 {
+		t.Fatal("lost peak", peak)
+	}
+}
