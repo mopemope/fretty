@@ -6,7 +6,7 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
-const gainKnob = 8
+const gainKnob = 2
 
 // The default target follows the first amp, even when there are pedals
 // upstream. Repeated presses cycle the amp stages in processing order.
@@ -50,7 +50,7 @@ func (p panel) gainHint() string {
 	}
 	g := p.stageSettings().Blocks[i].AmpGain
 	if multi {
-		return fmt.Sprintf("8 Next amp · Enter trim %s", on(!g.Compensate))
+		return fmt.Sprintf("2 Next amp · Enter trim %s", on(!g.Compensate))
 	}
 	if g.Compensate {
 		return fmt.Sprintf("Trim %+.1f dB · Enter Off", g.TrimDB())
@@ -63,7 +63,7 @@ func (p *panel) ampGainKey(key string, repeat bool) bool {
 	if i < 0 {
 		return false
 	}
-	if key == "8" {
+	if key == "2" {
 		if !repeat {
 			if multi && p.knob == gainKnob {
 				n := len(p.rig.Blocks)
@@ -116,9 +116,9 @@ func (p *panel) ampGainKey(key string, repeat bool) bool {
 
 func (p panel) knobHint() string {
 	if i, _ := p.gainStage(); i >= 0 {
-		return "1–4 Knobs  8 GAIN"
+		return "1–5 Knobs"
 	}
-	return "1–4 Knobs"
+	return "1, 3–5 Knobs"
 }
 
 func (p panel) knobHeading() string {

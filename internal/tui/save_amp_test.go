@@ -54,7 +54,7 @@ func TestSaveAmpRig(t *testing.T) {
 	}
 	panelView(t, p, "without a path")
 	sendLibrary(&p, tea.KeyEsc)
-	for _, key := range []rune{tea.KeyLeft, tea.KeyDown, tea.KeyLeft, tea.KeyLeft, 'a', tea.KeyUp, tea.KeyRight, tea.KeyDown, tea.KeyLeft, '1', tea.KeyEnter, tea.KeyRight, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight, 'u', 's'} {
+	for _, key := range []rune{tea.KeyLeft, tea.KeyDown, tea.KeyLeft, tea.KeyLeft, 'a', tea.KeyUp, tea.KeyRight, tea.KeyDown, tea.KeyLeft, '1', tea.KeyEnter, tea.KeyRight, '3', tea.KeyRight, '4', tea.KeyLeft, '5', tea.KeyRight, 'u', 's'} {
 		sendLibrary(&p, key)
 	}
 	panelView(t, p, "Save Rig", "Open.wav", "Muted")
@@ -151,7 +151,7 @@ func TestDemoSaveRig(t *testing.T) {
 			}
 		}
 	}
-	keys('o', tea.KeyEnter, 'c', tea.KeyDown, tea.KeyEnter, tea.KeyLeft, 'a', tea.KeyRight, '1', tea.KeyEnter, '2', tea.KeyRight, 'u', 's')
+	keys('o', tea.KeyEnter, 'c', tea.KeyDown, tea.KeyEnter, tea.KeyLeft, 'a', tea.KeyRight, '1', tea.KeyEnter, '3', tea.KeyRight, 'u', 's')
 	panelView(t, p, "Save Rig", "Demo session only", "Muted")
 	keys('q', 'u', 'i', 'e', 't', tea.KeyEnter)
 	panelView(t, p, "Saved", "quiet")

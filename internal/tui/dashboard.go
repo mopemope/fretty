@@ -794,7 +794,7 @@ func (p panel) playingLines(w int, state string) []string {
 		case p.knob == gainKnob:
 			if i, multi := p.gainStage(); i >= 0 {
 				g := p.stageSettings().Blocks[i].AmpGain
-				label := "› 8 GAIN"
+				label := "› 2 GAIN"
 				if multi {
 					label += fmt.Sprintf(" %d", i+1)
 				}
@@ -802,7 +802,7 @@ func (p panel) playingLines(w int, state string) []string {
 			}
 		case focused:
 			i := p.knob - 1
-			strip = []string{focus.Render(fmt.Sprintf("› %d %s  %s  ←→ 1 dB", p.knob, knobNames[i], p.knobs().value(i)))}
+			strip = []string{focus.Render(fmt.Sprintf("› %d %s  %s  ←→ 1 dB", p.knob, knobNames[i], p.knobs().value(knobIndex(p.knob))))}
 		}
 	}
 	room -= len(strip)

@@ -95,7 +95,7 @@ func TestWideAmpOverview(t *testing.T) {
 	p := dirtyAmp(t)
 	p.width, p.height = 120, 32
 	p.recorder = &testRecorder{}
-	sendLibrary(&p, '6')
+	sendLibrary(&p, '7')
 	row := func() int {
 		view := ansi.Strip(panelView(t, p, "CHANGES", "SESSION", "●", "Input A", "Gate → Comp"))
 		return strings.Count(strings.Split(view, "SESSION")[0], "\n")

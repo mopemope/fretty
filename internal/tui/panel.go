@@ -960,9 +960,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return p, nil
 			}
-			if (key == "5" || key == "6" || key == "7") && p.page == 0 && p.canNavigate() && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
+			if (key == "6" || key == "7" || key == "8") && p.page == 0 && p.canNavigate() && (p.demoTick != nil || len(p.switchBlocks()) > 0) {
 				if !msg.IsRepeat && !p.controls.Bypassed() {
-					p.switchStage(int(key[0] - '5'))
+					p.switchStage(int(key[0]-'0') - firstStageKey)
 				}
 				return p, nil
 			}

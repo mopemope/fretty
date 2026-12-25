@@ -42,10 +42,10 @@ func TestAmpStageSwitches(t *testing.T) {
 			}
 		}
 	}
-	keys('u', '6', '7')
+	keys('u', '7', '8')
 	p.width, p.height = 38, 10
 	panelView(t, p, "Amp OFF", "Cab OFF", "Live")
-	keys('2', tea.KeyEsc)
+	keys('3', tea.KeyEsc)
 	if p.quitting || p.knob != 0 || p.muted {
 		t.Fatal(p.View().Content)
 	}
@@ -64,7 +64,7 @@ func TestAmpStageSwitches(t *testing.T) {
 	impulse(.25)
 	const wet = .25 * 16383 / 32768
 	for _, want := range []float32{wet, .25} {
-		keys('7')
+		keys('8')
 		var x [240]float32
 		x[0], x[239] = .25, .25
 		if !m.Process(x[:], x[:]) || x[0] <= wet || x[0] >= .25 || x[239] != want {
@@ -72,7 +72,7 @@ func TestAmpStageSwitches(t *testing.T) {
 		}
 		impulse(want)
 	}
-	keys('6', '2', tea.KeyRight)
+	keys('7', '3', tea.KeyRight)
 	deliverAmp(t, &p, sendLibrary(&p, 'p'))
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
 	n := p.amp.Next
@@ -82,11 +82,11 @@ func TestAmpStageSwitches(t *testing.T) {
 	p = newPanel(&n.Mono.Controls, "RIG", n.Preset)
 	p.width, p.height = 80, 24
 	p.amp = &AmpPort{RigDir: dir}
-	keys('5')
-	applyPackMessage(&p, tea.KeyPressMsg{Code: '5', IsRepeat: true})
-	panelView(t, p, "5 Pedal OFF", "6 Amp ON", "7 Cab OFF")
-	keys('b', '5', '6', '7', 'b')
-	panelView(t, p, "5 Pedal OFF", "6 Amp ON", "7 Cab OFF")
+	keys('6')
+	applyPackMessage(&p, tea.KeyPressMsg{Code: '6', IsRepeat: true})
+	panelView(t, p, "6 Pedal OFF", "7 Amp ON", "8 Cab OFF")
+	keys('b', '6', '7', '8', 'b')
+	panelView(t, p, "6 Pedal OFF", "7 Amp ON", "8 Cab OFF")
 	keys('s', 'X')
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
 	check := func(name string, off [3]bool) {
@@ -110,9 +110,9 @@ func TestAmpStageSwitches(t *testing.T) {
 		}
 	}
 	check("X", [3]bool{true, false, true})
-	keys('6', '7', 's')
+	keys('7', '8', 's')
 	deliverAmp(t, &p, sendLibrary(&p, 'y'))
-	keys('5', 'S', 'Y')
+	keys('6', 'S', 'Y')
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
 	check("X", [3]bool{true, true, false})
 	check("Y", [3]bool{false, true, false})
@@ -139,10 +139,10 @@ func multiStagePanel(t *testing.T) panel {
 
 func TestSwitchMultipleStages(t *testing.T) {
 	p := multiStagePanel(t)
-	sendLibrary(&p, '5')
+	sendLibrary(&p, '6')
 	panelView(t, p, "drive", "boost", "Esc")
 	sendLibrary(&p, tea.KeyEsc)
-	sendLibrary(&p, '5')
+	sendLibrary(&p, '6')
 	sendLibrary(&p, tea.KeyDown)
 	sendLibrary(&p, tea.KeyEnter)
 	b := p.controls.Settings().Blocks
@@ -162,13 +162,13 @@ func TestDemoStageSwitches(t *testing.T) {
 			}
 		}
 	}
-	keys('5', '7', 'n', tea.KeyDown, tea.KeyEnter, 's', 'y', 'o', tea.KeyEnter, 'o', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyEnter)
-	panelView(t, p, "Pearl 22", "5 Pedal OFF", "6 Amp ON", "7 Cab OFF")
-	keys('5', '6', 'S', 'X', tea.KeyEnter, 'o', tea.KeyEnd, tea.KeyEnter)
-	panelView(t, p, "5 Pedal ON", "6 Amp OFF", "7 Cab OFF")
+	keys('6', '8', 'n', tea.KeyDown, tea.KeyEnter, 's', 'y', 'o', tea.KeyEnter, 'o', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyEnter)
+	panelView(t, p, "Pearl 22", "6 Pedal OFF", "7 Amp ON", "8 Cab OFF")
+	keys('6', '7', 'S', 'X', tea.KeyEnter, 'o', tea.KeyEnd, tea.KeyEnter)
+	panelView(t, p, "6 Pedal ON", "7 Amp OFF", "8 Cab OFF")
 	keys('c', tea.KeyEnd, tea.KeyEnter, 'c', tea.KeyEnter)
 	p.width, p.height = 38, 10
-	panelView(t, p, "5 Pedal ON", "6 Amp OFF", "7 Cab ON", "q Quit")
+	panelView(t, p, "6 Pedal ON", "7 Amp OFF", "8 Cab ON", "q Quit")
 	keys('o', tea.KeyEnter, 'd')
-	panelView(t, p, "6 Amp ON")
+	panelView(t, p, "7 Amp ON")
 }

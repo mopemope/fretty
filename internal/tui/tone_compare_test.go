@@ -18,7 +18,7 @@ func TestToneCompareControls(t *testing.T) {
 	sendLibrary(&p, 'z')
 	panelView(t, p, "Resume effects")
 	sendLibrary(&p, 'b')
-	for _, k := range []rune{'1', tea.KeyEnter, '2', tea.KeyRight, 'x', tea.KeyRight, tea.KeyEsc, '6', 'u'} {
+	for _, k := range []rune{'1', tea.KeyEnter, '3', tea.KeyRight, 'x', tea.KeyRight, tea.KeyEsc, '7', 'u'} {
 		sendLibrary(&p, k)
 	}
 	edited := p.ampState()
@@ -160,7 +160,7 @@ func TestToneCompareDemo(t *testing.T) {
 	p.width, p.height = 80, 24
 	sendLibrary(&p, 'z')
 	panelView(t, p, "No edits to compare")
-	for _, k := range []rune{'c', tea.KeyDown, tea.KeyEnter, tea.KeyLeft, '2', tea.KeyRight} {
+	for _, k := range []rune{'c', tea.KeyDown, tea.KeyEnter, tea.KeyLeft, '3', tea.KeyRight} {
 		sendLibrary(&p, k)
 	}
 	panelView(t, p, "z Tone A/B")

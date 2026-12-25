@@ -60,7 +60,7 @@ func TestWideAmpResizeAndAlerts(t *testing.T) {
 	}
 	showKeys(&p, '1')
 	panelView(t, p, "Enter Gate "+on(!p.knobs().enabled))
-	showKeys(&p, '2')
+	showKeys(&p, '3')
 	if strings.Contains(panelView(t, p, "←→ BASS"), "Enter Chain") {
 		t.Fatal("inactive Enter")
 	}
@@ -87,7 +87,7 @@ func TestContextualCommands(t *testing.T) {
 	showKeys(&p, '?')
 	panelView(t, p, "Help / Play", "b Resume NAM", "F12 Amp")
 	showKeys(&p, tea.KeyEsc, 'b', tea.KeyEsc, '?', '/')
-	for query, match := range map[string]string{"di": "Shift+V DI", "shift+v": "after unmute", "v record": "v Record", "EQ": "Bass", "bass": "2 Bass", "treble": "4 Treble", "gain ab": "gain A/B"} {
+	for query, match := range map[string]string{"di": "Shift+V DI", "shift+v": "after unmute", "v record": "v Record", "EQ": "Bass", "bass": "3 Bass", "treble": "5 Treble", "gain ab": "gain A/B"} {
 		p.helpSearch = &helpFilter{query: query}
 		panelView(t, p, match)
 	}
@@ -233,10 +233,10 @@ func TestWidePlayShowAndStageRoutes(t *testing.T) {
 
 	p = newDemo()
 	p.width, p.height = 120, 32
-	showKeys(&p, 'p', '+', tea.KeyDown, tea.KeyEnter, '5')
+	showKeys(&p, 'p', '+', tea.KeyDown, tea.KeyEnter, '6')
 	panelView(t, p, "Gold Drive", "Silk Comp")
 	showKeys(&p, tea.KeyEnter)
-	panelView(t, p, "5 Pedal 1/2")
+	panelView(t, p, "6 Pedal 1/2")
 }
 
 func TestGoToStaleChoiceAndTextIsolation(t *testing.T) {

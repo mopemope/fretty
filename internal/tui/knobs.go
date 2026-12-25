@@ -12,7 +12,23 @@ import (
 
 var knobLights = [...]color.Color{mint, brass, coral, violet}
 
-var knobNames = [...]string{"GATE", "BASS", "MIDDLE", "TREBLE"}
+var knobNames = [...]string{"GATE", "GAIN", "BASS", "MIDDLE", "TREBLE"}
+
+// GAIN belongs to the selected amp stage. Gate and master EQ share
+// the four positions in knobSettings, independent of the shortcut keys.
+func knobIndex(key int) int {
+	if key > gainKnob {
+		return key - 2
+	}
+	return key - 1
+}
+
+func (p panel) knobOrder() []int {
+	if i, _ := p.gainStage(); i >= 0 {
+		return []int{1, 2, 3, 4, 5}
+	}
+	return []int{1, 3, 4, 5}
+}
 
 type knobSettings struct {
 	enabled bool
@@ -35,11 +51,11 @@ func (p *panel) knobKey(key string, repeat bool) bool {
 	if !p.hasKnobs() {
 		return false
 	}
-	if key == "8" || p.knob == gainKnob && (key == "left" || key == "right" || key == "0" || key == "enter") {
+	if key == "2" || p.knob == gainKnob && (key == "left" || key == "right" || key == "0" || key == "enter") {
 		return p.ampGainKey(key, repeat)
 	}
 	switch key {
-	case "1", "2", "3", "4":
+	case "1", "3", "4", "5":
 		if !repeat {
 			p.editNotice = ""
 			p.knob = int(key[0] - '0')
@@ -60,7 +76,7 @@ func (p *panel) knobKey(key string, repeat bool) bool {
 	}
 	before := p.knobs()
 	k := before
-	i := p.knob - 1
+	i := knobIndex(p.knob)
 	low, high, reset := -15, 15, 0
 	if i == 0 {
 		low, high, reset = -100, 0, dsp.DefaultGate().Threshold
@@ -169,10 +185,7 @@ func (p panel) knobStrip(w int, full bool) []string {
 	if full {
 		rows = make([]string, 5)
 	}
-	order := []int{1, 2, 3, 4}
-	if stage >= 0 {
-		order = []int{1, gainKnob, 2, 3, 4}
-	}
+	order := p.knobOrder()
 	for col, key := range order {
 		width := (col+1)*w/len(order) - col*w/len(order)
 		if w >= 54 && col > 0 {
@@ -186,11 +199,12 @@ func (p panel) knobStrip(w int, full bool) []string {
 			}
 		}
 		cell := steel.Width(width).Align(lipgloss.Center)
-		var title, value string
+		title := fmt.Sprintf("%d %s", key, knobNames[key-1])
+		var value string
 		var light color.Color
 		var position float64
 		if key == gainKnob {
-			title, value, light = "8 GAIN", fmt.Sprintf("%+d dB", gain.DB), blue
+			value, light = fmt.Sprintf("%+d dB", gain.DB), blue
 			position = float64(gain.DB+dsp.MaxAmpGainDB) / (2 * dsp.MaxAmpGainDB)
 			if multi {
 				title += fmt.Sprintf(" %d", stage+1)
@@ -199,8 +213,7 @@ func (p panel) knobStrip(w int, full bool) []string {
 				value += " ↕"
 			}
 		} else {
-			i := key - 1
-			title = fmt.Sprintf("%d %s", key, knobNames[i])
+			i := knobIndex(key)
 			value, light = k.value(i), knobLights[i]
 			position = float64(k.db[i]+15) / 30
 			if i == 0 {

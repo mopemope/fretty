@@ -12,7 +12,7 @@ func TestStageUX(t *testing.T) {
 	p := dirtyAmp(t)
 	p.width, p.height = 120, 32
 	p.saveNotice = strings.Repeat("x", 90)
-	panelView(t, p, "CHANGES", "NO SIGNAL", "[6]", "01 AMP")
+	panelView(t, p, "CHANGES", "NO SIGNAL", "[7]", "01 AMP")
 	p.held.Input = .9
 	p.current.Input = .1
 	panelView(t, p, "NOW -20.0", "· OK")
