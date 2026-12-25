@@ -131,3 +131,43 @@ func TestFXPresetStaleEdit(t *testing.T) {
 		t.Fatal("lost concurrent rename")
 	}
 }
+
+func TestFXPresetFineDiff(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF5, 'f', 's', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyDown)
+	showKeys(&p, '=', '2', '5', '.', '0', '4', tea.KeyEnter, 'f', 'd')
+	if p.demoFX.Delay.Mix != .2504 {
+		t.Fatal(p.demoFX.Delay.Mix)
+	}
+	panelView(t, p, "Mix", "25.04% → 25.00%")
+	showKeys(&p, tea.KeyEnter)
+	if p.demoFX.Delay.Mix != .25 {
+		t.Fatal("recall did not apply the fine change")
+	}
+}
+
+func TestFXSmallChanges(t *testing.T) {
+	a := dsp.FX{}.WithDefaults()
+	b := a
+	b.Delay.Feedback = .3001
+	b.Chorus.Mix = .3003
+	b.Chorus.Rate = .8001
+	var changes saveChanges
+	changes.fx(a, b)
+	if len(changes) != 3 {
+		t.Fatal(changes)
+	}
+	for i, want := range []string{"30.00% → 30.01%", "0.8000 Hz → 0.8001 Hz", "30.00% → 30.03%"} {
+		if !strings.Contains(changes[i], want) {
+			t.Fatal(changes)
+		}
+	}
+	changes = nil
+	b = a
+	b.Chorus.Rate -= .000001
+	changes.fx(a, b)
+	if len(changes) != 1 || !strings.Contains(changes[0], "Δ -1e-06 Hz") {
+		t.Fatal(changes)
+	}
+}
