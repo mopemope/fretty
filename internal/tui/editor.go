@@ -32,6 +32,7 @@ func (p *panel) goPage(page int) {
 	}
 	p.stageMix = stageMixFocus{}
 	p.page, p.field = page, 0
+	p.fxView = fxNormal
 	p.editNotice = ""
 }
 

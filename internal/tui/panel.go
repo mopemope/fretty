@@ -37,6 +37,7 @@ type panel struct {
 	reductionDB float64
 	fxMenu      *fxPresetMenu
 	pairs       fxPairs
+	fxView      fxView
 	fxPresetState
 
 	number            *numberEntry
@@ -1020,6 +1021,17 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if p.page >= delayPage && p.canEditFX() {
 				switch key {
+				case "w":
+					if !msg.IsRepeat {
+						p.fxView = (p.fxView + 1) % 3
+						p.editNotice = ""
+					}
+					return p, nil
+				case "esc":
+					if p.fxView != fxNormal {
+						p.fxView = fxNormal
+						return p, nil
+					}
 				case "a", "x":
 					if !msg.IsRepeat {
 						p.compareFX(key == "x")

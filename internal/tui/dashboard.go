@@ -460,6 +460,9 @@ func (p panel) playingLines(w int, state string) []string {
 		}
 	}
 	header, footer, reset, reason := p.playingFrame(w, state)
+	if p.page >= delayPage && p.fxView != fxNormal && p.canNavigate() && !p.take.Busy() {
+		return p.fxFocusRows(w, header, footer, reason)
+	}
 	play := p.playingView()
 	gainFocus := p.knob == 0 && !p.stageMix.active
 	input := p.ampGainRow("INPUT", p.input, p.otherInput, !p.outputSelected && gainFocus, w)
@@ -797,7 +800,7 @@ func (p panel) playingLines(w int, state string) []string {
 		if p.page != 0 {
 			label = "EDIT"
 			if p.page >= delayPage {
-				label += "   f Presets"
+				label += "  f Presets  w Graph"
 				if p.page == delayPage {
 					label += "   T Tap"
 				}
