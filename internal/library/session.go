@@ -119,6 +119,8 @@ type Session struct {
 	TunerA4       int            `json:"-"` // UI only, carried across Rig switches
 	Click         *ClickSettings `json:"-"` // UI only, carried across Rig switches
 	writer        *selectionWriter
+	showBase      stateRevision
+	selectionBase *stateRevision
 }
 
 // AssignRigSlot records the path and version of a scanned Rig. Slot indices

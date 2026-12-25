@@ -46,7 +46,8 @@ func (s *Session) detachedSelection() *Session {
 			c.Entries = append(c.Entries, Entry{Path: e.Path, Favorite: e.Favorite, Recent: e.Recent})
 		}
 	}
-	out := &Session{Catalog: c, selection: s.selection}
+	out := &Session{Catalog: c, selection: s.selection, selectionBase: s.selectionRevision()}
+	out.offline = offlineSelection{favorites: slices.Clone(s.offline.favorites), recent: slices.Clone(s.offline.recent)}
 	out.selection.Positions = maps.Clone(s.selection.Positions)
 	out.selection.Views = maps.Clone(s.selection.Views)
 	for tab, v := range out.selection.Views {
