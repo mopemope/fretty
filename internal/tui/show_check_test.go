@@ -43,3 +43,30 @@ func TestShowCheck(t *testing.T) {
 	applyPackMessage(&p, late())
 	panelView(t, p, "Scenes")
 }
+
+func TestShowCheckInterrupted(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		msg  tea.Msg
+	}{
+		{"focus loss", tea.BlurMsg{}},
+		{"small window", tea.WindowSizeMsg{Width: 10, Height: 4}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := showPanel(t)
+			showKeys(&p, tea.KeyF6, 's', 'a', tea.KeyEnter, tea.KeyTab, 'a', '1', tea.KeyEnter)
+			run := sendLibrary(&p, 'c')
+			if run == nil {
+				t.Fatal("check did not start")
+			}
+			applyPackMessage(&p, tc.msg)
+			if p.show != nil || !p.muted {
+				t.Fatal("expected a muted exit from Show")
+			}
+			// Delay the worker until the menu closes so cancellation is deterministic.
+			if result := run().(showChecked); result.results != nil {
+				t.Fatal("check still ran after Show closed")
+			}
+		})
+	}
+}

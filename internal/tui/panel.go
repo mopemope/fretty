@@ -511,7 +511,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.small() {
 			p.interruptInput()
-			p.show = nil
+			p.closeShow()
 			p.rhythm = nil
 			p.fxMenu = nil
 			p.delayTaps.taps = nil
@@ -552,7 +552,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.settings = nil
 		p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
 		p.rigSlots = nil
-		p.show = nil
+		p.closeShow()
 		p.browser.interruptSwitch()
 		p.pendingInput = nil
 		p.interruptChooser()

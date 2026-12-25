@@ -36,6 +36,13 @@ type showMenu struct {
 	learned                     *midiEvent
 }
 
+func (p *panel) closeShow() {
+	if p.show != nil && p.show.check != nil {
+		p.show.check.cancel()
+	}
+	p.show = nil
+}
+
 func (p *panel) saveShow(next library.Show) bool {
 	if !p.muted {
 		p.show.hint = "m Mute before editing"
@@ -124,9 +131,9 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	count := []int{3, len(s.Show.Songs), len(learnActions) + len(s.Show.Programs)}[m.tab]
 	switch k {
 	case "esc", "f6":
-		p.show = nil
+		p.closeShow()
 	case "q":
-		p.show = nil
+		p.closeShow()
 		return p.requestQuit(false)
 	case "tab", "shift+tab":
 		step := 1
@@ -151,7 +158,7 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.row = max(0, count-1)
 	default:
 		if k == "enter" && m.tab != learnTab && count > 0 {
-			p.show = nil
+			p.closeShow()
 			if m.tab == songsTab {
 				return p.recallSong(m.row)
 			}
