@@ -49,6 +49,8 @@ fretty rig compare ./clean.toml
 fretty rig compare --bpm 90 --dry ./guitar.wav --oversample 2 ./clean.toml ./lead.toml
 ```
 
+For tempo-synced delay, set `--bpm N` before the Rig paths (40–240, default 120). To match [reamp playback](playing.md#reamp-a-di), use the same BPM there.
+
 The first command uses the four-second [extended riff](playing.md#compare) at 1×, 2× and 4×. The second runs one local guitar take through two Rigs at 2×. Put options before the Rig paths. Choose `--oversample 1`, `2`, `4` or `all` (default). A Rig without a NAM only has a 1× row. Requesting 2× or 4× alone for it fails. There is no live CPU budget test or automatic fallback.
 
 Use an unprocessed mono 48 kHz WAV (PCM16, PCM24 or float32, up to 30 seconds). Use [Shift+V to record a DI](playing.md#reamp-a-di). Stereo mixes from **v** are rejected. The file is read once. Each Rig uses its saved gains, pinned assets, configured automatic NAM reference and optional `--full-scale-dbu N` as in the offline sound check. No device opens, no output file is created and no settings change.
