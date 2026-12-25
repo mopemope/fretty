@@ -164,6 +164,9 @@ func (p *panel) applyNumber(text string, delta float64) string {
 	if next.edit != before.edit {
 		v := next.edit
 		if p.demoTick != nil {
+			if v.FX.Validate() != nil {
+				return "Out of range"
+			}
 			if v.Gate.Threshold < -100 || v.Gate.Threshold > 0 || v.Master.Bass < -15 || v.Master.Bass > 15 || v.Master.Middle < -15 || v.Master.Middle > 15 || v.Master.Treble < -15 || v.Master.Treble > 15 {
 				return "Out of range"
 			}
@@ -173,7 +176,7 @@ func (p *panel) applyNumber(text string, delta float64) string {
 				}
 			}
 			p.demoKnobs = knobSettings{v.Gate.Enabled, [4]int{v.Gate.Threshold, v.Master.Bass, v.Master.Middle, v.Master.Treble}}
-			p.demoStages = v.Blocks
+			p.demoStages, p.demoFX = v.Blocks, v.FX
 		} else if err := p.controls.UpdateLiveEffects(v); err != nil {
 			return effectNotice(err, "Out of range · unchanged")
 		}

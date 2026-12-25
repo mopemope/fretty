@@ -388,15 +388,18 @@ func TestDemoTonesMenu(t *testing.T) {
 	sendLibrary(&p, 'u')
 	sendLibrary(&p, tea.KeyRight)
 	sendLibrary(&p, tea.KeyF1)
-	view := panelView(t, p, "1/3", "› Tones", "Amp", "F12 Play", "Session only", "Esc Close")
+	view := panelView(t, p, "1/4", "› Tones", "Amp", "F12 Play", "Session only", "Esc Close")
 	if strings.Contains(view, "unavailable") {
 		t.Fatal(view)
 	}
 	sendLibrary(&p, tea.KeyDown)
 	sendLibrary(&p, tea.KeyDown)
-	panelView(t, p, "3/3", "› F12 Play")
+	panelView(t, p, "3/4", "› F5 FX")
+	sendLibrary(&p, tea.KeyDown)
+	panelView(t, p, "4/4", "› F12 Play")
 	sendLibrary(&p, tea.KeyUp)
-	panelView(t, p, "2/3", "› Amp")
+	sendLibrary(&p, tea.KeyUp)
+	panelView(t, p, "2/4", "› Amp")
 	sendLibrary(&p, tea.KeyUp)
 	if cmd := sendLibrary(&p, tea.KeyEnter); cmd != nil || p.menuOpen || p.chooser == nil || p.muted {
 		t.Fatal(p.View().Content)

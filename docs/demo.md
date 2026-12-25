@@ -23,6 +23,12 @@ Use a 112×28 terminal with the default theme and Auto density. Start the silent
 
 ## Edit Sunset Crunch
 
+### Try FX
+
+On **Sunset Crunch**, press **F5** then → to enable Digital Delay. Press ↓ twice to select Time. While muted, press `=`, type `400` and press Enter. Press F5 again for Compressor and once more for Chorus. Each [effect](amp.md#digital-delay-compressor-and-chorus) has its own switch on the first row. The meters stay dry.
+
+Press Esc to return to Amp. Use Shift+S to name a copy, then `o` → End → Enter to recall it. Press F5 to check that Delay is on at 400 ms. The copy lasts until you quit.
+
 ### Route pedals
 
 - Try a post-amp chain on **Sunset Crunch**. Press `p` → `2` → ↓ → Enter to put **Silk Comp** between Ember 45 and the Cab IR. Press `p` → `]` to move Gold Drive across the amp. Press `p` → `]` again to put Gold Drive after Silk Comp. Press `p` → `[` to move the first post pedal back before the amp.

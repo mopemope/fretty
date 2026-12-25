@@ -78,6 +78,7 @@ type demoSnapshot struct {
 	index         int
 	cab           string
 	knobs         knobSettings
+	fx            dsp.FX
 	input, output int
 }
 
@@ -201,7 +202,7 @@ func (p *panel) applyDemoChoice(i int) {
 	case i >= len(demoRigs):
 		d := p.demoSaved[i-len(demoRigs)]
 		p.demoStages, p.demoPre, p.demoNoAmp = d.stages, d.pre, d.noAmp
-		p.demoSource, p.demoPedals = d.name, d.pedals
+		p.demoSource, p.demoPedals, p.demoFX = d.name, d.pedals, d.fx
 		p.demoNAM, p.demoIndex, p.demoCab, p.demoKnobs = false, d.index, d.cab, d.knobs
 		if d.hasGains {
 			p.input, p.output = d.input, d.output
@@ -212,6 +213,7 @@ func (p *panel) applyDemoChoice(i int) {
 		p.demoSource, p.demoCab, p.demoPedals, p.demoPre = "", "", nil, 0
 		p.demoStages = defaultDemoStages()
 		p.demoNAM, p.demoIndex, p.demoNoAmp = true, i, false
+		p.demoFX = dsp.FX{}
 		p.demoKnobs = knobSettings{db: [4]int{-55}}
 	}
 }
@@ -275,7 +277,7 @@ func (p panel) demoChoiceLines(w int, state string) []string {
 }
 
 func (p panel) demoSnapshot(name string) demoSnapshot {
-	return demoSnapshot{stages: p.demoStages, pre: p.demoPre, noAmp: p.demoNoAmp, pedals: p.demoPedals, hasGains: true, memory: p.savedGainMemory(), name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, input: p.input, output: p.output}
+	return demoSnapshot{stages: p.demoStages, pre: p.demoPre, noAmp: p.demoNoAmp, pedals: p.demoPedals, hasGains: true, memory: p.savedGainMemory(), name: name, index: p.demoIndex, cab: p.demoCab, knobs: p.demoKnobs, fx: p.demoFX, input: p.input, output: p.output}
 }
 
 func (p *panel) saveDemo(name string, overwrite bool) {
@@ -352,6 +354,7 @@ func (p *panel) removeDemoBlock(i int) {
 	p.demoStages[len(p.demoStages)-1] = dsp.BlockEdit{Mix: 1}
 	if len(blocks) == 1 {
 		p.demoSource = ""
+		p.demoFX = dsp.FX{}
 		p.demoKnobs = knobSettings{db: [4]int{-55}}
 	}
 }

@@ -124,7 +124,7 @@ func (p *panel) applyHistory(key string) {
 		v := target.edit
 		if p.demoTick != nil {
 			p.demoKnobs = knobSettings{v.Gate.Enabled, [4]int{v.Gate.Threshold, v.Master.Bass, v.Master.Middle, v.Master.Treble}}
-			p.demoStages = v.Blocks
+			p.demoStages, p.demoFX = v.Blocks, v.FX
 		} else if err := p.controls.UpdateLiveEffects(v); err != nil {
 			h.notice = effectNotice(err, action+" failed · unchanged")
 			return

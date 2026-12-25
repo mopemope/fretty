@@ -52,7 +52,7 @@ func switchKind(b dsp.Block) int {
 
 func (p panel) stageSettings() dsp.Edit {
 	if p.demoTick != nil {
-		return dsp.Edit{Blocks: p.demoStages}
+		return dsp.Edit{Blocks: p.demoStages, FX: p.demoFX}
 	}
 	return p.controls.Settings()
 }

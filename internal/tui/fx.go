@@ -26,7 +26,14 @@ func (e editor) pageName() string {
 }
 
 func (p panel) canEditFX() bool {
-	return p.hasEffects && p.demoTick == nil && p.canNavigate()
+	return p.hasFXSource() && p.canNavigate()
+}
+
+func (p panel) hasFXSource() bool {
+	if p.demoTick != nil {
+		return !p.demoNoAmp || len(p.demoPedals) > 0 || p.demoCab != ""
+	}
+	return p.hasEffects
 }
 
 func (p *panel) nextFX() {
