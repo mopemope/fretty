@@ -3,17 +3,22 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 )
 
 type fxPresetMenu struct {
-	bank    library.FXBank
-	row     int
-	confirm bool
-	hint    string
+	bank            library.FXBank
+	row             int
+	factory, detail bool
+	confirm         string
+	input           *fieldInput
+	text            string
+	hint            string
 }
 
 func (p *panel) openFXPresets() {
@@ -80,100 +85,263 @@ func (e editor) presetSummary(f dsp.FX) string {
 	}
 }
 
-func (p *panel) fxPresetKey(key string) {
-	m := p.fxMenu
-	if key == "m" {
-		p.muteFor("Manual")
-		m.confirm = false
-		return
+func (e editor) presetName(n *library.FXNames) *string {
+	switch e.page {
+	case delayPage:
+		return &n.Delay
+	case compressorPage:
+		return &n.Compressor
+	default:
+		return &n.Chorus
 	}
+}
+
+func (p panel) presetAt(row int) fxPreset {
+	m := p.fxMenu
+	if m.factory {
+		return factoryPresets[p.page-delayPage][row]
+	}
+	return fxPreset{*p.presetName(&m.bank.Names[row]), m.bank.Slots[row]}
+}
+
+func (m *fxPresetMenu) count() int {
+	if m.factory {
+		return len(factoryPresets[0])
+	}
+	return len(m.bank.Slots)
+}
+
+func (p *panel) fxPresetKey(msg tea.KeyPressMsg) {
+	m, key := p.fxMenu, shortcut(msg)
 	if !p.muted || !p.canEditFX() {
 		p.fxMenu = nil
 		return
 	}
-	if m.confirm {
-		m.confirm = false
-		if key != "y" {
-			return
-		}
-	} else {
-		m.hint = ""
+	if m.input != nil {
 		switch key {
-		case "esc", "f":
-			p.fxMenu = nil
-			return
-		case "up", "shift+tab":
-			m.row = (m.row + len(m.bank) - 1) % len(m.bank)
-			return
-		case "down", "tab":
-			m.row = (m.row + 1) % len(m.bank)
-			return
-		case "1", "2", "3", "4", "5", "6":
-			m.row = int(key[0] - '1')
-			return
+		case "esc":
+			m.input = nil
 		case "enter":
-			slot := m.bank[m.row]
-			if !p.hasPreset(slot) {
-				m.hint = "Empty slot · s Save"
+			if msg.IsRepeat {
 				return
 			}
-			v := p.stageSettings()
-			p.copyFX(&v.FX, slot)
-			if p.applyFX(v) {
-				p.editNotice = fmt.Sprintf("%s · recalled %d", p.pageName(), m.row+1)
+			bank := m.bank
+			if !p.hasPreset(bank.Slots[m.row]) {
+				p.copyFX(&bank.Slots[m.row], p.stageSettings().FX.WithDefaults())
 			}
-			p.fxMenu = nil
-			return
-		case "s":
-			if p.hasPreset(m.bank[m.row]) {
-				m.confirm = true
-				return
+			*p.presetName(&bank.Names[m.row]) = strings.TrimSpace(m.text)
+			if p.commitPresets(bank) {
+				m.input = nil
+				m.hint = "Preset saved"
 			}
 		default:
+			m.text = m.input.edit(m.text, msg, 96)
+		}
+		return
+	}
+	m.hint = ""
+	if key == "m" {
+		p.muteFor("Manual")
+		m.confirm = ""
+		return
+	}
+	if action := m.confirm; action != "" {
+		m.confirm = ""
+		if key == "y" {
+			p.writePreset(action == "Delete")
+		}
+		return
+	}
+	n := m.count()
+	selected := p.presetAt(m.row)
+	switch key {
+	case "esc", "f":
+		if m.detail {
+			m.detail = false
+		} else {
+			p.fxMenu = nil
+		}
+	case "left", "right":
+		m.factory = !m.factory
+		m.row = 0
+	case "d":
+		m.detail = !m.detail
+	case "up", "shift+tab":
+		m.row = (m.row + n - 1) % n
+	case "down", "tab":
+		m.row = (m.row + 1) % n
+	case "1", "2", "3", "4", "5", "6":
+		if i := int(key[0] - '1'); i < n {
+			m.row = i
+		}
+	case "enter":
+		if !p.hasPreset(selected.fx) {
+			m.hint = "Empty slot · s Save"
 			return
 		}
+		v := p.stageSettings()
+		p.copyFX(&v.FX, selected.fx)
+		if p.applyFX(v) {
+			label := selected.name
+			if label == "" {
+				label = fmt.Sprint(m.row + 1)
+			}
+			p.editNotice = fmt.Sprintf("%s · recalled %s", p.pageName(), label)
+		}
+		p.fxMenu = nil
+	case "n", "delete", "s":
+		if m.factory {
+			m.hint = "Read only · Enter to recall"
+			return
+		}
+		switch key {
+		case "n":
+			m.text = selected.name
+			m.input = &fieldInput{}
+		case "delete":
+			if p.hasPreset(selected.fx) {
+				m.confirm = "Delete"
+			} else {
+				m.hint = "Empty slot · s Save"
+			}
+		case "s":
+			if p.hasPreset(selected.fx) {
+				m.confirm = "Overwrite"
+			} else {
+				p.writePreset(false)
+			}
+		}
 	}
+}
+
+func (p *panel) writePreset(remove bool) {
+	m := p.fxMenu
 	bank := m.bank
-	p.copyFX(&bank[m.row], p.stageSettings().FX.WithDefaults())
+	if remove {
+		p.copyFX(&bank.Slots[m.row], dsp.FX{})
+		*p.presetName(&bank.Names[m.row]) = ""
+	} else {
+		p.copyFX(&bank.Slots[m.row], p.stageSettings().FX.WithDefaults())
+	}
+	if !p.commitPresets(bank) {
+		return
+	}
+	if remove {
+		m.hint = fmt.Sprintf("Deleted %s %d", p.pageName(), m.row+1)
+	} else {
+		p.editNotice = fmt.Sprintf("%s · saved %d", p.pageName(), m.row+1)
+		p.fxMenu = nil
+	}
+}
+
+func (p *panel) commitPresets(bank library.FXBank) bool {
+	m := p.fxMenu
 	if p.demoTick != nil {
 		p.demoPresets = &bank
 	} else if err := library.SaveFXPresets(m.bank, bank); err != nil {
 		m.hint = "Save failed · unchanged"
 		if errors.Is(err, library.ErrFXChanged) {
-			m.hint = "Presets changed · Esc then f"
+			m.hint = "Presets changed · reopen with f"
 		}
-		return
+		return false
 	}
-	p.editNotice = fmt.Sprintf("%s · saved %d", p.pageName(), m.row+1)
-	p.fxMenu = nil
+	m.bank = bank
+	return true
 }
 
 func (p panel) fxPresetLines(w int) []string {
 	m := p.fxMenu
-	title := p.pageName() + " presets · Muted"
+	current := p.stageSettings().FX.WithDefaults()
+	selected := p.presetAt(m.row)
+	title := p.pageName() + " · User"
+	if m.factory {
+		title = p.pageName() + " · Factory"
+	}
+	title += " · Muted"
 	if p.demoTick != nil {
 		title += " · Demo"
-	}
-	lines := []string{strong.Render(title), section("CURRENT  "+p.presetSummary(p.stageSettings().FX.WithDefaults()), w)}
-	for i, slot := range m.bank {
-		label := p.presetSummary(slot)
-		if label == "" {
-			label = "Empty"
+		if ansi.StringWidth(title) > w {
+			title = strings.TrimPrefix(title, "Digital ")
 		}
-		row := ansi.Truncate(fmt.Sprintf("%d  %s", i+1, label), w-2, "…")
-		if i == m.row {
-			row = focus.Render("› " + row)
+	}
+	lines := []string{strong.Render(title)}
+	if m.input != nil {
+		fx, prompt, hint := selected.fx, "RENAME", "Blank clears the name"
+		if !p.hasPreset(fx) {
+			fx, prompt, hint = current, "SAVE AS", "Blank saves without a name"
+		}
+		if m.hint != "" {
+			hint = accent.Render(m.hint)
+		}
+		return append(lines, section(fmt.Sprintf("%s  ·  Slot %d", prompt, m.row+1), w),
+			p.presetSummary(fx), focus.Render(m.input.view(m.text, w)), hint, "Enter Save   Esc Cancel")
+	}
+	var diff saveChanges
+	if p.hasPreset(selected.fx) {
+		diff.fxPage(p.editor, "", current, selected.fx)
+		if len(diff) == 0 {
+			diff = append(diff, "No changes")
+		}
+	}
+	if m.detail {
+		lines = append(lines, section(strings.TrimSpace(fmt.Sprintf("Slot %d  %s", m.row+1, selected.name)), w))
+		if len(diff) == 0 {
+			lines = append(lines, "Empty slot")
 		} else {
-			row = "  " + row
+			lines = append(lines, diff...)
 		}
-		lines = append(lines, row)
+	} else {
+		summary := p.presetSummary(current)
+		if len(summary)+12 <= w {
+			lines = append(lines, section("CURRENT  "+summary, w))
+		} else {
+			lines = append(lines, accent.Render("Now")+"  "+summary)
+		}
+		// Leave room for the longest summary, including units and the slot number.
+		nameWidth := min(24, w-40)
+		for i := range m.count() {
+			item := p.presetAt(i)
+			label := p.presetSummary(item.fx)
+			if label == "" {
+				label = "Empty"
+			} else if item.name != "" {
+				if nameWidth >= 15 {
+					name := ansi.Truncate(item.name, nameWidth, "…")
+					label = name + strings.Repeat(" ", nameWidth-ansi.StringWidth(name)+2) + label
+				} else {
+					label = item.name
+				}
+			}
+			row := ansi.Truncate(fmt.Sprintf("%d  %s", i+1, label), w-2, "…")
+			if i == m.row {
+				row = focus.Render("› " + row)
+			} else {
+				row = "  " + row
+			}
+			lines = append(lines, row)
+		}
+		if len(diff) > 0 && len(lines)+len(diff)+3 <= p.height {
+			lines = append(lines, section("CURRENT → SELECTED", w))
+			lines = append(lines, diff...)
+		}
 	}
-	hint := "1–6 / ↑↓ Select a slot"
+	if m.confirm != "" {
+		return append(lines, accent.Render(fmt.Sprintf("%s %s %d?", m.confirm, p.pageName(), m.row+1)), "y Confirm   Esc Cancel")
+	}
+	hint, keys := "←→ Factory  n Rename  Del Delete", "s Save  Enter Recall  d Diff  Esc"
+	if !p.hasPreset(selected.fx) {
+		hint = "←→ Factory  ↑↓ Select  n Save as"
+	} else if w >= 50 {
+		hint = "1–6 / ↑↓ Select   " + hint
+	}
+	if m.factory {
+		hint, keys = "←→ User  ↑↓ Select  Read only", "Enter Recall   d Diff   Esc Back"
+	}
+	if m.detail {
+		hint, keys = "Current → Selected", "↑↓ Select   Enter Recall   Esc Back"
+	}
 	if m.hint != "" {
 		hint = m.hint
 	}
-	if m.confirm {
-		return append(lines, accent.Render(fmt.Sprintf("Overwrite %s %d?", p.pageName(), m.row+1)), "y Replace   Esc Cancel")
-	}
-	return append(lines, hint, "s Save   Enter Recall   Esc Back")
+	return append(lines, hint, keys)
 }

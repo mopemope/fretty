@@ -1,0 +1,43 @@
+package tui
+
+import "github.com/mopemope/fretty/internal/dsp"
+
+type fxPreset struct {
+	name string
+	fx   dsp.FX
+}
+
+// Built-ins are independent of the writable bank. Recall copies just the
+// selected effect and keeps the session tempo. Compressor makeup starts at unity.
+var factoryPresets = [len(fxNames)][4]fxPreset{
+	{
+		delayPreset("Slapback", 90, "", .15, .20),
+		delayPreset("Rock Solo", 380, "", .35, .25),
+		delayPreset("Dotted Eighth", 375, "1/8.", .35, .28),
+		delayPreset("Ambient", 500, "1/4", .65, .40),
+	},
+	{
+		compressorPreset("Clean Sustain", -24, 4, 12, 220),
+		compressorPreset("Funk Tight", -16, 5, 3, 60),
+		compressorPreset("Country Pick", -22, 6, 20, 100),
+		compressorPreset("Gentle Leveling", -14, 2, 25, 250),
+	},
+	{
+		chorusPreset("Classic Clean", .8, 40, .30),
+		chorusPreset("Wide Chorus", .5, 65, .45),
+		chorusPreset("Subtle Shimmer", 1.2, 18, .18),
+		chorusPreset("Deep Modulation", 2, 80, .50),
+	},
+}
+
+func delayPreset(name string, ms int, sync string, feedback, mix float32) fxPreset {
+	return fxPreset{name, dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: ms, Sync: sync, Feedback: feedback, Mix: mix}}}
+}
+
+func compressorPreset(name string, threshold, ratio, attack, release int) fxPreset {
+	return fxPreset{name, dsp.FX{Compressor: dsp.Compressor{Enabled: true, Threshold: threshold, Ratio: ratio, Attack: attack, Release: release}}}
+}
+
+func chorusPreset(name string, rate float64, depth int, mix float32) fxPreset {
+	return fxPreset{name, dsp.FX{Chorus: dsp.Chorus{Enabled: true, Rate: rate, Depth: depth, Mix: mix}}}
+}

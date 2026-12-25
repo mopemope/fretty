@@ -295,7 +295,7 @@ func (p *panel) interruptInput() {
 	if p.comparison != nil {
 		p.comparison.confirmVote = false
 	}
-	if p.settings != nil && p.settings.capture || p.number != nil || p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.fxMenu != nil && p.fxMenu.input != nil || p.settings != nil && p.settings.capture || p.number != nil || p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
 		p.inputNotice = "Text entry interrupted"
 	}
 }
@@ -338,6 +338,12 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.show != nil {
 			if p.show.naming != "" {
 				p.show.text = p.show.input.edit(p.show.text, msg, 96)
+			}
+			return p, nil
+		}
+		if m := p.fxMenu; m != nil {
+			if m.input != nil {
+				m.text = m.input.edit(m.text, msg, 96)
 			}
 			return p, nil
 		}
@@ -642,8 +648,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.fxMenu = nil
 				return p.requestQuit(true)
 			}
-			if !msg.IsRepeat {
-				p.fxPresetKey(key)
+			if !msg.IsRepeat || p.fxMenu.input != nil {
+				p.fxPresetKey(msg)
 			}
 			return p, nil
 		}

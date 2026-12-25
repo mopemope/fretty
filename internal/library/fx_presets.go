@@ -11,15 +11,31 @@ import (
 )
 
 // Each slot has three independent groups. The zero group is an empty preset.
-type FXBank [6]dsp.FX
+type FXBank struct {
+	Slots [6]dsp.FX
+	Names [6]FXNames
+}
+
+type FXNames struct {
+	Delay      string `json:"delay,omitzero"`
+	Compressor string `json:"compressor,omitzero"`
+	Chorus     string `json:"chorus,omitzero"`
+}
 
 type fxFile struct {
-	Version int     `json:"version"`
-	Slots   *FXBank `json:"slots"`
+	Version int         `json:"version"`
+	Slots   *[6]dsp.FX  `json:"slots"`
+	Names   *[6]FXNames `json:"names,omitzero"`
 }
 
 func (b FXBank) validate() error {
-	for _, slot := range b {
+	for i, slot := range b.Slots {
+		n := b.Names[i]
+		if n.Delay != "" && (!validLabel(n.Delay) || slot.Delay == (dsp.Delay{})) ||
+			n.Compressor != "" && (!validLabel(n.Compressor) || slot.Compressor == (dsp.Compressor{})) ||
+			n.Chorus != "" && (!validLabel(n.Chorus) || slot.Chorus == (dsp.Chorus{})) {
+			return errors.New("invalid FX preset name")
+		}
 		if err := slot.Validate(); err != nil {
 			return err
 		}
@@ -37,13 +53,17 @@ func LoadFXPresets() (FXBank, error) {
 	if err := json.Unmarshal(raw, &file, json.RejectUnknownMembers(true)); err != nil {
 		return FXBank{}, err
 	}
-	if file.Version != 1 || file.Slots == nil {
+	if file.Slots == nil || !(file.Version == 1 && file.Names == nil || file.Version == 2 && file.Names != nil) {
 		return FXBank{}, errors.New("invalid FX preset file")
 	}
-	if err := file.Slots.validate(); err != nil {
+	bank := FXBank{Slots: *file.Slots}
+	if file.Names != nil {
+		bank.Names = *file.Names
+	}
+	if err := bank.validate(); err != nil {
 		return FXBank{}, err
 	}
-	return *file.Slots, nil
+	return bank, nil
 }
 
 var ErrFXChanged = errors.New("FX presets changed or unreadable")
@@ -74,5 +94,11 @@ func SaveFXPresets(previous, next FXBank) error {
 	if current, err := LoadFXPresets(); err != nil || current != previous {
 		return ErrFXChanged
 	}
-	return fxPresets.Save(fxFile{1, &next})
+	// Keep unnamed banks readable by the original preset manager.
+	file := fxFile{Version: 1, Slots: &next.Slots}
+	if next.Names != ([6]FXNames{}) {
+		file.Version = 2
+		file.Names = &next.Names
+	}
+	return fxPresets.Save(file)
 }

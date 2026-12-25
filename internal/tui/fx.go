@@ -148,15 +148,50 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 
 func (d *saveChanges) fx(a, b dsp.FX) {
 	for i, name := range fxNames {
-		e := editor{page: delayPage + i}
-		for field := range e.fieldCount() {
-			e.field = field
-			label, x, _ := strings.Cut(e.fxParameter(&a, 0), "  ")
-			_, y, _ := strings.Cut(e.fxParameter(&b, 0), "  ")
-			if field != 0 {
-				label = name + " " + label
-			}
+		d.fxPage(editor{page: delayPage + i}, name, a, b)
+	}
+}
+
+// A preset compares just one page, so omit the effect prefix. Compare
+// stored milliseconds even when Sync overrides the audible delay time.
+func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
+	a, b = a.WithDefaults(), b.WithDefaults()
+	for field := range e.fieldCount() {
+		e.field = field
+		label, x, _ := strings.Cut(e.fxParameter(&a, 0), "  ")
+		_, y, _ := strings.Cut(e.fxParameter(&b, 0), "  ")
+		if field != 0 && name != "" {
+			label = name + " " + label
+		} else if e.syncedTime(a) || e.syncedTime(b) {
+			label = "Manual time"
+		}
+		switch {
+		case e.page == delayPage && field == 3:
+			d.addFXValue(label, float64(a.Delay.Feedback)*100, float64(b.Delay.Feedback)*100, "%", 1)
+		case e.page == delayPage && field == 4:
+			d.addFXValue(label, float64(a.Delay.Mix)*100, float64(b.Delay.Mix)*100, "%", 1)
+		case e.page == chorusPage && field == 1:
+			d.addFXValue(label, a.Chorus.Rate, b.Chorus.Rate, " Hz", 2)
+		case e.page == chorusPage && field == 3:
+			d.addFXValue(label, float64(a.Chorus.Mix)*100, float64(b.Chorus.Mix)*100, "%", 1)
+		default:
 			d.add(label, x, y)
 		}
 	}
+}
+
+// Exact entry and imported Rigs can differ below the knob's display precision.
+// Keep both values on one line even in the 38-column view.
+func (d *saveChanges) addFXValue(label string, a, b float64, unit string, digits int) {
+	if a == b {
+		return
+	}
+	for ; digits <= 4; digits++ {
+		x, y := fmt.Sprintf("%.*f", digits, a), fmt.Sprintf("%.*f", digits, b)
+		if x != y {
+			d.add(label, x+unit, y+unit)
+			return
+		}
+	}
+	*d = append(*d, fmt.Sprintf("%-11s  Δ %+.3g%s", label, b-a, unit))
 }
