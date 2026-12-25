@@ -982,9 +982,23 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if p.knobKey(key, msg.IsRepeat) {
 				return p, nil
 			}
+			if p.page >= delayPage && p.canEditFX() {
+				switch key {
+				case "space", " ":
+					if !msg.IsRepeat {
+						p.toggleFX()
+					}
+					return p, nil
+				case "shift+f5":
+					if !msg.IsRepeat {
+						p.nextFX(-1)
+					}
+					return p, nil
+				}
+			}
 			if (key == "f5" || key == "e" && p.page >= delayPage) && p.canEditFX() {
 				if !msg.IsRepeat {
-					p.nextFX()
+					p.nextFX(1)
 				}
 				return p, nil
 			}

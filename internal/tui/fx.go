@@ -36,10 +36,10 @@ func (p panel) hasFXSource() bool {
 	return p.hasEffects
 }
 
-func (p *panel) nextFX() {
+func (p *panel) nextFX(step int) {
 	page := delayPage
 	if p.page >= delayPage {
-		page += (p.page - delayPage + 1) % len(fxNames)
+		page += (p.page - delayPage + len(fxNames) + step) % len(fxNames)
 	}
 	p.knob = 0
 	p.goPage(page)

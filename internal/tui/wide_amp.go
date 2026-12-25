@@ -121,18 +121,7 @@ func (p panel) wideSound(w, room int) []string {
 	}
 	lines = append(lines, knobs...)
 	if p.hasFXSource() && !p.controls.Bypassed() && len(lines) < room {
-		fx := p.stageSettings().FX
-		before, after := "", ""
-		if fx.Delay.Pre {
-			before = " → Delay " + on(fx.Delay.Enabled)
-		} else {
-			after = " → Delay " + on(fx.Delay.Enabled)
-		}
-		pitch := ""
-		if p.controls.Settings().Pitch.Semitones != 0 {
-			pitch = "Pitch → "
-		}
-		lines = append(lines, "Gate → "+pitch+"Comp "+on(fx.Compressor.Enabled)+before+" → Stages → Chorus "+on(fx.Chorus.Enabled)+after+" → EQ")
+		lines = append(lines, p.fxPath())
 	}
 	return lines
 }

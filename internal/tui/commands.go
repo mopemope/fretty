@@ -122,7 +122,7 @@ func (p panel) commands() []commandItem {
 			e := editor{page: delayPage + i}
 			for j := range e.fieldCount() {
 				e.field = j
-				field, value, _ := strings.Cut(e.fxParameter(&fx, 0), "  ")
+				field, value, _ := strings.Cut(e.fxDisplay(fx, p.controls.DelayTempo()), "  ")
 				if j == 0 {
 					field = "On/Off"
 				}
