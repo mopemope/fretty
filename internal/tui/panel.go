@@ -232,6 +232,8 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	return err
 }
 
+const meterInterval = 100 * time.Millisecond
+
 type meterTick struct{}
 
 func (p panel) Init() tea.Cmd {
@@ -245,7 +247,7 @@ func (p panel) Init() tea.Cmd {
 }
 
 func nextMeterTick() tea.Cmd {
-	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return meterTick{} })
+	return tea.Tick(meterInterval, func(time.Time) tea.Msg { return meterTick{} })
 }
 
 func (p panel) small() bool { return p.width < 38 || p.height < 10 }
@@ -433,9 +435,15 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case *tunerTick:
-		if msg != nil && msg == p.midpoint && p.tuning() && msg.generation == p.generation {
-			p.midpoint = nil
-			p.updatePitch(p.latest())
+		if msg != nil && msg == p.pendingPitch && msg.generation == p.generation {
+			p.pendingPitch = nil
+			if p.pollTuner() {
+				p.updatePitch(p.latest())
+				if !msg.last {
+					next := p.nextTunerTick(true)
+					return p, next
+				}
+			}
 		}
 		return p, nil
 	case meterTick:
@@ -488,10 +496,10 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var pitchTick tea.Cmd
 		if p.tuning() {
 			p.updatePitch(p.latest())
-			if !p.help && !p.small() && !p.blurred {
-				pitchTick = p.nextTunerTick()
+			if p.pollTuner() {
+				pitchTick = p.nextTunerTick(false)
 			} else {
-				p.midpoint = nil
+				p.pendingPitch = nil
 			}
 		}
 		p.current = p.controls.TakePeaks()

@@ -352,7 +352,8 @@ func TestTunerPublishedHistory(t *testing.T) {
 		for i := range 6 {
 			var x [512]float32
 			for j := range x {
-				x[j] = float32(math.Sin(2 * math.Pi * hz * float64(i*512+j) / 48000))
+				phase := 2 * math.Pi * hz * float64(i*512+j) / 48000
+				x[j] = float32(.05*math.Sin(phase) + .5*math.Sin(3*phase))
 			}
 			if !a.stage(x[:], gen) {
 				t.Fatal("queue full")
@@ -372,6 +373,9 @@ func TestTunerPublishedHistory(t *testing.T) {
 	}
 	if h == nil || h[0].At != gap.At || h[0].Hz != 0 || h[1].At != first.At || h[1].Hz != first.Hz {
 		t.Fatalf("history: %+v", h)
+	}
+	if !(math.Abs(first.Candidate-110) < .01) || h[1].Candidate != first.Candidate || h[0].Candidate != 0 {
+		t.Fatalf("lost or stale harmonic candidate: %+v", h)
 	}
 	if next := feed(2, 110); next.Previous == nil || !next.Previous[0].At.IsZero() {
 		t.Fatal("history crossed generations")

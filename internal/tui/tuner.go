@@ -31,19 +31,27 @@ var tunings = [...]struct {
 	{"Half down", [6]int{63, 58, 54, 49, 44, 39}},
 }
 
-// Schedule a single pitch-only read halfway to the next meter tick.
-// Never start a second repeating timer. Only the last issued token is
-// valid, even if a slow redraw or a new tuner session delays delivery.
-type tunerTick struct{ generation uint64 }
+// Divide one meter interval into three pitch reads. Each meter tick
+// replaces the token, so delayed commands cannot start parallel chains.
+const pitchInterval = meterInterval / 3
 
-func (p *panel) nextTunerTick() tea.Cmd {
-	tick := &tunerTick{generation: p.generation}
-	p.midpoint = tick
-	return tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg { return tick })
+type tunerTick struct {
+	generation uint64
+	last       bool
+}
+
+func (p panel) pollTuner() bool {
+	return p.tuning() && !p.help && !p.small() && !p.blurred
+}
+
+func (p *panel) nextTunerTick(last bool) tea.Cmd {
+	tick := &tunerTick{generation: p.generation, last: last}
+	p.pendingPitch = tick
+	return tea.Tick(pitchInterval, func(time.Time) tea.Msg { return tick })
 }
 
 type tunerDisplay struct {
-	midpoint     *tunerTick
+	pendingPitch *tunerTick
 	set, target  int
 	stringNo     int
 	seen         time.Time
@@ -151,7 +159,10 @@ func (p *panel) updatePitch(r tuner.Reading) {
 			p.clearPitch()
 		}
 		for i := n - 1; i >= 0; i-- {
-			p.consumePitch(tuner.Reading{Generation: r.Generation, At: h[i].At, Pitch: tuner.Pitch{Hz: h[i].Hz}}, now)
+			p.consumePitch(tuner.Reading{
+				Generation: r.Generation, At: h[i].At,
+				Pitch: tuner.Pitch{Hz: h[i].Hz}, Candidate: h[i].Candidate,
+			}, now)
 		}
 	}
 	r.Previous = nil
@@ -165,6 +176,13 @@ func (p *panel) clearPitch() {
 }
 
 func (p *panel) consumePitch(r tuner.Reading, now time.Time) {
+	if p.target > 0 && r.Candidate > 0 {
+		n := p.stringFor(r.Hz, p.tunerA4)
+		target := tunings[p.tuningSet()].strings[n-1]
+		if math.Abs(tuner.CentsFrom(r.Candidate, p.tunerA4, target)) <= guideCents {
+			r.Hz = r.Candidate
+		}
+	}
 	r.Pitch = tuner.PitchAt(r.Hz, p.tunerA4)
 	current := p.recentReading(r, now) && !r.At.Before(p.seen)
 	if !current || r.Hz == 0 {
