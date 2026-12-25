@@ -120,6 +120,8 @@ pactl list sinks
 | ディレイ・コンプレッサー・コーラスを使う | Rig または単体 NAM の Amp 画面で **F5**。[FX の操作手順](#fx-を試す) |
 | クリックやドラムに合わせて弾く | **F10** の **Rhythm** でテンポ・音量・パターンを設定。[クリックとドラム](docs/playing.md#click) |
 | 手元の WAV に合わせて練習する | 実機入力の Amp／Play で **Ctrl+P** を押し、**o** で WAV を開きます。**u** でミュート解除、**Space** で再生・一時停止。**a / b** で区間指定、**− / +** で速度変更、**g** で周回ごとに加速します。[練習モード](docs/practice.md) |
+| 練習区間を保存する | ループを設定して **m** でミュートし、**1〜3** の空き枠で名前を入力して Enter、**s** で保存。**t** で目標速度、**h** でカウントインの拍子を変更。[練習ガイド](docs/practice.md) |
+| Show を移す | `fretty show backup --out show.json` で書き出し、移行先で `fretty show restore --file show.json --check` で差分を確認。[復元手順とスロットの移行](docs/performance.md#transfer-a-show) |
 | 練習を録音・再生する | 対応する実機入力の Amp でミュート解除後に **v** で録音、もう一度 **v** で停止。WAV はリズム込みの最終ステレオ出力です。`fretty recording list` で一覧表示。[録音と再生](docs/playing.md#recording) |
 | ゲインや EQ を調整して保存する | [Amp の操作](docs/amp.md)・[今の音を Rig として保存](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
 | 音色の好みを記録する | [Personal Tone Profile](docs/opencode-ja.md#音色の好みを活かす)・音量を合わせた Blind A/B で **f** → **y**。`fretty profile show` で傾向を確認 |
@@ -131,7 +133,9 @@ pactl list sinks
 | AI と音を探す・比較する | [AI と MCP](docs/tone.md)・[OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | 不具合や性能を調べる | [診断・ベンチマーク](docs/bench.md)・[設計](docs/architecture.md)・[開発への参加](CONTRIBUTING.md) |
 
-録音は、`--library` で起動した場合は `--midi` も指定し、Library 画面を閉じて使います。保存先は `$XDG_DATA_HOME/fretty/recordings`（既定は `~/.local/share/fretty/recordings`）です。保存先が起動時の作業ディレクトリや素材フォルダーの中にあると録音できないため、既定の保存先を使う場合はホームディレクトリから起動せず、別のフォルダーから起動してください。
+`fretty doctor` で音声機器を開かずにビルド、設定、素材の場所、録音先を確認できます。機器の接続や実際の書き込みは確認しません。
+
+`--library` で起動した場合も、Library 画面を閉じれば MIDI なしで録音できます。**Alt+V** で加工前の DI とステレオ出力を同時に最大30秒録音し、**v** で停止します。保存先は `$XDG_DATA_HOME/fretty/recordings`（既定は `~/.local/share/fretty/recordings`）です。保存先が起動時の作業ディレクトリや素材フォルダーの中にあると録音できないため、既定の保存先を使う場合はホームディレクトリから起動せず、別のフォルダーから起動してください。
 
 AI 連携は任意です。既定の MCP ツールは読み取り専用で、音を出したり、モデルをダウンロードしたりしません。MCP ホストにはモデルのメタデータが渡ることがあります。演奏・保存とは区別して使ってください。
 

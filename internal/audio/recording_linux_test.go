@@ -269,7 +269,7 @@ func TestRecordingModes(t *testing.T) {
 			called := false
 			start := func(_ config.Audio, _ *dsp.Mono, _ io.Writer, _ *diagnostics, _ riffSource, _ *analysis, r *recorder) (*stream, error) {
 				called = true
-				if (r != nil) != (mode == "fixed" || mode == "midiLibrary") {
+				if (r != nil) != (mode == "fixed" || mode == "library" || mode == "midiLibrary") {
 					t.Fatal(mode)
 				}
 				return nil, errors.New("before device")
@@ -609,5 +609,95 @@ func TestRecordingLiveRigExclusions(t *testing.T) {
 	r.Start(root)
 	if result := waitRecording(t, r, false); result.Err == nil || result.Path != "" {
 		t.Fatal(result)
+	}
+}
+
+func TestRecordingPair(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	route, err := newBypassRoute(2, 1, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route.active.Load().SetMuted(false)
+	r := newRecorder(128)
+	route.recording = r
+	r.StartPair()
+	if !waitRecording(t, r, true).Pair {
+		t.Fatal("not armed")
+	}
+	// Aliased buffers ensure raw DI must be captured before rendering.
+	for _, n := range []int{128, 17, 3} {
+		in := bytes.Repeat(pcm(-.5, .25), n)
+		route.data(in, in, uint32(n))
+	}
+	r.Stop()
+	s := waitRecording(t, r, false)
+	if s.Err != nil || s.Frames != 148 || s.DIPath != strings.TrimSuffix(s.Path, ".wav")+".di.wav" {
+		t.Fatal(s)
+	}
+	dry, err := dsp.ReadDI(s.DIPath)
+	if err != nil || len(dry) != s.Frames {
+		t.Fatal(err, len(dry))
+	}
+	mix, err := os.ReadFile(s.Path)
+	if err != nil || len(mix) != 44+s.Frames*4 {
+		t.Fatal(err, len(mix))
+	}
+	for i, x := range dry {
+		if x != .25 || binary.LittleEndian.Uint32(mix[44+i*4:]) != 0x20002000 {
+			t.Fatal(i, x)
+		}
+	}
+}
+
+type failedPublication struct{ sink }
+
+func (w failedPublication) Finish(_ error, permit func(string) error, check func() error) (string, error) {
+	return w.sink.Finish(errors.New("publication failure"), permit, check)
+}
+
+func TestRecordingPairPartialFailure(t *testing.T) {
+	for _, failDI := range []bool{false, true} {
+		t.Setenv("XDG_DATA_HOME", t.TempDir())
+		r := newRecorder(128)
+		open := r.openPair
+		r.openPair = func(extra ...string) (sink, sink, error) {
+			mix, dry, err := open(extra...)
+			if failDI {
+				dry = failedPublication{dry}
+			} else {
+				mix = failedPublication{mix}
+			}
+			return mix, dry, err
+		}
+		r.StartPair()
+		waitRecording(t, r, true)
+		r.publish(r.begin(), pcm(.25, .25))
+		r.Stop()
+		s := waitRecording(t, r, false)
+		want, path := "DI saved, Mix failed", s.DIPath
+		if failDI {
+			want, path = "Mix saved, DI failed", s.Path
+		}
+		if s.Err == nil || !strings.Contains(s.Err.Error(), want) || (s.Path != "") != failDI || (s.DIPath != "") == failDI {
+			t.Fatal(s)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRecordingPairLimit(t *testing.T) {
+	r := newRecorder(128)
+	v := &take{done: make(chan struct{})}
+	v.result.Pair = true
+	v.state.Store(recording.MaxDIFrames - 7)
+	r.current.Store(v)
+	r.armed.Store(v)
+	r.diInput[27], r.diInput[28] = 1, 2
+	r.publish(r.begin(), make([]byte, 128*8))
+	if r.begin() != nil || !r.Status().Saving || r.Status().Frames != recording.MaxDIFrames || r.lengths[0] != 7*8 || r.ring[0][83] != 1 || r.ring[0][84] != 0 {
+		t.Fatal(r.Status())
 	}
 }

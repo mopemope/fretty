@@ -225,7 +225,7 @@ func (p panel) helpBody(w int) []string {
 			if p.muted {
 				when = " · after unmute"
 			}
-			lines = append(lines, "v Record"+when, "Shift+V DI (30s)"+when)
+			lines = append(lines, "v Record"+when, "Shift+V DI (30s)"+when, "Alt+V Mix+DI (30s)"+when)
 		}
 		if p.take.Busy() {
 			lines = append(lines, "Wait for recording save to finish")

@@ -27,14 +27,25 @@ func clickWaves(level float64) [2][clickSamples]float32 {
 }
 
 // PracticeLeadIn prepares one bar of the existing metronome off the audio thread.
-func PracticeLeadIn(bpm, percent int) []float32 {
+func PracticeLeadIn(bpm, percent int, meter string) []float32 {
 	if bpm < MinBPM || bpm > MaxBPM || percent < 50 || percent > 125 {
 		return nil
 	}
 	beat := float64(beatUnits) * 100 / float64(bpm*percent)
-	out := make([]float32, int(math.Round(4*beat)))
-	for i := range 4 {
-		copy(out[int(math.Round(float64(i)*beat)):], clicks[min(i, 1)][:])
+	// BPM always denotes quarter notes. Accent both groups of three eighths.
+	beats, group := 4, 4
+	switch meter {
+	case "3/4":
+		beats, group = 3, 3
+	case "6/8":
+		beats, group, beat = 6, 3, beat/2
+	case "", "4/4":
+	default:
+		return nil
+	}
+	out := make([]float32, int(math.Round(float64(beats)*beat)))
+	for i := range beats {
+		copy(out[int(math.Round(float64(i)*beat)):], clicks[min(i%group, 1)][:])
 	}
 	return out
 }

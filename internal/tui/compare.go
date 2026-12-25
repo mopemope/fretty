@@ -17,6 +17,7 @@ const ProfileFrames = riff.Rate * 4 / 10
 // Comparison shares only playback commands and progress with the callback.
 // Names, stimulus and trims are immutable after preparation.
 type Comparison struct {
+	BPM                       int
 	Names                     [2]string
 	LoopFrames                int
 	Loudness, Blind, Revealed bool
@@ -88,6 +89,9 @@ func (p panel) comparisonLines(w int, state string) []string {
 		if c.Loudness {
 			trim = "LUFS match"
 		}
+	}
+	if c.BPM > 0 {
+		title += fmt.Sprintf(" %d BPM", c.BPM)
 	}
 	lines := []string{
 		title + strings.Repeat(" ", max(0, w-ansi.StringWidth(title)-ansi.StringWidth(state))) + state,

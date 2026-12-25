@@ -32,7 +32,7 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 	var tracks [2][2][]float32
 	var rows [2]toneplan.Comparison
 	peak := 1.0
-	bpm := 0
+	bpm := cfg.ReampBPM
 	for i, path := range c.Names[:count] {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -54,6 +54,10 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 		}
 		peak = max(peak, rows[i].TruePeak)
 	}
+	if bpm == 0 {
+		bpm = 120
+	}
+	c.BPM = bpm
 	c.TrimDB = 20 * math.Log10(1/peak)
 	if c.Loudness {
 		toneplan.MatchLoudness(rows[:])

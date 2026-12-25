@@ -750,7 +750,7 @@ func TestReampCLI(t *testing.T) {
 	if runCLI(append(base, "take.wav", "a", "b", "--blind", "--match-loudness"), io.Discard, io.Discard, play) != 0 || calls != 1 {
 		t.Fatal(calls)
 	}
-	for _, tail := range []string{"", "take.wav", "take.wav a --blind", "take.wav a b --blind --blind", "take.wav a b --riff", "take.wav a b --diagnostics path"} {
+	for _, tail := range []string{"take.wav a --bpm 241", "take.wav a --bpm 0", "", "take.wav", "take.wav a --blind", "take.wav a b --blind --blind", "take.wav a b --riff", "take.wav a b --diagnostics path"} {
 		if runCLI(append(base, strings.Fields(tail)...), io.Discard, io.Discard, play) != 2 || calls != 1 {
 			t.Fatal(tail)
 		}
@@ -767,5 +767,65 @@ func TestMisplacedReampFlags(t *testing.T) {
 				t.Errorf("%v: exit %d playback=%v", args, code, called)
 			}
 		}
+	}
+}
+
+func TestReampTempoCLI(t *testing.T) {
+	for _, tail := range []string{"a --bpm 90", "a b --blind --bpm 90"} {
+		args := append([]string{"tui", "--file", "../../examples/config.json", "--reamp", "take.wav"}, strings.Fields(tail)...)
+		called := false
+		if runCLI(args, io.Discard, io.Discard, func(c config.Config, _ io.Writer, _ bool, _ string, _ *dsp.Mono) error {
+			called = true
+			if c.ReampBPM != 90 {
+				t.Fatal(c.ReampBPM)
+			}
+			return nil
+		}) != 0 || !called {
+			t.Fatal(tail)
+		}
+	}
+}
+
+func TestDoctorOffline(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("XDG_CONFIG_DIRS", root)
+	path := filepath.Join(root, "dev.json")
+	data := `{"schema_version":1,"audio":{"input_device":"private-name","output_device":"YOUR_OUTPUT","input_channel":0,"sample_rate_hz":48000,"block_frames":128},"model_file":"missing.nam"}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if code := runCLI([]string{"doctor", "--file", path}, &out, &out, nil); code != 1 {
+		t.Fatal(code)
+	}
+	for _, want := range []string{"Audio build", "audio.output_device", "Model", "Recordings"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatal(out.String())
+		}
+	}
+	if strings.Contains(out.String(), "private-name") {
+		t.Fatal("printed identifier")
+	}
+	if _, err := os.Stat(filepath.Join(root, "data")); !os.IsNotExist(err) {
+		t.Fatal("created recording path")
+	}
+	valid := strings.Replace(strings.Replace(data, "YOUR_OUTPUT", "test-output", 1), "missing.nam", "", 1)
+	if err := os.WriteFile(path, []byte(valid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	want := 1
+	if setupCGO {
+		want = 0
+	}
+	out.Reset()
+	if code := doctor(path, &out); code != want || !strings.Contains(out.String(), "Device names · OK") {
+		t.Fatal(code, out.String())
+	}
+	t.Setenv("XDG_DATA_HOME", "relative")
+	out.Reset()
+	if doctor(path, &out) != 1 || !strings.Contains(out.String(), "Invalid recording path") {
+		t.Fatal(out.String())
 	}
 }

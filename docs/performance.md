@@ -41,6 +41,25 @@ The report gives one result per song, in order. It checks the Rig path and revis
 
 In a running session, mute with **m**, open **F6 → Setlist** and press **c**. This checks the current Show against the current catalog and reopens the referenced files. Use ↑/↓ to inspect a song and Esc to cancel or go back. Rescan after changing files. Neither check loads a song, changes assignments or measures playback. A passing check does not establish model compatibility, loudness or live switching performance.
 
+## Transfer a Show
+
+Run these offline. Select the same library you use for playing on each machine. Add `--config PATH` for a specific device config or `--dir DIR` for a library override. Use a new output file for each backup.
+
+```sh
+fretty show backup --out show.json
+fretty show backup --part slots --out slots.json
+```
+
+The Show includes song order, scenes, MIDI channel and assignments, and song-linked practice settings and sections. Slots travel separately so each restore replaces one state file. Favorites, history and standalone WAV practice settings stay local. The backups contain references only. Supply your own Rigs and assets at the destination. Keep the same relative Rig filenames. FretTTY checks the saved controls, chain and asset hashes against the destination catalog. Missing, ambiguous or changed Rigs block the transfer.
+
+```sh
+fretty show restore --file show.json --check
+fretty show restore --file show.json --apply TOKEN
+fretty show check
+```
+
+Read the destination and changed rows (`-` old, `+` new) before replacing the entire Show. Substitute the token printed by `--check`. Repeat the preview if the inputs or saved state change. To replace the Rig slots, repeat the two restore commands with `slots.json` and its own token. Reopen the same backing WAV to use a song's exercises.
+
 ## Local storage
 
 Edits are saved per library under `$XDG_STATE_HOME/fretty/shows/` (fallback `~/.local/state/fretty/shows/`). The file holds up to 128 songs and 128 banks of three scenes, plus MIDI assignments. Rig files remain unchanged. Songs and assigned programs refer to a specific path and Rig revision. If a Rig is moved or overwritten, rescan and register the new revision. Scenes also check the loaded chain and asset hashes.

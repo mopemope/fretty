@@ -53,6 +53,7 @@ func TestNullTonePackRestartFailure(t *testing.T) { nullLibrary(t, "pack-failure
 
 func nullLibrary(t *testing.T, mode string) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	pack := mode == "pack" || mode == "pack-failure"
 	live := !pack && mode != "restart" && mode != "off" && mode != "failure"
 	openErr := errors.New("replacement open failed")
@@ -79,8 +80,8 @@ func nullLibrary(t *testing.T, mode string) {
 	var last *route
 	starts, attempts := 0, 0
 	start := func(a config.Audio, m *dsp.Mono, _ io.Writer, d *diagnostics, _ riffSource, an *analysis, rec *recorder) (*stream, error) {
-		if rec != nil {
-			return nil, fmt.Errorf("library stream has a recorder")
+		if rec == nil || rec.Status().Busy() {
+			return nil, fmt.Errorf("expected an idle library recorder")
 		}
 		if last != nil && (!last.closing.Load() || !last.stopped.Load()) {
 			return nil, fmt.Errorf("previous callbacks still active")
@@ -97,7 +98,7 @@ func nullLibrary(t *testing.T, mode string) {
 		if err != nil {
 			return nil, err
 		}
-		r.analysis = an
+		r.analysis, r.recording = an, rec
 		ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendNull}, malgo.ContextConfig{}, nil)
 		if err != nil {
 			return nil, err

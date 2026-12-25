@@ -24,6 +24,10 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 | l / r | Toggle looping or reset both markers and rewind |
 | − / + | Change speed while preserving pitch |
 | g | Cycle +5, +10 and off below 100%. Enabling acceleration turns on looping |
+| t | Cycle the speed target in five-point steps above the starting speed through 100%. Use g to enable acceleration |
+| h | Cycle the Practice count-in through 4/4, 3/4 and 6/8. BPM counts quarter notes. In 6/8 the first and fourth eighths are accented |
+| 1 / 2 / 3 | While muted, name the current loop in an empty slot or recall a saved section at A |
+| Delete then 1 / 2 / 3 | While muted, clear a section. Esc cancels the choice |
 | [ / ] | Adjust the source BPM for the count-in |
 | c | Toggle a one-bar count-in before starting |
 | ↑ / ↓ | Raise or lower the guitar's Amp output gain |
@@ -37,6 +41,8 @@ Changing position, markers, speed, tempo or count-in stops the backing. Press Sp
 **LIMIT** means the stereo sum ran out of headroom. Reduce the backing or guitar level. Check input gain at the interface if PRE clips. The backing bypasses the Rig, including its pitch effects. MIDI cannot start playback or change Rigs in Practice.
 
 ## Save and recall
+
+To keep up to three exercises per WAV or per song, set a loop and press **m**, then **Tab** to see the slots. Choose an empty number, type a name and press **Enter**. Each slot remembers both markers, starting speed, target, step, BPM, count-in, meter and backing level. Clear and re-add a slot to change it. Press **s** to persist additions or deletions. The meter only affects the Practice count-in. F10 Rhythm is unchanged.
 
 Press **m**, then **s**. With no current setlist song, FretTTY saves the markers, loop, speed, acceleration, tempo, count-in and backing volume under `$XDG_STATE_HOME/fretty/practice/` (fallback `~/.local/state/fretty/practice/`). Reopening the same WAV restores the settings even after a rename. Guitar gain is an Amp edit.
 

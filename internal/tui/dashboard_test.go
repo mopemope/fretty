@@ -186,3 +186,10 @@ func TestDashboardQuality(t *testing.T) {
 	p.name = "Clean Twin"
 	panelView(t, p, "Auto→4x Go", "Clean Twin", "Muted")
 }
+
+func TestDemoFXMeterNotice(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 100, 28
+	sendLibrary(&p, tea.KeyF5)
+	panelView(t, p, "Demo meters ignore FX")
+}

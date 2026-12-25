@@ -81,7 +81,7 @@ func (p panel) midi(e midiEvent) (tea.Model, tea.Cmd) {
 			}
 		case ccRecord:
 			p.saveNotice = ""
-			p.toggleTake(false)
+			p.toggleTake(false, false)
 		}
 		return p, nil
 	}

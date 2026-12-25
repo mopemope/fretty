@@ -71,7 +71,7 @@ func TestDIReamp(t *testing.T) {
 			t.Fatal(i, x, want[i])
 		}
 	}
-	cfg := config.Config{ReampDI: s.Path, Blind: true, MatchLoudness: true}
+	cfg := config.Config{ReampDI: s.Path, ReampBPM: 90, Blind: true, MatchLoudness: true}
 	dir := t.TempDir()
 	for i, g := range []float32{1, 2} {
 		cab := stereoRig(t, g, -.5*g).Blocks[0].File
@@ -86,7 +86,7 @@ func TestDIReamp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Blind || !c.Loudness || c.LoopFrames != n || c.Names[0] == c.Names[1] {
+	if c.BPM != 90 || !c.Blind || !c.Loudness || c.LoopFrames != n || c.Names[0] == c.Names[1] {
 		t.Fatal("controls")
 	}
 	for i, path := range c.Names {

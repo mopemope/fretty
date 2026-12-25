@@ -36,15 +36,15 @@ func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, erro
 	}
 	plan := &Plan{track: t, loop: s.Loop, lap: 1}
 	if s.CountIn {
-		plan.lead = dsp.PracticeLeadIn(s.BPM, s.Speed)
+		plan.lead = dsp.PracticeLeadIn(s.BPM, s.Speed, s.Meter)
 	}
-	for speed := s.Speed; ; speed = min(100, speed+s.Step) {
+	for speed := s.Speed; ; speed = min(s.Goal(), speed+s.Step) {
 		p, err := t.schedule(ctx, a, b, speed)
 		if err != nil {
 			return nil, err
 		}
 		plan.passes = append(plan.passes, p)
-		if !s.Loop || speed >= 100 || s.Step == 0 {
+		if !s.Loop || speed >= s.Goal() || s.Step == 0 {
 			break
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/practice"
 )
 
 func TestShowCheck(t *testing.T) {
@@ -128,4 +129,124 @@ func TestMIDIOutputFlags(t *testing.T) {
 			t.Errorf("%s: exit %d", flags, got)
 		}
 	}
+}
+
+func TestShowTransfer(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	src, dst := t.TempDir(), t.TempDir()
+	for _, dir := range []string{src, dst} {
+		for n, data := range map[string]string{
+			"amp.nam":   `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[1]}`,
+			"lead.json": `{"schema_version":1,"name":"Lead","input_db":0,"output_db":0,"blocks":[{"id":"amp","kind":"nam","file":"amp.nam"}]}`,
+		} {
+			if err := os.WriteFile(filepath.Join(dir, n), []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	open := func(dir string) *library.Session {
+		c, err := library.Scan(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := &library.Session{Catalog: c}
+		s.RestoreSelection()
+		if s.ShowError != nil {
+			t.Fatal(s.ShowError)
+		}
+		return s
+	}
+	s := open(src)
+	e := s.Entries[1]
+	if err := s.AssignRigSlot(0, e); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSelection(); err != nil {
+		t.Fatal(err)
+	}
+	ref := library.Reference(e.Path, e.Hash)
+	show := library.Show{Songs: []library.Song{{Name: "Intro", BPM: 120, Rig: ref}}, Programs: []library.Program{{PC: 7, Rig: ref}}, Bindings: []library.Binding{{Action: "Output", CC: 9, Low: -30}}}
+	ready, err := e.PrepareRig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	show.Banks = []library.SceneBank{{Rig: ref, Chain: library.SceneChain(ready.Preset.Rig), Count: 1, Slots: [3]*library.Scene{{Name: "Verse", Edit: ready.Mono.Settings()}}}}
+	show.Songs[0].Scene = 1
+	settings := practice.Default(48000, 120)
+	settings.Loop, settings.Speed, settings.Target = true, 75, 90
+	show.Songs[0].Practice = &library.Practice{Hash: strings.Repeat("a", 64), Frames: 48000, Settings: settings, Sections: library.Sections{&library.Section{Name: "Solo", Settings: settings}}}
+	if err := s.SaveShow(show); err != nil {
+		t.Fatal(err)
+	}
+	call := func(code int, args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		if got := run(args, &out, &out); got != code {
+			t.Fatalf("%v: exit %d %.160s", args, got, out.String())
+		}
+		return out.String()
+	}
+	for _, part := range []string{"show", "slots"} {
+		file := filepath.Join(t.TempDir(), "show.backup")
+		backup := []string{"show", "backup", "--dir", src, "--part", part, "--out", file}
+		call(0, backup...)
+		call(1, backup...)
+		data, err := os.ReadFile(file)
+		if err != nil || bytes.Contains(data, []byte(src)) || bytes.Contains(data, []byte("weights")) {
+			t.Fatal(err)
+		}
+		restore := []string{"show", "restore", "--dir", dst, "--file", file}
+		if part == "slots" {
+			local := open(dst)
+			local.ToggleFavorite(0)
+			if err := local.SaveSelection(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		preview := call(0, append(restore, "--check")...)
+		if part == "show" && (!strings.Contains(preview, "+ Song 1") || !strings.Contains(preview, "Solo")) {
+			t.Fatal("missing song diff")
+		}
+		token := strings.Fields(preview)
+		apply := append(restore, "--apply", token[len(token)-1])
+		if part == "show" {
+			if len(open(dst).Show.Songs) != 0 {
+				t.Fatal("check wrote Show")
+			}
+			if err := open(dst).SaveShow(library.Show{Channel: 4}); err != nil {
+				t.Fatal(err)
+			}
+			call(1, apply...)
+			if open(dst).Show.Channel != 4 {
+				t.Fatal("stale overwrite")
+			}
+			token = strings.Fields(call(0, append(restore, "--check")...))
+			apply = append(restore, "--apply", token[len(token)-1])
+		}
+		call(0, apply...)
+		if part == "slots" {
+			if err := os.WriteFile(filepath.Join(dst, "amp.nam"), []byte("changed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			call(1, append(restore, "--check")...)
+			original, err := os.ReadFile(filepath.Join(src, "amp.nam"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dst, "amp.nam"), original, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	dest := open(dst)
+	if len(dest.Show.Songs) != 1 || len(dest.Show.Bindings) != 1 || len(dest.Show.Programs) != 1 || dest.Show.Songs[0].Rig == ref {
+		t.Fatal(dest.Show)
+	}
+	if v := dest.Show.Songs[0].Practice; v == nil || v.Sections[0] == nil || v.Sections[0].Settings.Target != 90 || !dest.Entries[0].Favorite {
+		t.Fatal("lost exercise or favorite")
+	}
+	if _, status := dest.ResolveRigSlot(0); status != library.RigSlotReady {
+		t.Fatal(status)
+	}
+	call(0, "show", "check", "--dir", dst)
 }
