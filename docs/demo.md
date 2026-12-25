@@ -31,6 +31,8 @@ Press Esc to return to Amp. Use Shift+S to name a copy, then `o` → End → Ent
 
 On Delay, try tapping Shift+T twice about half a second apart. While muted press `f` → `1` → `s` to save the effect, change Time, then press `f` → `1` → Enter to restore it. The [FX presets](amp.md#fx-presets) last for this demo session.
 
+To try **Dotted Eighth**, press **f**, Right, **3**, then **d** to compare it with the current Delay. Press Enter to recall it. Press **f**, **2**, **n**, type a name and press Enter to keep a copy in User slot 2. Press Delete followed by **y** to remove that copy.
+
 ### Route pedals
 
 - Try a post-amp chain on **Sunset Crunch**. Press `p` → `2` → ↓ → Enter to put **Silk Comp** between Ember 45 and the Cab IR. Press `p` → `]` to move Gold Drive across the amp. Press `p` → `]` again to put Gold Drive after Silk Comp. Press `p` → `[` to move the first post pedal back before the amp.

@@ -148,15 +148,22 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 
 func (d *saveChanges) fx(a, b dsp.FX) {
 	for i, name := range fxNames {
-		e := editor{page: delayPage + i}
-		for field := range e.fieldCount() {
-			e.field = field
-			label, x, _ := strings.Cut(e.fxParameter(&a, 0), "  ")
-			_, y, _ := strings.Cut(e.fxParameter(&b, 0), "  ")
-			if field != 0 {
-				label = name + " " + label
-			}
-			d.add(label, x, y)
+		d.fxPage(editor{page: delayPage + i}, name, a, b)
+	}
+}
+
+// A preset compares just one page, so omit the effect prefix. Compare
+// stored milliseconds even when Sync overrides the audible delay time.
+func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
+	for field := range e.fieldCount() {
+		e.field = field
+		label, x, _ := strings.Cut(e.fxParameter(&a, 0), "  ")
+		_, y, _ := strings.Cut(e.fxParameter(&b, 0), "  ")
+		if field != 0 && name != "" {
+			label = name + " " + label
+		} else if e.syncedTime(a) || e.syncedTime(b) {
+			label = "Manual time"
 		}
+		d.add(label, x, y)
 	}
 }

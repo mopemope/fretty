@@ -94,11 +94,22 @@ On Compressor, **GAIN REDUCTION** shows the strongest attenuation before Makeup 
 
 Each effect has six independent slots shared across Rigs. Mute with **m**, press **f** on its FX page, then select a slot with **1–6** or ↑/↓.
 
-- **s** saves that effect, including its switch. For an occupied slot press **y** to replace or **Esc** to cancel.
+- **n** saves the current effect with a name in an empty slot. On an occupied slot it edits only the name. Press Enter to save or Esc to cancel. Names accept up to 96 bytes of printable text. A blank name leaves the sound in the slot.
+- **s** saves that effect, including its switch. For an occupied slot press **y** to replace the sound and keep its name or **Esc** to cancel.
+- **Delete** then **y** removes just that effect and its name. Esc cancels. The current sound and other effects in the same slot stay intact. Undo does not restore deleted presets.
+- **d** shows changed values from **current → selected**. The list shows the same comparison when there is room. For synced Delay, Manual time is the value used when Sync is turned off. Use ↑/↓ to compare other slots or Esc to return to the list.
 - **Enter** recalls that effect and stays muted. Delay presets use the current tempo for Sync. Check Makeup and levels before unmuting. Use Ctrl+Z to undo a recall, or save the Rig to keep the change with the sound.
 - **Esc** closes the list. If another session saved a change, reopen it before trying again.
 
-Presets live in `$XDG_STATE_HOME/fretty/fx-presets.json` (default `~/.local/state/fretty/fx-presets.json`). The silent demo keeps a separate bank in memory until exit.
+Press **←/→** to switch between User and Factory. The four read-only examples for each effect start enabled. To make a copy, recall one, adjust it, then press **f**, select an empty User slot and press **n**.
+
+| Effect | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- |
+| Digital Delay | Slapback | Rock Solo | Dotted Eighth | Ambient |
+| Compressor | Clean Sustain | Funk Tight | Country Pick | Gentle Leveling |
+| Chorus | Classic Clean | Wide Chorus | Subtle Shimmer | Deep Modulation |
+
+User presets live in `$XDG_STATE_HOME/fretty/fx-presets.json` (default `~/.local/state/fretty/fx-presets.json`). Existing unnamed banks stay in version 1. Saving a name switches the bank to version 2, which older builds cannot open. Clearing the last name restores version 1. The silent demo keeps a separate bank in memory until exit.
 
 ## Gate and EQ
 
