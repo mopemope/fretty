@@ -105,12 +105,13 @@ func (a *analysis) update(now time.Time) {
 		return
 	}
 	if a.used == len(a.window) && a.end >= a.next {
-		p := tuner.Detect(&a.window)
+		reading := tuner.Analyze(&a.window)
 		if a.end < a.droppedEnd.Load() {
 			a.reset()
 			return
 		}
-		a.result.Store(&tuner.Reading{Pitch: p, Generation: a.gen, At: now})
+		reading.Generation, reading.At = a.gen, now
+		a.result.Store(&reading)
 		// Keep sample cadence despite variable callback and polling sizes.
 		if a.next == 0 {
 			a.next = a.end

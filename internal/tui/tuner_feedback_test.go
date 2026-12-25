@@ -1,0 +1,267 @@
+package tui
+
+import (
+	"math"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/tuner"
+)
+
+// Advance the measurement clock independently of redraws and repeated polls.
+type tuningScreen struct {
+	panel
+	now    time.Time
+	sample tuner.Reading
+}
+
+func newTuningScreen() *tuningScreen {
+	s := &tuningScreen{panel: newPanel(&dsp.Controls{}, "Amp", config.Preset{}), now: time.Unix(100, 0)}
+	s.width, s.height = 38, 10
+	s.tunerNow = func() time.Time { return s.now }
+	s.latest = func() tuner.Reading { return s.sample }
+	sendLibrary(&s.panel, 't')
+	return s
+}
+
+func (s *tuningScreen) read(cents float64) string {
+	s.now = s.now.Add(100 * time.Millisecond)
+	s.sample = tuner.Reading{Generation: s.generation, At: s.now, Pitch: tuner.Pitch{Hz: 440 * math.Exp2(-29.0/12+cents/1200)}}
+	applyPackMessage(&s.panel, meterTick{})
+	return ansi.Strip(s.View().Content)
+}
+
+func TestTunerUIGaugePosition(t *testing.T) {
+	s := newTuningScreen()
+	sendLibrary(&s.panel, '6')
+	for _, size := range [][2]int{{38, 10}, {39, 10}, {38, 11}, {38, 12}, {38, 14}, {54, 10}, {80, 24}} {
+		s.width, s.height = size[0], size[1]
+		for theme := range themes {
+			s.display.theme = theme
+			pos := func(c float64) int {
+				s.resetTunerHistory()
+				view := s.read(c)
+				lines := strings.Split(view, "\n")
+				if len(lines) > s.height {
+					t.Fatal(view)
+				}
+				for _, l := range lines {
+					if ansi.StringWidth(l) >= s.width || strings.Contains(l, "…") {
+						t.Fatal(view)
+					}
+				}
+				for _, l := range lines {
+					if prefix, _, ok := strings.Cut(l, "●"); ok && strings.Contains(l, "─") {
+						return ansi.StringWidth(prefix)
+					}
+				}
+				t.Fatal(view)
+				return -1
+			}
+			s.clearPeaks()
+			center := pos(0)
+			for _, peak := range []dsp.Peaks{{}, {Output: 1}, {Input: 1}, {}} {
+				s.controls.PublishPeaks(peak)
+				if pos(0) != center || pos(-3) != center || pos(3) != center || pos(-3.1) >= center || pos(3.1) <= center || pos(-10) >= center || pos(10) <= center {
+					t.Fatalf("%v center=%d\n%s", size, center, s.View().Content)
+				}
+				if s.held.Input >= 1 {
+					panelView(t, s.panel, "CLIP", "interface", "r Clear")
+				}
+			}
+			sendLibrary(&s.panel, 'r')
+			if pos(0) != center || strings.Contains(s.View().Content, "CLIP") {
+				t.Fatal(s.View().Content)
+			}
+		}
+	}
+}
+
+func TestTunerUITargets(t *testing.T) {
+	s := newTuningScreen()
+	s.width, s.height = 80, 24
+	sendLibrary(&s.panel, '6')
+	view := s.read(-200)
+	for _, text := range []string{"Target", "[6:E2]", "82.41 Hz", "Input D2", "73.42 Hz", "-200.0 cents", "Check string", "− <"} {
+		if !strings.Contains(view, text) {
+			t.Fatalf("missing %s\n%s", text, view)
+		}
+	}
+	sendLibrary(&s.panel, 'd')
+	s.read(-200)
+	panelView(t, s.panel, "1–6 Standard", "S6  D2")
+	sendLibrary(&s.panel, '6')
+	s.read(-200)
+	panelView(t, s.panel, "S6  E2")
+	sendLibrary(&s.panel, tea.KeyF6)
+	if v := s.read(-200); !strings.Contains(v, "Select a string") || strings.Contains(v, "cents") || strings.Contains(v, "●") {
+		t.Fatal(v)
+	}
+	for range 2 {
+		sendLibrary(&s.panel, tea.KeyF6)
+	}
+	s.width = 38
+	for i := 1; i <= 6; i++ {
+		sendLibrary(&s.panel, rune('0'+i))
+		v := s.read(-100)
+		if strings.Contains(v, "…") || !strings.Contains(v, "[") || !strings.Contains(v, "1:D#4") {
+			t.Fatal(v)
+		}
+	}
+}
+
+func TestTunerUIStable(t *testing.T) {
+	s := newTuningScreen()
+	sendLibrary(&s.panel, '6')
+	for _, c := range []float64{2.9, 3.1, 2.9, 3.1, 2.9, 3.1} {
+		v := s.read(c)
+		if strings.Contains(v, "OK") || strings.Contains(v, "Tune down") {
+			t.Fatal(v)
+		}
+	}
+	s.resetTunerHistory()
+	s.read(0)
+	panelView(t, s.panel, "In range")
+	s.now = s.now.Add(170 * time.Millisecond)
+	applyPackMessage(&s.panel, meterTick{})
+	if strings.Contains(s.View().Content, "OK") {
+		t.Fatal("redraw confirmed one reading")
+	}
+	s.resetTunerHistory()
+	s.read(0)
+	s.read(0)
+	if strings.Contains(s.View().Content, "OK") {
+		t.Fatal("early confirmation")
+	}
+	s.read(0)
+	panelView(t, s.panel, "OK", "◆")
+	if v := s.read(5); strings.Contains(v, "OK") || strings.Contains(v, "◆") {
+		t.Fatal(v)
+	}
+	for range 3 {
+		s.read(0)
+	}
+	panelView(t, s.panel, "OK")
+	sendLibrary(&s.panel, tea.KeyF8)
+	if strings.Contains(s.View().Content, "OK") {
+		t.Fatal("stale reference")
+	}
+	sendLibrary(&s.panel, tea.KeyF9)
+	sendLibrary(&s.panel, '0')
+	for _, c := range []float64{49, 51, 49, 51} {
+		v := s.read(c)
+		if !strings.Contains(v, "Between notes") || strings.Contains(v, "Tune up") || strings.Contains(v, "Tune down") {
+			t.Fatal(v)
+		}
+	}
+}
+
+func TestTunerUIInput(t *testing.T) {
+	s := newTuningScreen()
+	for _, tc := range []struct {
+		level tuner.InputLevel
+		want  string
+	}{{tuner.Silent, "No signal"}, {tuner.Weak, "Signal too low"}, {tuner.Present, "No clear pitch"}} {
+		for range 3 {
+			s.read(0)
+		}
+		panelView(t, s.panel, "OK")
+		s.now = s.now.Add(100 * time.Millisecond)
+		s.sample = tuner.Reading{Level: tc.level, Generation: s.generation, At: s.now}
+		applyPackMessage(&s.panel, meterTick{})
+		view := panelView(t, s.panel, tc.want, "Muted", "Listening")
+		if strings.Contains(view, "OK") || strings.Contains(view, "◆") || strings.Contains(view, "cents") || !s.controls.Muted() {
+			t.Fatal(view)
+		}
+		s.read(0)
+		panelView(t, s.panel, "In range")
+	}
+	sendLibrary(&s.panel, 'u')
+	applyPackMessage(&s.panel, tea.BlurMsg{})
+	applyPackMessage(&s.panel, tea.FocusMsg{})
+	s.read(0)
+	panelView(t, s.panel, "Muted", "Focus lost", "82.41 Hz")
+}
+
+func TestTunerUIClipIntervals(t *testing.T) {
+	for _, tc := range []struct {
+		peak  dsp.Peaks
+		label string
+	}{{dsp.Peaks{Input: 1}, "PRE"}, {dsp.Peaks{Output: 1}, "POST"}} {
+		s := newTuningScreen()
+		s.controls.PublishPeaks(tc.peak)
+		s.read(10)
+		panelView(t, s.panel, tc.label+" now", "r Clear", "Tune down")
+		s.read(10)
+		panelView(t, s.panel, tc.label+" held", "r Clear", "Tune down")
+		sendLibrary(&s.panel, 'r')
+		if v := s.read(10); strings.Contains(v, "held") || strings.Contains(v, "CLIP") {
+			t.Fatal(v)
+		}
+	}
+}
+
+func TestTunerUIConfirmationLifetime(t *testing.T) {
+	s := newTuningScreen()
+	s.read(0)
+	start := s.now
+	for _, ms := range []int{80, 159, 160} {
+		s.now = start.Add(time.Duration(ms) * time.Millisecond)
+		s.sample.At = s.now
+		applyPackMessage(&s.panel, meterTick{})
+		v := s.View().Content
+		if strings.Contains(v, "OK") != (ms == 160) {
+			t.Fatalf("after %d ms\n%s", ms, v)
+		}
+	}
+	s.now = s.now.Add(tuner.MaxAge)
+	panelView(t, s.panel, "Waiting for input")
+	s.read(0)
+	panelView(t, s.panel, "In range")
+	s.read(0)
+	s.read(0)
+	panelView(t, s.panel, "OK")
+	sendLibrary(&s.panel, '6')
+	s.read(0)
+	panelView(t, s.panel, "In range")
+	s.read(0)
+	s.read(0)
+	panelView(t, s.panel, "OK")
+	sendLibrary(&s.panel, 't')
+	sendLibrary(&s.panel, 't')
+	applyPackMessage(&s.panel, meterTick{})
+	panelView(t, s.panel, "Waiting for input")
+	s.read(0)
+	panelView(t, s.panel, "In range")
+}
+
+func TestTunerUIGuideLimits(t *testing.T) {
+	s := newTuningScreen()
+	sendLibrary(&s.panel, tea.KeyF6)
+	for _, c := range []float64{-50, -50.1, -100, -101, 50, 50.1, 100, 101} {
+		s.resetTunerHistory()
+		v := s.read(c)
+		offScale := strings.Contains(v, "− <") || strings.Contains(v, "> +")
+		if offScale != (math.Abs(c) > 50 && math.Abs(c) <= 100) || strings.Contains(v, "Check string") != (math.Abs(c) == 100) || strings.Contains(v, "Select a string") != (math.Abs(c) > 100) {
+			t.Fatal(c, v)
+		}
+	}
+}
+
+func TestTunerUIInputExpiry(t *testing.T) {
+	s := newTuningScreen()
+	s.sample = tuner.Reading{At: s.now, Generation: s.generation, Level: tuner.Weak}
+	applyPackMessage(&s.panel, meterTick{})
+	panelView(t, s.panel, "Signal too low", "Pluck one string")
+	s.now = s.now.Add(tuner.MaxAge)
+	panelView(t, s.panel, "Waiting for input")
+	s.sample.At = s.now
+	s.sample.Generation--
+	applyPackMessage(&s.panel, meterTick{})
+	panelView(t, s.panel, "Waiting for input")
+}
