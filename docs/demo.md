@@ -25,7 +25,7 @@ Use a 112×28 terminal with the default theme and Auto density. Start the silent
 
 ### Try FX
 
-On **Sunset Crunch**, press **F5** then → to enable Digital Delay. Press ↓ twice to select Time. While muted, press `=`, type `400` and press Enter. Press F5 again for Compressor and once more for Chorus. Each [effect](amp.md#digital-delay-compressor-and-chorus) has its own switch on the first row. The meters stay dry.
+On **Sunset Crunch**, press **F5** then → to enable Digital Delay. Press ↓ twice to select Time. Press Space twice to switch Delay off and on while keeping Time selected. While muted, press `=`, type `400` and press Enter. Press F5 again for Compressor and once more for Chorus. Each [effect](amp.md#digital-delay-compressor-and-chorus) has its own switch on the first row. The meters stay dry.
 
 Press Esc to return to Amp. Use Shift+S to name a copy, then `o` → End → Enter to recall it. Press F5 to check that Delay is on at 400 ms. The copy lasts until you quit.
 

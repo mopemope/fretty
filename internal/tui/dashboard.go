@@ -470,7 +470,7 @@ func (p panel) playingLines(w int, state string) []string {
 	var loads, keys []string
 	if p.page != 0 {
 		var editKeys string
-		model, summary, output, editKeys = p.renderEdit(w, p.controls)
+		model, summary, output, editKeys = p.renderEdit(w)
 		keys = []string{editKeys, reset}
 		if p.page == 1 || p.page == 3 {
 			required = append([]string{model}, required...)
@@ -719,8 +719,28 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	spare := room - reserve
 	lines := []string{header}
-	if spare >= 3 {
-		lines = append(lines, section("SOUND", w))
+	showFX := !play && p.page == 0 && !p.stageMix.active && p.hasFXSource() && !p.controls.Bypassed()
+	if showFX && spare < 3 && model != "" {
+		f := p.stageSettings().FX
+		led := func(active bool) string {
+			if active {
+				return "●"
+			}
+			return "○"
+		}
+		status := "  DLY" + led(f.Delay.Enabled) + " CMP" + led(f.Compressor.Enabled) + " CHO" + led(f.Chorus.Enabled)
+		if ansi.StringWidth(model+status) <= w {
+			model += status
+		} else if summary != "" && ansi.StringWidth(summary+status) <= w {
+			summary += status
+		}
+	}
+	if spare >= 3 && p.page < delayPage {
+		label := "SOUND"
+		if showFX {
+			label += "   " + fxStatus(p.stageSettings().FX)
+		}
+		lines = append(lines, section(label, w))
 		room--
 	}
 	stripHeading := spare >= 4 && p.hasKnobs() && reserve > 0
@@ -812,7 +832,11 @@ func (p panel) playingLines(w int, state string) []string {
 				lines = append(lines, route)
 				room--
 			} else if spare >= 3 {
-				lines[1] = section("SOUND  "+route, w)
+				label := "SOUND  " + route
+				if showFX {
+					label = "SOUND  " + fxStatus(p.stageSettings().FX) + "  " + route
+				}
+				lines[1] = section(label, w)
 			}
 		}
 	}
@@ -851,7 +875,11 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	fields := []string{input}
 	if p.page != 0 {
-		fields = p.editRows(w, room+1)
+		if p.page >= delayPage {
+			fields = p.fxRows(w, room+1)
+		} else {
+			fields = p.editRows(w, room+1)
+		}
 		room = min(1, room-len(fields)+1)
 	}
 	lines = append(lines, make([]string, max(0, room))...)
@@ -859,7 +887,14 @@ func (p panel) playingLines(w int, state string) []string {
 	lines = append(lines, rhythm...)
 	lines = append(lines, levels...)
 	lines = append(lines, fields...)
-	lines = append(lines, p.meterRow("PRE", p.current.Input, p.held.Input, w), output, p.meterRow("POST", p.current.Output, p.held.Output, w))
+	if p.page >= delayPage {
+		lines = append(lines, accent.Render(output))
+	}
+	lines = append(lines, p.meterRow("PRE", p.current.Input, p.held.Input, w))
+	if p.page < delayPage {
+		lines = append(lines, output)
+	}
+	lines = append(lines, p.meterRow("POST", p.current.Output, p.held.Output, w))
 	lines = append(lines, shortcuts...)
 	return append(lines, strong.Render(footer))
 }

@@ -146,3 +146,81 @@ func TestDemoFXLimits(t *testing.T) {
 		t.Fatal("rejected step entered undo history")
 	}
 }
+
+func TestFXBoard(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	showKeys(&p, tea.KeyF5, tea.KeyDown, tea.KeyDown, tea.KeySpace)
+	panelView(t, p, "› DIGITAL DELAY", "COMPRESSOR", "CHORUS", "Delay  ON", "Space", "350 ms", "● ON")
+	if p.field != 2 || !p.demoFX.Delay.Enabled {
+		t.Fatal("toggle moved focus or failed")
+	}
+	m, _ := p.Update(tea.KeyPressMsg{Code: tea.KeySpace, IsRepeat: true})
+	p = m.(panel)
+	if !p.demoFX.Delay.Enabled {
+		t.Fatal("repeat toggled FX")
+	}
+	sendHistoryKey(&p, 'z')
+	if p.ampUnsaved() {
+		t.Fatal("toggle undo")
+	}
+	sendHistoryKey(&p, 'y')
+	showKeys(&p, tea.KeyUp, tea.KeyRight, tea.KeyRight, tea.KeyRight, tea.KeyDown, tea.KeyLeft, '=')
+	panelView(t, p, "375.0 ms @ 120 BPM", "Sync OFF to edit")
+	showKeys(&p, tea.KeyEsc)
+	panelView(t, p, "DLY ON", "CMP OFF", "CHO OFF")
+	p.width, p.height = 60, 16
+	panelView(t, p, "DLY● CMP○ CHO○")
+	p.width, p.height = 80, 24
+	commandKey(&p, 'k')
+	showKeys(&p, []rune("delay time")...)
+	panelView(t, p, "375.0 ms")
+}
+
+func TestFXBoardSizes(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF5)
+	for _, size := range [][2]int{{38, 10}, {60, 16}, {80, 24}, {100, 28}, {120, 32}, {160, 44}} {
+		p.width, p.height = size[0], size[1]
+		for i := range fxNames {
+			showKeys(&p, tea.KeySpace)
+			panelView(t, p, "PRE", "POST", []string{"Delay  ON", "Compressor  ON", "Chorus  ON"}[i])
+			if p.width >= 80 {
+				panelView(t, p, "● ON", "○ OFF")
+			}
+			if p.width >= 100 {
+				panelView(t, p, "CURRENT", "BASELINE")
+			}
+			showKeys(&p, tea.KeySpace, tea.KeyF5)
+		}
+	}
+}
+
+func TestFXControls(t *testing.T) {
+	rig, _ := testLibrary(t)
+	for _, p := range []panel{newDemo(), rig, dirtyAmp(t)} {
+		p.width, p.height = 120, 32
+		showKeys(&p, 'm', tea.KeyF5)
+		m, _ := p.Update(tea.KeyPressMsg{Code: tea.KeyF5, Mod: tea.ModShift})
+		p = m.(panel)
+		if p.page != chorusPage {
+			t.Fatal("previous FX did not wrap")
+		}
+		showKeys(&p, tea.KeySpace, tea.KeyDown, tea.KeyRight)
+		panelView(t, p, "Rate  0.9 Hz", "› Rate", "0.1…5")
+		showKeys(&p, 'u', '0')
+		panelView(t, p, "Mute first", "Rate  0.9 Hz")
+		showKeys(&p, 'm', '0')
+		panelView(t, p, "Rate  0.8 Hz")
+		if !p.stageSettings().FX.Chorus.Enabled {
+			t.Fatal("reset changed switch")
+		}
+		sendHistoryKey(&p, 'z')
+		panelView(t, p, "Rate  0.9 Hz")
+		showKeys(&p, tea.KeyF5, tea.KeyUp, tea.KeyLeft)
+		panelView(t, p, "Delay OFF → Stages → Chorus ON")
+		showKeys(&p, tea.KeyRight)
+		panelView(t, p, "Stages → Chorus ON → Delay OFF")
+	}
+}
