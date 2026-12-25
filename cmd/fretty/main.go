@@ -27,6 +27,7 @@ import (
 const usage = `Usage:
   fretty help [COMMAND [SUBCOMMAND]] | -h | --help
   fretty version
+  fretty doctor [--file PATH]
   fretty profile show [--json]
   fretty profile undo
   fretty profile clear --yes
@@ -46,9 +47,12 @@ const usage = `Usage:
   fretty tone match --json --reference WAV [--dry WAV]  (read {"base": PLAN} from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
+  fretty show backup [--config PATH] [--dir DIR] [--part show|slots] --out FILE
+  fretty show restore [--config PATH] [--dir DIR] --file FILE (--check | --apply TOKEN)
+  fretty show check [--file PATH] [--dir DIR]
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N] [--sound]
-  fretty rig compare [--dry WAV] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
+  fretty rig compare [--bpm N] [--dry WAV] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
   fretty rig backup [--config PATH] [--rig RELATIVE_PATH] --out FILE
   fretty rig restore [--config PATH] --file FILE (--check | --out-dir NEW_DIR)
   fretty model check --file PATH.nam [--size default|smallest|full]
@@ -56,11 +60,11 @@ const usage = `Usage:
   fretty tui --demo     (interactive terminal, silent, no audio device)
   fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
-  fretty tui [--file PATH] --reamp DI.wav RIG [RIG [--match-loudness] [--blind]]  (stereo loop, starts muted)
+  fretty tui [--file PATH] --reamp DI.wav RIG [RIG [--match-loudness] [--blind]] [--bpm N]  (stereo loop, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam [--extended] [--match-rms]  (Linux + cgo, compare models, starts muted)
   fretty tui [--file PATH] --riff --compare-factors PATH.nam A B [--extended]  (two distinct factors from 1, 2, 4, RMS matched, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
-  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE]]] [--oversample 2|4|auto] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
+  fretty tui [--file PATH] [--preset PATH | --rig PATH [--full-scale-dbu N] [--library [DIR] [--midi DEVICE [--midi-pickup] [--midi-max-db DB]]]] [--oversample 2|4|auto] [--block-frames N] [--diagnostics PATH]     (Linux + cgo, terminal required, starts muted)
   fretty nam [--file PATH] [--oversample 1|2|4|auto] [--diagnostics PATH]     (Linux + cgo, requires model_file, tries 2x by default, starts muted)
   fretty bypass [--file PATH] [--diagnostics PATH]  (Linux + cgo, starts muted)
 `
@@ -90,7 +94,7 @@ func printCommandHelp(args []string, out io.Writer) bool {
 	topic := args[0]
 	sub := ""
 	switch topic {
-	case "profile", "recording", "diagnostics", "config", "library", "rig", "model":
+	case "profile", "recording", "diagnostics", "config", "library", "show", "rig", "model":
 		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
 			sub = args[1]
 		}
@@ -238,7 +242,9 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-	case len(args) >= 2 && args[0] == "library" && args[1] == "list":
+	case len(args) >= 2 && args[0] == "show" && (args[1] == "backup" || args[1] == "restore"):
+		return showTransfer(args[1], args[2:], stdout, stderr)
+	case len(args) >= 2 && (args[0] == "library" && args[1] == "list" || args[0] == "show" && args[1] == "check"):
 		opts := args[2:]
 		var path, dir, query string
 		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
@@ -247,7 +253,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		if len(opts) >= 2 && opts[0] == "--dir" && opts[1] != "" {
 			dir, opts = opts[1], opts[2:]
 		}
-		if len(opts) == 2 && opts[0] == "--filter" {
+		if args[0] == "library" && len(opts) == 2 && opts[0] == "--filter" {
 			query = opts[1]
 		} else if len(opts) != 0 {
 			fmt.Fprint(stderr, usage)
@@ -263,6 +269,9 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			}
 		}
 		cfg.LibraryDir = dir
+		if args[0] == "show" {
+			return runShowCheck(cfg, stdout, stderr)
+		}
 		catalog, err := library.ScanConfig(cfg)
 		if err != nil {
 			fmt.Fprintln(stderr, err)
@@ -275,6 +284,12 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		if catalog.Skipped != 0 {
 			fmt.Fprintf(stderr, "Skipped %d entries\n", catalog.Skipped)
 		}
+	case (len(args) == 1 || len(args) == 3 && args[1] == "--file" && args[2] != "") && args[0] == "doctor":
+		var file string
+		if len(args) == 3 {
+			file = args[2]
+		}
+		return doctor(file, stdout)
 	case len(args) == 1 && args[0] == "version":
 		version := "devel"
 		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
@@ -370,6 +385,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		var factors [2]int
 		var extended, matchRMS, matchLoudness, blind bool
 		var di string
+		var reampBPM int
 		if args[0] == "tui" && rig == "" && preset == "" && model == "" && len(opts) > 0 && opts[0] == "--reamp" {
 			valid := func(s string) bool { return strings.TrimSpace(s) != "" && !strings.HasPrefix(s, "--") }
 			if len(opts) < 3 || !valid(opts[1]) || !valid(opts[2]) {
@@ -377,6 +393,14 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				return 2
 			}
 			di, compare[0], opts = opts[1], opts[2], opts[3:]
+			if n := len(opts); n >= 2 && opts[n-2] == "--bpm" {
+				bpm, err := parseBPM(opts[n-1])
+				if err != nil {
+					fmt.Fprintln(stderr, err)
+					return 2
+				}
+				reampBPM, opts = bpm, opts[:n-2]
+			}
 			if len(opts) > 0 {
 				if !valid(opts[0]) {
 					fmt.Fprintln(stderr, "Provide two Rigs for A/B options")
@@ -449,12 +473,24 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			}
 		}
 		var midi string
+		var midiOutput config.MIDIOutput
 		if withLibrary && len(opts) >= 2 && opts[0] == "--midi" {
 			if !tui.ValidMIDIPath(opts[1]) {
 				fmt.Fprintln(stderr, "Set --midi to an ALSA device such as /dev/snd/midiC0D0")
 				return 2
 			}
 			midi, opts = opts[1], opts[2:]
+			if len(opts) > 0 && opts[0] == "--midi-pickup" {
+				midiOutput.Pickup, opts = true, opts[1:]
+			}
+			if len(opts) >= 2 && opts[0] == "--midi-max-db" {
+				n, err := strconv.Atoi(opts[1])
+				if err != nil || n < dsp.MinGainDB || n > dsp.MaxGainDB {
+					fmt.Fprintf(stderr, "Set --midi-max-db from %d to %d dB\n", dsp.MinGainDB, dsp.MaxGainDB)
+					return 2
+				}
+				midiOutput.MaxDB, opts = &n, opts[2:]
+			}
 		}
 		var oversample string
 		// Only the fixed NAM player defaults to a budgeted 2x request.
@@ -509,6 +545,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				return 1
 			}
 			cfg.Compare, cfg.CompareFactors = compare, factors
+			cfg.ReampBPM = reampBPM
 			cfg.ReampDI, cfg.MatchLoudness, cfg.Blind = di, matchLoudness, blind
 			cfg.ExtendedRiff, cfg.MatchRMS = extended, matchRMS
 		} else if rig != "" {
@@ -550,7 +587,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		cfg.Oversample = oversample
 		cfg.ConfiguredLibrary = withLibrary && dir == ""
 		cfg.LibraryDir = dir
-		cfg.MIDIDevice = midi
+		cfg.MIDIDevice, cfg.MIDIOutput = midi, midiOutput
 		cfg.Riff = riff
 		if riff {
 			cfg.Name = "RIFF / " + cfg.Name
@@ -826,4 +863,31 @@ func fullScale(arg string) (*float64, error) {
 		return nil, fmt.Errorf("Set --full-scale-dbu between -40 and 40")
 	}
 	return &v, nil
+}
+
+func runShowCheck(cfg config.Config, stdout, stderr io.Writer) int {
+	catalog, err := library.ScanEditor(cfg)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	songs, err := catalog.CheckSavedSetlist()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if len(songs) == 0 {
+		fmt.Fprintln(stderr, "Setlist empty")
+		return 1
+	}
+	code := 0
+	for i, song := range songs {
+		status := "OK"
+		if song.Err != nil {
+			code = 1
+			status = song.Err.Error()
+		}
+		fmt.Fprintf(stdout, "%d %s %q\n", i+1, status, song.Name)
+	}
+	return code
 }

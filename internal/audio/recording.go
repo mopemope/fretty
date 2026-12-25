@@ -33,10 +33,11 @@ type take struct {
 	read     atomic.Uint32
 	deadline atomic.Pointer[time.Time]
 	// nil until either timeout (empty) or publication (absolute path) wins.
-	publication atomic.Pointer[string]
-	finished    time.Time // Read only after done.
-	done        chan struct{}
-	result      recording.Status
+	publication   atomic.Pointer[string]
+	diPublication atomic.Pointer[string]
+	finished      time.Time // Read only after done.
+	done          chan struct{}
+	result        recording.Status
 }
 
 type sink interface {
@@ -45,13 +46,14 @@ type sink interface {
 }
 
 type recorder struct {
-	diInput []byte
-	openDI  func(...string) (sink, error)
-	ring    [slots][]byte
-	lengths [slots]int
-	current atomic.Pointer[take] // Control and worker lifetime, including preparation.
-	armed   atomic.Pointer[take] // Only generations ready at callback entry.
-	fault   atomic.Bool
+	diInput  []byte
+	openPair func(...string) (sink, sink, error)
+	openDI   func(...string) (sink, error)
+	ring     [slots][]byte
+	lengths  [slots]int
+	current  atomic.Pointer[take] // Control and worker lifetime, including preparation.
+	armed    atomic.Pointer[take] // Only generations ready at callback entry.
+	fault    atomic.Bool
 	// Control only. Never held across I/O or a worker join.
 	mu         sync.Mutex
 	closed     bool
@@ -64,10 +66,11 @@ func newRecorder(maxBlock int, exclude ...string) *recorder {
 		return recording.New(slices.Concat(exclude, extra)...)
 	}}
 	r.openDI = func(extra ...string) (sink, error) { return recording.NewDI(slices.Concat(exclude, extra)...) }
+	r.openPair = func(extra ...string) (sink, sink, error) { return recording.NewPair(slices.Concat(exclude, extra)...) }
 	r.diInput = make([]byte, maxBlock*4)
-	data := make([]byte, slots*maxBlock*8)
+	data := make([]byte, slots*maxBlock*12)
 	for i := range r.ring {
-		n := maxBlock * 8
+		n := maxBlock * 12
 		r.ring[i] = data[:n:n]
 		data = data[n:]
 	}
@@ -98,10 +101,16 @@ func (r *recorder) publish(t *take, out []byte) {
 			stride, limit := 8, recording.MaxFrames
 			if t.result.DI {
 				stride, limit = 4, recording.MaxDIFrames
+			} else if t.result.Pair {
+				limit = recording.MaxDIFrames
 			}
 			n := min(len(out)/stride, limit-framesOf(s))
 			r.lengths[pos%slots] = n * stride
 			copy(r.ring[pos%slots][:n*stride], out)
+			// Both streams share a ring cursor and one publication CAS.
+			if t.result.Pair {
+				copy(r.ring[pos%slots][n*8:n*12], r.diInput[:n*4])
+			}
 			next += blockStep + uint64(n)
 			if framesOf(next) == limit {
 				next |= stopped
@@ -136,10 +145,12 @@ func (r *recorder) shutdown() {
 	r.mu.Unlock()
 }
 
-func (r *recorder) Start(extraDirs ...string)   { r.start(false, extraDirs...) }
-func (r *recorder) StartDI(extraDirs ...string) { r.start(true, extraDirs...) }
+func (r *recorder) Start(extraDirs ...string)   { r.start(false, false, extraDirs...) }
+func (r *recorder) StartDI(extraDirs ...string) { r.start(true, false, extraDirs...) }
 
-func (r *recorder) start(di bool, extraDirs ...string) {
+func (r *recorder) StartPair(extraDirs ...string) { r.start(false, true, extraDirs...) }
+
+func (r *recorder) start(di, pair bool, extraDirs ...string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.fault.Load() || r.Status().Busy() {
@@ -148,7 +159,7 @@ func (r *recorder) start(di bool, extraDirs ...string) {
 	r.generation++
 	t := &take{done: make(chan struct{})}
 	t.result.Generation = r.generation
-	t.result.DI = di
+	t.result.DI, t.result.Pair = di, pair
 	t.state.Store(preparing)
 	r.current.Store(t)
 	if r.fault.Load() {
@@ -170,7 +181,7 @@ func (r *recorder) Status() recording.Status {
 	ready := r.armed.Load() == t
 	s := t.state.Load()
 	return recording.Status{
-		DI: t.result.DI, Generation: t.result.Generation, Frames: framesOf(s),
+		DI: t.result.DI, Pair: t.result.Pair, Generation: t.result.Generation, Frames: framesOf(s),
 		Preparing: s&stopped == 0 && !ready,
 		Active:    s&stopped == 0 && ready,
 		Saving:    s&stopped != 0,
@@ -179,11 +190,16 @@ func (r *recorder) Status() recording.Status {
 
 func (r *recorder) run(t *take, extraDirs []string) {
 	defer func() { t.finished = time.Now(); close(t.done) }()
-	open := r.open
-	if t.result.DI {
-		open = r.openDI
+	var w, di sink
+	var err error
+	switch {
+	case t.result.Pair:
+		w, di, err = r.openPair(extraDirs...)
+	case t.result.DI:
+		w, err = r.openDI(extraDirs...)
+	default:
+		w, err = r.open(extraDirs...)
 	}
-	w, err := open(extraDirs...)
 	if err != nil {
 		t.state.Or(stopped)
 		t.result.Err = err
@@ -218,7 +234,11 @@ func (r *recorder) run(t *take, extraDirs []string) {
 			}
 		} else if pos := t.read.Load(); pos != blocksOf(s) {
 			i := pos % slots
-			err = w.WriteBlock(r.ring[i][:r.lengths[i]])
+			n := r.lengths[i]
+			err = w.WriteBlock(r.ring[i][:n])
+			if err == nil && di != nil {
+				err = di.WriteBlock(r.ring[i][n : n+n/2])
+			}
 			if err == nil {
 				t.read.Store(pos + 1)
 			} else {
@@ -231,15 +251,30 @@ func (r *recorder) run(t *take, extraDirs []string) {
 		time.Sleep(time.Millisecond)
 	}
 	t.result.Frames = framesOf(t.state.Load())
-	t.result.Path, t.result.Err = w.Finish(err, func(path string) error {
-		if e := check(); e != nil {
-			return e
+	finish := func(dst sink, pub *atomic.Pointer[string]) (string, error) {
+		return dst.Finish(err, func(path string) error {
+			if e := check(); e != nil {
+				return e
+			}
+			if !pub.CompareAndSwap(nil, &path) {
+				return errors.New("Save timed out")
+			}
+			return nil
+		}, check)
+	}
+	t.result.Path, t.result.Err = finish(w, &t.publication)
+	if di != nil {
+		var diErr error
+		t.result.DIPath, diErr = finish(di, &t.diPublication)
+		switch {
+		case diErr != nil && t.result.Err != nil:
+			t.result.Err = fmt.Errorf("Mix and DI failed: %w", errors.Join(t.result.Err, diErr))
+		case diErr != nil:
+			t.result.Err = fmt.Errorf("Mix saved, DI failed: %w", diErr)
+		case t.result.Err != nil:
+			t.result.Err = fmt.Errorf("DI saved, Mix failed: %w", t.result.Err)
 		}
-		if !t.publication.CompareAndSwap(nil, &path) {
-			return errors.New("Save timed out")
-		}
-		return nil
-	}, check)
+	}
 }
 
 // Called after terminal restoration and device teardown. The worker owns
@@ -264,13 +299,16 @@ func (r *recorder) report(out io.Writer, timeout time.Duration) {
 		}
 		s := t.result
 		reason := ""
-		if s.DI && s.Frames == recording.MaxDIFrames {
+		if (s.DI || s.Pair) && s.Frames == recording.MaxDIFrames {
 			reason = "30 s DI limit "
 		} else if s.Frames == recording.MaxFrames {
 			reason = "10 min limit "
 		}
 		if s.Path != "" {
 			fmt.Fprintf(out, "%sRecording saved %q\n", reason, s.Path)
+		}
+		if s.DIPath != "" {
+			fmt.Fprintf(out, "%sDI saved %q\n", reason, s.DIPath)
 		}
 		if s.Err != nil {
 			fmt.Fprintf(out, "%sRecording error %q\n", reason, s.Err.Error())
@@ -282,6 +320,14 @@ func (r *recorder) report(out io.Writer, timeout time.Duration) {
 	// is anonymous, and after it the complete WAV may already be visible.
 	var canceled string
 	t.publication.CompareAndSwap(nil, &canceled)
+	if t.result.Pair {
+		t.diPublication.CompareAndSwap(nil, &canceled)
+		if path := *t.diPublication.Load(); path != "" {
+			fmt.Fprintf(out, "DI timed out during publication. Check %q\n", path)
+		} else {
+			fmt.Fprintln(out, "DI timed out. Publication canceled")
+		}
+	}
 	if path := *t.publication.Load(); path != "" {
 		fmt.Fprintf(out, "Recording timed out during publication. Check %q\n", path)
 	} else {

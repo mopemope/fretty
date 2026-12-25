@@ -5,15 +5,33 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"strconv"
 
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/riff"
 	"github.com/mopemope/fretty/internal/toneplan"
 )
 
+func parseBPM(value string) (int, error) {
+	n, err := strconv.Atoi(value)
+	if err != nil || n < dsp.MinBPM || n > dsp.MaxBPM {
+		return 0, fmt.Errorf("Set --bpm from %d to %d", dsp.MinBPM, dsp.MaxBPM)
+	}
+	return n, nil
+}
+
 func compareRigs(args []string, w, stderr io.Writer) int {
 	flags := flag.NewFlagSet("rig compare", flag.ContinueOnError)
 	flags.SetOutput(stderr)
+	var bpm int
+	flags.Func("bpm", "Delay sync tempo", func(value string) error {
+		if bpm != 0 {
+			return fmt.Errorf("Specify --bpm once")
+		}
+		var err error
+		bpm, err = parseBPM(value)
+		return err
+	})
 	var file string
 	flags.Func("dry", "mono WAV", func(path string) error {
 		if path == "" || file != "" {
@@ -31,6 +49,9 @@ func compareRigs(args []string, w, stderr io.Writer) int {
 	})
 	if err := flags.Parse(args); err != nil {
 		return 2
+	}
+	if bpm == 0 {
+		bpm = 120
 	}
 	factors := map[string][]int{"1": {1}, "2": {2}, "4": {4}, "all": {1, 2, 4}}[*factor]
 	if len(factors) == 0 || flags.NArg() == 0 {
@@ -65,7 +86,7 @@ func compareRigs(args []string, w, stderr io.Writer) int {
 		if scale != nil {
 			p.Rig.FullScale = scale
 		}
-		group, err := toneplan.CompareRig(p, dry, cfg.Audio.AutoNAMDBu, factors)
+		group, err := toneplan.CompareRigAtTempo(p, dry, cfg.Audio.AutoNAMDBu, factors, bpm)
 		if err != nil {
 			fmt.Fprintf(stderr, "%q: %v\n", path, err)
 			return 1
@@ -76,7 +97,7 @@ func compareRigs(args []string, w, stderr io.Writer) int {
 		}
 	}
 	toneplan.MatchLoudness(rows)
-	fmt.Fprintf(w, "Offline · %s · %d frames at 48 kHz · no device room\n", source, len(dry))
+	fmt.Fprintf(w, "Offline · %s · %d frames at 48 kHz · %d BPM · no device room\n", source, len(dry), bpm)
 	fmt.Fprintln(w, "NAM  delay    LUFS    dBTP    RMS L/R          clips L/R   Δ prev    trim     Rig")
 	for i, r := range rows {
 		fmt.Fprintf(w, "%dx %6d %7s %7.2f  %7.4f/%-7.4f  %4d/%-4d %8s %8s   %q\n", r.Factor, r.Delay, metric(r.LUFS), 20*math.Log10(r.TruePeak), r.Left.RMS, r.Right.RMS, r.Left.Clips, r.Right.Clips, metric(r.DifferenceDB), metric(r.Trim), names[i])

@@ -393,3 +393,33 @@ func (w *WAV) Finish(abort error, permit func(string) error, check func() error)
 	}
 	return path, nil
 }
+
+// NewPair reserves two independent anonymous files with a shared take name.
+// Each publication retains the same no-overwrite checks as a single take.
+func NewPair(exclude ...string) (*WAV, *WAV, error) {
+	mix, err := New(exclude...)
+	if err != nil {
+		return nil, nil, err
+	}
+	di, err := NewDI(exclude...)
+	if err != nil {
+		_, err = mix.Finish(err, nil, nil)
+		return nil, nil, err
+	}
+	di.name = strings.TrimSuffix(mix.name, ".wav") + ".di.wav"
+	return mix, di, nil
+}
+
+// CheckDestination checks existing ancestors without writing a probe file.
+// A missing directory is distinct from a verified existing one.
+func CheckDestination(exclude ...string) error {
+	path, err := destination(exclude)
+	if err != nil {
+		return err
+	}
+	dir, err := privateDir(path, false)
+	if err != nil {
+		return err
+	}
+	return dir.Close()
+}

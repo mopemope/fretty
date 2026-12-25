@@ -46,8 +46,10 @@ In the file list, Shift+H opens the recent selection shortcuts. Press ← for th
 
 ```sh
 fretty rig compare ./clean.toml
-fretty rig compare --dry ./guitar.wav --oversample 2 ./clean.toml ./lead.toml
+fretty rig compare --bpm 90 --dry ./guitar.wav --oversample 2 ./clean.toml ./lead.toml
 ```
+
+For tempo-synced delay, set `--bpm N` before the Rig paths (40–240, default 120). To match [reamp playback](playing.md#reamp-a-di), use the same BPM there.
 
 The first command uses the four-second [extended riff](playing.md#compare) at 1×, 2× and 4×. The second runs one local guitar take through two Rigs at 2×. Put options before the Rig paths. Choose `--oversample 1`, `2`, `4` or `all` (default). A Rig without a NAM only has a 1× row. Requesting 2× or 4× alone for it fails. There is no live CPU budget test or automatic fallback.
 

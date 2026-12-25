@@ -150,3 +150,15 @@ func TestSummaryInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestSummarySwitchTimes(t *testing.T) {
+	var out bytes.Buffer
+	if err := Summary(&out, "testdata/v4.json"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"to_fade_ms=1.000 to_applied_ms=2.500", "to_fade_ms=— to_applied_ms=—", "block estimates"} {
+		if !strings.Contains(out.String(), want) {
+			t.Error(want)
+		}
+	}
+}

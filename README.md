@@ -55,6 +55,8 @@ Run `fretty version` to see `NAM build: A2 SIMD` or `NAM build: Go`. Both builds
 
 Start in **BYPASS** to hear your dry guitar. You need an interactive terminal and PulseAudio or PipeWire with PulseAudio compatibility. Guided setup requires `pactl` from PulseAudio 16 or newer with JSON support. Otherwise use [manual configuration](#manual-configuration).
 
+Run `fretty doctor` or `fretty doctor --file PATH` to inspect the build, config, device name format, configured library folders, model file readability and recording location before playing. Exit status 1 indicates a problem. A missing recording directory is reported without creating it. Device availability, model compatibility, write access and filesystem features still need separate checks.
+
 ### Set up or change audio devices
 
 Run `fretty config setup` for first use or to change devices. It lists devices without changing system defaults or starting playback.
@@ -118,7 +120,8 @@ Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative 
 | Compare saved Rigs on your playing | [Shift+V for dry recording, reamp loops, loudness matching and blind A/B](docs/playing.md#reamp-a-di) |
 | Add delay, compression or chorus | **F5** from Amp with a Rig or NAM · [FX controls](docs/amp.md#digital-delay-compressor-and-chorus) |
 | Practice with a local backing track | **Ctrl+P** in Amp or Play · [A–B loops, speed and count-in](docs/practice.md) |
-| Tune, set tempo or record | [Playing](docs/playing.md) · [Click and drums](docs/playing.md#click) · [Recording](docs/playing.md#recording) |
+| Tune while muted | **t** opens the [tuner](docs/playing.md#tuner). Pluck one string and wait for **◆ OK**. |
+| Set tempo or record | [Click and drums](docs/playing.md#click) · [Recording](docs/playing.md#recording) with **v** for stereo or **Alt+V** for stereo and DI together |
 | Change the signal chain or save a sound | [Amp controls](docs/amp.md) · [Save a Rig](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
 | Match gain and EQ to a target | [Tone matching](docs/tone.md#tone-matching) · [Reference WAV](docs/tone.md#match-a-reference-wav) |
 | Find similar local NAMs | [Library F9](docs/rig.md#find-similar-nams) · [CLI and MCP](docs/tone.md#find-similar-local-nams) |

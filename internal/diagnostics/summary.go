@@ -209,6 +209,7 @@ func Summary(w io.Writer, path string) error {
 		fmt.Fprintf(&b, "setup_error=%s\n", s.setup)
 	}
 	fmt.Fprintf(&b, "gapless=%d fallback=%d stopped=%d incomplete=%d\n", counts["gapless"], counts["fallback"], counts["stopped"], counts["incomplete"])
+	fmt.Fprintln(&b, "Switch times from request (block estimates)")
 	for i, st := range s.streams {
 		restart, fault, result := "—", "—", "—"
 		if st.elapsed != 0 {
@@ -246,7 +247,13 @@ func Summary(w io.Writer, path string) error {
 			if abort == "" {
 				abort = "—"
 			}
-			fmt.Fprintf(&b, "#%d request_ms=%s live=%t outcome=%s preflight=%s abort=%s\n", j+1, ms(x.request), x.live, x.outcome, x.preflight, abort)
+			since := func(at time.Duration) string {
+				if at == 0 || at < x.request {
+					return "—"
+				}
+				return ms(at - x.request)
+			}
+			fmt.Fprintf(&b, "#%d request_ms=%s live=%t outcome=%s preflight=%s abort=%s to_fade_ms=%s to_applied_ms=%s\n", j+1, ms(x.request), x.live, x.outcome, x.preflight, abort, since(x.fade), since(x.applied))
 		}
 	}
 	_, err = b.WriteTo(w)

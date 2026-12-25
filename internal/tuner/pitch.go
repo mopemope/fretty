@@ -34,8 +34,28 @@ type Pitch struct {
 	Hz, Cents float64
 }
 
+// InputLevel describes the analysis window, independent of output mute and
+// of the peak meter, which can cover a different time interval.
+type InputLevel uint8
+
+const (
+	Unmeasured InputLevel = iota
+	Silent
+	Weak
+	Present
+)
+
+// History holds preceding measurements from one uninterrupted stream,
+// newest first. Seven 40 ms hops cover MaxAge. Zero Hz records a failed detection.
+type History [7]struct {
+	At time.Time
+	Hz float64
+}
+
 type Reading struct {
+	Previous *History // immutable worker snapshot, nil for standalone readings
 	Pitch
+	Level      InputLevel
 	Generation uint64
 	At         time.Time
 }
@@ -69,19 +89,57 @@ func CentsFrom(hz float64, a4, target int) float64 {
 	return 100 * (midiAt(hz, a4) - float64(target))
 }
 
-// Detect uses YIN steps 2–5 (de Cheveigné & Kawahara, 2002).
-// Keep the first deep CMNDF minimum unless a much clearer minimum
-// near twice its period indicates a dominant second harmonic.
 func Detect(x *[Window]float32) Pitch {
+	return Analyze(x).Pitch
+}
+
+// Analyze shares the detector's DC-removed RMS gate with the display.
+func Analyze(x *[Window]float32) Reading {
 	var sum, power float64
 	for _, v := range x {
 		f := float64(v)
 		sum += f
 		power += f * f
 	}
-	if !(power-sum*sum/Window >= Window*minRMS*minRMS) {
-		return Pitch{}
+	if power == 0 {
+		return Reading{Level: Silent}
 	}
+	ac := power - sum*sum/Window
+	if math.IsNaN(ac) {
+		return Reading{}
+	}
+	if ac < Window*minRMS*minRMS {
+		return Reading{Level: Weak}
+	}
+	// Second differences emphasize broadband noise. A 1400 Hz sine has
+	// a ratio of 0.0011, white noise about 6. Leave smooth signals alone.
+	var roughness float64
+	for i := 2; i < len(x); i++ {
+		d := float64(x[i]) - 2*float64(x[i-1]) + float64(x[i-2])
+		roughness += d * d
+	}
+	if roughness > .01*ac {
+		// Smooth only the detector input, after measuring the original level.
+		// Look ahead so the first comparison samples get a full window.
+		const width = 9
+		var smooth [Window]float32
+		var rolling float64
+		for i := len(x) - 1; i >= 0; i-- {
+			rolling += float64(x[i])
+			if i+width < len(x) {
+				rolling -= float64(x[i+width])
+			}
+			smooth[i] = float32(rolling / float64(min(width, len(x)-i)))
+		}
+		x = &smooth
+	}
+	return Reading{Pitch: detectPitch(x), Level: Present}
+}
+
+// YIN steps 2–5 (de Cheveigné & Kawahara, 2002). Keep the first deep
+// CMNDF minimum unless a much clearer minimum near twice its period
+// indicates a dominant second harmonic.
+func detectPitch(x *[Window]float32) Pitch {
 	var total, left, mid float64
 	prev, norm := 1., 1.
 	var firstPeriod, firstNorm float64

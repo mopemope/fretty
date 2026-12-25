@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/recording"
@@ -11,6 +12,7 @@ import (
 type Recorder interface {
 	Start(extraDirs ...string)
 	StartDI(extraDirs ...string)
+	StartPair(extraDirs ...string)
 	Stop()
 	Status() recording.Status
 }
@@ -18,6 +20,12 @@ type Recorder interface {
 func (p *panel) refreshRecording() {
 	if p.recorder != nil {
 		if event := p.recorder.Status(); event.Generation >= p.take.Generation {
+			// Repeated status polls must not extend the success message.
+			if event.Path == "" || event.Err != nil || event.Busy() {
+				p.tunerSavedUntil = time.Time{}
+			} else if event.Generation != p.take.Generation || event.Path != p.take.Path || p.take.Busy() {
+				p.tunerSavedUntil = p.tunerNow().Add(3 * time.Second)
+			}
 			p.take = event
 		}
 	}
@@ -31,10 +39,10 @@ func (p *panel) stopRecording() {
 }
 
 func (p panel) canRecord() bool {
-	return p.recorder != nil && p.page == 0 && p.demoTick == nil && (p.browser == nil || p.browser.session.MIDIDevice != "" && p.browser.inactive())
+	return p.recorder != nil && p.page == 0 && p.demoTick == nil && (p.browser == nil || !p.browser.session.Offline && p.browser.inactive())
 }
 
-func (p *panel) toggleTake(di bool) {
+func (p *panel) toggleTake(di, pair bool) {
 	if !p.canRecord() || p.muted {
 		return
 	}
@@ -56,7 +64,9 @@ func (p *panel) toggleTake(di bool) {
 			}
 		}
 	}
-	if di {
+	if pair {
+		p.recorder.StartPair(dirs...)
+	} else if di {
 		p.recorder.StartDI(dirs...)
 	} else {
 		p.recorder.Start(dirs...)
@@ -76,13 +86,15 @@ func (p panel) recordingLines(w int) []string {
 	reason := ""
 	if p.recLostFocus {
 		reason = "Focus lost · "
-	} else if s.DI && s.Frames == recording.MaxDIFrames {
+	} else if (s.DI || s.Pair) && s.Frames == recording.MaxDIFrames {
 		reason = "DI 30s max "
 	} else if s.Frames == recording.MaxFrames {
 		reason = "10m max "
 	}
 	kind := ""
-	if s.DI {
+	if s.Pair {
+		kind = "Mix+DI "
+	} else if s.DI {
 		kind = "DI "
 	}
 	if stop != "" && (s.Active || s.Preparing) {
@@ -106,6 +118,9 @@ func (p panel) recordingLines(w int) []string {
 		file := cleanLabel(filepath.Base(s.Path))
 		if !p.help && !p.menuOpen && !p.tuning() && (p.page == 0 || p.browser != nil && p.browser.session.Return != nil) {
 			prefix := reason + "Saved "
+			if s.Pair {
+				prefix = reason + "Mix+DI saved "
+			}
 			return []string{prefix + ansi.TruncateLeft(file, max(0, ansi.StringWidth(file)+ansi.StringWidth(prefix)-w+1), "…")}
 		}
 		file = ansi.Truncate(file, w, "…")
@@ -138,20 +153,45 @@ func (p panel) blockedHint() string {
 	return "Stop REC first  Esc Back"
 }
 
-// Preserve the mode-specific controls when entering another screen.
-func (p panel) recordingNotice(lines []string, w int) {
-	if !p.take.Saving && p.take.Err == nil {
-		return
+// Keep recording status in the title so the tuner controls never move.
+func (p panel) tunerRecordingNotice() string {
+	s := p.take
+	switch {
+	case s.Saving:
+		return "Saving WAV"
+	case s.Err != nil:
+		if s.Pair && s.Path != "" {
+			return "Mix saved DI failed"
+		}
+		if s.Pair && s.DIPath != "" {
+			return "DI saved Mix failed"
+		}
+		return "WAV error"
+	case s.Path != "" && p.tunerNow().Before(p.tunerSavedUntil):
+		return "Saved WAV"
 	}
-	notice := "Saving WAV"
-	if p.take.Err != nil {
-		notice = "WAV error"
+	return ""
+}
+
+// Long paths and errors belong in the scrollable body, not the fixed header.
+func (p panel) tunerRecordingDetails() []string {
+	s := p.take
+	if s.Busy() {
+		return p.recordingLines(p.contentWidth())
 	}
-	// Keep the mute indicator and avoid covering meters or pitch.
-	state := "Live"
-	if p.muted {
-		state = "Muted"
+	var lines []string
+	if s.Path != "" {
+		kind := "Saved "
+		if s.Pair {
+			kind = "Mix saved "
+		}
+		lines = append(lines, kind+cleanLabel(s.Path))
 	}
-	title := fmt.Sprintf("TUNER / DRY A4=%d", p.tunerA4)
-	lines[0] = ansi.Truncate(title+"  "+notice+" "+state, w, "")
+	if s.DIPath != "" {
+		lines = append(lines, "DI saved "+cleanLabel(s.DIPath))
+	}
+	if s.Err != nil {
+		lines = append(lines, "WAV error "+cleanLabel(s.Err.Error()))
+	}
+	return lines
 }

@@ -5,6 +5,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 func TestTunerFade(t *testing.T) {
@@ -301,5 +303,77 @@ func TestTunerNAMHistory(t *testing.T) {
 		if !bytes.Equal(out, pcm(want, want)) || r.fault.Load() != 0 {
 			t.Fatal("history", muted, out)
 		}
+	}
+}
+
+func TestTunerInputLevel(t *testing.T) {
+	r, err := newBypassRoute(1, 0, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &analysis{}
+	r.analysis = a
+	gen := r.active.Load().ToggleTuner()
+	now := time.Unix(100, 0)
+	for _, tc := range []struct {
+		hz, amplitude, dc float64
+		level             tuner.InputLevel
+		pitched           bool
+	}{
+		{0, 0, 0, tuner.Silent, false},
+		{110, .001, .125, tuner.Weak, false}, // DC offset must not hide a low AC level.
+		{50, .125, 0, tuner.Present, false},  // below the detector's pitch range
+		{110, .125, 0, tuner.Present, true},
+	} {
+		for i := range 6 {
+			var x [512]float32
+			for j := range x {
+				x[j] = float32(tc.dc + tc.amplitude*math.Sin(2*math.Pi*tc.hz*float64(512*i+j)/48000))
+			}
+			out := make([]byte, 512*8)
+			r.data(out, pcm(x[:]...), 512)
+			if !bytes.Equal(out, make([]byte, len(out))) {
+				t.Fatal("audible while muted")
+			}
+		}
+		now = now.Add(64 * time.Millisecond)
+		a.update(now)
+		got := a.latest()
+		if got.Level != tc.level || got.Generation != gen || (got.Hz > 0) != tc.pitched {
+			t.Fatal(tc, got)
+		}
+	}
+}
+
+func TestTunerPublishedHistory(t *testing.T) {
+	a := new(analysis)
+	now := time.Unix(100, 0)
+	feed := func(gen uint64, hz float64) tuner.Reading {
+		for i := range 6 {
+			var x [512]float32
+			for j := range x {
+				x[j] = float32(math.Sin(2 * math.Pi * hz * float64(i*512+j) / 48000))
+			}
+			if !a.stage(x[:], gen) {
+				t.Fatal("queue full")
+			}
+			a.write.Add(1)
+		}
+		now = now.Add(64 * time.Millisecond)
+		a.update(now)
+		return a.latest()
+	}
+	first := feed(1, 110)
+	gap := feed(1, 0)
+	last := feed(1, 110)
+	h := last.Previous
+	if first.Hz == 0 || first.Previous == nil || !first.Previous[0].At.IsZero() {
+		t.Fatalf("initial snapshot changed: %+v", first)
+	}
+	if h == nil || h[0].At != gap.At || h[0].Hz != 0 || h[1].At != first.At || h[1].Hz != first.Hz {
+		t.Fatalf("history: %+v", h)
+	}
+	if next := feed(2, 110); next.Previous == nil || !next.Previous[0].At.IsZero() {
+		t.Fatal("history crossed generations")
 	}
 }

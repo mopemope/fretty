@@ -4,6 +4,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -173,6 +174,7 @@ func TestTunerRecordingResult(t *testing.T) {
 	p := newPanel(&dsp.Controls{}, "test", config.Preset{})
 	p.width, p.height = 38, 10
 	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	p.tunerNow = func() time.Time { return time.Unix(100, 0) }
 	rec := &testRecorder{}
 	p.recorder = rec
 	for _, c := range "uvt" {
@@ -185,7 +187,10 @@ func TestTunerRecordingResult(t *testing.T) {
 	p.held.Input = 1
 	for h := 10; h <= 24; h++ {
 		p.height = h
-		panelView(t, p, "/保存", "音.wav", "CLIP", "m Mute", "? Help")
+		panelView(t, p, "Saved", "F6", "1–6", "CLIP", "m Mute", "? Help")
+		sendLibrary(&p, '?')
+		panelView(t, p, "/保存/音.wav")
+		sendLibrary(&p, tea.KeyEsc)
 	}
 }
 

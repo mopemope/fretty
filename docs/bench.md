@@ -6,6 +6,8 @@ Use `bin/fretty diagnostics compare a.json b.json` for two or more fixed session
 
 Separate requested frames, negotiated periods and observed sizes. Approximate Go p99 includes muted successful blocks. Execution overruns and late starts are separate signals. Neither counts XRUNs. Treat missing measurements as unknown. For v4 inspect normal load, admission, transitions and restart outcomes separately. Compare audible gaps with changes in per-node pw-top ERR over the unmuted interval. ERR includes other errors too.
 
+In a v4 summary, `to_fade_ms` and `to_applied_ms` estimate the time from each switch request to the start of the fade and completion of the change, respectively. These are block-level estimates. A dash means the timestamp is unavailable. Read `restart_ms` separately.
+
 ### CPU time and scheduling
 
 With `--diagnostics`, each successful nonempty callback also samples the Linux thread CPU clock. The fixed-session comparison and the library summary show these measurements separately for each group.

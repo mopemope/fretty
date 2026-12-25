@@ -469,6 +469,9 @@ func (p panel) playingLines(w int, state string) []string {
 	output := p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gainFocus, w)
 	clip := p.clipHint()
 	required := p.recordingLines(w)
+	if p.demoTick != nil && p.page >= delayPage {
+		required = append(required, "Demo meters ignore FX")
+	}
 	var model, summary, switchDetail string
 	var loads, keys []string
 	if p.page != 0 {

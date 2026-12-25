@@ -5,8 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -157,6 +155,23 @@ func validLabel(s string) bool {
 func validDB(n int) bool { return n >= dsp.MinGainDB && n <= dsp.MaxGainDB }
 
 func (s Show) validate() error {
+	if err := s.validateFields(); err != nil {
+		return err
+	}
+	for _, v := range s.Songs {
+		if v.Scene > 0 {
+			bank, _ := s.Bank(v.Rig)
+			if bank.Slots[v.Scene-1] == nil {
+				return errors.New("Missing song scene")
+			}
+		}
+	}
+	return nil
+}
+
+// A read-only setlist check reports dangling scene links per song. Playback
+// and edits require the full validation above before publishing any state.
+func (s Show) validateFields() error {
 	if s.Channel < 0 || s.Channel > 15 || len(s.Banks) > 128 || len(s.Songs) > 128 || len(s.Bindings) > 128 || len(s.Programs) > 128 {
 		return errors.New("Invalid channel or show too large")
 	}
@@ -177,12 +192,6 @@ func (s Show) validate() error {
 		}
 		if !validLabel(v.Name) || !validRef(v.Rig) || v.Scene < 0 || v.Scene > 3 || v.BPM < dsp.MinBPM || v.BPM > dsp.MaxBPM || v.Tuning < 0 || v.Tuning > 2 {
 			return errors.New("Invalid song")
-		}
-		if v.Scene > 0 {
-			bank, _ := s.Bank(v.Rig)
-			if bank.Slots[v.Scene-1] == nil {
-				return errors.New("Missing song scene")
-			}
 		}
 	}
 	var used [128]bool
@@ -217,38 +226,31 @@ func (c *Catalog) showPath() (string, error) {
 	return filepath.Join(dir, "shows", c.selectionKey()+".json"), nil
 }
 
-func (s *Session) loadShow() error {
-	path, err := s.showPath()
+func (c *Catalog) readShow() (Show, stateRevision, error) {
+	path, err := c.showPath()
 	if err != nil {
-		return err
+		return Show{}, stateRevision{}, err
 	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() > showLimit {
-		return errors.New("Invalid show file")
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, showLimit+1))
-	if err != nil {
-		return err
+	data, err := readState(path, showLimit)
+	if err != nil || data == nil {
+		return Show{}, stateRevision{}, err
 	}
 	var file showFile
-	if len(data) > showLimit || json.Unmarshal(data, &file, json.RejectUnknownMembers(true)) != nil || file.Version != 1 {
-		return errors.New("Invalid show file")
+	if json.Unmarshal(data, &file, json.RejectUnknownMembers(true)) != nil || file.Version != 1 {
+		return Show{}, stateRevision{}, errors.New("Invalid show file")
 	}
-	show := file.Show
+	return file.Show, sha256.Sum256(data), nil
+}
+
+func (s *Session) loadShow() error {
+	show, base, err := s.readShow()
+	if err != nil {
+		return err
+	}
 	if err := show.validate(); err != nil {
 		return err
 	}
+	s.showBase = base
 	s.Show = show
 	return nil
 }
@@ -273,7 +275,7 @@ func (s *Session) SaveShow(next Show) error {
 	if len(data) >= showLimit {
 		return errors.New("Show too large")
 	}
-	if err := writeState(path, data); err != nil {
+	if err := s.showBase.save(path, data, showLimit); err != nil {
 		return err
 	}
 	s.Show = next

@@ -174,3 +174,30 @@ func TestPracticeRejectWAV(t *testing.T) {
 		}
 	}
 }
+
+func TestPracticeSections(t *testing.T) {
+	for _, song := range []bool{false, true} {
+		p, _ := practiceScreen(t)
+		if song {
+			showKeys(&p, tea.KeyF6, 's', 'c', tea.KeyEnter, tea.KeyTab, 'a', 'x', tea.KeyEnter, tea.KeyEnter)
+		}
+		path := practiceWAV(t, 48000)
+		openPracticeWAV(t, &p, path)
+		showKeys(&p, tea.KeyRight, 'b', '-', '-', 'g', 't', 'h', '1', 'A', tea.KeyEnter, 'r', tea.KeyRight, 'a', '2', 'B', tea.KeyEnter, 's')
+		openPracticeWAV(t, &p, path)
+		sendLibrary(&p, '1')
+		if p.practice.settings.B != practice.Rate || p.practice.frame != 0 || p.practice.settings.Step != 5 || p.practice.settings.Goal() != 95 || p.practice.settings.Meter != "3/4" {
+			t.Fatal("first section not restored", p.practice.settings)
+		}
+		sendLibrary(&p, '2')
+		if p.practice.settings.A != practice.Rate || p.practice.frame != practice.Rate {
+			t.Fatal("second section", p.practice.settings)
+		}
+		showKeys(&p, tea.KeyDelete, '1', 's')
+		openPracticeWAV(t, &p, path)
+		sendLibrary(&p, '1')
+		if !p.practice.typing {
+			t.Fatal("deleted section returned")
+		}
+	}
+}

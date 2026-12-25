@@ -122,7 +122,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil, click)
 	}
-	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice}
+	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice, MIDIOutput: cfg.MIDIOutput}
 	session.RestoreSelection()
 	defer func() {
 		if saveErr := session.SaveSelection(); saveErr != nil {
@@ -265,9 +265,9 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	}
 	var rec *recorder
 	fixed := session == nil && cfg.MIDIDevice == ""
-	midiLibrary := session != nil && session.MIDIDevice != "" && !session.Offline
-	if interactive && !cfg.Riff && (fixed || midiLibrary) && comparison == nil {
-		dirs := []string{cfg.ModelDir, cfg.IRDir, cfg.PresetDir, cfg.RigDir}
+	liveLibrary := session != nil && !session.Offline
+	if interactive && !cfg.Riff && (fixed || liveLibrary) && comparison == nil {
+		dirs := []string{cfg.ModelDir, cfg.IRDir, cfg.PresetDir, cfg.RigDir, cfg.LibraryDir}
 		if cab := mono.SessionCabFile(); cab != "" {
 			dirs = append(dirs, filepath.Dir(cab))
 		}

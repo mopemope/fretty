@@ -33,11 +33,19 @@ type DirectorySetting struct {
 	Key, Value, Path string
 }
 
+// MIDIOutput applies only to output expression messages in this session.
+type MIDIOutput struct {
+	Pickup bool
+	MaxDB  *int
+}
+
 type Config struct {
+	MIDIOutput        MIDIOutput `json:"-"`
 	directoryValues   [4]string
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
 	Oversample        string    `json:"-"` // CLI-only request, subject to the playback budget.
 	Compare           [2]string // CLI-only NAM files or saved Rigs for playback-only comparison.
+	ReampBPM          int       `json:"-"`
 	ReampDI           string    `json:"-"`
 	MatchLoudness     bool      `json:"-"`
 	Blind             bool      `json:"-"`

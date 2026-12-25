@@ -12,6 +12,15 @@ After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately
 
 During Program Change preparation the last valid PC or next/previous selection wins. Press m to cancel. Fades, manual library editing, preview, focus loss and undersized terminals suppress MIDI. Device and mappings stay outside Rig files.
 
+## Output pedal
+
+By default the pedal sets the output directly. Add either or both options immediately after `--midi DEVICE`, in the order shown. They apply to CC 7 or the learned Output control for this session.
+
+- `--midi-pickup` waits for the pedal to reach or cross the current output before taking control. After a scene, Rig or keyboard change, follow the ↑ or ↓ prompt in Play. If the output is outside the pedal range, use the keyboard to bring it into range or change the learned range.
+- `--midi-max-db -6` caps output pedal requests at −6 dB. Choose an integer from −60 to +12. With Pick-Up enabled, keep the cap within the learned range so the pedal can reach the target.
+
+The cap only affects output expression messages. Input gain, scene recall, keyboard edits and the audio signal itself remain uncapped by this option.
+
 ## MIDI Learn
 
 1. On Amp or Play, press **F6** and Shift+Tab to open MIDI Learn in [Show](performance.md). Press **m** to mute. Use **[** and **]** to change the input channel for all assignments.
@@ -41,6 +50,6 @@ The six Play actions below still require Play. Learning a pedal never grants per
 | CC 86 | Start or stop click |
 | CC 87 | Start or stop [stereo recording](playing.md#recording) |
 
-The six switches act only on the Play screen. Close menus, Help, Tuner and Rhythm first. Unmute manually before starting rhythm or recording. Selecting the other rhythm switches to it. Check **REC** before playing. On Amp, `v` also controls recording with `--library --midi`. Inside Library, `v` still previews a Rig.
+The six switches act only on the Play screen. Close menus, Help, Tuner and Rhythm first. Unmute manually before starting rhythm or recording. Selecting the other rhythm switches to it. Check **REC** before playing. On Amp, `v` also controls recording with or without MIDI. Inside Library, `v` still previews a Rig.
 
 Stop recording and wait for saving to finish before a Rig change. Slot recall and MIDI Rig changes are ignored while a take is busy. Entering Library or Tuner stops recording. A [live Rig change](rig.md#rig-slots) keeps the rhythm playing. If the fade is unavailable during accompaniment, the previous Rig stays live. Press `m` and retry for a muted switch.

@@ -105,7 +105,9 @@ func Open(ctx context.Context, path string) (*Track, error) {
 }
 
 type Settings struct {
-	A, B                     int // 48 kHz source frames, exclusive B
+	Target                   int    `json:"target,omitzero"`
+	Meter                    string `json:"meter,omitempty"`
+	A, B                     int    // 48 kHz source frames, exclusive B
 	Loop, CountIn            bool
 	Speed, Step, BPM, Volume int
 }
@@ -114,8 +116,17 @@ func Default(frames, bpm int) Settings {
 	return Settings{B: frames, Speed: 100, BPM: bpm, Volume: -18}
 }
 
+func (s Settings) Goal() int {
+	if s.Target == 0 {
+		return 100
+	}
+	return s.Target
+}
+
 func (s Settings) Valid(frames int) bool {
-	return frames <= maxSeconds*Rate && s.A >= 0 && s.B <= frames && s.B >= MinLoop && s.A <= s.B-MinLoop &&
+	return (s.Meter == "" || s.Meter == "3/4" || s.Meter == "6/8") &&
+		(s.Target == 0 || s.Target > s.Speed && s.Target <= 100 && s.Target%5 == 0) &&
+		frames <= maxSeconds*Rate && s.A >= 0 && s.B <= frames && s.B >= MinLoop && s.A <= s.B-MinLoop &&
 		s.Speed >= 50 && s.Speed <= 125 && s.Speed%5 == 0 && (s.Step == 0 || s.Loop && s.Speed < 100 && (s.Step == 5 || s.Step == 10)) &&
 		s.BPM >= dsp.MinBPM && s.BPM <= dsp.MaxBPM && s.Volume >= -60 && s.Volume <= 0
 }

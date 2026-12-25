@@ -46,11 +46,11 @@ func TestRigCompare(t *testing.T) {
 	}
 	dry := wave(1)
 	var out bytes.Buffer
-	if code := run([]string{"rig", "compare", "--dry", dry, "--oversample", "1", a, b}, &out, &out); code != 0 {
+	if code := run([]string{"rig", "compare", "--bpm", "90", "--dry", dry, "--oversample", "1", a, b}, &out, &out); code != 0 {
 		t.Fatal(code, out.String())
 	}
 	t.Log(out.String())
-	if !strings.Contains(out.String(), "dry WAV") || !strings.Contains(out.String(), "-20.00") || !strings.Contains(out.String(), "-26.00") || !strings.Contains(out.String(), "-6.00") || strings.Count(out.String(), "1x") != 2 {
+	if !strings.Contains(out.String(), "90 BPM") || !strings.Contains(out.String(), "dry WAV") || !strings.Contains(out.String(), "-20.00") || !strings.Contains(out.String(), "-26.00") || !strings.Contains(out.String(), "-6.00") || strings.Count(out.String(), "1x") != 2 {
 		t.Fatal(out.String())
 	}
 	out.Reset()
@@ -58,7 +58,7 @@ func TestRigCompare(t *testing.T) {
 		t.Fatal(code, out.String())
 	}
 	t.Log(out.String())
-	for _, args := range [][]string{{}, {"--dry", "", a}, {"--dry", dry, "--dry", dry, a}, {"--dry", wave(2), a}, {"--dry", a, a}, {"--oversample", "auto", a}, {"--full-scale-dbu", "NaN", a}, {a, "missing"}} {
+	for _, args := range [][]string{{"--bpm", "39", a}, {"--bpm", "241", a}, {}, {"--dry", "", a}, {"--dry", dry, "--dry", dry, a}, {"--dry", wave(2), a}, {"--dry", a, a}, {"--oversample", "auto", a}, {"--full-scale-dbu", "NaN", a}, {a, "missing"}} {
 		out.Reset()
 		if run(append([]string{"rig", "compare"}, args...), &out, io.Discard) == 0 || out.Len() != 0 {
 			t.Fatal(args, out.String())

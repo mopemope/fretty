@@ -220,14 +220,17 @@ func (p panel) dispatchMIDI(e midiEvent) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	if p.practicing() {
-		return p, nil
+	blocked := p.practicing() || p.show != nil || p.settings != nil || p.fxMenu != nil ||
+		p.number != nil || p.palette != nil || p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil
+	// A pedal moved while its events were suppressed has no reliable prior
+	// position. Never use that gap as a crossing on return to Play.
+	if !e.program && p.outputPedal.seen && e.number == p.outputPedal.cc && (blocked || !p.canPerform()) {
+		p.outputPedal = outputPedal{}
 	}
-	if p.show != nil {
-		p.learnEvent(e)
-		return p, nil
-	}
-	if p.settings != nil || p.fxMenu != nil || p.number != nil || p.palette != nil || p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil {
+	if blocked {
+		if p.show != nil && !p.practicing() {
+			p.learnEvent(e)
+		}
 		return p, nil
 	}
 	if !e.program {
@@ -265,17 +268,7 @@ func (p panel) mappedCC(e midiEvent, b library.Binding, edge, on bool) (tea.Mode
 		return p, nil
 	}
 	if expression(a) {
-		gain := b.Low + (int(e.value)*(b.High-b.Low)+63)/127
-		if a == "Input" && gain == p.input || a == "Output" && gain == p.output {
-			return p, nil
-		}
-		if a == "Input" {
-			p.input = gain
-		} else {
-			p.output = gain
-		}
-		p.edits = ampHistory{}
-		p.publishGains()
+		p.expressionGain(e, a == "Output", b.Low, b.High)
 		return p, nil
 	}
 	if !edge {
