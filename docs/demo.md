@@ -29,6 +29,8 @@ On **Sunset Crunch**, press **F5** then → to enable Digital Delay. Press ↓ t
 
 Press Esc to return to Amp. Use Shift+S to name a copy, then `o` → End → Enter to recall it. Press F5 to check that Delay is on at 400 ms. The copy lasts until you quit.
 
+On Delay, try tapping Shift+T twice about half a second apart. While muted press `f` → `1` → `s` to save the effect, change Time, then press `f` → `1` → Enter to restore it. The [FX presets](amp.md#fx-presets) last for this demo session.
+
 ### Route pedals
 
 - Try a post-amp chain on **Sunset Crunch**. Press `p` → `2` → ↓ → Enter to put **Silk Comp** between Ember 45 and the Cab IR. Press `p` → `]` to move Gold Drive across the amp. Press `p` → `]` again to put Gold Drive after Silk Comp. Press `p` → `[` to move the first post pedal back before the amp.

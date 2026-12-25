@@ -14,6 +14,7 @@ type UIState uint8
 const (
 	ToneUsage UIState = iota
 	DisplaySettings
+	fxPresets
 )
 
 func (k UIState) path() (string, error) {
@@ -24,6 +25,8 @@ func (k UIState) path() (string, error) {
 	switch k {
 	case ToneUsage:
 		return filepath.Join(dir, "tone-usage.json"), nil
+	case fxPresets:
+		return filepath.Join(dir, "fx-presets.json"), nil
 	case DisplaySettings:
 		return filepath.Join(dir, "display.json"), nil
 	}

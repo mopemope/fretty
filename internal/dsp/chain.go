@@ -446,6 +446,7 @@ func (m *Mono) wet(x, right []float32, p *plan) bool {
 		return true
 	}
 	m.chain.tempo = m.DelayTempo()
+	m.chain.fx.peak = 0
 	for len(x) > 0 {
 		n := min(len(x), 512)
 		var r []float32
@@ -456,6 +457,9 @@ func (m *Mono) wet(x, right []float32, p *plan) bool {
 			return false
 		}
 		x = x[n:]
+	}
+	if peak := m.chain.fx.peak; peak > 0 {
+		m.publishReduction(peak)
 	}
 	return true
 }

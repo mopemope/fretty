@@ -20,6 +20,7 @@ type Controls struct {
 	effects         atomic.Pointer[plan]
 	corrections     [8]Correction
 	peaks           atomic.Uint64
+	reductionPeak   atomic.Uint64
 	generation      atomic.Uint64
 	delayBPM        atomic.Uint32
 	playback        atomic.Uint32

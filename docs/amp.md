@@ -82,6 +82,24 @@ Delay Sync offers quarter, dotted eighth (`1/8.`), eighth and sixteenth notes. S
 
 The [Rig file](rig.md#optional-fx) holds one of each effect. Mute or full dry bypass clears pending echoes. The click and drums stay dry.
 
+### Tap Tempo
+
+On Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
+
+### Gain reduction
+
+On Compressor, **GAIN REDUCTION** shows the strongest attenuation before Makeup since the previous meter update. The bar fills at 24 dB and the number can go higher. A reading of 10 dB means the compressor removed 10 dB. Watch POST separately for the final level. The silent demo has dry meters only.
+
+### FX presets
+
+Each effect has six independent slots shared across Rigs. Mute with **m**, press **f** on its FX page, then select a slot with **1–6** or ↑/↓.
+
+- **s** saves that effect, including its switch. For an occupied slot press **y** to replace or **Esc** to cancel.
+- **Enter** recalls that effect and stays muted. Delay presets use the current tempo for Sync. Check Makeup and levels before unmuting. Use Ctrl+Z to undo a recall, or save the Rig to keep the change with the sound.
+- **Esc** closes the list. If another session saved a change, reopen it before trying again.
+
+Presets live in `$XDG_STATE_HOME/fretty/fx-presets.json` (default `~/.local/state/fretty/fx-presets.json`). The silent demo keeps a separate bank in memory until exit.
+
 ## Gate and EQ
 
 Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model and the three EQ bands follow it. These settings last for the current sound. Loading a new capture resets them.

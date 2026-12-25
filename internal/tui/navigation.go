@@ -166,7 +166,10 @@ func (p panel) helpBody(w int) []string {
 		p.help = false
 		switch {
 		case p.page >= delayPage:
-			lines = append(lines, "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "1/8. = dotted eighth")
+			lines = append(lines, "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "f Presets · mute to save or recall")
+			if p.page == delayPage {
+				lines = append(lines, "T Tap delay · Sync taps Rhythm BPM", "1/8. = dotted eighth")
+			}
 			if p.latest != nil {
 				lines = append(lines, "Esc → F10 Rhythm · Sync tempo")
 			}

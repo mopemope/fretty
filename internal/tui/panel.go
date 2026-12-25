@@ -33,6 +33,11 @@ type panel struct {
 	tone      *toneCompare
 	rhythm    *rhythmPanel
 
+	delayTaps   tempoTaps
+	reductionDB float64
+	fxMenu      *fxPresetMenu
+	demoPresets *library.FXBank
+
 	number            *numberEntry
 	settings          *settingsPanel
 	recentCommands    [5]string
@@ -257,10 +262,16 @@ func (p *panel) mute(on bool) {
 	p.muteReason = ""
 	p.muted = on
 	p.controls.SetMuted(on)
+	if on {
+		p.reductionDB = 0
+		p.controls.TakeGainReductionDB()
+	}
 }
 
 func (p *panel) clearPeaks() {
 	p.controls.TakePeaks()
+	p.reductionDB = 0
+	p.controls.TakeGainReductionDB()
 	p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
 	p.heldOutputWithEffects, p.meterModeChanged = false, false
 }
@@ -456,6 +467,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.updatePitch(p.latest())
 		}
 		p.current = p.controls.TakePeaks()
+		p.reductionDB = p.controls.TakeGainReductionDB()
 		p.held.Input = max(p.held.Input, p.current.Input)
 		p.held.RhythmLimited = p.held.RhythmLimited || p.current.RhythmLimited
 		// Keep the hint with the peak, even after a bypass or tuner switch.
@@ -486,6 +498,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.interruptInput()
 			p.show = nil
 			p.rhythm = nil
+			p.fxMenu = nil
+			p.delayTaps.taps = nil
 			p.settings = nil
 			p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
 			p.rigSlots = nil
@@ -517,6 +531,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.closePractice()
 		}
 		p.rhythm = nil
+		p.fxMenu = nil
+		p.delayTaps.taps = nil
 		p.settings = nil
 		p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
 		p.rigSlots = nil
@@ -530,6 +546,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.clickHint, p.patternHint = false, false
 		key := shortcut(msg)
 		p.edits.onKey(key, msg.IsRepeat)
+		if key != "T" && key != "shift+t" {
+			p.delayTaps.taps = nil
+		}
 		if key != "0" {
 			p.resetUntil = time.Time{}
 		}
@@ -617,6 +636,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.settings != nil {
 			return p.settingsKey(msg)
+		}
+		if p.fxMenu != nil {
+			if key == "ctrl+c" {
+				p.fxMenu = nil
+				return p.requestQuit(true)
+			}
+			if !msg.IsRepeat {
+				p.fxPresetKey(key)
+			}
+			return p, nil
 		}
 		if p.number != nil {
 			return p.numberKey(msg)
@@ -984,6 +1013,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if p.page >= delayPage && p.canEditFX() {
 				switch key {
+				case "T", "shift+t":
+					if p.page == delayPage && !msg.IsRepeat {
+						p.tapDelay(time.Now())
+					}
+					return p, nil
+				case "f":
+					if !msg.IsRepeat {
+						p.openFXPresets()
+					}
+					return p, nil
 				case "space", " ":
 					if !msg.IsRepeat {
 						p.toggleFX()
@@ -1296,6 +1335,10 @@ func (p panel) renderView() tea.View {
 	}
 	if p.settings != nil {
 		v.SetContent(p.layout(p.settingsLines(w, state)))
+		return v
+	}
+	if p.fxMenu != nil {
+		v.SetContent(p.layout(p.fxPresetLines(w)))
 		return v
 	}
 	if p.number != nil {
