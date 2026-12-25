@@ -91,6 +91,7 @@ type SwitchRequest struct {
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
+	MIDIOutput  config.MIDIOutput `json:"-"`
 	Show        Show
 	ShowError   error
 	SongIndex   int // one-based, zero until a successful recall

@@ -65,6 +65,7 @@ type panel struct {
 
 	playView                 bool
 	slotLabels               [library.RigSlotCount]string
+	outputPedal              outputPedal
 	ccDown                   [128]bool
 	ccAccepted               [128]bool
 	resetUntil               time.Time
@@ -307,6 +308,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch msg := msg.(type) {
+	case showChecked:
+		if p.show != nil && p.show.check == msg.check {
+			p.show.check.results = msg.results
+		}
+		return p, nil
 	case practiceResult:
 		p.finishPractice(msg)
 		return p, nil
@@ -388,6 +394,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.resetUntil = time.Time{}
 		return p.dispatchMIDI(msg)
 	case midiLost:
+		p.outputPedal = outputPedal{}
 		p.midiUnavailable = true
 		if p.browser != nil {
 			for _, b := range p.browser.session.Show.Bindings {
@@ -523,6 +530,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		p.outputPedal = outputPedal{}
 		p.interruptInput()
 		p.edits.interrupt()
 		p.resetUntil = time.Time{}
