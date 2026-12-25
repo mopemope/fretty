@@ -114,6 +114,9 @@ func (d Draft) PackCandidate(edit PackEdit) (config.Preset, error) {
 				b.Author, b.Source, b.License = old.Author, old.Source, old.License
 			}
 		}
+		if b.IsAmp() {
+			b.AmpGain = old.AmpGain
+		}
 		if !edit.WithoutCorrection {
 			b.Normalize, b.Calibrate, b.SendCalibrated = old.Normalize, old.Calibrate, old.SendCalibrated
 		}

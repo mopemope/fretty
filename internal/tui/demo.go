@@ -147,6 +147,9 @@ func (p *panel) demoChoiceKey(msg tea.KeyPressMsg) {
 		p.muteFor("Load")
 		p.edits = ampHistory{}
 		p.applyDemoChoice(i)
+		if p.knob == gainKnob && p.demoNoAmp {
+			p.knob = 0
+		}
 		if c.cab || c.stage != "" {
 			p.saveNotice = c.loadNotice(config.Preset{})
 		} else {
@@ -337,6 +340,9 @@ func (p *panel) removeDemoBlock(i int) {
 	blocks := p.demoBlocks()
 	switch switchKind(blocks[i]) {
 	case ampSwitch:
+		if p.knob == gainKnob {
+			p.knob = 0
+		}
 		p.demoNoAmp = true
 		p.demoPre = len(p.demoPedals)
 		p.demoNAM = false

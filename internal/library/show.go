@@ -86,7 +86,7 @@ func soundKey(r *dsp.Rig) [32]byte {
 		if eq == (dsp.EQ{}) {
 			eq = dsp.DefaultEQ()
 		}
-		fmt.Fprintf(h, "%d %d %v %t %v\n", b.InDB, b.OutDB, b.Mix, b.Bypass, eq)
+		fmt.Fprintf(h, "%d %t %d %d %v %t %v\n", b.AmpGain.DB, b.AmpGain.Compensate, b.InDB, b.OutDB, b.Mix, b.Bypass, eq)
 	}
 	return [32]byte(h.Sum(nil))
 }

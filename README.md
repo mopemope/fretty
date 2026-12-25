@@ -23,6 +23,7 @@ The demo uses synthetic input and never opens an audio device. It starts muted. 
 | Try it in the demo | Default keys |
 |---|---|
 | Choose a fictional tone | `o`, then ↑/↓ and Enter |
+| Adjust [amp GAIN](docs/amp.md#amp-gain) | `8`, then ←/→ for less or more drive. Enter toggles level trim. |
 | [Try delay, compression and chorus](docs/demo.md#try-fx) | F5 cycles effects. On the first row, → enables and ← disables each effect. |
 | Set the input gain to −3 dB | `m` to mute, ↑ to select INPUT, `=`, type `-3`, then Enter |
 | Switch between Amp and [Play](docs/playing.md#levels-and-play-view) | F12 |

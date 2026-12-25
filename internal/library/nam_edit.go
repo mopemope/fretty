@@ -11,14 +11,7 @@ import (
 
 // IsAmp reports whether a stage can serve as an amp on the main panel.
 func IsAmp(b dsp.Block) bool {
-	if b.Kind != "nam" {
-		return false
-	}
-	switch b.Role {
-	case "", "unknown", "amp_head", "amp_cab", "preamp", "power_amp":
-		return true
-	}
-	return false
+	return b.IsAmp()
 }
 
 // AmpTargets includes unclassified NAMs, as for standalone captures saved as Rigs.
@@ -36,6 +29,7 @@ func AmpTargets(blocks []dsp.Block) []int {
 func replaceNAM(old dsp.Block, e Entry, role string) dsp.Block {
 	b := e.Block(old.ID)
 	b.Role, b.Branch = role, old.Branch
+	b.AmpGain = old.AmpGain
 	b.Mix, b.Bypass, b.EQ, b.InDB, b.OutDB = old.Mix, old.Bypass, old.EQ, old.InDB, old.OutDB
 	b.Normalize, b.Calibrate, b.SendCalibrated = old.Normalize, old.Calibrate, old.SendCalibrated
 	return b

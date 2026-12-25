@@ -167,17 +167,30 @@ func (c *Controls) CountingIn() bool {
 
 // SetGains applies both gains immediately on the next block.
 func (c *Controls) SetGains(inputDB, outputDB int) {
-	c.gains.Store(gainPair(inputDB, outputDB))
+	c.gainControl(c.effects.Load()).Store(gainPair(inputDB, outputDB))
 }
 
 // SetGainTarget publishes one pair. Edits made while muted take effect
 // immediately even if unmuted before the next audio block.
 func (c *Controls) SetGainTarget(inputDB, outputDB int) {
+	c.gainControl(c.effects.Load()).Store(c.targetPair(inputDB, outputDB))
+}
+
+// The control thread owns edits. Processing passes the plan it captured
+// for the whole block, so it cannot mix new global gains with old amp settings.
+func (c *Controls) gainControl(p *plan) *atomic.Uint32 {
+	if p != nil && p.pair != nil {
+		return p.pair
+	}
+	return &c.gains
+}
+
+func (c *Controls) targetPair(inputDB, outputDB int) uint32 {
 	pair := gainPair(inputDB, outputDB)
 	if c.playback.Load()&audible != 0 {
 		pair |= smooth
 	}
-	c.gains.Store(pair)
+	return pair
 }
 
 // SetBypass selects the dry signal without changing either gain or mute.
@@ -203,7 +216,7 @@ func (c *Controls) ContinueTuner(previous uint64) {
 
 // GainTargets snapshots both requested gains independently of ramp progress.
 func (c *Controls) GainTargets() (inputDB, outputDB int) {
-	pair := c.gains.Load()
+	pair := c.gainControl(c.effects.Load()).Load()
 	return int(int8(pair)), int(int8(pair >> 8))
 }
 

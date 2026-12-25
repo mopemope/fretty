@@ -94,15 +94,14 @@ func (p panel) recallScene(index int) panel {
 		p.saveNotice = "Scene chain changed"
 		return p
 	}
-	// Validate and publish the stage snapshot before changing either gain.
-	// The existing automatic-trim guard can reject a switch while live.
+	// Publish the stage snapshot and both gains together. The automatic
+	// trim guard can reject a switch while live.
 	before := p.ampState()
-	if err := p.controls.UpdateLiveEffects(v.Edit); err != nil {
+	if err := p.controls.UpdateEffectsAndGains(v.Edit, v.Input, v.Output); err != nil {
 		p.failureNotice(err.Error())
 		return p
 	}
 	p.input, p.output = v.Input, v.Output
-	p.publishGains()
 	p.edits.interrupt()
 	p.remember(before)
 	p.edits.held = false

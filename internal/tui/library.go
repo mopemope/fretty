@@ -600,6 +600,7 @@ func applyRigSettings(r *dsp.Rig, edit dsp.Edit) {
 	r.Pitch, r.Gate, r.Master = edit.Pitch, edit.Gate, edit.Master
 	for i := range r.Blocks {
 		b, x := &r.Blocks[i], edit.Blocks[i]
+		b.AmpGain = x.AmpGain
 		b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = x.InDB, x.OutDB, x.Mix, x.Bypass, x.EQ
 	}
 }

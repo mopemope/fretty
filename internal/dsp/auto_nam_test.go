@@ -54,7 +54,23 @@ func TestAutoNAM(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		// The Amp knob leaves the auto/manual boundary and calibration intact.
+		e.Blocks[0].AmpGain.DB = 4
+		if err := m.UpdateEffects(e); err != nil || m.Correction(0).Input != -4 {
+			t.Fatal("auto + gain", err)
+		}
 		x := []float32{.5}
+		if !m.Process(x, x) || x[0] != .5 {
+			t.Fatal("expected unity", x)
+		}
+		e.Blocks[0].AmpGain.DB = 0
+		if err := m.UpdateEffects(e); err != nil {
+			t.Fatal(err)
+		}
+		if !m.Process(make([]float32, fadeSamples), nil) {
+			t.Fatal("gain ramp")
+		}
+		x = []float32{.5}
 		if !m.Process(x, x) || math.Abs(float64(x[0])-.5*math.Pow(10, -4./20)) > 1e-7 {
 			t.Fatal(x)
 		}

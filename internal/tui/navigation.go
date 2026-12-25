@@ -362,6 +362,9 @@ func (p panel) ampHelp() []string {
 	var lines []string
 	demo := p.demoTick != nil
 	if p.hasKnobs() && !p.stageMix.active {
+		if i, _ := p.gainStage(); i >= 0 {
+			lines = append(lines, "8 GAIN · ±12 dB · 8 Next amp", "Enter Level trim · a Gain A/B")
+		}
 		lines = append(lines, "1–4 Knobs  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate", "EQ · 2 Bass / 3 Middle / 4 Treble")
 	}
 	if !p.controls.Bypassed() && len(p.mixStages()) > 0 {
