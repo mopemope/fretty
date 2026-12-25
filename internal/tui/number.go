@@ -43,7 +43,7 @@ func (p panel) numberTarget(a *ampState) numberField {
 		case p.knob == 1:
 			e.page, e.field = 2, 1
 		case p.knob > 1:
-			e.page, e.field = 4, p.knob-1
+			e.page, e.field = 4, knobIndex(p.knob)
 		case p.outputSelected:
 			return integer("OUTPUT dB", &a.output)
 		default:
@@ -88,7 +88,7 @@ func (p panel) numberTarget(a *ampState) numberField {
 		}
 	case 4:
 		if e.field > 0 {
-			return integer(knobNames[e.field]+" dB", []*int{nil, &v.Master.Bass, &v.Master.Middle, &v.Master.Treble}[e.field])
+			return integer(knobNames[e.field+1]+" dB", []*int{nil, &v.Master.Bass, &v.Master.Middle, &v.Master.Treble}[e.field])
 		}
 	case delayPage:
 		v.FX.Delay = fx.Delay

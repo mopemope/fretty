@@ -63,7 +63,7 @@ func TestAmpSwap(t *testing.T) {
 		}
 	}
 	panelView(t, p, "n Amp")
-	keys('1', tea.KeyEnter, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight)
+	keys('1', tea.KeyEnter, '3', tea.KeyRight, '4', tea.KeyLeft, '5', tea.KeyRight)
 	deliverAmp(t, &p, sendLibrary(&p, 'n'))
 	panelView(t, p, "AMP NAM", "Tab · Amp #2")
 	keys(tea.KeyTab)
@@ -90,7 +90,7 @@ func TestAmpSwap(t *testing.T) {
 	if read("Stack").Rig.Blocks[2].File != model {
 		t.Fatal("changed original")
 	}
-	keys('2', tea.KeyRight, 's')
+	keys('3', tea.KeyRight, 's')
 	deliverAmp(t, &p, sendLibrary(&p, 'y'))
 	v := read("Copy")
 	b := v.Rig.Blocks

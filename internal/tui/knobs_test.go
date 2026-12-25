@@ -15,7 +15,7 @@ func TestAmpKnobEdits(t *testing.T) {
 	p, _ := testLibrary(t)
 	p.width, p.height = 80, 24
 	before := p.controls.Settings()
-	for _, k := range []rune{'1', tea.KeyEnter, tea.KeyLeft, '2', tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight} {
+	for _, k := range []rune{'1', tea.KeyEnter, tea.KeyLeft, '3', tea.KeyRight, '4', tea.KeyLeft, '5', tea.KeyRight} {
 		sendLibrary(&p, k)
 	}
 	want := before
@@ -27,7 +27,7 @@ func TestAmpKnobEdits(t *testing.T) {
 	if p.controls.Settings() != want || !p.controls.Muted() || p.page != 0 {
 		t.Fatal(p.View().Content)
 	}
-	panelView(t, p, "› 4 TREBLE", "+1 dB")
+	panelView(t, p, "› 5 TREBLE", "+1 dB")
 	sendLibrary(&p, '0')
 	want.Master.Treble = 0
 	sendLibrary(&p, tea.KeyDown)
@@ -40,16 +40,16 @@ func TestAmpKnobEdits(t *testing.T) {
 func TestDemoKnobEdits(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 80, 24
-	sendLibrary(&p, '2')
+	sendLibrary(&p, '3')
 	for range 25 {
 		sendLibrary(&p, tea.KeyRight)
 	}
-	panelView(t, p, "› 2 BASS", "+15 dB", "AMP  /  NAM", "──▶")
+	panelView(t, p, "› 3 BASS", "+15 dB", "AMP  /  NAM", "──▶")
 	sendLibrary(&p, '1')
 	sendLibrary(&p, tea.KeyEnter)
 	panelView(t, p, "OFF")
 	sendLibrary(&p, '?')
-	sendLibrary(&p, '4')
+	sendLibrary(&p, '5')
 	sendLibrary(&p, tea.KeyEsc)
 	sendLibrary(&p, tea.KeyEnter)
 	for range 110 {
@@ -82,13 +82,13 @@ func TestKnobBypassAndRepeat(t *testing.T) {
 	next, _ := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter, IsRepeat: true})
 	p = next.(panel)
 	sendLibrary(&p, 'b')
-	sendLibrary(&p, '3')
+	sendLibrary(&p, '4')
 	sendLibrary(&p, tea.KeyRight)
 	if p.controls.Settings() != before || p.input != 1 || p.knob != 0 {
 		t.Fatal(p.View().Content)
 	}
 	sendLibrary(&p, 'b')
-	sendLibrary(&p, '2')
+	sendLibrary(&p, '3')
 	sendLibrary(&p, tea.KeyTab)
 	panelView(t, p, "› OUTPUT")
 }
@@ -108,9 +108,9 @@ func TestSingleNAMKnobs(t *testing.T) {
 	p := newPanel(&m.Controls, "synthetic.nam", config.Preset{ModelFile: path})
 	p.width, p.height = 80, 24
 	p.amp = &AmpPort{}
-	panelView(t, p, "o Tones", "Input → NAM → Output", "1 GATE", "OFF -55 dB", "2 BASS", "3 MIDDLE", "4 TREBLE")
+	panelView(t, p, "o Tones", "Input → NAM → Output", "1 GATE", "OFF -55 dB", "2 GAIN", "3 BASS", "4 MIDDLE", "5 TREBLE")
 	want := m.Settings()
-	for _, key := range []rune{'1', tea.KeyEnter, tea.KeyRight, '2', tea.KeyLeft, '3', tea.KeyRight, '4', tea.KeyLeft, 'e'} {
+	for _, key := range []rune{'1', tea.KeyEnter, tea.KeyRight, '3', tea.KeyLeft, '4', tea.KeyRight, '5', tea.KeyLeft, 'e'} {
 		sendLibrary(&p, key)
 	}
 	want.Gate.Enabled = true
@@ -142,7 +142,7 @@ func TestKnobCache(t *testing.T) {
 		}
 	}
 	check(68, true)
-	p.knob = 2
+	p.knob = 3
 	check(68, true)
 	p.demoKnobs.db[1]++
 	check(68, true)
@@ -159,5 +159,26 @@ func BenchmarkPanelMeterView(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		p.View()
+	}
+}
+
+func TestAmpKnobShortcutOrder(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 112, 28
+	row := ansi.Strip(p.View().Content)
+	for i, label := range []string{"1 GATE", "2 GAIN", "3 BASS", "4 MIDDLE", "5 TREBLE"} {
+		var ok bool
+		_, row, ok = strings.Cut(row, label)
+		if !ok {
+			t.Fatalf("missing or out of order: %s", label)
+		}
+		sendLibrary(&p, '1'+rune(i))
+		panelView(t, p, "› "+label)
+		if i >= 2 {
+			state := p.ampState()
+			if got := p.numberTarget(&state).name; got != label[2:]+" dB" {
+				t.Fatalf("%s selected %s", label, got)
+			}
+		}
 	}
 }

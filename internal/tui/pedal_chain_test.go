@@ -54,8 +54,8 @@ func TestPedalChain(t *testing.T) {
 	keys('+', tea.KeyDown)
 	panelView(t, p, "Add before amp")
 	apply(tea.KeyEnter)
-	panelView(t, p, "A.nam", "B.nam", "5 Pedal 2/2")
-	keys('5', tea.KeyDown, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, 's', 'X')
+	panelView(t, p, "A.nam", "B.nam", "6 Pedal 2/2")
+	keys('6', tea.KeyDown, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, 's', 'X')
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
 	id := p.rig.Blocks[1].ID
 	open()
@@ -104,7 +104,7 @@ func TestPedalChain(t *testing.T) {
 	keys('2', tea.KeyDown)
 	panelView(t, p, "Add after amp")
 	apply(tea.KeyEnter)
-	keys('5', tea.KeyEnd, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft)
+	keys('6', tea.KeyEnd, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft)
 	open()
 	keys(tea.KeyTab, tea.KeyTab)
 	apply('[')
@@ -136,16 +136,16 @@ func TestDemoPedalChain(t *testing.T) {
 		}
 	}
 	keys('p', '+', tea.KeyDown, tea.KeyEnter)
-	panelView(t, p, "Gold Drive", "Silk Comp", "5 Pedal 2/2")
-	keys('5', tea.KeyDown, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, 'p', tea.KeyTab, '[', 'S', 'X', tea.KeyEnter)
+	panelView(t, p, "Gold Drive", "Silk Comp", "6 Pedal 2/2")
+	keys('6', tea.KeyDown, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, 'p', tea.KeyTab, '[', 'S', 'X', tea.KeyEnter)
 	keys('o', tea.KeyEnd, tea.KeyEnter, 'x')
-	panelView(t, p, "Silk Comp", "Gold Drive", "5 Pedal 1/2", "99%")
+	panelView(t, p, "Silk Comp", "Gold Drive", "6 Pedal 1/2", "99%")
 	keys('p', tea.KeyEnd)
 	_ = p.View()
-	keys(tea.KeyEsc, 'p', ']', 'o', tea.KeyEnd, tea.KeyEnter, 'd', '5')
+	keys(tea.KeyEsc, 'p', ']', 'o', tea.KeyEnd, tea.KeyEnter, 'd', '6')
 	panelView(t, p, "1 OFF Silk Comp", "2 ON  Gold Drive")
 	keys(tea.KeyEsc, 'p', tea.KeyTab, tea.KeyEnd, tea.KeyEnter, 's', 'y', 'o', tea.KeyEnd, tea.KeyEnter)
-	panelView(t, p, "Silk Comp", "5 Pedal OFF")
+	panelView(t, p, "Silk Comp", "6 Pedal OFF")
 	for range 5 {
 		keys('p', '+', tea.KeyEnter)
 	}
@@ -184,8 +184,8 @@ func TestDemoPostPedals(t *testing.T) {
 			}
 		}
 	}
-	keys('6', 'x', tea.KeyDown, tea.KeyRight, 'x', 'p', '2', tea.KeyDown, tea.KeyEnter, 'p', '2', tea.KeyDown, tea.KeyDown, tea.KeyEnter)
-	keys('5', tea.KeyEnd, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyTab, tea.KeyTab, tea.KeyLeft, 'x', 'p', tea.KeyTab, tea.KeyTab, '[', 'S', 'Z', tea.KeyEnter)
+	keys('7', 'x', tea.KeyDown, tea.KeyRight, 'x', 'p', '2', tea.KeyDown, tea.KeyEnter, 'p', '2', tea.KeyDown, tea.KeyDown, tea.KeyEnter)
+	keys('6', tea.KeyEnd, tea.KeyEnter, 'x', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyTab, tea.KeyTab, tea.KeyLeft, 'x', 'p', tea.KeyTab, tea.KeyTab, '[', 'S', 'Z', tea.KeyEnter)
 	keys('p', tea.KeyTab, '[', 'o', tea.KeyEnd, tea.KeyEnter, 'd')
 	check := func(names ...string) {
 		t.Helper()

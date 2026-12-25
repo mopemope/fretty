@@ -43,7 +43,7 @@ func TestStageMix(t *testing.T) {
 		}
 	}
 	panelView(t, p, "x Mix")
-	keys('u', '6', 'x', tea.KeyDown, tea.KeyTab, tea.KeyTab)
+	keys('u', '7', 'x', tea.KeyDown, tea.KeyTab, tea.KeyTab)
 	for range 50 {
 		keys(tea.KeyLeft)
 	}
@@ -52,7 +52,7 @@ func TestStageMix(t *testing.T) {
 	if !m.Process(x, x) || x[0] != .125*(1+16383.0/32768) || x[1] != 0 || x[2] != 0 {
 		t.Fatal(x)
 	}
-	keys(tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyRight, tea.KeyUp, tea.KeyLeft, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, '6')
+	keys(tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyRight, tea.KeyUp, tea.KeyLeft, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, '7')
 	if p.input != 0 || p.output != 0 || m.Muted() {
 		t.Fatal("changed transport or global gains")
 	}
@@ -66,7 +66,7 @@ func TestStageMix(t *testing.T) {
 	p = newPanel(&n.Mono.Controls, "RIG", n.Preset)
 	p.amp = &AmpPort{RigDir: dir}
 	p.width, p.height = 80, 24
-	keys('5', 'x', tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, tea.KeyLeft, 's', 'X')
+	keys('6', 'x', tea.KeyRight, tea.KeyTab, tea.KeyLeft, tea.KeyTab, tea.KeyLeft, tea.KeyLeft, 's', 'X')
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
 	check := func(name string, mix float32) {
 		t.Helper()

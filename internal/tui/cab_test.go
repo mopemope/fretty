@@ -44,7 +44,7 @@ func TestCabChooser(t *testing.T) {
 	}
 	p := start(m)
 	panelView(t, p, "c Cab IR")
-	sendLibrary(&p, '2')
+	sendLibrary(&p, '3')
 	sendLibrary(&p, tea.KeyRight)
 	sendLibrary(&p, tea.KeyDown)
 	sendLibrary(&p, tea.KeyLeft)

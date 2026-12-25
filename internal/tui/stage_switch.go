@@ -10,6 +10,8 @@ import (
 	"github.com/mopemope/fretty/internal/library"
 )
 
+const firstStageKey = 6
+
 const (
 	pedalSwitch = iota
 	ampSwitch
@@ -140,7 +142,7 @@ func (p panel) stageSummary() string {
 		if count[k] > 1 {
 			label = fmt.Sprintf("%d/%d", enabled[k], count[k])
 		}
-		items = append(items, fmt.Sprintf("%d %s %s", 5+k, name, label))
+		items = append(items, fmt.Sprintf("%d %s %s", firstStageKey+k, name, label))
 	}
 	return strings.Join(items, "  ")
 }

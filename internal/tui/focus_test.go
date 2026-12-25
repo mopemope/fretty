@@ -18,7 +18,7 @@ func TestControlFocus(t *testing.T) {
 	}{
 		{0, "←→ INPUT", "› INPUT"},
 		{tea.KeyDown, "←→ OUTPUT", "› OUTPUT"},
-		{'2', "←→ BASS", "› 2 BASS"},
+		{'3', "←→ BASS", "› 3 BASS"},
 		{'x', "←→ 1 Pedal · IN", "› Pedal"},
 		{tea.KeyDown, "←→ 2 Amp · IN", "› Amp"},
 		{tea.KeyTab, "←→ 2 Amp · OUT", "› OUT"},
@@ -36,7 +36,7 @@ func TestControlFocus(t *testing.T) {
 			t.Fatalf("expected %s and %s\n%s", step.target, step.marker, view)
 		}
 		gain := !p.stageMix.active && p.knob == 0
-		if strings.Contains(view, "› LEVELS") != gain || p.knob == 2 && strings.Count(view, "┃") != 10 {
+		if strings.Contains(view, "› LEVELS") != gain || p.knob == 3 && strings.Count(view, "┃") != 10 {
 			t.Fatal(view)
 		}
 	}
@@ -45,7 +45,7 @@ func TestControlFocus(t *testing.T) {
 func TestCompactControlFocus(t *testing.T) {
 	p := newDemo()
 	p.held.Input = 1
-	for _, key := range []rune{'4', 'x', tea.KeyTab, tea.KeyTab, tea.KeyEsc, tea.KeyEnter, tea.KeyRight} {
+	for _, key := range []rune{'5', 'x', tea.KeyTab, tea.KeyTab, tea.KeyEsc, tea.KeyEnter, tea.KeyRight} {
 		sendLibrary(&p, key)
 		for _, p.width = range []int{38, 46, 55, 56, 71, 80} {
 			for _, p.height = range []int{10, 12, 18, 24, 32} {
@@ -59,7 +59,7 @@ func TestCompactControlFocus(t *testing.T) {
 						t.Fatal(view)
 					}
 				}
-				if p.knob == 4 && !strings.Contains(view, "› 4 TREBLE") {
+				if p.knob == 5 && !strings.Contains(view, "› 5 TREBLE") {
 					t.Fatal(view)
 				}
 				for _, line := range strings.Split(view, "\n") {

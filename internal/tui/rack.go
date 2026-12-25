@@ -158,7 +158,7 @@ func (p panel) pedalRack(w, room int) []string {
 			title = pedalSide(i, amp)
 		}
 		if p.wideDashboard() {
-			title = fmt.Sprintf("%02d %s [%d]", i+1, title, 5+k)
+			title = fmt.Sprintf("%02d %s [%d]", i+1, title, firstStageKey+k)
 		} else {
 			title = fmt.Sprintf("%d %s", i+1, title)
 		}
@@ -243,7 +243,7 @@ func (p panel) signalRack(w, room int) []string {
 	if p.wideDashboard() && !p.controls.Bypassed() {
 		for i, b := range p.switchBlocks() {
 			if k := switchKind(b); k >= 0 {
-				stages[k].title = p.markStage(i, fmt.Sprintf("%02d %s [%d]", i+1, strings.ToUpper(switchNames[k]), 5+k))
+				stages[k].title = p.markStage(i, fmt.Sprintf("%02d %s [%d]", i+1, strings.ToUpper(switchNames[k]), firstStageKey+k))
 				v := p.stageSettings().Blocks[i]
 				stages[k].detail = fmt.Sprintf("%s Mix %.0f%%", on(!v.Bypass), 100*v.Mix)
 			}
@@ -313,7 +313,7 @@ func (p panel) rigRack(w, room int) []string {
 				}
 				title += " · " + name
 				if k := switchKind(b); k >= 0 && p.wideDashboard() && count[k] == 1 {
-					title = fmt.Sprintf("%02d %s [%d]", i+1, strings.ToUpper(switchNames[k]), 5+k)
+					title = fmt.Sprintf("%02d %s [%d]", i+1, strings.ToUpper(switchNames[k]), firstStageKey+k)
 				}
 				if p.wideDashboard() && b.Role == "pedal" {
 					if amp, _ := library.PedalTargets(blocks); amp >= 0 {

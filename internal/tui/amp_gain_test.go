@@ -15,9 +15,9 @@ import (
 func TestAmpGainKnob(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 112, 28
-	sendLibrary(&p, '8')
+	sendLibrary(&p, '2')
 	sendLibrary(&p, tea.KeyRight)
-	panelView(t, p, "› 8 GAIN", "+1 dB")
+	panelView(t, p, "› 2 GAIN", "+1 dB")
 	sendLibrary(&p, tea.KeyEnter)
 	panelView(t, p, "Trim -0.5 dB", "Enter Off")
 	sendLibrary(&p, 'a')
@@ -41,7 +41,7 @@ func TestAmpGainKnob(t *testing.T) {
 func TestAmpGainSave(t *testing.T) {
 	p := dirtyAmp(t)
 	sendHistoryKey(&p, 'z')
-	showKeys(&p, '8', '=', '3', tea.KeyEnter, tea.KeyEnter)
+	showKeys(&p, '2', '=', '3', tea.KeyEnter, tea.KeyEnter)
 	a := dsp.AmpGain{DB: 3, Compensate: true}
 	if got := p.controls.Settings().Blocks[0].AmpGain; got != a || !p.ampUnsaved() {
 		t.Fatal(got, p.View().Content)
@@ -101,15 +101,15 @@ func TestGainTargetsAmps(t *testing.T) {
 	}
 	p := newPanel(&m.Controls, "amps", config.Preset{Rig: &r})
 	p.width, p.height = 80, 24
-	showKeys(&p, '8', tea.KeyLeft, '8', tea.KeyRight)
-	panelView(t, p, "› 8 GAIN 3")
+	showKeys(&p, '2', tea.KeyLeft, '2', tea.KeyRight)
+	panelView(t, p, "› 2 GAIN 3")
 	for i, want := range []int{0, -1, 1} {
 		b := m.Settings().Blocks[i]
 		if b.AmpGain.DB != want || b.InDB != i {
 			t.Fatal(i, b)
 		}
 	}
-	showKeys(&p, '8', '0')
+	showKeys(&p, '2', '0')
 	if m.Settings().Blocks[1].AmpGain.DB != 0 {
 		t.Fatal("reset")
 	}
