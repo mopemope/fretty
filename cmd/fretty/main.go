@@ -35,7 +35,7 @@ const usage = `Usage:
   fretty recording select-di
   fretty recording clear-di
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
-  fretty diagnostics summary FILE
+  fretty diagnostics summary FILE [--nodes FILE]
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
   fretty config setup  (choose or change audio devices, Linux + cgo, interactive terminal)
@@ -232,8 +232,15 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 	switch {
 	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h"):
 		fmt.Fprint(stdout, usage)
-	case len(args) == 3 && args[0] == "diagnostics" && args[1] == "summary":
-		if err := diagnostics.Summary(stdout, args[2]); err != nil {
+	case len(args) >= 3 && args[0] == "diagnostics" && args[1] == "summary":
+		var nodes string
+		if len(args) == 5 && args[3] == "--nodes" && args[4] != "" {
+			nodes = args[4]
+		} else if len(args) != 3 {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
+		if err := diagnostics.SummaryWithNodes(stdout, args[2], nodes); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}

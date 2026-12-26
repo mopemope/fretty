@@ -60,7 +60,7 @@ type threadLoad struct {
 	Peak       peakThread `json:"at_go_max,omitzero"`
 }
 
-type blockLoad struct {
+type blockStats struct {
 	Thread    threadLoad    `json:"thread,omitzero"`
 	Total     time.Duration `json:"go_total_ns"`
 	MinFrames uint32        `json:"min_frames"`
@@ -73,6 +73,10 @@ type blockLoad struct {
 	Over      uint64        `json:"go_over_budget"`
 	GapMax    time.Duration `json:"interval_max_ns"`
 	GapOver   uint64        `json:"interval_over_budget"`
+}
+
+type blockLoad struct {
+	blockStats
 	histogram [2048]uint64
 }
 
