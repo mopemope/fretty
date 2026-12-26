@@ -37,12 +37,21 @@ func practiceScreen(t *testing.T) (panel, *library.Session) {
 }
 func openPracticeWAV(t *testing.T, p *panel, path string) {
 	t.Helper()
+	loadPracticeWAV(t, p, path, false)
+}
+
+func loadPracticeWAV(t *testing.T, p *panel, path string, discard bool) {
+	t.Helper()
 	if !p.practicing() {
 		sendHistoryKey(p, 'p')
 	}
 	sendLibrary(p, 'o')
 	applyPackMessage(p, tea.PasteMsg{Content: path})
 	cmd := sendLibrary(p, tea.KeyEnter)
+	if discard {
+		panelView(t, *p, "Open WAV?", "d Discard")
+		cmd = sendLibrary(p, 'd')
+	}
 	if cmd == nil {
 		t.Fatal("no load", p.View().Content)
 	}
@@ -68,7 +77,7 @@ func TestPracticeTransport(t *testing.T) {
 		t.Fatal("settings", err)
 	}
 	showKeys(&p, 'r')
-	openPracticeWAV(t, &p, path)
+	loadPracticeWAV(t, &p, path, true)
 	if m.settings != saved.Settings || m.frame != 48000 {
 		t.Fatal("restore", m.settings)
 	}
@@ -124,7 +133,13 @@ func TestPracticeSaveConflict(t *testing.T) {
 			t.Errorf("stale save should warn and keep edits: %q", b.practice.hint)
 		}
 	}
-	openPracticeWAV(t, &b, path)
+	showKeys(&b, 'q', 's')
+	panelView(t, b, "Unsaved Practice", "Not saved", "settings changed")
+	if b.quitting || b.practice.sections[1] == nil {
+		t.Fatal("conflict lost pending edits")
+	}
+	sendLibrary(&b, tea.KeyEsc)
+	loadPracticeWAV(t, &b, path, true)
 	if b.practice.sections[0] == nil || b.practice.sections[1] != nil || b.practice.settings.Speed != 95 {
 		t.Fatal("first session's settings lost", b.practice.sections, b.practice.settings)
 	}

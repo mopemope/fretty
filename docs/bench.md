@@ -6,6 +6,8 @@ For an approved [hardware run](../README.md#play-through-your-own-hardware), app
 
 During capture, press **Ctrl+O** in the TUI or enter **mark** in line mode when you hear a dropout. A marker includes reaction and input delay. It leaves mute and playback unchanged. The report contains timings and categories only. It excludes audio, device names, paths and song titles.
 
+In a diagnostic session, search for `gap`, `mark` or `dropout` in Help (**?** then **/**) or **Ctrl+K** on Amp. Use **Ctrl+O** directly during playback. Rhythm confirms the marker in its title.
+
 Read completed files offline with the updated binary.
 
 | Command | Accepted reports |

@@ -77,13 +77,16 @@ func (p panel) wideAmp(w int, header, footer, model, reason, detail string, requ
 func (p panel) wideSound(w, room int) []string {
 	if !p.hasEffects && p.demoTick == nil {
 		guide := []string{section("GET STARTED   ·   DRY", w)}
-		if p.muted {
-			guide = append(guide, "u Unmute   ·   Check PRE while playing   ·   m Mute")
+		if hint := p.dryGuide(); hint != "" {
+			if p.held.Input == 0 {
+				hint = "Play softly   ·   " + hint
+			}
+			guide = append(guide, hint)
 		}
 		if p.canSearchTones() {
 			guide = append(guide, "o Tones   ·   Ctrl+F Search Tones")
 		}
-		if p.amp == nil || p.amp.Dir == "" {
+		if p.amp == nil || p.amp.Disabled == "" && p.amp.Dir == "" {
 			guide = append(guide, "Set model_dir to your local NAM folder")
 		}
 		if p.canChooseCab() {
@@ -184,7 +187,9 @@ func (p panel) wideKeys(w, height int) []string {
 		}
 	}
 	var sound []string
-	if p.hasTones() {
+	if p.amp != nil && p.amp.Disabled != "" {
+		sound = append(sound, p.tonesLabel())
+	} else if p.hasTones() {
 		sound = append(sound, "o Tones")
 	}
 	if p.canChoosePedal() || p.demoTick != nil && !p.demoNoAmp {

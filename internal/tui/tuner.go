@@ -436,19 +436,13 @@ func (p panel) tunerTarget(pitch tuner.Pitch, w int) (string, int) {
 
 // The most recent meter interval may be quiet even with a held peak.
 func (p panel) tunerClipHint(w int) string {
-	clip := p.clipHint()
-	switch {
-	case p.held.Input >= 1:
-		clip = "PRE held: interface gain ↓"
-		if p.current.Input >= 1 {
-			clip = "PRE now: interface gain ↓"
-		}
-	case p.held.Output >= 1:
-		when := " held:"
-		if p.current.Output >= 1 {
-			when = " now:"
-		}
-		clip = strings.Replace(clip, "POST:", "POST"+when, 1)
+	v := p.levelWarning()
+	clip := v.advice
+	switch v.channel {
+	case "PRE":
+		clip = "PRE " + v.when + ": interface gain ↓"
+	case "POST":
+		clip = strings.Replace(clip, "POST:", "POST "+v.when+":", 1)
 	}
 	if clip != "" && w < 52 {
 		clip += "  r Clear"

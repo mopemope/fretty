@@ -61,7 +61,7 @@ Run `fretty doctor` or `fretty doctor --file PATH` to inspect the build, config,
 
 Run `fretty config setup` for first use or to change devices. It lists devices without changing system defaults or starting playback.
 
-1. Choose **Audio input**, **Input channel** and **Stereo output**. Press Enter to keep the **[current]** choice. To change it, or if there is no current choice, type a number and press Enter. **Channel 1** saves `input_channel = 0`.
+1. Choose **Audio input**, **Input channel** and **Stereo output**. Use ↑/↓ to change the number or type it directly, then press Enter. Enter alone keeps the **[current]** choice when available. **Channel 1** saves `input_channel = 0`.
 2. In **Review & save**, verify the devices and file path. Press Enter to save, `b` then Enter to choose again, or Esc or Ctrl+C to cancel.
 
 First use creates a private BYPASS configuration at 48 kHz with 128-frame blocks. Subsequent runs update only the device names and input channel in your user `config.toml`, preserving models, calibration, comments and all other settings. After changing inputs, check that any saved `auto_nam_dbu` still matches the input and gain. Setup leaves system files and symlinks untouched.

@@ -295,9 +295,7 @@ func (p panel) rhythmLines(w int, state string) []string {
 			transport,
 		)
 	}
-	if clip := p.clipHint(); clip != "" {
-		lines = append(lines, clip)
-	}
+	lines = p.appendWarning(lines)
 	lines = append(lines, p.recordingLines(w)...)
 	if r.digits != "" {
 		return append(lines, "m Mute   F10 Back   q Quit")

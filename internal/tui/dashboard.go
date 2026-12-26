@@ -242,6 +242,21 @@ func (p panel) soundStatus() (trim, cab string) {
 	return trim, cab
 }
 
+// Use the held peak so silence between notes doesn't reset the guide.
+func (p panel) dryGuide() string {
+	if !p.muted || p.latest == nil || p.hasEffects || p.demoTick != nil || p.clipHint() != "" {
+		return ""
+	}
+	switch inputLevel(p.held.Input) {
+	case "Hot":
+		return "PRE hot · check interface gain"
+	case "OK":
+		return "PRE detected · u Unmute"
+	default:
+		return "Check PRE while muted"
+	}
+}
+
 func (p panel) ampControls(w int, reset string) (model, summary string, loads, keys []string) {
 	var load string
 	label := "MODEL   "
@@ -254,6 +269,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	model = label + p.name
 	if p.amp != nil && !p.hasEffects {
 		model = "Dry · BYPASS"
+		if guide := p.dryGuide(); guide != "" && !p.playingView() && !p.wideDashboard() {
+			model = "Dry · " + guide
+		}
 	}
 	if p.hasTones() && p.canNavigate() {
 		load = shortHelp(binding("o", "Tones"))
@@ -336,6 +354,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 				load = "o Tones  w Next AI  Shift+S Save As"
 			}
 		}
+	}
+	if p.amp != nil && p.amp.Disabled != "" {
+		load = p.tonesLabel()
 	}
 	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
 		load = "LOAD    " + load
@@ -469,6 +490,13 @@ func (p panel) playingLines(w int, state string) []string {
 	output := p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gainFocus, w)
 	clip := p.clipHint()
 	required := p.recordingLines(w)
+	if p.take.Pair && p.take.Err != nil && p.canHelp() && len(required) == 1 {
+		if ansi.StringWidth(required[0]+"  ? Details") <= w {
+			required[0] += "  ? Details"
+		} else {
+			required[0] += "  ?"
+		}
+	}
 	if p.demoTick != nil && p.page >= delayPage {
 		required = append(required, "Demo meters ignore FX")
 	}
@@ -874,7 +902,9 @@ func (p panel) playingLines(w int, state string) []string {
 		if p.outputSelected {
 			hint = "←→ Adjust guitar output level"
 		}
-		if p.amp != nil && !p.hasEffects && p.canNavigate() && p.amp.Disabled == "" {
+		if p.dryGuide() != "" && p.held.Input == 0 {
+			hint = "Play softly with the output muted"
+		} else if p.amp != nil && !p.hasEffects && p.canNavigate() && p.amp.Disabled == "" {
 			hint = p.hint("o Tones → Choose a NAM → Enter")
 		}
 		levels = append(levels, hint)

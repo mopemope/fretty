@@ -10,6 +10,8 @@ The wide display shows the current PRE level as **NO SIGNAL**, **Low**, **OK** o
 
 The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yellow starts at −6 dBFS and red indicates clipping. As the bar falls, a thin marker (▎) holds the MAX position until you press `r`. The MAX number and CLIP warning remain readable without color.
 
+Show, Rig slots and the live Library list keep a short warning in the header. **CLIP PRE** takes priority over **CLIP POST**, followed by **Mix limited** when only the rhythm mix reached its ceiling. Return to Amp and press `r` to clear peaks. In [Practice](practice.md#controls), use `Shift+X` to clear peaks. Lowercase `x` raises the loop by a semitone and `r` resets it.
+
 | On Amp | Action |
 |---|---|
 | Tab or ↑/↓ | Select INPUT or OUTPUT. |
@@ -132,7 +134,7 @@ In Tones or Help, pressing `m` to type a search mutes audio and stops the take. 
 
 Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, FX, Tuner or Library, quitting or reaching the time limit. The limit is ten minutes for stereo alone and 30 seconds for any take that includes DI. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
 
-For both files in one take, start with **Alt+V**, wait for **REC Mix+DI** and stop with **v**. The stereo mix and dry mono input share a 30-second limit and identical frame boundaries. Look for the same filename stem with `.wav` and `.di.wav`. If only one file is published, check the error for which one succeeded and use `fretty recording list` to locate it.
+For both files in one take, start with **Alt+V**, wait for **REC Mix+DI** and stop with **v**. The stereo mix and dry mono input share a 30-second limit and identical frame boundaries. Look for the same filename stem with `.wav` and `.di.wav`. If only one file is published, the status line identifies which one was saved. Press **?** on Amp, Play or Tuner to scroll through the saved paths and any error.
 
 ## Reamp a DI
 
@@ -147,6 +149,8 @@ Run `fretty recording compare` in a terminal, optionally with `--config PATH`. T
 3. Compare integrated LUFS, estimated true peak and the count of full-scale samples across both channels before playback trim. A dash means a measurement is unavailable. Low, mid and high differences remove overall RMS gain. They compare B against A on the same performance.
 4. For **Mix + DI**, **m** toggles the paired Mix as the [reference WAV](tone.md#match-a-reference-wav). Each Rig is scored against that target using band balance and crest factor. Smaller distances indicate closer measurements. Use at least 250 ms of audible, unclipped guitar. Drums, click, room effects, clipping and loop-edge fades can affect the result. A difference in performance or recording conditions can change these values even with identical EQ. The picker leaves all settings unchanged.
 5. With two Rigs, **l** toggles loudness matching and **b** toggles blind comparison. Turn blind off to see the candidates or replace B. Follow the [hardware checks](../README.md#play-through-your-own-hardware) before pressing **p**. This opens real stereo output only on Linux with cgo and a device config with an empty `model_file`. Playback starts muted at −18 dB. Use **u** to listen, **c** to switch and **q** to return to the offline picker. Press **q** in the picker to quit.
+
+On short screens the picker keeps the A/B names, selection and controls visible down to 40×10. With a DI selected and Blind off, press **Tab** to see the measurements and the highlighted Rig path. Scroll with ↑/↓ or Page Up/Down. **Tab** or **Esc** returns to the same selection.
 
 ### Choose paths on the command line
 

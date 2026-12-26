@@ -5,6 +5,12 @@ import (
 	"math"
 )
 
+const (
+	MinEQHz, MaxEQHz   = 20, 20000
+	MinBandQ, MaxBandQ = .2, 10
+	MaxEQGainDB        = 15
+)
+
 type Band struct {
 	Kind    string  `json:"kind"`
 	Hz      float64 `json:"hz"`
@@ -34,7 +40,7 @@ type filters struct {
 
 // Normalized RBJ biquads. Only called when building a control snapshot.
 func (f *filters) add(b Band) error {
-	if !(b.Hz >= 20 && b.Hz <= 20000 && b.Q >= .2 && b.Q <= 10 && b.DB >= -15 && b.DB <= 15) {
+	if !(b.Hz >= MinEQHz && b.Hz <= MaxEQHz && b.Q >= MinBandQ && b.Q <= MaxBandQ && b.DB >= -MaxEQGainDB && b.DB <= MaxEQGainDB) {
 		return fmt.Errorf("Invalid EQ frequency, Q or gain")
 	}
 	w := 2 * math.Pi * b.Hz / 48000

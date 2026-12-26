@@ -112,9 +112,14 @@ func (p panel) recordingLines(w int) []string {
 		return []string{fmt.Sprintf("● REC %s%02d:%02d", kind, seconds/60, seconds%60) + stop}
 	case s.Saving:
 		return []string{reason + "Saving recording…"}
+	case s.Pair && s.Err != nil:
+		return []string{reason + p.recordingFailure()}
 	case s.Err != nil:
 		return []string{ansi.Truncate(fmt.Sprintf("%sWAV error %q", reason, s.Err.Error()), w, "…")}
 	case s.Path != "":
+		if s.Pair && p.help {
+			return []string{reason + "Mix+DI saved"}
+		}
 		file := cleanLabel(filepath.Base(s.Path))
 		if !p.help && !p.menuOpen && !p.tuning() && (p.page == 0 || p.browser != nil && p.browser.session.Return != nil) {
 			prefix := reason + "Saved "
@@ -140,10 +145,7 @@ func (p panel) chooserAlerts(w int) []string {
 	if p.take.Busy() || p.take.Err != nil {
 		lines = p.recordingLines(w)
 	}
-	if hint := p.clipHint(); hint != "" {
-		lines = append(lines, "CLIP "+hint)
-	}
-	return lines
+	return p.appendWarning(lines)
 }
 
 func (p panel) blockedHint() string {
@@ -153,6 +155,22 @@ func (p panel) blockedHint() string {
 	return "Stop REC first  Esc Back"
 }
 
+// For paired takes the writer publishes each file independently. Keep the
+// outcome visible even when a long path or error would fill the whole row.
+func (p panel) recordingFailure() string {
+	s := p.take
+	switch {
+	case !s.Pair:
+		return "WAV error"
+	case s.Path != "":
+		return "Mix saved DI failed"
+	case s.DIPath != "":
+		return "DI saved Mix failed"
+	default:
+		return "Mix+DI WAV error"
+	}
+}
+
 // Keep recording status in the title so the tuner controls never move.
 func (p panel) tunerRecordingNotice() string {
 	s := p.take
@@ -160,13 +178,7 @@ func (p panel) tunerRecordingNotice() string {
 	case s.Saving:
 		return "Saving WAV"
 	case s.Err != nil:
-		if s.Pair && s.Path != "" {
-			return "Mix saved DI failed"
-		}
-		if s.Pair && s.DIPath != "" {
-			return "DI saved Mix failed"
-		}
-		return "WAV error"
+		return p.recordingFailure()
 	case s.Path != "" && p.tunerNow().Before(p.tunerSavedUntil):
 		return "Saved WAV"
 	}
@@ -174,7 +186,7 @@ func (p panel) tunerRecordingNotice() string {
 }
 
 // Long paths and errors belong in the scrollable body, not the fixed header.
-func (p panel) tunerRecordingDetails() []string {
+func (p panel) recordingDetails() []string {
 	s := p.take
 	if s.Busy() {
 		return p.recordingLines(p.contentWidth())

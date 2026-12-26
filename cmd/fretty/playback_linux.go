@@ -24,6 +24,20 @@ import (
 
 const setupCGO = true
 
+func waitSetupByte(in *os.File) error {
+	fds := []unix.PollFd{{Fd: int32(in.Fd()), Events: unix.POLLIN}}
+	for {
+		n, err := unix.Poll(fds, 150)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err == nil && n == 0 {
+			return errSetupCanceled
+		}
+		return err
+	}
+}
+
 // A terminal hangup must run the same shutdown as Ctrl+C so that a take is
 // published and diagnostics and settings are written before exit. Notify
 // would undo an inherited ignore, so leave SIGHUP alone under nohup.

@@ -186,11 +186,13 @@ func (c *chooser) changeOrder(key string) {
 	}
 }
 
+const noticeDuration = 4 * time.Second
+
 func (p *panel) successNotice(msg string) {
 	p.saveNotice = msg
 	p.errorNotice = ""
 	p.expiringNotice = msg
-	p.noticeDeadline = time.Now().Add(4 * time.Second)
+	p.noticeDeadline = time.Now().Add(noticeDuration)
 }
 
 func (p panel) noticeRow() string {

@@ -41,10 +41,17 @@ func (p panel) startTone() (tea.Model, tea.Cmd) {
 	case !p.ampUnsaved():
 		p.saveNotice = "Tone A/B · No edits to compare"
 	default:
-		p.tone = &toneCompare{edited: p.ampState(), history: p.edits, presets: p.fxPresetState, changes: p.saveChanges()}
-		return p.switchTone(false)
+		if p.chainChanged {
+			return p.guardPractice("Restart for Tone A/B", panel.beginTone)
+		}
+		return p.beginTone()
 	}
 	return p, nil
+}
+
+func (p panel) beginTone() (tea.Model, tea.Cmd) {
+	p.tone = &toneCompare{edited: p.ampState(), history: p.edits, presets: p.fxPresetState, changes: p.saveChanges()}
+	return p.switchTone(false)
 }
 
 func (p *panel) cancelToneLoad() {
@@ -231,8 +238,8 @@ func (p panel) toneLines(w int, state string) []string {
 	if p.saveNotice != "" {
 		hint = p.saveNotice
 	}
-	if clip := p.clipHint(); clip != "" {
-		hint = "CLIP " + clip
+	if clip := p.warningLine(); clip != "" {
+		hint = clip
 	}
 	return append(lines, hint, "z Switch  Esc Back to edits", "m Mute  u Unmute  r Clear peaks")
 }
