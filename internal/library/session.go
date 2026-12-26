@@ -99,6 +99,7 @@ type Session struct {
 	LatchedCC   [128]bool // accepted one-shot pedals across a Rig change, never persisted
 	backupPath  string
 	backupErr   error
+	backupBase  stateRevision
 	selection   selection
 	queries     deletionHistory[queryDeletion]
 	files       deletionHistory[recentDeletion]

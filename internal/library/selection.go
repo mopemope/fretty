@@ -521,7 +521,8 @@ func shiftOrders(steps [][]recentDeletion, shift int) [][]recentDeletion {
 
 // SaveSelection publishes a complete private file after library changes or at shutdown.
 func (s *Session) SaveSelection() error {
-	s.drainSelection()
+	s.waitSelection()
+	s.SelectionError() // Mark failed snapshots dirty for the synchronous retry.
 	if !s.selection.dirty {
 		return nil
 	}

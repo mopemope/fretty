@@ -1,9 +1,12 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,6 +102,102 @@ func TestToneUsageWorkflow(t *testing.T) {
 		t.Fatal("raw path saved", err)
 	}
 }
+
+func TestToneUsageMerge(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	x, y := namChoice{"a.nam", "a"}, namChoice{"b.nam", "b"}
+	var a, b toneHistory
+	a.restore()
+	b.restore()
+	favorite := func(h *toneHistory, choice namChoice) {
+		c := chooser{history: h, selected: choice}
+		c.changeOrder("f")
+	}
+	favorite(&a, x)
+	b.used(y)
+	if !b.save() || !b.Favorites[x.identity()] {
+		t.Fatal("usage dropped a concurrent favorite")
+	}
+	a.used(x)
+	a.used(y)
+	b.used(y)
+	b.used(x)
+	favorite(&a, x) // remove while B still sees the favorite
+	favorite(&b, y)
+	var got toneHistory
+	got.restore()
+	if got.Favorites[x.identity()] || !got.Favorites[y.identity()] ||
+		got.Usage[x.identity()] != 2 || got.Usage[y.identity()] != 3 ||
+		!slices.Equal(got.Recent, []string{x.identity(), y.identity()}) {
+		t.Fatal("lost removal, usage or recency", got.toneStats)
+	}
+}
+
+func TestToneUsageRetry(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", dir)
+	var h toneHistory
+	h.restore()
+	x := namChoice{"a.nam", "a"}
+	h.used(x)
+	path := filepath.Join(dir, "fretty", "tone-usage.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := chooser{history: &h, selected: x}
+	c.changeOrder("f")
+	if data, err := os.ReadFile(path); err != nil || string(data) != "{" || !strings.Contains(c.status, "Cannot save") {
+		t.Fatal("overwrote unreadable history", err, c.status)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !h.save() || !h.save() {
+		t.Fatal("retry failed")
+	}
+	var got toneHistory
+	got.restore()
+	if !got.Favorites[x.identity()] || got.Usage[x.identity()] != 1 {
+		t.Fatal("retry dropped or duplicated changes", got.toneStats)
+	}
+}
+
+func TestToneUsageConcurrent(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var histories [2]toneHistory
+	for i := range histories {
+		h := &histories[i]
+		h.restore()
+		for j := range 18 {
+			h.used(namChoice{fmt.Sprintf("%d-%d.nam", i, j), "test"})
+		}
+	}
+	var writers sync.WaitGroup
+	for i := range histories {
+		writers.Go(func() { histories[i].save() })
+	}
+	writers.Wait()
+	// A busy lock leaves that session's increments pending for retry.
+	for i := range histories {
+		if !histories[i].save() {
+			t.Fatal("retry failed")
+		}
+	}
+	var got toneHistory
+	got.restore()
+	if len(got.Recent) != 32 || len(got.Usage) != 36 {
+		t.Fatal("lost concurrent updates or exceeded recent limit", got.toneStats)
+	}
+	for _, count := range got.Usage {
+		if count != 1 {
+			t.Fatal("duplicate after retry", count)
+		}
+	}
+}
+
 func TestStatusExpiry(t *testing.T) {
 	p := ampPanel("")
 	p.successNotice("Saved Rig")

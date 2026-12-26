@@ -119,7 +119,8 @@ func (s *Session) SelectionError() error {
 	return err
 }
 
-func (s *Session) drainSelection() {
+// Draft writes share the directory lock but leave errors for the UI to poll.
+func (s *Session) waitSelection() {
 	if w := s.writer; w != nil {
 		w.mu.Lock()
 		done := w.done
@@ -127,7 +128,5 @@ func (s *Session) drainSelection() {
 		if done != nil {
 			<-done
 		}
-		// Mark failed snapshots dirty for the synchronous retry.
-		s.SelectionError()
 	}
 }

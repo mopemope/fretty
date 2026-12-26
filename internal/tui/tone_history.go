@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -14,10 +15,11 @@ import (
 // discards the pending selection without incrementing its usage.
 type toneHistory struct {
 	toneStats
-	loaded, readOnly, dirty bool
-	pending, selected       namChoice
-	query                   string
-	order                   int
+	changes           toneStats // Favorite intents, usage increments and recent loads since the last save.
+	loaded, readOnly  bool
+	pending, selected namChoice
+	query             string
+	order             int
 }
 
 type toneStats struct {
@@ -44,13 +46,33 @@ func (h *toneHistory) restore() {
 }
 
 func (h *toneHistory) save() bool {
-	if !h.dirty {
+	if len(h.changes.Favorites) == 0 && len(h.changes.Usage) == 0 {
 		return true
 	}
-	if h.readOnly || library.ToneUsage.Save(h.toneStats) != nil {
+	if h.readOnly {
 		return false
 	}
-	h.dirty = false
+	var latest toneStats
+	err := library.ToneUsage.Update(&latest, func() error {
+		if len(latest.Recent) > 32 {
+			return errors.New("Invalid tone history")
+		}
+		for key, on := range h.changes.Favorites {
+			latest.setFavorite(key, on)
+		}
+		for key, count := range h.changes.Usage {
+			latest.addUses(key, count)
+		}
+		// Replay oldest first to preserve this session's order.
+		for _, key := range slices.Backward(h.changes.Recent) {
+			latest.touch(key)
+		}
+		return nil
+	})
+	if err != nil {
+		return false
+	}
+	h.toneStats, h.changes = latest, toneStats{}
 	return true
 }
 
@@ -60,15 +82,35 @@ func (h *toneHistory) used(choice namChoice) {
 	if choice.hash == "" {
 		return
 	}
-	if h.Usage == nil {
-		h.Usage = make(map[string]int)
-	}
 	key := choice.identity()
-	h.dirty = true
-	h.Usage[key]++
-	h.Recent = slices.DeleteFunc(h.Recent, func(v string) bool { return key == v })
-	h.Recent = append([]string{key}, h.Recent...)
-	h.Recent = h.Recent[:min(len(h.Recent), 32)]
+	h.addUses(key, 1)
+	h.touch(key)
+	h.changes.addUses(key, 1)
+	h.changes.touch(key)
+}
+
+func (s *toneStats) addUses(key string, count int) {
+	if s.Usage == nil {
+		s.Usage = make(map[string]int)
+	}
+	s.Usage[key] += count
+}
+
+func (s *toneStats) touch(key string) {
+	s.Recent = slices.DeleteFunc(s.Recent, func(v string) bool { return key == v })
+	s.Recent = append([]string{key}, s.Recent...)
+	s.Recent = s.Recent[:min(len(s.Recent), 32)]
+}
+
+func (s *toneStats) setFavorite(key string, on bool) {
+	if !on {
+		delete(s.Favorites, key)
+		return
+	}
+	if s.Favorites == nil {
+		s.Favorites = make(map[string]bool)
+	}
+	s.Favorites[key] = true
 }
 
 func (c *chooser) orderTones() {
@@ -120,19 +162,16 @@ func (c *chooser) changeOrder(key string) {
 		if c.selected.hash == "" {
 			return
 		}
-		if h.Favorites == nil {
-			h.Favorites = make(map[string]bool)
-		}
 		key := c.selected.identity()
-		if h.Favorites[key] {
-			delete(h.Favorites, key)
-		} else {
-			h.Favorites[key] = true
+		h.setFavorite(key, !h.Favorites[key])
+		if h.changes.Favorites == nil {
+			h.changes.Favorites = make(map[string]bool)
 		}
-		h.dirty = true
+		h.changes.Favorites[key] = h.Favorites[key]
 	} else {
 		h.order = (h.order + 1) % len(toneOrders)
 	}
+	saved := !h.loaded || h.save()
 	c.filter()
 	if c.selected.hash == "" {
 		c.selected = namChoice{}
@@ -142,7 +181,7 @@ func (c *chooser) changeOrder(key string) {
 	}
 	c.list.reset(c.visible)
 	c.status = toneOrders[h.order] + " · f Favorite  s Sort"
-	if h.loaded && !h.save() {
+	if !saved {
 		c.status = "Cannot save favorites · session only"
 	}
 }

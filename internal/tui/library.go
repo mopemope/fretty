@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -99,6 +100,7 @@ type browser struct {
 	historyMatches         []string
 	recovery               config.Preset
 	recoveryIndex          int
+	backupFailed           bool
 	clearRecentTab         int      // Index of the confirmation target, independent of the visible tab.
 	clearHistoryTabs       []string // Pending confirmation, scoped to one tab or all tabs.
 }
@@ -747,10 +749,14 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if dirty {
-		if err := b.session.ClearBackup(); err != nil {
+		// Discarding our edits must leave another session's draft alone.
+		if err := b.session.ClearBackup(); err != nil && !errors.Is(err, library.ErrStateChanged) {
 			b.exitAction = ""
 			b.status = "Cannot delete draft " + err.Error()
 			return p, nil
+		}
+		if b.backupFailed {
+			b.backupFailed, b.status = false, ""
 		}
 	}
 	b.exitAction = ""
@@ -1689,6 +1695,8 @@ func (b *browser) lines(w, height int, muted bool) []string {
 	status = ansi.Truncate(status, max(0, w-ansi.StringWidth(hint)), "…") + hint
 	if b.status != "" {
 		status = strconv.Quote(b.status)
+	} else if b.backupFailed {
+		status = "No draft backup · s Save As"
 	}
 	if b.prompt == "NAM" {
 		status = "NAM role  Esc Back  q Quit"

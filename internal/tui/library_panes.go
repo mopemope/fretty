@@ -333,7 +333,7 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		}
 	}
 	space := bodyHeight - len(left) - len(alerts) - 3 // route and two primary actions
-	important := b.status != "" || b.busy
+	important := b.status != "" || b.backupFailed || b.busy
 	if len(right) == 0 {
 		rig := b.rigRows(true)
 		if len(rig) > space && split && (muted || b.session.Offline) {

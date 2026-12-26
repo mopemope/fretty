@@ -7,19 +7,86 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty/internal/library"
 )
 
-func TestDraftRecovery(t *testing.T) {
+func draftLibrary(t *testing.T) (func() panel, string) {
+	t.Helper()
 	root := t.TempDir()
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
-	open := func() panel {
+	return func() panel {
 		p := openOfflineLibrary(t, root)
 		s := p.browser.session
 		s.EnableBackup()
 		p.browser = newBrowser(s, p.browser.original)
 		return p
+	}, state
+}
+
+func TestDraftConflict(t *testing.T) {
+	open, _ := draftLibrary(t)
+	a, b := open(), open()
+	showKeys(&a, 'r', 'A', tea.KeyEnter)
+	showKeys(&b, 'r', 'B', tea.KeyEnter)
+	if b.browser.draft.Preset.Name != "B" || !strings.Contains(b.browser.status, "changed") {
+		t.Errorf("local edit or warning lost: %q %q", b.browser.draft.Preset.Name, b.browser.status)
 	}
+	sendLibrary(&b, tea.KeyLeft)
+	if !strings.Contains(b.View().Content, "No draft backup") {
+		t.Fatal("navigation hid backup warning", b.View().Content)
+	}
+	sendLibrary(&b, 'u')
+	if got := open().browser.recovery.Name; got != "A" {
+		t.Fatalf("stale editor changed recovery to %q", got)
+	}
+
+	// Two readers of A can both restore, but only the current one may delete.
+	undo, discard, decline := open(), open(), open()
+	sendLibrary(&undo, 'y')
+	sendLibrary(&discard, 'y')
+	showKeys(&a, 'r', 'C', tea.KeyEnter)
+	sendLibrary(&undo, 'u')
+	showKeys(&discard, 'q', 'y')
+	if discard.browser.exitAction != "" || discard.browser.unsaved() {
+		t.Fatal("could not discard local changes", discard.browser.status)
+	}
+	sendLibrary(&decline, 'd')
+	if got := open().browser.recovery.Name; got != "C" {
+		t.Fatalf("stale undo or discard changed recovery to %q", got)
+	}
+	if decline.browser.prompt != "Recover" || decline.browser.recovery.Name != "C" {
+		t.Fatal("delete must ask again about the newer draft", decline.browser.status)
+	}
+}
+
+func TestDraftConflictWarning(t *testing.T) {
+	p, s := testLibrary(t)
+	p.width, p.height = 74, 10
+	s.EnableBackup()
+	showKeys(&p, tea.KeyRight, 'i')
+	other := &library.Session{Catalog: s.Catalog}
+	other.EnableBackup()
+	if err := other.BackupDraft(&p.browser.draft); err != nil {
+		t.Fatal(err)
+	}
+	showKeys(&p, 'd', tea.KeyLeft)
+	if !strings.Contains(p.View().Content, "No draft backup") {
+		t.Error("compact layout hid warning after navigation", p.View().Content)
+	}
+	// Discard only the Library draft, then cancel the separate Amp prompt.
+	showKeys(&p, 'd', 'q', 'y')
+	if p.confirm == nil {
+		t.Fatal("missing Amp confirmation")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if p.browser.unsaved() || p.browser.backupFailed || strings.Contains(p.View().Content, "no backup") {
+		t.Error("discarded draft still shows a backup failure", p.View().Content)
+	}
+}
+
+func TestDraftRecovery(t *testing.T) {
+	open, state := draftLibrary(t)
 	p := open()
 	for _, key := range "r未完成" {
 		sendLibrary(&p, key)

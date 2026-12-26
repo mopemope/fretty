@@ -21,6 +21,8 @@ From Amp or Play, Ctrl+F opens search directly when available. In **My Tones**, 
 
 Favorites, recent files and counts are stored in `$XDG_STATE_HOME/fretty/tone-usage.json` (normally `~/.local/state/fretty/tone-usage.json`). The file identifies each tone by a hash of its path and content digest. Moving or editing the file gives it a new identity. Raw paths and search terms stay out of this file.
 
+When several sessions use My Tones, each save adds its new loads and applies only the favorites you changed. For the same favorite, the last successful edit wins. If a save fails after startup, press `s` in My Tones to retry while cycling the sort order. If the history was unreadable at startup, edits stay in memory for that session. Repair the file and restart before making changes you want to keep.
+
 My Tones lists captures from `model_dir` and saved Rigs from `rig_dir` (the working directory if `rig_dir` is unset). Press F5 to refresh both lists. A changed or missing selection needs a new choice.
 
 - If you request a text field while live, press `m` to mute and open it or Enter or Esc to cancel. Inside the field, `m` and `q` are text.
