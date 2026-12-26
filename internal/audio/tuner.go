@@ -117,6 +117,7 @@ func (a *analysis) update(now time.Time) {
 		if prev := a.result.Load(); prev != nil {
 			reading.Previous[0].At, reading.Previous[0].Hz = prev.At, prev.Hz
 			reading.Previous[0].Candidate = prev.Candidate
+			reading.Previous[0].Level = prev.Level
 			copy(reading.Previous[1:], prev.Previous[:])
 		}
 		a.result.Store(&reading)

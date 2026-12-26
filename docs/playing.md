@@ -48,7 +48,7 @@ You can tune while muted. `u` turns on dry monitoring. If the display says **No 
 
 At 80×22 or larger, the tuner shows the target note, measured note and adjustment side by side in large characters. An up arrow means raise the pitch, a down arrow means lower it, and a check mark confirms stable tuning. A question mark means check the selected string or lock a target. Choose compact density to keep the small layout.
 
-In Guide or with a string locked, **3/6** means three different strings have reached OK in this session. Wider layouts mark them with ✓. The count tracks past confirmations. Watch the live gauge when rechecking a string. Changing the tuning set or A4, or leaving Tuner, clears progress. Confirming the D2 shortcut outside Drop D clears the sixth string’s mark. Just outside the accepted range, **Fine tune ↑** or **↓** indicates which way to adjust.
+In Guide or with a string locked, **3/6** means three different strings have reached OK in this session. Wider layouts mark them with ✓. If a checked string stays 5 to under 100 cents off target for 160 ms, **Recheck** appears and the string returns to the unchecked list. A brief miss or playing another open string keeps the mark. Changing the tuning set or A4, or leaving Tuner, clears progress. Confirming the D2 shortcut outside Drop D clears the sixth string’s mark. Just outside the accepted range, **Fine tune ↑** or **↓** indicates which way to adjust.
 
 The tuner checks for new readings about every 33 ms. The meters refresh every 100 ms. The detector reduces broadband noise before estimating pitch. This leaves the input meter and the sound you hear unchanged.
 
@@ -59,7 +59,7 @@ Compare **Input** (the measured note) with **Target**. In chromatic mode the tar
 If the tuner shows an octave or a twelfth above the string you played, lock the string with `1`–`6` or use `d` for D2. When the waveform repeats more closely at twice or three times the detected period, the tuner can recover a weaker fundamental within a semitone of the locked target. A pure higher note still prompts you to check the string. Chromatic and Guide keep the original estimate.
 
 - **In range** means the displayed pitch is within ±3 cents. **◆ OK** requires consecutive readings within that range for at least 160 ms. A missed pitch or a reading outside the range restarts the timer, even between screen updates. Changing the target or A4 also restarts it.
-- **<** or **>** means the difference exceeds the ±50-cent scale. At 100 cents or more, check the string and tuning before adjusting it.
+- **<** or **>** means the difference exceeds the ±50-cent scale. The gauge zooms to ±10 cents near the target. The OK threshold stays at ±3 cents. At 100 cents or more, check the string and tuning before adjusting it.
 - **now** indicates clipping in the latest meter interval. **held** marks an earlier peak. Press `r` to clear peaks.
 
 | Key | Action |
@@ -67,6 +67,7 @@ If the tuner shows an octave or a twelfth above the string you played, lock the 
 | F6 | Open the guide and cycle through standard, Drop D and half-step down. |
 | `d` | Lock just string 6 to D2. The set stays unchanged. For example, in Standard, pressing `6` afterwards targets E2 again. |
 | `1`–`6` | Lock to one string in the current set. |
+| `a` | Toggle **Step** for automatic string changes. From a numbered lock it keeps that string. Otherwise it locks the first unchecked string. After OK, damp the string for at least 160 ms to advance. Holding a note or losing pitch in a loud signal does not advance. Switch to Chromatic, Guide or the D2 shortcut, or leave Tuner, to turn Step off. |
 | Tab | Lock the next unchecked string, going from 6 to 1 and wrapping around. From Chromatic, Guide or the D2 shortcut, start at 6 in the selected set. The target stays put when all six are checked. |
 | Backspace | Clear the check marks and restart pitch confirmation without changing the target or A4. |
 | `0` | Return to chromatic mode. |

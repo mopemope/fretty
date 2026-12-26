@@ -2,6 +2,7 @@ package tui
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -518,4 +519,141 @@ func TestTunerTabUsesSelectedSet(t *testing.T) {
 	if s.target != 6 || s.confirmed != 0b011111 {
 		t.Fatal("last unchecked string was skipped")
 	}
+}
+
+func TestTunerAutoStep(t *testing.T) {
+	s := newTuningScreen()
+	quiet := func(level tuner.InputLevel) {
+		s.now = s.now.Add(80 * time.Millisecond)
+		s.sample = tuner.Reading{Level: level, Generation: s.generation, At: s.now}
+		applyPackMessage(&s.panel, meterTick{})
+	}
+	sendLibrary(&s.panel, 'a')
+	panelView(t, s.panel, "Step  S6")
+	for range 6 {
+		s.read(0)
+	}
+	quiet(tuner.Weak)
+	for range 4 {
+		applyPackMessage(&s.panel, meterTick{})
+	}
+	panelView(t, s.panel, "Step  S6", "1/6")
+	quiet(tuner.Present)
+	for range 4 {
+		quiet(tuner.Silent)
+	}
+	panelView(t, s.panel, "Step  S6")
+	for range 3 {
+		s.read(0)
+	}
+	for range 3 {
+		quiet(tuner.Weak)
+	}
+	panelView(t, s.panel, "Step  S5", "1/6")
+	sendLibrary(&s.panel, 'a')
+	for range 3 {
+		s.read(500)
+	}
+	for range 4 {
+		quiet(tuner.Silent)
+	}
+	panelView(t, s.panel, "Fixed  S5", "2/6")
+	if !s.muted || !s.controls.Muted() {
+		t.Fatal("automatic step changed mute")
+	}
+}
+
+func TestTunerRecheckAndZoom(t *testing.T) {
+	s := newTuningScreen()
+	showKeys(&s.panel, '6')
+	for range 3 {
+		s.read(0)
+	}
+	s.read(6)
+	panelView(t, s.panel, "1/6")
+	for range 3 {
+		s.read(6)
+	}
+	panelView(t, s.panel, "Recheck", "±10", "0/6")
+	s.width, s.height = 80, 24
+	panelView(t, s.panel, "-10", "+10")
+	for range 3 {
+		s.read(30)
+	}
+	panelView(t, s.panel, "-50", "+50")
+	for range 3 {
+		s.read(0)
+	}
+	panelView(t, s.panel, "1/6", "OK")
+	for range 4 {
+		s.read(500)
+	}
+	panelView(t, s.panel, "1/6")
+}
+
+func TestTunerStepHistory(t *testing.T) {
+	for _, level := range []tuner.InputLevel{tuner.Weak, tuner.Present} {
+		s := newTuningScreen()
+		sendLibrary(&s.panel, 'a')
+		for range 3 {
+			s.read(0)
+		}
+		var h tuner.History
+		h[2].At, h[2].Hz = s.now, s.sample.Hz
+		h[1].At, h[1].Level = s.now.Add(40*time.Millisecond), tuner.Weak
+		h[0].At, h[0].Level = s.now.Add(120*time.Millisecond), level
+		s.now = s.now.Add(200 * time.Millisecond)
+		s.updatePitch(tuner.Reading{Generation: s.generation, At: s.now, Previous: &h, Level: tuner.Silent})
+		if (s.target == 5) != (level == tuner.Weak) {
+			t.Fatal("missed input between redraws", level, s.target)
+		}
+	}
+}
+
+func TestTunerStepDampedString(t *testing.T) {
+	for offset := 0; offset < tuner.Hop; offset += tuner.Hop / 8 {
+		t.Run(strconv.Itoa(offset), func(t *testing.T) {
+			s := newTuningScreen()
+			sendLibrary(&s.panel, 'a')
+			for k := range 14 {
+				var x [tuner.Window]float32
+				for i := range x {
+					n := i + k*tuner.Hop
+					if n < 5*tuner.Hop+tuner.Window+offset {
+						x[i] = float32(.1 * math.Sin(2*math.Pi*82.407*float64(n)/48000))
+					}
+				}
+				r := tuner.Analyze(&x)
+				s.now = s.now.Add(40 * time.Millisecond)
+				r.At, r.Generation = s.now, s.generation
+				s.updatePitch(r)
+			}
+			panelView(t, s.panel, "Step  S5", "1/6")
+		})
+	}
+}
+
+func TestTunerStepBetweenPolls(t *testing.T) {
+	s := newTuningScreen()
+	sendLibrary(&s.panel, 'a')
+	for range 3 {
+		s.read(0)
+	}
+	var h tuner.History
+	h[5].At = s.now
+	for i := range 5 {
+		h[i].At, h[i].Level = s.now.Add(time.Duration(5-i)*40*time.Millisecond), tuner.Silent
+	}
+	s.now = s.now.Add(240 * time.Millisecond)
+	s.updatePitch(tuner.Reading{Generation: s.generation, At: s.now, Previous: &h, Pitch: tuner.Pitch{Hz: 110}})
+	panelView(t, s.panel, "Step  S5", "Waiting for input")
+}
+
+func TestTunerDriftAcrossSemitone(t *testing.T) {
+	s := newTuningScreen()
+	sendLibrary(&s.panel, '6')
+	for _, c := range []float64{0, 0, 0, 49, 51, 49} {
+		s.read(c)
+	}
+	panelView(t, s.panel, "Recheck", "0/6")
 }

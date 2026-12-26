@@ -165,7 +165,7 @@ func (p panel) helpBody(w int) []string {
 			lines = append(lines, p.tunerRecordingDetails()...)
 		}
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide / Next set  0 Chromatic",
-			"1–6 Lock string in current set", "Tab Next unchecked string", "Backspace Clear string progress", "d S6 D2 only · keeps current set",
+			"1–6 Lock string in current set", "Tab Next unchecked string", "a Auto step after OK and quiet", "Backspace Clear string progress", "d S6 D2 only · keeps current set",
 			"F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks",
 			"Muted still listens to input", "◆ OK after 160 ms within ±3 cents")
 	default:

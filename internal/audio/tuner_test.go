@@ -371,7 +371,7 @@ func TestTunerPublishedHistory(t *testing.T) {
 	if first.Hz == 0 || first.Previous == nil || !first.Previous[0].At.IsZero() {
 		t.Fatalf("initial snapshot changed: %+v", first)
 	}
-	if h == nil || h[0].At != gap.At || h[0].Hz != 0 || h[1].At != first.At || h[1].Hz != first.Hz {
+	if h == nil || h[0].Level != gap.Level || h[1].Level != first.Level || h[0].At != gap.At || h[0].Hz != 0 || h[1].At != first.At || h[1].Hz != first.Hz {
 		t.Fatalf("history: %+v", h)
 	}
 	if !(math.Abs(first.Candidate-110) < .01) || h[1].Candidate != first.Candidate || h[0].Candidate != 0 {
