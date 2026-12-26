@@ -23,10 +23,10 @@ var factoryPresets = [len(fxNames)][4]fxPreset{
 		compressorPreset("Gentle Leveling", -14, 2, 25, 250),
 	},
 	{
-		chorusPreset("Classic Clean", .8, 40, .30),
-		chorusPreset("Wide Chorus", .5, 65, .45),
-		chorusPreset("Subtle Shimmer", 1.2, 18, .18),
-		chorusPreset("Deep Modulation", 2, 80, .50),
+		chorusPreset("Classic Clean", .8, 40, .30, 0),
+		chorusPreset("Wide Chorus", .5, 65, .45, 100),
+		chorusPreset("Subtle Shimmer", 1.2, 18, .18, 0),
+		chorusPreset("Deep Modulation", 2, 80, .50, 0),
 	},
 }
 
@@ -38,6 +38,6 @@ func compressorPreset(name string, threshold, ratio, attack, release int) fxPres
 	return fxPreset{name, dsp.FX{Compressor: dsp.Compressor{Enabled: true, Threshold: threshold, Ratio: ratio, Attack: attack, Release: release}}}
 }
 
-func chorusPreset(name string, rate float64, depth int, mix float32) fxPreset {
-	return fxPreset{name, dsp.FX{Chorus: dsp.Chorus{Enabled: true, Rate: rate, Depth: depth, Mix: mix}}}
+func chorusPreset(name string, rate float64, depth int, mix float32, width int) fxPreset {
+	return fxPreset{name, dsp.FX{Chorus: dsp.Chorus{Enabled: true, Rate: rate, Depth: depth, Mix: mix, Width: width}}}
 }

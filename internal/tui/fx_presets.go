@@ -82,6 +82,9 @@ func (e editor) presetSummary(f dsp.FX) string {
 		return fmt.Sprintf("%s %ddB %d:1 %d/%dms %+ddB", on(c.Enabled), c.Threshold, c.Ratio, c.Attack, c.Release, c.Makeup)
 	default:
 		h := f.Chorus
+		if h.Width > 0 {
+			return fmt.Sprintf("%s %.2fHz D%d%% M%.1f%% W%d%%", on(h.Enabled), h.Rate, h.Depth, h.Mix*100, h.Width)
+		}
 		return fmt.Sprintf("%s %.2fHz Depth%d%% Mix%.1f%%", on(h.Enabled), h.Rate, h.Depth, 100*h.Mix)
 	}
 }

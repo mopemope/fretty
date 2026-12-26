@@ -76,7 +76,7 @@ Amp shows DLY (Delay), CMP (Compressor) and CHO (Chorus) when space allows. A fi
 |---|---|---|
 | Digital Delay | Time 1–1500 ms, Feedback 0–95%, Mix 0–100%, Sync and Position | Start at 350 ms with 30% feedback and 25% mix. POST repeats the processed sound. PRE sends repeats through the stages together with the next note. |
 | Compressor | Threshold −60 to 0 dB, Ratio 1:1 to 20:1, Attack 1–100 ms, Release 10–2000 ms, Makeup ±12 dB | Start at −18 dB and 4:1. Increase Attack to let more of the pick through. Check levels before raising Makeup, which drives the following stages harder. |
-| Chorus | Rate 0.1–5 Hz, Depth 0–100%, Mix 0–100% | Start at 0.8 Hz, 40% depth and 30% mix. At 100% mix only the modulated signal remains. |
+| Chorus | Rate 0.1–5 Hz, Depth, Mix and Width 0–100% | Start at 0.8 Hz, 40% depth and 30% mix. At 100% mix only the modulated signal remains. |
 
 **Keep Dry** leaves the direct signal at full level and adds repeats at the selected Mix. Use it to keep playing through the first repeat, even at 100% Mix. The sum can be louder, so leave headroom and check POST. With Keep Dry off, raising Mix reduces the direct level as before.
 
@@ -104,7 +104,7 @@ The graphs preview the settings even when the effect is off. They use no audio s
 
 - **Compressor** plots steady output against input in dB. The dotted line marks Threshold. Ratio changes the slope above it and Makeup shifts the curve. Watch [Gain reduction](#gain-reduction) for the actual response to playing, including Attack and Release.
 - **Delay** shows up to eight echoes. Mix sets the first level and Feedback scales each successive echo. Levels below −60 dB disappear. The time axis follows Time or the synced subdivision at the current Rhythm tempo.
-- **Chorus** shows how Rate and Depth vary the delay around 12 ms. The graph spans two seconds or one full cycle, whichever is longer.
+- **Chorus** shows how Rate and Depth vary the delay around 12 ms. The graph spans two seconds or one full cycle, whichever is longer. At Width 0% both channels use the original modulation. Raise Width to blend the second curve into the right channel. At 100% the delay times move in opposite directions. Try **Wide Chorus** for full width from a mono Rig. Set Depth and Mix above zero to hear the spread.
 
 **FX A → B** lists only changed fields for this effect, including stored manual Delay time during Sync. The order stays A to B even when **a** switches the active side. Press **x** to copy the active settings to the other side and clear the differences.
 

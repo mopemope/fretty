@@ -31,9 +31,7 @@ func (m *Mono) SetBypassGainDB(db float64) {
 func (m *Mono) ModelName() string { return m.info.Name }
 
 // HasStereoIR reports the prepared topology, including a bypassed stereo IR.
-func (m *Mono) HasStereoIR() bool { return m.stereo() && m.chain.stereoIR }
-
-func (m *Mono) stereo() bool { return m.chain != nil && m.chain.right != nil }
+func (m *Mono) HasStereoIR() bool { return m.chain != nil && m.chain.stereoIR }
 
 // Process borrows caller-owned buffers for one block on the audio thread.
 // Buffers may be identical for in-place use, but must not partially overlap.
@@ -51,7 +49,7 @@ func (m *Mono) ProcessBlock(dst, src []float32) (ok, muted bool) {
 
 // ProcessGeneration shares the block’s tuner snapshot with the PRE tap.
 func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, muted bool) {
-	if !m.stereo() {
+	if m.chain == nil {
 		return m.process(dst, nil, src, generation, m.playback.Load())
 	}
 	// Mono-only consumers (including the offline probe) still exercise both
@@ -110,7 +108,7 @@ func (m *Mono) processStereo(left, right, src []float32, generation uint64, play
 		m.failed = true
 		return false, true
 	}
-	if !m.stereo() {
+	if m.chain == nil {
 		ok, muted = m.process(left, nil, src, generation, play)
 		copy(right, left)
 		return ok, muted
