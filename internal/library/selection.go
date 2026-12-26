@@ -349,19 +349,30 @@ func (c *Catalog) PrepareSelection(previous *Catalog) (*Session, error) {
 	return next, nil
 }
 
-func (s *Session) readSelection() error {
-	path, err := s.selectionPath()
+// Read saved slots without restoring favorites or history into the catalog.
+func (c *Catalog) readSelectionFile() (selectionFile, *stateRevision, error) {
+	path, err := c.selectionPath()
 	if err != nil {
-		return err
+		return selectionFile{}, nil, err
 	}
 	data, err := readState(path, selectionLimit)
 	if err != nil || data == nil {
-		return err
+		return selectionFile{}, nil, err
 	}
-	var state selectionFile
-	if json.Unmarshal(data, &state) != nil ||
+	// A present file must be an object. Decoding null into a value would
+	// silently turn a damaged file into an empty set of assignments.
+	var state *selectionFile
+	if json.Unmarshal(data, &state) != nil || state == nil ||
 		len(state.Favorites) > MaxEntries || len(state.Recent) > MaxEntries {
-		return errors.New("Invalid state file")
+		return selectionFile{}, nil, errors.New("Invalid state file")
+	}
+	return *state, new(stateRevision(sha256.Sum256(data))), nil
+}
+
+func (s *Session) readSelection() error {
+	state, base, err := s.readSelectionFile()
+	if err != nil || base == nil {
+		return err
 	}
 	for tab, view := range state.Views {
 		if !validQuery(view.Query) {
@@ -376,7 +387,7 @@ func (s *Session) readSelection() error {
 		}
 		state.Views[tab] = view
 	}
-	s.selectionBase = new(stateRevision(sha256.Sum256(data)))
+	s.selectionBase = base
 	s.selection = state.selection
 	s.queries.restore(state.QueryUndo, state.QueryRedo, validQueryStep)
 	s.restoreEntries(&state)

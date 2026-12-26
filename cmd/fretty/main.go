@@ -49,7 +49,7 @@ const usage = `Usage:
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty show backup [--config PATH] [--dir DIR] [--part show|slots] --out FILE
   fretty show restore [--config PATH] [--dir DIR] --file FILE (--check | --apply TOKEN)
-  fretty show check [--file PATH] [--dir DIR]
+  fretty show check [--file PATH] [--dir DIR] [--all] [--sound [--dry WAV] [--full-scale-dbu N]]
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N] [--sound]
   fretty rig compare [--bpm N] [--dry WAV] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
@@ -244,7 +244,9 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		}
 	case len(args) >= 2 && args[0] == "show" && (args[1] == "backup" || args[1] == "restore"):
 		return showTransfer(args[1], args[2:], stdout, stderr)
-	case len(args) >= 2 && (args[0] == "library" && args[1] == "list" || args[0] == "show" && args[1] == "check"):
+	case len(args) >= 2 && args[0] == "show" && args[1] == "check":
+		return runShowCheck(args[2:], stdout, stderr)
+	case len(args) >= 2 && args[0] == "library" && args[1] == "list":
 		opts := args[2:]
 		var path, dir, query string
 		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
@@ -253,24 +255,16 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		if len(opts) >= 2 && opts[0] == "--dir" && opts[1] != "" {
 			dir, opts = opts[1], opts[2:]
 		}
-		if args[0] == "library" && len(opts) == 2 && opts[0] == "--filter" {
+		if len(opts) == 2 && opts[0] == "--filter" {
 			query = opts[1]
 		} else if len(opts) != 0 {
 			fmt.Fprint(stderr, usage)
 			return 2
 		}
-		var cfg config.Config
-		if path != "" || dir == "" {
-			var err error
-			cfg, err = config.LoadResolved(path)
-			if err != nil {
-				fmt.Fprintln(stderr, err)
-				return 1
-			}
-		}
-		cfg.LibraryDir = dir
-		if args[0] == "show" {
-			return runShowCheck(cfg, stdout, stderr)
+		cfg, err := libraryConfig(path, dir)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
 		}
 		catalog, err := library.ScanConfig(cfg)
 		if err != nil {
@@ -863,31 +857,4 @@ func fullScale(arg string) (*float64, error) {
 		return nil, fmt.Errorf("Set --full-scale-dbu between -40 and 40")
 	}
 	return &v, nil
-}
-
-func runShowCheck(cfg config.Config, stdout, stderr io.Writer) int {
-	catalog, err := library.ScanEditor(cfg)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	songs, err := catalog.CheckSavedSetlist()
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	if len(songs) == 0 {
-		fmt.Fprintln(stderr, "Setlist empty")
-		return 1
-	}
-	code := 0
-	for i, song := range songs {
-		status := "OK"
-		if song.Err != nil {
-			code = 1
-			status = song.Err.Error()
-		}
-		fmt.Fprintf(stdout, "%d %s %q\n", i+1, status, song.Name)
-	}
-	return code
 }

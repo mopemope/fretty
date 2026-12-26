@@ -9,23 +9,85 @@ import (
 	"github.com/mopemope/fretty/internal/config"
 )
 
-// SongCheck records the first reference error for one song, or nil on success.
+// SongCheck carries a pinned snapshot with the selected scene applied when
+// the references pass. Preparing a processor is a separate offline step.
 type SongCheck struct {
-	Name string
-	Err  error
+	Song
+	Preset config.Preset
+	Err    error
+}
+
+type ReferenceCheck struct {
+	Label string
+	Err   error
+}
+
+type ShowCheck struct {
+	Songs              []SongCheck
+	ShowRefs, SlotRefs []ReferenceCheck
+	ShowErr, SlotsErr  error
 }
 
 // CheckSavedSetlist reads only the Show, without opening a playback session.
 func (c *Catalog) CheckSavedSetlist() ([]SongCheck, error) {
-	show, _, err := c.readShow()
-	if err != nil {
-		return nil, err
+	report := c.CheckSavedShow(false)
+	return report.Songs, report.ShowErr
+}
+
+// CheckSavedShow keeps the two independently backed up files separate. An
+// unreadable Show must not hide broken slots, or vice versa.
+func (c *Catalog) CheckSavedShow(all bool) ShowCheck {
+	show, base, err := c.readShow()
+	if err == nil && all && base == (stateRevision{}) {
+		err = errors.New("No saved Show")
 	}
-	if err := show.validateFields(); err != nil {
-		return nil, err
+	if err == nil {
+		err = show.validateFields()
 	}
-	s := Session{Catalog: c, Show: show}
-	return s.checkSongs(context.Background()), nil
+	report := ShowCheck{ShowErr: err}
+	if err == nil {
+		s := Session{Catalog: c, Show: show}
+		report.Songs = s.checkSongs(context.Background())
+	}
+	if !all {
+		return report
+	}
+
+	// Run the backup resolver on copies. A locally playable song can still
+	// have an ambiguous relative name on transfer.
+	resolve := c.transferResolver(false)
+	if report.ShowErr == nil {
+		for i, bank := range show.Banks {
+			report.ShowRefs = append(report.ShowRefs, ReferenceCheck{fmt.Sprintf("Bank %d", i+1), resolve(&bank.Rig, &bank)})
+		}
+		for i, song := range show.Songs {
+			if report.Songs[i].Err != nil {
+				continue
+			}
+			if err := resolve(&song.Rig, nil); err != nil {
+				report.ShowRefs = append(report.ShowRefs, ReferenceCheck{fmt.Sprintf("Song %d", i+1), err})
+			}
+		}
+		for _, p := range show.Programs {
+			report.ShowRefs = append(report.ShowRefs, ReferenceCheck{fmt.Sprintf("PC %d", p.PC), resolve(&p.Rig, nil)})
+		}
+	}
+	state, _, err := c.readSelectionFile()
+	report.SlotsErr = err
+	for i, slot := range state.RigSlots {
+		if slot == (rigSlot{}) {
+			continue
+		}
+		ref := RigRef(slot)
+		var err error
+		if !validRef(ref) {
+			err = errors.New("Invalid Rig slot")
+		} else {
+			err = resolve(&ref, nil)
+		}
+		report.SlotRefs = append(report.SlotRefs, ReferenceCheck{fmt.Sprintf("Slot %d", i+1), err})
+	}
+	return report
 }
 
 // SetlistCheck snapshots the UI-owned catalog and Show before starting a worker.
@@ -40,9 +102,9 @@ func (s *Session) SetlistCheck() func(context.Context) []SongCheck {
 }
 
 type checkedRig struct {
-	chain string
-	count int
-	err   error
+	chain  string
+	preset config.Preset
+	err    error
 }
 
 func (s *Session) checkSongs(ctx context.Context) []SongCheck {
@@ -52,22 +114,31 @@ func (s *Session) checkSongs(ctx context.Context) []SongCheck {
 		if ctx.Err() != nil {
 			return nil
 		}
-		results[i].Name = song.Name
+		result := &results[i]
+		result.Song = song
 		rig, ok := checked[song.Rig]
 		if !ok {
 			rig = s.checkSongRig(ctx, song.Rig)
 			checked[song.Rig] = rig
 		}
-		if rig.err != nil || song.Scene == 0 {
-			results[i].Err = rig.err
+		if rig.err != nil {
+			result.Err = rig.err
+			continue
+		}
+		result.Preset = Clone(rig.preset)
+		if song.Scene == 0 {
 			continue
 		}
 		bank, _ := s.Show.Bank(song.Rig)
+		scene := bank.Slots[song.Scene-1]
 		switch {
-		case bank.Slots[song.Scene-1] == nil:
-			results[i].Err = fmt.Errorf("Scene %c missing", 'A'+song.Scene-1)
-		case bank.Count != rig.count || bank.Chain != rig.chain:
-			results[i].Err = fmt.Errorf("Scene %c chain changed", 'A'+song.Scene-1)
+		case scene == nil:
+			result.Err = fmt.Errorf("Scene %c missing", 'A'+song.Scene-1)
+		case bank.Count != len(rig.preset.Rig.Blocks) || bank.Chain != rig.chain:
+			result.Err = fmt.Errorf("Scene %c chain changed", 'A'+song.Scene-1)
+		default:
+			ApplyRigSettings(result.Preset.Rig, scene.Edit)
+			result.Preset.InputDB, result.Preset.OutputDB = scene.Input, scene.Output
 		}
 	}
 	return results
@@ -95,5 +166,5 @@ func (s *Session) checkSongRig(ctx context.Context, ref RigRef) checkedRig {
 		}
 		p.Rig.Blocks[i].SHA256 = hash
 	}
-	return checkedRig{chain: SceneChain(p.Rig), count: len(p.Rig.Blocks)}
+	return checkedRig{chain: SceneChain(p.Rig), preset: p}
 }
