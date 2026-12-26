@@ -558,7 +558,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.interruptInput()
 			p.closeShow()
 			p.rhythm = nil
-			p.fxMenu = nil
+			p.closeFXMenu()
 			p.delayTaps.taps = nil
 			p.settings = nil
 			p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
@@ -593,7 +593,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.closePractice()
 		}
 		p.rhythm = nil
-		p.fxMenu = nil
+		p.closeFXMenu()
 		p.delayTaps.taps = nil
 		p.settings = nil
 		p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
@@ -721,9 +721,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p.settingsKey(msg)
 		}
 		if p.fxMenu != nil {
-			if key == "ctrl+c" {
-				p.fxMenu = nil
-				return p.requestQuit(true)
+			if key == "ctrl+c" || p.fxMenu.preview != nil && key == "q" {
+				p.closeFXMenu()
+				return p.requestQuit(key == "ctrl+c")
 			}
 			if !msg.IsRepeat || p.fxMenu.input != nil {
 				p.fxPresetKey(msg)
@@ -757,6 +757,25 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return p, nil
 				}
 				key = p.display.resolve(key)
+			}
+			if (key == "B" || key == "shift+b") && (p.page == 0 || p.page >= delayPage) && p.canEditFX() {
+				if !msg.IsRepeat && !p.take.Busy() {
+					if p.page == 0 {
+						p.nextFX(1)
+					}
+					if p.fxView == fxPedalboard {
+						p.fxView = fxNormal
+					} else {
+						p.fxView = fxPedalboard
+					}
+					p.editNotice = ""
+				} else if p.take.Busy() {
+					p.saveNotice = recordingBlocked
+				}
+				return p, nil
+			}
+			if p.fxView == fxPedalboard && p.page >= delayPage && p.pedalboardKey(key, msg.IsRepeat) {
+				return p, nil
 			}
 			if key == "=" && !msg.IsRepeat {
 				a := p.ampState()

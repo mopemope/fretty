@@ -318,6 +318,9 @@ func (p panel) renderEdit(w int) (stage, summary, detail, keys string) {
 		if ansi.StringWidth(keys) > w {
 			keys = switches + short + numbers
 		}
+		if ansi.StringWidth(keys+"  Shift+B Board") <= w {
+			keys += "  Shift+B Board"
+		}
 		detail = e.fxHint(v.FX)
 	}
 	if e.editNotice != "" {

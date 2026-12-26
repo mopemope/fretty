@@ -32,6 +32,8 @@ func (p panel) screenName() string {
 		return "Chain"
 	case p.stageMix.active:
 		return "Mix"
+	case p.page >= delayPage && p.fxView == fxPedalboard:
+		return "Pedalboard"
 	case p.page >= delayPage:
 		return fmt.Sprintf("%s %d/3", p.pageName(), p.page-delayPage+1)
 	case p.page != 0:
@@ -145,6 +147,11 @@ func (p panel) helpHeader(w int, state string) []string {
 func (p panel) helpBody(w int) []string {
 	var lines []string
 	switch {
+	case p.fxView == fxPedalboard && p.page >= delayPage && !p.tuning():
+		lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "Arrows / Tab / F5 Select pedal", "Space On/Off  Enter Edit", "f Presets (muted) → p Preview", "Ctrl+Z Undo  Ctrl+Y Redo", "u Unmute  r Clear peaks", "Esc Back  F1 Go to")
+		if p.hasEffects {
+			lines = append(lines, "b Bypass")
+		}
 	case p.comparison != nil:
 		if p.comparison.Blind && !p.comparison.Revealed {
 			lines = append(lines, "Enter Reveal A/B identities")
@@ -175,7 +182,7 @@ func (p panel) helpBody(w int) []string {
 		}
 		switch {
 		case p.page >= delayPage:
-			lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User")
+			lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User", "Shift+B Pedalboard  Enter Edit", "p Preview inside presets")
 			if p.page == delayPage {
 				lines = append(lines, "T Tap delay · Sync taps Rhythm BPM", "1/8. = dotted eighth")
 			}
@@ -314,6 +321,9 @@ func (p panel) helpBody(w int) []string {
 				lines = append(lines, cab)
 			}
 		}
+	}
+	if p.page == 0 && p.canEditFX() && !p.take.Busy() {
+		lines = append(lines, "Shift+B Pedalboard")
 	}
 	if p.markGap != nil {
 		lines = append(lines, gapShortcut)

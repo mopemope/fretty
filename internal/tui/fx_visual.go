@@ -15,6 +15,7 @@ const (
 	fxNormal fxView = iota
 	fxGraph
 	fxDiff
+	fxPedalboard
 )
 
 // Static settings previews. No audio samples, envelope state or LFO clock
@@ -144,6 +145,9 @@ func (p panel) fxDiffRows(f dsp.FX, w int) []string {
 // At the minimum 38×10 size reserve six lines for the complete comparison.
 // The editor stays active, including confirmation prompts and mute.
 func (p panel) fxFocusRows(w int, header, footer, reason string) []string {
+	if p.fxView == fxPedalboard {
+		return p.pedalboardRows(w, header, footer, reason)
+	}
 	f := p.stageSettings().FX
 	rows := []string{header}
 	if p.fxView == fxGraph {

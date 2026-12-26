@@ -74,6 +74,8 @@ On Amp or Play with a Rig or standalone NAM, use **Alt+1** for Delay, **Alt+2** 
 
 With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Shift+F5 goes back one effect.
 
+Press **Shift+B** from Amp, Play or an FX page to see the pedalboard. Use **1–3** or the arrow keys to pick a pedal, **Space** to switch it, **f** for presets while muted, **Enter** to edit or Esc to return to Amp or Play. Repeat Space within two seconds to confirm a live Makeup increase above 1 dB. The board is unavailable during recording or while saving a take.
+
 In the FX editor, press **1** for Delay, **2** for Compressor or **3** for Chorus. Each effect remembers its selected row until you leave the editor. For example, switch from Delay Trails to Chorus Width and press **1** to return to Trails. The number keys still enter values and select preset slots in those dialogs.
 
 Press **Space** on any row to toggle the selected effect without leaving the parameter. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The three switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
@@ -137,6 +139,7 @@ Each effect has six independent slots shared across Rigs. Delay rows show **Keep
 - **Delete** then **y** removes just that effect and its name. Esc cancels. The current sound and other effects in the same slot stay intact.
 - **Ctrl+Z** in the User list restores the latest deletion or overwrite for this effect, including its name. After overwriting, reopen the list with **f** first. The hint shows the target slot even when another row is selected. Restoring a preset leaves the current sound and its edit history alone.
 - **d** shows changed values from **current → selected**. The list shows the same comparison when there is room. For synced Delay, Manual time is the value used when Sync is turned off. Use ↑/↓ to compare other slots or Esc to return to the list.
+- **p** previews a User or Factory preset without writing a slot. Check the displayed settings, then press **u** to listen at low volume. **a** switches between the original and candidate and mutes each time. Press **u** again to listen. **Esc** restores the original and returns to the list. **Enter** keeps the preset as one undo step. Both leave output muted. Loss of focus or a window smaller than 38×10 cancels the trial. Demo shows the changes with dry meters only.
 - **Enter** recalls that effect and stays muted. Delay presets use the current tempo for Sync. Check Makeup and levels before unmuting. Use Ctrl+Z to undo a recall, or save the Rig to keep the change with the sound.
 - **Esc** closes the list. If another session saved a change, reopen it before trying again.
 
