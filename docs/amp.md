@@ -279,6 +279,8 @@ On **Amp**, press **z** with unsaved edits to compare the whole tone. **A** is t
 
 **Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes both gain pairs, the A/B selection, Gate, FX, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
 
+If you release a momentary MIDI effect during a save, the file keeps the settings you confirmed. **Rig saved · newer edits unsaved** means the live sound has changed since then. Any pending quit or load stops so you can review the change and save again.
+
 With **Unsaved** edits, quitting, loading a full tone, removing the last stage or switching to an AI candidate that replaces edits opens a muted confirmation. Individual stage replacements keep the edit session. Library drafts have their own confirmation.
 
 - **s Save** opens the usual save dialog. The requested action continues only after a successful save. Canceling the save, losing focus or shrinking below 38×10 cancels the pending action. An already confirmed write can still finish.

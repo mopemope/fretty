@@ -120,13 +120,20 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	s.LatchedCC = [128]bool{}
 	p.resumePack()
 	p.restoreTunerSettings(s.Tuner)
-	if state := s.BeforePreview; state != nil && s.Return == nil {
-		p.otherInput, p.otherOutput = state.OtherInput, state.OtherOutput
-		p.memoryB, p.outputSelected = state.MemoryB, state.OutputSelected
-		s.BeforePreview = nil
-	}
 	if !s.Offline && p.rig != nil {
+		state := s.BeforePreview
+		if state != nil && s.Return == nil {
+			p.otherInput, p.otherOutput = state.OtherInput, state.OtherOutput
+			p.memoryB, p.outputSelected = state.MemoryB, state.OutputSelected
+			s.BeforePreview = nil
+		}
 		p.markAmpClean()
+		if state != nil && s.Return == nil && state.Baseline != nil {
+			base, saved := p.baseline, state.Baseline
+			base.input, base.output, base.memory = saved.Input, saved.Output, state.BaselineMemory
+			base.edit = saved.Edit
+			library.ApplyRigSettings(base.rig, saved.Edit)
+		}
 		if n := s.PendingSong; n > 0 && n <= len(s.Show.Songs) && s.Show.Songs[n-1].Rig == p.rigRef() {
 			p.startSong(n - 1)
 		}
@@ -311,17 +318,38 @@ func (b *browser) rescan() tea.Cmd {
 	}
 }
 
-func (b *browser) finishRescan(result rescanResult) {
+func (p panel) finishRescan(result rescanResult) (tea.Model, tea.Cmd) {
+	b := p.browser
 	b.busy, b.rescanning = false, false
 	if b.discardRescan {
 		b.discardRescan = false
 		b.status = "Rescan canceled"
-		return
+		return p, nil
 	}
 	if result.err != nil {
 		b.status = "Rescan failed " + result.err.Error()
-		return
+		return p, nil
 	}
+	if result.restored != nil {
+		// Different roots replace the Show, including its MIDI bindings
+		// and the song that owns any outstanding Practice edits.
+		if p.holdsSwitch() {
+			b.status = "Release MIDI pedal · F5 retry"
+			return p, nil
+		}
+		if p.practice != nil && p.practice.song != nil {
+			return p.guardPractice("Change library", func(p panel) (tea.Model, tea.Cmd) {
+				p.applyRescan(result)
+				return p, nil
+			})
+		}
+	}
+	p.applyRescan(result)
+	return p, nil
+}
+
+func (p *panel) applyRescan(result rescanResult) {
+	b := p.browser
 	var previous [len(libraryKinds)]namChoice
 	for i, tab := range b.tabs {
 		if len(tab.ids) > 0 {
@@ -332,10 +360,18 @@ func (b *browser) finishRescan(result rescanResult) {
 	if result.restored == nil {
 		b.session.ReplaceCatalog(result.catalog)
 	} else {
+		channel := b.session.Show.Channel
 		if err := b.session.SwitchLibrary(result.restored); err != nil {
 			b.status = "Rescan canceled, history not saved " + err.Error()
 			return
 		}
+		p.syncPracticeSong()
+		if b.session.Show.Channel != channel {
+			p.ccDown = [128]bool{}
+		}
+		p.ccAccepted = [128]bool{}
+		p.outputPedal = outputPedal{}
+		p.cacheNextRig()
 		if tab := slices.Index(libraryKinds[:], b.session.ActiveTab()); tab >= 0 {
 			b.tab = tab
 		}
@@ -563,8 +599,17 @@ func (p panel) savePreview(msg libraryResult) {
 			OtherInput: p.otherInput, OtherOutput: p.otherOutput,
 			MemoryB: p.memoryB, OutputSelected: p.outputSelected,
 		}
+		if p.ampUnsaved() {
+			base := p.baseline
+			b.session.BeforePreview.Baseline = &library.Scene{Input: base.input, Output: base.output, Edit: base.edit}
+			b.session.BeforePreview.BaselineMemory = base.memory
+		}
 	}
 	b.session.Return = msg.backup
+}
+
+func (b *browser) previewHasAmpEdits() bool {
+	return b != nil && b.session.BeforePreview != nil && b.session.BeforePreview.Baseline != nil
 }
 
 func (p panel) restart(msg libraryResult) (tea.Model, tea.Cmd) {
@@ -745,6 +790,9 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 		if err := b.session.ClearBackup(); err != nil && !errors.Is(err, library.ErrStateChanged) {
 			b.exitAction = ""
 			b.status = "Cannot delete draft " + err.Error()
+			if b.pack != nil {
+				b.pack.status = b.status
+			}
 			return p, nil
 		}
 		if b.backupFailed {
@@ -1277,6 +1325,17 @@ func (p *panel) openLibrary(live bool) {
 	}
 	b.original = p.currentPreset()
 	b.draft = library.Draft{Preset: library.Clone(b.original)}
+	// A draft has no pedal releases of its own. Start it with momentary
+	// effects released, leaving the live controls and later draft edits alone.
+	if p.holdsSwitch() {
+		edit := p.controls.Settings()
+		for _, binding := range s.Show.Bindings {
+			if p.holding(binding) && binding.Action != "Tuner" {
+				p.editSwitch(&edit, binding, false)
+			}
+		}
+		library.ApplyRigSettings(b.draft.Preset.Rig, edit)
+	}
 	b.savedPreset = b.draft.Preset
 	b.visible = true
 	b.remember()
@@ -1289,8 +1348,17 @@ func (p panel) prepareSwitch(key string) (tea.Model, tea.Cmd) {
 }
 
 func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.Cmd) {
+	original := p.browser.original
+	if key == "v" {
+		if p.holdsSwitch() {
+			p.browser.status = "Release MIDI pedal first"
+			return p, nil
+		}
+		// A held effect may have been released since opening Library.
+		original = p.currentPreset()
+	}
 	request := p.browser.beginRequest(key, target)
-	return p.switchWorker(key, target, request, p.browser.original, nil, "")
+	return p.switchWorker(key, target, request, original, nil, "")
 }
 
 // switchWorker owns preparation, pinning, fade admission and the stopped

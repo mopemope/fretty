@@ -29,6 +29,104 @@ func rescanLibrary(t *testing.T, p *panel) {
 	}
 }
 
+// Simulate F5 discovering a different set of configured folders. The
+// destination owns an independent Show, even if its Rig names match.
+func rescanOtherLibrary(t *testing.T, p *panel, show library.Show) *library.Catalog {
+	t.Helper()
+	c, err := library.Scan(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := c.PrepareSelection(p.browser.session.Catalog)
+	if err != nil || next == nil {
+		t.Fatal("missing destination", err)
+	}
+	next.Show = show
+	if sendLibrary(p, tea.KeyF5) == nil {
+		t.Fatal("rescan did not start", p.View().Content)
+	}
+	applyPackMessage(p, rescanResult{owner: p.browser, id: p.browser.scanID, catalog: c, restored: next})
+	return c
+}
+
+func TestRescanPracticeSong(t *testing.T) {
+	for _, key := range []rune{'s', 'd'} {
+		p, s := practiceScreen(t)
+		showKeys(&p, tea.KeyF6, 's', 'c', tea.KeyEnter, tea.KeyTab, 'a', 'x', tea.KeyEnter, tea.KeyEnter)
+		openPracticeWAV(t, &p, practiceWAV(t, 48000))
+		showKeys(&p, '-', tea.KeyEsc, 'i')
+		old := s.Catalog
+		rescanLibrary(t, &p)
+		if p.confirm != nil || !p.practiceUnsaved() {
+			t.Fatal("ordinary rescan interrupted Practice")
+		}
+		original := s.Catalog
+		rescanOtherLibrary(t, &p, library.Show{})
+		panelView(t, p, "Unsaved Practice", "Change library?")
+		sendLibrary(&p, tea.KeyEsc)
+		if s.Catalog != original || s.SongIndex != 1 || !p.practiceUnsaved() || p.browser.busy {
+			t.Fatal("cancel detached the song or left rescan busy")
+		}
+		next := rescanOtherLibrary(t, &p, library.Show{})
+		if key == 's' {
+			s.ShowError = os.ErrPermission
+			sendLibrary(&p, key)
+			panelView(t, p, "Song save failed")
+			if !p.practiceUnsaved() || s.Catalog != original || s.SongIndex != 1 {
+				t.Fatal("failed save replaced the original Show")
+			}
+			s.ShowError = nil
+		}
+		sendLibrary(&p, key)
+		if s.Catalog != next || s.SongIndex != 0 || p.practiceUnsaved() || p.practice.song != nil || p.practice.track != nil {
+			t.Fatal("old song carried over to new library")
+		}
+		reopened := &library.Session{Catalog: old}
+		reopened.RestoreSelection()
+		if reopened.ShowError != nil || len(reopened.Show.Songs) != 1 {
+			t.Fatal("missing original song", reopened.ShowError)
+		}
+		saved := reopened.Show.Songs[0].Practice
+		if key == 's' && (saved == nil || saved.Settings.Speed != 95) || key == 'd' && saved != nil {
+			t.Fatal("wrong Practice saved to original Show", saved)
+		}
+	}
+}
+
+func TestRescanMIDIBindings(t *testing.T) {
+	p, s := showPanel(t)
+	s.Show.Bindings = []library.Binding{{Action: "Delay", CC: 30}}
+	applyPackMessage(&p, midiEvent{number: 30, value: 127})
+	sendLibrary(&p, 'i')
+	original := s.Catalog
+	rescanOtherLibrary(t, &p, library.Show{})
+	if s.Catalog != original || p.browser.busy {
+		t.Fatal("replaced the mapping for a held pedal")
+	}
+	applyPackMessage(&p, midiEvent{number: 30})
+	if p.controls.Settings().FX.Delay.Enabled {
+		t.Fatal("lost pedal release")
+	}
+	next := rescanOtherLibrary(t, &p, library.Show{})
+	if s.Catalog != next {
+		t.Fatal("retry after release did not work")
+	}
+}
+
+func TestRescanMIDIBindingsChannel(t *testing.T) {
+	for _, channel := range []byte{0, 1} {
+		p, _ := showPanel(t)
+		applyPackMessage(&p, midiEvent{number: 30, value: 127})
+		sendLibrary(&p, 'i')
+		rescanOtherLibrary(t, &p, library.Show{Channel: int(channel), Bindings: []library.Binding{{Action: "Delay", CC: 30}}})
+		sendLibrary(&p, tea.KeyEsc)
+		applyPackMessage(&p, midiEvent{channel: channel, number: 30, value: 127})
+		if p.controls.Settings().FX.Delay.Enabled != (channel != 0) {
+			t.Errorf("wrong first pedal edge on channel %d", channel)
+		}
+	}
+}
+
 func TestLibraryRescan(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()

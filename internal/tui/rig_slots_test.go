@@ -230,7 +230,7 @@ func TestRigSlotsOfflineAndBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.browser.finishRescan(rescanResult{catalog: c})
+	p.applyRescan(rescanResult{catalog: c})
 	sendLibrary(&p, tea.KeyF11)
 	checkLibraryView(t, p, "Missing")
 	if cmd := sendLibrary(&p, 'r'); cmd != nil || !strings.Contains(p.View().Content, "reassign") {

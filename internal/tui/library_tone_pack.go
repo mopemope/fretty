@@ -123,8 +123,11 @@ func (p panel) packKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		case "q":
 			p.mute(true)
-			p.quitting = true
-			return p, tea.Quit
+			if b.unsaved() || b.previewHasAmpEdits() {
+				v.status = "Unsaved edits · resolve preview first"
+				return p, nil
+			}
+			return p.requestQuit(false)
 		}
 		return p, nil
 	}
@@ -244,6 +247,13 @@ func (p panel) returnPack() (tea.Model, tea.Cmd) {
 
 func (p panel) tryPack(add, kindChange, withoutCorrection bool) (tea.Model, tea.Cmd) {
 	b, v := p.browser, p.browser.pack
+	if !b.session.Offline {
+		if p.holdsSwitch() {
+			v.status = "Release MIDI pedal first"
+			return p, nil
+		}
+		v.base = p.currentPreset()
+	}
 	entry := v.entry()
 	target, _ := v.target()
 	edit := library.PackEdit{Entry: entry, StageID: target.ID, Add: add, AllowKindChange: kindChange, WithoutCorrection: withoutCorrection}

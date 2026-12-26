@@ -13,13 +13,9 @@ func (p *panel) beginFXPreview() {
 		m.hint = "Turn off bypass to preview"
 		return
 	}
-	if p.browser != nil {
-		for _, b := range p.browser.session.Show.Bindings {
-			if !b.Toggle && heldControl(b.Action) && p.ccAccepted[b.CC] {
-				m.hint = "Release MIDI pedal first"
-				return
-			}
-		}
+	if p.browser != nil && p.holdsSwitch() {
+		m.hint = "Release MIDI pedal first"
+		return
 	}
 	before := p.ampState()
 	m.preview = &before

@@ -2,12 +2,15 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
 )
 
 func TestLibraryOfflineDiscard(t *testing.T) {
@@ -151,5 +154,50 @@ func TestRegressionLibraryQuitInterruptsPreparation(t *testing.T) {
 	p.browser.request.Action = "Apply"
 	if cmd := sendLibrary(&p, 'q'); cmd != nil || p.confirm == nil || ctx.Err() != context.Canceled {
 		t.Fatal("quit confirmation left switch preparation running")
+	}
+}
+
+func TestRigSavePedalRelease(t *testing.T) {
+	p, s := showPanel(t)
+	s.Show.Bindings = []library.Binding{{Action: "Delay", CC: 30}}
+	applyPackMessage(&p, midiEvent{number: 30, value: 127})
+	showKeys(&p, 'q', 's')
+	save := sendLibrary(&p, 'y')
+	if save == nil || !p.controls.Settings().FX.Delay.Enabled {
+		t.Fatal("expected save with Delay on", p.View().Content)
+	}
+	applyPackMessage(&p, midiEvent{number: 30})
+	applyPackMessage(&p, save())
+	saved, err := config.LoadRig(p.rigSource.RigPath)
+	if err != nil || !saved.Rig.FX.Delay.Enabled || p.controls.Settings().FX.Delay.Enabled {
+		t.Fatal("expected saved Delay on and live Delay off", err)
+	}
+	if p.quitting || !p.ampUnsaved() || !p.muted {
+		t.Fatal("save treated a later pedal release as saved", p.View().Content)
+	}
+	showKeys(&p, 'q')
+	panelView(t, p, "Unsaved changes", "FX")
+}
+
+func TestRigSavePedalReleaseUpdatesConfirmation(t *testing.T) {
+	for _, retry := range []bool{false, true} {
+		p, s := showPanel(t)
+		s.Show.Bindings = []library.Binding{{Action: "Delay", CC: 30}}
+		applyPackMessage(&p, midiEvent{number: 30, value: 127})
+		showKeys(&p, tea.KeyLeft, 'q', 's')
+		c := p.chooser
+		if len(c.changes) < 2 {
+			t.Fatal("expected gain and Delay changes", c.changes)
+		}
+		if retry {
+			sendLibrary(&p, 'y')
+		}
+		applyPackMessage(&p, midiEvent{number: 30})
+		if retry {
+			applyPackMessage(&p, ampSaved{owner: c, err: errors.New("write failed")})
+		}
+		if !slices.Equal(c.changes, p.saveChanges()) {
+			t.Errorf("retry=%v: displayed %v but would save %v", retry, c.changes, p.saveChanges())
+		}
 	}
 }
