@@ -68,6 +68,8 @@ Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp f
 
 ## Digital Delay, Compressor and Chorus
 
+On Amp or Play with a Rig or standalone NAM, use **Alt+1** for Delay, **Alt+2** for Compressor and **Alt+3** for Chorus. Each key switches one effect on or off without interrupting recording. If a Compressor change raises effective Makeup by more than 1 dB while live, repeat Alt+2 within two seconds to confirm. **Shift+T** taps Delay time or the shared Rhythm tempo when synced. These shortcuts are inactive in full bypass or while editing a knob, stage or chain. Ctrl+Z undoes a switch or manual time change.
+
 With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Shift+F5 goes back one effect.
 
 In the FX editor, press **1** for Delay, **2** for Compressor or **3** for Chorus. Each effect remembers its selected row until you leave the editor. For example, switch from Delay Trails to Chorus Width and press **1** to return to Trails. The number keys still enter values and select preset slots in those dialogs.
@@ -114,7 +116,7 @@ The graphs preview the settings even when the effect is off. They use no audio s
 
 ### Tap Tempo
 
-On Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
+On Amp, Play or Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
 
 ### Gain reduction
 

@@ -224,6 +224,9 @@ func (p panel) helpBody(w int) []string {
 				lines = append(lines, sound...)
 			}
 		}
+		if p.canSwitchLiveFX() {
+			lines = append(lines, "Alt+1 Delay  Alt+2 Compressor", "Alt+3 Chorus  Shift+T Tap delay", "Live FX keys keep REC running")
+		}
 		if p.canCompareTone() && !p.take.Busy() && !p.controls.Bypassed() && p.ampUnsaved() {
 			lines = append(lines, "z Tone A/B · Loaded vs edited", "Switch muted · Esc returns to edits")
 		}
