@@ -44,13 +44,13 @@ The measurement uses levels after INPUT and the same two-sample confirmation as 
 
 ## Tuner
 
-Press `t` with real input. The tuner stops recording and rhythm. If unmuted, you hear dry guitar with the current gains. Press `t` again or Esc to return. The same Amp remembers your tuning and string.
+Press `t` with real input. The tuner stops recording and rhythm. If unmuted, you hear dry guitar with the current gains. Press `t` again or Esc to return. The current session remembers your tuning and string across Rig switches. A song can select its own guide.
 
 You can tune while muted. `u` turns on dry monitoring. If the display says **No signal**, check the input and channel. For **Signal too low**, pluck one string more firmly. For **No clear pitch**, mute the other strings and try again.
 
 At 80×22 or larger, the tuner shows the target note, measured note and adjustment side by side in large characters. An up arrow means raise the pitch, a down arrow means lower it, and a check mark confirms stable tuning. A question mark means check the selected string or lock a target. Choose compact density to keep the small layout.
 
-In Guide or with a string locked, **3/6** means three different strings have reached OK in this session. Wider layouts mark them with ✓. If a checked string stays 5 to under 100 cents off target for 160 ms, **Recheck** appears and the string returns to the unchecked list. A brief miss or playing another open string keeps the mark. Changing the tuning set or A4, or leaving Tuner, clears progress. Confirming the D2 shortcut outside Drop D clears the sixth string’s mark. Just outside the accepted range, **Fine tune ↑** or **↓** indicates which way to adjust.
+In Guide or with a string locked, **3/6** means three different strings have reached OK in this session. Wider layouts mark them with ✓. If a checked string stays 5 to under 100 cents off target for 160 ms, **Recheck** appears and the string returns to the unchecked list. A brief miss or playing another open string keeps the mark. Changing the tuning set or A4, or leaving Tuner, clears progress. Confirming the D2 shortcut checks the sixth string if the set uses D2 and clears its mark otherwise. Just outside the accepted range, **Fine tune ↑** or **↓** indicates which way to adjust.
 
 The tuner checks for new readings about every 33 ms. The meters refresh every 100 ms. The detector reduces broadband noise before estimating pitch. This leaves the input meter and the sound you hear unchanged.
 
@@ -66,7 +66,10 @@ If the tuner shows an octave or a twelfth above the string you played, lock the 
 
 | Key | Action |
 |---|---|
-| F6 | Open the guide and cycle through standard, Drop D and half-step down. |
+| F6 | Open the guide and cycle through Standard, Drop D, Half down, Full down, Drop C, Open G and DADGAD. |
+| `z` | Toggle mute on entry (off by default). Enabling also mutes immediately. Leaving the tuner or disabling the option never unmutes. Use `u` explicitly. |
+| `l` | Toggle compact or automatic layout. Compact display density always takes precedence. |
+| `s` | Save A4, tuning, target mode and string, layout and mute preference to `$XDG_STATE_HOME/fretty/tuner.json` for future sessions. Step and check marks are temporary. |
 | `d` | Lock just string 6 to D2. The set stays unchanged. For example, in Standard, pressing `6` afterwards targets E2 again. |
 | `1`–`6` | Lock to one string in the current set. |
 | `a` | Toggle **Step** for automatic string changes. From a numbered lock it keeps that string. Otherwise it locks the first unchecked string. After OK, damp the string for at least 160 ms to advance. Holding a note or losing pitch in a loud signal does not advance. Switch to Chromatic, Guide or the D2 shortcut, or leave Tuner, to turn Step off. |

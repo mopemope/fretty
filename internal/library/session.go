@@ -117,9 +117,9 @@ type Session struct {
 	PackRestart   *PackRestart
 	BeforePreview *Performance
 	Clock         int
-	PlayView      bool           `json:"-"` // Keep the performance view across stream restarts.
-	TunerA4       int            `json:"-"` // UI only, carried across Rig switches
-	Click         *ClickSettings `json:"-"` // UI only, carried across Rig switches
+	PlayView      bool             `json:"-"` // Keep the performance view across stream restarts.
+	Tuner         TunerPreferences `json:"-"` // UI only, carried across Rig switches
+	Click         *ClickSettings   `json:"-"` // UI only, carried across Rig switches
 	writer        *selectionWriter
 	showBase      stateRevision
 	selectionBase *stateRevision

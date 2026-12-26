@@ -17,7 +17,7 @@ func TestShowStorage(t *testing.T) {
 	}
 	s := &Session{Catalog: c}
 	ref := Reference(filepath.Join(root, "guitar.rig"), strings.Repeat("a", 64))
-	show := Show{Channel: 15, Programs: []Program{{127, ref}}, Bindings: []Binding{{Action: "Input", CC: 1, Low: -18, High: -6}}, Songs: []Song{{Name: "A", BPM: 99, Rig: ref}}}
+	show := Show{Channel: 15, Programs: []Program{{127, ref}}, Bindings: []Binding{{Action: "Input", CC: 1, Low: -18, High: -6}}, Songs: []Song{{Name: "A", BPM: 99, Rig: ref, Tuning: TuningCount - 1}}}
 	if err := s.SaveShow(show); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestShowInvalid(t *testing.T) {
 		{Bindings: []Binding{{Action: "Unknown"}}},
 		{Bindings: []Binding{{Action: "Input", CC: 123}}},
 		{Songs: []Song{{Name: "A", Rig: ref, BPM: 120, Scene: 1}}},
-		{Songs: []Song{{Name: "A", Rig: ref, BPM: 120, Tuning: 3}}},
+		{Songs: []Song{{Name: "A", Rig: ref, BPM: 120, Tuning: TuningCount}}},
 		{Songs: []Song{{Name: "A", Rig: ref, BPM: 120, Scene: 4}}},
 		{Songs: []Song{{Name: "\x1b", Rig: ref, BPM: 120}}},
 		{Bindings: []Binding{{Action: "Input", Low: 1, High: -1}}},

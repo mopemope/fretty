@@ -119,9 +119,7 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	}
 	s.LatchedCC = [128]bool{}
 	p.resumePack()
-	if s.TunerA4 != 0 {
-		p.tunerA4 = s.TunerA4
-	}
+	p.restoreTunerSettings(s.Tuner)
 	if state := s.BeforePreview; state != nil && s.Return == nil {
 		p.otherInput, p.otherOutput = state.OtherInput, state.OtherOutput
 		p.memoryB, p.outputSelected = state.MemoryB, state.OutputSelected
@@ -558,6 +556,7 @@ func (p panel) adopt(msg libraryResult) panel {
 
 func (p panel) savePreview(msg libraryResult) {
 	b := p.browser
+	b.session.Tuner = p.tunerSettings()
 	if msg.backup != nil {
 		msg.backup.Mono.SetBypass(p.controls.Bypassed())
 		b.session.BeforePreview = &library.Performance{

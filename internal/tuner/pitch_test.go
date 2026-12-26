@@ -54,7 +54,7 @@ func TestPitch(t *testing.T) {
 }
 
 func TestPitchInvalid(t *testing.T) {
-	for _, hz := range []float64{0, -1, 40, 50, 60, 1500, 3000} {
+	for _, hz := range []float64{0, -1, 40, 50, 59, 1500, 3000} {
 		x := signal(hz, 0, 0)
 		if p := Detect(&x); p.Hz != 0 {
 			t.Errorf("%g: %v", hz, p)
@@ -151,7 +151,7 @@ func TestPitchOctave(t *testing.T) {
 }
 
 func TestPitchOctaveLowerBoundary(t *testing.T) {
-	for _, tc := range []struct{ hz, want float64 }{{64, 128}, {64.99, 129.98}, {65, 65}, {65.01, 65.01}} {
+	for _, tc := range []struct{ hz, want float64 }{{59, 118}, {59.99, 119.98}, {60, 60}, {60.01, 60.01}, {64, 64}, {64.99, 64.99}, {65, 65}, {65.01, 65.01}} {
 		x, y := signal(tc.hz, 0, 0), signal(2*tc.hz, 0, 0)
 		for i := range x {
 			x[i] = .1*x[i] + y[i]
@@ -201,20 +201,21 @@ func TestPitchFractionalPeriod(t *testing.T) {
 
 func TestPitchRange(t *testing.T) {
 	// Include decaying harmonics: the unnormalized difference can place
-	// their first valley inside the range even at 64.85 Hz.
+	// their first valley inside the range just below 60 Hz.
 	for _, decay := range []float64{0, 7, 20} {
 		for _, hz := range []float64{
+			59.85, 59.95, 59.999, 59.999999, 60, 60.001, 60.01,
 			64.85, 64.95, 64.999, 64.999999, 65, 65.001, 65.01,
 			1399.9, 1399.999, 1400, 1400.000001, 1400.001, 1401,
 		} {
 			for _, phase := range []float64{0, 3 * math.Pi / 32, .7, 1.6, 3.9} {
 				x := signal(hz, phase, decay)
 				p := Detect(&x)
-				if hz < 65 || hz > 1400 {
+				if hz < 60 || hz > 1400 {
 					if p != (Pitch{}) {
 						t.Errorf("%g Hz phase=%g decay=%g: got %v outside range", hz, phase, decay, p)
 					}
-				} else if !(p.Hz >= 65 && p.Hz <= 1400 && math.Abs(p.Hz-hz) <= .05) {
+				} else if !(p.Hz >= 60 && p.Hz <= 1400 && math.Abs(p.Hz-hz) <= .05) {
 					t.Errorf("%g Hz phase=%g decay=%g: got %v", hz, phase, decay, p)
 				}
 			}
@@ -232,7 +233,7 @@ func TestNearDouble(t *testing.T) {
 		{200, 404, true},
 		{200, 404.01, false},
 		{200, 600, false},
-		{370, 740, false}, // Exactly double but below 65 Hz.
+		{401, 802, false}, // Exactly double but below 60 Hz.
 	} {
 		if nearDouble(tc.first, tc.period) != tc.want {
 			t.Errorf("first=%g period=%g want %t", tc.first, tc.period, tc.want)
@@ -242,7 +243,7 @@ func TestNearDouble(t *testing.T) {
 
 func TestPitchOctaveAtEdges(t *testing.T) {
 	for _, tc := range []struct{ hz, ratio, decay, want float64 }{
-		{65, .2, 0, 65},
+		{60, .2, 0, 60}, {60.1, .1, 7, 60.1}, {65, .2, 0, 65},
 		{65.1, .1, 7, 65.1},
 		{697.8, .1, 0, 697.8},
 		{698, .1, 0, 698},
@@ -264,7 +265,7 @@ func TestPitchOctaveAtEdges(t *testing.T) {
 
 // Exercise both sides of the transition between raw and refined periods.
 func TestPitchEdgeWindow(t *testing.T) {
-	for _, hz := range []float64{65.19, 65.20, 1395.7, 1395.9} {
+	for _, hz := range []float64{60.17, 60.19, 60.23, 60.25, 65.19, 65.20, 1395.7, 1395.9} {
 		for _, decay := range []float64{0, 7, 20} {
 			x := signal(hz, .7, decay)
 			if p := Detect(&x); !(math.Abs(p.Hz-hz) <= .2) {
@@ -382,6 +383,20 @@ func TestPitchLockedCandidate(t *testing.T) {
 			t.Logf("harmonic %d strength %.2f failures %d/%d", h, strength, bad, total)
 			if bad != 0 {
 				t.Fail()
+			}
+		}
+	}
+}
+
+func TestDropCReference(t *testing.T) {
+	for _, a4 := range []int{MinA4, DefaultA4, MaxA4} {
+		for _, cents := range []float64{-100, -30, 0, 30, 100} {
+			hz := float64(a4) * math.Exp2(-33.0/12+cents/1200)
+			for _, decay := range []float64{0, 7, 20} {
+				x := signal(hz, .7, decay)
+				if p := Detect(&x); !(math.Abs(CentsFrom(p.Hz, a4, 36)-cents) < 1) {
+					t.Errorf("A4=%d offset=%g decay=%g got %v", a4, cents, decay, p)
+				}
 			}
 		}
 	}

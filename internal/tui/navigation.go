@@ -164,6 +164,7 @@ func (p panel) helpBody(w int) []string {
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide / Next set  0 Chromatic",
 			"1–6 Lock string in current set", "Tab Next unchecked string", "a Auto step after OK and quiet", "Backspace Clear string progress", "d S6 D2 only · keeps current set",
 			"F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks",
+			"z Mute on entry "+p.silentLabel(), "l Auto / compact  s Save settings",
 			"Muted still listens to input", "◆ OK after 160 ms within ±3 cents")
 	default:
 		// Describe the panel after Help closes, using the same availability

@@ -192,7 +192,7 @@ func TestTunerLatestWindow(t *testing.T) {
 	r.active.Load().ToggleTuner()
 	now := time.Now()
 	for _, hz := range []float64{440, 110, 0} {
-		for i := range 6 {
+		for i := range (tuner.Window + 511) / 512 {
 			var x [512]float32
 			for j := range x {
 				x[j] = float32(math.Sin(2 * math.Pi * hz * float64(i*512+j) / 48000))
@@ -263,7 +263,7 @@ func TestTunerOverflowWithoutNextBlock(t *testing.T) {
 	if a.used != 0 || a.latest().Hz != 0 {
 		t.Fatalf("pre-gap data presented as fresh: %+v", a.latest())
 	}
-	for range 48 {
+	for range (tuner.Window + 63) / 64 {
 		send()
 	}
 	a.update(now.Add(70 * time.Millisecond))
@@ -325,7 +325,7 @@ func TestTunerInputLevel(t *testing.T) {
 		{50, .125, 0, tuner.Present, false},  // below the detector's pitch range
 		{110, .125, 0, tuner.Present, true},
 	} {
-		for i := range 6 {
+		for i := range (tuner.Window + 511) / 512 {
 			var x [512]float32
 			for j := range x {
 				x[j] = float32(tc.dc + tc.amplitude*math.Sin(2*math.Pi*tc.hz*float64(512*i+j)/48000))
@@ -336,7 +336,7 @@ func TestTunerInputLevel(t *testing.T) {
 				t.Fatal("audible while muted")
 			}
 		}
-		now = now.Add(64 * time.Millisecond)
+		now = now.Add(75 * time.Millisecond)
 		a.update(now)
 		got := a.latest()
 		if got.Level != tc.level || got.Generation != gen || (got.Hz > 0) != tc.pitched {
@@ -349,7 +349,7 @@ func TestTunerPublishedHistory(t *testing.T) {
 	a := new(analysis)
 	now := time.Unix(100, 0)
 	feed := func(gen uint64, hz float64) tuner.Reading {
-		for i := range 6 {
+		for i := range (tuner.Window + 511) / 512 {
 			var x [512]float32
 			for j := range x {
 				phase := 2 * math.Pi * hz * float64(i*512+j) / 48000
@@ -360,7 +360,7 @@ func TestTunerPublishedHistory(t *testing.T) {
 			}
 			a.write.Add(1)
 		}
-		now = now.Add(64 * time.Millisecond)
+		now = now.Add(75 * time.Millisecond)
 		a.update(now)
 		return a.latest()
 	}

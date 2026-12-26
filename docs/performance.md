@@ -23,7 +23,7 @@ From Setlist, press **a** to add the current saved Rig and its matching scene, t
 | r / Delete | Rename or remove the song |
 | ← / → | Adjust tempo by 1 BPM |
 | s | Cycle through the original Rig and its stored scenes |
-| t | Choose Standard, Drop D or Half down for the tuner guide |
+| t | Choose a [tuner guide](playing.md#tuner) for this song |
 | Enter | Load the selected song |
 | c | Check all song references while muted |
 

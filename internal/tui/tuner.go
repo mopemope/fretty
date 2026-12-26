@@ -31,6 +31,10 @@ var tunings = [...]struct {
 	{"Standard", [6]int{64, 59, 55, 50, 45, 40}},
 	{"Drop D", [6]int{64, 59, 55, 50, 45, 38}},
 	{"Half down", [6]int{63, 58, 54, 49, 44, 39}},
+	{"Full down", [6]int{62, 57, 53, 48, 43, 38}},
+	{"Drop C", [6]int{62, 57, 53, 48, 43, 36}},
+	{"Open G", [6]int{62, 59, 55, 50, 43, 38}},
+	{"DADGAD", [6]int{62, 57, 55, 50, 45, 38}},
 }
 
 // Divide one meter interval into three pitch reads. Each meter tick
@@ -68,7 +72,15 @@ type tunerDisplay struct {
 }
 
 func (p *panel) switchTuner() {
-	p.stopRecording()
+	if !p.tuning() && p.silentTuner && !p.muted {
+		p.mute(true)
+	} else {
+		p.stopRecording()
+	}
+	p.tunerNotice = ""
+	if p.tuning() && p.browser != nil {
+		p.browser.session.Tuner = p.tunerSettings()
+	}
 	p.toggleTuner()
 }
 
@@ -129,9 +141,6 @@ func (p *panel) adjustReference(key string) {
 	}
 	p.tunerA4 = a4
 	p.confirmed = 0
-	if p.browser != nil {
-		p.browser.session.TunerA4 = a4
-	}
 	p.resetTunerHistory()
 }
 
@@ -141,7 +150,7 @@ func (p *panel) resetTunerHistory() {
 }
 
 func (d *tunerDisplay) tuningSet() int {
-	if d.target == dropD {
+	if d.target == dropD && tunings[d.set].strings[5] != 38 {
 		return 1
 	}
 	return d.set
@@ -596,6 +605,7 @@ func (p panel) tunerLines(w int, state string) []string {
 		}
 		lines = append(lines, preview)
 	}
+	beforeShortcuts := len(lines)
 	if len(lines)+2 == p.height {
 		compact := f6 + " 0 Auto 1–6 F7–F9 t Back"
 		if p.target == dropD {
@@ -620,6 +630,21 @@ func (p panel) tunerLines(w int, state string) []string {
 			targets += "  a Auto step"
 		}
 		lines = append(lines, center(targets), center(shortcuts))
+	}
+	settings := "z Silent " + p.silentLabel() + "  l Layout  s Save"
+	if p.tunerNotice != "" && p.tunerNow().Before(p.tunerNoticeUntil) {
+		if len(lines)+1 < p.height {
+			lines = append(lines, center(p.tunerNotice))
+		} else if len(lines) > beforeShortcuts {
+			lines[len(lines)-1] = center(p.tunerNotice)
+		} else {
+			// Keep clip warnings, meters and preview instructions on a short screen.
+			lines[1] = center(p.tunerNotice)
+		}
+	} else if len(lines)+1 < p.height {
+		lines = append(lines, center(settings))
+	} else if ansi.StringWidth(keys+"  "+settings) <= w {
+		keys += "  " + settings
 	}
 	return append(lines, center(keys))
 }
