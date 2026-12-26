@@ -38,15 +38,37 @@ type commandItem struct {
 	key                   string
 }
 
+// These actions appear in both the Amp help and the command palette.
+// Keep the original key for dispatch even when the displayed key changes.
+func (p panel) ampShortcuts() []commandItem {
+	var items []commandItem
+	if p.demoTick != nil && !p.demoNoAmp || p.canChoosePedal() {
+		items = append(items, commandItem{label: p.hint("p Pedal"), key: "p"})
+	}
+	if p.demoTick != nil || p.canChooseCab() {
+		items = append(items, commandItem{label: p.hint("c Cab IR"), key: "c"})
+	}
+	if p.canEditFX() {
+		items = append(items, commandItem{label: p.stopsREC("F5 → f Presets"), key: "presets"})
+	}
+	return append(items, commandItem{label: "? Help · / Find", key: "?"})
+}
+
+const gapShortcut = "Ctrl+O Mark audible gap"
+
 func (p panel) commands() []commandItem {
+	return p.matchingCommands(p.palette.query)
+}
+
+func (p panel) matchingCommands(query string) []commandItem {
 	var result, fuzzy []commandItem
 	add := func(item commandItem) {
 		// Recording completion must not change matches or shift the selected command.
 		label := strings.TrimSuffix(item.label, waitForSave)
 		aliases := map[string]string{"2": " drive", "chain": " signal path", "mix": " blend", "b": " dry", "j": " pitch transpose", "ctrl+z": " revert", "ctrl+y": " repeat"}
-		if helpMatches(label+aliases[item.key], p.palette.query) {
+		if helpMatches(label+aliases[item.key], query) {
 			result = append(result, item)
-		} else if commandMatch(label, p.palette.query) {
+		} else if commandMatch(label, query) {
 			fuzzy = append(fuzzy, item)
 		}
 	}
@@ -55,13 +77,20 @@ func (p panel) commands() []commandItem {
 		if item.id == 0 && p.playingView() {
 			continue
 		}
-		if item.id == menuFX || item.id == menuNAM && p.amp != nil && p.amp.Disabled != "" {
+		if item.id == menuNAM && p.amp != nil && p.amp.Disabled != "" {
+			add(commandItem{label: item.label, blocked: "Restart fretty tui"})
 			continue
 		}
 		if item.blocked && item.key == "" {
 			continue
 		}
 		add(commandItem{label: item.label, menu: &item})
+	}
+	for _, item := range p.ampShortcuts() {
+		add(item)
+	}
+	if p.markGap != nil {
+		add(commandItem{label: gapShortcut, key: "ctrl+o"})
 	}
 	if p.canSearchTones() {
 		add(commandItem{label: "Search Tones · Ctrl+F", key: "ctrl+f"})
@@ -134,7 +163,7 @@ func (p panel) commands() []commandItem {
 	add(commandItem{label: "Theme · " + p.display.themeName() + " · cycle", key: "theme"})
 	add(commandItem{label: "Density · " + p.display.densityName() + " · cycle", key: "density"})
 	if len(result) == 0 {
-		q := strings.TrimSpace(strings.ToLower(p.palette.query))
+		q := strings.TrimSpace(strings.ToLower(query))
 		if q != "" {
 			first := string([]rune(q)[0])
 			slices.SortStableFunc(fuzzy, func(a, b commandItem) int {
@@ -149,7 +178,7 @@ func (p panel) commands() []commandItem {
 		}
 		return fuzzy
 	}
-	if p.palette.query == "" {
+	if query == "" {
 		rank := func(a commandItem) int {
 			if i := slices.Index(p.recentCommands[:], strings.TrimSuffix(a.label, waitForSave)); i >= 0 {
 				return i
@@ -241,6 +270,11 @@ func (p panel) paletteKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			p.applyHistory(item.key)
 		case item.key == "ctrl+f":
 			return p.searchTones()
+		case item.key == "ctrl+o":
+			return p.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+		case item.key == "presets":
+			p.nextFX(1)
+			p.openFXPresets()
 		case item.key == "settings":
 			p.openSettings()
 		case item.key == "theme":
@@ -261,9 +295,7 @@ func (p panel) paletteLines(w int, state string) []string {
 	c := p.palette
 	lines := []string{"COMMANDS  " + state}
 	lines = append(lines, p.recordingLines(w)...)
-	if clip := p.clipHint(); clip != "" {
-		lines = append(lines, "CLIP "+clip)
-	}
+	lines = p.appendWarning(lines)
 	if !p.muted {
 		return append(lines, p.stopsREC("m Mute to type"), "Esc Cancel")
 	}

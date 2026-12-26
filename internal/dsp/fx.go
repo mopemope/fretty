@@ -5,6 +5,17 @@ import (
 	"math"
 )
 
+const (
+	MinDelayMS, MaxDelayMS                         = 1, 1500
+	MaxDelayFeedback                               = .95
+	MinCompressorThresholdDB                       = -60
+	MinCompressorRatio, MaxCompressorRatio         = 1, 20
+	MinAttackMS, MaxAttackMS                       = 1, 100
+	MinCompressorReleaseMS, MaxCompressorReleaseMS = 10, 2000
+	MaxMakeupDB                                    = 12
+	MinChorusHz, MaxChorusHz                       = .1, 5
+)
+
 // FX are global Rig controls. Absent groups are bypassed and serialize away.
 type FX struct {
 	Compressor Compressor `json:"compressor,omitzero"`
@@ -58,13 +69,15 @@ func (f FX) WithDefaults() FX {
 func (f FX) Validate() error {
 	f = f.WithDefaults()
 	c, h, d := f.Compressor, f.Chorus, f.Delay
-	if c.Threshold < -60 || c.Threshold > 0 || c.Ratio < 1 || c.Ratio > 20 || c.Attack < 1 || c.Attack > 100 || c.Release < 10 || c.Release > 2000 || c.Makeup < -12 || c.Makeup > 12 {
+	if c.Threshold < MinCompressorThresholdDB || c.Threshold > 0 || c.Ratio < MinCompressorRatio || c.Ratio > MaxCompressorRatio ||
+		c.Attack < MinAttackMS || c.Attack > MaxAttackMS || c.Release < MinCompressorReleaseMS || c.Release > MaxCompressorReleaseMS ||
+		c.Makeup < -MaxMakeupDB || c.Makeup > MaxMakeupDB {
 		return errors.New("invalid compressor threshold, ratio, attack, release or makeup")
 	}
-	if !(h.Rate >= .1 && h.Rate <= 5) || h.Depth < 0 || h.Depth > 100 || h.Width < 0 || h.Width > 100 || !finite(h.Mix) || h.Mix < 0 || h.Mix > 1 {
+	if !(h.Rate >= MinChorusHz && h.Rate <= MaxChorusHz) || h.Depth < 0 || h.Depth > 100 || h.Width < 0 || h.Width > 100 || !finite(h.Mix) || h.Mix < 0 || h.Mix > 1 {
 		return errors.New("invalid chorus rate, depth, width or mix")
 	}
-	if d.TimeMS < 1 || d.TimeMS > 1500 || !finite(d.Feedback) || d.Feedback < 0 || d.Feedback > .95 || !finite(d.Mix) || d.Mix < 0 || d.Mix > 1 {
+	if d.TimeMS < MinDelayMS || d.TimeMS > MaxDelayMS || !finite(d.Feedback) || d.Feedback < 0 || d.Feedback > MaxDelayFeedback || !finite(d.Mix) || d.Mix < 0 || d.Mix > 1 {
 		return errors.New("invalid delay time, feedback or mix")
 	}
 	switch d.Sync {
@@ -94,7 +107,7 @@ func (c *Controls) DelayTempo() int {
 	return 120
 }
 
-const maxDelayFrames = 1500 * 48
+const maxDelayFrames = MaxDelayMS * 48
 
 func (d Delay) Frames(bpm int) int {
 	if bpm < MinBPM || bpm > MaxBPM {

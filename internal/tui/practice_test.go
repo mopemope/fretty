@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/practice"
@@ -37,12 +38,21 @@ func practiceScreen(t *testing.T) (panel, *library.Session) {
 }
 func openPracticeWAV(t *testing.T, p *panel, path string) {
 	t.Helper()
+	loadPracticeWAV(t, p, path, false)
+}
+
+func loadPracticeWAV(t *testing.T, p *panel, path string, discard bool) {
+	t.Helper()
 	if !p.practicing() {
 		sendHistoryKey(p, 'p')
 	}
 	sendLibrary(p, 'o')
 	applyPackMessage(p, tea.PasteMsg{Content: path})
 	cmd := sendLibrary(p, tea.KeyEnter)
+	if discard {
+		panelView(t, *p, "Open WAV?", "d Discard")
+		cmd = sendLibrary(p, 'd')
+	}
 	if cmd == nil {
 		t.Fatal("no load", p.View().Content)
 	}
@@ -68,7 +78,7 @@ func TestPracticeTransport(t *testing.T) {
 		t.Fatal("settings", err)
 	}
 	showKeys(&p, 'r')
-	openPracticeWAV(t, &p, path)
+	loadPracticeWAV(t, &p, path, true)
 	if m.settings != saved.Settings || m.frame != 48000 {
 		t.Fatal("restore", m.settings)
 	}
@@ -124,7 +134,13 @@ func TestPracticeSaveConflict(t *testing.T) {
 			t.Errorf("stale save should warn and keep edits: %q", b.practice.hint)
 		}
 	}
-	openPracticeWAV(t, &b, path)
+	showKeys(&b, 'q', 's')
+	panelView(t, b, "Unsaved Practice", "Not saved", "settings changed")
+	if b.quitting || b.practice.sections[1] == nil {
+		t.Fatal("conflict lost pending edits")
+	}
+	sendLibrary(&b, tea.KeyEsc)
+	loadPracticeWAV(t, &b, path, true)
 	if b.practice.sections[0] == nil || b.practice.sections[1] != nil || b.practice.settings.Speed != 95 {
 		t.Fatal("first session's settings lost", b.practice.sections, b.practice.settings)
 	}
@@ -357,7 +373,7 @@ func TestPracticeRejectedPitchKeepsPlayback(t *testing.T) {
 
 func TestPracticeLevels(t *testing.T) {
 	m := practice.MixStatus{Frames: 4800, TrackDB: -27, FreePercent: 5}
-	if v := practiceLevels(-8, -18, m); !strings.Contains(v, "5% free · Try T-27 dB") {
+	if v := practiceLevels(-8, -18, m); !strings.Contains(v, "5% free · Try T-27dB") {
 		t.Fatal(v)
 	}
 	if v := practiceLevels(-8, -28, m); strings.Contains(v, "Try") {
@@ -366,5 +382,27 @@ func TestPracticeLevels(t *testing.T) {
 	m.LowerGuitar = true
 	if v := practiceLevels(-8, -18, m); !strings.Contains(v, "Lower guitar") {
 		t.Fatal(v)
+	}
+}
+
+func TestPracticeMixWarning(t *testing.T) {
+	p, _ := practiceScreen(t)
+	p.width, p.height = 38, 10
+	v := practice.Status{Limited: true, Mix: practice.MixStatus{Frames: 24000, TrackDB: -59, FreePercent: 100}}
+	for _, c := range []struct {
+		hits int
+		want string
+	}{{0, "0.00%"}, {1, "<0.01%"}, {120, "0.50%"}, {24000, "100.00%"}} {
+		v.Mix.LimitedFrames = c.hits
+		for _, peak := range []float32{0, 1} {
+			p.held.Output = peak
+			warn := p.practiceWarning(v)
+			if !strings.Contains(warn, "LIMIT "+c.want) || (peak == 1 && !strings.Contains(warn, "CLIP POST held")) || ansi.StringWidth(warn) > 36 {
+				t.Fatal(warn)
+			}
+		}
+	}
+	if levels := practiceLevels(-60, -18, v.Mix); ansi.StringWidth(levels) > 36 || !strings.Contains(levels, "↑↓") || !strings.Contains(levels, ",.") {
+		t.Fatal(levels)
 	}
 }

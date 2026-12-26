@@ -6,6 +6,8 @@ For an approved [hardware run](../README.md#play-through-your-own-hardware), app
 
 During capture, press **Ctrl+O** in the TUI or enter **mark** in line mode when you hear a dropout. A marker includes reaction and input delay. It leaves mute and playback unchanged. The report contains timings and categories only. It excludes audio, device names, paths and song titles.
 
+In a diagnostic session, search for `gap`, `mark` or `dropout` in Help (**?** then **/**) or **Ctrl+K** on Amp. Use **Ctrl+O** directly during playback. Rhythm confirms the marker in its title.
+
 Read completed files offline with the updated binary.
 
 | Command | Accepted reports |
@@ -67,6 +69,15 @@ Use only authorized local files with [the pinned oracle](architecture.md#referen
 make check-nam-core NAM_RENDER="$render" NAM_CORE="$core"
 make check-nam-rig NAM_RENDER="$render" NAM_RIG="$rig"
 ```
+
+`check-nam-rig` requires the [pinned Princeton capture](history-architecture.md#キャビネット込みの実モデル) and the Core v0.6.2 `render` executable. It runs two independent comparisons on the same synthetic DI. Check for both passing subtests and their error measurements.
+
+| Subtest | Core argument | Go size |
+|---|---|---|
+| `TestFullRig/smallest` | `--slim 0` | `smallest` |
+| `TestFullRig/full` | `--slim 1` | `full` |
+
+Without the external files, normal tests skip `TestFullRig`. The offline `TestRigSizeSelection` checks the size mapping using bundled fixtures. The tagged SIMD tests in `make check-a2` also run independently of the external comparison.
 
 To compare 1×, 2× and 4× without a Core install, run the following with the same authorized Princeton capture. Omit `-args -rig "$rig"` to use the bundled synthetic model. The test checks the model hash, aligns fixed delays and reports loudness, true peak, recommended attenuation and the untrimmed relative RMS difference on the extended riff. Separate steady tones measure the folded third harmonic after 1,024 warmup samples.
 

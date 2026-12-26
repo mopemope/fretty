@@ -129,6 +129,26 @@ func TestPerformanceMIDIAndScenes(t *testing.T) {
 	panelView(t, p, "MIDI unavailable")
 }
 
+func TestDryGuideBeforeUnmute(t *testing.T) {
+	for _, size := range [][2]int{{38, 10}, {80, 24}, {112, 28}} {
+		p := ampPanel("")
+		p.width, p.height = size[0], size[1]
+		panelView(t, p, "Check PRE while muted", "u Unmute", "PRE", "POST")
+		p.held.Input = .1
+		panelView(t, p, "Muted", "PRE detected", "u Unmute")
+		p.held.Input = .9
+		panelView(t, p, "Muted", "PRE hot", "check interface gain")
+		p.held.Input = 1
+		if v := panelView(t, p, "lower interface"); strings.Contains(v, "Check PRE while muted") {
+			t.Fatal(v)
+		}
+		showKeys(&p, 'r', 'u')
+		if v := panelView(t, p, "Live"); strings.Contains(v, "Check PRE while muted") {
+			t.Fatal(v)
+		}
+	}
+}
+
 func TestDisplayOptionsAndDryStart(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("NO_COLOR", "1")

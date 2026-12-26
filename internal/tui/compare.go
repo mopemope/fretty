@@ -107,11 +107,11 @@ func (p panel) comparisonLines(w int, state string) []string {
 	if c.singleRig() {
 		lines[7] = "←→ Output"
 	}
-	if hint := p.clipHint(); hint != "" {
+	if hint := p.warningLine(); hint != "" {
 		if ansi.StringWidth(lines[8]+" "+hint) <= w {
 			lines[8] += " " + hint
 		} else {
-			lines[7] = "CLIP  " + hint
+			lines[7] = hint
 		}
 	}
 

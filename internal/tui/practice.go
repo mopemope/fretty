@@ -15,7 +15,8 @@ import (
 )
 
 type practicePanel struct {
-	standalone                               *library.Practice
+	baseline                                 library.Practice
+	name                                     string
 	sections                                 library.Sections
 	naming                                   int
 	deleting                                 bool
@@ -23,6 +24,8 @@ type practicePanel struct {
 	player                                   *practice.Player
 	track                                    *practice.Track
 	settings                                 practice.Settings
+	undo, redo                               []practiceEdit
+	heldEdit                                 string
 	frame                                    int
 	open, typing, options, replace, readOnly bool
 	path, hint                               string
@@ -40,6 +43,22 @@ type practiceResult struct {
 }
 
 func (p panel) practicing() bool { return p.practice != nil && p.practice.open }
+
+func (p panel) practiceUnsaved() bool {
+	m := p.practice
+	if m == nil || m.baseline.Hash == "" {
+		return false
+	}
+	// A deleted and recreated section can have a new address but the same values.
+	for i, slot := range m.sections {
+		old := m.baseline.Sections[i]
+		if slot != old && (slot == nil || old == nil || *slot != *old) {
+			return true
+		}
+	}
+	return m.settings != m.baseline.Settings
+}
+
 func (p panel) canPractice() bool {
 	return p.practice != nil && p.page == 0 && p.canNavigate() && !p.menuOpen && !p.stageMix.active &&
 		p.rigSlots == nil && p.rhythm == nil && p.show == nil && p.tone == nil && p.chooser == nil && p.confirm == nil && p.pendingInput == nil
@@ -67,13 +86,42 @@ func (p *panel) closePractice() {
 }
 
 func (p panel) practiceSong() *library.Song {
+	return p.songForRig(p.rigRef())
+}
+
+// Saving the Amp under a new name changes the current Rig. Existing
+// Practice edits still belong to the song that owned the loaded WAV.
+func (p panel) draftSong() *library.Song {
+	if song := p.practice.song; song != nil {
+		return p.songForRig(song.Rig)
+	}
+	return p.practiceSong()
+}
+
+func (p panel) songForRig(rig library.RigRef) *library.Song {
 	if p.browser != nil {
 		s := p.browser.session
-		if i := s.SongIndex; i > 0 && i <= len(s.Show.Songs) && s.Show.Songs[i-1].Rig == p.rigRef() {
+		if i := s.SongIndex; i > 0 && i <= len(s.Show.Songs) && s.Show.Songs[i-1].Rig == rig {
 			return &s.Show.Songs[i-1]
 		}
 	}
 	return nil
+}
+
+// Setlist edits clone the song slice and move SongIndex with the song.
+// Keep a draft attached across renames and moves. Editing its BPM or
+// deleting the active song has already passed the discard prompt.
+func (p *panel) syncPracticeSong() {
+	m := p.practice
+	if m == nil || m.song == nil {
+		return
+	}
+	song := p.draftSong()
+	if song == nil || song.BPM != m.song.BPM {
+		p.practice = &practicePanel{player: m.player}
+	} else {
+		m.song = song
+	}
 }
 
 func (p panel) beginPractice(load bool) tea.Cmd {
@@ -102,6 +150,13 @@ func (p panel) beginPractice(load bool) tea.Cmd {
 	}
 }
 
+func (p panel) openPracticeWAV() (tea.Model, tea.Cmd) {
+	// Release decoded audio before opening another WAV. Keep the small
+	// draft and its original identity until the replacement succeeds.
+	p.practice.track, p.practice.hint = nil, ""
+	return p, p.beginPractice(true)
+}
+
 func (p *panel) finishPractice(v practiceResult) {
 	m := p.practice
 	if !p.practicing() || m.job != v.job || v.job == nil {
@@ -111,11 +166,12 @@ func (p *panel) finishPractice(v practiceResult) {
 	if p.blurred || p.small() {
 		return
 	}
-	if v.track != nil {
+	if v.track != nil && (v.err == nil || !p.practiceUnsaved()) {
 		m.song = p.practiceSong()
-		m.standalone = v.saved
+		m.name = cleanLabel(v.track.Name)
 		m.sections = library.Sections{}
 		m.track, m.frame, m.options = v.track, 0, false
+		m.undo, m.redo, m.heldEdit = nil, nil, ""
 		m.settings = practice.Default(v.track.Len(), p.click.BPM)
 		m.settings.Meter = p.click.Meter
 		m.readOnly = v.err != nil
@@ -139,6 +195,12 @@ func (p *panel) finishPractice(v practiceResult) {
 				m.hint = "Different WAV · defaults"
 			}
 		}
+		// Preserve the standalone revision for conflict-checked saves.
+		m.baseline = library.Practice{Hash: v.track.Hash, Frames: v.track.Len()}
+		if v.saved != nil {
+			m.baseline = *v.saved
+		}
+		m.baseline.Settings, m.baseline.Sections = m.settings, m.sections
 	}
 	if v.err != nil {
 		m.hint = v.err.Error()
@@ -149,23 +211,26 @@ func (p *panel) finishPractice(v practiceResult) {
 	}
 }
 
-func (p *panel) savePractice() {
+func (m *practicePanel) needsRelink() bool {
+	return m.song != nil && m.song.Practice != nil && m.song.Practice.Hash != m.baseline.Hash
+}
+
+func (p *panel) savePractice() bool {
 	m := p.practice
 	if !p.muted {
 		m.hint = "m Mute before saving"
-		return
+		return false
 	}
 	if m.readOnly {
 		m.hint = "Saved settings unreadable"
-		return
+		return false
 	}
-	v := library.Practice{Hash: m.track.Hash, Frames: m.track.Len(), Settings: m.settings, Sections: m.sections}
-	if song := p.practiceSong(); song != nil {
-		if song.Practice != nil && song.Practice.Hash != v.Hash && !m.replace {
-			m.replace = true
-			m.hint = "Replace song WAV link? y / n"
-			return
-		}
+	v := m.baseline
+	v.Settings, v.Sections = m.settings, m.sections
+	if song := p.draftSong(); song != m.song {
+		m.hint = "Not saved · song changed"
+		return false
+	} else if song != nil {
 		s := p.browser.session
 		show := s.Show
 		show.Songs = slices.Clone(show.Songs)
@@ -173,29 +238,37 @@ func (p *panel) savePractice() {
 		show.Songs[s.SongIndex-1].BPM = m.settings.BPM
 		if err := s.SaveShow(show); err != nil {
 			m.hint = "Song save failed"
-			return
+			return false
 		}
-		m.song = p.practiceSong()
+		m.song = p.draftSong()
 		m.hint = "Saved to " + song.Name
 	} else {
-		if m.standalone == nil {
-			m.standalone = &v
-		} else {
-			m.standalone.Settings, m.standalone.Sections = m.settings, m.sections
-		}
-		if err := m.standalone.Save(); errors.Is(err, library.ErrStateChanged) {
-			m.hint = "Not saved · settings changed · o Open"
-			return
+		if err := v.Save(); errors.Is(err, library.ErrStateChanged) {
+			m.hint = "Not saved · settings changed"
+			return false
 		} else if err != nil {
 			m.hint = "Practice save failed"
-			return
+			return false
 		}
 		m.hint = "Saved for this WAV"
+	}
+	m.baseline = v
+	return true
+}
+
+func (m *practicePanel) editText(msg tea.Msg) {
+	if m.naming != 0 {
+		m.path, m.hint = m.input.editName(m.path, msg)
+	} else {
+		m.path = m.input.edit(m.path, msg, 4096)
 	}
 }
 
 func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	k, m := shortcut(msg), p.practice
+	if !msg.IsRepeat || k != m.heldEdit {
+		m.heldEdit = ""
+	}
 	if k == "ctrl+c" {
 		p.closePractice()
 		return p.quitAmp()
@@ -203,7 +276,7 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.typing {
 		switch k {
 		case "esc":
-			m.typing, m.naming = false, 0
+			m.typing, m.naming, m.hint = false, 0, ""
 		case "enter":
 			if msg.IsRepeat || strings.TrimSpace(m.path) == "" {
 				return p, nil
@@ -214,22 +287,16 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					m.hint = "Use a shorter printable name"
 					return p, nil
 				}
+				m.rememberEdit(k)
 				m.sections[m.naming-1] = &library.Section{Name: name, Settings: m.settings}
 				m.typing, m.naming, m.path = false, 0, ""
-				m.hint = "Section added · s Save"
+				m.hint = "Section added · Ctrl+Z Undo · s Save"
 				return p, nil
 			}
 			m.typing = false
-			// Release the last decoded track before loading another. An
-			// unsuccessful open must not leave the wrong backing armed.
-			m.track = nil
-			return p, p.beginPractice(true)
+			return p.guardPractice("Open WAV", panel.openPracticeWAV)
 		default:
-			limit := 4096
-			if m.naming != 0 {
-				limit = 96
-			}
-			m.path = m.input.edit(m.path, msg, limit)
+			m.editText(msg)
 		}
 		return p, nil
 	}
@@ -244,9 +311,10 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.deleting {
 		m.deleting = false
-		if k == "1" || k == "2" || k == "3" {
+		if (k == "1" || k == "2" || k == "3") && m.sections[k[0]-'1'] != nil {
+			m.rememberEdit(k)
 			m.sections[k[0]-'1'] = nil
-			m.hint = "Section cleared · s Save"
+			m.hint = "Slot cleared · Ctrl+Z Undo · s Save"
 		}
 		return p, nil
 	}
@@ -258,10 +326,15 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if k == "esc" || k == "ctrl+p" || k == "q" {
-		p.closePractice()
 		if k == "q" {
 			return p.requestQuit(false)
 		}
+		p.closePractice()
+		return p, nil
+	}
+	if k == "X" || k == "shift+x" {
+		p.clearPeaks()
+		m.hint = "Peaks cleared"
 		return p, nil
 	}
 	if m.job != nil {
@@ -272,17 +345,26 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.typing, m.path, m.input = true, "", fieldInput{}
 		return p, nil
 	}
+	if k == "s" && (m.track != nil || p.practiceUnsaved()) {
+		if p.muted && m.needsRelink() {
+			m.replace = true
+			m.hint = "Replace song WAV link? y / n"
+		} else {
+			p.savePractice()
+		}
+		return p, nil
+	}
 	if m.track == nil {
 		return p, nil
 	}
 	s := &m.settings
 	switch k {
+	case "ctrl+z", "ctrl+y":
+		p.restorePractice(k)
 	case "tab", "shift+tab":
 		m.options = !m.options
 	case "u":
 		p.mute(false)
-	case "s":
-		p.savePractice()
 	case "delete":
 		if p.muted {
 			m.deleting = true
@@ -298,6 +380,9 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		if section := m.sections[i]; section != nil {
 			m.stop()
+			if m.settings != section.Settings {
+				m.rememberEdit(k)
+			}
 			m.settings = section.Settings
 			m.frame = m.settings.A
 			m.hint = section.Name
@@ -321,8 +406,11 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if k == "," {
 			delta = -1
 		}
-		s.Volume = max(-60, min(0, s.Volume+delta))
-		m.player.SetVolume(s.Volume)
+		if volume := max(-60, min(0, s.Volume+delta)); volume != s.Volume {
+			m.rememberEdit(k)
+			s.Volume = volume
+			m.player.SetVolume(s.Volume)
+		}
 	case "up", "down":
 		before := p.ampState()
 		delta := 1
@@ -355,6 +443,7 @@ func (m *practicePanel) edit(k string) {
 			return
 		}
 		m.stop()
+		m.rememberEdit(k)
 		m.settings.Transpose = next
 		return
 	case "left", "right", "shift+left", "shift+right", "pgup", "pgdown", "home", "end", "a", "b", "l", "r", "-", "+", "=", "c", "[", "]", "g", "t", "h", "d":
@@ -362,6 +451,7 @@ func (m *practicePanel) edit(k string) {
 	default:
 		return
 	}
+	before := m.snapshotEdit()
 	s, n := &m.settings, m.track.Len()
 	switch k {
 	case "left", "right", "shift+left", "shift+right", "pgup", "pgdown":
@@ -446,6 +536,12 @@ func (m *practicePanel) edit(k string) {
 	if !s.Loop || s.Speed >= 100 {
 		s.Step = 0
 	}
+	if before.settings != *s {
+		m.pushEdit(k, before)
+		if k == "r" {
+			m.hint = "Loop reset · Ctrl+Z Undo"
+		}
+	}
 }
 
 func (m *practicePanel) meter() string {
@@ -460,10 +556,35 @@ func frameTime(frame int) string {
 	return fmt.Sprintf("%02d:%02d.%03d", ms/60000, ms/1000%60, ms%1000)
 }
 
+// Put the cursor on its own row so it never hides a marker. Even the
+// shortest loop on a ten-minute track gets two distinct endpoints.
+func practiceTimeline(w, pos, frames int, s practice.Settings) (string, string) {
+	column := func(frame int) int {
+		return int((int64(frame)*int64(w-1) + int64(frames/2)) / int64(frames))
+	}
+	a := min(w-2, column(s.A))
+	b := max(a+1, column(s.B))
+	cursor := column(pos)
+	if pos == s.A {
+		cursor = a
+	} else if pos == s.B {
+		cursor = b
+	}
+	span := "─"
+	if s.Loop {
+		span = "━"
+	}
+	return strings.Repeat(" ", cursor) + "▼",
+		strings.Repeat("·", a) + "A" + strings.Repeat(span, b-a-1) + "B" + strings.Repeat("·", w-1-b)
+}
+
 func (p panel) practiceLines(w int, state string) []string {
 	m := p.practice
 	title := "Practice"
-	if song := p.practiceSong(); song != nil {
+	if p.practiceUnsaved() {
+		title += " *"
+	}
+	if song := p.draftSong(); song != nil {
 		title += " · " + song.Name
 	}
 	lines := []string{state + "  " + title}
@@ -478,16 +599,19 @@ func (p panel) practiceLines(w int, state string) []string {
 		hint = "Preparing · m Cancel"
 	}
 	if m.track == nil {
+		if p.practiceUnsaved() && m.job == nil {
+			return append(lines, "Stopped · WAV not loaded", m.name, hint, "s Save edits   o Open WAV   Esc Back")
+		}
 		return append(lines, "o Open local WAV", "44.1 / 48 kHz · mono or stereo", "PCM16 / PCM24 / float32 · max 10m", hint, "Esc Back")
 	}
 	v, s := m.player.Status(), m.settings
-	pos, speed, status := m.frame, s.Speed, "Paused"
+	pos, speed, status := m.frame, s.Speed, "Stopped"
 	if v.Speed != 0 {
 		pos = v.Frame
 	}
 	if v.Playing {
 		speed = v.Speed
-		status = fmt.Sprintf("Pass %d", v.Lap)
+		status = "Playing"
 	}
 	if v.Counting {
 		status = "Count-in"
@@ -495,20 +619,35 @@ func (p panel) practiceLines(w int, state string) []string {
 	if v.Paused {
 		status = "Paused"
 	}
-	if clip := p.clipHint(); clip != "" {
-		status = "CLIP " + clip
-	} else if v.Limited {
-		status = "LIMIT"
-		if v.Mix.Frames > 0 {
-			status = fmt.Sprintf("LIMIT %.2f%%", 100*float64(v.Mix.LimitedFrames)/float64(v.Mix.Frames))
-			if v.Mix.LimitedFrames > 0 && v.Mix.LimitedFrames*10000 < v.Mix.Frames {
-				status = "LIMIT <0.01%"
-			}
+	if m.job != nil {
+		status = "Preparing"
+	}
+	timing := frameTime(pos) + " / " + frameTime(m.track.Len())
+	if v.Playing {
+		pass := fmt.Sprintf(" Pass %d", v.Lap)
+		if len(status+pass+" "+timing) <= w {
+			status += pass
+		} else if short := fmt.Sprintf(" #%d", v.Lap); len(status+short+" "+timing) <= w {
+			status += short
 		}
 	}
-	lines = append(lines, cleanLabel(m.track.Name), fmt.Sprintf("%s / %s  %s", frameTime(pos), frameTime(m.track.Len()), status),
-		fmt.Sprintf("A%s B%s %s z/x %+dst", frameTime(s.A), frameTime(s.B), on(s.Loop), s.Transpose),
-		fmt.Sprintf("%d%%  +%d%%/lap  %d BPM  Count %s", speed, s.Step, s.BPM, on(s.CountIn)),
+	lines = append(lines, status+" "+timing)
+	// At ten rows, warnings take the filename's place, never transport
+	// state or controls. Reserve the same rows across play/pause cycles.
+	warn := p.practiceWarning(v)
+	if p.height > 10 {
+		lines = append(lines, m.name)
+	} else if warn == "" {
+		warn = m.name
+	}
+	lines = append(lines, warn)
+	if p.height >= 14 {
+		cursor, bar := practiceTimeline(w, pos, m.track.Len(), s)
+		lines = append(lines, cursor, bar)
+	}
+	lines = append(lines,
+		fmt.Sprintf("A %s B %s %s z/x %+dst", frameTime(s.A), frameTime(s.B), on(s.Loop), s.Transpose),
+		fmt.Sprintf("%d%% +%d%%/lap  [] %d BPM  Count %s", speed, s.Step, s.BPM, on(s.CountIn)),
 		practiceLevels(p.output, s.Volume, v.Mix))
 	if m.options {
 		var slots []string
@@ -519,12 +658,30 @@ func (p panel) practiceLines(w int, state string) []string {
 			}
 			slots = append(slots, fmt.Sprintf("%d %s", i+1, name))
 		}
-		lines = append(lines, strings.Join(slots, "  ")+"  Del Clear", fmt.Sprintf("c Count h %s  g Step t %d%%  s Save", m.meter(), s.Goal()), "↑↓ Guitar  , . Track  [ ] BPM")
+		lines = append(lines, strings.Join(slots, "  ")+"  Del Clear", fmt.Sprintf("c Count h %s  g Step t %d%%  s Save", m.meter(), s.Goal()))
 	} else {
-		lines = append(lines, "Space Play/Pause  u Live  m Mute", "←→ Seek  a b Mark  l Loop  Home A", "- + Speed   o Open   Esc Back")
+		lines = append(lines, "←→ Seek  a b Mark  l Loop  Home A", "- + Speed   o Open   s Save")
 	}
+	if p.height >= 15 {
+		lines = append(lines, "Shift+←→ 0.1s   PgUp/PgDn 10s")
+	}
+	if p.height >= 12 {
+		lines = append(lines, "Ctrl+Z Undo  Ctrl+Y Redo · mutes")
+	}
+	transport := "Space Play"
+	switch {
+	case p.muted:
+		transport = "u Live → Space"
+	case v.Paused:
+		transport = "Space Resume"
+	case v.Playing:
+		transport = "Space Pause"
+	case m.job != nil:
+		transport = "Preparing"
+	}
+	lines = append(lines, transport+"  m Mute  Tab Esc Back")
 	if hint == "" {
-		hint = "Tab Controls · d Delay fixed"
+		hint = "d Delay fixed · r Reset loop"
 		if s.FollowDelay {
 			hint = practiceDelayHint(p.controls.Settings().FX.Delay, s.BPM*speed, p.controls.DelayTempo(), v.Playing && !v.Paused)
 		}
@@ -535,13 +692,13 @@ func (p panel) practiceLines(w int, state string) []string {
 func practiceLevels(guitar, track int, m practice.MixStatus) string {
 	switch {
 	case m.LowerGuitar:
-		return fmt.Sprintf("Guitar %+d Track %+d · Lower guitar", guitar, track)
+		return fmt.Sprintf("↑↓G%+d ,.T%+d dB · Lower guitar", guitar, track)
 	case m.Frames > 0 && m.TrackDB < track:
-		return fmt.Sprintf("G%+d T%+d  %d%% free · Try T%+d dB", guitar, track, m.FreePercent, m.TrackDB)
+		return fmt.Sprintf("↑↓G%+d ,.T%+d %d%% free · Try T%+ddB", guitar, track, m.FreePercent, m.TrackDB)
 	case m.Frames > 0:
-		return fmt.Sprintf("Guitar %+d Track %+d dB · %d%% free", guitar, track, m.FreePercent)
+		return fmt.Sprintf("↑↓G%+d ,.T%+d dB · %d%% free", guitar, track, m.FreePercent)
 	default:
-		return fmt.Sprintf("Guitar %+d dB  Track %+d dB", guitar, track)
+		return fmt.Sprintf("↑↓ Guitar %+d dB  , . Track %+d dB", guitar, track)
 	}
 }
 

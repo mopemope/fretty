@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Keep destinations in fixed positions even if availability changes.
@@ -15,6 +16,16 @@ const (
 
 func (p panel) hasTones() bool {
 	return p.demoTick != nil || p.amp != nil || p.browser != nil && p.browser.original.Rig != nil && !p.browser.session.Offline
+}
+
+func (p panel) tonesLabel() string {
+	if p.amp != nil && p.amp.Disabled != "" {
+		if strings.Contains(p.amp.Disabled, "--diagnostics") {
+			return "Tones locked · Diagnostics"
+		}
+		return "Tones locked · " + strings.TrimSpace(p.amp.Disabled)
+	}
+	return "Tones"
 }
 
 const (
@@ -38,7 +49,7 @@ func (p panel) menuChoices() []menuChoice {
 	p.menuOpen = false
 	var items []menuChoice
 	if p.hasTones() {
-		items = append(items, menuChoice{id: menuNAM, label: "Tones"})
+		items = append(items, menuChoice{id: menuNAM, label: p.tonesLabel()})
 	}
 	last := menuLibrary
 	if p.demoTick != nil {
@@ -202,9 +213,7 @@ func (p panel) menuLines(w int, state string) []string {
 	total := len(items)
 	lines := []string{fmt.Sprintf("Go to  %d/%d  %s  m Mute", index+1, total, state)}
 	lines = append(lines, p.recordingLines(w)...)
-	if hint := p.clipHint(); hint != "" {
-		lines = append(lines, "CLIP "+hint)
-	}
+	lines = p.appendWarning(lines)
 	var note []string
 	if p.menuIndex == menuLibrary && p.browser == nil {
 		note = []string{"Needs Rig + --library", "Offline: fretty tui --library", "fretty tui --rig PATH --library"}
