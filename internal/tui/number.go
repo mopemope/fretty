@@ -145,7 +145,7 @@ func (e editor) fxNumber(v *dsp.FX) numberField {
 			n := integer("Release ms", &c.Release, dsp.MinCompressorReleaseMS, dsp.MaxCompressorReleaseMS)
 			n.step = 10
 			return n
-		case 5:
+		case 6:
 			return integer("Makeup dB", &c.Makeup, -dsp.MaxMakeupDB, dsp.MaxMakeupDB)
 		}
 	case chorusPage:

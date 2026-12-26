@@ -170,8 +170,10 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		if m.chain != nil {
 			if !enabled && !m.chain.muted {
 				for i := range m.chain.stages {
-					m.chain.stages[i].resetIR()
+					m.chain.stages[i].resetFilters()
 				}
+				m.chain.master.muteMaster(plan)
+				m.chain.right.master.muteMaster(plan)
 				if m.OversampleDelay() > 0 {
 					m.chain.resetOversampling()
 				}

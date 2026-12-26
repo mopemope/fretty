@@ -18,6 +18,7 @@ func TestFXBank(t *testing.T) {
 	first.Slots[0].Delay.Sync = "1/8."
 	first.Slots[0].Delay.TimeMS = 441
 	first.Slots[0].Compressor.Makeup = -6
+	first.Slots[0].Compressor.Smooth = true
 	first.Slots[0].Chorus.Width = 85
 	if err := SaveFXPresets(empty, first); err != nil {
 		t.Fatal(err)

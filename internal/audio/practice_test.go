@@ -67,6 +67,13 @@ func TestPracticeRoute(t *testing.T) {
 	if !bytes.Equal(out, make([]byte, len(out))) {
 		t.Fatal("mute")
 	}
+	mono.ToggleTuner()
+	r.backing.Stop()
+	mono.SetMuted(false)
+	r.data(out, in, 128)
+	if !bytes.Equal(out, bytes.Repeat(pcm(.125, .125), 128)) {
+		t.Fatal("release leaked into unmute")
+	}
 }
 
 func TestPracticeRouteDelay(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/mopemope/fretty/internal/config"
@@ -207,6 +208,49 @@ func (probe *route) measureBudget(ctx context.Context, b *dsp.Mono, halted func(
 	return probe.runBudget(ctx, b, halted, nil)
 }
 
+// A repeating 750 Hz tone can bypass the independent peak tracker.
+// For Tone Down on either side, use a six-string strum on the last
+// trial. Each half second includes a release and a 50 ms rest so the
+// probe measures repeated attacks, acquisition and sustained tracking.
+var budgetStrum = sync.OnceValue(func() []uint32 {
+	const length = 48000 / 2
+	signal := make([]uint32, length)
+	for i := range length - 2400 {
+		var v float64
+		for stringIndex, hz := range [...]float64{98, 123.5, 147, 196, 247, 392} {
+			at := i - stringIndex*480
+			if at < 0 {
+				break
+			}
+			for harmonic := 1; harmonic <= 6; harmonic++ {
+				v += .03 / float64(harmonic) * math.Sin(2*math.Pi*hz*float64(harmonic*at)/48000)
+			}
+		}
+		v *= min(1, float64(length-2400-i)/480)
+		signal[i] = math.Float32bits(float32(v))
+	}
+	return signal
+})
+
+func probeToneDown(m *dsp.Mono) bool {
+	if m == nil {
+		return false
+	}
+	p := m.Settings().Pitch
+	return p.Mix > 0 && (p.Semitones == -1 || p.Semitones == -2)
+}
+
+func (probe *route) fillStrum(in []byte, signal []uint32, pos int) int {
+	for i := probe.channel * 4; i < len(in); i += probe.channels * 4 {
+		binary.NativeEndian.PutUint32(in[i:], signal[pos])
+		pos++
+		if pos == len(signal) {
+			pos = 0
+		}
+	}
+	return pos
+}
+
 func (probe *route) runBudget(ctx context.Context, b *dsp.Mono, halted func() bool, yield func()) (bool, error) {
 	n := len(probe.scratch)
 	a := probe.active.Load()
@@ -227,7 +271,12 @@ func (probe *route) runBudget(ctx context.Context, b *dsp.Mono, halted func() bo
 	// Nearest-rank p99 <= half a period and no missed deadline.
 	period := time.Second * time.Duration(n) / 48000
 	yieldEvery := (overlapSamples + n - 1) / n
-	for range budgetTrials {
+	for trial := range budgetTrials {
+		var strum []uint32
+		if trial == budgetTrials-1 && (probeToneDown(a) || probeToneDown(b)) {
+			strum = budgetStrum()
+		}
+		pos := 0
 		if c != nil {
 			c.pos = -warmup
 		}
@@ -240,6 +289,9 @@ func (probe *route) runBudget(ctx context.Context, b *dsp.Mono, halted func() bo
 			}
 			if ctx.Err() != nil || halted() {
 				return false, nil
+			}
+			if strum != nil {
+				pos = probe.fillStrum(in, strum, pos)
 			}
 			// After priming, measure full overlap on every block.
 			if c != nil {

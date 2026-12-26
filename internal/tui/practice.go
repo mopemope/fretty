@@ -634,7 +634,7 @@ func (p panel) practiceLines(w int, state string) []string {
 	lines = append(lines, status+" "+timing)
 	// At ten rows, warnings take the filename's place, never transport
 	// state or controls. Reserve the same rows across play/pause cycles.
-	warn := p.practiceWarning(v.Limited)
+	warn := p.practiceWarning(v)
 	if p.height > 10 {
 		lines = append(lines, m.name)
 	} else if warn == "" {
@@ -648,7 +648,7 @@ func (p panel) practiceLines(w int, state string) []string {
 	lines = append(lines,
 		fmt.Sprintf("A %s B %s %s z/x %+dst", frameTime(s.A), frameTime(s.B), on(s.Loop), s.Transpose),
 		fmt.Sprintf("%d%% +%d%%/lap  [] %d BPM  Count %s", speed, s.Step, s.BPM, on(s.CountIn)),
-		fmt.Sprintf("↑↓ Guitar %+d dB  , . Track %+d dB", p.output, s.Volume))
+		practiceLevels(p.output, s.Volume, v.Mix))
 	if m.options {
 		var slots []string
 		for i, slot := range m.sections {
@@ -687,6 +687,19 @@ func (p panel) practiceLines(w int, state string) []string {
 		}
 	}
 	return append(lines, hint)
+}
+
+func practiceLevels(guitar, track int, m practice.MixStatus) string {
+	switch {
+	case m.LowerGuitar:
+		return fmt.Sprintf("↑↓G%+d ,.T%+d dB · Lower guitar", guitar, track)
+	case m.Frames > 0 && m.TrackDB < track:
+		return fmt.Sprintf("↑↓G%+d ,.T%+d %d%% free · Try T%+ddB", guitar, track, m.FreePercent, m.TrackDB)
+	case m.Frames > 0:
+		return fmt.Sprintf("↑↓G%+d ,.T%+d dB · %d%% free", guitar, track, m.FreePercent)
+	default:
+		return fmt.Sprintf("↑↓ Guitar %+d dB  , . Track %+d dB", guitar, track)
+	}
 }
 
 func practiceDelayHint(d dsp.Delay, bpm100, session int, playing bool) string {

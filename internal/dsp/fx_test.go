@@ -63,7 +63,7 @@ func TestCompressorResponse(t *testing.T) {
 }
 
 func TestFXBlockBoundaries(t *testing.T) {
-	fx := FX{Compressor: Compressor{true, -18, 3, 5, 80, 0}, Chorus: Chorus{Enabled: true, Rate: 1.5, Depth: 60, Mix: .4}, Delay: Delay{Enabled: true, TimeMS: 15, Feedback: .6, Mix: .3}}
+	fx := FX{Compressor: Compressor{Enabled: true, Threshold: -18, Ratio: 3, Attack: 5, Release: 80}, Chorus: Chorus{Enabled: true, Rate: 1.5, Depth: 60, Mix: .4}, Delay: Delay{Enabled: true, TimeMS: 15, Feedback: .6, Mix: .3}}
 	a, b := fxProcessor(t, fx), fxProcessor(t, fx)
 	x := tone(12000)
 	clear(x[5000:])
@@ -298,7 +298,7 @@ func TestFXProbe(t *testing.T) {
 }
 
 func TestGainReductionMeter(t *testing.T) {
-	m := fxProcessor(t, FX{Compressor: Compressor{true, -20, 2, 1, 10, 6}})
+	m := fxProcessor(t, FX{Compressor: Compressor{Enabled: true, Threshold: -20, Ratio: 2, Attack: 1, Release: 10, Makeup: 6}})
 	loud := make([]float32, 2400)
 	for i := range loud {
 		loud[i] = 1
@@ -351,8 +351,8 @@ func TestFXBypassDuringAB(t *testing.T) {
 		name        string
 		active, off FX
 	}{
-		{"Compressor", FX{Compressor: Compressor{true, 0, 1, 1, 10, 0}}, FX{Compressor: Compressor{false, 0, 1, 1, 10, 12}}},
-		{"Detector", FX{Compressor: Compressor{true, -24, 4, 2, 10, 0}}, FX{Compressor: Compressor{false, 0, 1, 1, 10, 0}}},
+		{"Compressor", FX{Compressor: Compressor{Enabled: true, Ratio: 1, Attack: 1, Release: 10}}, FX{Compressor: Compressor{Ratio: 1, Attack: 1, Release: 10, Makeup: 12}}},
+		{"Detector", FX{Compressor: Compressor{Enabled: true, Threshold: -24, Ratio: 4, Attack: 2, Release: 10}}, FX{Compressor: Compressor{Ratio: 1, Attack: 1, Release: 10}}},
 		{"Delay", FX{Delay: Delay{Enabled: true, TimeMS: 1, Mix: .8}}, FX{Delay: Delay{TimeMS: 5, Feedback: .95}}},
 		{"Chorus", FX{Chorus: Chorus{Enabled: true, Rate: 2, Depth: 80, Mix: .6}}, FX{Chorus: Chorus{Enabled: false, Rate: .1, Depth: 0, Mix: 0}}},
 	} {

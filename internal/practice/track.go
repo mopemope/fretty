@@ -89,13 +89,10 @@ func Open(ctx context.Context, path string) (*Track, error) {
 			src[i] = max(-1, min(1, x))
 		}
 		if rate != Rate {
-			dst := make([]float32, int((int64(len(src))*160+73)/147))
-			for i := range dst {
-				j := scale(i, 147, 160)
-				frac := float32(i%160*147%160) / 160
-				dst[i] = src[j] + frac*(src[min(j+1, len(src)-1)]-src[j])
+			planes[c], err = resample44100(ctx, src)
+			if err != nil {
+				return nil, err
 			}
-			planes[c] = dst
 		}
 	}
 	if err := ctx.Err(); err != nil {

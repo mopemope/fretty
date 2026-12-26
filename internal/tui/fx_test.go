@@ -271,6 +271,29 @@ func TestFXDirectSelectionAndFocus(t *testing.T) {
 	}
 }
 
+func TestCompressorSmooth(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF5, '2', tea.KeyUp, tea.KeyUp, tea.KeyRight)
+	panelView(t, p, "Smooth  ON")
+	if !p.demoFX.Compressor.Smooth || p.demoFX.Compressor.Makeup != 0 {
+		t.Fatal(p.demoFX)
+	}
+	if !strings.Contains(p.presetSummary(p.demoFX, p.contentWidth()-5), "Smooth") {
+		t.Fatal("preset missing mode")
+	}
+	sendHistoryKey(&p, 'z')
+	if p.demoFX.Compressor.Smooth {
+		t.Fatal("undo")
+	}
+	var d saveChanges
+	f := dsp.FX{Compressor: dsp.Compressor{Enabled: true, Threshold: -10, Ratio: 8, Attack: 3, Release: 30, Makeup: 4, Smooth: true}}
+	d.fxPage(p.editor, "", dsp.FX{}, f)
+	if len(d) != 6 || !strings.Contains(d[4], "Smooth") || !strings.Contains(d[5], "Makeup") {
+		t.Fatal(d)
+	}
+}
+
 func TestFXStepKeys(t *testing.T) {
 	for _, p := range []panel{newDemo(), dirtyAmp(t)} {
 		p.width, p.height = 80, 24
@@ -343,4 +366,15 @@ func TestFXLimitPreservesRedo(t *testing.T) {
 			t.Fatal("no-op lost redo", key, p.demoFX)
 		}
 	}
+}
+
+func TestSmoothNamedPreset(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	p.demoFX.Compressor = dsp.Compressor{Enabled: true, Threshold: -60, Ratio: 20, Attack: 100, Release: 2000, Makeup: 12, Smooth: true}
+	showKeys(&p, tea.KeyF5, '2', 'f', 'n', 'B', 'a', 's', 's', tea.KeyEnter)
+	p.demoFX.Compressor.Smooth = false
+	panelView(t, p, "Bass Smooth")
+	p.fxMenu.bank.Names[0].Compressor = strings.Repeat("夕", 30)
+	panelView(t, p, "… Smooth")
 }

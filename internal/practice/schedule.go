@@ -64,21 +64,25 @@ func (run *Plan) prepareMore(ctx context.Context) {
 // Block pins the same cursor and available passes for the guitar delay
 // and backing mix. A late worker cannot change speed halfway through a block.
 type Block struct {
-	run   *Plan
-	ready int
+	player *Player
+	paused bool
+	run    *Plan
+	ready  int
 }
 
 func (p *Player) Block() Block {
 	run := p.active.Load()
-	if run == nil || run.paused.Load() {
-		return Block{}
+	b := Block{player: p, run: run}
+	if run != nil {
+		b.paused = run.paused.Load()
+		b.ready = int(run.ready.Load())
 	}
-	return Block{run, int(run.ready.Load())}
+	return b
 }
 
 func (b Block) Tempo() dsp.PracticeTempo {
 	run := b.run
-	if run == nil || run.followBPM == 0 {
+	if run == nil || b.paused || run.followBPM == 0 {
 		return dsp.PracticeTempo{}
 	}
 	v := &run.passes[run.index]

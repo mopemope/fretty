@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/practice"
 )
 
 // The bar tracks the latest interval. The number and warning keep the
@@ -173,16 +174,27 @@ func (p panel) warningTitle(title string, w int) string {
 	return title
 }
 
-func (p panel) practiceWarning(limited bool) string {
+func (p panel) practiceWarning(v practice.Status) string {
 	warn := p.levelWarning().short()
-	if warn != "" {
-		if limited {
-			return strong.Render(warn + " · LIMIT Shift+X Clear")
+	if v.Limited {
+		limit := "LIMIT"
+		if m := v.Mix; m.Frames > 0 {
+			if m.LimitedFrames > 0 && m.LimitedFrames*10000 < m.Frames {
+				limit += " <0.01%"
+			} else {
+				limit += fmt.Sprintf(" %.2f%%", 100*float64(m.LimitedFrames)/float64(m.Frames))
+			}
 		}
-		return strong.Render(warn + "  Shift+X Clear peaks")
+		if warn != "" {
+			return strong.Render(warn + " · " + limit + "  ⇧X")
+		}
+		if v.Mix.Frames > 0 && v.Mix.LimitedFrames == 0 {
+			return strong.Render(limit + " · earlier hit")
+		}
+		return strong.Render(limit + " · lower track/guitar")
 	}
-	if limited {
-		return strong.Render("LIMIT · lower track or guitar")
+	if warn != "" {
+		return strong.Render(warn + "  Shift+X Clear peaks")
 	}
 	return ""
 }

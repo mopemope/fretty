@@ -16,4 +16,12 @@ Room and Reverb have first priority within the 8 MiB per-Rig budget for partitio
 
 For Room or Reverb at 16,384 samples or more, the first three FFT partitions cover samples 128–511. The remaining partitions use 512-sample hops. Both sizes spread the sums over 64-frame chunks. Each stereo pair uses the same layout. If the extra buffers exceed the remaining budget after reserving all rooms, the stage keeps 128-sample hops throughout.
 
+On amd64 with AVX2, the FFT tail multiplies and accumulates two complex bins at a time. The portable Go version uses the same partition order. [TestSpectrumSum](../internal/dsp/room_test.go) checks agreement, including the final unpaired bin.
+
+The offline Linux [BenchmarkRoomTiming](../internal/audio/room_linux_test.go) measures elapsed time and thread CPU time on the same blocks during a synthetic stereo overlap. It reports late FFT blocks separately and fails on an unexpected mute or processing error. Run it with a fixed block count to compare trials.
+
+```sh
+GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0 go test -cpu=1 -run '^$' -bench '^BenchmarkRoomTiming$' -benchtime=2000x -count=3 -benchmem ./internal/audio
+```
+
 See [historical convolution benchmarks](history-room-ir.md).

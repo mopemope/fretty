@@ -55,6 +55,7 @@ var fxControls = [...][]string{
 		"Compression above threshold",
 		"How quickly compression starts",
 		"How quickly gain recovers",
+		"Soften gain changes on low notes",
 		"Gain after compression",
 	},
 	{

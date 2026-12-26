@@ -110,11 +110,11 @@ func TestPracticeWarningsAndTransport(t *testing.T) {
 	}
 	p.held.Output = 1
 	panelView(t, p, "Paused", "CLIP POST held")
-	if text := p.practiceWarning(true); !strings.Contains(text, "CLIP POST held · LIMIT") {
+	if text := p.practiceWarning(practice.Status{Limited: true}); !strings.Contains(text, "CLIP POST held · LIMIT") {
 		t.Fatal("backing limit hidden by held peak", text)
 	}
 	p.clearPeaks()
-	if text := p.practiceWarning(true); !strings.Contains(text, "LIMIT") || strings.Contains(text, "CLIP") {
+	if text := p.practiceWarning(practice.Status{Limited: true}); !strings.Contains(text, "LIMIT") || strings.Contains(text, "CLIP") {
 		t.Fatal("backing limit mislabeled", text)
 	}
 }

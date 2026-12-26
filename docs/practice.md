@@ -54,7 +54,13 @@ Practice keeps up to 64 edits for the loaded WAV, including changes to backing v
 
 For loops longer than five seconds, playback can start once the first speed is ready. If the next speed is still being prepared at a loop boundary, the next pass keeps the current speed. Starting again on the same track can reuse the timing calculations for the same markers and speed. Each start uses the current cursor.
 
-**LIMIT** means the stereo sum ran out of headroom. Reduce the backing or guitar level. Check input gain at the interface if PRE clips. The backing bypasses the Rig, including its pitch effects. MIDI cannot start playback or change Rigs in Practice.
+Pause and stop fade the backing out over 2 ms. Pause freezes the position, including any count-in. Resume fades back in at the same position. Mute silences the output immediately.
+
+**LIMIT** stays on if the stereo sum ran out of headroom during this playback. Its percentage counts frames limited on either channel in the last completed half-second of playback or the final shorter window. A frame counts once even if both channels hit the ceiling. A later 0.00% means the latest window was clear. Pause fades are excluded from the count. Check input gain at the interface if PRE clips.
+
+**Free** is the percentage of full-scale amplitude left after the highest guitar and click sample. **G** and **T** show the current guitar and track levels in dB. For **Try T-27dB**, press **,** to lower Track to −27 dB. This suggestion uses the window's highest backing peak before volume and the same gain for both channels. The peaks may occur at different times. The estimate is conservative for that window and cannot predict louder passages or inter-sample peaks. Nothing changes automatically. If the lowest track setting leaves too little room, lower Guitar.
+
+The backing bypasses the Rig, including its pitch effects. MIDI cannot start playback or change Rigs in Practice.
 
 ## Save and recall
 

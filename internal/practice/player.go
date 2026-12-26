@@ -19,12 +19,14 @@ type Plan struct {
 	origin                 int
 	passes                 []pass
 	lead                   []float32
-	loop                   bool
+	loop, started          bool
 	index, pos, lap, count int
+	start                  int
 	volume                 float32
 	target                 atomic.Uint32
 	status                 atomic.Uint64
 	limited                atomic.Bool
+	meter                  mixMeter
 }
 
 func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, error) {
@@ -80,6 +82,7 @@ func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, erro
 	}
 	plan.ready.Store(int32(n))
 	plan.pos = min(plan.passes[0].length-1, scale(frame-a, 100, s.Speed))
+	plan.start = plan.pos
 	plan.volume = gain(s.Volume)
 	plan.target.Store(math.Float32bits(plan.volume))
 	plan.publish()
@@ -88,8 +91,48 @@ func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, erro
 
 func gain(db int) float32 { return float32(math.Pow(10, float64(max(-60, min(0, db)))/20)) }
 
-type Player struct{ active atomic.Pointer[Plan] }
+const fadeFrames = Rate / 500 // 2 ms
+
+type Player struct {
+	active atomic.Pointer[Plan]
+	// Only the callback accesses these. Never retain a stopped track.
+	lastL, lastR float32
+	attenuation  int
+	tail         release
+}
+
+type release struct {
+	l, r float32
+	left int
+}
+
+func (t *release) next() (float32, float32) {
+	if t.left == 0 {
+		return 0, 0
+	}
+	t.left--
+	w := float32(t.left) / fadeFrames
+	return t.l * w, t.r * w
+}
+
+// A seek can replace the plan midway through a stop ramp or between
+// callbacks. Keep only its last sample, never the track or cursor.
+func (p *Player) beginPlan() {
+	left := fadeFrames - p.attenuation
+	if left > 0 && (p.lastL != 0 || p.lastR != 0) {
+		if p.tail.left > 0 {
+			// Another seek during the overlap. Fold both releases into one.
+			w, old := float32(left)/fadeFrames, float32(p.tail.left)/fadeFrames
+			p.lastL, p.lastR = p.lastL*w+p.tail.l*old, p.lastR*w+p.tail.r*old
+			left = fadeFrames
+		}
+		p.tail = release{p.lastL, p.lastR, left}
+	}
+	p.lastL, p.lastR, p.attenuation = 0, 0, 0
+}
+
 type Status struct {
+	Mix                                MixStatus
 	Frame, Speed, Lap                  int
 	Playing, Counting, Limited, Paused bool
 }
@@ -153,7 +196,7 @@ func (run *Plan) snapshot() Status {
 	return Status{
 		Frame: int(x & 0x3fffffff), Speed: int(x >> 32 & 255), Lap: int(x >> 40),
 		Playing: x&(1<<31) != 0, Counting: x&(1<<30) != 0,
-		Limited: run.limited.Load(), Paused: run.paused.Load(),
+		Mix: run.meter.snapshot(), Limited: run.limited.Load(), Paused: run.paused.Load(),
 	}
 }
 
@@ -183,15 +226,22 @@ func (run *Plan) sample(v *pass, ready int) (float32, float32) {
 		return x, x
 	}
 	l, r := t.stereo(v, i)
-	// Keep exact loop length while tapering both edges over 2 ms.
-	f := float32(min(96, i, v.length-1-i)) / 96
+	// Taper both loop edges and the first samples after a seek.
+	f := float32(min(fadeFrames, i-run.start, v.length-1-i)) / fadeFrames
 	run.pos++
 	if run.pos == v.length && run.loop {
-		run.pos = 0
+		run.pos, run.start = 0, 0
 		run.lap++
 		run.index = min(run.index+1, ready-1)
 	}
 	return l * f, r * f
+}
+
+// Silence discards a pending release immediately on mute or interruption.
+// Like Mix, it must be called only by the audio consumer.
+func (p *Player) Silence() {
+	p.tail = release{}
+	p.lastL, p.lastR, p.attenuation = 0, 0, 0
 }
 
 // Mix receives the final stereo guitar path only when audible. The
@@ -201,31 +251,78 @@ func (p *Player) Mix(left, right []float32) {
 }
 
 func (b Block) Mix(left, right []float32) {
-	run := b.run
-	if run == nil {
+	p, run := b.player, b.run
+	if p == nil {
 		return
+	}
+	if run == nil || b.paused {
+		// Ramp the last backing sample to zero without advancing the
+		// cursor, count-in or guitar. A quick resume reverses this ramp.
+		if run == nil && p.lastL == 0 && p.lastR == 0 && p.tail.left == 0 {
+			p.attenuation = 0
+			return
+		}
+		for i := 0; i < len(left) && (p.attenuation < fadeFrames || p.tail.left > 0); i++ {
+			tl, tr := p.tail.next()
+			p.attenuation = min(fadeFrames, p.attenuation+1)
+			w := float32(fadeFrames-p.attenuation) / fadeFrames
+			left[i], right[i], _ = run.addStereo(left[i], right[i], p.lastL*w+tl, p.lastR*w+tr)
+		}
+		if run == nil && p.attenuation == fadeFrames {
+			p.Silence()
+		}
+		return
+	}
+	if !run.started {
+		p.beginPlan()
+		run.started = true
 	}
 	target := math.Float32frombits(run.target.Load())
 	for i := range left {
 		v := &run.passes[run.index]
+		tl, tr := p.tail.next()
 		if run.pos >= v.length {
-			break
+			// A seek to the final few frames can end before the old fade.
+			if p.tail.left == 0 {
+				break
+			}
+			left[i], right[i], _ = run.addStereo(left[i], right[i], tl, tr)
+			continue
 		}
+		counting := run.count < len(run.lead)
 		l, r := run.sample(v, b.ready)
+		if counting && p.tail.left > 0 {
+			// The count-in has no seek taper of its own.
+			f := float32(fadeFrames-p.tail.left) / fadeFrames
+			l, r = l*f, r*f
+		}
 		run.volume += max(-1.0/240, min(1.0/240, target-run.volume))
-		left[i] = run.add(left[i], l*run.volume)
-		right[i] = run.add(right[i], r*run.volume)
+		p.lastL, p.lastR = l*run.volume, r*run.volume
+		p.attenuation = max(0, p.attenuation-1)
+		w := float32(fadeFrames-p.attenuation) / fadeFrames
+		x, y, limited := run.addStereo(left[i], right[i], p.lastL*w+tl, p.lastR*w+tr)
+		run.meter.observe(left[i]+tl, right[i]+tr, l*w, r*w, limited)
+		left[i], right[i] = x, y
+	}
+	if run.pos >= run.passes[run.index].length {
+		run.meter.publish()
 	}
 	run.publish()
 }
-func (run *Plan) add(x, y float32) float32 {
-	const ceiling float32 = 1 - 1.0/(1<<24)
-	if x > ceiling || x < -ceiling {
-		return x
-	}
-	z := max(-ceiling, min(ceiling, x+y))
-	if z != x+y {
+
+func (run *Plan) addStereo(l, r, a, b float32) (float32, float32, bool) {
+	x, left := addTrack(l, a)
+	y, right := addTrack(r, b)
+	if run != nil && (left || right) {
 		run.limited.Store(true)
 	}
-	return z
+	return x, y, left || right
+}
+
+func addTrack(x, y float32) (float32, bool) {
+	if x > ceiling || x < -ceiling {
+		return x, false
+	}
+	z := max(-ceiling, min(ceiling, x+y))
+	return z, z != x+y
 }

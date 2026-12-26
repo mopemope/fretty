@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/practice"
@@ -367,5 +368,41 @@ func TestPracticeRejectedPitchKeepsPlayback(t *testing.T) {
 			t.Fatal("rejected pitch change interrupted playback", shift, before, m.player.Status())
 		}
 		m.stop()
+	}
+}
+
+func TestPracticeLevels(t *testing.T) {
+	m := practice.MixStatus{Frames: 4800, TrackDB: -27, FreePercent: 5}
+	if v := practiceLevels(-8, -18, m); !strings.Contains(v, "5% free · Try T-27dB") {
+		t.Fatal(v)
+	}
+	if v := practiceLevels(-8, -28, m); strings.Contains(v, "Try") {
+		t.Fatal(v)
+	}
+	m.LowerGuitar = true
+	if v := practiceLevels(-8, -18, m); !strings.Contains(v, "Lower guitar") {
+		t.Fatal(v)
+	}
+}
+
+func TestPracticeMixWarning(t *testing.T) {
+	p, _ := practiceScreen(t)
+	p.width, p.height = 38, 10
+	v := practice.Status{Limited: true, Mix: practice.MixStatus{Frames: 24000, TrackDB: -59, FreePercent: 100}}
+	for _, c := range []struct {
+		hits int
+		want string
+	}{{0, "0.00%"}, {1, "<0.01%"}, {120, "0.50%"}, {24000, "100.00%"}} {
+		v.Mix.LimitedFrames = c.hits
+		for _, peak := range []float32{0, 1} {
+			p.held.Output = peak
+			warn := p.practiceWarning(v)
+			if !strings.Contains(warn, "LIMIT "+c.want) || (peak == 1 && !strings.Contains(warn, "CLIP POST held")) || ansi.StringWidth(warn) > 36 {
+				t.Fatal(warn)
+			}
+		}
+	}
+	if levels := practiceLevels(-60, -18, v.Mix); ansi.StringWidth(levels) > 36 || !strings.Contains(levels, "↑↓") || !strings.Contains(levels, ",.") {
+		t.Fatal(levels)
 	}
 }

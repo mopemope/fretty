@@ -61,7 +61,10 @@ func (e editor) hasPreset(f dsp.FX) bool {
 	return selected != (dsp.FX{})
 }
 
-func (e editor) delayModes(f dsp.FX) string {
+func (e editor) presetModes(f dsp.FX) string {
+	if e.page == compressorPage && f.Compressor.Smooth {
+		return " Smooth"
+	}
 	if e.page != delayPage {
 		return ""
 	}
@@ -91,7 +94,7 @@ func (e editor) presetSummary(f dsp.FX, width int) string {
 			pos = "PRE"
 		}
 		base := on(d.Enabled) + " " + length + " " + pos
-		modes := e.delayModes(f)
+		modes := e.presetModes(f)
 		levels := fmt.Sprintf(" FB%.1f%% M%.1f%%", 100*d.Feedback, 100*d.Mix)
 		if len(base+levels+modes) > width {
 			return base + modes
@@ -99,7 +102,12 @@ func (e editor) presetSummary(f dsp.FX, width int) string {
 		return base + levels + modes
 	case compressorPage:
 		c := f.Compressor
-		return fmt.Sprintf("%s %ddB %d:1 %d/%dms %+ddB", on(c.Enabled), c.Threshold, c.Ratio, c.Attack, c.Release, c.Makeup)
+		mode := on(c.Enabled) + e.presetModes(f)
+		full := fmt.Sprintf("%s %ddB %d:1 %d/%dms %+ddB", mode, c.Threshold, c.Ratio, c.Attack, c.Release, c.Makeup)
+		if c.Smooth && len(full) > width {
+			return fmt.Sprintf("%s %ddB %d:1 %+ddB", mode, c.Threshold, c.Ratio, c.Makeup)
+		}
+		return full
 	default:
 		h := f.Chorus
 		if h.Width > 0 {
@@ -358,7 +366,7 @@ func (p panel) fxPresetLines(w int) []string {
 					name := ansi.Truncate(item.name, nameWidth, "…")
 					label = name + strings.Repeat(" ", nameWidth-ansi.StringWidth(name)+2) + label
 				} else {
-					modes := p.delayModes(item.fx)
+					modes := p.presetModes(item.fx)
 					label = ansi.Truncate(item.name, w-5-len(modes), "…") + modes
 				}
 			}
