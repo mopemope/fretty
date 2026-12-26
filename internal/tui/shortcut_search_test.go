@@ -122,8 +122,11 @@ func TestDiagnosticGapInRhythm(t *testing.T) {
 	p.held.Input = 1
 	showKeys(&p, 'u', tea.KeyF10)
 	commandKey(&p, 'o')
-	panelView(t, p, "RHYTHM", "Gap marked", "Live", "CLIP PRE", "WAV error", "Esc Back")
+	panelView(t, p, "RHYTHM", "Gap marked", "Live", "b 4/4", "CLIP PRE", "WAV error", "Esc Back")
 	if marks != 1 || p.muted || p.rhythm == nil {
 		t.Fatal(marks, p.View().Content)
 	}
+	sendLibrary(&p, 'm')
+	commandKey(&p, 'o')
+	panelView(t, p, "Gap marked", "Muted", "b 4/4", "Esc Back")
 }

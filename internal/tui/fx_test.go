@@ -240,3 +240,33 @@ func TestDelayOutputSwitches(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestFXDirectSelectionAndFocus(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF5, tea.KeyUp, tea.KeyUp)
+	panelView(t, p, "Trails", "1–3")
+	showKeys(&p, '3', tea.KeyUp)
+	panelView(t, p, "Width")
+	showKeys(&p, '2', tea.KeyDown, '1')
+	panelView(t, p, "Trails")
+	sendLibrary(&p, tea.KeyF5)
+	panelView(t, p, "Threshold")
+	applyPackMessage(&p, tea.KeyPressMsg{Code: '1', IsRepeat: true})
+	if p.page != compressorPage || p.ampUnsaved() {
+		t.Fatal("navigation repeated or changed sound")
+	}
+	p.width, p.height = 66, 16
+	panelView(t, p, "1–3 FX", "= Value", "0 Default")
+	p.width, p.height = 80, 24
+	showKeys(&p, '3', '3')
+	panelView(t, p, "› Width", "DIGITAL DELAY [1]", "COMPRESSOR [2]", "CHORUS [3]")
+	showKeys(&p, '1', tea.KeyUp, tea.KeyUp, '=', '2', '3', tea.KeyEnter)
+	if p.page != delayPage || p.demoFX.Delay.Mix != .23 {
+		t.Fatal("number entry lost focus", p.demoFX)
+	}
+	showKeys(&p, tea.KeyEsc, tea.KeyF5, '3')
+	if p.field != 0 {
+		t.Fatal("new editor session should start on the switch")
+	}
+}

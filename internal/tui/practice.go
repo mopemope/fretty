@@ -160,6 +160,7 @@ func (p *panel) finishPractice(v practiceResult) {
 		m.track, m.frame, m.options = v.track, 0, false
 		m.undo, m.redo, m.heldEdit = nil, nil, ""
 		m.settings = practice.Default(v.track.Len(), p.click.BPM)
+		m.settings.Meter = p.click.Meter
 		m.readOnly = v.err != nil
 		saved := v.saved
 		if song := p.practiceSong(); song != nil {
@@ -318,7 +319,7 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		p.closePractice()
 		return p, nil
 	}
-	if k == "x" {
+	if k == "X" || k == "shift+x" {
 		p.clearPeaks()
 		m.hint = "Peaks cleared"
 		return p, nil
@@ -414,6 +415,24 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m *practicePanel) edit(k string) {
 	switch k {
+	case "z", "x":
+		if !m.settings.CanTranspose() {
+			m.hint = "Pitch needs A/B loop ≤30s"
+			return
+		}
+		step := 1
+		if k == "z" {
+			step = -1
+		}
+		next := m.settings.Transpose + step
+		if next < -practice.MaxShift || next > practice.MaxShift {
+			m.hint = fmt.Sprintf("Pitch limit ±%d st", practice.MaxShift)
+			return
+		}
+		m.stop()
+		m.rememberEdit(k)
+		m.settings.Transpose = next
+		return
 	case "left", "right", "shift+left", "shift+right", "pgup", "pgdown", "home", "end", "a", "b", "l", "r", "-", "+", "=", "c", "[", "]", "g", "t", "h", "d":
 		m.stop()
 	default:
@@ -468,14 +487,7 @@ func (m *practicePanel) edit(k string) {
 	case "]":
 		s.BPM = min(dsp.MaxBPM, s.BPM+1)
 	case "h":
-		switch s.Meter {
-		case "":
-			s.Meter = "3/4"
-		case "3/4":
-			s.Meter = "6/8"
-		default:
-			s.Meter = ""
-		}
+		s.Meter = dsp.NextMeter(s.Meter)
 		m.hint = "Count-in " + m.meter()
 	case "t":
 		if s.Speed >= 100 {
@@ -503,6 +515,10 @@ func (m *practicePanel) edit(k string) {
 	}
 	if s.Speed >= s.Goal() {
 		s.Target = 0
+	}
+	if s.Transpose != 0 && !s.CanTranspose() {
+		s.Transpose = 0
+		m.hint = "Pitch reset · needs A/B loop ≤30s"
 	}
 	if !s.Loop || s.Speed >= 100 {
 		s.Step = 0
@@ -617,7 +633,7 @@ func (p panel) practiceLines(w int, state string) []string {
 		lines = append(lines, cursor, bar)
 	}
 	lines = append(lines,
-		fmt.Sprintf("A %s  B %s  %s", frameTime(s.A), frameTime(s.B), on(s.Loop)),
+		fmt.Sprintf("A %s B %s %s z/x %+dst", frameTime(s.A), frameTime(s.B), on(s.Loop), s.Transpose),
 		fmt.Sprintf("%d%% +%d%%/lap  [] %d BPM  Count %s", speed, s.Step, s.BPM, on(s.CountIn)),
 		fmt.Sprintf("↑↓ Guitar %+d dB  , . Track %+d dB", p.output, s.Volume))
 	if m.options {

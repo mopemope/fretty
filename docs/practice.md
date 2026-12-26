@@ -7,7 +7,9 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 1. Press **o**, type or paste a local WAV path without quotes and press Enter. Use a regular file, 250 ms to 10 minutes long, mono or stereo, 44.1 or 48 kHz, PCM16, PCM24 or float32. FretTTY decodes the WAV in blocks and keeps the decoded track in memory. A ten-minute stereo track at 48 kHz needs about 220 MiB for the samples. Conversion from 44.1 kHz needs additional temporary memory.
 2. With your output volume low, press **u** to hear your guitar. **Space** starts the backing. It starts at −18 dB for a new track. Preparation can take a moment for long tracks at reduced speeds. Press **m** to cancel and mute.
 3. Press **a** at the start of the phrase. This stops the backing and marks A. Seek to the end, or play on and press **b** to mark B. B must be at least 250 ms after A. The cursor returns to A. Press **Space** to repeat the phrase.
-4. Use **−** or **+** to change speed in five percentage point steps from 50% to 125%. Try 75%, then press **g** for +5 points on each pass up to 100%. Press **c** for a four-beat count-in, then **Space**. The count-in follows the selected speed. The track keeps its original pitch target. Transients can sound different at slower speeds.
+4. Use **−** or **+** to change speed in five percentage point steps from 50% to 125%. Try 75%, then press **g** for +5 points on each pass up to 100%. Press **c** for a one-bar count-in, then **Space**. The count-in follows the selected speed. A new track uses the Rhythm meter until you choose another with **h**. Transients can sound different at slower speeds.
+
+To change key, select a loop of up to 30 seconds and use **z** or **x**. The backing shifts by up to six semitones either way. The guitar, count-in and original file stay unchanged. Preparation runs before playback and caches one stereo excerpt (up to 11 MiB). The loop keeps its length at the selected speed. Listen for changes in sharp drum attacks, especially with large shifts or slow speeds. Switching looping off or extending the loop past 30 seconds resets the shift.
 
 ## Controls
 
@@ -27,8 +29,9 @@ At 14 rows or more, **▼** marks the playback position above a timeline of the 
 | a / b | Mark A or B and enable the loop |
 | l / r | Toggle looping or reset both markers and rewind |
 | Ctrl+Z / Ctrl+Y | Undo or redo a Practice edit. Both mute the guitar and stop the backing before restoring settings, sections and position |
-| x | Clear held peaks without changing the loop or interrupting playback. A backing LIMIT stays visible until the backing stops |
+| Shift+X | Clear held peaks without changing the loop or interrupting playback. A backing LIMIT stays visible until the backing stops |
 | − / + | Change speed while preserving pitch |
+| z / x | Lower or raise the backing loop by one semitone |
 | g | Cycle +5, +10 and off below 100%. Enabling acceleration turns on looping |
 | t | Cycle the speed target in five-point steps above the starting speed through 100%. Use g to enable acceleration |
 | h | Cycle the Practice count-in through 4/4, 3/4 and 6/8. BPM counts quarter notes. In 6/8 the first and fourth eighths are accented |
@@ -43,7 +46,7 @@ At 14 rows or more, **▼** marks the playback position above a timeline of the 
 | s | Save settings while muted |
 | Esc | Stop the backing and return to Amp or Play |
 
-Changing position, markers, speed, tempo, delay follow or count-in stops the backing. Press Space to start again at the configured starting speed. A start outside the active loop goes to A. With looping off, playback continues to the end. The guitar remains audible when pausing or leaving Practice unless muted. Focus loss or a too-small window mutes and closes Practice. Returning focus never restarts playback.
+Changing position, markers, pitch, speed, tempo, delay follow or count-in stops the backing. Press Space to start again at the configured starting speed. A start outside the active loop goes to A. With looping off, playback continues to the end. The guitar remains audible when pausing or leaving Practice unless muted. Focus loss or a too-small window mutes and closes Practice. Returning focus never restarts playback.
 
 Practice keeps up to 64 edits for the loaded WAV, including changes to backing volume and cleared sections. Seeking creates no history entry. Guitar output changes belong to Amp history. Saving keeps the history, so you can undo a saved edit and press **s** to save the correction. Loading a WAV starts a fresh history.
 
@@ -55,9 +58,9 @@ For loops longer than five seconds, playback can start once the first speed is r
 
 ## Save and recall
 
-To keep up to three exercises per WAV or per song, set a loop and press **m**, then **Tab** to see the slots. Choose an empty number, type a name and press **Enter**. Each slot remembers both markers, starting speed, target, step, BPM, delay follow, count-in, meter and backing level. Clear and re-add a slot to change it. Press **s** to persist additions or deletions. The meter only affects the Practice count-in. F10 Rhythm is unchanged.
+To keep up to three exercises per WAV or per song, set a loop and press **m**, then **Tab** to see the slots. Choose an empty number, type a name and press **Enter**. Each slot remembers both markers, starting speed, target, step, BPM, delay follow, count-in, meter, pitch shift and backing level. Clear and re-add a slot to change it. Press **s** to persist additions or deletions. Changing the Practice meter leaves F10 Rhythm unchanged.
 
-Press **m**, then **s**. With no current setlist song, FretTTY saves the markers, loop, speed, acceleration, tempo, delay follow, count-in and backing volume under `$XDG_STATE_HOME/fretty/practice/` (fallback `~/.local/state/fretty/practice/`). Reopening the same WAV restores the settings even after a rename. Guitar gain is an Amp edit.
+Press **m**, then **s**. With no current setlist song, FretTTY saves the markers, loop, speed, acceleration, tempo, delay follow, count-in, meter, pitch shift and backing volume under `$XDG_STATE_HOME/fretty/practice/` (fallback `~/.local/state/fretty/practice/`). Reopening the same WAV restores the settings even after a rename. Guitar gain is an Amp edit.
 
 `Practice *` marks unsaved changes to the current exercise or its sections. Seeking and guitar gain do not change this marker. **Esc** keeps the draft in memory. Return with **Ctrl+P** to continue editing.
 

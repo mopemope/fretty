@@ -1627,7 +1627,14 @@ func (b *browser) lines(w, height int, muted bool) []string {
 				selection = strings.TrimSuffix(label, " ") + star + position
 			}
 		} else if used < available {
-			selection += " " + strconv.Quote(s.RelativePath(e.Path))
+			path := strconv.Quote(s.RelativePath(e.Path))
+			badge := rateBadge(e)
+			room := available - used - 1 - ansi.StringWidth(badge)
+			// Favor the path when the rate matches. Keep warnings visible.
+			if room <= 0 || e.SampleRate == 48000 && ansi.StringWidth(path) > room {
+				badge = ""
+			}
+			selection += " " + badge + path
 		}
 	}
 	q := b.draft.Preset

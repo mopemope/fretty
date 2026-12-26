@@ -46,7 +46,7 @@ func (p panel) layout(lines []string) string {
 	if p.saveNotice == gapMarked && len(lines) > 0 && !slices.ContainsFunc(lines, func(row string) bool {
 		return strings.Contains(row, gapMarked)
 	}) {
-		const mark = "  ✓ Gap marked"
+		const mark = "  Gap marked"
 		if ansi.StringWidth(lines[0]+mark) <= w {
 			lines[0] += mark
 		} else if len(lines) < p.height {

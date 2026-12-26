@@ -88,7 +88,7 @@ func TestPracticeWarningsAndTransport(t *testing.T) {
 	p.width, p.height = 38, 10
 	p.held.Input = 1
 	showKeys(&p, tea.KeyRight, 'b', 'u')
-	panelView(t, p, "Stopped", "CLIP PRE held", "m Mute", "Esc Back", "x Clear peaks", "d Delay fixed")
+	panelView(t, p, "Stopped", "CLIP PRE held", "m Mute", "Esc Back", "Shift+X Clear peaks", "d Delay fixed")
 	sendLibrary(&p, 'd')
 	panelView(t, p, "Stopped", "CLIP PRE held", "m Mute", "Esc Back", "d Follow on")
 	cmd := sendLibrary(&p, ' ')
@@ -104,7 +104,7 @@ func TestPracticeWarningsAndTransport(t *testing.T) {
 	showKeys(&p, ' ')
 	panelView(t, p, "Paused", "CLIP PRE now")
 	before := p.practice.settings
-	sendLibrary(&p, 'x')
+	sendLibrary(&p, 'X')
 	if p.practice.settings != before || !p.practice.player.Status().Paused || strings.Contains(p.View().Content, "CLIP") {
 		t.Fatal("clearing peaks reset the loop or playback", p.View().Content)
 	}

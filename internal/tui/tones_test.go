@@ -367,3 +367,23 @@ func TestRetryManualPath(t *testing.T) {
 		t.Fatal("path retained")
 	}
 }
+
+func TestTonesRateBeforeLoad(t *testing.T) {
+	for _, tc := range []struct{ data, want string }{
+		{`{"sample_rate":44100}`, "44100 Hz · need 48000 Hz"},
+		{`{"sample_rate":48000}`, "48k"},
+		{`{"sample_rate":null}`, "Rate unknown"},
+		{`{"sample_rate":"48000"}`, "Rate unknown"},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "test.nam"), []byte(tc.data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p := ampPanel(dir)
+		deliverAmp(t, &p, sendLibrary(&p, 'o'))
+		panelView(t, p, tc.want, "test.nam")
+		if p.amp.Next != nil || p.chooser.loading {
+			t.Fatal("started load")
+		}
+	}
+}

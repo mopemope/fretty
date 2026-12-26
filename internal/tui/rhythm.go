@@ -61,7 +61,7 @@ func (p *panel) syncRhythm() {
 	if p.drums {
 		p.controls.SetDrums(p.click.BPM, p.click.Pattern, p.click.CountIn)
 	} else {
-		p.controls.SetMetronome(p.click.BPM)
+		p.controls.SetClick(p.click.BPM, p.click.Meter)
 	}
 }
 
@@ -74,6 +74,10 @@ func (p *panel) rhythmKey(key string, repeat bool) {
 			return
 		}
 		drums := key == "d"
+		if drums && dsp.MeterBeats(c.Meter) != 4 {
+			p.editNotice = "Drums need 4/4 · F10 → b"
+			return
+		}
 		p.clicking = !p.clicking || p.drums != drums
 		p.drums = drums
 		if p.rhythm != nil {
@@ -145,6 +149,17 @@ func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
 		if !msg.IsRepeat && r.digits == "" {
 			r.editDrums = !r.editDrums
 		}
+	case "b":
+		if !msg.IsRepeat && r.digits == "" {
+			r.taps = nil
+			p.click.Meter = dsp.NextMeter(p.click.Meter)
+			if p.drums {
+				p.clicking, p.drums, p.resumeBeat = false, false, false
+			}
+			r.editDrums = false
+			p.editNotice = ""
+			p.syncRhythm()
+		}
 	case "c":
 		if !msg.IsRepeat {
 			p.click.CountIn = !p.click.CountIn
@@ -198,8 +213,8 @@ func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
 }
 
 func (p panel) pulse() string {
-	dots := []rune("○○○○")
-	if beat := p.controls.ClickBeat(); beat > 0 {
+	dots := []rune(strings.Repeat("○", dsp.MeterBeats(p.click.Meter)))
+	if beat := p.controls.ClickBeat(); beat > 0 && beat <= len(dots) {
 		dots[beat-1] = '●'
 	}
 	return string(dots)
@@ -214,6 +229,9 @@ func (p panel) rhythmLines(w int, state string) []string {
 		} else {
 			transport = "k Stop click    d Drums"
 		}
+	}
+	if dsp.MeterBeats(c.Meter) != 4 {
+		transport = "k Click · Drums require 4/4"
 	}
 	count := "OFF"
 	if c.CountIn {
@@ -239,7 +257,14 @@ func (p panel) rhythmLines(w int, state string) []string {
 	} else if len(r.taps) > 0 {
 		edit = "Space Tap again   Type BPM + Enter"
 	}
-	lines := []string{accent.Render("RHYTHM") + "   " + state, strong.Render(tempo)}
+	meter := c.Meter
+	if meter == "" {
+		meter = "4/4"
+	}
+	if dsp.MeterBeats(meter) != 4 {
+		tempo = fmt.Sprintf("%d BPM %s · Drums 4/4 only", c.BPM, p.pulse())
+	}
+	lines := []string{accent.Render("RHYTHM") + "   " + state + "  b " + meter, strong.Render(tempo)}
 	if r.digits != "" {
 		lines = append(lines, drumNames[c.Pattern], edit, "Backspace Erase   Space Tap", click+"  "+drums, transport)
 	} else {
@@ -304,6 +329,12 @@ func (p panel) clickLines(w int) []string {
 		}
 		status = fmt.Sprintf("%s resume %d BPM", key, c.BPM)
 	}
+	if dsp.MeterBeats(c.Meter) != 4 {
+		status = fmt.Sprintf("%s %d BPM k Click", c.Meter, c.BPM)
+		if p.clicking {
+			status += " " + p.pulse()
+		}
+	}
 	target, gain := "k", c.GainDB
 	if p.drums {
 		target, gain = "d", c.DrumGainDB
@@ -323,6 +354,9 @@ func (p panel) clickLines(w int) []string {
 		} else {
 			hints += "  Shift+D Next  F10 Rhythm"
 		}
+	}
+	if dsp.MeterBeats(c.Meter) != 4 {
+		hints = "F10 b Meter · Drums 4/4 only"
 	}
 	if ansi.StringWidth(hints) > w {
 		hints = strings.ReplaceAll(hints, "  ", " ")

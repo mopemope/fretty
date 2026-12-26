@@ -323,3 +323,49 @@ func TestPracticeStreamingHash(t *testing.T) {
 		t.Fatal("changed identity", err)
 	}
 }
+
+func TestPracticePitch(t *testing.T) {
+	p, _ := practiceScreen(t)
+	p.click.Meter = "6/8"
+	openPracticeWAV(t, &p, practiceWAV(t, 48000))
+	showKeys(&p, 'x')
+	if p.practice.settings.Transpose != 0 {
+		t.Fatal("whole song")
+	}
+	showKeys(&p, 'l', 'x', 'x', 'z', 's')
+	saved, err := library.LoadPractice(p.practice.track)
+	if err != nil || saved == nil || saved.Settings.Transpose != 1 || saved.Settings.Meter != "6/8" {
+		t.Fatal(saved, err)
+	}
+	showKeys(&p, 'l')
+	if p.practice.settings.Transpose != 0 {
+		t.Fatal("stale pitch")
+	}
+}
+
+func TestPracticeRejectedPitchKeepsPlayback(t *testing.T) {
+	p, _ := practiceScreen(t)
+	openPracticeWAV(t, &p, practiceWAV(t, 48000))
+	sendLibrary(&p, 'u')
+	m := p.practice
+	for _, shift := range []int{0, practice.MaxShift, -practice.MaxShift} {
+		m.settings.Loop = shift != 0
+		m.settings.Transpose = shift
+		play := sendLibrary(&p, ' ')
+		if play == nil {
+			t.Fatal("play", shift)
+		}
+		applyPackMessage(&p, play())
+		m.player.Mix(make([]float32, 256), make([]float32, 256))
+		before := m.player.Status()
+		key := 'x'
+		if shift < 0 {
+			key = 'z'
+		}
+		sendLibrary(&p, key)
+		if !before.Playing || m.player.Status() != before || m.settings.Transpose != shift || m.hint == "" {
+			t.Fatal("rejected pitch change interrupted playback", shift, before, m.player.Status())
+		}
+		m.stop()
+	}
+}

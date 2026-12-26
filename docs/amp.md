@@ -70,7 +70,11 @@ Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp f
 
 ## Digital Delay, Compressor and Chorus
 
-With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Shift+F5 goes back one effect. Press **Space** on any row to toggle the selected effect without leaving the parameter. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The three switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
+With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Shift+F5 goes back one effect.
+
+In the FX editor, press **1** for Delay, **2** for Compressor or **3** for Chorus. Each effect remembers its selected row until you leave the editor. For example, switch from Delay Trails to Chorus Width and press **1** to return to Trails. The number keys still enter values and select preset slots in those dialogs.
+
+Press **Space** on any row to toggle the selected effect without leaving the parameter. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The three switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
 
 Amp shows DLY (Delay), CMP (Compressor) and CHO (Chorus) when space allows. A filled circle means on. The FX cards follow F5 order. The signal path below them shows processing order and follows Delay Position. Short screens use a status row. Numeric fields show sliders and larger screens add dials. While muted, press **0** to reset the selected numeric field to its default. Synced Time is read-only in the editor and shows the same tempo-derived value in Ctrl+K.
 

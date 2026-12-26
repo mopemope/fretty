@@ -81,6 +81,28 @@ func TestPracticeUndoPlaybackAndReload(t *testing.T) {
 	panelView(t, p, "Nothing to redo")
 }
 
+func TestPracticePitchHistoryAndPeakShortcut(t *testing.T) {
+	p, _ := practiceScreen(t)
+	openPracticeWAV(t, &p, practiceWAV(t, 48000))
+	p.width, p.height = 38, 10
+	panelView(t, p, "OFF z/x +0st")
+	showKeys(&p, 'l', 's')
+	p.held.Output = 1
+	sendLibrary(&p, 'x')
+	panelView(t, p, "Practice *", "ON z/x +1st", "CLIP POST held", "Shift+X Clear peaks", "Esc Back")
+	applyPackMessage(&p, tea.KeyPressMsg{Code: 'x', Mod: tea.ModShift})
+	if v := panelView(t, p, "ON z/x +1st", "Peaks cleared", "Esc Back"); strings.Contains(v, "CLIP") {
+		t.Fatal(v)
+	}
+	sendLibrary(&p, tea.KeyTab)
+	sendHistoryKey(&p, 'z')
+	if p.practiceUnsaved() || p.practice.settings.Transpose != 0 {
+		t.Fatal("undo did not restore the saved pitch")
+	}
+	sendHistoryKey(&p, 'y')
+	panelView(t, p, "Practice *", "ON z/x +1st")
+}
+
 func TestPracticeTimeline(t *testing.T) {
 	p, _ := practiceScreen(t)
 	openPracticeWAV(t, &p, practiceWAV(t, 48000))

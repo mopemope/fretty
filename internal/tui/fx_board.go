@@ -104,8 +104,11 @@ func (p panel) fxCards(w int, f dsp.FX) []string {
 		if i == p.page-delayPage {
 			title = "› " + title
 		}
-		card := stageCard(title, labels[i], !enabled[i], i)
 		width := (i+1)*(w-2)/3 - i*(w-2)/3
+		if ansi.StringWidth(title)+4 <= width-2 {
+			title += fmt.Sprintf(" [%d]", i+1)
+		}
+		card := stageCard(title, labels[i], !enabled[i], i)
 		cards = append(cards, card.view(width, steel.Background(knobLights[i])))
 	}
 	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, cards[0], " ", cards[1], " ", cards[2]), "\n")

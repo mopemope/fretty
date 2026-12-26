@@ -40,6 +40,9 @@ type gateState struct {
 }
 
 const gateAttackStep = 0.1
+const gateHysteresis = 5
+
+var gateCloseRatio = float32(linear(gateHysteresis))
 
 // Confirm a peak with a second sample above the lower threshold.
 // Allow a zero crossing between them. No audio is buffered.
@@ -198,7 +201,7 @@ func (e Edit) compile(n int) (*plan, error) {
 		return nil, errors.New("Invalid Gate range")
 	}
 	floor := linear(-float64(g.Range))
-	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - 5), floor, 1 / float64(g.Release*48), g.Hold * 48}
+	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - gateHysteresis), floor, 1 / float64(g.Release*48), g.Hold * 48}
 	m := e.Master
 	if m.DC {
 		// First-order high-pass, 10 Hz.

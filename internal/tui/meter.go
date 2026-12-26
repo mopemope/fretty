@@ -177,9 +177,9 @@ func (p panel) practiceWarning(limited bool) string {
 	warn := p.levelWarning().short()
 	if warn != "" {
 		if limited {
-			return strong.Render(warn + " · LIMIT  x Clear")
+			return strong.Render(warn + " · LIMIT Shift+X Clear")
 		}
-		return strong.Render(warn + "  x Clear peaks")
+		return strong.Render(warn + "  Shift+X Clear peaks")
 	}
 	if limited {
 		return strong.Render("LIMIT · lower track or guitar")
