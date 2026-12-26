@@ -70,6 +70,10 @@ func probeWith(p config.Preset, builder *dsp.RigBuilder) error {
 type Performance struct {
 	OtherInput, OtherOutput int
 	MemoryB, OutputSelected bool
+	// A revert restores the edited sound. Keep the previous comparison
+	// point separately so those edits still need saving.
+	Baseline       *Scene
+	BaselineMemory config.GainMemory
 }
 
 // Evaluate runs on a preparation worker. Only a measured pair returns a

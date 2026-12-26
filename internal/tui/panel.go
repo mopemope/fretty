@@ -422,7 +422,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.midiUnavailable = true
 		if p.browser != nil {
 			for _, b := range p.browser.session.Show.Bindings {
-				if p.ccAccepted[b.CC] && !b.Toggle && heldControl(b.Action) {
+				if p.holding(b) {
 					p.setSwitch(b, false)
 				}
 			}
@@ -442,7 +442,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, p.browser.finishSimilar(msg)
 	case rescanResult:
 		if b := p.browser; b != nil && b == msg.owner && b.rescanning && b.scanID == msg.id {
-			b.finishRescan(msg)
+			return p.finishRescan(msg)
 		}
 		return p, nil
 	case packInfo:
@@ -1600,7 +1600,7 @@ func (p panel) ampLines(w int, state string) []string {
 	if b := p.browser; b != nil && b.tone3000 != nil {
 		return p.libraryWarnings(b.tone3000.lines(), w)
 	}
-	if b := p.browser; b != nil && b.visible && b.pack != nil && b.details == nil {
+	if b := p.browser; b != nil && b.visible && b.pack != nil && b.details == nil && b.exitAction == "" {
 		return p.libraryWarnings(p.packLines(), w)
 	}
 	if b := p.browser; b != nil && (b.visible || b.recallingRigSlot()) && b.switching && !p.quitting {

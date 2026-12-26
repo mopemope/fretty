@@ -85,6 +85,27 @@ func TestDraftConflictWarning(t *testing.T) {
 	}
 }
 
+func TestPackQuitWithDraftDeleteError(t *testing.T) {
+	open, state := draftLibrary(t)
+	p := open()
+	showKeys(&p, 'r', 'A', tea.KeyEnter, tea.KeyF6)
+	files, err := filepath.Glob(filepath.Join(state, "fretty", "library", "*.draft"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	if err := os.Rename(files[0], files[0]+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(files[0], 0700); err != nil {
+		t.Fatal(err)
+	}
+	showKeys(&p, 'q', 'y')
+	panelView(t, p, "Cannot delete draft")
+	if !p.browser.unsaved() || p.quitting {
+		t.Fatal("failed discard lost draft")
+	}
+}
+
 func TestDraftRecovery(t *testing.T) {
 	open, state := draftLibrary(t)
 	p := open()

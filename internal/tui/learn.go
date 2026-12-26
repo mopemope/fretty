@@ -28,11 +28,15 @@ func (p panel) midiHint() string {
 
 func (p panel) holdsSwitch() bool {
 	for _, b := range p.browser.session.Show.Bindings {
-		if p.ccAccepted[b.CC] && !b.Toggle && heldControl(b.Action) {
+		if p.holding(b) {
 			return true
 		}
 	}
 	return false
+}
+
+func (p panel) holding(b library.Binding) bool {
+	return p.ccAccepted[b.CC] && !b.Toggle && heldControl(b.Action)
 }
 
 func (p panel) learnLines() []string {
@@ -332,6 +336,21 @@ func (p *panel) setSwitch(b library.Binding, on bool) {
 		return
 	}
 	edit := p.controls.Settings()
+	if !p.editSwitch(&edit, b, on) {
+		return
+	}
+	if err := p.controls.UpdateLiveEffects(edit); err != nil {
+		p.failureNotice(err.Error())
+	} else {
+		p.edits = ampHistory{}
+		if c := p.chooser; c != nil && c.saveRig && !c.loading {
+			c.changes = p.saveChanges()
+		}
+	}
+}
+
+// Use the same switch polarity for live input and a private Library draft.
+func (p panel) editSwitch(edit *dsp.Edit, b library.Binding, on bool) bool {
 	defaults := edit.FX.WithDefaults()
 	var flag *bool
 	switch b.Action {
@@ -347,7 +366,7 @@ func (p *panel) setSwitch(b library.Binding, on bool) {
 	default:
 		i := int(factoryCC[b.Action]) - 20
 		if i < 0 || i >= len(p.rig.Blocks) {
-			return
+			return false
 		}
 		flag = &edit.Blocks[i].Bypass
 		on = !on
@@ -356,12 +375,8 @@ func (p *panel) setSwitch(b library.Binding, on bool) {
 		on = !*flag
 	}
 	if *flag == on {
-		return
+		return false
 	}
 	*flag = on
-	if err := p.controls.UpdateLiveEffects(edit); err != nil {
-		p.failureNotice(err.Error())
-	} else {
-		p.edits = ampHistory{}
-	}
+	return true
 }

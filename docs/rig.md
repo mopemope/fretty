@@ -24,6 +24,8 @@ Overwriting changes the Rig file’s hash. Reassign Library slots that report **
 
 **Playing** identifies the current sound. **Selected** is the highlighted file. **Unsaved draft** marks changes to the editable Rig. Signal flow separates global processing from stages, shows bypassed stages and groups parallel paths by channel. For [real input](#files-and-playback), F11 opens Rigs from Amp when slot recall is available. Use `v` to preview the draft, `n` to revert and `y` to keep the preview. Use `p` to apply directly. Neither operation saves a file.
 
+When you open Library while holding a momentary MIDI switch, the new draft uses the switch's released setting. Release the pedal before previewing a Rig or a folder variant. Reverting restores the previous Amp sound and its **Unsaved** marker. If the original Amp has pending edits, choose Keep or Revert before quitting. To save those edits, revert first. Folder Variants also protects a pending Library draft.
+
 Leave the device config's model_file empty for presets and Rigs. Use [configured folders](../README.md#configuration-paths) or pass a directory to limit scanning and saving.
 
 ```sh
@@ -37,6 +39,8 @@ These commands run offline. Check [configured folders](../README.md#configuratio
 Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
 
 The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`).
+
+If F5 finds a different set of library folders, the new library has its own Show. Release any held MIDI effect and retry F5 if prompted. For unsaved [Practice](practice.md) changes linked to a song, press **s** to save to the original Show before switching, **d** to discard on switching or **Esc** to stay in the original library.
 
 Each library has one recovery draft. If another session changes it, **No draft backup** means your edits are still in memory. Use **s** to save a valid Rig under a new name before leaving. Undo and discard preserve the other session's draft. If the draft changes while the recovery prompt is open, deleting it requires confirmation of the new draft.
 
