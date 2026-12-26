@@ -122,6 +122,18 @@ For both files in one take, start with **Alt+V**, wait for **REC Mix+DI** and st
 
 On Amp, **Shift+V** starts a separate dry take wherever normal recording is available. Wait for **REC DI**, play a phrase, then press **v** to stop. Leave a little silence for the decay. The normal stop conditions apply, with a 30-second limit. The file ends in `.di.wav` and contains the selected mono input at 48 kHz float32, before software gain, effects and rhythm. The normal **v** recording still captures the stereo mix. Only one take can run at a time.
 
+### Choose takes and Rigs in one session
+
+Run `fretty recording compare` in a terminal, optionally with `--config PATH`. The picker and measurements work offline, even without cgo. The picker never records, uploads, writes rendered WAVs, edits a Rig or changes the DI selected for external tools.
+
+1. Use ↑/↓ to select a recording. Files with the same stem appear together. **Mix only** has no dry signal. **DI only** and **Length mismatch** allow reamping the DI but cannot supply an aligned Mix reference. Set the tempo for synced delay with **[** and **]** before pressing **Enter**. It starts at the saved rhythm tempo or 120 BPM.
+2. Choose a saved Rig with ↑/↓ and **Enter**. The picker scans `rig_dir`, or just the current directory if unset. It renders A at 1× with the saved gains. Select another Rig to render B. Further selections replace only B. **Esc** cancels pending work or returns to the take list. **r** rescans and clears the selection. If a selected recording, Rig or asset changes, rescan and select again.
+3. Compare integrated LUFS, estimated true peak and the count of full-scale samples across both channels before playback trim. A dash means a measurement is unavailable. Low, mid and high differences remove overall RMS gain. They compare B against A on the same performance.
+4. For **Mix + DI**, **m** toggles the paired Mix as the [reference WAV](tone.md#match-a-reference-wav). Each Rig is scored against that target using band balance and crest factor. Smaller distances indicate closer measurements. Use at least 250 ms of audible, unclipped guitar. Drums, click, room effects, clipping and loop-edge fades can affect the result. A difference in performance or recording conditions can change these values even with identical EQ. The picker leaves all settings unchanged.
+5. With two Rigs, **l** toggles loudness matching and **b** toggles blind comparison. Turn blind off to see the candidates or replace B. Follow the [hardware checks](../README.md#play-through-your-own-hardware) before pressing **p**. This opens real stereo output only on Linux with cgo and a device config with an empty `model_file`. Playback starts muted at −18 dB. Use **u** to listen, **c** to switch and **q** to return to the offline picker. Press **q** in the picker to quit.
+
+### Choose paths on the command line
+
 Find the absolute path with `fretty recording list`. You can use the DI for [offline measurement](rig.md#compare-rigs-and-nam-oversampling) or listen through one or two saved Rigs. Replace the example paths below. For listening, follow the [startup checks](../README.md#play-through-your-own-hardware), turn the volume down and leave `model_file` empty. Each TUI command opens **real stereo output only** and starts muted at −18 dB.
 
 ~~~sh

@@ -139,7 +139,13 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	}
 	right := r.right[:frames]
 	var rhythm dsp.RhythmBlock
-	if change == nil && r.room == nil {
+	var backing practice.Block
+	if gen%2 == 0 && change == nil {
+		backing = r.backing.Block()
+	}
+	if tempo := backing.Tempo(); tempo.BPM100 != 0 {
+		ok, muted, rhythm = mono.ProcessPracticeGuitar(samples, right, gen, tempo)
+	} else if change == nil && r.room == nil {
 		ok, muted = mono.ProcessStereoGeneration(samples, right, samples, gen)
 	} else {
 		ok, muted, rhythm = mono.ProcessStereoGuitar(samples, right, samples, gen)
@@ -162,7 +168,7 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	if ok && !muted {
 		rhythm.Mix(samples, right)
 		if gen%2 == 0 && change == nil && !mono.Muted() {
-			r.backing.Mix(samples, right)
+			backing.Mix(samples, right)
 		}
 	}
 	if !ok {

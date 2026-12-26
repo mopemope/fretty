@@ -12,6 +12,9 @@ import (
 // Only the callback mutates the playback cursor. A plan is published once.
 type Plan struct {
 	paused                 atomic.Bool
+	ready                  atomic.Int32
+	cancel                 context.CancelFunc
+	followBPM              int
 	track                  *Track
 	passes                 []pass
 	lead                   []float32
@@ -24,6 +27,9 @@ type Plan struct {
 }
 
 func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if !s.Valid(t.Len()) {
 		return nil, errors.New("Invalid practice settings")
 	}
@@ -35,19 +41,32 @@ func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, erro
 		frame = a
 	}
 	plan := &Plan{track: t, loop: s.Loop, lap: 1}
+	if s.FollowDelay {
+		plan.followBPM = s.BPM
+	}
 	if s.CountIn {
 		plan.lead = dsp.PracticeLeadIn(s.BPM, s.Speed, s.Meter)
 	}
 	for speed := s.Speed; ; speed = min(s.Goal(), speed+s.Step) {
-		p, err := t.schedule(ctx, a, b, speed)
-		if err != nil {
-			return nil, err
-		}
-		plan.passes = append(plan.passes, p)
+		plan.passes = append(plan.passes, pass{speed: speed})
 		if !s.Loop || speed >= s.Goal() || s.Step == 0 {
 			break
 		}
 	}
+	// Prepare short loops up front, since a seek can leave very little
+	// time before the first lap. Longer ramps start with just one pass.
+	n := len(plan.passes)
+	if b-a > 5*Rate {
+		n = 1
+	}
+	for i := range n {
+		v, err := t.cachedPass(ctx, a, b, plan.passes[i].speed)
+		if err != nil {
+			return nil, err
+		}
+		plan.passes[i] = v
+	}
+	plan.ready.Store(int32(n))
 	plan.pos = min(plan.passes[0].length-1, scale(frame-a, 100, s.Speed))
 	plan.volume = gain(s.Volume)
 	plan.target.Store(math.Float32bits(plan.volume))
@@ -63,9 +82,23 @@ type Status struct {
 	Playing, Counting, Limited, Paused bool
 }
 
-func (p *Player) Start(plan *Plan) { p.active.Store(plan) }
-func (p *Player) Stop() Status     { return p.active.Swap(nil).snapshot() }
-func (p *Player) Status() Status   { return p.active.Load().snapshot() }
+func (p *Player) Start(plan *Plan) {
+	p.Stop()
+	if plan != nil && int(plan.ready.Load()) < len(plan.passes) {
+		ctx, cancel := context.WithCancel(context.Background())
+		plan.cancel = cancel
+		go plan.prepareMore(ctx)
+	}
+	p.active.Store(plan)
+}
+func (p *Player) Stop() Status {
+	old := p.active.Swap(nil)
+	if old != nil && old.cancel != nil {
+		old.cancel()
+	}
+	return old.snapshot()
+}
+func (p *Player) Status() Status { return p.active.Load().snapshot() }
 
 // Pause keeps the audio-owned position, including any count-in and
 // acceleration. Resuming never constructs a second playback cursor.
@@ -112,7 +145,7 @@ func (run *Plan) snapshot() Status {
 	}
 }
 
-func (run *Plan) sample(v *pass) (float32, float32) {
+func (run *Plan) sample(v *pass, ready int) (float32, float32) {
 	t, i := run.track, run.pos
 	if run.count < len(run.lead) {
 		x := run.lead[run.count]
@@ -139,7 +172,7 @@ func (run *Plan) sample(v *pass) (float32, float32) {
 	if run.pos == v.length && run.loop {
 		run.pos = 0
 		run.lap++
-		run.index = min(run.index+1, len(run.passes)-1)
+		run.index = min(run.index+1, ready-1)
 	}
 	return l * f, r * f
 }
@@ -147,8 +180,12 @@ func (run *Plan) sample(v *pass) (float32, float32) {
 // Mix receives the final stereo guitar path only when audible. The
 // backing cannot create a full-scale peak or hide existing clipping.
 func (p *Player) Mix(left, right []float32) {
-	run := p.active.Load()
-	if run == nil || run.paused.Load() {
+	p.Block().Mix(left, right)
+}
+
+func (b Block) Mix(left, right []float32) {
+	run := b.run
+	if run == nil {
 		return
 	}
 	target := math.Float32frombits(run.target.Load())
@@ -157,7 +194,7 @@ func (p *Player) Mix(left, right []float32) {
 		if run.pos >= v.length {
 			break
 		}
-		l, r := run.sample(v)
+		l, r := run.sample(v, b.ready)
 		run.volume += max(-1.0/240, min(1.0/240, target-run.volume))
 		left[i] = run.add(left[i], l*run.volume)
 		right[i] = run.add(right[i], r*run.volume)

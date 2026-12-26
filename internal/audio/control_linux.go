@@ -184,12 +184,6 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	if ctx.Err() != nil {
 		return nil
 	}
-	// Only the replacement stream may deliver the previous UI's notice.
-	// Discard it on any startup failure, including a failed device open.
-	var notice *library.SwitchRequest
-	if session != nil {
-		notice, session.RestartNotice = session.RestartNotice, nil
-	}
 	var source riffSource
 	var comparison *tui.Comparison
 	if cfg.Compare != [2]string{} {
@@ -207,11 +201,23 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		if err != nil {
 			return err
 		}
+	} else if cfg.Riff {
+		source = riffCallback
+	}
+	return serveStream(ctx, cfg, in, w, interactive, d, session, mono, start, amp, click, source, comparison)
+}
+
+func serveStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream, amp *ampSession, click *library.ClickSettings, source riffSource, comparison *tui.Comparison) (err error) {
+	// Only the replacement stream may deliver the previous UI's notice.
+	// Discard it on any startup failure, including a failed device open.
+	var notice *library.SwitchRequest
+	if session != nil {
+		notice, session.RestartNotice = session.RestartNotice, nil
+	}
+	if comparison != nil {
 		cfg.InputDB, cfg.OutputDB = 0, -18
 		mono = &dsp.Mono{}
 		mono.SetGains(cfg.InputDB, cfg.OutputDB)
-	} else if cfg.Riff {
-		source = riffCallback
 	}
 	if mono == nil {
 		mono, err = prepareFixed(ctx, cfg, d, checkSingle)

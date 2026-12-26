@@ -16,7 +16,7 @@ type ReferenceInfo struct {
 }
 
 // Reference retains measurements only for the target. No path or target
-// samples are needed after startup. An optional paired DI is CLI-only.
+// samples are needed after startup. An optional paired DI is local only.
 type Reference struct {
 	info    ReferenceInfo
 	target  matchSignal
@@ -37,13 +37,23 @@ func LoadReference(path, dryPath string) (*Reference, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := len(planes[0])
-	ref := &Reference{info: ReferenceInfo{Input: "synthetic", Channels: len(planes), Seconds: float64(n) / recording.Rate}, dry: evaluationRiff()}
+	var dry []float32
 	if dryPath != "" {
-		dry, err := dsp.ReadDI(dryPath)
+		dry, err = dsp.ReadDI(dryPath)
 		if err != nil {
 			return nil, errors.New("Use a 48 kHz mono dry WAV up to 30 seconds.")
 		}
+	}
+	return newReference(stereo{planes[0], planes[len(planes)-1]}, len(planes), dry)
+}
+
+func newReference(out stereo, channels int, dry []float32) (*Reference, error) {
+	n := len(out[0])
+	if n < recording.Rate/4 {
+		return nil, errors.New("Use at least 250 ms for a WAV reference.")
+	}
+	ref := &Reference{info: ReferenceInfo{Input: "synthetic", Channels: channels, Seconds: float64(n) / recording.Rate}}
+	if dry != nil {
 		if len(dry) != n {
 			return nil, errors.New("Use the same start and frame count for the dry and reference WAVs.")
 		}
@@ -55,8 +65,9 @@ func LoadReference(path, dryPath string) (*Reference, error) {
 			return nil, errors.New("Use audible, unclipped dry audio.")
 		}
 		ref.dry, ref.windows, ref.info.Input = dry, w, "paired_di"
+	} else {
+		ref.dry = evaluationRiff()
 	}
-	out := stereo{planes[0], planes[len(planes)-1]}
 	ref.target.m, ref.target.bands = measureTake(out, ref.windows)
 	if !ref.target.usable() {
 		return nil, errors.New("Check the reference WAV for silence, lost playing dynamics or true peaks at or above full scale.")

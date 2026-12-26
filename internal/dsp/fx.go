@@ -90,9 +90,24 @@ func (c *Controls) DelayTempo() int {
 	return 120
 }
 
+const maxDelayFrames = 1500 * 48
+
 func (d Delay) Frames(bpm int) int {
 	if bpm < MinBPM || bpm > MaxBPM {
 		bpm = 120
+	}
+	if d.Sync == "" {
+		return d.TimeMS * 48
+	}
+	n, _ := d.SyncedFrames(bpm * 100)
+	return n
+}
+
+// SyncedFrames uses hundredths of a BPM. A practice speed can move the
+// effective tempo outside the session range without exceeding the delay line.
+func (d Delay) SyncedFrames(bpm100 int) (int, bool) {
+	if bpm100 <= 0 || bpm100 > MaxBPM*125 {
+		return 0, false
 	}
 	sixteenths := 0
 	switch d.Sync {
@@ -105,10 +120,10 @@ func (d Delay) Frames(bpm int) int {
 	case "1/16":
 		sixteenths = 1
 	default:
-		return d.TimeMS * 48
+		return d.TimeMS * 48, false
 	}
-	const framesPerMinute = 48000 * 60
-	return (sixteenths*(framesPerMinute/4) + bpm/2) / bpm
+	n := (sixteenths*(beatUnits*100/4) + bpm100/2) / bpm100
+	return n, n <= maxDelayFrames
 }
 
 // Prime the first repeat and the longest modulated tap. Do not wait for
@@ -143,14 +158,13 @@ func (p *plan) prepareFX(old *plan) {
 		p.buffers = old.buffers
 	}
 	b := &p.buffers
-	const maxFrames = 1500 * 48
 	if d := p.FX.Delay; d.Enabled {
 		if d.Pre && b.pre == nil {
-			b.pre = make([]float32, maxFrames)
+			b.pre = make([]float32, maxDelayFrames)
 		}
 		if !d.Pre && b.post[0] == nil {
 			for i := range b.post {
-				b.post[i] = make([]float32, maxFrames)
+				b.post[i] = make([]float32, maxDelayFrames)
 			}
 		}
 	}
