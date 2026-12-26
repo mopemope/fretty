@@ -12,6 +12,8 @@ import (
 )
 
 type fxPresetMenu struct {
+	preview         *ampState
+	original        bool
 	bank            library.FXBank
 	row             int
 	factory, detail bool
@@ -143,6 +145,10 @@ func (m *fxPresetMenu) count() int {
 
 func (p *panel) fxPresetKey(msg tea.KeyPressMsg) {
 	m, key := p.fxMenu, shortcut(msg)
+	if m.preview != nil {
+		p.previewKey(key)
+		return
+	}
 	if !p.muted || !p.canEditFX() {
 		p.fxMenu = nil
 		return
@@ -208,9 +214,13 @@ func (p *panel) fxPresetKey(msg tea.KeyPressMsg) {
 		if i := int(key[0] - '1'); i < n {
 			m.row = i
 		}
-	case "enter":
+	case "p", "enter":
 		if !p.hasPreset(selected.fx) {
 			m.hint = "Empty slot · s Save"
+			return
+		}
+		if key == "p" {
+			p.beginFXPreview()
 			return
 		}
 		v := p.stageSettings()
@@ -295,6 +305,9 @@ func (p *panel) commitPresets(bank library.FXBank) bool {
 
 func (p panel) fxPresetLines(w int) []string {
 	m := p.fxMenu
+	if m.preview != nil {
+		return p.previewRows(w)
+	}
 	current := p.stageSettings().FX.WithDefaults()
 	selected := p.presetAt(m.row)
 	title := p.pageName() + " · User"
@@ -389,6 +402,15 @@ func (p panel) fxPresetLines(w int) []string {
 	}
 	if m.detail {
 		hint, keys = "Current → Selected", "↑↓ Select   Enter Recall   Esc Back"
+	}
+	if p.hasPreset(selected.fx) {
+		if ansi.StringWidth(hint+"  p Preview") <= w {
+			hint += "  p Preview"
+		} else if m.factory {
+			hint = "←→ User  Read only  p Preview"
+		} else {
+			hint = "←→ Factory  n Name  Del  p Preview"
+		}
 	}
 	if m.hint != "" {
 		hint = m.hint

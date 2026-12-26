@@ -52,7 +52,10 @@ func (p panel) toneDownLabel(space int) string {
 func (p panel) playingFrame(w int, state string) (header, footer, reset, reason string) {
 	title := "FRETTY  Amp"
 	if p.page != 0 {
-		title = p.screenName() + " e Next"
+		title = p.screenName()
+		if p.fxView != fxPedalboard {
+			title += " e Next"
+		}
 	}
 	mode := ""
 	if p.hasEffects {

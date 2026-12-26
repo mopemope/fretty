@@ -17,6 +17,10 @@ func (p panel) canSwitchLiveFX() bool {
 // gain confirmation and undo snapshots as the FX editor.
 func (p *panel) switchLiveFX(key string) {
 	i := int(key[len(key)-1] - '1')
+	p.switchFX(i, key, fmt.Sprintf("Alt+%d", i+1))
+}
+
+func (p *panel) switchFX(i int, key, shortcut string) {
 	before := p.ampState()
 	after := before
 	f := &after.edit.FX
@@ -26,7 +30,7 @@ func (p *panel) switchLiveFX(key string) {
 		step = -1
 	}
 	label := editor{page: delayPage + i}.fxParameter(f, step)
-	if !p.muted && !p.edits.confirmGain(key, fmt.Sprintf("Alt+%d", i+1), before.raisesGain(&after)) {
+	if !p.muted && !p.edits.confirmGain(key, shortcut, before.raisesGain(&after)) {
 		return
 	}
 	if p.applyFXAt(after.edit, i, p.pairs[i]) {
@@ -75,7 +79,16 @@ func (p *panel) applyFX(v dsp.Edit, pair fxPair) bool {
 
 func (p *panel) applyFXAt(v dsp.Edit, index int, pair fxPair) bool {
 	before := p.ampState()
-	if before.edit.FX.WithDefaults() != v.FX.WithDefaults() {
+	if before.edit.FX.WithDefaults() != v.FX.WithDefaults() && !p.publishFX(v) {
+		return false
+	}
+	p.pairs[index] = pair
+	p.remember(before)
+	return true
+}
+
+func (p *panel) publishFX(v dsp.Edit) bool {
+	if p.stageSettings().FX != v.FX {
 		if p.demoTick != nil {
 			if v.FX.Validate() != nil {
 				p.fxNotice("Invalid FX · unchanged")
@@ -87,8 +100,6 @@ func (p *panel) applyFXAt(v dsp.Edit, index int, pair fxPair) bool {
 			return false
 		}
 	}
-	p.pairs[index] = pair
-	p.remember(before)
 	return true
 }
 

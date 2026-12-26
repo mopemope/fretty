@@ -49,16 +49,16 @@ func (m *Mono) ProcessBlock(dst, src []float32) (ok, muted bool) {
 
 // ProcessGeneration shares the block’s tuner snapshot with the PRE tap.
 func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, muted bool) {
+	plan, play := m.blockPlan(m.playback.Load())
 	if m.chain == nil {
-		return m.process(dst, nil, src, generation, m.playback.Load())
+		return m.process(dst, nil, src, generation, play, plan)
 	}
 	// Mono-only consumers (including the offline probe) still exercise both
 	// channels. Average in float64 to avoid overflowing on two finite peaks.
-	play := m.playback.Load()
 	for start := 0; ; start += 512 {
 		end := min(start+512, len(dst))
 		l, r := dst[start:end], m.chain.right.scratch[:end-start]
-		ok, muted = m.process(l, r, src[min(start, len(src)):], generation, play)
+		ok, muted = m.process(l, r, src[min(start, len(src)):], generation, play, plan)
 		if !ok {
 			clear(dst)
 			return false, muted
@@ -108,19 +108,31 @@ func (m *Mono) processStereo(left, right, src []float32, generation uint64, play
 		m.failed = true
 		return false, true
 	}
+	plan, play := m.blockPlan(play)
 	if m.chain == nil {
-		ok, muted = m.process(left, nil, src, generation, play)
+		ok, muted = m.process(left, nil, src, generation, play, plan)
 		copy(right, left)
 		return ok, muted
 	}
-	ok, muted = m.process(left, right, src, generation, play)
+	ok, muted = m.process(left, right, src, generation, play, plan)
 	if !ok {
 		clear(right)
 	}
 	return ok, muted
 }
 
-func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32) (ok, muted bool) {
+// The UI mutes before publishing a preview. If this block sees that new
+// plan, it must not use a stale audible flag. Never adopt an unmute mid-block.
+// Share this snapshot across all chunks of a mono render.
+func (m *Mono) blockPlan(play uint32) (*plan, uint32) {
+	p := m.effects.Load()
+	if play&audible != 0 && m.Muted() {
+		play &^= audible | tempoMask
+	}
+	return p, play
+}
+
+func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32, plan *plan) (ok, muted bool) {
 	if m.failed {
 		clear(dst)
 		return false, true
@@ -128,7 +140,6 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 	m.click.limited = false
 	enabled := play&audible != 0
 	dry := generation%2 != 0 || m.Bypassed()
-	plan := m.effects.Load()
 	if probe := m.learn.Load(); probe != nil && !enabled && !dry && plan == probe.plan && generation == probe.generation {
 		probe.feed(src[:min(len(dst), len(src))])
 	}
