@@ -61,7 +61,21 @@ func (e editor) hasPreset(f dsp.FX) bool {
 	return selected != (dsp.FX{})
 }
 
-func (e editor) presetSummary(f dsp.FX) string {
+func (e editor) delayModes(f dsp.FX) string {
+	if e.page != delayPage {
+		return ""
+	}
+	modes := ""
+	if f.Delay.KeepDry {
+		modes += " Keep Dry"
+	}
+	if f.Delay.Trails {
+		modes += " Trails"
+	}
+	return modes
+}
+
+func (e editor) presetSummary(f dsp.FX, width int) string {
 	if !e.hasPreset(f) {
 		return ""
 	}
@@ -76,7 +90,13 @@ func (e editor) presetSummary(f dsp.FX) string {
 		if d.Pre {
 			pos = "PRE"
 		}
-		return fmt.Sprintf("%s %s %s FB%.1f%% M%.1f%%", on(d.Enabled), length, pos, 100*d.Feedback, 100*d.Mix)
+		base := on(d.Enabled) + " " + length + " " + pos
+		modes := e.delayModes(f)
+		levels := fmt.Sprintf(" FB%.1f%% M%.1f%%", 100*d.Feedback, 100*d.Mix)
+		if len(base+levels+modes) > width {
+			return base + modes
+		}
+		return base + levels + modes
 	case compressorPage:
 		c := f.Compressor
 		return fmt.Sprintf("%s %ddB %d:1 %d/%dms %+ddB", on(c.Enabled), c.Threshold, c.Ratio, c.Attack, c.Release, c.Makeup)
@@ -298,7 +318,7 @@ func (p panel) fxPresetLines(w int) []string {
 			hint = accent.Render(m.hint)
 		}
 		return append(lines, section(fmt.Sprintf("%s  ·  Slot %d", prompt, m.row+1), w),
-			p.presetSummary(fx), focus.Render(m.input.view(m.text, w)), hint, "Enter Save   Esc Cancel")
+			p.presetSummary(fx, w), focus.Render(m.input.view(m.text, w)), hint, "Enter Save   Esc Cancel")
 	}
 	var diff saveChanges
 	if p.hasPreset(selected.fx) {
@@ -315,25 +335,31 @@ func (p panel) fxPresetLines(w int) []string {
 			lines = append(lines, diff...)
 		}
 	} else {
-		summary := p.presetSummary(current)
+		summary := p.presetSummary(current, w-5)
 		if len(summary)+12 <= w {
 			lines = append(lines, section("CURRENT  "+summary, w))
 		} else {
 			lines = append(lines, accent.Render("Now")+"  "+summary)
 		}
 		// Leave room for the longest summary, including units and the slot number.
-		nameWidth := min(24, w-40)
 		for i := range m.count() {
 			item := p.presetAt(i)
-			label := p.presetSummary(item.fx)
+			const minName = 15
+			available := w - 5
+			if item.name != "" {
+				available -= minName + 2
+			}
+			label := p.presetSummary(item.fx, available)
+			nameWidth := min(24, w-7-ansi.StringWidth(label))
 			if label == "" {
 				label = "Empty"
 			} else if item.name != "" {
-				if nameWidth >= 15 {
+				if nameWidth >= minName {
 					name := ansi.Truncate(item.name, nameWidth, "…")
 					label = name + strings.Repeat(" ", nameWidth-ansi.StringWidth(name)+2) + label
 				} else {
-					label = item.name
+					modes := p.delayModes(item.fx)
+					label = ansi.Truncate(item.name, w-5-len(modes), "…") + modes
 				}
 			}
 			row := ansi.Truncate(fmt.Sprintf("%d  %s", i+1, label), w-2, "…")

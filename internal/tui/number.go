@@ -144,11 +144,23 @@ func (e editor) editNumber(v *dsp.Edit) numberField {
 	return numberField{}
 }
 
+func (p *panel) fxLimit(high bool) string {
+	c := fxControls[p.page-delayPage][p.field]
+	value := c.low
+	if high {
+		value = c.high
+	}
+	return p.applyNumber(strconv.FormatFloat(value, 'f', -1, 64), 0)
+}
+
 func (p *panel) applyNumber(text string, delta float64) string {
 	before := p.ampState()
 	next := before
 	f := p.numberTarget(&next)
 	if f.assign == nil {
+		if p.syncedTime(before.edit.FX) {
+			return p.fxHint(before.edit.FX)
+		}
 		return "Select a numeric field"
 	}
 	var x float64
@@ -167,6 +179,10 @@ func (p *panel) applyNumber(text string, delta float64) string {
 			step = f.fine
 		}
 		x = math.Round((f.value+delta*step)*1e6) / 1e6
+		if p.page >= delayPage {
+			c := fxControls[p.page-delayPage][p.field]
+			x = max(c.low, min(c.high, x))
+		}
 	}
 	f.assign(x)
 	if next.input < dsp.MinGainDB || next.input > dsp.MaxGainDB || next.output < dsp.MinGainDB || next.output > dsp.MaxGainDB {
@@ -174,6 +190,11 @@ func (p *panel) applyNumber(text string, delta float64) string {
 	}
 	if !p.muted && (delta == 0 || math.Abs(delta) > 1) {
 		return p.stopsREC("m Mute first")
+	}
+	// Resolving a number can fill in a previously absent effect. A step
+	// against its default limit must leave the redo stack untouched.
+	if p.page >= delayPage && next.edit.FX.WithDefaults() == before.edit.FX.WithDefaults() {
+		return ""
 	}
 	if next.edit != before.edit {
 		v := next.edit
