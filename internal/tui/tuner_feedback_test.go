@@ -389,3 +389,89 @@ func TestTunerLockedHistory(t *testing.T) {
 	applyPackMessage(&s.panel, meterTick{})
 	panelView(t, s.panel, "110.00 Hz", "OK")
 }
+
+func TestTunerLowStringDecay(t *testing.T) {
+	// Decay time 50 ms: just five usable windows before the RMS gate.
+	// Test all start phases at the target and either side of confirmation.
+	for _, offset := range []float64{0, -4, 4} {
+		hz := 440 * math.Exp2(-31.0/12+offset/1200)
+		for j := range 12 {
+			s := newTuningScreen()
+			s.selectTarget(dropD)
+			for k := range 5 {
+				var x [tuner.Window]float32
+				for i := range x {
+					sec := float64(k*tuner.Hop+i) / 48000
+					a := float64(j)*math.Pi/6 + 2*math.Pi*hz*sec
+					x[i] = float32(.075 * (math.Sin(a) + .45*math.Sin(2*a) + .23*math.Sin(3*a) + .15*math.Sin(5*a)) * math.Exp(-20*sec))
+				}
+				r := tuner.Analyze(&x)
+				s.now = s.now.Add(time.Second * tuner.Hop / 48000)
+				r.At, r.Generation = s.now, s.generation
+				s.updatePitch(r)
+				if r.Hz == 0 || math.Abs(s.history[0].Cents-offset) > .5 {
+					t.Fatalf("phase %d window %d: got %.3f want %.1f ±0.5 cents", j, k, s.history[0].Cents, offset)
+				}
+			}
+			if strings.Contains(s.View().Content, "OK  In tune") != (offset == 0) {
+				t.Fatalf("offset %g phase %d\n%s", offset, j, s.View().Content)
+			}
+		}
+	}
+}
+
+func TestTunerProgress(t *testing.T) {
+	s := newTuningScreen()
+	s.width, s.height = 80, 24
+	// Chromatic never marks a string.
+	for range 3 {
+		s.read(0)
+	}
+	s.selectTarget(guide)
+	panelView(t, s.panel, "0/6")
+	for i := 6; i >= 1; i-- {
+		c := float64(tunings[0].strings[i-1]-40) * 100
+		for range 4 {
+			s.read(c)
+		}
+		view := ansi.Strip(s.View().Content)
+		if strings.Count(view, "✓") != 7-i {
+			t.Fatal(view)
+		}
+	}
+	panelView(t, s.panel, "6/6")
+	s.selectTarget(6)
+	s.width, s.height = 38, 10
+	panelView(t, s.panel, "6/6")
+	s.selectTarget(dropD)
+	for range 3 {
+		s.read(-200)
+	}
+	s.selectTarget(6)
+	panelView(t, s.panel, "5/6")
+	s.adjustReference("f8")
+	panelView(t, s.panel, "0/6")
+	s.adjustReference("f9")
+	for range 3 {
+		s.read(0)
+	}
+	panelView(t, s.panel, "1/6")
+	s.selectTarget(guide)
+	s.selectTarget(guide)
+	panelView(t, s.panel, "0/6")
+	for range 3 {
+		s.read(-200)
+	}
+	panelView(t, s.panel, "1/6")
+	s.toggleTuner()
+	s.toggleTuner()
+	panelView(t, s.panel, "0/6")
+}
+
+func TestTunerFineDirection(t *testing.T) {
+	for _, c := range []float64{3.1, 3.5, 4} {
+		if !strings.Contains(tunerHint(c), "↓") || !strings.Contains(tunerHint(-c), "↑") || tunerDirection(c) != "↓" || tunerDirection(-c) != "↑" {
+			t.Fatal(c, tunerHint(c), tunerHint(-c))
+		}
+	}
+}
