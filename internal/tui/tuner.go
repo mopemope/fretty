@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"math"
+	"math/bits"
 	"slices"
 	"strings"
 	"time"
@@ -54,6 +55,7 @@ type tunerDisplay struct {
 	pendingPitch *tunerTick
 	set, target  int
 	stringNo     int
+	confirmed    uint8 // one bit per string in the current tuning set
 	seen         time.Time
 	inRangeSince time.Time
 	history      [3]tuner.Reading // newest first
@@ -81,6 +83,7 @@ func (p *panel) selectTarget(target int) {
 	d := &p.tunerDisplay
 	if target == guide && d.target == guide {
 		d.set = (d.set + 1) % len(tunings)
+		d.confirmed = 0
 	} else if target == d.target {
 		return
 	}
@@ -100,6 +103,7 @@ func (p *panel) adjustReference(key string) {
 		return
 	}
 	p.tunerA4 = a4
+	p.confirmed = 0
 	if p.browser != nil {
 		p.browser.session.TunerA4 = a4
 	}
@@ -108,7 +112,7 @@ func (p *panel) adjustReference(key string) {
 
 func (p *panel) resetTunerHistory() {
 	// Ignore even measurements not yet polled when the target changed.
-	p.tunerDisplay = tunerDisplay{set: p.set, target: p.target, seen: p.tunerNow()}
+	p.tunerDisplay = tunerDisplay{set: p.set, target: p.target, confirmed: p.confirmed, seen: p.tunerNow()}
 }
 
 func (d *tunerDisplay) tuningSet() int {
@@ -215,6 +219,18 @@ func (p *panel) consumePitch(r tuner.Reading, now time.Time) {
 		p.inRangeSince = r.At
 	}
 	p.history = [3]tuner.Reading{r, p.history[0], p.history[1]}
+	if n != 0 && p.stablePitch() {
+		// The D2 shortcut can retune string six away from the selected set.
+		if p.tuningSet() == p.set {
+			p.confirmed |= 1 << (n - 1)
+		} else {
+			p.confirmed &^= 1 << (n - 1)
+		}
+	}
+}
+
+func (d tunerDisplay) stablePitch() bool {
+	return !d.inRangeSince.IsZero() && d.seen.Sub(d.inRangeSince) >= stableDuration
 }
 
 func (p panel) displayedPitch() tuner.Pitch {
@@ -265,6 +281,9 @@ func (p panel) stringRow(n, w int) string {
 		if i == n {
 			note = "[" + note + "]"
 		}
+		if p.target != chromatic && w >= 43 && p.confirmed&(1<<(i-1)) != 0 {
+			note += "✓"
+		}
 		notes = append(notes, note)
 	}
 	row := strings.Join(notes, " ")
@@ -299,14 +318,19 @@ func (p panel) tunerTarget(pitch tuner.Pitch, w int) (string, int) {
 			mode = "Guide"
 		}
 		label = set.name + " " + mode
+		progress := ""
+		if p.tuningSet() == p.set {
+			progress = fmt.Sprintf(" %d/6", bits.OnesCount8(p.confirmed))
+		}
 		if n != 0 {
 			midi := set.strings[n-1]
 			label += fmt.Sprintf("  S%d  %s", n, tuner.NoteName(midi))
 			hz := fmt.Sprintf("  %.2f Hz", float64(p.tunerA4)*math.Exp2(float64(midi-69)/12))
-			if ansi.StringWidth("Target  "+label+hz) <= w {
+			if ansi.StringWidth("Target  "+label+hz+progress) <= w {
 				label += hz
 			}
 		}
+		label += progress
 	}
 	return label, n
 }
@@ -391,7 +415,7 @@ func (p panel) tunerLines(w int, state string) []string {
 			pitch = tuner.Pitch{}
 		} else {
 			value += fmt.Sprintf("  %+.1f cents", pitch.Cents)
-			stable = !p.inRangeSince.IsZero() && p.seen.Sub(p.inRangeSince) >= stableDuration && math.Abs(pitch.Cents) <= inTuneCents
+			stable = p.stablePitch() && math.Abs(pitch.Cents) <= inTuneCents
 			switch {
 			case stable:
 				hint = "\x1b[1;32mOK  In tune\x1b[0m"
@@ -485,7 +509,7 @@ func tunerDirection(cents float64) string {
 	switch {
 	case math.Abs(cents) >= guideCents:
 		return "?"
-	case math.Abs(cents) <= 4:
+	case math.Abs(cents) <= inTuneCents:
 		return "·"
 	case cents < 0:
 		return "↑"
@@ -495,14 +519,14 @@ func tunerDirection(cents float64) string {
 }
 
 func tunerHint(cents float64) string {
+	if math.Abs(cents) > inTuneCents && math.Abs(cents) <= 4 {
+		return "Fine tune " + tunerDirection(cents)
+	}
 	switch tunerDirection(cents) {
 	case "?":
 		return "\x1b[1;33mCheck string and target note\x1b[0m"
 	case "·":
-		if math.Abs(cents) <= inTuneCents {
-			return "In range · Hold steady"
-		}
-		return "Fine tune · Hold steady"
+		return "In range · Hold steady"
 	case "↑":
 		return "\x1b[1;33mFlat  →  Tune up\x1b[0m"
 	default:
