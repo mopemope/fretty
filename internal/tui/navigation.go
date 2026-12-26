@@ -269,7 +269,12 @@ func (p panel) helpBody(w int) []string {
 			}
 			lines = append(lines, "{ } ±10 BPM · Space Tap in Rhythm", "b Meter in Rhythm · Drums 4/4 only")
 		}
-		lines = append(lines, "= Enter value · mute to type", "Shift+adjust ×5 · muted only", "Ctrl+adjust Fine · when available")
+		lines = append(lines, "= Enter value · mute to type")
+		if p.page >= delayPage {
+			lines = append(lines, "Alt+←/→ Fine  Shift+←/→ ×5 muted", "Delay time · Shift+←/→ 50 ms muted", "Home / End Min / Max · muted")
+		} else {
+			lines = append(lines, "Shift+adjust ×5 · muted only", "Ctrl+adjust Fine · when available")
+		}
 		lines = append(lines, "─ NAVIGATION", "F1 Go to a panel after closing Help")
 		if p.page == 0 {
 			lines = append(lines, ": Go to · same as F1", "Ctrl+K Commands · mute to type", "Ctrl+G Settings · display and keys")

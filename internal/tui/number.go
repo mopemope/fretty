@@ -165,11 +165,24 @@ func (e editor) fxNumber(v *dsp.FX) numberField {
 	return numberField{}
 }
 
+func (p *panel) fxLimit(high bool) string {
+	fx := p.stageSettings().FX
+	f := p.fxNumber(&fx)
+	value := f.low
+	if high {
+		value = f.high
+	}
+	return p.applyNumber(strconv.FormatFloat(value, 'f', -1, 64), 0)
+}
+
 func (p *panel) applyNumber(text string, delta float64) string {
 	before := p.ampState()
 	next := before
 	f := p.numberTarget(&next)
 	if f.assign == nil {
+		if p.syncedTime(before.edit.FX) {
+			return p.fxHint(before.edit.FX)
+		}
 		return "Select a numeric field"
 	}
 	var x float64
@@ -188,6 +201,9 @@ func (p *panel) applyNumber(text string, delta float64) string {
 			step = f.fine
 		}
 		x = math.Round((f.value+delta*step)*1e6) / 1e6
+		if p.page >= delayPage {
+			x = max(f.low, min(f.high, x))
+		}
 	}
 	if x < f.low || x > f.high {
 		_, bounds := f.rangeLabel()
@@ -199,6 +215,11 @@ func (p *panel) applyNumber(text string, delta float64) string {
 	}
 	if !p.muted && (delta == 0 || math.Abs(delta) > 1) {
 		return p.stopsREC("m Mute first")
+	}
+	// Resolving a number can fill in a previously absent effect. A step
+	// against its default limit must leave the redo stack untouched.
+	if p.page >= delayPage && next.edit.FX.WithDefaults() == before.edit.FX.WithDefaults() {
+		return ""
 	}
 	if next.edit != before.edit {
 		v := next.edit

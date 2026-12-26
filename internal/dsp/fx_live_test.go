@@ -162,3 +162,39 @@ func TestLiveDelayEditsDuringRefill(t *testing.T) {
 		}
 	}
 }
+
+// A live delay can be switched off before even the first echo arrives.
+// With Keep Dry + Trails, the pending repeat must retain the outgoing
+// Mix, just as it would if the switch happened one frame later.
+func TestLiveDelayPendingTrail(t *testing.T) {
+	for _, pre := range []bool{false, true} {
+		for _, block := range []int{1, 37, 512} {
+			m := fxProcessor(t, FX{})
+			if !m.Process(make([]float32, 128), nil) {
+				t.Fatal("prime")
+			}
+			e := m.Settings()
+			e.FX.Delay = Delay{Enabled: true, KeepDry: true, Trails: true, Pre: pre, TimeMS: 10, Mix: .5}
+			if err := m.UpdateLiveEffects(e); err != nil {
+				t.Fatal(err)
+			}
+			x := make([]float32, 1440)
+			x[0], x[200] = .5, .125
+			if !m.Process(x[:120], x[:120]) {
+				t.Fatal("enable")
+			}
+			e.FX.Delay = Delay{TimeMS: 1, Mix: 1}
+			if err := m.UpdateLiveEffects(e); err != nil {
+				t.Fatal(err)
+			}
+			for part := range slices.Chunk(x[120:], block) {
+				if !m.Process(part, part) {
+					t.Fatal("tail")
+				}
+			}
+			if x[480] != .25 || x[680] != 0 {
+				t.Fatalf("pre=%t block=%d first echo=%g new echo=%g", pre, block, x[480], x[680])
+			}
+		}
+	}
+}

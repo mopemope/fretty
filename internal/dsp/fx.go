@@ -328,7 +328,7 @@ func (h *tapHistory) push(buf []float32, v float32) {
 type delayState struct {
 	tapHistory
 	dryCut, feedback        fxRamp
-	trails                  bool
+	trails, keepDry         bool
 	quiet                   int
 	tap, nextTap, remaining int
 }
@@ -346,7 +346,7 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 	}
 	dryCut := 0.
 	if enabled {
-		s.trails, s.quiet = d.Trails, 0
+		s.trails, s.keepDry, s.quiet = d.Trails, d.KeepDry, 0
 		if s.valid == 0 {
 			s.filling = live
 		}
@@ -368,9 +368,9 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 		// transition before accepting another target, even within a block.
 		if s.filling && s.valid >= s.tap {
 			s.filling = false
-			if enabled && d.KeepDry {
-				// Dry stays at unity. Play the first repeat at full mix.
-				s.mix.set(float64(d.Mix), false)
+			if s.keepDry {
+				// Preserve the outgoing mix even if Trails took over during refill.
+				s.mix.set(s.mix.target, false)
 			}
 		}
 		if enabled && s.remaining == 0 && s.tap != frames && s.valid >= frames {

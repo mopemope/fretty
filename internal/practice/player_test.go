@@ -291,3 +291,96 @@ func TestPracticeInterruptCountIn(t *testing.T) {
 		t.Fatal("release after mute")
 	}
 }
+
+// A fast seek can replace the plan before the callback has completed
+// the stop ramp, including before it has seen an empty block at all.
+func TestPracticeFastRestart(t *testing.T) {
+	tr := testTrack()
+	for i := range tr.left {
+		tr.left[i], tr.right[i] = .5, -.25
+	}
+	s := Default(tr.Len(), 120)
+	s.Volume = 0
+	for _, gap := range []int{0, 37, fadeFrames} {
+		var p Player
+		start := func(frame int) {
+			plan, err := tr.Prepare(t.Context(), s, frame)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Start(plan)
+		}
+		start(0)
+		p.Mix(make([]float32, 128), make([]float32, 128))
+		p.Stop()
+		p.Mix(make([]float32, gap), make([]float32, gap))
+		start(1200)
+		var l, r [128]float32
+		p.Mix(l[:31], r[:31])
+		p.Mix(l[31:], r[31:])
+		for i := range l {
+			old := float32(max(0, fadeFrames-gap-i-1)) / fadeFrames
+			fresh := float32(min(i, fadeFrames)) / fadeFrames
+			if l[i] != .5*(old+fresh) || r[i] != -.25*(old+fresh) {
+				t.Fatalf("gap=%d i=%d got %g %g", gap, i, l[i], r[i])
+			}
+		}
+		if p.Status().Frame != 1200+len(l) {
+			t.Fatal("seek changed timing")
+		}
+	}
+}
+
+func TestPracticeSeekOverlap(t *testing.T) {
+	tr := testTrack()
+	for i := range tr.left {
+		tr.left[i], tr.right[i] = .5, -.25
+	}
+	s := Default(tr.Len(), 120)
+	s.Volume = 0
+	var p Player
+	start := func(frame int) *Plan {
+		plan, err := tr.Prepare(t.Context(), s, frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Start(plan)
+		return plan
+	}
+	mix := func(n int) []float32 {
+		l := make([]float32, n)
+		p.Mix(l, make([]float32, n))
+		return l
+	}
+	start(0)
+	mix(128)
+	start(400)
+	before := mix(31)[30]
+	start(tr.Len() - 1)
+	last := append(mix(17), mix(96)...)
+	for i, x := range last {
+		if x != before*(float32(max(0, fadeFrames-1-i))/fadeFrames) {
+			t.Fatalf("seek at EOF sample %d=%g", i, x)
+		}
+	}
+	if p.Status().Playing {
+		t.Fatal("still playing")
+	}
+	start(0)
+	mix(128)
+	s.CountIn = true
+	plan := start(0)
+	if len(plan.lead) == 0 {
+		t.Fatal("missing count-in")
+	}
+	if x := mix(1)[0]; x != .5*(float32(fadeFrames-1)/fadeFrames)+plan.lead[0]/fadeFrames {
+		t.Fatal("count-in did not crossfade", x)
+	}
+	p.Stop()
+	p.Silence()
+	for _, x := range mix(128) {
+		if x != 0 {
+			t.Fatal("release after mute")
+		}
+	}
+}

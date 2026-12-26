@@ -19,7 +19,7 @@ type Plan struct {
 	origin                 int
 	passes                 []pass
 	lead                   []float32
-	loop                   bool
+	loop, started          bool
 	index, pos, lap, count int
 	start                  int
 	volume                 float32
@@ -98,7 +98,39 @@ type Player struct {
 	// Only the callback accesses these. Never retain a stopped track.
 	lastL, lastR float32
 	attenuation  int
+	tail         release
 }
+
+type release struct {
+	l, r float32
+	left int
+}
+
+func (t *release) next() (float32, float32) {
+	if t.left == 0 {
+		return 0, 0
+	}
+	t.left--
+	w := float32(t.left) / fadeFrames
+	return t.l * w, t.r * w
+}
+
+// A seek can replace the plan midway through a stop ramp or between
+// callbacks. Keep only its last sample, never the track or cursor.
+func (p *Player) beginPlan() {
+	left := fadeFrames - p.attenuation
+	if left > 0 && (p.lastL != 0 || p.lastR != 0) {
+		if p.tail.left > 0 {
+			// Another seek during the overlap. Fold both releases into one.
+			w, old := float32(left)/fadeFrames, float32(p.tail.left)/fadeFrames
+			p.lastL, p.lastR = p.lastL*w+p.tail.l*old, p.lastR*w+p.tail.r*old
+			left = fadeFrames
+		}
+		p.tail = release{p.lastL, p.lastR, left}
+	}
+	p.lastL, p.lastR, p.attenuation = 0, 0, 0
+}
+
 type Status struct {
 	Mix                                MixStatus
 	Frame, Speed, Lap                  int
@@ -208,6 +240,7 @@ func (run *Plan) sample(v *pass, ready int) (float32, float32) {
 // Silence discards a pending release immediately on mute or interruption.
 // Like Mix, it must be called only by the audio consumer.
 func (p *Player) Silence() {
+	p.tail = release{}
 	p.lastL, p.lastR, p.attenuation = 0, 0, 0
 }
 
@@ -225,33 +258,50 @@ func (b Block) Mix(left, right []float32) {
 	if run == nil || b.paused {
 		// Ramp the last backing sample to zero without advancing the
 		// cursor, count-in or guitar. A quick resume reverses this ramp.
-		if run == nil && p.lastL == 0 && p.lastR == 0 {
+		if run == nil && p.lastL == 0 && p.lastR == 0 && p.tail.left == 0 {
 			p.attenuation = 0
 			return
 		}
-		for i := 0; i < len(left) && p.attenuation < fadeFrames; i++ {
-			p.attenuation++
+		for i := 0; i < len(left) && (p.attenuation < fadeFrames || p.tail.left > 0); i++ {
+			tl, tr := p.tail.next()
+			p.attenuation = min(fadeFrames, p.attenuation+1)
 			w := float32(fadeFrames-p.attenuation) / fadeFrames
-			left[i], right[i], _ = run.addStereo(left[i], right[i], p.lastL*w, p.lastR*w)
+			left[i], right[i], _ = run.addStereo(left[i], right[i], p.lastL*w+tl, p.lastR*w+tr)
 		}
 		if run == nil && p.attenuation == fadeFrames {
 			p.Silence()
 		}
 		return
 	}
+	if !run.started {
+		p.beginPlan()
+		run.started = true
+	}
 	target := math.Float32frombits(run.target.Load())
 	for i := range left {
 		v := &run.passes[run.index]
+		tl, tr := p.tail.next()
 		if run.pos >= v.length {
-			break
+			// A seek to the final few frames can end before the old fade.
+			if p.tail.left == 0 {
+				break
+			}
+			left[i], right[i], _ = run.addStereo(left[i], right[i], tl, tr)
+			continue
 		}
+		counting := run.count < len(run.lead)
 		l, r := run.sample(v, b.ready)
+		if counting && p.tail.left > 0 {
+			// The count-in has no seek taper of its own.
+			f := float32(fadeFrames-p.tail.left) / fadeFrames
+			l, r = l*f, r*f
+		}
 		run.volume += max(-1.0/240, min(1.0/240, target-run.volume))
 		p.lastL, p.lastR = l*run.volume, r*run.volume
 		p.attenuation = max(0, p.attenuation-1)
 		w := float32(fadeFrames-p.attenuation) / fadeFrames
-		x, y, limited := run.addStereo(left[i], right[i], p.lastL*w, p.lastR*w)
-		run.meter.observe(left[i], right[i], l*w, r*w, limited)
+		x, y, limited := run.addStereo(left[i], right[i], p.lastL*w+tl, p.lastR*w+tr)
+		run.meter.observe(left[i]+tl, right[i]+tr, l*w, r*w, limited)
 		left[i], right[i] = x, y
 	}
 	if run.pos >= run.passes[run.index].length {
