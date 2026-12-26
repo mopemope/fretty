@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	maxTailWindows = (tuner.Window + tuner.Hop - 1) / tuner.Hop
 	guide          = -1
 	chromatic      = 0
 	dropD          = 7 // direct shortcut, independent of the selected set
@@ -52,13 +53,18 @@ func (p *panel) nextTunerTick(last bool) tea.Cmd {
 }
 
 type tunerDisplay struct {
-	pendingPitch *tunerTick
-	set, target  int
-	stringNo     int
-	confirmed    uint8 // one bit per string in the current tuning set
-	seen         time.Time
-	inRangeSince time.Time
-	history      [3]tuner.Reading // newest first
+	autoStep               bool
+	tailWindows            int
+	armed                  bool
+	quietSince, driftSince time.Time
+	recheck                int
+	pendingPitch           *tunerTick
+	set, target            int
+	stringNo               int
+	confirmed              uint8 // one bit per string in the current tuning set
+	seen                   time.Time
+	inRangeSince           time.Time
+	history                [3]tuner.Reading // newest first
 }
 
 func (p *panel) switchTuner() {
@@ -86,6 +92,9 @@ func (p *panel) selectTarget(target int) {
 		d.confirmed = 0
 	} else if target == d.target {
 		return
+	}
+	if target < 1 || target > 6 {
+		d.autoStep = false
 	}
 	d.target = target
 	p.resetTunerHistory()
@@ -128,7 +137,7 @@ func (p *panel) adjustReference(key string) {
 
 func (p *panel) resetTunerHistory() {
 	// Ignore even measurements not yet polled when the target changed.
-	p.tunerDisplay = tunerDisplay{set: p.set, target: p.target, confirmed: p.confirmed, seen: p.tunerNow()}
+	p.tunerDisplay = tunerDisplay{set: p.set, target: p.target, autoStep: p.autoStep, confirmed: p.confirmed, seen: p.tunerNow()}
 }
 
 func (d *tunerDisplay) tuningSet() int {
@@ -178,18 +187,38 @@ func (p *panel) updatePitch(r tuner.Reading) {
 			// Worker reset or history overrun: continuity cannot be assumed.
 			p.clearPitch()
 		}
+		target := p.target
 		for i := n - 1; i >= 0; i-- {
 			p.consumePitch(tuner.Reading{
-				Generation: r.Generation, At: h[i].At,
+				Generation: r.Generation, At: h[i].At, Level: h[i].Level,
 				Pitch: tuner.Pitch{Hz: h[i].Hz}, Candidate: h[i].Candidate,
 			}, now)
+			if p.target != target {
+				// An automatic target change discards the rest of this snapshot.
+				return
+			}
 		}
 	}
 	r.Previous = nil
 	p.consumePitch(r, now)
 }
 
+func (p *panel) toggleStep() {
+	if !p.autoStep && (p.target < 1 || p.target > 6) {
+		next := p.nextUnchecked()
+		if next == 0 {
+			return
+		}
+		p.selectTarget(next)
+	}
+	p.autoStep = !p.autoStep
+	p.resetTunerHistory()
+}
+
 func (p *panel) clearPitch() {
+	p.armed = false
+	p.tailWindows = 0
+	p.quietSince, p.driftSince = time.Time{}, time.Time{}
 	p.inRangeSince = time.Time{}
 	p.history = [3]tuner.Reading{}
 	p.stringNo = 0
@@ -205,8 +234,35 @@ func (p *panel) consumePitch(r tuner.Reading, now time.Time) {
 	}
 	r.Pitch = tuner.PitchAt(r.Hz, p.tunerA4)
 	current := p.recentReading(r, now) && !r.At.Before(p.seen)
+	if current && r.At.Equal(p.seen) && (r.Hz != 0 || p.history[0].Hz == 0) {
+		return
+	}
 	if !current || r.Hz == 0 {
+		// Only real, consecutive quiet measurements can release a held note.
+		armed := current && r.At.After(p.seen) && p.armed && p.pollTuner() && p.recentReading(p.history[0], now)
+		since := p.quietSince
+		// At most two overlapping windows can contain the damped
+		// note. Never count them toward silence or bridge a new attack.
+		tail := p.tailWindows
 		p.clearPitch()
+		if armed {
+			switch {
+			case r.Level == tuner.Present && since.IsZero() && tail < maxTailWindows:
+				p.armed = true
+				p.tailWindows = tail + 1
+			case r.Level == tuner.Silent || r.Level == tuner.Weak:
+				p.armed = true
+				p.quietSince = since
+				if since.IsZero() {
+					p.quietSince = r.At
+				} else if r.At.Sub(since) >= stableDuration {
+					if next := p.nextUnchecked(); next != 0 {
+						p.selectTarget(next)
+						return
+					}
+				}
+			}
+		}
 		if current {
 			// Keep the level for input guidance, never the old pitch.
 			p.seen = r.At
@@ -214,12 +270,13 @@ func (p *panel) consumePitch(r tuner.Reading, now time.Time) {
 		}
 		return
 	}
-	if r.At.Equal(p.seen) {
-		return
-	}
+	p.quietSince = time.Time{}
 	p.seen = r.At
 	n := p.stringFor(r.Hz, p.tunerA4)
-	if n != p.stringNo || r.Note != p.history[0].Note || !p.recentReading(p.history[0], now) {
+	if n != p.stringNo || !p.recentReading(p.history[0], now) {
+		p.clearPitch()
+	} else if r.Note != p.history[0].Note {
+		// The nearest semitone can change while the same string drifts.
 		p.history = [3]tuner.Reading{}
 		p.inRangeSince = time.Time{}
 	}
@@ -235,7 +292,30 @@ func (p *panel) consumePitch(r tuner.Reading, now time.Time) {
 		p.inRangeSince = r.At
 	}
 	p.history = [3]tuner.Reading{r, p.history[0], p.history[1]}
+	// Damping can also bias the last identifiable pitch by a few cents.
+	if p.armed && !p.stablePitch() && p.pollTuner() && math.Abs(r.Cents) <= 10 && p.tailWindows < maxTailWindows {
+		p.tailWindows++
+	} else {
+		p.tailWindows = 0
+		p.armed = p.autoStep && p.stablePitch() && p.pollTuner()
+	}
+	// Reopen only a sustained miss near this string. A different open
+	// string or an isolated bad reading must not undo the check mark.
+	offset := math.Abs(displayCents(r.Cents))
+	if n != 0 && p.tuningSet() == p.set && p.confirmed&(1<<(n-1)) != 0 && offset >= 5 && offset < guideCents {
+		if p.driftSince.IsZero() {
+			p.driftSince = r.At
+		} else if r.At.Sub(p.driftSince) >= stableDuration {
+			p.confirmed &^= 1 << (n - 1)
+			p.recheck = n
+		}
+	} else {
+		p.driftSince = time.Time{}
+	}
 	if n != 0 && p.stablePitch() {
+		if p.recheck == n {
+			p.recheck = 0
+		}
 		// The D2 shortcut can retune string six away from the selected set.
 		if p.tuningSet() == p.set {
 			p.confirmed |= 1 << (n - 1)
@@ -330,6 +410,9 @@ func (p panel) tunerTarget(pitch tuner.Pitch, w int) (string, int) {
 		}
 	} else {
 		mode := "Fixed"
+		if p.autoStep {
+			mode = "Step"
+		}
 		if p.target == guide {
 			mode = "Guide"
 		}
@@ -446,13 +529,23 @@ func (p panel) tunerLines(w int, state string) []string {
 	if p.largeTuner() {
 		lines = append(lines, p.tunerReadout(w, n, measured, pitch, stable)...)
 	}
+	scale := 50
+	if pitch.Hz > 0 && math.Abs(pitch.Cents) <= 10 {
+		scale = 10
+		if p.height < 12 {
+			hint += " ±10"
+		}
+	}
+	if p.recheck != 0 && p.recheck == n && pitch.Hz > 0 && math.Abs(pitch.Cents) < guideCents {
+		hint = "Recheck · " + hint
+	}
 	lines = append(lines, center(value))
 	if p.height >= 12 {
 		gap := strings.Repeat(" ", (w-5)/2-2)
-		lines = append(lines, center("-50"+gap+"0"+gap+"+50"))
+		lines = append(lines, center(fmt.Sprintf("-%d%s0%s+%d", scale, gap, gap, scale)))
 	}
 	clip := p.tunerClipHint(w)
-	gauge := tunerGauge(pitch, w, stable)
+	gauge := tunerGauge(pitch, w, scale, stable)
 	if p.interrupted() {
 		if ansi.StringWidth(p.muteReason+" · "+hint) <= w {
 			hint = p.muteReason + " · " + hint
@@ -529,6 +622,9 @@ func (p panel) tunerLines(w int, state string) []string {
 		} else if p.target != dropD {
 			targets = "F6 0 Chromatic 1–6 " + action
 		}
+		if ansi.StringWidth(targets+"  a Auto step") <= w {
+			targets += "  a Auto step"
+		}
 		lines = append(lines, center(targets), center(shortcuts))
 	}
 	return append(lines, center(keys))
@@ -563,12 +659,12 @@ func tunerHint(cents float64) string {
 	}
 }
 
-func tunerGauge(pitch tuner.Pitch, w int, stable bool) string {
+func tunerGauge(pitch tuner.Pitch, w, scale int, stable bool) string {
 	half := max(0, (w-5)/2)
 	bar := []rune(strings.Repeat("─", 2*half+1))
 	bar[half] = '│'
 	if pitch.Hz > 0 {
-		pos := int(math.Round(pitch.Cents * float64(half) / 50))
+		pos := int(math.Round(pitch.Cents * float64(half) / float64(scale)))
 		color := "\x1b[1;33m"
 		marker := "●"
 		switch {

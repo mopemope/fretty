@@ -1004,6 +1004,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "d":
 				p.selectTarget(dropD)
 				return p, nil
+			case "a":
+				if !msg.IsRepeat {
+					p.toggleStep()
+				}
+				return p, nil
 			case "tab":
 				if next := p.nextUnchecked(); !msg.IsRepeat && next != 0 {
 					p.selectTarget(next)
