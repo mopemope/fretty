@@ -30,11 +30,23 @@ Processing runs once after the gate before the first stage. When switching live 
 
 ### Low triads and open chords
 
-The [peak tracker](../internal/dsp/chord_peaks.go) can start with a zero-padded 4,864-sample Hamming window (101 ms at 48 kHz) and then uses a Hann window over the last 8,192 samples (171 ms). At the first forced jump before acquisition it compares the most recent 30 ms of waveform. Other matches use 32 ms. It refines frequencies in place and adds emerging partials without restarting the other voices. A new dominant peak outside the tracked bins triggers reacquisition. Playback continues while this history fills. It can take longer to acquire a chord, particularly after a strong attack. The tracker averages groups of 16 samples for analysis and finds local peaks below 1.5 kHz. A scan runs at most once per eight hops. Diffuse spectra and too many peaks prevent acquisition. High partials can fold into this analysis band, and fast changes or short notes can end before correction settles.
+The [peak tracker](../internal/dsp/chord_peaks.go) can start with a zero-padded 5,120-sample Hamming window (107 ms at 48 kHz) and then uses a Hann window over the last 8,192 samples (171 ms). It refines frequencies in place and adds emerging partials without restarting the other voices. A new dominant peak outside the tracked bins triggers reacquisition. Playback continues while this history fills. The tracker averages groups of 16 samples for analysis and finds local peaks below 1.5 kHz. A scan runs at most once per eight hops. Diffuse spectra and too many peaks prevent acquisition. High partials can fold into this analysis band, and fast changes or short notes can end before correction settles.
 
-The [short chord test](../internal/dsp/voicing_test.go) checks the first 250 ms, the next 250 ms and the following half-second separately. It covers simultaneous starts and open chords strummed with 10 ms between strings. For the full-step low Am, the first window's residual fell from 41.24% on a2f255a to 7.22%. These are synthetic signals.
+Waveform matching uses 32 ms throughout. At −2 the first forced jump can coincide with the first usable chord estimate, leaving no time to learn phases before the jump. In that case [initialization](../internal/dsp/chord_start.go) uses one cycle at the old read position for a shared period, or the complex spectrum of the first scan for independent peaks. The latter estimate must fit the most recent 1,024 samples and can only be scaled down. A drop of at least 24 dB below the decaying peak for 128 samples releases the correction even if the strings are still making quiet noise. The 696-sample read lag limit is unchanged.
 
-The test also covers E7 and Dmaj7 strums at 5, 15 and 20 ms between strings. For E7 at −2 with 10 ms spacing, the first 250 ms residual went from 23.61% on d0ebe89 to 19.83%. At 20 ms spacing the next 250 ms went from 11.50% to 2.59%. Results vary by chord. In a separate 24-chord sweep, simultaneous Cmaj7 at −2 rose from 8.39% to 10.03% in the first window. The read-head limit is unchanged.
+The [short chord test](../internal/dsp/voicing_test.go) checks the first 250 ms, the next 250 ms and the following half-second separately. It covers simultaneous starts and open chords strummed with 10 ms between strings, plus E7 and Dmaj7 at 5, 15 and 20 ms. For E7 at −2 with 20 ms spacing, the second window's residual fell from 11.50% on d0ebe89 to 2.58% with the longer Hamming window and phase initialization.
+
+The [acquisition tests](../internal/dsp/chord_start_test.go) cover two distinct regressions. Changing only the first waveform match from 32 to 30 ms moved the first Cmaj7 jump from 583 to 291 samples and reproduced the attack regression. Shortening only the first analysis window from 5,120 to 4,864 samples lost a weak D7 peak near 1,098 Hz that later scans did not restore. Keeping the longer window recovered it with either Hann or Hamming weights.
+
+| Synthetic chord | Shift | String spacing | Interval | Residual on d0ebe89 | On a9f2de6 | With fix |
+|---|---:|---:|---|---:|---:|---:|
+| Cmaj7 | −2 | 0 ms | 0–250 ms | 8.39% | 10.03% | 4.23% |
+| F | −2 | 10 ms | 0–250 ms | 19.53% | 20.41% | 16.20% |
+| E7 | −2 | 10 ms | 0–250 ms | 23.61% | 19.83% | 14.40% |
+| D7 | −1 | 10 ms | 1–3 s | 2.93% | 3.86% | 2.93% |
+| E7 | −2 | 0 ms | 1–3 s | 3.51% | 3.98% | 3.51% |
+
+Across 24 synthetic chords, both shifts and both spacings above, mean attack residual fell from 8.09% on a9f2de6 to 6.49%. Later windows showed mixed results. For the F strum above, residual in the next 250 ms rose from 2.80% to 3.39%. For simultaneous open C at −2 it rose from 3.23% to 3.62% over 1–3 seconds.
 
 The [voicing test](../internal/dsp/voicing_test.go) starts all strings together with six harmonics per note at amplitudes 0.05/h. After one second, it measures two seconds of output. The table shows the percentage of energy remaining after two passes subtracting the expected shifted partials, before (4b2a81c) and after adding peak tracking. Nearby partials can inflate this estimate. Smaller values indicate more energy at the targets. They do not measure perceived quality.
 

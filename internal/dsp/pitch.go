@@ -141,12 +141,9 @@ func (s *shifter) matchDown() float64 {
 	}
 	s.onset.wait = 0
 	best, loss := 0, math.Inf(1)
-	// At the first forced jump, favor the most recent strings of a
-	// strum. Keep the longer match for period checks and sustain.
-	span := 1536 // 32 ms
-	if travel >= downMaxTravel && s.onset.frames < peakWindow && !s.onset.scanned && s.onset.chord.count == 0 {
-		span = 1440 // 30 ms
-	}
+	// Keep the same 32 ms comparison at the first jump and on sustain.
+	// Changing its length can select a different cycle of a chord.
+	const span = 1536
 	var energy float64
 	for j := 0; j < span; j += 12 {
 		v := float64(s.history[(s.pos-j)&pitchMask])
@@ -189,7 +186,7 @@ func (s *shifter) matchDown() float64 {
 			scan(max(120, best-3), min(downMaxTravel, best+3), 1)
 		}
 		c := &s.onset.chord
-		if loss <= energy*.01 || s.onset.fade != 0 || s.onset.quiet >= downHop {
+		if loss <= energy*.01 || s.onset.fade != 0 || s.onset.quiet >= downHop || s.onset.weak >= downHop/2 {
 			c.stop()
 		} else if c.period != 0 {
 			// Recheck the locked period directly. A wider exit threshold
@@ -204,6 +201,9 @@ func (s *shifter) matchDown() float64 {
 			scan(max(downMaxTravel+1, best-3), min(downPeriod, best+3), 1)
 			if loss < energy*.1 && best > downMaxTravel {
 				c.follow(best, s.drift)
+				if travel >= downMaxTravel && !s.onset.scanned && s.onset.frames >= firstWindow && s.onset.frames < peakWindow {
+					s.primePeriod(best)
+				}
 			} else {
 				s.trackPeaks()
 			}
@@ -229,6 +229,8 @@ type downState struct {
 	chord                     chordBank
 	quiet, wait, fade, frames int
 	slope, delay              float64
+	weak                      int
+	level                     float64
 }
 
 // A new pick can arrive while a chord is still ringing. Compare the
@@ -257,6 +259,20 @@ func (s *shifter) trackPick(v float32) {
 		d.quiet = 0
 	}
 	d.slope = max(delta, d.slope*.999)
+
+	// Muting the strings may leave noise above the absolute rest
+	// threshold. Release just the chord correction after half a hop
+	// at least 24 dB below the decaying peak. Keep both heads running.
+	level := math.Abs(float64(v))
+	d.level = max(.0001, level, d.level*.999)
+	if 16*level < d.level {
+		d.weak = min(downHop, d.weak+1)
+		if d.weak == downHop/2 {
+			d.chord.stop()
+		}
+	} else {
+		d.weak = 0
+	}
 }
 
 func (s *shifter) process(x []float32) bool {

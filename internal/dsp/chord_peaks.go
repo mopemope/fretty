@@ -8,13 +8,14 @@ const (
 	peakStride  = 16
 	peakSize    = fftSize * 2
 	peakWindow  = peakStride * peakSize // exactly pitchHistory
-	firstWindow = 19 * downHop          // 101 ms, before the first long jump at -2
+	firstWindow = 20 * downHop          // 107 ms, before the first long jump at -2
 	peakSpacing = 48000.0 / peakWindow
+	firstWeight = .54 // Hamming window and its coherent gain
 )
 
 var (
-	peakWeights  = peakCosine(peakWindow, .5)   // Hann
-	firstWeights = peakCosine(firstWindow, .54) // Hamming gives recent strings more weight
+	peakWeights  = peakCosine(peakWindow, .5) // Hann
+	firstWeights = peakCosine(firstWindow, firstWeight)
 )
 
 func peakCosine(frames int, weight float64) (w [peakSize]float64) {
@@ -40,6 +41,7 @@ type peakScratch struct {
 }
 
 type chordPeaks struct {
+	bin   [chordPartials]int
 	hz    [chordPartials]float64
 	power [chordPartials]float64
 	count int
@@ -86,6 +88,7 @@ func (s *shifter) peaks(frames int) chordPeaks {
 		// Quadratic interpolation of the main lobe in log power.
 		a, b := math.Log(max(l/p, 1e-12)), math.Log(max(r/p, 1e-12))
 		peaks.hz[peaks.count] = (float64(i) + .5*(a-b)/(a+b)) * peakSpacing
+		peaks.bin[peaks.count] = i
 		peaks.power[peaks.count] = p / largest
 		peaks.count++
 		explained += p
@@ -122,6 +125,12 @@ func (s *shifter) trackPeaks() {
 		*c = chordBank{count: p.count}
 		for i, hz := range p.hz[:p.count] {
 			c.bins[i].hz = hz
+		}
+		// A forced jump leaves no steady hop for the new oscillators
+		// to learn the incoming phases. Check the estimates before use.
+		if window == firstWindow && s.old-s.start >= downMaxTravel && !s.primePeaks(&p) {
+			c.count = 0
+			return
 		}
 		c.start(s.drift)
 		return
