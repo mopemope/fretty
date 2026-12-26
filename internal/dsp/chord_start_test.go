@@ -2,6 +2,7 @@ package dsp
 
 import (
 	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
 )
@@ -35,6 +36,113 @@ func TestToneDownAcquisition(t *testing.T) {
 			t.Logf("residual %.3f / %.3f / %.3f%%", attack, next, sustain)
 			if !(attack <= tc.attack && next <= 4 && sustain <= tc.sustain) {
 				t.Error("unstable chord")
+			}
+		})
+	}
+}
+
+// These tones have the same apparent frequency after decimation by 16.
+// Only the upper one should earn a second voice, and only after settling.
+func TestToneDownFoldedPeak(t *testing.T) {
+	const low = 225 * peakSpacing
+	const high = peakRate - low
+	for _, hz := range []float64{low, high} {
+		s := (Pitch{-2, 1}).prepare()
+		for i := range s.history {
+			v := .1 * math.Sin(2*math.Pi*32*peakSpacing*float64(i)/48000)
+			v += .05 * math.Sin(2*math.Pi*hz*float64(i)/48000)
+			s.history[i] = float32(v)
+		}
+		s.onset.frames = peakWindow
+		s.trackPeaks()
+		c := &s.onset.chord
+		if c.count != 2 || c.matchPeak(low) < 0 || c.matchPeak(high) >= 0 {
+			t.Fatal("unexpected initial peaks", hz)
+		}
+		c.age = peakWindow
+		for range 2 {
+			s.onset.frames = peakWindow
+			s.trackPeaks()
+		}
+		want := 2
+		if hz == high {
+			want++
+		}
+		if c.count != want || c.matchPeak(hz) < 0 || c.release != 0 {
+			t.Fatal("incorrect or duplicate upper partial", hz, c.count)
+		}
+	}
+}
+
+// Keep the pre-regression sustain limits for chords whose upper partials
+// can fold into the low-frequency analysis. Each limit is rounded up to
+// the next hundredth of a percentage point.
+func TestToneDownUpperPartials(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		notes          []int
+		shift, stagger int
+		limit          float64
+	}{
+		{"C", []int{48, 52, 55, 60, 64}, -2, 0, 3.23},
+		{"G", []int{43, 47, 50, 55, 59, 67}, -2, 0, 2.67},
+		{"Em", []int{40, 47, 52, 55, 59, 64}, -2, 480, 2.57},
+		{"Cmaj7", []int{48, 52, 55, 59, 64}, -2, 480, 2.93},
+		{"B7", []int{47, 51, 57, 59, 66}, -1, 480, 2.94},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := voicingSignal(tc.notes, 144000, tc.stagger)
+			if !(Pitch{tc.shift, 1}).prepare().process(x) {
+				t.Fatal("nonfinite")
+			}
+			rest := voicingResidual(x[48000:], tc.notes, tc.shift)
+			t.Logf("1–3 s residual %.4f%%", rest)
+			if !(rest <= tc.limit) {
+				t.Errorf("sustain exceeds %.2f%%", tc.limit)
+			}
+		})
+	}
+}
+
+// Replay two high-to-low strums from the varied phase sweep. Each seed
+// starts at the first string of that case, independent of test order.
+func TestToneDownLateBass(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		notes  []int
+		hi, lo uint64
+		limit  float64
+	}{
+		{"Gmaj7", []int{43, 47, 50, 55, 59, 66}, 0x0bc7dd09f19dd488, 0x98f7160a05e066e9, 36.49},
+		{"C7", []int{48, 55, 58, 64, 67}, 0xdd4fae0f3aa795c7, 0x4c2f8d8c69c176bd, 12.81},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rng := rand.New(rand.NewPCG(tc.hi, tc.lo))
+			x := make([]float32, 12000)
+			for k, note := range tc.notes {
+				onset := (len(tc.notes) - 1 - k) * 864 // 18 ms between strings
+				if onset > 0 {
+					onset += rng.IntN(61) - 30
+				}
+				amp := .025 + .05*rng.Float64()
+				for h := 1; h <= 6; h++ {
+					phase := rng.Float64() * math.Pi * 2
+					step := 2 * math.Pi * noteHz(note) * float64(h) / 48000
+					for i := range x[onset:] {
+						x[onset+i] += float32(min(1., float64(i)/96) * amp / float64(h) * math.Sin(step*float64(i)+phase))
+					}
+				}
+			}
+			s := (Pitch{-2, 1}).prepare()
+			for block := range slices.Chunk(x, 37) {
+				if !s.process(block) {
+					t.Fatal("nonfinite")
+				}
+			}
+			attack := voicingResidual(x, tc.notes, -2)
+			t.Logf("first 250 ms residual %.4f%%", attack)
+			if !(attack <= tc.limit) {
+				t.Errorf("attack exceeds %.2f%%", tc.limit)
 			}
 		})
 	}

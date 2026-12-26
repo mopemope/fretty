@@ -2,12 +2,34 @@ package dsp
 
 import "math"
 
+// A high-to-low strum can add substantial energy near the first jump
+// with little change in the energy of the first differences. Compare
+// the last fifth of the scan with the middle (level) and start (slope).
+// Keep the longer window for a broadband attack or a steady chord.
+func (s *shifter) lateBass() bool {
+	const segment = firstWindow / 5
+	var recent, middle, slope, initialSlope float64
+	for i := range segment {
+		at := s.pos - i
+		v := float64(s.history[at&pitchMask])
+		m := float64(s.history[(at-2*segment)&pitchMask])
+		d := v - float64(s.history[(at-1)&pitchMask])
+		start := at - 4*segment
+		e := float64(s.history[start&pitchMask]) - float64(s.history[(start-1)&pitchMask])
+		recent += v * v
+		middle += m * m
+		slope += d * d
+		initialSlope += e * e
+	}
+	return recent > 1.5*middle && slope < 2*initialSlope
+}
+
 // A shared period gives evenly spaced harmonics. Sample one cycle
 // backwards from the old read head, so the unscaled inverse FFT gives
 // their phases at that head. Only a newly acquired bank uses this.
 func (s *shifter) primePeriod(period int) {
 	c := &s.onset.chord
-	x := s.scratch.x[0][:4*chordPartials]
+	x := s.scratch.x[:4*chordPartials]
 	for j := range x {
 		delay := s.old + float64(period*j)/float64(len(x))
 		at := int(delay)
@@ -25,18 +47,17 @@ func (s *shifter) primePeriod(period int) {
 // Reuse the first scan's complex bins. The input runs backwards, so
 // conjugate each bin and undo the off-bin phase shift at the window
 // center. The newest group represents the sample 7.5 frames in the past.
-func (s *shifter) primePeaks(p *chordPeaks) bool {
-	const scale = 2. * peakStride / (firstWindow * firstWeight)
+func (s *shifter) primePeaks(p *chordPeaks, frames int) bool {
+	scale := 2. * peakStride / (float64(frames) * firstWeight)
 	const center = (peakStride - 1) / 2.
 	const radians = 2 * math.Pi / 48000
 	c := &s.onset.chord
-	x := &s.scratch.x
 	var value, step [chordPartials]complex128
 	for i, hz := range p.hz[:p.count] {
 		k := p.bin[i]
-		bin := x[0][k] + peakRoots[k]*x[1][k]
+		bin, _ := s.scratch.spectra(k)
 		offset := hz - float64(k)*peakSpacing
-		value[i] = complex(real(bin)*scale, -imag(bin)*scale) * rotation(radians*offset*firstWindow/2)
+		value[i] = complex(real(bin)*scale, -imag(bin)*scale) * rotation(radians*offset*float64(frames)/2)
 		step[i] = rotation(-radians * hz * peakStride)
 		c.voices[i].value = value[i] * rotation(radians*hz*(center-s.old))
 	}

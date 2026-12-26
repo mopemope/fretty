@@ -9,13 +9,16 @@ const (
 	peakSize    = fftSize * 2
 	peakWindow  = peakStride * peakSize // exactly pitchHistory
 	firstWindow = 20 * downHop          // 107 ms, before the first long jump at -2
-	peakSpacing = 48000.0 / peakWindow
+	strumWindow = firstWindow - downHop
+	peakRate    = 48000.0 / peakStride
+	peakSpacing = peakRate / peakSize
 	firstWeight = .54 // Hamming window and its coherent gain
 )
 
 var (
 	peakWeights  = peakCosine(peakWindow, .5) // Hann
 	firstWeights = peakCosine(firstWindow, firstWeight)
+	strumWeights = peakCosine(strumWindow, firstWeight)
 )
 
 func peakCosine(frames int, weight float64) (w [peakSize]float64) {
@@ -26,18 +29,23 @@ func peakCosine(frames int, weight float64) (w [peakSize]float64) {
 	return
 }
 
-var peakRoots = func() (w [fftSize]complex128) {
-	for i := range w {
-		w[i] = rotation(-2 * math.Pi * float64(i) / peakSize)
-	}
-	return
-}()
-
 // Both arrays are completely overwritten on each scan. No signal state
 // lives here, so a retarget only has to carry history and downState.
 type peakScratch struct {
-	x     [2][fftSize]complex128
+	x     [peakSize]complex128
 	power [fftSize]float64
+}
+
+// One complex FFT carries the sum and difference of the two halves of
+// each group. Conjugate symmetry separates the two real input spectra.
+func (q *peakScratch) spectra(k int) (sum, difference complex128) {
+	a, b := q.x[k], q.x[(-k)&(peakSize-1)]
+	b = complex(real(b), -imag(b))
+	return (a + b) * .5, (a - b) * (-.5i)
+}
+
+func peakPower(v complex128) float64 {
+	return real(v)*real(v) + imag(v)*imag(v)
 }
 
 type chordPeaks struct {
@@ -51,24 +59,27 @@ func (s *shifter) peaks(frames int) chordPeaks {
 	weights := &peakWeights
 	if frames == firstWindow {
 		weights = &firstWeights
+	} else if frames == strumWindow {
+		weights = &strumWeights
 	}
-	// Average groups of 16 samples for analysis only. Apply a cosine window,
-	// then combine even and odd transforms for the lower half of a 512-point FFT.
+	// Keep the phase between adjacent groups of eight for resolving
+	// aliases without a second scan or a larger transform.
 	x := &s.scratch.x
 	for i, w := range weights {
-		var sum float64
-		for j := range peakStride {
-			sum += float64(s.history[(s.pos-i*peakStride-j)&pitchMask])
+		var a, b float64
+		for j := range peakStride / 2 {
+			at := s.pos - i*peakStride - j
+			a += float64(s.history[at&pitchMask])
+			b += float64(s.history[(at-peakStride/2)&pitchMask])
 		}
-		x[i%2][i/2] = complex(sum*w, 0)
+		x[i] = complex((a+b)*w, (a-b)*w)
 	}
-	transform(x[0][:], false)
-	transform(x[1][:], false)
+	transform(x[:], false)
 	power := &s.scratch.power
 	var total, largest float64
-	for i, w := range peakRoots {
-		v := x[0][i] + w*x[1][i]
-		p := real(v)*real(v) + imag(v)*imag(v)
+	for i := range power {
+		v, _ := s.scratch.spectra(i)
+		p := peakPower(v)
 		power[i] = p
 		total += p
 		largest = max(largest, p)
@@ -112,6 +123,9 @@ func (s *shifter) trackPeaks() {
 			return
 		}
 		window = firstWindow
+		if s.old-s.start >= downMaxTravel && s.lateBass() {
+			window = strumWindow
+		}
 	}
 	d.scanned = true
 	d.frames = min(d.frames, peakWindow-gap)
@@ -128,7 +142,7 @@ func (s *shifter) trackPeaks() {
 		}
 		// A forced jump leaves no steady hop for the new oscillators
 		// to learn the incoming phases. Check the estimates before use.
-		if window == firstWindow && s.old-s.start >= downMaxTravel && !s.primePeaks(&p) {
+		if window != peakWindow && s.old-s.start >= downMaxTravel && !s.primePeaks(&p, window) {
 			c.count = 0
 			return
 		}
@@ -143,26 +157,53 @@ func (s *shifter) trackPeaks() {
 		if p.power[i] <= .05 {
 			continue
 		}
-		found := false
-		for j := range c.count {
-			if delta := math.Abs(hz - c.bins[j].hz); delta < peakSpacing {
-				if delta > .5 {
-					c.tunePartial(j, hz)
-				}
-				found = true
-				break
+		if j := c.matchPeak(hz); j >= 0 {
+			if math.Abs(hz-c.bins[j].hz) > .5 {
+				c.tunePartial(j, hz)
 			}
-		}
-		if found {
 			continue
 		}
 		if c.count == chordPartials || p.power[i] >= .6 {
 			c.stop()
 			return
 		}
-		j := c.count
-		c.count++
-		c.bins[j].old, c.bins[j].fresh, c.voices[j].ref = 1, 1, 1
-		c.tunePartial(j, hz)
+		c.addPeak(hz)
 	}
+	// Give low partials priority. Once the chord has settled, use spare
+	// voices for upper partials that folded below the 1.5 kHz limit.
+	if c.age < peakWindow || c.release != 0 {
+		return
+	}
+	for i, hz := range p.hz[:p.count] {
+		if c.count == chordPartials {
+			break
+		}
+		// For a partial between 1.5 and 3 kHz the halves are more
+		// than a quarter cycle apart. The difference then dominates.
+		k := p.bin[i]
+		_, diff := s.scratch.spectra(k)
+		if peakPower(diff) <= s.scratch.power[k] {
+			continue
+		}
+		upper := peakRate - hz
+		if c.matchPeak(upper) < 0 {
+			c.addPeak(upper)
+		}
+	}
+}
+
+func (c *chordBank) matchPeak(hz float64) int {
+	for j := range c.count {
+		if math.Abs(hz-c.bins[j].hz) < peakSpacing {
+			return j
+		}
+	}
+	return -1
+}
+
+func (c *chordBank) addPeak(hz float64) {
+	j := c.count
+	c.count++
+	c.bins[j].old, c.bins[j].fresh, c.voices[j].ref = 1, 1, 1
+	c.tunePartial(j, hz)
 }
