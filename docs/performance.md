@@ -39,7 +39,24 @@ Run `fretty show check` without opening audio or MIDI. Use `--file PATH` for a s
 
 The report gives one result per song, in order. It checks the Rig path and revision, reads each stage asset and verifies any saved SHA256, then compares the selected scene with the stage count and chain including asset hashes. The command exits with 1 if a song fails, the setlist is empty or the Show cannot be read. A missing scene is reported against its song even when it prevents playback from loading the Show.
 
-In a running session, mute with **m**, open **F6 → Setlist** and press **c**. This checks the current Show against the current catalog and reopens the referenced files. Use ↑/↓ to inspect a song and Esc to cancel or go back. Rescan after changing files. Neither check loads a song, changes assignments or measures playback. A passing check does not establish model compatibility, loudness or live switching performance.
+In a running session, mute with **m**, open **F6 → Setlist** and press **c**. This checks the current Show against the current catalog and reopens the referenced files. Use ↑/↓ to inspect a song and Esc to cancel or go back. Rescan after changing files. Both **c** and the default command check song references only.
+
+### Check every saved reference
+
+Run `fretty show check --all` before a [Show transfer](#transfer-a-show). It also checks unused scene banks, MIDI Program Change assignments and assigned Rig slots. The backup resolver checks for ambiguous relative filenames even when a Rig plays locally. The Show and slots have separate results, so a damaged file still allows inspection of the other one. Unassigned slots are fine. A broken reference or unreadable state file gives exit status 1.
+
+### Compare song levels offline
+
+```sh
+fretty show check --sound
+fretty show check --all --sound --dry guitar.wav
+```
+
+Each song uses its saved Rig, scene gains and effects, and BPM for synced delay. The same four-second extended riff drives every sound. Use `--dry` for a local mono 48 kHz WAV up to 30 seconds. Use `--file PATH` to include the config's automatic NAM trim and `--full-scale-dbu N` for explicit input calibration. With `--dir` alone the command skips the device config.
+
+Read the integrated loudness (LUFS), true peak (dBTP) and clipped sample counts (left/right). **Δ prev** compares loudness with the immediately preceding song. **Trim** suggests attenuation to match measurable songs while keeping their true peaks at or below full scale. A missing reading, including loudness for input shorter than 400 ms, appears as `n/a`. The check never changes gains, files or assignments.
+
+**ERROR** flags a reference or processing failure, **SILENT** means both channels stayed silent, **CLIP** means a sample reached full scale and **PEAK** means only the interpolated peak exceeded full scale. Each gives exit status 1 after checking the remaining songs. Measurements cover the input duration at 1x with fresh processor state and no device room effect. Check live switching, effect tails and actual playing levels separately.
 
 ## Transfer a Show
 

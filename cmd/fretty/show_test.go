@@ -80,6 +80,16 @@ func TestShowCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(1, "1 Scene B missing", `2 OK "Lead"`)
+	out := checkShowCLI(t, dir, 1, "--all", "--sound")
+	if !strings.Contains(out, "Show references: FAILED") || !strings.Contains(out, "Scene B missing") ||
+		!strings.Contains(out, `2 OK "Lead"`) || !strings.Contains(out, "Δ prev n/a LU") {
+		t.Fatal(out)
+	}
+	// Even a bad DI should leave the reference error visible.
+	out = checkShowCLI(t, dir, 1, "--all", "--sound", "--dry", files[0])
+	if !strings.Contains(out, "1 Scene B missing") || !strings.Contains(out, "48 kHz mono dry WAV") {
+		t.Fatal(out)
+	}
 	other := library.Session{Catalog: c}
 	other.RestoreSelection()
 	if other.ShowError == nil {
