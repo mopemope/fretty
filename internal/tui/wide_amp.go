@@ -86,7 +86,7 @@ func (p panel) wideSound(w, room int) []string {
 		if p.canSearchTones() {
 			guide = append(guide, "o Tones   ·   Ctrl+F Search Tones")
 		}
-		if p.amp == nil || p.amp.Dir == "" {
+		if p.amp == nil || p.amp.Disabled == "" && p.amp.Dir == "" {
 			guide = append(guide, "Set model_dir to your local NAM folder")
 		}
 		if p.canChooseCab() {
@@ -187,7 +187,9 @@ func (p panel) wideKeys(w, height int) []string {
 		}
 	}
 	var sound []string
-	if p.hasTones() {
+	if p.amp != nil && p.amp.Disabled != "" {
+		sound = append(sound, p.tonesLabel())
+	} else if p.hasTones() {
 		sound = append(sound, "o Tones")
 	}
 	if p.canChoosePedal() || p.demoTick != nil && !p.demoNoAmp {

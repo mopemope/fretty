@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -34,10 +35,24 @@ func panelSection(label string, w int, active bool) string {
 	return divider + " " + style.Render(label) + border.Render(" "+strings.Repeat("─", max(0, w-ansi.StringWidth(label)-3)))
 }
 
+const gapMarked = "Audible gap marked"
+
 // Use the margins first. A full-height view shares its title and footer
 // with the frame so no controls or scrollable rows are lost.
 func (p panel) layout(lines []string) string {
 	w := p.contentWidth()
+	// Ctrl+O also works inside panels without the Amp notice row. Keep
+	// their existing recording, error and transport rows in place.
+	if p.saveNotice == gapMarked && len(lines) > 0 && !slices.ContainsFunc(lines, func(row string) bool {
+		return strings.Contains(row, gapMarked)
+	}) {
+		const mark = "  ✓ Gap marked"
+		if ansi.StringWidth(lines[0]+mark) <= w {
+			lines[0] += mark
+		} else if len(lines) < p.height {
+			lines = append(lines, "✓ "+gapMarked)
+		}
+	}
 	right := p.width-w >= 3
 	inset := p.width-w >= 5
 	width := w + 1

@@ -355,6 +355,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			}
 		}
 	}
+	if p.amp != nil && p.amp.Disabled != "" {
+		load = p.tonesLabel()
+	}
 	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
 		load = "LOAD    " + load
 	}

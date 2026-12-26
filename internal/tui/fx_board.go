@@ -38,36 +38,31 @@ func fxStatus(f dsp.FX) string {
 	return "DLY " + on(f.Delay.Enabled) + "  CMP " + on(f.Compressor.Enabled) + "  CHO " + on(f.Chorus.Enabled)
 }
 
-type fxControl struct {
-	low, high float64
-	hint      string
-}
-
-var fxControls = [...][]fxControl{
+var fxControls = [...][]string{
 	{
-		{hint: "Space switches Delay on or off"},
-		{hint: "Sync to tempo · 1/8. = dotted eighth"},
-		{1, 1500, "Time between repeats"},
-		{0, 95, "Feedback controls repeat decay"},
-		{0, 100, "Level of the repeats"},
-		{hint: "Keep full dry level · check POST"},
-		{hint: "Let echoes decay after Delay OFF"},
-		{hint: "PRE before stages · POST after Chorus"},
+		"Space switches Delay on or off",
+		"Sync to tempo · 1/8. = dotted eighth",
+		"Time between repeats",
+		"Feedback controls repeat decay",
+		"Level of the repeats",
+		"Keep full dry level · check POST",
+		"Let echoes decay after Delay OFF",
+		"PRE before stages · POST after Chorus",
 	},
 	{
-		{hint: "Space switches Compressor on or off"},
-		{-60, 0, "Level where compression starts"},
-		{1, 20, "Compression above threshold"},
-		{1, 100, "How quickly compression starts"},
-		{10, 2000, "How quickly gain recovers"},
-		{-12, 12, "Gain after compression"},
+		"Space switches Compressor on or off",
+		"Level where compression starts",
+		"Compression above threshold",
+		"How quickly compression starts",
+		"How quickly gain recovers",
+		"Gain after compression",
 	},
 	{
-		{hint: "Space switches Chorus on or off"},
-		{.1, 5, "Modulation speed"},
-		{0, 100, "Pitch variation"},
-		{0, 100, "Balance of dry and modulated tone"},
-		{0, 100, "Stereo spread of modulation"},
+		"Space switches Chorus on or off",
+		"Modulation speed",
+		"Pitch variation",
+		"Balance of dry and modulated tone",
+		"Stereo spread of modulation",
 	},
 }
 
@@ -75,20 +70,20 @@ func (e editor) fxHint(f dsp.FX) string {
 	if e.syncedTime(f) {
 		return "Tempo locked · Sync OFF to edit"
 	}
-	c := fxControls[e.page-delayPage][e.field]
-	if c.high == c.low {
-		return c.hint
+	hint := fxControls[e.page-delayPage][e.field]
+	n := e.fxNumber(&f)
+	if n.assign == nil {
+		return hint
 	}
-	return fmt.Sprintf("%g…%g · %s", c.low, c.high, c.hint)
+	return fmt.Sprintf("%g…%g · %s", n.low, n.high, hint)
 }
 
 func (e editor) fxScale(f dsp.FX) (float64, bool) {
-	c := fxControls[e.page-delayPage][e.field]
-	if c.low == c.high || e.syncedTime(f) {
+	n := e.fxNumber(&f)
+	if n.assign == nil {
 		return 0, false
 	}
-	x := e.editNumber(&dsp.Edit{FX: f}).value
-	return max(0, min(1, (x-c.low)/(c.high-c.low))), true
+	return max(0, min(1, (n.value-n.low)/(n.high-n.low))), true
 }
 
 func (p panel) fxCards(w int, f dsp.FX) []string {

@@ -628,7 +628,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !msg.IsRepeat {
 				p.markGap()
 				if p.saveNotice == "" || p.saveNotice == p.expiringNotice {
-					p.successNotice("Audible gap marked")
+					p.successNotice(gapMarked)
 				}
 			}
 			return p, nil
@@ -717,6 +717,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a := p.ampState()
 				if p.numberTarget(&a).assign != nil {
 					p.number = &numberEntry{}
+				} else if p.syncedTime(a.edit.FX) {
+					p.editNotice = "Tempo locked · Sync OFF to edit"
 				}
 				return p, nil
 			}

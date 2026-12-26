@@ -303,6 +303,9 @@ func (p panel) helpBody(w int) []string {
 			}
 		}
 	}
+	if p.markGap != nil {
+		lines = append(lines, gapShortcut)
+	}
 	if f := p.helpSearch; f != nil && strings.TrimSpace(f.query) != "" {
 		var matches []string
 		for _, row := range lines {
@@ -321,6 +324,16 @@ func (p panel) helpBody(w int) []string {
 				}
 			}
 		}
+		// Keep contextual instructions first. Share the palette's field
+		// search, aliases and ordered-letter fallback without running a key.
+		if p.page == 0 && p.canNavigate() {
+			fallback := len(matches) == 0
+			for _, item := range p.matchingCommands(f.query) {
+				if fallback || item.page != 0 && helpMatches(item.label, f.query) {
+					matches = append(matches, "Ctrl+K → "+item.label)
+				}
+			}
+		}
 		lines = matches
 		if len(lines) == 0 {
 			lines = []string{"No matching shortcuts"}
@@ -331,6 +344,9 @@ func (p panel) helpBody(w int) []string {
 
 // Match prefixes of words, including multi-key aliases, before wrapping.
 func helpMatches(action, query string) bool {
+	if action == gapShortcut {
+		action += " dropout"
+	}
 	words := strings.Fields(strings.ToLower(strings.ReplaceAll(action, "A/B", "A/B AB")))
 	for _, token := range strings.Fields(strings.ToLower(query)) {
 		found := false
@@ -390,6 +406,8 @@ func (p panel) ampHelp() []string {
 	}
 	if demo {
 		lines = append(lines, p.hint("o Tones · Demo NAM or Rig"), "Demo saves last this session only")
+	} else if p.amp != nil && p.amp.Disabled != "" {
+		lines = append(lines, p.tonesLabel())
 	} else if p.amp != nil {
 		lines = append(lines, p.hint("o Tones · No Rig needed"))
 		if p.watchAI() {
@@ -399,14 +417,18 @@ func (p panel) ampHelp() []string {
 			}
 		}
 	}
-	if demo && !p.demoNoAmp || p.canChoosePedal() {
-		lines = append(lines, p.hint("p Pedal · 1 Add PRE  2 Add POST"), "Pedal picker · Tab Target  [ ] Move")
-	}
 	if p.canSwapAmp() {
 		lines = append(lines, p.hint("n Amp · Add or replace amp NAM"))
 	}
-	if demo || p.canChooseCab() {
-		lines = append(lines, p.hint("c Cab IR · Load or remove muted"))
+	for _, item := range p.ampShortcuts() {
+		switch item.key {
+		case "p":
+			lines = append(lines, item.label+" · 1 Add PRE  2 Add POST", "Pedal picker · Tab Target  [ ] Move")
+		case "c":
+			lines = append(lines, item.label+" · Load or remove muted")
+		default:
+			lines = append(lines, item.label)
+		}
 	}
 	if p.canSaveRig() && !p.take.Busy() {
 		if p.hasSavedRig() {

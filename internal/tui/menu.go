@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Keep destinations in fixed positions even if availability changes.
@@ -15,6 +16,16 @@ const (
 
 func (p panel) hasTones() bool {
 	return p.demoTick != nil || p.amp != nil || p.browser != nil && p.browser.original.Rig != nil && !p.browser.session.Offline
+}
+
+func (p panel) tonesLabel() string {
+	if p.amp != nil && p.amp.Disabled != "" {
+		if strings.Contains(p.amp.Disabled, "--diagnostics") {
+			return "Tones locked · Diagnostics"
+		}
+		return "Tones locked · " + strings.TrimSpace(p.amp.Disabled)
+	}
+	return "Tones"
 }
 
 const (
@@ -38,7 +49,7 @@ func (p panel) menuChoices() []menuChoice {
 	p.menuOpen = false
 	var items []menuChoice
 	if p.hasTones() {
-		items = append(items, menuChoice{id: menuNAM, label: "Tones"})
+		items = append(items, menuChoice{id: menuNAM, label: p.tonesLabel()})
 	}
 	last := menuLibrary
 	if p.demoTick != nil {
