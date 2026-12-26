@@ -140,8 +140,10 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 			return fmt.Sprintf("Rate  %.1f Hz", h.Rate)
 		case 2:
 			return adjust("Depth", &h.Depth, 1, "%")
-		default:
+		case 3:
 			return percent("Mix", &h.Mix)
+		default:
+			return adjust("Width", &h.Width, 1, "%")
 		}
 	}
 }

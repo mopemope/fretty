@@ -146,6 +146,7 @@ makeup_db = 0
 enabled = true
 rate_hz = 0.8
 depth_percent = 40
+width_percent = 0
 mix = 0.30
 ```
 

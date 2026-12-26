@@ -65,6 +65,7 @@ var fxControls = [...][]fxControl{
 		{.1, 5, "Modulation speed"},
 		{0, 100, "Pitch variation"},
 		{0, 100, "Balance of dry and modulated tone"},
+		{0, 100, "Stereo spread of modulation"},
 	},
 }
 

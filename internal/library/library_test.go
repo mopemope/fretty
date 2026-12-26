@@ -424,6 +424,7 @@ func TestTOMLRigRoundTrip(t *testing.T) {
 	p.Rig.FX.Delay.Sync = "1/8."
 	p.Rig.FX.Compressor.Enabled = true
 	p.Rig.FX.Chorus.Enabled = true
+	p.Rig.FX.Chorus.Width = 70
 	p.Rig.Master.Bass = 2
 	p.Rig.Gate.Enabled = true
 	p.Rig.Mixer = new(dsp.DefaultMixer())
