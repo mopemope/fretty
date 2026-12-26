@@ -756,6 +756,22 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return p, nil
 			}
+			if p.page >= delayPage {
+				switch key {
+				case "home", "end":
+					if !msg.IsRepeat {
+						p.editNotice = p.fxLimit(key == "end")
+					}
+					return p, nil
+				case "alt+left", "alt+right":
+					delta := 1.0
+					if key == "alt+left" {
+						delta = -1
+					}
+					p.editNotice = p.applyNumber("", delta)
+					return p, nil
+				}
+			}
 			left, right := "left", "right"
 			if p.stageMix.chain {
 				left, right = "down", "up"
@@ -764,6 +780,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				delta := 1.0
 				if strings.HasPrefix(key, "shift+") {
 					delta = 5
+					if p.page == delayPage && p.field == 2 {
+						delta = 50
+					}
 				}
 				if strings.HasSuffix(key, left) {
 					delta = -delta

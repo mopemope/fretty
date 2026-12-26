@@ -49,7 +49,7 @@ Press **s** to save the current display and bindings, **Esc** to cancel, or **0*
 ## Precision and My Tones
 
 - Select a numeric field on Amp, Chain, Mix, Rig edit or FX. Press `=` to see its range and current value. Mute before typing, enter a number without the unit and press Enter. Esc cancels. If the value is outside the range, use Backspace to correct it. Delay feedback accepts 0–95%. Integer fields reject fractions. Turn Sync off to edit Delay time directly.
-- Hold Shift with the adjustment arrows for five steps while muted. Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
+- Hold Shift with the adjustment arrows for five steps while muted (50 ms on manual Delay Time). Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
 - In [My Tones](models.md#find-a-sound), use `f` for favorites and `s` to cycle views.
 
 ## Amp GAIN
@@ -79,6 +79,8 @@ In the FX editor, press **1** for Delay, **2** for Compressor or **3** for Choru
 Press **Space** on any row to toggle the selected effect without leaving the parameter. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The three switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
 
 Amp shows DLY (Delay), CMP (Compressor) and CHO (Chorus) when space allows. A filled circle means on. The FX cards follow F5 order. The signal path below them shows processing order and follows Delay Position. Short screens use a status row. Numeric fields show sliders and larger screens add dials. While muted, press **0** to reset the selected numeric field to its default. Synced Time is read-only in the editor and shows the same tempo-derived value in Ctrl+K.
+
+For faster FX edits, hold **Shift** with ←/→ while muted. Delay Time moves by 50 ms, so nine presses take it from 350 to 800 ms. Other numeric fields move by five regular steps. **Home** and **End** go to the minimum and maximum while muted. Modified arrows stop at the limits. Use **Alt+←/→** for the smallest step even while playing, such as 0.1 percentage points of Mix or 0.01 Hz of Chorus Rate. Integer fields move by one unit. Synced Delay Time stays locked.
 
 | Effect | Controls | Try this |
 |---|---|---|
@@ -126,7 +128,7 @@ On Compressor, **GAIN REDUCTION** shows the strongest attenuation before Makeup 
 
 ### FX presets
 
-Each effect has six independent slots shared across Rigs. Mute with **m**, press **f** on its FX page, then select a slot with **1–6** or ↑/↓.
+Each effect has six independent slots shared across Rigs. Delay rows show **Keep Dry** and **Trails** when enabled. On narrow screens these labels take priority over feedback and mix. Use **d** to inspect all differences. Mute with **m**, press **f** on its FX page, then select a slot with **1–6** or ↑/↓.
 
 - **n** saves the current effect with a name in an empty slot. On an occupied slot it edits only the name. Press Enter to save or Esc to cancel. Names accept up to 96 bytes of printable text. A blank name leaves the sound in the slot.
 - **s** saves that effect, including its switch. For an occupied slot press **y** to replace the sound and keep its name or **Esc** to cancel.

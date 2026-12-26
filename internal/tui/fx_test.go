@@ -270,3 +270,77 @@ func TestFXDirectSelectionAndFocus(t *testing.T) {
 		t.Fatal("new editor session should start on the switch")
 	}
 }
+
+func TestFXStepKeys(t *testing.T) {
+	for _, p := range []panel{newDemo(), dirtyAmp(t)} {
+		p.width, p.height = 80, 24
+		key := func(code rune, mod tea.KeyMod) { applyPackMessage(&p, tea.KeyPressMsg{Code: code, Mod: mod}) }
+		showKeys(&p, tea.KeyF5, tea.KeyDown, tea.KeyDown)
+		key(tea.KeyRight, tea.ModShift)
+		if p.stageSettings().FX.Delay.TimeMS != 400 {
+			t.Fatal("expected 50 ms step", p.stageSettings().FX)
+		}
+		showKeys(&p, tea.KeyHome)
+		panelView(t, p, "Time  1 ms")
+		key(tea.KeyRight, tea.ModAlt)
+		key(tea.KeyLeft, tea.ModShift)
+		panelView(t, p, "Time  1 ms")
+		showKeys(&p, tea.KeyEnd)
+		panelView(t, p, "Time  1500 ms")
+		sendHistoryKey(&p, 'z')
+		panelView(t, p, "Time  1 ms")
+		showKeys(&p, tea.KeyDown, tea.KeyEnd)
+		panelView(t, p, "Feedback  95.0%")
+		showKeys(&p, 'u', tea.KeyHome)
+		panelView(t, p, "Mute first", "Feedback  95.0%")
+		key(tea.KeyLeft, tea.ModShift)
+		panelView(t, p, "Mute first", "Feedback  95.0%")
+		key(tea.KeyLeft, tea.ModAlt)
+		panelView(t, p, "Feedback  94.9%")
+		showKeys(&p, 'm', '3', tea.KeyDown, tea.KeyHome)
+		key(tea.KeyRight, tea.ModAlt)
+		panelView(t, p, "Rate  0.11 Hz")
+		showKeys(&p, '2', tea.KeyUp, tea.KeyEnd)
+		panelView(t, p, "Makeup  12 dB")
+		showKeys(&p, '1', tea.KeyUp, tea.KeyUp, tea.KeyRight, tea.KeyDown)
+		before := p.ampState()
+		showKeys(&p, tea.KeyHome, tea.KeyEnd)
+		key(tea.KeyRight, tea.ModAlt)
+		key(tea.KeyRight, tea.ModShift)
+		if p.ampState() != before {
+			t.Fatal("overwrote synced time")
+		}
+		panelView(t, p, "Sync OFF to edit")
+	}
+}
+
+func TestFXDelayPresetModes(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	p.demoFX = dsp.FX{}.WithDefaults()
+	d := &p.demoFX.Delay
+	d.KeepDry, d.Trails, d.TimeMS, d.Feedback, d.Mix = true, true, 1500, .95, 1
+	showKeys(&p, tea.KeyF5, 'f', 'n', 'E', 'c', 'h', 'o', tea.KeyEnter)
+	d.KeepDry, d.Trails, d.Feedback, d.Mix = false, false, .25, .5
+	panelView(t, p, "Echo", "Keep Dry", "Trails", "FB95.0%", "M100.0%")
+	p.width, p.height = 60, 16
+	panelView(t, p, "Echo", "OFF 1500ms POST Keep Dry Trails")
+	p.width, p.height = 38, 10
+	panelView(t, p, "Echo Keep Dry Trails")
+	p.fxMenu.bank.Names[0].Delay = strings.Repeat("夕", 30)
+	panelView(t, p, "… Keep Dry Trails")
+}
+
+func TestFXLimitPreservesRedo(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyHome}, {Code: tea.KeyLeft, Mod: tea.ModAlt}, {Code: tea.KeyLeft, Mod: tea.ModShift}} {
+		p := newDemo()
+		p.width, p.height = 80, 24
+		showKeys(&p, tea.KeyF5, '3', tea.KeyUp, tea.KeyRight)
+		sendHistoryKey(&p, 'z')
+		applyPackMessage(&p, key)
+		sendHistoryKey(&p, 'y')
+		if p.demoFX.Chorus.Width != 1 {
+			t.Fatal("no-op lost redo", key, p.demoFX)
+		}
+	}
+}

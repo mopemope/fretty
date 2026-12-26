@@ -116,7 +116,7 @@ func TestFXPresets(t *testing.T) {
 			t.Fatal("recall undo")
 		}
 		showKeys(&p, 'f', '6', 's', 'y', 'f', '6')
-		panelView(t, p, p.presetSummary(before.edit.FX.WithDefaults()))
+		panelView(t, p, p.presetSummary(before.edit.FX.WithDefaults(), p.contentWidth()-5))
 		showKeys(&p, tea.KeyEnter, tea.KeyF5, tea.KeyLeft, 'f', '6', tea.KeyEnter)
 		if !p.stageSettings().FX.Compressor.Enabled {
 			t.Fatal("Delay overwrite lost Compressor preset")
