@@ -37,12 +37,21 @@ func practiceScreen(t *testing.T) (panel, *library.Session) {
 }
 func openPracticeWAV(t *testing.T, p *panel, path string) {
 	t.Helper()
+	loadPracticeWAV(t, p, path, false)
+}
+
+func loadPracticeWAV(t *testing.T, p *panel, path string, discard bool) {
+	t.Helper()
 	if !p.practicing() {
 		sendHistoryKey(p, 'p')
 	}
 	sendLibrary(p, 'o')
 	applyPackMessage(p, tea.PasteMsg{Content: path})
 	cmd := sendLibrary(p, tea.KeyEnter)
+	if discard {
+		panelView(t, *p, "Open WAV?", "d Discard")
+		cmd = sendLibrary(p, 'd')
+	}
 	if cmd == nil {
 		t.Fatal("no load", p.View().Content)
 	}
@@ -68,7 +77,7 @@ func TestPracticeTransport(t *testing.T) {
 		t.Fatal("settings", err)
 	}
 	showKeys(&p, 'r')
-	openPracticeWAV(t, &p, path)
+	loadPracticeWAV(t, &p, path, true)
 	if m.settings != saved.Settings || m.frame != 48000 {
 		t.Fatal("restore", m.settings)
 	}
@@ -124,7 +133,13 @@ func TestPracticeSaveConflict(t *testing.T) {
 			t.Errorf("stale save should warn and keep edits: %q", b.practice.hint)
 		}
 	}
-	openPracticeWAV(t, &b, path)
+	showKeys(&b, 'q', 's')
+	panelView(t, b, "Unsaved Practice", "Not saved", "settings changed")
+	if b.quitting || b.practice.sections[1] == nil {
+		t.Fatal("conflict lost pending edits")
+	}
+	sendLibrary(&b, tea.KeyEsc)
+	loadPracticeWAV(t, &b, path, true)
 	if b.practice.sections[0] == nil || b.practice.sections[1] != nil || b.practice.settings.Speed != 95 {
 		t.Fatal("first session's settings lost", b.practice.sections, b.practice.settings)
 	}
@@ -306,5 +321,51 @@ func TestPracticeStreamingHash(t *testing.T) {
 	tr, err := practice.Open(t.Context(), path)
 	if err != nil || tr.Hash != fmt.Sprintf("%x", sha256.Sum256(w)) || tr.Len() != 3*48000 {
 		t.Fatal("changed identity", err)
+	}
+}
+
+func TestPracticePitch(t *testing.T) {
+	p, _ := practiceScreen(t)
+	p.click.Meter = "6/8"
+	openPracticeWAV(t, &p, practiceWAV(t, 48000))
+	showKeys(&p, 'x')
+	if p.practice.settings.Transpose != 0 {
+		t.Fatal("whole song")
+	}
+	showKeys(&p, 'l', 'x', 'x', 'z', 's')
+	saved, err := library.LoadPractice(p.practice.track)
+	if err != nil || saved == nil || saved.Settings.Transpose != 1 || saved.Settings.Meter != "6/8" {
+		t.Fatal(saved, err)
+	}
+	showKeys(&p, 'l')
+	if p.practice.settings.Transpose != 0 {
+		t.Fatal("stale pitch")
+	}
+}
+
+func TestPracticeRejectedPitchKeepsPlayback(t *testing.T) {
+	p, _ := practiceScreen(t)
+	openPracticeWAV(t, &p, practiceWAV(t, 48000))
+	sendLibrary(&p, 'u')
+	m := p.practice
+	for _, shift := range []int{0, practice.MaxShift, -practice.MaxShift} {
+		m.settings.Loop = shift != 0
+		m.settings.Transpose = shift
+		play := sendLibrary(&p, ' ')
+		if play == nil {
+			t.Fatal("play", shift)
+		}
+		applyPackMessage(&p, play())
+		m.player.Mix(make([]float32, 256), make([]float32, 256))
+		before := m.player.Status()
+		key := 'x'
+		if shift < 0 {
+			key = 'z'
+		}
+		sendLibrary(&p, key)
+		if !before.Playing || m.player.Status() != before || m.settings.Transpose != shift || m.hint == "" {
+			t.Fatal("rejected pitch change interrupted playback", shift, before, m.player.Status())
+		}
+		m.stop()
 	}
 }

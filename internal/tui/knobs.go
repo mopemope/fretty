@@ -77,9 +77,9 @@ func (p *panel) knobKey(key string, repeat bool) bool {
 	before := p.knobs()
 	k := before
 	i := knobIndex(p.knob)
-	low, high, reset := -15, 15, 0
+	low, high, reset := -dsp.MaxEQGainDB, dsp.MaxEQGainDB, 0
 	if i == 0 {
-		low, high, reset = -100, 0, dsp.DefaultGate().Threshold
+		low, high, reset = dsp.MinGateThresholdDB, 0, dsp.DefaultGate().Threshold
 	}
 	switch key {
 	case "enter":

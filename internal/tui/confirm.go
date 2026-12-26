@@ -12,10 +12,11 @@ import (
 // transport, focus or recording state. Only an explicit discard or a
 // successful save can run it.
 type editPrompt struct {
-	action string
-	label  func(int) string
-	source *chooser
-	resume func(panel) (tea.Model, tea.Cmd)
+	practice, relink bool
+	action           string
+	label            func(int) string
+	source           *chooser
+	resume           func(panel) (tea.Model, tea.Cmd)
 }
 
 const quitAction = "Quit"
@@ -27,14 +28,32 @@ func (p panel) askEdits(action string, resume func(panel) (tea.Model, tea.Cmd)) 
 }
 
 func (p panel) requestQuit(force bool) (tea.Model, tea.Cmd) {
-	if !force && p.ampUnsaved() {
+	if force {
+		return p.quitAmp()
+	}
+	if p.chooser != nil && p.chooser.loading && (p.practiceUnsaved() || p.ampUnsaved()) {
 		// A pending capture must not finish behind the question.
-		if p.chooser != nil && p.chooser.loading {
-			p.cancelChooser()
-		}
+		p.cancelChooser()
+	}
+	return p.guardPractice(quitAction, panel.quitAfterPractice)
+}
+
+func (p panel) quitAfterPractice() (tea.Model, tea.Cmd) {
+	p.closePractice()
+	if p.ampUnsaved() {
 		return p.askEdits(quitAction, panel.quitAmp)
 	}
 	return p.quitAmp()
+}
+
+func (p panel) guardPractice(action string, resume func(panel) (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
+	if !p.practiceUnsaved() {
+		return resume(p)
+	}
+	p.muteFor("Confirm")
+	p.practice.hint = ""
+	p.confirm = &editPrompt{action: action, practice: true, resume: resume}
+	return p, nil
 }
 
 func (p panel) quitAmp() (tea.Model, tea.Cmd) {
@@ -56,6 +75,26 @@ func (p panel) confirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	ask := p.confirm
+	if ask.practice {
+		switch {
+		case key == "esc" || key == "n" && ask.relink:
+			p.practice.hint = ""
+			p.confirm = nil
+			return p, nil
+		case key == "s" && !ask.relink && p.practice.needsRelink():
+			ask.relink = true
+			return p, nil
+		case key == "s" && !ask.relink || key == "y" && ask.relink:
+			ask.relink = false
+			if !p.savePractice() {
+				return p, nil
+			}
+		case key != "d" || ask.relink:
+			return p, nil
+		}
+		p.confirm = nil
+		return ask.resume(p)
+	}
 	switch key {
 	case "esc":
 		p.confirm = nil
@@ -87,6 +126,20 @@ func (p panel) resumeAfterSave(ask *editPrompt) (tea.Model, tea.Cmd) {
 
 func (p panel) confirmLines(w int, state string) []string {
 	action := p.confirm.action
+	if p.confirm.practice {
+		m := p.practice
+		lines := []string{accent.Render("Unsaved Practice") + "  " + state, strong.Render(action + "?"), m.name}
+		if m.song != nil {
+			lines = append(lines, "Song · "+cleanLabel(m.song.Name))
+		}
+		if p.confirm.relink {
+			return append(lines, "Replace song WAV link?", "y Replace and save   n / Esc Cancel")
+		}
+		if m.hint != "" {
+			lines = append(lines, m.hint)
+		}
+		return append(lines, "s Save and continue", "d Discard edits  Esc Cancel")
+	}
 	if label := p.confirm.label; label != nil {
 		action = "Load " + label(w-len("Load ?"))
 	}

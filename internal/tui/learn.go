@@ -220,7 +220,7 @@ func (p panel) dispatchMIDI(e midiEvent) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	blocked := p.practicing() || p.show != nil || p.settings != nil || p.fxMenu != nil ||
+	blocked := p.gateLearn != nil || p.practicing() || p.show != nil || p.settings != nil || p.fxMenu != nil ||
 		p.number != nil || p.palette != nil || p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil
 	// A pedal moved while its events were suppressed has no reliable prior
 	// position. Never use that gap as a crossing on return to Play.

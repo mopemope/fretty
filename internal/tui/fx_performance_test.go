@@ -146,3 +146,98 @@ func TestFXPresetInvalid(t *testing.T) {
 		t.Fatal(err, string(data))
 	}
 }
+
+func liveFXPress(p *panel, code rune) {
+	applyPackMessage(p, tea.KeyPressMsg{Code: code, Mod: tea.ModAlt})
+}
+
+func TestFXLiveRecording(t *testing.T) {
+	for _, play := range []bool{false, true} {
+		p := dirtyAmp(t)
+		rec := &testRecorder{}
+		p.recorder = rec
+		showKeys(&p, 'u', 'v')
+		if play {
+			rec.event.Preparing, rec.event.Active, rec.event.Pair = false, true, true
+			p.refreshRecording()
+			sendLibrary(&p, tea.KeyF12)
+		}
+		before := p.take
+		if !before.Busy() || p.playingView() != play {
+			t.Fatal("fixture", before)
+		}
+		liveFXPress(&p, '1')
+		panelView(t, p, "Delay  ON")
+		applyPackMessage(&p, tea.KeyPressMsg{Code: '1', Mod: tea.ModAlt, IsRepeat: true})
+		liveFXPress(&p, '2')
+		liveFXPress(&p, '3')
+		f := p.controls.Settings().FX
+		if !f.Delay.Enabled || !f.Compressor.Enabled || !f.Chorus.Enabled {
+			t.Fatal(f)
+		}
+		sendHistoryKey(&p, 'z')
+		if p.controls.Settings().FX.Chorus.Enabled {
+			t.Fatal("undo")
+		}
+		sendLibrary(&p, 'T')
+		panelView(t, p, "Tap T again")
+		if len(p.delayTaps.taps) != 1 {
+			t.Fatal("tap missing")
+		}
+		p.tapDelay(p.delayTaps.taps[0].Add(500 * time.Millisecond))
+		if p.controls.Settings().FX.Delay.TimeMS != 500 || p.take != before || p.recorder.Status() != before || p.page != 0 || p.muted || p.playingView() != play {
+			t.Fatal("take or view changed", p.take)
+		}
+		sendLibrary(&p, tea.KeyF5)
+		if !p.take.Saving {
+			t.Fatal("F5 must still stop recording")
+		}
+	}
+}
+
+func TestFXLiveGuard(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	p.demoFX.Compressor = p.demoFX.WithDefaults().Compressor
+	p.demoFX.Compressor.Makeup = 6
+	showKeys(&p, 'u')
+	liveFXPress(&p, '2')
+	panelView(t, p, "again to raise gain")
+	applyPackMessage(&p, tea.KeyPressMsg{Code: '2', Mod: tea.ModAlt, IsRepeat: true})
+	if p.demoFX.Compressor.Enabled {
+		t.Fatal("unconfirmed boost")
+	}
+	sendLibrary(&p, tea.KeyLeftAlt)
+	liveFXPress(&p, '2')
+	if !p.demoFX.Compressor.Enabled {
+		t.Fatal("confirmation failed")
+	}
+	p = dirtyAmp(t)
+	showKeys(&p, '?')
+	liveFXPress(&p, '1')
+	sendLibrary(&p, 'T')
+	if !p.help || p.controls.Settings().FX.Delay.Enabled || len(p.delayTaps.taps) != 0 {
+		t.Fatal("help leaked")
+	}
+	showKeys(&p, tea.KeyEsc, 'b')
+	liveFXPress(&p, '1')
+	sendLibrary(&p, 'T')
+	if !p.controls.Bypassed() || p.controls.Settings().FX.Delay.Enabled || len(p.delayTaps.taps) != 0 {
+		t.Fatal("bypass leaked")
+	}
+}
+
+func TestFXLiveSync(t *testing.T) {
+	p := dirtyAmp(t)
+	showKeys(&p, tea.KeyF5, tea.KeyDown, tea.KeyRight, tea.KeyEsc, 'u')
+	before := p.ampState()
+	applyPackMessage(&p, tea.KeyPressMsg{Code: 't', Mod: tea.ModShift})
+	sendLibrary(&p, tea.KeyRightShift)
+	if len(p.delayTaps.taps) != 1 {
+		t.Fatal("Shift+T missed")
+	}
+	p.tapDelay(p.delayTaps.taps[0].Add(600 * time.Millisecond))
+	if p.controls.DelayTempo() != 100 || p.clicking || p.ampState() != before || p.tuning() {
+		t.Fatal("sync changed transport, tuner or rig")
+	}
+}

@@ -40,6 +40,9 @@ type gateState struct {
 }
 
 const gateAttackStep = 0.1
+const gateHysteresis = 5
+
+var gateCloseRatio = float32(linear(gateHysteresis))
 
 // Confirm a peak with a second sample above the lower threshold.
 // Allow a zero crossing between them. No audio is buffered.
@@ -105,7 +108,13 @@ func (g *gateState) process(x []float32, p gateParams) {
 	}
 }
 
-const MaxAmpGainDB = 12
+const (
+	MaxAmpGainDB                       = 12
+	MinGateThresholdDB                 = -100
+	MaxGateHoldMS                      = 1000
+	MinGateReleaseMS, MaxGateReleaseMS = 1, 2000
+	MaxGateRangeDB                     = 100
+)
 
 // AmpGain keeps the active and alternate gain with its stage across Rig edits.
 // Compensation is an optional fixed slope, independent of input calibration.
@@ -187,11 +196,12 @@ func (e Edit) compile(n int) (*plan, error) {
 	}
 	p := &plan{Edit: e, count: n, comp: e.FX.WithDefaults().Compressor.compile()}
 	g := e.Gate
-	if g.Threshold < -100 || g.Threshold > 0 || g.Hold < 0 || g.Hold > 1000 || g.Release < 1 || g.Release > 2000 || g.Range < 0 || g.Range > 100 {
+	if g.Threshold < MinGateThresholdDB || g.Threshold > 0 || g.Hold < 0 || g.Hold > MaxGateHoldMS ||
+		g.Release < MinGateReleaseMS || g.Release > MaxGateReleaseMS || g.Range < 0 || g.Range > MaxGateRangeDB {
 		return nil, errors.New("Invalid Gate range")
 	}
 	floor := linear(-float64(g.Range))
-	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - 5), floor, 1 / float64(g.Release*48), g.Hold * 48}
+	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - gateHysteresis), floor, 1 / float64(g.Release*48), g.Hold * 48}
 	m := e.Master
 	if m.DC {
 		// First-order high-pass, 10 Hz.

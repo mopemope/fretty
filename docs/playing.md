@@ -10,6 +10,8 @@ The wide display shows the current PRE level as **NO SIGNAL**, **Low**, **OK** o
 
 The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yellow starts at −6 dBFS and red indicates clipping. As the bar falls, a thin marker (▎) holds the MAX position until you press `r`. The MAX number and CLIP warning remain readable without color.
 
+Show, Rig slots and the live Library list keep a short warning in the header. **CLIP PRE** takes priority over **CLIP POST**, followed by **Mix limited** when only the rhythm mix reached its ceiling. Return to Amp and press `r` to clear peaks. In [Practice](practice.md#controls), use `Shift+X` to clear peaks. Lowercase `x` raises the loop by a semitone and `r` resets it.
+
 | On Amp | Action |
 |---|---|
 | Tab or ↑/↓ | Select INPUT or OUTPUT. |
@@ -30,6 +32,16 @@ In the wide Play view, follow the tempo and highlighted beat while the rhythm ru
 
 **Switching windows can leave the guitar and rhythm playing.** Press `m` first for silence. Amp, Play, Help on Amp and Rhythm continue playing in the background. Tones, Go to and Tuner mute on reported focus loss. Recording stops on focus loss even when the guitar stays live. Shrinking below 38×10 mutes audio. Returning to the terminal never unmutes it.
 
+### Set Gate from your playing
+
+With a live Rig on Amp or Play, finish recording, turn off global bypass and press **Ctrl+L**. Output stays muted throughout. Leave the guitar volume and interface gain fixed. The software cannot detect changes to physical knobs.
+
+1. Damp the strings and press **Enter**. Stay quiet for two seconds.
+2. Start playing soft, sustained notes. Press **Enter** and keep playing for two seconds.
+3. Check the range. **Enter** enables Gate at the lowest suggested threshold. **Esc** cancels. Both leave output muted. Use **Ctrl+Z** to undo an edit.
+
+The measurement uses levels after INPUT and the same two-sample confirmation as Gate. The suggested range leaves room for the 5 dB closing margin and soft attacks. Silence, unstable noise, clipping, overlapping levels or changes to software input settings can prevent a suggestion. No recording is saved. Check the sustain at low volume before saving the Rig.
+
 ## Tuner
 
 Press `t` with real input. The tuner stops recording and rhythm. If unmuted, you hear dry guitar with the current gains. Press `t` again or Esc to return. The same Amp remembers your tuning and string.
@@ -38,7 +50,7 @@ You can tune while muted. `u` turns on dry monitoring. If the display says **No 
 
 At 80×22 or larger, the tuner shows the target note, measured note and adjustment side by side in large characters. An up arrow means raise the pitch, a down arrow means lower it, and a check mark confirms stable tuning. A question mark means check the selected string or lock a target. Choose compact density to keep the small layout.
 
-In Guide or with a string locked, **3/6** means three different strings have reached OK in this session. Wider layouts mark them with ✓. The count tracks past confirmations. Watch the live gauge when rechecking a string. Changing the tuning set or A4, or leaving Tuner, clears progress. Confirming the D2 shortcut outside Drop D clears the sixth string’s mark. Just outside the accepted range, **Fine tune ↑** or **↓** indicates which way to adjust.
+In Guide or with a string locked, **3/6** means three different strings have reached OK in this session. Wider layouts mark them with ✓. If a checked string stays 5 to under 100 cents off target for 160 ms, **Recheck** appears and the string returns to the unchecked list. A brief miss or playing another open string keeps the mark. Changing the tuning set or A4, or leaving Tuner, clears progress. Confirming the D2 shortcut outside Drop D clears the sixth string’s mark. Just outside the accepted range, **Fine tune ↑** or **↓** indicates which way to adjust.
 
 The tuner checks for new readings about every 33 ms. The meters refresh every 100 ms. The detector reduces broadband noise before estimating pitch. This leaves the input meter and the sound you hear unchanged.
 
@@ -49,7 +61,7 @@ Compare **Input** (the measured note) with **Target**. In chromatic mode the tar
 If the tuner shows an octave or a twelfth above the string you played, lock the string with `1`–`6` or use `d` for D2. When the waveform repeats more closely at twice or three times the detected period, the tuner can recover a weaker fundamental within a semitone of the locked target. A pure higher note still prompts you to check the string. Chromatic and Guide keep the original estimate.
 
 - **In range** means the displayed pitch is within ±3 cents. **◆ OK** requires consecutive readings within that range for at least 160 ms. A missed pitch or a reading outside the range restarts the timer, even between screen updates. Changing the target or A4 also restarts it.
-- **<** or **>** means the difference exceeds the ±50-cent scale. At 100 cents or more, check the string and tuning before adjusting it.
+- **<** or **>** means the difference exceeds the ±50-cent scale. The gauge zooms to ±10 cents near the target. The OK threshold stays at ±3 cents. At 100 cents or more, check the string and tuning before adjusting it.
 - **now** indicates clipping in the latest meter interval. **held** marks an earlier peak. Press `r` to clear peaks.
 
 | Key | Action |
@@ -57,6 +69,7 @@ If the tuner shows an octave or a twelfth above the string you played, lock the 
 | F6 | Open the guide and cycle through standard, Drop D and half-step down. |
 | `d` | Lock just string 6 to D2. The set stays unchanged. For example, in Standard, pressing `6` afterwards targets E2 again. |
 | `1`–`6` | Lock to one string in the current set. |
+| `a` | Toggle **Step** for automatic string changes. From a numbered lock it keeps that string. Otherwise it locks the first unchecked string. After OK, damp the string for at least 160 ms to advance. Holding a note or losing pitch in a loud signal does not advance. Switch to Chromatic, Guide or the D2 shortcut, or leave Tuner, to turn Step off. |
 | Tab | Lock the next unchecked string, going from 6 to 1 and wrapping around. From Chromatic, Guide or the D2 shortcut, start at 6 in the selected set. The target stays put when all six are checked. |
 | Backspace | Clear the check marks and restart pitch confirmation without changing the target or A4. |
 | `0` | Return to chromatic mode. |
@@ -68,11 +81,12 @@ On Amp with real input, press **F10** while muted to check the click and drum vo
 
 Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
 
-After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching sounds starts on beat one. The filled dot in `●○○○` marks the beat. The click accents beat one. If it is hard to hear, pause your playing and watch POST.
+After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching sounds starts on beat one. The filled dot in `●○○○` marks the beat. In 4/4 and 3/4 the click accents beat one. In 6/8 the first and fourth eighth notes are accented. BPM always counts quarter notes. If it is hard to hear, pause your playing and watch POST.
 
 | Key | On Amp or in Rhythm |
 |---|---|
 | F10 | Open or close Rhythm. |
+| b in Rhythm | Cycle 4/4, 3/4 and 6/8 for click and Play. The click restarts on beat one. Changing meter stops drums, which require 4/4. |
 | Shift+D | Next drum pattern. |
 | `[` / `]` | Slower / faster by 1 BPM. Leave Chain or the pedal picker first. |
 | `{` / `}` | Slower / faster by 10 BPM. |
@@ -104,7 +118,7 @@ Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep you
 
 **Mix limited** means the sum of guitar and rhythm hit the mix ceiling on at least one channel. Lower the click or drum level in F10. PRE and POST clip warnings take priority. Press `r` to clear the held readings.
 
-Tempo, both volumes, pattern and count-in save automatically on exit across amps and Rigs. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`). New sessions start muted with both rhythms stopped.
+Meter, tempo, both volumes, pattern and count-in save automatically on exit across amps and Rigs. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`). New sessions start muted with both rhythms stopped.
 
 Without saved settings, tempo starts at 120 BPM, count-in is off and both volumes start at the initial OUTPUT gain capped at 0 dB. A previously saved shared level initializes both volumes.
 
@@ -120,7 +134,7 @@ In Tones or Help, pressing `m` to type a search mutes audio and stops the take. 
 
 Recording stops on mute, focus loss, a window below 38×10, entering Rig edit, FX, Tuner or Library, quitting or reaching the time limit. The limit is ten minutes for stereo alone and 30 seconds for any take that includes DI. Files go to `$XDG_DATA_HOME/fretty/recordings` (default `~/.local/share/fretty/recordings`). The filesystem must support `O_TMPFILE` and hard links. Recording refuses that folder when it lies inside the current directory or an asset folder. With the default location, starting FretTTY from `~` therefore cannot record: start it from another folder or set `XDG_DATA_HOME`. `fretty recording list` works from any folder.
 
-For both files in one take, start with **Alt+V**, wait for **REC Mix+DI** and stop with **v**. The stereo mix and dry mono input share a 30-second limit and identical frame boundaries. Look for the same filename stem with `.wav` and `.di.wav`. If only one file is published, check the error for which one succeeded and use `fretty recording list` to locate it.
+For both files in one take, start with **Alt+V**, wait for **REC Mix+DI** and stop with **v**. The stereo mix and dry mono input share a 30-second limit and identical frame boundaries. Look for the same filename stem with `.wav` and `.di.wav`. If only one file is published, the status line identifies which one was saved. Press **?** on Amp, Play or Tuner to scroll through the saved paths and any error.
 
 ## Reamp a DI
 
@@ -135,6 +149,8 @@ Run `fretty recording compare` in a terminal, optionally with `--config PATH`. T
 3. Compare integrated LUFS, estimated true peak and the count of full-scale samples across both channels before playback trim. A dash means a measurement is unavailable. Low, mid and high differences remove overall RMS gain. They compare B against A on the same performance.
 4. For **Mix + DI**, **m** toggles the paired Mix as the [reference WAV](tone.md#match-a-reference-wav). Each Rig is scored against that target using band balance and crest factor. Smaller distances indicate closer measurements. Use at least 250 ms of audible, unclipped guitar. Drums, click, room effects, clipping and loop-edge fades can affect the result. A difference in performance or recording conditions can change these values even with identical EQ. The picker leaves all settings unchanged.
 5. With two Rigs, **l** toggles loudness matching and **b** toggles blind comparison. Turn blind off to see the candidates or replace B. Follow the [hardware checks](../README.md#play-through-your-own-hardware) before pressing **p**. This opens real stereo output only on Linux with cgo and a device config with an empty `model_file`. Playback starts muted at −18 dB. Use **u** to listen, **c** to switch and **q** to return to the offline picker. Press **q** in the picker to quit.
+
+On short screens the picker keeps the A/B names, selection and controls visible down to 40×10. With a DI selected and Blind off, press **Tab** to see the measurements and the highlighted Rig path. Scroll with ↑/↓ or Page Up/Down. **Tab** or **Esc** returns to the same selection.
 
 ### Choose paths on the command line
 

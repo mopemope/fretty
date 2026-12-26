@@ -254,7 +254,8 @@ func (out setupTerminalOutput) Write(p []byte) (int, error) {
 }
 
 func setupWizard(in io.Reader, out io.Writer, setup config.Setup, inputs, outputs []setupDevice) (config.Audio, error) {
-	keys := &setupInput{reader: bufio.NewReader(in)}
+	terminal, _ := in.(*os.File)
+	keys := &setupInput{reader: bufio.NewReader(in), terminal: terminal}
 	inputLabels, outputLabels := deviceLabels(inputs), deviceLabels(outputs)
 	currentInput, currentChannel, currentOutput := -1, -1, -1
 	rate, frames, mode := config.DefaultSampleRateHz, config.DefaultBlockFrames, "BYPASS"
@@ -317,7 +318,7 @@ selectDevices:
 			if _, err := fmt.Fprint(out, "Enter to save, b + Enter to reselect devices, Esc to cancel: "); err != nil {
 				return config.Audio{}, err
 			}
-			line, err := keys.line(out, true)
+			line, err := keys.line(out, -1, 0)
 			if err != nil {
 				return config.Audio{}, err
 			}
@@ -356,15 +357,15 @@ func setupSelect(keys *setupInput, out io.Writer, title string, labels []string,
 		return 0, err
 	}
 	keep := current >= 0 && current < len(labels)
-	prompt := fmt.Sprintf("Enter a number (1–%d), then Enter. Esc cancels: ", len(labels))
+	prompt := fmt.Sprintf("↑↓ or number (1–%d), then Enter. Esc cancels: ", len(labels))
 	if keep {
-		prompt = fmt.Sprintf("Enter to keep %d, or type a number (1–%d) then Enter. Esc cancels: ", current+1, len(labels))
+		prompt = fmt.Sprintf("Enter to keep %d, or ↑↓ / number (1–%d) then Enter. Esc cancels: ", current+1, len(labels))
 	}
 	for {
 		if _, err := io.WriteString(out, prompt); err != nil {
 			return 0, err
 		}
-		value, err := keys.line(out, false)
+		value, err := keys.line(out, current, len(labels))
 		if err != nil {
 			return 0, err
 		}
@@ -382,15 +383,61 @@ func setupSelect(keys *setupInput, out io.Writer, title string, labels []string,
 
 type setupInput struct {
 	reader     *bufio.Reader
+	terminal   *os.File
 	previousCR bool
 }
 
-func (keys *setupInput) line(out io.Writer, review bool) (string, error) {
+// CSI and SS3 cursor keys can span multiple reads. Bound the wait after
+// ESC on a raw terminal so a lone ESC still cancels without another key.
+func (keys *setupInput) arrow() (byte, error) {
+	var seq [2]byte
+	for i := range seq {
+		if keys.reader.Buffered() == 0 && keys.terminal != nil {
+			if err := waitSetupByte(keys.terminal); err != nil {
+				return 0, err
+			}
+		}
+		b, err := keys.reader.ReadByte()
+		if errors.Is(err, io.EOF) {
+			return 0, errSetupCanceled
+		}
+		if err != nil {
+			return 0, err
+		}
+		if i == 0 && b != '[' && b != 'O' || i == 1 && (b < 'A' || b > 'D') {
+			return 0, errSetupCanceled
+		}
+		seq[i] = b
+	}
+	return seq[1], nil
+}
+
+// The first arrow starts at the saved choice, or at the nearest end of
+// the list when there is no current choice. Selection is still one-based.
+func setupMove(line []byte, current, count int, down bool) string {
+	n, _ := strconv.Atoi(string(line))
+	if n < 1 || n > count {
+		if current < 0 || current >= count {
+			if down {
+				return "1"
+			}
+			return strconv.Itoa(count)
+		}
+		n = current + 1
+	}
+	if down {
+		return strconv.Itoa(min(count, n+1))
+	}
+	return strconv.Itoa(max(1, n-1))
+}
+
+func (keys *setupInput) line(out io.Writer, current, count int) (string, error) {
+	review := count == 0
 	var line []byte
-	invalid := false
+	invalid, arrowChoice := false, false
 	for {
 		key, err := keys.reader.ReadByte()
-		if errors.Is(err, io.EOF) || err == nil && (key == 27 || key == 3 || key == 4) {
+		if errors.Is(err, io.EOF) || err == nil && (key == 3 || key == 4) {
 			return "", errSetupCanceled
 		}
 		if err != nil {
@@ -405,6 +452,26 @@ func (keys *setupInput) line(out io.Writer, review bool) (string, error) {
 		keys.previousCR = key == '\r'
 		var echo string
 		switch {
+		case key == 27:
+			arrow, err := keys.arrow()
+			if err != nil {
+				return "", err
+			}
+			// An arrow at review must never turn into a blank confirmation.
+			if review && !invalid {
+				invalid = true
+				if _, err := io.WriteString(out, "Press Enter to review again"); err != nil {
+					return "", err
+				}
+				continue
+			}
+			if invalid || arrow == 'C' || arrow == 'D' {
+				continue
+			}
+			choice := setupMove(line, current, count, arrow == 'B')
+			echo = strings.Repeat("\b \b", len(line)) + choice
+			line = []byte(choice)
+			arrowChoice = true
 		case key == '\r' || key == '\n':
 			if _, err := io.WriteString(out, "\n"); err != nil {
 				return "", err
@@ -414,13 +481,19 @@ func (keys *setupInput) line(out io.Writer, review bool) (string, error) {
 			}
 			return string(line), nil
 		case key == '\b' || key == 127:
+			arrowChoice = false
 			if len(line) > 0 && !invalid {
 				line = line[:len(line)-1]
 				echo = "\b \b"
 			}
 		case (key >= '0' && key <= '9' || review && key == 'b') && len(line) < 10 && !invalid:
+			if arrowChoice {
+				echo = strings.Repeat("\b \b", len(line))
+				line = nil
+				arrowChoice = false
+			}
 			line = append(line, key)
-			echo = string(key)
+			echo += string(key)
 		default:
 			invalid = true
 		}

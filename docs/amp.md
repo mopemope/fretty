@@ -20,6 +20,8 @@ Wide stage cards show their position first and the switch key in brackets. With 
 
 Press **Ctrl+K** on Amp or Play to find a command. Use ↑/↓ and Enter to open a result or Esc to cancel. Type `delay feed` to select Feedback directly when FX is available. Search also accepts ordered letters such as `chn` for Chain. Recently used commands come first on an empty query. FX fields show their current values. Search requires mute. Pressing **m** at the prompt stops recording. Once typing, **m**, **u** and **q** enter text.
 
+Press **?** then **/** to look up a shortcut without running it. Both searches use the current key assignments. Try `pedal`, `cab`, `preset`, `help` and `F5` in the demo. Choosing **F5 → f Presets** in Ctrl+K opens the FX preset list. Help shows the keys to press after closing it.
+
 - **Ctrl+F** opens My Tones search where available, like **o** then **/**. **Ctrl+S** opens the same Rig save dialog as **s**. Use **s** if the terminal intercepts Ctrl+S. Shift+S still opens Save As for a saved Rig.
 - Search for `theme` or `density` and press Enter to cycle the current panel setting. For startup defaults set `FRETTY_THEME` to `default`, `contrast` (bright white on black) or `mono` (no colors). A nonempty `NO_COLOR` starts in mono. Set `FRETTY_DENSITY` to `auto`, `compact` (one column on Amp and Play) or `roomy` (use up to 135 content columns on larger terminals). These settings do not change Rig files.
 - At 32 lines or taller, the two-column Amp view can show **CHANGES** for an edited Rig. It counts differences from the last load or save and lists up to three. A ● in a stage title marks an edited stage. The signal path shows Delay before or after the stages. With dry input, **GET STARTED** lists setup and sound selection steps.
@@ -46,7 +48,7 @@ Press **s** to save the current display and bindings, **Esc** to cancel, or **0*
 
 ## Precision and My Tones
 
-- Select a numeric field on Amp, Chain, Mix, Rig edit or FX. Press `=`, mute before typing, enter a number without the unit and press Enter. Esc cancels. Percentages use 0–100. Integer fields reject fractions. Synced Delay time follows the beat.
+- Select a numeric field on Amp, Chain, Mix, Rig edit or FX. Press `=` to see its range and current value. Mute before typing, enter a number without the unit and press Enter. Esc cancels. If the value is outside the range, use Backspace to correct it. Delay feedback accepts 0–95%. Integer fields reject fractions. Turn Sync off to edit Delay time directly.
 - Hold Shift with the adjustment arrows for five steps while muted (50 ms on manual Delay Time). Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
 - In [My Tones](models.md#find-a-sound), use `f` for favorites and `s` to cycle views.
 
@@ -67,6 +69,8 @@ Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp f
 3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Demo saves last for the session.
 
 ## Digital Delay, Compressor and Chorus
+
+On Amp or Play with a Rig or standalone NAM, use **Alt+1** for Delay, **Alt+2** for Compressor and **Alt+3** for Chorus. Each key switches one effect on or off without interrupting recording. If a Compressor change raises effective Makeup by more than 1 dB while live, repeat Alt+2 within two seconds to confirm. **Shift+T** taps Delay time or the shared Rhythm tempo when synced. These shortcuts are inactive in full bypass or while editing a knob, stage or chain. Ctrl+Z undoes a switch or manual time change.
 
 With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Shift+F5 goes back one effect.
 
@@ -116,7 +120,7 @@ The graphs preview the settings even when the effect is off. They use no audio s
 
 ### Tap Tempo
 
-On Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
+On Amp, Play or Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
 
 ### Gain reduction
 

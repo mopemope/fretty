@@ -16,6 +16,7 @@ type Plan struct {
 	cancel                 context.CancelFunc
 	followBPM              int
 	track                  *Track
+	origin                 int
 	passes                 []pass
 	lead                   []float32
 	loop                   bool
@@ -40,7 +41,18 @@ func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, erro
 	if frame < a || frame >= b {
 		frame = a
 	}
-	plan := &Plan{track: t, loop: s.Loop, lap: 1}
+	origin := 0
+	if s.Transpose != 0 {
+		shifted, err := t.transpose(ctx, a, b, s.Transpose)
+		if err != nil {
+			return nil, err
+		}
+		// Use loop-local offsets internally, but report original WAV frames.
+		t, origin = shifted, a
+		frame -= origin
+		a, b = 0, t.Len()
+	}
+	plan := &Plan{track: t, origin: origin, loop: s.Loop, lap: 1}
 	if s.FollowDelay {
 		plan.followBPM = s.BPM
 	}
@@ -131,7 +143,7 @@ func (run *Plan) publish() {
 	if run.count < len(run.lead) {
 		word |= 1 << 30
 	}
-	run.status.Store(word | uint64(frame))
+	run.status.Store(word | uint64(frame+run.origin))
 }
 func (run *Plan) snapshot() Status {
 	if run == nil {
@@ -145,13 +157,7 @@ func (run *Plan) snapshot() Status {
 	}
 }
 
-func (run *Plan) sample(v *pass, ready int) (float32, float32) {
-	t, i := run.track, run.pos
-	if run.count < len(run.lead) {
-		x := run.lead[run.count]
-		run.count++
-		return x, x
-	}
+func (t *Track) stereo(v *pass, i int) (float32, float32) {
 	var l, r float32
 	if v.speed == 100 {
 		l, r = t.left[v.start+i], t.right[v.start+i]
@@ -166,6 +172,17 @@ func (run *Plan) sample(v *pass, ready int) (float32, float32) {
 			r = t.right[prev] + f*(r-t.right[prev])
 		}
 	}
+	return l, r
+}
+
+func (run *Plan) sample(v *pass, ready int) (float32, float32) {
+	t, i := run.track, run.pos
+	if run.count < len(run.lead) {
+		x := run.lead[run.count]
+		run.count++
+		return x, x
+	}
+	l, r := t.stereo(v, i)
 	// Keep exact loop length while tapering both edges over 2 ms.
 	f := float32(min(96, i, v.length-1-i)) / 96
 	run.pos++

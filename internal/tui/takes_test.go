@@ -14,6 +14,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/recording"
@@ -142,6 +143,70 @@ func TestReampPicker(t *testing.T) {
 	}
 	if _, _, err := recording.SelectedDI(""); err != recording.DINone {
 		t.Fatal("changed DI selection", err)
+	}
+}
+
+func TestReampPickerCompact(t *testing.T) {
+	m := pickerFixture(t)
+	pickerSend(&m, tea.WindowSizeMsg{Width: 40, Height: 10})
+	if !strings.Contains(m.View().Content, "Mix + DI") {
+		t.Fatal(m.View().Content)
+	}
+	pickerRun(t, &m, tea.KeyEnter)
+	pickerRun(t, &m, tea.KeyEnter)
+	pickerKey(&m, tea.KeyDown)
+	pickerRun(t, &m, tea.KeyEnter)
+	pickerRun(t, &m, 'm')
+	for _, width := range []int{40, 54, 80, 112} {
+		for height := 10; height <= 24; height++ {
+			pickerSend(&m, tea.WindowSizeMsg{Width: width, Height: height})
+			v := m.View().Content
+			for _, want := range []string{"tone0.json", "tone1.json", "p Open muted", "l Match LUFS", "› ", "Esc Takes"} {
+				if !strings.Contains(strings.Join(strings.Fields(v), " "), want) {
+					t.Fatal(width, height, want, v)
+				}
+			}
+			lines := strings.Split(v, "\n")
+			if len(lines) > height {
+				t.Fatal(v)
+			}
+			for _, line := range lines {
+				if ansi.StringWidth(line) > width {
+					t.Fatal(v)
+				}
+			}
+		}
+	}
+	pickerSend(&m, tea.WindowSizeMsg{Width: 40, Height: 10})
+	m.notice = "Update failed"
+	if v := m.View().Content; !strings.Contains(v, "Tab Details") || !strings.Contains(v, "Update failed") || !strings.Contains(v, "tone1.json") {
+		t.Fatal(v)
+	}
+	pickerKey(&m, tea.KeyTab)
+	if v := m.View().Content; !strings.Contains(v, "LUFS") || !strings.Contains(v, "Esc Back") {
+		t.Fatal(v)
+	}
+	pickerKey(&m, tea.KeyEnd)
+	pickerKey(&m, 'p')
+	pickerKey(&m, 'l')
+	if v := m.View().Content; !strings.Contains(v, "distance") || m.listen || m.match {
+		t.Fatal(v)
+	}
+	pickerKey(&m, tea.KeyEsc)
+	if m.session.Rigs[1] == nil || m.details || m.cursor != 1 {
+		t.Fatal("leaving details lost comparison")
+	}
+	pickerSend(&m, tea.WindowSizeMsg{Width: 39, Height: 9})
+	for _, k := range []rune{'l', 'b', 'p', 'm', tea.KeyEnter, tea.KeyUp} {
+		if pickerKey(&m, k) != nil || m.listen || m.blind || m.match || m.cursor != 1 {
+			t.Fatal("invisible control changed", k)
+		}
+	}
+	pickerSend(&m, tea.WindowSizeMsg{Width: 40, Height: 10})
+	pickerKey(&m, 'b')
+	pickerKey(&m, tea.KeyTab)
+	if v := m.View().Content; m.details || !strings.Contains(v, "Blind A/B") || strings.Contains(v, "tone0.json") || strings.Contains(v, "dB") {
+		t.Fatal(v)
 	}
 }
 

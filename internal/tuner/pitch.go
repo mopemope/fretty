@@ -48,6 +48,7 @@ const (
 // History holds preceding measurements from one uninterrupted stream,
 // newest first. Seven 40 ms hops cover MaxAge. Zero Hz records a failed detection.
 type History [7]struct {
+	Level     InputLevel
 	At        time.Time
 	Hz        float64
 	Candidate float64

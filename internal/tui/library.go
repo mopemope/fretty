@@ -399,15 +399,17 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		defer b.cancel()
 		b.cancel = nil
 	}
+	// A queued switch can pause for confirmation. Retire the completed
+	// worker first so canceling that prompt leaves the Library idle.
+	target := b.midiTarget
+	b.midiTarget = nil
+	b.busy, b.switching = false, false
 	if b.queued != "" {
 		key := b.queued
 		b.queued = ""
-		return p.prepareTarget(key, b.midiTarget)
+		return p.prepareTarget(key, target)
 	}
-	direct := b.midiTarget != nil
-	b.midiTarget = nil
-	b.busy = false
-	b.switching = false
+	direct := target != nil
 	if msg.packAction != "" {
 		if handled := p.finishPackPreparation(msg); handled {
 			return p, nil
@@ -1295,6 +1297,14 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 // switchWorker owns preparation, pinning, fade admission and the stopped
 // candidate for both ordinary Rig switches and a Pack stage audition.
 func (p panel) switchWorker(key string, target *library.Entry, request library.SwitchRequest, original config.Preset, build func(*libraryResult) (config.Preset, error), packAction string) (tea.Model, tea.Cmd) {
+	// Resolve the draft before a worker can publish a fade or request a
+	// stopped restart. Both paths replace the panel and its Practice state.
+	return p.guardPractice("Switch Rig", func(p panel) (tea.Model, tea.Cmd) {
+		return p.startSwitchWorker(key, target, request, original, build, packAction)
+	})
+}
+
+func (p panel) startSwitchWorker(key string, target *library.Entry, request library.SwitchRequest, original config.Preset, build func(*libraryResult) (config.Preset, error), packAction string) (tea.Model, tea.Cmd) {
 	b := p.browser
 	q := b.draft.Preset
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1619,7 +1629,14 @@ func (b *browser) lines(w, height int, muted bool) []string {
 				selection = strings.TrimSuffix(label, " ") + star + position
 			}
 		} else if used < available {
-			selection += " " + strconv.Quote(s.RelativePath(e.Path))
+			path := strconv.Quote(s.RelativePath(e.Path))
+			badge := rateBadge(e)
+			room := available - used - 1 - ansi.StringWidth(badge)
+			// Favor the path when the rate matches. Keep warnings visible.
+			if room <= 0 || e.SampleRate == 48000 && ansi.StringWidth(path) > room {
+				badge = ""
+			}
+			selection += " " + badge + path
 		}
 	}
 	q := b.draft.Preset
