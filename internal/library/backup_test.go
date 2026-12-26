@@ -3,12 +3,64 @@ package library
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"os"
 	"testing"
 
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 )
+
+func TestDraftAfterDeletion(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	s := &Session{Catalog: &Catalog{roots: []string{t.TempDir()}}}
+	s.EnableBackup()
+	d := Draft{Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{}}}
+	if err := s.BackupDraft(&d); err != nil {
+		t.Fatal(err)
+	}
+	other := &Session{Catalog: s.Catalog}
+	other.EnableBackup()
+	if p, _, err := other.ReadBackup(); err != nil || p.Name != "Original" {
+		t.Fatal(p, err)
+	}
+	if err := other.ClearBackup(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.BackupDraft(&d); !errors.Is(err, ErrStateChanged) {
+			t.Fatal("recreated discarded draft", err)
+		}
+	}
+	d.Preset.Name = "Next"
+	if err := other.BackupDraft(&d); err != nil {
+		t.Fatal("delete did not reset revision", err)
+	}
+	if err := s.ClearBackup(); !errors.Is(err, ErrStateChanged) {
+		t.Fatal("cleared replacement draft", err)
+	}
+	if p, _, err := s.ReadBackup(); err != nil || p.Name != "Next" {
+		t.Fatal(p, err)
+	}
+}
+
+func TestDraftKeepsSelectionError(t *testing.T) {
+	s := saveTestOpen(t, saveTestCatalog(t), true)
+	s.EnableBackup()
+	failure := errors.New("selection failed")
+	s.writer.save = func(*Session) error { return failure }
+	s.RememberHelpPage(2)
+	if err := s.QueueSelection(); err != nil {
+		t.Fatal(err)
+	}
+	d := Draft{Preset: config.Preset{Name: "New Rig", Rig: &dsp.Rig{}}}
+	if err := s.BackupDraft(&d); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SelectionError(); !errors.Is(err, failure) || !s.selection.dirty {
+		t.Fatal("draft swallowed pending selection failure", err)
+	}
+}
 
 func TestDraftRecoveryRequiredFields(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())

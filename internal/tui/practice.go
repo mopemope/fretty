@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 )
 
 type practicePanel struct {
+	standalone                               *library.Practice
 	sections                                 library.Sections
 	naming                                   int
 	deleting                                 bool
@@ -111,6 +113,7 @@ func (p *panel) finishPractice(v practiceResult) {
 	}
 	if v.track != nil {
 		m.song = p.practiceSong()
+		m.standalone = v.saved
 		m.sections = library.Sections{}
 		m.track, m.frame, m.options = v.track, 0, false
 		m.settings = practice.Default(v.track.Len(), p.click.BPM)
@@ -174,7 +177,15 @@ func (p *panel) savePractice() {
 		m.song = p.practiceSong()
 		m.hint = "Saved to " + song.Name
 	} else {
-		if err := v.Save(); err != nil {
+		if m.standalone == nil {
+			m.standalone = &v
+		} else {
+			m.standalone.Settings, m.standalone.Sections = m.settings, m.sections
+		}
+		if err := m.standalone.Save(); errors.Is(err, library.ErrStateChanged) {
+			m.hint = "Not saved · settings changed · o Open"
+			return
+		} else if err != nil {
 			m.hint = "Practice save failed"
 			return
 		}

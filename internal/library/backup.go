@@ -1,11 +1,10 @@
 package library
 
 import (
+	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
-	"io"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -43,11 +42,8 @@ func (s *Session) ClearBackup() error {
 	if s.backupPath == "" {
 		return nil
 	}
-	err := os.Remove(s.backupPath)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	s.waitSelection()
+	return s.backupBase.replace(s.backupPath, nil, backupLimit)
 }
 
 func (s *Session) BackupDraft(d *Draft) error {
@@ -72,7 +68,8 @@ func (s *Session) BackupDraft(d *Draft) error {
 	if len(data) >= backupLimit {
 		return errors.New("Draft too large")
 	}
-	return writeState(s.backupPath, data)
+	s.waitSelection()
+	return s.backupBase.save(s.backupPath, data, backupLimit)
 }
 
 func (s *Session) ReadBackup() (config.Preset, int, error) {
@@ -81,24 +78,17 @@ func (s *Session) ReadBackup() (config.Preset, int, error) {
 		return empty, 0, s.backupErr
 	}
 	bad := errors.New("Invalid draft format")
-	info, err := os.Lstat(s.backupPath)
-	if errors.Is(err, os.ErrNotExist) {
+	data, err := readState(s.backupPath, backupLimit)
+	if err != nil {
+		return empty, 0, err
+	}
+	if data == nil {
+		s.backupBase = stateRevision{}
 		return empty, 0, nil
 	}
-	if err != nil {
-		return empty, 0, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > backupLimit {
-		return empty, 0, bad
-	}
-	f, err := os.Open(s.backupPath)
-	if err != nil {
-		return empty, 0, err
-	}
-	defer f.Close()
 	var v backup
 	valid := func(n *int) bool { return n != nil && *n >= dsp.MinGainDB && *n <= dsp.MaxGainDB }
-	if err := json.UnmarshalRead(io.LimitReader(f, backupLimit+1), &v, json.RejectUnknownMembers(true)); err != nil {
+	if err := json.Unmarshal(data, &v, json.RejectUnknownMembers(true)); err != nil {
 		return empty, 0, bad
 	}
 	if v.Version != 1 || strings.TrimSpace(v.Name) == "" || !valid(v.InputDB) || !valid(v.OutputDB) ||
@@ -111,5 +101,6 @@ func (s *Session) ReadBackup() (config.Preset, int, error) {
 			return empty, 0, bad
 		}
 	}
+	s.backupBase = sha256.Sum256(data)
 	return config.Preset{Name: v.Name, GainMemory: v.Memory, InputDB: *v.InputDB, OutputDB: *v.OutputDB, Rig: v.Rig}, v.Index, nil
 }

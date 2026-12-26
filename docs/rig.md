@@ -38,6 +38,8 @@ Use the **Advanced** editor for pedals, room responses and branches. Press + to 
 
 The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`).
 
+Each library has one recovery draft. If another session changes it, **No draft backup** means your edits are still in memory. Use **s** to save a valid Rig under a new name before leaving. Undo and discard preserve the other session's draft. If the draft changes while the recovery prompt is open, deleting it requires confirmation of the new draft.
+
 In the `/` search field, type or paste a single line, browse matching history with ↑/↓ and press Enter to apply. Delete removes a selected query. Ctrl+Z and Ctrl+Y undo and redo deletions. Repeating a search protects that term from earlier deletions in the same tab.
 
 In the file list, Shift+H opens the recent selection shortcuts. Press ← for the search history shortcuts. Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.

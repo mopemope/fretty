@@ -103,6 +103,40 @@ func TestPracticeTransport(t *testing.T) {
 	}
 }
 
+func TestPracticeSaveConflict(t *testing.T) {
+	a, _ := practiceScreen(t)
+	b, _ := practiceScreen(t)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	path := practiceWAV(t, 48000)
+	openPracticeWAV(t, &a, path)
+	openPracticeWAV(t, &b, path)
+	showKeys(&a, tea.KeyRight, 'b', '1', 'A', tea.KeyEnter, 's', '-', 's')
+	if a.practice.hint != "Saved for this WAV" {
+		t.Fatal(a.practice.hint)
+	}
+	showKeys(&b, tea.KeyRight, 'a', '2', 'B', tea.KeyEnter)
+	for range 2 {
+		sendLibrary(&b, 's')
+		if !strings.Contains(b.practice.hint, "changed") || b.practice.sections[1] == nil {
+			t.Errorf("stale save should warn and keep edits: %q", b.practice.hint)
+		}
+	}
+	openPracticeWAV(t, &b, path)
+	if b.practice.sections[0] == nil || b.practice.sections[1] != nil || b.practice.settings.Speed != 95 {
+		t.Fatal("first session's settings lost", b.practice.sections, b.practice.settings)
+	}
+	showKeys(&b, '-', 's')
+	sendLibrary(&a, 's')
+	if b.practice.hint != "Saved for this WAV" || !strings.Contains(a.practice.hint, "changed") {
+		t.Fatal("reopened WAV must own the new revision", a.practice.hint, b.practice.hint)
+	}
+	openPracticeWAV(t, &a, practiceWAV(t, 44100))
+	sendLibrary(&a, 's')
+	if a.practice.hint != "Saved for this WAV" {
+		t.Fatal("previous revision carried to a different WAV", a.practice.hint)
+	}
+}
+
 func TestPracticeSetlist(t *testing.T) {
 	p, s := practiceScreen(t)
 	path := practiceWAV(t, 48000)

@@ -46,4 +46,6 @@ To keep up to three exercises per WAV or per song, set a loop and press **m**, t
 
 Press **m**, then **s**. With no current setlist song, FretTTY saves the markers, loop, speed, acceleration, tempo, count-in and backing volume under `$XDG_STATE_HOME/fretty/practice/` (fallback `~/.local/state/fretty/practice/`). Reopening the same WAV restores the settings even after a rename. Guitar gain is an Amp edit.
 
+If another session changes the standalone WAV settings, **Not saved · settings changed** leaves your edits on screen and preserves the other session's file. Note any changes you want to keep before pressing **o** to reopen the WAV. Reopening replaces your local edits with the saved settings.
+
 For separate exercises on the same WAV, first [create and load a setlist song](performance.md#arrange-songs) with the desired Rig and scene. Open Practice and check the song name. Saving here updates the song's BPM and practice settings in the local show. Replacing a different WAV association requires confirmation. Recall the song, press Ctrl+P and open the same file to resume its settings. Only the file hash and frame count identify the recording. Audio and file paths are never saved in the show, and selecting a song never opens a WAV.
