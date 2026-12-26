@@ -77,8 +77,11 @@ func (p panel) wideAmp(w int, header, footer, model, reason, detail string, requ
 func (p panel) wideSound(w, room int) []string {
 	if !p.hasEffects && p.demoTick == nil {
 		guide := []string{section("GET STARTED   ·   DRY", w)}
-		if p.muted {
-			guide = append(guide, "u Unmute   ·   Check PRE while playing   ·   m Mute")
+		if hint := p.dryGuide(); hint != "" {
+			if p.held.Input == 0 {
+				hint = "Play softly   ·   " + hint
+			}
+			guide = append(guide, hint)
 		}
 		if p.canSearchTones() {
 			guide = append(guide, "o Tones   ·   Ctrl+F Search Tones")

@@ -84,7 +84,7 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.naming != "" {
 		switch k {
 		case "esc":
-			m.naming = ""
+			m.naming, m.hint = "", ""
 		case "enter":
 			name := strings.TrimSpace(m.text)
 			if name == "" {
@@ -98,7 +98,7 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			m.naming = ""
 		default:
-			m.text = m.input.edit(m.text, msg, 96)
+			m.text, m.hint = m.input.editName(m.text, msg)
 		}
 		return p, nil
 	}
@@ -403,7 +403,7 @@ func (p panel) showLines(state string) []string {
 		return append(lines, "↑↓ Inspect   Esc Back")
 	}
 	if m.naming != "" {
-		return append(lines, m.naming+" name", m.text+"▏", m.hint, "Enter Save   Esc Cancel")
+		return append(lines, m.naming+" name", m.input.view(m.text, w), m.hint, "Enter Save   Esc Cancel")
 	}
 	switch m.tab {
 	case scenesTab:

@@ -27,6 +27,28 @@ func showKeys(p *panel, keys ...rune) {
 	}
 }
 
+func TestShowNameCursor(t *testing.T) {
+	p, _ := showPanel(t)
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF6, 's')
+	applyPackMessage(&p, tea.PasteMsg{Content: strings.Repeat("音", 33)})
+	panelView(t, p, "max 96 bytes")
+	showKeys(&p, 'A', 'B', 'C', tea.KeyLeft, tea.KeyLeft)
+	panelView(t, p, "A▏BC")
+	showKeys(&p, 'X')
+	panelView(t, p, "AX▏BC")
+	showKeys(&p, tea.KeyEsc, 's')
+	applyPackMessage(&p, tea.PasteMsg{Content: strings.Repeat("音", 21) + "AB"})
+	panelView(t, p, "音AB▏")
+	showKeys(&p, tea.KeyLeft, tea.KeyLeft, 'X')
+	panelView(t, p, "音X▏")
+	showKeys(&p, tea.KeyHome, 'Y')
+	panelView(t, p, "Y▏音")
+	if p.show.text != "Y"+strings.Repeat("音", 21)+"XAB" {
+		t.Fatal(p.show.text)
+	}
+}
+
 func TestScenesAndSetlist(t *testing.T) {
 	p, s := showPanel(t)
 	original := p.controls

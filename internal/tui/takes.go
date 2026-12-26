@@ -28,6 +28,8 @@ type takePicker struct {
 	cursor, bpm, width, height    int
 	blind, match, listen, blurred bool
 	notice                        string
+	details                       bool
+	detailTop                     int
 	job                           context.Context
 	cancel                        context.CancelFunc
 }
@@ -183,11 +185,23 @@ func (m takePicker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.listen || m.blurred || v.IsRepeat && k != "up" && k != "down" && k != "[" && k != "]" {
 			return m, nil
 		}
-		if (k == "p" || k == "enter" || k == "m") && m.lines() == nil {
+		if m.details {
+			if k == "tab" || k == "shift+tab" || k == "esc" {
+				m.details = false
+			} else if m.width >= 40 && m.height >= 3 {
+				_, m.detailTop = m.detailPage(k)
+			}
+			return m, nil
+		}
+		if k != "esc" && m.lines() == nil {
+			return m, nil
+		}
+		selected := m.session.Pair.Name != ""
+		if selected && !m.blind && (k == "tab" || k == "shift+tab") {
+			m.details, m.detailTop = true, 0
 			return m, nil
 		}
 		m.notice = ""
-		selected := m.session.Pair.Name != ""
 		n := len(m.takes)
 		if selected {
 			n = len(m.rigs)
@@ -231,9 +245,9 @@ func takeLabel(p recording.Pair) string {
 	case p.Mix.Frames == 0:
 		kind = "DI only"
 	case !p.Aligned():
-		return fmt.Sprintf("%s  Length mismatch  Mix %.3fs / DI %.3fs", p.Name, float64(p.Mix.Frames)/recording.Rate, float64(p.DI.Frames)/recording.Rate)
+		return fmt.Sprintf("Length mismatch  %s  Mix %.3fs / DI %.3fs", p.Name, float64(p.Mix.Frames)/recording.Rate, float64(p.DI.Frames)/recording.Rate)
 	}
-	return fmt.Sprintf("%s  %-10s  %.3fs", p.Name, kind, float64(max(p.Mix.Frames, p.DI.Frames))/recording.Rate)
+	return fmt.Sprintf("%-10s  %s  %.3fs", kind, p.Name, float64(max(p.Mix.Frames, p.DI.Frames))/recording.Rate)
 }
 
 func takeValue(v *float64) string {
@@ -247,9 +261,113 @@ func takeLevel(name string, m toneplan.Measurement) string {
 	return fmt.Sprintf("%s  %s LUFS  %+.1f dBTP  clips %d", name, takeValue(m.LUFS), 20*math.Log10(m.TruePeak), m.Left.Clips+m.Right.Clips)
 }
 
+func (m takePicker) rigNames() [2]string {
+	var names [2]string
+	for i, r := range m.session.Rigs {
+		if r != nil {
+			names[i] = r.Name
+		}
+	}
+	return comparisonNames(names, m.width-4)
+}
+
+func (m takePicker) measurements() []string {
+	var lines []string
+	s := m.session
+	ref := "A"
+	if mix := s.Mix(); mix != nil {
+		ref = "Mix"
+		lines = append(lines, takeLevel("Mix", *mix), "WAV match · rhythm, tails and clipping affect estimates")
+	}
+	names := m.rigNames()
+	for i, r := range s.Rigs {
+		if r == nil {
+			break
+		}
+		slot := string(rune('A' + i))
+		lines = append(lines, slot+"  "+names[i], takeLevel(slot, r.Row.Measurement))
+		if d, match := s.Delta(i); d != nil {
+			desc := fmt.Sprintf("  vs %s  Low/Mid/High %s / %s / %s dB  RMS %+.1f", ref, takeValue(d.Low), takeValue(d.Mid), takeValue(d.High), d.RMS)
+			if match != nil {
+				desc += fmt.Sprintf("  distance %.2f", match.Distance)
+			}
+			lines = append(lines, desc)
+		} else if s.Mix() != nil {
+			lines = append(lines, "  No match · check clipping and dynamics")
+		}
+	}
+	return lines
+}
+
+func (m takePicker) detailPage(key string) ([]string, int) {
+	lines := []string{takeLabel(m.session.Pair)}
+	if m.notice != "" {
+		lines = append(lines, m.notice)
+	}
+	lines = append(lines, m.measurements()...)
+	if len(m.rigs) > 0 {
+		lines = append(lines, fmt.Sprintf("Selected  %q", m.rigs[m.cursor].Path))
+	}
+	lines = strings.Split(ansi.Wrap(strings.Join(lines, "\n"), m.width, ""), "\n")
+	rows := m.height - 1
+	last := max(0, len(lines)-rows)
+	top := scrollTop(key, min(m.detailTop, last), rows, last)
+	end := min(len(lines), top+rows)
+	footer := fmt.Sprintf("↑↓ %d–%d/%d  Tab / Esc Back", top+1, end, len(lines))
+	return append(lines[top:end], footer), top
+}
+
+// Keep the selected take, both candidates and listening options visible
+// when inline measurements would displace the entire scrolling list.
+func (m takePicker) compactRows() []string {
+	s := m.session
+	lines := []string{fmt.Sprintf("REAMP · Offline · %d BPM  Tab Details", m.bpm), takeLabel(s.Pair)}
+	for i, name := range m.rigNames() {
+		if r := s.Rigs[i]; r != nil {
+			slot := string(rune('A' + i))
+			if r.Row.Left.Clips+r.Row.Right.Clips > 0 {
+				slot += " CLIP"
+			}
+			lines = append(lines, slot+"  "+name)
+		}
+	}
+	action := "Choose A"
+	if s.Rigs[0] != nil {
+		action = "Set B"
+	}
+	lines = append(lines, "↑↓ Rig  Enter "+action+"  Esc Takes")
+	lines = append(lines, "m Mix ref "+on(s.Mix() != nil))
+	if s.Rigs[0] == nil {
+		lines[len(lines)-1] += "  q Quit"
+	}
+	if len(m.rigs) == 0 {
+		lines = append(lines, "No saved Rigs · check rig_dir")
+	}
+	return lines
+}
+
+func (m takePicker) appendStatus(lines []string) []string {
+	if m.session.Rigs[0] != nil {
+		lines = append(lines, "p Open muted playback · q Quit")
+	}
+	if m.session.Rigs[1] != nil {
+		lines = append(lines, "b Blind "+on(m.blind)+" · l Match LUFS "+on(m.match))
+	}
+	if m.job != nil {
+		lines = append(lines, "Preparing… · Esc Cancel")
+	} else if m.notice != "" {
+		lines = append(lines, m.notice)
+	}
+	return lines
+}
+
 func (m takePicker) lines() []string {
 	if m.width < 40 || m.height < 3 {
 		return nil
+	}
+	if m.details {
+		rows, _ := m.detailPage("")
+		return rows
 	}
 	s := m.session
 	lines := []string{fmt.Sprintf("FRETTY  REAMP  ·  Offline  ·  %d BPM", m.bpm)}
@@ -273,60 +391,26 @@ func (m takePicker) lines() []string {
 		}
 		if m.blind {
 			n = 0
-			lines = append(lines, "Blind A/B · order randomized on playback")
+			lines = append(lines, "Blind A/B · order randomized on playback", "Esc Takes")
 		} else {
-			ref := "A"
-			if mix := s.Mix(); mix != nil {
-				ref = "Mix"
-				lines = append(lines, takeLevel("Mix", *mix), "WAV match · rhythm, tails and clipping affect estimates")
-			}
-			var names [2]string
-			for i, r := range s.Rigs {
-				if r != nil {
-					names[i] = r.Name
-				}
-			}
-			names = comparisonNames(names, m.width-4)
-			for i, r := range s.Rigs {
-				if r == nil {
-					break
-				}
-				slot := string(rune('A' + i))
-				lines = append(lines, slot+"  "+names[i], takeLevel(slot, r.Row.Measurement))
-				if d, match := s.Delta(i); d != nil {
-					desc := fmt.Sprintf("  vs %s  Low/Mid/High %s / %s / %s dB  RMS %+.1f", ref, takeValue(d.Low), takeValue(d.Mid), takeValue(d.High), d.RMS)
-					if match != nil {
-						desc += fmt.Sprintf("  distance %.2f", match.Distance)
-					}
-					lines = append(lines, desc)
-				} else if s.Mix() != nil {
-					lines = append(lines, "  No match · check clipping and dynamics")
-				}
-			}
+			lines = append(lines, m.measurements()...)
 			action := "Choose A"
 			if s.Rigs[0] != nil {
 				action = "Set B (keep A)"
 			}
-			lines = append(lines, "↑↓ Rig · Enter "+action+" · m Mix reference · Esc Takes")
+			lines = append(lines, "↑↓ Rig · Enter "+action+" · m Mix reference · Esc Takes · Tab Details")
 			if n == 0 {
 				lines = append(lines, "No saved Rigs. Check rig_dir or the working directory")
 			}
 		}
-		if s.Rigs[0] != nil {
-			lines = append(lines, "p Open muted playback · q Quit")
-		}
-		if s.Rigs[1] != nil {
-			lines = append(lines, fmt.Sprintf("b Blind %s · l Match LUFS %s", on(m.blind), on(m.match)))
-		}
 	}
-	if m.job != nil {
-		lines = append(lines, "Preparing… · Esc Cancel")
-	} else if m.notice != "" {
-		lines = append(lines, m.notice)
-	}
+	lines = m.appendStatus(lines)
 	// Wrap measurements before sizing the scrolling list so narrow screens
 	// keep the reference distance and the controls visible.
 	lines = strings.Split(ansi.Wrap(strings.Join(lines, "\n"), m.width, ""), "\n")
+	if s.Pair.Name != "" && !m.blind && len(lines)+min(n, 1) > m.height {
+		lines = m.appendStatus(m.compactRows())
+	}
 	count := min(n, max(0, m.height-len(lines)))
 	start := min(max(0, m.cursor-count/2), n-count)
 	for i := start; i < start+count; i++ {
@@ -345,7 +429,10 @@ func (m takePicker) lines() []string {
 func (m takePicker) View() tea.View {
 	lines := m.lines()
 	if lines == nil {
-		lines = []string{"Resize terminal · Esc Takes · q Quit"}
+		lines = []string{"Resize to 40×10 · Esc Takes · q Quit"}
+		if m.details || m.job != nil {
+			lines[0] = "Resize to 40×10 · Esc Back · q Quit"
+		}
 	}
 	for i, line := range lines {
 		lines[i] = ansi.Truncate(cleanLabel(line), max(1, m.width), "…")

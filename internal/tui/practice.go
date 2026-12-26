@@ -24,6 +24,8 @@ type practicePanel struct {
 	player                                   *practice.Player
 	track                                    *practice.Track
 	settings                                 practice.Settings
+	undo, redo                               []practiceEdit
+	heldEdit                                 string
 	frame                                    int
 	open, typing, options, replace, readOnly bool
 	path, hint                               string
@@ -156,6 +158,7 @@ func (p *panel) finishPractice(v practiceResult) {
 		m.name = cleanLabel(v.track.Name)
 		m.sections = library.Sections{}
 		m.track, m.frame, m.options = v.track, 0, false
+		m.undo, m.redo, m.heldEdit = nil, nil, ""
 		m.settings = practice.Default(v.track.Len(), p.click.BPM)
 		m.readOnly = v.err != nil
 		saved := v.saved
@@ -239,8 +242,19 @@ func (p *panel) savePractice() bool {
 	return true
 }
 
+func (m *practicePanel) editText(msg tea.Msg) {
+	if m.naming != 0 {
+		m.path, m.hint = m.input.editName(m.path, msg)
+	} else {
+		m.path = m.input.edit(m.path, msg, 4096)
+	}
+}
+
 func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	k, m := shortcut(msg), p.practice
+	if !msg.IsRepeat || k != m.heldEdit {
+		m.heldEdit = ""
+	}
 	if k == "ctrl+c" {
 		p.closePractice()
 		return p.quitAmp()
@@ -248,7 +262,7 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.typing {
 		switch k {
 		case "esc":
-			m.typing, m.naming = false, 0
+			m.typing, m.naming, m.hint = false, 0, ""
 		case "enter":
 			if msg.IsRepeat || strings.TrimSpace(m.path) == "" {
 				return p, nil
@@ -259,19 +273,16 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					m.hint = "Use a shorter printable name"
 					return p, nil
 				}
+				m.rememberEdit(k)
 				m.sections[m.naming-1] = &library.Section{Name: name, Settings: m.settings}
 				m.typing, m.naming, m.path = false, 0, ""
-				m.hint = "Section added · s Save"
+				m.hint = "Section added · Ctrl+Z Undo · s Save"
 				return p, nil
 			}
 			m.typing = false
 			return p.guardPractice("Open WAV", panel.openPracticeWAV)
 		default:
-			limit := 4096
-			if m.naming != 0 {
-				limit = 96
-			}
-			m.path = m.input.edit(m.path, msg, limit)
+			m.editText(msg)
 		}
 		return p, nil
 	}
@@ -286,9 +297,10 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.deleting {
 		m.deleting = false
-		if k == "1" || k == "2" || k == "3" {
+		if (k == "1" || k == "2" || k == "3") && m.sections[k[0]-'1'] != nil {
+			m.rememberEdit(k)
 			m.sections[k[0]-'1'] = nil
-			m.hint = "Section cleared · s Save"
+			m.hint = "Slot cleared · Ctrl+Z Undo · s Save"
 		}
 		return p, nil
 	}
@@ -333,6 +345,8 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	s := &m.settings
 	switch k {
+	case "ctrl+z", "ctrl+y":
+		p.restorePractice(k)
 	case "tab", "shift+tab":
 		m.options = !m.options
 	case "u":
@@ -352,6 +366,9 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		if section := m.sections[i]; section != nil {
 			m.stop()
+			if m.settings != section.Settings {
+				m.rememberEdit(k)
+			}
 			m.settings = section.Settings
 			m.frame = m.settings.A
 			m.hint = section.Name
@@ -375,8 +392,11 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if k == "," {
 			delta = -1
 		}
-		s.Volume = max(-60, min(0, s.Volume+delta))
-		m.player.SetVolume(s.Volume)
+		if volume := max(-60, min(0, s.Volume+delta)); volume != s.Volume {
+			m.rememberEdit(k)
+			s.Volume = volume
+			m.player.SetVolume(s.Volume)
+		}
 	case "up", "down":
 		before := p.ampState()
 		delta := 1
@@ -399,6 +419,7 @@ func (m *practicePanel) edit(k string) {
 	default:
 		return
 	}
+	before := m.snapshotEdit()
 	s, n := &m.settings, m.track.Len()
 	switch k {
 	case "left", "right", "shift+left", "shift+right", "pgup", "pgdown":
@@ -486,6 +507,12 @@ func (m *practicePanel) edit(k string) {
 	if !s.Loop || s.Speed >= 100 {
 		s.Step = 0
 	}
+	if before.settings != *s {
+		m.pushEdit(k, before)
+		if k == "r" {
+			m.hint = "Loop reset · Ctrl+Z Undo"
+		}
+	}
 }
 
 func (m *practicePanel) meter() string {
@@ -498,6 +525,28 @@ func (m *practicePanel) meter() string {
 func frameTime(frame int) string {
 	ms := frame / (practice.Rate / 1000)
 	return fmt.Sprintf("%02d:%02d.%03d", ms/60000, ms/1000%60, ms%1000)
+}
+
+// Put the cursor on its own row so it never hides a marker. Even the
+// shortest loop on a ten-minute track gets two distinct endpoints.
+func practiceTimeline(w, pos, frames int, s practice.Settings) (string, string) {
+	column := func(frame int) int {
+		return int((int64(frame)*int64(w-1) + int64(frames/2)) / int64(frames))
+	}
+	a := min(w-2, column(s.A))
+	b := max(a+1, column(s.B))
+	cursor := column(pos)
+	if pos == s.A {
+		cursor = a
+	} else if pos == s.B {
+		cursor = b
+	}
+	span := "─"
+	if s.Loop {
+		span = "━"
+	}
+	return strings.Repeat(" ", cursor) + "▼",
+		strings.Repeat("·", a) + "A" + strings.Repeat(span, b-a-1) + "B" + strings.Repeat("·", w-1-b)
 }
 
 func (p panel) practiceLines(w int, state string) []string {
@@ -562,7 +611,12 @@ func (p panel) practiceLines(w int, state string) []string {
 	} else if warn == "" {
 		warn = m.name
 	}
-	lines = append(lines, warn,
+	lines = append(lines, warn)
+	if p.height >= 14 {
+		cursor, bar := practiceTimeline(w, pos, m.track.Len(), s)
+		lines = append(lines, cursor, bar)
+	}
+	lines = append(lines,
 		fmt.Sprintf("A %s  B %s  %s", frameTime(s.A), frameTime(s.B), on(s.Loop)),
 		fmt.Sprintf("%d%% +%d%%/lap  [] %d BPM  Count %s", speed, s.Step, s.BPM, on(s.CountIn)),
 		fmt.Sprintf("↑↓ Guitar %+d dB  , . Track %+d dB", p.output, s.Volume))
@@ -579,10 +633,16 @@ func (p panel) practiceLines(w int, state string) []string {
 	} else {
 		lines = append(lines, "←→ Seek  a b Mark  l Loop  Home A", "- + Speed   o Open   s Save")
 	}
+	if p.height >= 15 {
+		lines = append(lines, "Shift+←→ 0.1s   PgUp/PgDn 10s")
+	}
+	if p.height >= 12 {
+		lines = append(lines, "Ctrl+Z Undo  Ctrl+Y Redo · mutes")
+	}
 	transport := "Space Play"
 	switch {
 	case p.muted:
-		transport = "Space  u Live"
+		transport = "u Live → Space"
 	case v.Paused:
 		transport = "Space Resume"
 	case v.Playing:
@@ -590,7 +650,7 @@ func (p panel) practiceLines(w int, state string) []string {
 	case m.job != nil:
 		transport = "Preparing"
 	}
-	lines = append(lines, transport+"  m Mute  Tab  Esc Back")
+	lines = append(lines, transport+"  m Mute  Tab Esc Back")
 	if hint == "" {
 		hint = "d Delay fixed · r Reset loop"
 		if s.FollowDelay {

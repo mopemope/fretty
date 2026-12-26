@@ -345,13 +345,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.practicing() {
 			if m := p.practice; m.typing {
-				m.path = m.input.edit(m.path, msg, 4096)
+				m.editText(msg)
 			}
 			return p, nil
 		}
 		if p.show != nil {
 			if p.show.naming != "" {
-				p.show.text = p.show.input.edit(p.show.text, msg, 96)
+				p.show.text, p.show.hint = p.show.input.editName(p.show.text, msg)
 			}
 			return p, nil
 		}

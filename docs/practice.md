@@ -15,6 +15,8 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 
 The header shows whether the guitar is Live or Muted. The next line shows the backing state (Stopped, Preparing, Count-in, Playing or Paused), position and duration. On a ten-row terminal a warning replaces the filename. **CLIP PRE** and **CLIP POST** distinguish a peak in the latest meter interval (**now**) from an earlier peak (**held**).
 
+At 14 rows or more, **▼** marks the playback position above a timeline of the entire WAV. A heavier line between A and B means looping is on. The timestamps give the precise boundaries even when the two marks are side by side.
+
 | Key | Action |
 |---|---|
 | Space | Play, pause or resume at the current speed and pass |
@@ -24,6 +26,7 @@ The header shows whether the guitar is Live or Muted. The next line shows the ba
 | Home / End | Go to A or the end of the track |
 | a / b | Mark A or B and enable the loop |
 | l / r | Toggle looping or reset both markers and rewind |
+| Ctrl+Z / Ctrl+Y | Undo or redo a Practice edit. Both mute the guitar and stop the backing before restoring settings, sections and position |
 | x | Clear held peaks without changing the loop or interrupting playback. A backing LIMIT stays visible until the backing stops |
 | − / + | Change speed while preserving pitch |
 | g | Cycle +5, +10 and off below 100%. Enabling acceleration turns on looping |
@@ -41,6 +44,8 @@ The header shows whether the guitar is Live or Muted. The next line shows the ba
 | Esc | Stop the backing and return to Amp or Play |
 
 Changing position, markers, speed, tempo, delay follow or count-in stops the backing. Press Space to start again at the configured starting speed. A start outside the active loop goes to A. With looping off, playback continues to the end. The guitar remains audible when pausing or leaving Practice unless muted. Focus loss or a too-small window mutes and closes Practice. Returning focus never restarts playback.
+
+Practice keeps up to 64 edits for the loaded WAV, including changes to backing volume and cleared sections. Seeking creates no history entry. Guitar output changes belong to Amp history. Saving keeps the history, so you can undo a saved edit and press **s** to save the correction. Loading a WAV starts a fresh history.
 
 **Delay follow** applies to a tempo-synced PRE or POST delay during the count-in and backing. With a 120 BPM track at 75%, quarter notes repeat every 666.7 ms. At 80% they repeat every 625 ms. Practice shows the effective BPM and time, including fractional tempos. Above 1,500 ms the display shows the fallback session BPM. Manual delay times stay fixed. Pausing, stopping, muting or leaving Practice restores the session tempo. Acceleration never writes its effective BPM to a song.
 

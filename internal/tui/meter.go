@@ -194,14 +194,19 @@ func (p panel) levelAdvice() string {
 	if time.Now().Before(p.peaksClearedUntil) {
 		return "Peaks cleared"
 	}
-	label := "Low"
-	db := 20 * math.Log10(float64(p.current.Input))
-	if p.current.Input == 0 {
-		label = "NO SIGNAL"
-	} else if db >= -6 {
-		label = "Hot"
-	} else if db >= -24 {
-		label = "OK"
+	return "PRE before input gain · " + inputLevel(p.current.Input) + "   POST after output gain"
+}
+
+func inputLevel(peak float32) string {
+	if peak == 0 {
+		return "NO SIGNAL"
 	}
-	return "PRE before input gain · " + label + "   POST after output gain"
+	db := 20 * math.Log10(float64(peak))
+	if db >= -6 {
+		return "Hot"
+	}
+	if db >= -24 {
+		return "OK"
+	}
+	return "Low"
 }

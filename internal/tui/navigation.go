@@ -159,7 +159,7 @@ func (p panel) helpBody(w int) []string {
 		lines = append(lines, "Esc Quit", play, "←→ Output  0 Reset  r Clear peaks", "Live gain increase: 0 twice in 2s")
 	case p.tuning():
 		if p.helpSearch == nil {
-			lines = append(lines, p.tunerRecordingDetails()...)
+			lines = append(lines, p.recordingDetails()...)
 		}
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide / Next set  0 Chromatic",
 			"1–6 Lock string in current set", "d S6 D2 only · keeps current set",
@@ -169,6 +169,9 @@ func (p panel) helpBody(w int) []string {
 		// Describe the panel after Help closes, using the same availability
 		// checks as the key handlers. Only this view's copy changes.
 		p.help = false
+		if p.helpSearch == nil && p.take.Pair && !p.take.Busy() {
+			lines = append(lines, p.recordingDetails()...)
+		}
 		switch {
 		case p.page >= delayPage:
 			lines = append(lines, "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User")
