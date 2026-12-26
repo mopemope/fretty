@@ -189,3 +189,159 @@ func TestLiveDraftRecovery(t *testing.T) {
 		t.Fatal(p.View().Content)
 	}
 }
+
+func TestLibraryQuitDuringPreparation(t *testing.T) {
+	for _, key := range []rune{'v', 'p'} {
+		t.Run(string(key), func(t *testing.T) {
+			p, s := testLibrary(t)
+			s.EnableBackup()
+			showKeys(&p, 'i', 'd')
+			cmd := sendLibrary(&p, key)
+			if cmd == nil {
+				t.Fatal("switch did not start")
+			}
+			sendLibrary(&p, 'q')
+			checkLibraryView(t, p, "Discard unsaved Rig", "Quit?", "y Discard")
+			sendLibrary(&p, tea.KeyEsc)
+			applyPackMessage(&p, cmd())
+			q, _, err := s.ReadBackup()
+			if err != nil || q.Rig == nil || len(q.Rig.Blocks) != 2 || !p.browser.unsaved() || p.quitting || s.Next != nil {
+				t.Fatal("cancel lost the draft or switched Rig", err)
+			}
+			showKeys(&p, 'q', 'y')
+			if q, _, err := s.ReadBackup(); err != nil || q.Rig != nil || !p.quitting {
+				t.Fatal("explicit discard did not clear backup and quit", err)
+			}
+		})
+	}
+}
+
+func TestLibraryQuitDuringFade(t *testing.T) {
+	for _, applied := range []bool{false, true} {
+		p, s := livePanel(t, applied)
+		showKeys(&p, tea.KeyEsc, 'm', tea.KeyRight, 'u', 'g', 'd')
+		applyPackMessage(&p, sendLibrary(&p, 'v')())
+		sendLibrary(&p, 'q')
+		if !p.muted || p.browser.poll == nil || p.browser.exitAction != "" || p.confirm != nil {
+			t.Fatal("offered an action before fade acknowledgement", p.View().Content)
+		}
+		checkLibraryView(t, p, "Checking switch result")
+		sendLibrary(&p, 'y')
+		applyPackMessage(&p, meterTick{})
+		if applied {
+			if s.Return == nil || !p.browser.previewHasAmpEdits() {
+				t.Fatal("late fade lost the original Amp")
+			}
+			checkLibraryView(t, p, "y Keep / n Revert")
+		} else {
+			sendLibrary(&p, 'q')
+			checkLibraryView(t, p, "Discard unsaved Rig")
+		}
+	}
+}
+
+func TestLibraryDraftAcrossSwitch(t *testing.T) {
+	for _, mode := range []string{"live", "restart", "keep", "apply", "pack", "late conflict", "intact"} {
+		t.Run(mode, func(t *testing.T) {
+			p, s := livePanel(t, true)
+			s.EnableBackup()
+			if mode != "live" {
+				sendLibrary(&p, 'm')
+			}
+			// Normally the second session claims the file before our edit.
+			other := &library.Session{Catalog: s.Catalog}
+			other.EnableBackup()
+			d := library.Draft{Preset: library.Clone(p.browser.draft.Preset)}
+			d.Rename("other")
+			earlyConflict := mode != "late conflict" && mode != "intact"
+			if earlyConflict {
+				if err := other.BackupDraft(&d); err != nil {
+					t.Fatal(err)
+				}
+			}
+			showKeys(&p, 'd', tea.KeyRight)
+			if earlyConflict {
+				checkLibraryView(t, p, "No draft backup")
+			}
+			draft := p.browser.draft.Preset
+			key := 'v'
+			switch mode {
+			case "pack":
+				sendLibrary(&p, tea.KeyF6)
+				key = tea.KeyEnter
+			case "apply":
+				key = 'p'
+			}
+			switchRig := func(key rune) {
+				t.Helper()
+				cmd := sendLibrary(&p, key)
+				if cmd != nil && !p.quitting {
+					applyPackMessage(&p, cmd())
+				}
+				if mode == "live" {
+					if p.browser.poll == nil {
+						t.Fatal("missing fade", p.View().Content)
+					}
+					applyPackMessage(&p, meterTick{})
+				} else {
+					if !p.quitting || s.Next == nil || !s.Next.Mono.Muted() {
+						t.Fatal("missing muted restart", p.View().Content)
+					}
+					p = sessionPanel(s.Next, s)
+					s.Next = nil
+				}
+			}
+			switchRig(key)
+			if mode == "late conflict" {
+				// Another editor recovers and replaces the file during preview.
+				if q, _, err := other.ReadBackup(); err != nil || q.Rig == nil {
+					t.Fatal("missing backup", err)
+				}
+				if err := other.BackupDraft(&d); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode != "apply" {
+				if s.Return == nil {
+					t.Fatal("preview missing")
+				}
+				if mode == "keep" {
+					sendLibrary(&p, 'u')
+					sendLibrary(&p, 'q')
+					checkLibraryView(t, p, "Unsaved draft")
+					if p.quitting || !p.muted {
+						t.Fatal("quit dropped the only copy of the draft")
+					}
+					sendLibrary(&p, 'y')
+				} else {
+					switchRig('n')
+				}
+			}
+			if mode == "pack" {
+				sendLibrary(&p, tea.KeyEsc)
+			}
+			if s.Return != nil || s.SwitchDraft != nil {
+				t.Fatal("switch retained stale preview state")
+			}
+			if mode == "intact" {
+				if p.browser.visible {
+					t.Fatal("an intact backup should allow a normal return to Amp")
+				}
+				sendLibrary(&p, 'i')
+				checkLibraryView(t, p, "Restore draft?")
+				return
+			}
+			if !p.browser.visible || !p.browser.unsaved() || p.browser.draft.Preset != draft || p.browser.draft.Index != 1 {
+				t.Fatal("lost editor state", p.View().Content)
+			}
+			checkLibraryView(t, p, "No draft backup")
+			sendLibrary(&p, 'u')
+			if p.browser.unsaved() {
+				t.Fatal("lost undo history or original saved state")
+			}
+			if q, _, err := other.ReadBackup(); err != nil || q.Name != "other" {
+				t.Fatal("changed the other session's draft", err)
+			}
+		})
+	}
+}

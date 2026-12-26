@@ -1603,7 +1603,7 @@ func (p panel) ampLines(w int, state string) []string {
 	if b := p.browser; b != nil && b.visible && b.pack != nil && b.details == nil && b.exitAction == "" {
 		return p.libraryWarnings(p.packLines(), w)
 	}
-	if b := p.browser; b != nil && (b.visible || b.recallingRigSlot()) && b.switching && !p.quitting {
+	if b := p.browser; b != nil && (b.visible || b.recallingRigSlot()) && b.switching && b.exitAction == "" && !p.quitting {
 		return p.libraryWarnings(p.switchLines(w), w)
 	}
 	if p.comparison != nil {

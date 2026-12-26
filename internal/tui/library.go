@@ -119,6 +119,7 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 	}
 	s.LatchedCC = [128]bool{}
 	p.resumePack()
+	p.browser.resumeUnbackedDraft()
 	p.restoreTunerSettings(s.Tuner)
 	if !s.Offline && p.rig != nil {
 		state := s.BeforePreview
@@ -593,6 +594,10 @@ func (p panel) adopt(msg libraryResult) panel {
 func (p panel) savePreview(msg libraryResult) {
 	b := p.browser
 	b.session.Tuner = p.tunerSettings()
+	if msg.packAction == "" && b.session.Return == nil && b.visible && b.unsaved() {
+		state := b.draftState()
+		b.session.SwitchDraft = &state
+	}
 	if msg.backup != nil {
 		msg.backup.Mono.SetBypass(p.controls.Bypassed())
 		b.session.BeforePreview = &library.Performance{
@@ -777,6 +782,11 @@ func (p panel) leaveLibrary(quit bool) (tea.Model, tea.Cmd) {
 	}
 	if quit {
 		b.interruptSwitch()
+		// A published fade can still replace this panel. Don't offer
+		// y Discard while the next tick can change it to y Keep.
+		if b.poll != nil {
+			return p, nil
+		}
 	}
 	if dirty && b.exitAction == "" {
 		b.exitAction = "back"
@@ -824,6 +834,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			case "y":
 				s.Return = nil
 				s.BeforePreview = nil
+				b.resumeUnbackedDraft()
 			case "n":
 				if b.livePreview && !p.muted && s.Evaluate != nil {
 					b.original = p.currentPreset()
