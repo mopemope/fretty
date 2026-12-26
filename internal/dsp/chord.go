@@ -17,6 +17,7 @@ type chordBank struct {
 	settle, hold        int // initial adaptation and pre-release hold, in samples
 	inferredBass        int // one-based index until the first full scan
 	moving, primedUpper bool
+	refineWeak, reprime bool // one-shot decisions for the next full scan
 	bins                [chordPartials]chordPartial
 	voices              [chordPartials]chordVoice
 }
@@ -41,6 +42,7 @@ func rotation(angle float64) complex128 {
 
 func (c *chordBank) stop() {
 	// Quiet input or a new pick cancels any hold without restarting a fade.
+	c.refineWeak, c.reprime = false, false
 	if c.count != 0 && (c.release == 0 || c.release > downHop) {
 		c.release = downHop
 	}
@@ -63,6 +65,7 @@ func (c *chordBank) start(drift float64) {
 
 // Keep phases continuous when the player switches between -1 and -2.
 func (c *chordBank) retune(drift float64) {
+	c.refineWeak, c.reprime = false, false
 	if c.count == 0 {
 		return
 	}

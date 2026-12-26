@@ -8,6 +8,7 @@ const (
 	peakStride  = 16
 	peakSize    = fftSize * 2
 	peakWindow  = peakStride * peakSize // exactly pitchHistory
+	peakGap     = 8 * downHop           // minimum time between full scans
 	firstWindow = 20 * downHop          // 107 ms, before the first long jump at -2
 	strumWindow = firstWindow - downHop
 	peakRate    = 48000.0 / peakStride
@@ -133,7 +134,6 @@ func (s *shifter) trackPeaks(skip int) {
 	// Use one shorter, zero-padded scan after a pick. Keep at least
 	// eight hops between scans, including the first full-resolution one.
 	window := peakWindow
-	const gap = 8 * downHop
 	if d.frames < peakWindow {
 		if d.scanned || d.frames < firstWindow {
 			return
@@ -144,7 +144,7 @@ func (s *shifter) trackPeaks(skip int) {
 		}
 	}
 	d.scanned = true
-	d.frames = min(d.frames, peakWindow-gap)
+	d.frames = min(d.frames, peakWindow-peakGap)
 	p := s.peaks(window)
 	c := &d.chord
 	if p.count == 0 {
@@ -152,6 +152,7 @@ func (s *shifter) trackPeaks(skip int) {
 		return
 	}
 	if c.count == 0 {
+		reprime := c.reprime && window == peakWindow
 		*c = chordBank{count: p.count}
 		for i, hz := range p.hz[:p.count] {
 			c.bins[i].hz = hz
@@ -166,6 +167,10 @@ func (s *shifter) trackPeaks(skip int) {
 				c.count = 0
 				return
 			}
+		} else if reprime {
+			// A released strum has a steady hop to learn from. Give
+			// its new oscillators a conservative phase-aligned start.
+			s.primePeaks(&p, window)
 		}
 		c.start(s.drift)
 		if window == strumWindow {
@@ -204,7 +209,7 @@ func (s *shifter) trackPeaks(skip int) {
 			// Carry the other strings through the jump, then release
 			// normally before the next scan.
 			if dominant && hz < 200 && c.hold != 0 && c.age < peakWindow && c.release == 0 {
-				c.release = c.bassHold(&p, skip, inferred != 0) + downHop
+				c.releaseBass(&p, skip, inferred != 0)
 			} else {
 				c.stop()
 			}
@@ -212,6 +217,13 @@ func (s *shifter) trackPeaks(skip int) {
 		}
 		c.addPeak(hz)
 	}
+	// A confirmed low note can keep the original bank alive. Allow
+	// one more full scan for weak partials to separate before tuning
+	// them. Strong peaks always get their slots first.
+	if c.refineWeak {
+		c.refineStrum(&p)
+	}
+	c.refineWeak = inferred != 0
 	// Give low partials priority. Once the chord has settled, use spare
 	// voices for upper partials that folded below the 1.5 kHz limit.
 	if c.age < peakWindow || c.release != 0 {

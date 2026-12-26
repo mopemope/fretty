@@ -305,7 +305,7 @@ func (s *shifter) process(x []float32) bool {
 			wet = wet*weight + s.read(d.delay)*(1-weight)
 			if d.fade == 0 {
 				s.age, s.old, s.fresh, d.wait = 0, d.delay, d.delay, 0
-				d.chord.period, d.chord.count, d.frames = 0, 0, 0
+				d.chord, d.frames = chordBank{}, 0
 				d.scanned = false
 			}
 			d.delay += s.drift

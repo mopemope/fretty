@@ -44,11 +44,14 @@ func (s *shifter) primePeriod(period int) {
 	}
 }
 
-// Reuse the first scan's complex bins. The input runs backwards, so
+// Reuse the current scan's complex bins. The input runs backwards, so
 // conjugate each bin and undo the off-bin phase shift at the window
 // center. The newest group represents the sample 7.5 frames in the past.
 func (s *shifter) primePeaks(p *chordPeaks, frames int) (fit float64, rising bool) {
 	scale := 2. * peakStride / (float64(frames) * firstWeight)
+	if frames == peakWindow {
+		scale = 4. / peakSize // Hann coherent gain of 1/2
+	}
 	const center = (peakStride - 1) / 2.
 	const radians = 2 * math.Pi / 48000
 	c := &s.onset.chord
@@ -81,9 +84,16 @@ func (s *shifter) primePeaks(p *chordPeaks, frames int) (fit float64, rising boo
 		dot += actual * estimate
 	}
 	if dot <= 0 || dot*dot < .5*signal*prediction {
+		// A full scan can still start tracking from silence.
+		clear(c.voices[:p.count])
 		return 0, false
 	}
 	gain := complex(min(1., dot/prediction), 0)
+	if frames == peakWindow {
+		// This longer window can still contain the attack. Leave
+		// some headroom for the live estimate to settle.
+		gain *= .75
+	}
 	for i := range p.count {
 		c.voices[i].value *= gain
 	}
@@ -170,20 +180,64 @@ func (c *chordBank) inferBass(p *chordPeaks, skip int) {
 	}
 }
 
-func (c *chordBank) bassHold(p *chordPeaks, skip int, inferred bool) int {
-	if c.hold == downHop {
-		// The first scan did not indicate a strum. Only keep tracking
-		// beyond this jump if both scans agree on the overtones.
+func (c *chordBank) releaseBass(p *chordPeaks, skip int, inferred bool) {
+	hold := c.hold
+	switch {
+	case inferred:
+		// Carry the provisional estimate through the jump. Fade it
+		// before the next scan and use that scan to recover phase.
+		hold = 4*downHop + downHop/2
+		c.reprime = true
+	case c.hold == downHop:
+		// An early rescan can find a dominant string while the others
+		// are still entering. Use the time left in the initial window,
+		// reserving a hop for the fade even at the shortest scan gap.
+		hold = max(downHop, min(peakGap-downHop, peakWindow-peakGap-c.age))
 		f := p.supportedFundamental(skip)
 		if f != 0 && c.matchPeak(2*f) >= 0 && c.matchPeak(3*f) >= 0 {
-			return 3 * downHop
+			hold = max(hold, 3*downHop)
+			c.reprime = c.age+hold > peakWindow-peakGap
 		}
 	}
-	if inferred && skip > 0 && c.matchPeak(48000./float64(skip)) < 0 {
-		// The waveform now suggests a different period.
-		return min(c.hold, 3*downHop)
+	c.release = hold + downHop
+}
+
+func (c *chordBank) refineStrum(p *chordPeaks) {
+	// The short Hamming scan can displace a weak peak by more than
+	// one bin. Keep the phase of the nearest voice within two bins.
+	// If it's already in use, don't split it into competing voices.
+	var used [chordPartials]bool
+	for i, hz := range p.hz[:p.count] {
+		if p.power[i] > .05 {
+			if j := c.matchPeak(hz); j >= 0 {
+				used[j] = true
+			}
+		}
 	}
-	return c.hold
+	for i, hz := range p.hz[:p.count] {
+		if p.power[i] > .05 {
+			continue
+		}
+		best, distance := -1, 2*peakSpacing
+		for j := range c.count {
+			if delta := math.Abs(c.bins[j].hz - hz); delta < distance {
+				best, distance = j, delta
+			}
+		}
+		if best < 0 {
+			if c.count < chordPartials {
+				used[c.count] = true
+				c.addPeak(hz)
+			}
+		} else if !used[best] {
+			used[best] = true
+			if distance > .5 {
+				// Nearby partials can pull a weak peak off center even
+				// in the full window. Retain a quarter of the old estimate.
+				c.tunePartial(best, hz+.25*(c.bins[best].hz-hz))
+			}
+		}
+	}
 }
 
 // Above Nyquist at the scan rate, folding cancels the reversal of the

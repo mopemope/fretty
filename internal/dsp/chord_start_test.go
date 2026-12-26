@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -154,10 +155,10 @@ func TestToneDownLateBass(t *testing.T) {
 		hi, lo                uint64
 		attack, next, sustain float64
 	}{
-		{"Gmaj7-18", []int{43, 47, 50, 55, 59, 66}, 18, 0x0bc7dd09f19dd488, 0x98f7160a05e066e9, 24, 3.742, 2.7},
+		{"Gmaj7-18", []int{43, 47, 50, 55, 59, 66}, 18, 0x0bc7dd09f19dd488, 0x98f7160a05e066e9, 23.8, 2.3, 2.7},
 		{"Gmaj7-18-normal-window", []int{43, 47, 50, 55, 59, 66}, 18, 0xd3d0d20d9a34e654, 0xcf2857e4e7734c2f, 34.5, 1.458, 1.465},
-		{"Gmaj7-19", []int{43, 47, 50, 55, 59, 66}, 19, 0xf6b67b5a58d211a0, 0x940eb433f0f82f3b, 32, 1.7884, 1.73},
-		{"Gmaj7-20", []int{43, 47, 50, 55, 59, 66}, 20, 0xcb34c997a7f34c17, 0xee1038e0b166f5d1, 26, 2.806, 2.1},
+		{"Gmaj7-19", []int{43, 47, 50, 55, 59, 66}, 19, 0xf6b67b5a58d211a0, 0x940eb433f0f82f3b, 27, 1, 1.73},
+		{"Gmaj7-20", []int{43, 47, 50, 55, 59, 66}, 20, 0xcb34c997a7f34c17, 0xee1038e0b166f5d1, 25.5, 1.5, 2.1},
 		{"Dm7-20", []int{50, 57, 60, 65}, 20, 0xfe22f6cbbe39ca0d, 0xf733a1c640fa74ab, 14.90, .948, .818},
 		{"C7-18", []int{48, 55, 58, 64, 67}, 18, 0xdd4fae0f3aa795c7, 0x4c2f8d8c69c176bd, 12.81, 4.4, 7.2},
 		{"C7-19", []int{48, 55, 58, 64, 67}, 19, 0x59c5080f78be1446, 0xde0361ad31ee6494, 24.30, 3.21, 2.68},
@@ -167,25 +168,7 @@ func TestToneDownLateBass(t *testing.T) {
 		{"Esus4-20", []int{40, 47, 52, 57, 59, 64}, 20, 0x1e3f020b7bbbbb41, 0xb96cc2b9069bfe7b, 23.45, 1.475, 1.819},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rng := rand.New(rand.NewPCG(tc.hi, tc.lo))
-			x := make([]float32, 48000)
-			for k, note := range tc.notes {
-				onset := (len(tc.notes) - 1 - k) * tc.spacing * 48
-				if tc.spacing < 0 {
-					onset = -k * tc.spacing * 48
-				}
-				if onset > 0 {
-					onset += rng.IntN(61) - 30
-				}
-				amp := .025 + .05*rng.Float64()
-				for h := 1; h <= 6; h++ {
-					phase := rng.Float64() * math.Pi * 2
-					step := 2 * math.Pi * noteHz(note) * float64(h) / 48000
-					for i := range x[onset:] {
-						x[onset+i] += float32(min(1., float64(i)/96) * amp / float64(h) * math.Sin(step*float64(i)+phase))
-					}
-				}
-			}
+			x := strumSignal(tc.notes, tc.spacing*48, rand.NewPCG(tc.hi, tc.lo), false)
 			whole := slices.Clone(x)
 			if !(Pitch{-2, 1}).prepare().process(whole) {
 				t.Fatal("nonfinite")
@@ -205,6 +188,100 @@ func TestToneDownLateBass(t *testing.T) {
 			t.Logf("residual %.4f / %.4f / %.4f%%", attack, next, sustain)
 			if !(attack <= tc.attack && next <= tc.next && sustain <= tc.sustain) {
 				t.Errorf("limits %.4f / %.4f / %.4f%%", tc.attack, tc.next, tc.sustain)
+			}
+		})
+	}
+}
+
+func strumSignal(notes []int, spacing int, seed *rand.PCG, varyEnvelope bool) []float32 {
+	rng := rand.New(seed)
+	x := make([]float32, 48000)
+	for k, note := range notes {
+		onset := (len(notes) - 1 - k) * spacing
+		if spacing < 0 {
+			onset = -k * spacing
+		}
+		jitter, attack, decay, slope := 30, 96, 0., 1.
+		if varyEnvelope {
+			jitter = 72
+			attack = 36 + rng.IntN(181)
+			decay = .3 + 1.7*rng.Float64()
+			slope = .8 + .6*rng.Float64()
+		}
+		if onset > 0 {
+			onset += rng.IntN(2*jitter+1) - jitter
+		}
+		amp := .025 + .05*rng.Float64()
+		for h := 1; h <= 6; h++ {
+			phase := rng.Float64() * math.Pi * 2
+			step := 2 * math.Pi * noteHz(note) * float64(h) / 48000
+			a := amp / math.Pow(float64(h), slope)
+			factor := math.Exp(-decay / 48000)
+			for i := range x[onset:] {
+				x[onset+i] += float32(min(1., float64(i)/float64(attack)) * a * math.Sin(step*float64(i)+phase))
+				a *= factor
+			}
+		}
+	}
+	return x
+}
+
+// Replay the 20 intervals that regressed in the 1,024-case sweep, plus
+// two large attacks. An ID fixes the complete input, including the phase
+// of each harmonic. Check the overlapping attack windows independently.
+func TestToneDownGmaj7Strums(t *testing.T) {
+	notes := []int{43, 47, 50, 55, 59, 66}
+	for _, tc := range []struct {
+		id                          int
+		attack, late, next, sustain float64 // zero skips that interval
+	}{
+		{21, 32, 8, 0, 0},
+		{43, 0, 0, 0, 1.9},
+		{64, 0, 0, 0, 2.3},
+		{135, 0, 0, 0, 1.65},
+		{140, 0, 0, 0, 2},
+		{171, 0, 0, 0, 1.75},
+		{188, 0, 0, 0, 2.6},
+		{246, 0, 0, 2, 0},
+		{248, 0, 0, 1.5, 0},
+		{281, 0, 0, 0, 1.75},
+		{375, 0, 0, 0, 1.98},
+		{412, 0, 0, 2, 0},
+		{469, 28, 7, 1.5, 0},
+		{485, 39, 20, 0, 0},
+		{517, 0, 0, 0, 2.96},
+		{543, 0, 0, 0, 3.03},
+		{556, 47, 40, 0, 0},
+		{559, 30.3, 10, 2.8, 0},
+		{578, 0, 0, 1.5, 0},
+		{627, 51, 34, 0, 0},
+		{735, 30.5, 7.6, 0, 0},
+	} {
+		t.Run(strconv.Itoa(tc.id), func(t *testing.T) {
+			spacing := []int{864, 960}[tc.id%2]
+			if tc.id >= 512 {
+				spacing = []int{696, 816, 936, 1008}[tc.id%4]
+			}
+			seed := rand.NewPCG(0xe49a570b5226fa43+uint64(tc.id), 0xa53c921bc4602fdd)
+			x := strumSignal(notes, spacing, seed, tc.id >= 512)
+			s := (Pitch{-2, 1}).prepare()
+			for block := range slices.Chunk(x, 113) {
+				if !s.process(block) {
+					t.Fatal("nonfinite")
+				}
+			}
+			for _, window := range []struct {
+				lo, hi int
+				limit  float64
+			}{
+				{0, 12000, tc.attack}, {6000, 12000, tc.late}, {12000, 24000, tc.next}, {24000, 48000, tc.sustain},
+			} {
+				if window.limit == 0 {
+					continue
+				}
+				if r := voicingResidual(x[window.lo:window.hi], notes, -2); !(r <= window.limit) {
+					t.Errorf("%d–%d ms residual %.5f%% exceeds %.5f%%", window.lo/48, window.hi/48, r, window.limit)
+				}
 			}
 		})
 	}
@@ -242,9 +319,33 @@ func TestToneDownInferredBass(t *testing.T) {
 		c.count != p.count+1 || c.matchPeak(150) != p.count {
 		t.Fatal("incorrect inferred partials")
 	}
+	c.refineWeak = true
 	c.retune(.05)
-	if c.inferredBass != 0 {
+	if c.inferredBass != 0 || c.refineWeak {
 		t.Fatal("provisional match survived interval change")
+	}
+}
+
+func TestToneDownStrumReacquisition(t *testing.T) {
+	s := (Pitch{-2, 1}).prepare()
+	c := &s.onset.chord
+	// A full scan can still have energy from an earlier strum while
+	// the most recent samples are silent. Never seed that old level.
+	p := chordPeaks{count: 1}
+	p.bin[0], p.hz[0] = 21, 21*peakSpacing
+	s.scratch.x[21] = 1
+	if fit, _ := s.primePeaks(&p, peakWindow); fit != 0 || c.voices[0].value != 0 {
+		t.Fatal("rejected phase estimate survived reacquisition")
+	}
+	c.reprime = true
+	c.retune(.05)
+	if c.reprime {
+		t.Fatal("reacquisition survived interval change with an empty bank")
+	}
+	c.reprime = true
+	s.onset.fade = 1
+	if !s.process([]float32{.1}) || c.reprime {
+		t.Fatal("reacquisition survived a new pick")
 	}
 }
 
@@ -254,9 +355,9 @@ func TestToneDownStrumRelease(t *testing.T) {
 	s := (Pitch{-2, 1}).prepare()
 	s.onset.level = .1
 	c := &s.onset.chord
-	*c = chordBank{count: 1, release: 5 * downHop}
+	*c = chordBank{count: 1, release: 5 * downHop, reprime: true}
 	var silence [downHop + downHop/2]float32
-	if !s.process(silence[:downHop]) || c.release != downHop/2-1 {
+	if !s.process(silence[:downHop]) || c.release != downHop/2-1 || c.reprime {
 		t.Fatal("expected fade after weak input", c.release)
 	}
 	if !s.process(silence[downHop:]) || c.count != 0 {
