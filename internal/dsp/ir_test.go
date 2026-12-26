@@ -345,3 +345,20 @@ func TestPracticeStreamingWAV(t *testing.T) {
 		}
 	}
 }
+
+func TestWaveSampleRate(t *testing.T) {
+	v := monoWave(2, 1)
+	v = slices.Concat(v[:12], []byte("JUNK\x01\x00\x00\x00ab"), v[12:])
+	binary.LittleEndian.PutUint32(v[4:], uint32(len(v)-8))
+	if got := WaveSampleRate(v); got != 48000 {
+		t.Fatal(got)
+	}
+	binary.LittleEndian.PutUint32(v[34:], 44100)
+	if got := WaveSampleRate(v); got != 44100 {
+		t.Fatal(got)
+	}
+	binary.LittleEndian.PutUint32(v[16:], 0xffffffff)
+	if got := WaveSampleRate(v); got != 0 {
+		t.Fatal(got)
+	}
+}
