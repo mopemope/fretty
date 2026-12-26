@@ -1,13 +1,16 @@
 package tui
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/practice"
 )
@@ -160,14 +163,14 @@ func TestPracticeSetlist(t *testing.T) {
 		t.Fatal("song")
 	}
 	openPracticeWAV(t, &p, path)
-	showKeys(&p, tea.KeyRight, 'a', '-', ']', 's', tea.KeyEsc)
+	showKeys(&p, tea.KeyRight, 'a', '-', ']', 'd', 's', tea.KeyEsc)
 	loaded := &library.Session{Catalog: s.Catalog}
 	loaded.RestoreSelection()
 	if loaded.ShowError != nil || len(loaded.Show.Songs) != 1 {
 		t.Fatal(loaded.ShowError)
 	}
 	song := loaded.Show.Songs[0]
-	if song.Practice == nil || song.Practice.Settings.A != practice.Rate || song.BPM != 121 || song.Scene != 1 || song.Rig != p.rigRef() {
+	if song.Practice == nil || song.Practice.Settings.A != practice.Rate || !song.Practice.Settings.FollowDelay || song.BPM != 121 || song.Scene != 1 || song.Rig != p.rigRef() {
 		t.Fatal(song)
 	}
 	showKeys(&p, tea.KeyF6, tea.KeyTab, tea.KeyRight, tea.KeyEsc)
@@ -176,7 +179,7 @@ func TestPracticeSetlist(t *testing.T) {
 		t.Fatal("stale BPM")
 	}
 	openPracticeWAV(t, &p, path)
-	if p.practice.settings.BPM != 122 || p.practice.settings.Speed != 95 {
+	if !p.practice.settings.FollowDelay || p.practice.settings.BPM != 122 || p.practice.settings.Speed != 95 {
 		t.Fatal("restore", p.practice.settings)
 	}
 	showKeys(&p, tea.KeyEsc, tea.KeyF6, tea.KeyTab, tea.KeyDelete, 'y', tea.KeyEsc)
@@ -248,5 +251,75 @@ func TestPracticeSections(t *testing.T) {
 		if !p.practice.typing {
 			t.Fatal("deleted section returned")
 		}
+	}
+}
+
+func TestPracticeFollowTransport(t *testing.T) {
+	for _, end := range []rune{'m', tea.KeyEscape, 0} {
+		p, _ := practiceScreen(t)
+		openPracticeWAV(t, &p, practiceWAV(t, 48000))
+		m := p.practice
+		m.settings.BPM = 120
+		p.controls.SetDelayTempo(119)
+		showKeys(&p, 'd', '-', '-', '-', '-', '-', 'g', 's')
+		saved, err := library.LoadPractice(m.track)
+		if err != nil || saved == nil || !saved.Settings.FollowDelay || saved.Settings.BPM != 120 {
+			t.Fatal("save", saved, err)
+		}
+		sendLibrary(&p, 'u')
+		cmd := sendLibrary(&p, ' ')
+		if cmd == nil {
+			t.Fatal(p.View().Content)
+		}
+		applyPackMessage(&p, cmd())
+		tempo := func() int { return m.player.Block().Tempo().BPM100 }
+		if tempo() != 9000 {
+			t.Fatal(tempo())
+		}
+		m.player.Mix(make([]float32, 192000), make([]float32, 192000))
+		if tempo() != 9600 || p.controls.DelayTempo() != 119 || m.settings.BPM != 120 {
+			t.Fatal(tempo(), p.controls.DelayTempo())
+		}
+		sendLibrary(&p, ' ')
+		if tempo() != 0 {
+			t.Fatal("paused")
+		}
+		sendLibrary(&p, ' ')
+		if tempo() != 9600 {
+			t.Fatal("resume")
+		}
+		if end == 0 {
+			applyPackMessage(&p, tea.BlurMsg{})
+		} else {
+			sendLibrary(&p, end)
+		}
+		if tempo() != 0 || p.controls.DelayTempo() != 119 {
+			t.Fatal("left override", end)
+		}
+	}
+	d := dsp.Delay{Enabled: true, Sync: "1/4"}
+	if !strings.Contains(practiceDelayHint(d, 2000, 121, true), ">1500 ms · session 121 BPM") || !strings.Contains(practiceDelayHint(d, 9075, 120, true), "90.75 BPM") {
+		t.Fatal("missing effective tempo or fallback")
+	}
+	d.Sync = ""
+	if !strings.Contains(practiceDelayHint(d, 9075, 120, true), "manual ms unchanged") {
+		t.Fatal("manual")
+	}
+}
+
+func TestPracticeStreamingHash(t *testing.T) {
+	path := practiceWAV(t, 44100)
+	w, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = append(w, []byte("JUNK\x03\x00\x00\x00abc\x00")...)
+	binary.LittleEndian.PutUint32(w[4:], uint32(len(w)-8))
+	if err := os.WriteFile(path, w, 0600); err != nil {
+		t.Fatal(err)
+	}
+	tr, err := practice.Open(t.Context(), path)
+	if err != nil || tr.Hash != fmt.Sprintf("%x", sha256.Sum256(w)) || tr.Len() != 3*48000 {
+		t.Fatal("changed identity", err)
 	}
 }

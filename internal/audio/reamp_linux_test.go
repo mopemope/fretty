@@ -17,6 +17,7 @@ import (
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/recording"
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func TestDIReamp(t *testing.T) {
@@ -188,5 +189,49 @@ func TestReampCancel(t *testing.T) {
 	cancel()
 	if _, _, err := prepareComparison(ctx, config.Config{ReampDI: "missing"}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestReampReusableBuffers(t *testing.T) {
+	var s toneplan.Reamp
+	s.Pair.DI.Frames = 24000
+	s.BPM = 121
+	for i := range s.Rigs {
+		if i == 1 {
+			if _, _, err := selectedReamp(s, true, false); err == nil {
+				t.Fatal("blind with one Rig")
+			}
+			if _, _, err := selectedReamp(s, false, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		track := make([]float32, s.Pair.DI.Frames)
+		for j := range track {
+			track[j] = float32(2 - i)
+		}
+		loop := &toneplan.Loop{Name: fmt.Sprint(i), Audio: [2][]float32{track, track}}
+		loop.Row.TruePeak = float64(2 - i)
+		loop.Row.LUFS = new(float64(-12 - i*8))
+		s.Rigs[i] = loop
+	}
+	for _, match := range []bool{false, true, false} {
+		source, c, err := selectedReamp(s, true, match)
+		if err != nil || !c.Blind || c.Loudness != match || c.BPM != 121 {
+			t.Fatal(err)
+		}
+		r, _ := newBypassRoute(1, 0, 128)
+		cb := source(r)
+		out := bytes.Repeat([]byte{255}, 128*8)
+		cb(out, nil, 128)
+		if !bytes.Equal(out, make([]byte, len(out))) {
+			t.Fatal("unmuted startup")
+		}
+		r.active.Load().SetMuted(false)
+		if n := testing.AllocsPerRun(100, func() { cb(out, nil, 128) }); n != 0 {
+			t.Fatal("allocs", n)
+		}
+		if s.Rigs[0].Audio[0][512] != 2 || s.Rigs[1].Audio[1][512] != 1 || s.Rigs[0].Row.Trim != nil {
+			t.Fatal("mutated pinned A/B")
+		}
 	}
 }

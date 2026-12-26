@@ -195,6 +195,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	}
 	if comparison == nil && pitch.Latest != nil && backing != nil && (session == nil || !session.Offline) {
 		model.practice = &practicePanel{player: backing}
+		defer backing.Stop()
 	}
 	if click != nil {
 		model.click = click

@@ -394,7 +394,7 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m *practicePanel) edit(k string) {
 	switch k {
-	case "left", "right", "shift+left", "shift+right", "pgup", "pgdown", "home", "end", "a", "b", "l", "r", "-", "+", "=", "c", "[", "]", "g", "t", "h":
+	case "left", "right", "shift+left", "shift+right", "pgup", "pgdown", "home", "end", "a", "b", "l", "r", "-", "+", "=", "c", "[", "]", "g", "t", "h", "d":
 		m.stop()
 	default:
 		return
@@ -438,6 +438,8 @@ func (m *practicePanel) edit(k string) {
 		s.Speed = max(50, s.Speed-5)
 	case "+", "=":
 		s.Speed = min(125, s.Speed+5)
+	case "d":
+		s.FollowDelay = !s.FollowDelay
 	case "c":
 		s.CountIn = !s.CountIn
 	case "[":
@@ -590,7 +592,28 @@ func (p panel) practiceLines(w int, state string) []string {
 	}
 	lines = append(lines, transport+"  m Mute  Tab  Esc Back")
 	if hint == "" {
-		hint = "Shift+←→ Fine seek   r Reset loop"
+		hint = "d Delay fixed · r Reset loop"
+		if s.FollowDelay {
+			hint = practiceDelayHint(p.controls.Settings().FX.Delay, s.BPM*speed, p.controls.DelayTempo(), v.Playing && !v.Paused)
+		}
 	}
 	return append(lines, hint)
+}
+
+func practiceDelayHint(d dsp.Delay, bpm100, session int, playing bool) string {
+	switch {
+	case !d.Enabled:
+		return "d Follow on · delay off"
+	case d.Sync == "":
+		return "d Follow on · manual ms unchanged"
+	}
+	n, ok := d.SyncedFrames(bpm100)
+	if !ok {
+		return fmt.Sprintf("d >1500 ms · session %d BPM", session)
+	}
+	mode := "Delay"
+	if !playing {
+		mode = "On play"
+	}
+	return fmt.Sprintf("d %s %.2f BPM · %.1f ms", mode, float64(bpm100)/100, float64(n)/48)
 }

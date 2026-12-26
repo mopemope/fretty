@@ -18,6 +18,7 @@ import (
 
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 func TestDuplexConfig(t *testing.T) {
@@ -480,7 +481,7 @@ func TestTerminalInputConcurrentClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer keys.Close()
-	input := terminalInput{File: in}
+	input := tui.TerminalInput{File: in}
 	fd := in.Fd()
 	if input.Fd() != fd {
 		t.Fatal("wrong terminal descriptor")

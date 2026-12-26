@@ -88,7 +88,9 @@ func TestPracticeWarningsAndTransport(t *testing.T) {
 	p.width, p.height = 38, 10
 	p.held.Input = 1
 	showKeys(&p, tea.KeyRight, 'b', 'u')
-	panelView(t, p, "Stopped", "CLIP PRE held", "m Mute", "Esc Back", "x Clear peaks")
+	panelView(t, p, "Stopped", "CLIP PRE held", "m Mute", "Esc Back", "x Clear peaks", "d Delay fixed")
+	sendLibrary(&p, 'd')
+	panelView(t, p, "Stopped", "CLIP PRE held", "m Mute", "Esc Back", "d Follow on")
 	cmd := sendLibrary(&p, ' ')
 	panelView(t, p, "Preparing", "CLIP PRE held", "m Cancel", "Esc Back")
 	applyPackMessage(&p, cmd())
