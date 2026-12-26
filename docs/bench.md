@@ -68,6 +68,15 @@ make check-nam-core NAM_RENDER="$render" NAM_CORE="$core"
 make check-nam-rig NAM_RENDER="$render" NAM_RIG="$rig"
 ```
 
+`check-nam-rig` requires the [pinned Princeton capture](history-architecture.md#キャビネット込みの実モデル) and the Core v0.6.2 `render` executable. It runs two independent comparisons on the same synthetic DI. Check for both passing subtests and their error measurements.
+
+| Subtest | Core argument | Go size |
+|---|---|---|
+| `TestFullRig/smallest` | `--slim 0` | `smallest` |
+| `TestFullRig/full` | `--slim 1` | `full` |
+
+Without the external files, normal tests skip `TestFullRig`. The offline `TestRigSizeSelection` checks the size mapping using bundled fixtures. The tagged SIMD tests in `make check-a2` also run independently of the external comparison.
+
 To compare 1×, 2× and 4× without a Core install, run the following with the same authorized Princeton capture. Omit `-args -rig "$rig"` to use the bundled synthetic model. The test checks the model hash, aligns fixed delays and reports loudness, true peak, recommended attenuation and the untrimmed relative RMS difference on the extended riff. Separate steady tones measure the folded third harmonic after 1,024 warmup samples.
 
 ```sh

@@ -79,7 +79,9 @@ The [2× filters](../internal/dsp/oversample.go), [4× filters](../internal/dsp/
 
 Use unmodified [NeuralAmpModelerCore v0.6.2](https://github.com/sdatkinson/NeuralAmpModelerCore/tree/c52bc01c510fefeb466b674a6f4441719f690177) render with pinned submodules. [Oracle tests](../internal/nam/oracle_test.go) verify hashes. The hand-written Fasttanh WaveNet and synthetic DI are project fixtures. core.wav is the independent render of that pair. No third-party capture or performance is included.
 
-Compare all 9,233 mono float32 samples at 48 kHz, unity gain, reset state, no alignment or trimming. Compare at 64 frames and check identical Go output at 1, 17, 128, 256 and 512 including tails. Reject nonfinite values or length mismatch. Maximum absolute error / RMSE limits are 1e-5 / 1e-6 for Fasttanh, 1e-3 / 3e-4 for the external Core Tanh example and 1e-4 / 1e-5 for the full-size [Princeton comparison](history-architecture.md#キャビネット込みの実モデル). These comparisons do not establish general compatibility.
+Compare all 9,233 mono float32 samples at 48 kHz, unity gain, reset state, no alignment or trimming. Compare at 64 frames and check identical Go output at 1, 17, 128, 256 and 512 including tails. Reject nonfinite values or length mismatch. Maximum absolute error / RMSE limits are 1e-5 / 1e-6 for Fasttanh, 1e-3 / 3e-4 for the external Core Tanh example and 1e-4 / 1e-5 for each size of the [Princeton comparison](history-architecture.md#キャビネット込みの実モデル). These comparisons do not establish general compatibility.
+
+For the [optional real capture test](bench.md#optional-comparisons), each size gets a separate Core process and output WAV. Both processes receive private copies of the same hash-checked model and DI. Each block length starts with a fresh Go model at the corresponding size. Identical references for the two sizes fail the test. The bundled size-selection regression uses an identity submodel and the synthetic Fasttanh network. It checks the routing without claiming a real capture comparison.
 
 ## Historical evidence
 
