@@ -15,7 +15,8 @@ import (
 )
 
 type practicePanel struct {
-	standalone                               *library.Practice
+	baseline                                 library.Practice
+	name                                     string
 	sections                                 library.Sections
 	naming                                   int
 	deleting                                 bool
@@ -40,6 +41,22 @@ type practiceResult struct {
 }
 
 func (p panel) practicing() bool { return p.practice != nil && p.practice.open }
+
+func (p panel) practiceUnsaved() bool {
+	m := p.practice
+	if m == nil || m.baseline.Hash == "" {
+		return false
+	}
+	// A deleted and recreated section can have a new address but the same values.
+	for i, slot := range m.sections {
+		old := m.baseline.Sections[i]
+		if slot != old && (slot == nil || old == nil || *slot != *old) {
+			return true
+		}
+	}
+	return m.settings != m.baseline.Settings
+}
+
 func (p panel) canPractice() bool {
 	return p.practice != nil && p.page == 0 && p.canNavigate() && !p.menuOpen && !p.stageMix.active &&
 		p.rigSlots == nil && p.rhythm == nil && p.show == nil && p.tone == nil && p.chooser == nil && p.confirm == nil && p.pendingInput == nil
@@ -76,6 +93,22 @@ func (p panel) practiceSong() *library.Song {
 	return nil
 }
 
+// Setlist edits clone the song slice and move SongIndex with the song.
+// Keep a draft attached across renames and moves. Editing its BPM or
+// deleting the active song has already passed the discard prompt.
+func (p *panel) syncPracticeSong() {
+	m := p.practice
+	if m == nil || m.song == nil {
+		return
+	}
+	song := p.practiceSong()
+	if song == nil || song.BPM != m.song.BPM {
+		p.practice = &practicePanel{player: m.player}
+	} else {
+		m.song = song
+	}
+}
+
 func (p panel) beginPractice(load bool) tea.Cmd {
 	m := p.practice
 	ctx := p.scanCtx
@@ -102,6 +135,13 @@ func (p panel) beginPractice(load bool) tea.Cmd {
 	}
 }
 
+func (p panel) openPracticeWAV() (tea.Model, tea.Cmd) {
+	// Release decoded audio before opening another WAV. Keep the small
+	// draft and its original identity until the replacement succeeds.
+	p.practice.track, p.practice.hint = nil, ""
+	return p, p.beginPractice(true)
+}
+
 func (p *panel) finishPractice(v practiceResult) {
 	m := p.practice
 	if !p.practicing() || m.job != v.job || v.job == nil {
@@ -111,9 +151,9 @@ func (p *panel) finishPractice(v practiceResult) {
 	if p.blurred || p.small() {
 		return
 	}
-	if v.track != nil {
+	if v.track != nil && (v.err == nil || !p.practiceUnsaved()) {
 		m.song = p.practiceSong()
-		m.standalone = v.saved
+		m.name = cleanLabel(v.track.Name)
 		m.sections = library.Sections{}
 		m.track, m.frame, m.options = v.track, 0, false
 		m.settings = practice.Default(v.track.Len(), p.click.BPM)
@@ -138,6 +178,12 @@ func (p *panel) finishPractice(v practiceResult) {
 				m.hint = "Different WAV · defaults"
 			}
 		}
+		// Preserve the standalone revision for conflict-checked saves.
+		m.baseline = library.Practice{Hash: v.track.Hash, Frames: v.track.Len()}
+		if v.saved != nil {
+			m.baseline = *v.saved
+		}
+		m.baseline.Settings, m.baseline.Sections = m.settings, m.sections
 	}
 	if v.err != nil {
 		m.hint = v.err.Error()
@@ -148,23 +194,26 @@ func (p *panel) finishPractice(v practiceResult) {
 	}
 }
 
-func (p *panel) savePractice() {
+func (m *practicePanel) needsRelink() bool {
+	return m.song != nil && m.song.Practice != nil && m.song.Practice.Hash != m.baseline.Hash
+}
+
+func (p *panel) savePractice() bool {
 	m := p.practice
 	if !p.muted {
 		m.hint = "m Mute before saving"
-		return
+		return false
 	}
 	if m.readOnly {
 		m.hint = "Saved settings unreadable"
-		return
+		return false
 	}
-	v := library.Practice{Hash: m.track.Hash, Frames: m.track.Len(), Settings: m.settings, Sections: m.sections}
-	if song := p.practiceSong(); song != nil {
-		if song.Practice != nil && song.Practice.Hash != v.Hash && !m.replace {
-			m.replace = true
-			m.hint = "Replace song WAV link? y / n"
-			return
-		}
+	v := m.baseline
+	v.Settings, v.Sections = m.settings, m.sections
+	if song := p.practiceSong(); song != m.song {
+		m.hint = "Not saved · song changed"
+		return false
+	} else if song != nil {
 		s := p.browser.session
 		show := s.Show
 		show.Songs = slices.Clone(show.Songs)
@@ -172,25 +221,22 @@ func (p *panel) savePractice() {
 		show.Songs[s.SongIndex-1].BPM = m.settings.BPM
 		if err := s.SaveShow(show); err != nil {
 			m.hint = "Song save failed"
-			return
+			return false
 		}
 		m.song = p.practiceSong()
 		m.hint = "Saved to " + song.Name
 	} else {
-		if m.standalone == nil {
-			m.standalone = &v
-		} else {
-			m.standalone.Settings, m.standalone.Sections = m.settings, m.sections
-		}
-		if err := m.standalone.Save(); errors.Is(err, library.ErrStateChanged) {
-			m.hint = "Not saved · settings changed · o Open"
-			return
+		if err := v.Save(); errors.Is(err, library.ErrStateChanged) {
+			m.hint = "Not saved · settings changed"
+			return false
 		} else if err != nil {
 			m.hint = "Practice save failed"
-			return
+			return false
 		}
 		m.hint = "Saved for this WAV"
 	}
+	m.baseline = v
+	return true
 }
 
 func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -219,10 +265,7 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			m.typing = false
-			// Release the last decoded track before loading another. An
-			// unsuccessful open must not leave the wrong backing armed.
-			m.track = nil
-			return p, p.beginPractice(true)
+			return p.guardPractice("Open WAV", panel.openPracticeWAV)
 		default:
 			limit := 4096
 			if m.naming != 0 {
@@ -257,10 +300,15 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if k == "esc" || k == "ctrl+p" || k == "q" {
-		p.closePractice()
 		if k == "q" {
 			return p.requestQuit(false)
 		}
+		p.closePractice()
+		return p, nil
+	}
+	if k == "x" {
+		p.clearPeaks()
+		m.hint = "Peaks cleared"
 		return p, nil
 	}
 	if m.job != nil {
@@ -269,6 +317,15 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if k == "o" {
 		p.muteFor("Open WAV")
 		m.typing, m.path, m.input = true, "", fieldInput{}
+		return p, nil
+	}
+	if k == "s" && (m.track != nil || p.practiceUnsaved()) {
+		if p.muted && m.needsRelink() {
+			m.replace = true
+			m.hint = "Replace song WAV link? y / n"
+		} else {
+			p.savePractice()
+		}
 		return p, nil
 	}
 	if m.track == nil {
@@ -280,8 +337,6 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.options = !m.options
 	case "u":
 		p.mute(false)
-	case "s":
-		p.savePractice()
 	case "delete":
 		if p.muted {
 			m.deleting = true
@@ -446,6 +501,9 @@ func frameTime(frame int) string {
 func (p panel) practiceLines(w int, state string) []string {
 	m := p.practice
 	title := "Practice"
+	if p.practiceUnsaved() {
+		title += " *"
+	}
 	if song := p.practiceSong(); song != nil {
 		title += " · " + song.Name
 	}
@@ -461,16 +519,19 @@ func (p panel) practiceLines(w int, state string) []string {
 		hint = "Preparing · m Cancel"
 	}
 	if m.track == nil {
+		if p.practiceUnsaved() && m.job == nil {
+			return append(lines, "Stopped · WAV not loaded", m.name, hint, "s Save edits   o Open WAV   Esc Back")
+		}
 		return append(lines, "o Open local WAV", "44.1 / 48 kHz · mono or stereo", "PCM16 / PCM24 / float32 · max 10m", hint, "Esc Back")
 	}
 	v, s := m.player.Status(), m.settings
-	pos, speed, status := m.frame, s.Speed, "Paused"
+	pos, speed, status := m.frame, s.Speed, "Stopped"
 	if v.Speed != 0 {
 		pos = v.Frame
 	}
 	if v.Playing {
 		speed = v.Speed
-		status = fmt.Sprintf("Pass %d", v.Lap)
+		status = "Playing"
 	}
 	if v.Counting {
 		status = "Count-in"
@@ -478,15 +539,31 @@ func (p panel) practiceLines(w int, state string) []string {
 	if v.Paused {
 		status = "Paused"
 	}
-	if clip := p.clipHint(); clip != "" {
-		status = "CLIP " + clip
-	} else if v.Limited {
-		status = "LIMIT"
+	if m.job != nil {
+		status = "Preparing"
 	}
-	lines = append(lines, cleanLabel(m.track.Name), fmt.Sprintf("%s / %s  %s", frameTime(pos), frameTime(m.track.Len()), status),
+	timing := frameTime(pos) + " / " + frameTime(m.track.Len())
+	if v.Playing {
+		pass := fmt.Sprintf(" Pass %d", v.Lap)
+		if len(status+pass+" "+timing) <= w {
+			status += pass
+		} else if short := fmt.Sprintf(" #%d", v.Lap); len(status+short+" "+timing) <= w {
+			status += short
+		}
+	}
+	lines = append(lines, status+" "+timing)
+	// At ten rows, warnings take the filename's place, never transport
+	// state or controls. Reserve the same rows across play/pause cycles.
+	warn := p.practiceWarning(v.Limited)
+	if p.height > 10 {
+		lines = append(lines, m.name)
+	} else if warn == "" {
+		warn = m.name
+	}
+	lines = append(lines, warn,
 		fmt.Sprintf("A %s  B %s  %s", frameTime(s.A), frameTime(s.B), on(s.Loop)),
-		fmt.Sprintf("%d%%  +%d%%/lap  %d BPM  Count %s", speed, s.Step, s.BPM, on(s.CountIn)),
-		fmt.Sprintf("Guitar %+d dB  Track %+d dB", p.output, s.Volume))
+		fmt.Sprintf("%d%% +%d%%/lap  [] %d BPM  Count %s", speed, s.Step, s.BPM, on(s.CountIn)),
+		fmt.Sprintf("↑↓ Guitar %+d dB  , . Track %+d dB", p.output, s.Volume))
 	if m.options {
 		var slots []string
 		for i, slot := range m.sections {
@@ -496,12 +573,24 @@ func (p panel) practiceLines(w int, state string) []string {
 			}
 			slots = append(slots, fmt.Sprintf("%d %s", i+1, name))
 		}
-		lines = append(lines, strings.Join(slots, "  ")+"  Del Clear", fmt.Sprintf("c Count h %s  g Step t %d%%  s Save", m.meter(), s.Goal()), "↑↓ Guitar  , . Track  [ ] BPM")
+		lines = append(lines, strings.Join(slots, "  ")+"  Del Clear", fmt.Sprintf("c Count h %s  g Step t %d%%  s Save", m.meter(), s.Goal()))
 	} else {
-		lines = append(lines, "Space Play/Pause  u Live  m Mute", "←→ Seek  a b Mark  l Loop  Home A", "- + Speed   o Open   Esc Back")
+		lines = append(lines, "←→ Seek  a b Mark  l Loop  Home A", "- + Speed   o Open   s Save")
 	}
+	transport := "Space Play"
+	switch {
+	case p.muted:
+		transport = "Space  u Live"
+	case v.Paused:
+		transport = "Space Resume"
+	case v.Playing:
+		transport = "Space Pause"
+	case m.job != nil:
+		transport = "Preparing"
+	}
+	lines = append(lines, transport+"  m Mute  Tab  Esc Back")
 	if hint == "" {
-		hint = "Tab Controls · Esc Back"
+		hint = "Shift+←→ Fine seek   r Reset loop"
 	}
 	return append(lines, hint)
 }

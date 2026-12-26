@@ -261,9 +261,7 @@ func (p panel) paletteLines(w int, state string) []string {
 	c := p.palette
 	lines := []string{"COMMANDS  " + state}
 	lines = append(lines, p.recordingLines(w)...)
-	if clip := p.clipHint(); clip != "" {
-		lines = append(lines, "CLIP "+clip)
-	}
+	lines = p.appendWarning(lines)
 	if !p.muted {
 		return append(lines, p.stopsREC("m Mute to type"), "Esc Cancel")
 	}

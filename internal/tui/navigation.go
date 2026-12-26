@@ -139,10 +139,7 @@ func (p panel) helpHeader(w int, state string) []string {
 	if !p.tuning() {
 		lines = append(lines, p.recordingLines(w)...)
 	}
-	if hint := p.clipHint(); hint != "" {
-		lines = append(lines, "CLIP "+hint)
-	}
-	return lines
+	return p.appendWarning(lines)
 }
 
 func (p panel) helpBody(w int) []string {

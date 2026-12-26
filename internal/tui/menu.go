@@ -202,9 +202,7 @@ func (p panel) menuLines(w int, state string) []string {
 	total := len(items)
 	lines := []string{fmt.Sprintf("Go to  %d/%d  %s  m Mute", index+1, total, state)}
 	lines = append(lines, p.recordingLines(w)...)
-	if hint := p.clipHint(); hint != "" {
-		lines = append(lines, "CLIP "+hint)
-	}
+	lines = p.appendWarning(lines)
 	var note []string
 	if p.menuIndex == menuLibrary && p.browser == nil {
 		note = []string{"Needs Rig + --library", "Offline: fretty tui --library", "fretty tui --rig PATH --library"}

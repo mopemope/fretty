@@ -176,7 +176,14 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.hint = "Release pedals first"
 			return p, nil
 		}
+		editingPracticeSong := m.tab == songsTab && m.row+1 == s.SongIndex && p.practiceUnsaved() && p.practice.song != nil
 		if k == "delete" && count > 0 {
+			if editingPracticeSong {
+				return p.guardPractice("Continue to song deletion", func(p panel) (tea.Model, tea.Cmd) {
+					p.show.confirm = "Delete"
+					return p, nil
+				})
+			}
 			m.confirm = "Delete"
 			return p, nil
 		}
@@ -205,6 +212,12 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					return showChecked{check, run(ctx)}
 				}
 			}
+			if (k == "left" || k == "right") && editingPracticeSong {
+				return p.guardPractice("Change song BPM", func(p panel) (tea.Model, tea.Cmd) {
+					p.editSong(k)
+					return p, nil
+				})
+			}
 			p.editSong(k)
 		case learnTab:
 			p.learnKey(k)
@@ -214,6 +227,7 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (p *panel) deleteShowItem() {
+	defer p.syncPracticeSong()
 	s, m := p.browser.session, p.show
 	v := s.Show
 	switch m.tab {
@@ -266,6 +280,7 @@ func (p *panel) deleteShowItem() {
 }
 
 func (p *panel) nameSong(name string) {
+	defer p.syncPracticeSong()
 	s, m := p.browser.session, p.show
 	v := s.Show
 	v.Songs = slices.Clone(v.Songs)
@@ -281,6 +296,7 @@ func (p *panel) nameSong(name string) {
 }
 
 func (p *panel) editSong(k string) {
+	defer p.syncPracticeSong()
 	s, m := p.browser.session, p.show
 	if k == "a" {
 		if !p.savedChain() {
@@ -349,9 +365,14 @@ func (p *panel) editSong(k string) {
 func (p panel) showLines(state string) []string {
 	m, s := p.show, p.browser.session
 	title := []string{"Scenes", "Setlist", "MIDI Learn"}[m.tab]
-	lines := []string{title + "   Tab Next   " + state}
+	header := title + "   Tab Next   " + state
+	w := p.contentWidth()
+	if p.levelWarning().short() != "" && w < 48 {
+		header = title + "  " + state
+	}
+	lines := []string{p.warningTitle(header, w)}
 	if m.check != nil {
-		lines[0] = "Setlist check   " + state
+		lines[0] = p.warningTitle("Setlist check  "+state, w)
 		if m.check.results == nil {
 			return append(lines, "Checking setlist…", "Esc Cancel")
 		}

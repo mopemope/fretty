@@ -1295,6 +1295,14 @@ func (p panel) prepareTarget(key string, target *library.Entry) (tea.Model, tea.
 // switchWorker owns preparation, pinning, fade admission and the stopped
 // candidate for both ordinary Rig switches and a Pack stage audition.
 func (p panel) switchWorker(key string, target *library.Entry, request library.SwitchRequest, original config.Preset, build func(*libraryResult) (config.Preset, error), packAction string) (tea.Model, tea.Cmd) {
+	// Resolve the draft before a worker can publish a fade or request a
+	// stopped restart. Both paths replace the panel and its Practice state.
+	return p.guardPractice("Switch Rig", func(p panel) (tea.Model, tea.Cmd) {
+		return p.startSwitchWorker(key, target, request, original, build, packAction)
+	})
+}
+
+func (p panel) startSwitchWorker(key string, target *library.Entry, request library.SwitchRequest, original config.Preset, build func(*libraryResult) (config.Preset, error), packAction string) (tea.Model, tea.Cmd) {
 	b := p.browser
 	q := b.draft.Preset
 	ctx, cancel := context.WithCancel(context.Background())

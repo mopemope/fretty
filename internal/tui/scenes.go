@@ -196,11 +196,13 @@ func (p panel) recallSong(index int) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if song.Scene > 0 && p.rigRef() == song.Rig && bank.Chain == library.SceneChain(p.rig) {
-		p = p.recallScene(song.Scene - 1)
-		if *bank.Slots[song.Scene-1] == p.currentScene(bank.Slots[song.Scene-1].Name) {
-			p.startSong(index)
-		}
-		return p, nil
+		return p.guardPractice("Load song", func(p panel) (tea.Model, tea.Cmd) {
+			p = p.recallScene(song.Scene - 1)
+			if *bank.Slots[song.Scene-1] == p.currentScene(bank.Slots[song.Scene-1].Name) {
+				p.startSong(index)
+			}
+			return p, nil
+		})
 	}
 	// Only leave edits behind if the exact sound was captured as a scene.
 	if !p.canLeaveSound() {

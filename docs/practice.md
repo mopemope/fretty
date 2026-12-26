@@ -13,6 +13,8 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 
 **Tab** switches the shortcut guide. Both sets of keys work on either page.
 
+The header shows whether the guitar is Live or Muted. The next line shows the backing state (Stopped, Preparing, Count-in, Playing or Paused), position and duration. On a ten-row terminal a warning replaces the filename. **CLIP PRE** and **CLIP POST** distinguish a peak in the latest meter interval (**now**) from an earlier peak (**held**).
+
 | Key | Action |
 |---|---|
 | Space | Play, pause or resume at the current speed and pass |
@@ -22,6 +24,7 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 | Home / End | Go to A or the end of the track |
 | a / b | Mark A or B and enable the loop |
 | l / r | Toggle looping or reset both markers and rewind |
+| x | Clear held peaks without changing the loop or interrupting playback. A backing LIMIT stays visible until the backing stops |
 | − / + | Change speed while preserving pitch |
 | g | Cycle +5, +10 and off below 100%. Enabling acceleration turns on looping |
 | t | Cycle the speed target in five-point steps above the starting speed through 100%. Use g to enable acceleration |
@@ -46,6 +49,10 @@ To keep up to three exercises per WAV or per song, set a loop and press **m**, t
 
 Press **m**, then **s**. With no current setlist song, FretTTY saves the markers, loop, speed, acceleration, tempo, count-in and backing volume under `$XDG_STATE_HOME/fretty/practice/` (fallback `~/.local/state/fretty/practice/`). Reopening the same WAV restores the settings even after a rename. Guitar gain is an Amp edit.
 
-If another session changes the standalone WAV settings, **Not saved · settings changed** leaves your edits on screen and preserves the other session's file. Note any changes you want to keep before pressing **o** to reopen the WAV. Reopening replaces your local edits with the saved settings.
+`Practice *` marks unsaved changes to the current exercise or its sections. Seeking and guitar gain do not change this marker. **Esc** keeps the draft in memory. Return with **Ctrl+P** to continue editing.
+
+Before quitting with **q**, opening another WAV or switching to a song or Rig that would replace the draft, FretTTY mutes and asks what to do. Press **s** to save and continue, **d** to discard on replacement or **Esc** to cancel. Amp edits are confirmed separately. **Ctrl+C** still forces a quit without saving. If the new WAV fails to open, the old recording is unavailable for playback but **s** can still save its pending edits.
+
+If another session changes the standalone WAV settings, **Not saved · settings changed** preserves your edits and the other session's file. Cancel any pending confirmation with **Esc**. Note any changes you want to keep, then press **o**, enter the same path and choose **d** to reload the other session's settings.
 
 For separate exercises on the same WAV, first [create and load a setlist song](performance.md#arrange-songs) with the desired Rig and scene. Open Practice and check the song name. Saving here updates the song's BPM and practice settings in the local show. Replacing a different WAV association requires confirmation. Recall the song, press Ctrl+P and open the same file to resume its settings. Only the file hash and frame count identify the recording. Audio and file paths are never saved in the show, and selecting a song never opens a WAV.

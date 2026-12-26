@@ -494,6 +494,14 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	c.status = ""
+	return p.guardPractice("Load tone", func(p panel) (tea.Model, tea.Cmd) {
+		return p.acceptCapture(msg)
+	})
+}
+
+func (p panel) acceptCapture(msg captureResult) (tea.Model, tea.Cmd) {
+	c := p.chooser
 	if p.rig != nil {
 		msg.next.PreviousRig = p.rigSource
 	}

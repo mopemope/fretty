@@ -99,31 +99,97 @@ func meterBar(n int, current, held float32) string {
 	return bar.String()
 }
 
-func (p panel) clipHint() string {
+// A limiter can hold the mix just below full scale. Only an actual
+// PRE/POST peak gets a CLIP label, including on screens without meters.
+type levelWarning struct {
+	channel, when, advice string
+}
+
+func (p panel) levelWarning() levelWarning {
 	switch {
 	// MIX can reach full scale after normalization. It must not mask POST.
 	case p.held.Input >= 1 && p.comparison == nil:
+		v := levelWarning{"PRE", "held", "PRE: lower interface input"}
+		if p.current.Input >= 1 {
+			v.when = "now"
+		}
 		if p.demoTick != nil {
-			return "PRE Demo input"
+			v.advice = "PRE Demo input"
+		} else if p.height == 10 {
+			v.advice = "PRE: lower interface gain"
 		}
-		if p.height == 10 {
-			return "PRE: lower interface gain"
-		}
-		return "PRE Clip: lower interface input"
+		return v
 	case p.held.Output >= 1:
-		if !p.heldOutputWithEffects {
-			return "POST: lower output"
+		v := levelWarning{"POST", "held", "POST: lower output"}
+		if p.current.Output >= 1 {
+			v.when = "now"
 		}
-		return "POST: lower Rig/output"
+		if p.heldOutputWithEffects {
+			v.advice = "POST: lower Rig/output"
+		}
+		return v
 	case p.held.RhythmLimited:
-		return "Mix limited: lower rhythm"
+		return levelWarning{advice: "Mix limited: lower rhythm"}
+	}
+	return levelWarning{}
+}
+
+func (p panel) clipHint() string { return p.levelWarning().advice }
+
+func (p panel) warningLine() string {
+	v := p.levelWarning()
+	if v.channel != "" {
+		return "CLIP " + v.advice
+	}
+	return v.advice
+}
+
+func (p panel) appendWarning(lines []string) []string {
+	if warning := p.warningLine(); warning != "" {
+		return append(lines, warning)
+	}
+	return lines
+}
+
+func (v levelWarning) short() string {
+	if v.channel != "" {
+		return "CLIP " + v.channel + " " + v.when
+	}
+	if v.advice != "" {
+		return "Mix limited"
+	}
+	return ""
+}
+
+// Keep list positions stable as the warning appears or clears.
+func (p panel) warningTitle(title string, w int) string {
+	v := p.levelWarning()
+	if warning := v.short(); warning != "" {
+		if v.channel != "" && ansi.StringWidth(title)+2+len(warning) > w {
+			warning = "CLIP " + v.channel
+		}
+		return ansi.Truncate(title, w-len(warning)-2, "…") + "  " + strong.Render(warning)
+	}
+	return title
+}
+
+func (p panel) practiceWarning(limited bool) string {
+	warn := p.levelWarning().short()
+	if warn != "" {
+		if limited {
+			return strong.Render(warn + " · LIMIT  x Clear")
+		}
+		return strong.Render(warn + "  x Clear peaks")
+	}
+	if limited {
+		return strong.Render("LIMIT · lower track or guitar")
 	}
 	return ""
 }
 
 func (p panel) levelAdvice() string {
-	if clip := p.clipHint(); clip != "" {
-		return strong.Render("CLIP  " + clip + "  r Clear peaks")
+	if clip := p.warningLine(); clip != "" {
+		return strong.Render(clip + "  r Clear peaks")
 	}
 	if time.Now().Before(p.peaksClearedUntil) {
 		return "Peaks cleared"

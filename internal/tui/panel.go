@@ -803,7 +803,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			p.muteFor("Practice")
-			if p.practice.song != p.practiceSong() {
+			if p.practice.song != p.practiceSong() && !p.practiceUnsaved() {
 				p.practice = &practicePanel{player: p.practice.player}
 			}
 			p.practice.open = true
@@ -1352,7 +1352,7 @@ func (p panel) renderView() tea.View {
 	}
 	if p.small() {
 		hint := "Muted • Resize to 38×10  q Quit"
-		if p.tone != nil || p.ampUnsaved() {
+		if p.tone != nil || p.ampUnsaved() || p.practiceUnsaved() {
 			hint = "Muted • Unsaved • Resize to 38×10"
 		}
 		v.SetContent(ansi.Truncate(hint, max(0, p.width), ""))
@@ -1369,9 +1369,7 @@ func (p panel) renderView() tea.View {
 	if p.inputNotice != "" {
 		lines := []string{p.inputNotice + "  " + state}
 		lines = append(lines, p.recordingLines(w)...)
-		if hint := p.clipHint(); hint != "" {
-			lines = append(lines, "CLIP "+hint)
-		}
+		lines = p.appendWarning(lines)
 		v.SetContent(p.layout(append(lines, "m Mute  Esc Back")))
 		return v
 	}
@@ -1384,7 +1382,7 @@ func (p panel) renderView() tea.View {
 		return v
 	}
 	if p.pendingInput != nil && p.chooser == nil {
-		v.SetContent(p.layout([]string{"Library  " + state, "m Mute before typing", "Enter / Esc Cancel"}))
+		v.SetContent(p.layout([]string{p.warningTitle("Library  "+state, w), "m Mute before typing", "Enter / Esc Cancel"}))
 		return v
 	}
 	if p.chooser != nil {
@@ -1446,18 +1444,25 @@ func (p panel) muteKey() string {
 	return "m Mute"
 }
 
+func (p panel) libraryWarnings(lines []string, w int) []string {
+	if !p.muted {
+		lines[0] = p.warningTitle(lines[0], w)
+	}
+	return lines
+}
+
 func (p panel) ampLines(w int, state string) []string {
 	if b := p.browser; b != nil && b.similar != nil {
 		return b.similarLines(p.height)
 	}
 	if b := p.browser; b != nil && b.tone3000 != nil {
-		return b.tone3000.lines()
+		return p.libraryWarnings(b.tone3000.lines(), w)
 	}
 	if b := p.browser; b != nil && b.visible && b.pack != nil && b.details == nil {
-		return p.packLines()
+		return p.libraryWarnings(p.packLines(), w)
 	}
 	if b := p.browser; b != nil && (b.visible || b.recallingRigSlot()) && b.switching && !p.quitting {
-		return p.switchLines(w)
+		return p.libraryWarnings(p.switchLines(w), w)
 	}
 	if p.comparison != nil {
 		return p.comparisonLines(w, state)
@@ -1478,9 +1483,13 @@ func (p panel) ampLines(w int, state string) []string {
 				notice = "  WAV saved"
 			}
 			if notice != "" {
+				if !p.muted && p.levelWarning().short() != "" && w < 48 {
+					lines[0] = "Live m Mute"
+				}
 				lines[0] = ansi.Truncate(lines[0], w-len(notice)-2, "…") + notice
 			}
 		}
+		lines = p.libraryWarnings(lines, w)
 		if b.showList() && !b.busy {
 			hint := "  ? Keys"
 			if len(b.ids) > 0 {

@@ -246,9 +246,7 @@ func (p panel) numberLines(w int, state string) []string {
 	f := p.numberTarget(&a)
 	lines := []string{"VALUE   " + state, fmt.Sprintf("%s   %.4g", f.name, f.value)}
 	lines = append(lines, p.recordingLines(w)...)
-	if clip := p.clipHint(); clip != "" {
-		lines = append(lines, clip)
-	}
+	lines = p.appendWarning(lines)
 	if !p.muted {
 		return append(lines, p.stopsREC("m Mute to type"), "Esc Cancel")
 	}

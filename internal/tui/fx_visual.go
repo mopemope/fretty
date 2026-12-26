@@ -176,7 +176,7 @@ func (p panel) fxFocusRows(w int, header, footer, reason string) []string {
 	keys := next + "   a Switch   x Copy"
 	if reason != "" {
 		keys = reason
-	} else if clip := p.clipHint(); clip != "" {
+	} else if clip := p.warningLine(); clip != "" {
 		keys = accent.Render(clip)
 	}
 	if len(rows)+2 <= p.height {
