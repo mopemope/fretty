@@ -89,6 +89,10 @@ type panel struct {
 	generation               uint64
 	tunerNow                 func() time.Time
 	tunerA4                  int
+	silentTuner              bool
+	compactTuner             bool
+	tunerNotice              string
+	tunerNoticeUntil         time.Time
 	controls                 *dsp.Controls
 	demoTick                 func()
 	demoIndex                int
@@ -187,7 +191,11 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	model.markGap = markGap
 	model.display = displayDefaults()
 	model.latest, model.setTuning = pitch.Latest, pitch.SetActive
+	if pitch.Latest != nil {
+		model.loadTunerSettings()
+	}
 	if amp != nil {
+		model.restoreTunerSettings(amp.tuner)
 		amp.tones.restore()
 	} else if session != nil {
 		model.tones.restore()
@@ -226,6 +234,9 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	defer cancel()
 	final, err := p.Run()
 	if last, ok := final.(panel); ok {
+		if amp != nil {
+			amp.tuner = last.tunerSettings()
+		}
 		last.closeChooser()
 		last.browser.interruptSwitch()
 		if last.browser != nil {
@@ -1052,6 +1063,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.tuning() {
 			switch key {
+			case "s", "z", "l":
+				if !msg.IsRepeat {
+					p.tunerSettingKey(key)
+				}
+				return p, nil
 			case "0", "1", "2", "3", "4", "5", "6":
 				p.selectTarget(int(key[0] - '0'))
 				return p, nil

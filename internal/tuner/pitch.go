@@ -12,20 +12,22 @@ const (
 	MinA4     = 430
 	MaxA4     = 450
 
-	Window     = 3072
+	Window     = 3120 // 65 ms at 48 kHz, retaining 2304 comparison samples
 	Hop        = 1920
 	MaxAge     = 250 * time.Millisecond
-	maxLag     = 768 // leave neighbors for the lowest accepted pitch (65 Hz)
+	minHz      = 60  // allow a flat C2 even at A4=430
+	maxLag     = 816 // include the octave tolerance and interpolation neighbors
 	comparison = Window - maxLag
 	minRMS     = .001 // -60 dBFS after DC removal
 	threshold  = .10  // YIN absolute threshold, reject ambiguous windows
 
 	minPeriod       = 48000.0 / 1400
-	maxPeriod       = 48000.0 / 65
+	maxPeriod       = 48000.0 / minHz
 	octaveTolerance = .01 // fraction of twice the interpolated period
 	minDrop         = .01
 	maxRatio        = .5
 	edgeWindow      = .003 // relative to the cutoff
+	lowEdgeWindow   = .004 // low C decay can shift the first valley by 0.34%
 )
 
 // A zero Pitch means no reliable fundamental.
@@ -140,7 +142,7 @@ func Analyze(x *[Window]float32) Reading {
 	// Decay across a long period biases the unnormalized YIN minimum.
 	// Refine only the low register, leaving the cutoff fit and the
 	// detector's choice of fundamental intact.
-	if pitch.Hz > 65*(1+edgeWindow) && pitch.Hz <= 100 {
+	if pitch.Hz > minHz*(1+lowEdgeWindow) && pitch.Hz <= 100 {
 		period := 48000 / pitch.Hz
 		if fit := refinePeriod(x, period, 1, period); inRange(fit) {
 			pitch = PitchAt(48000/fit, DefaultA4)
@@ -178,7 +180,7 @@ func detectPitch(x *[Window]float32) Pitch {
 			if math.Abs(period-minPeriod) <= minPeriod*edgeWindow {
 				// 14 periods at 1400 Hz also align seven periods of a 700 Hz fundamental.
 				period = refinePeriod(x, minPeriod, 14, period)
-			} else if math.Abs(period-maxPeriod) <= maxPeriod*edgeWindow {
+			} else if math.Abs(period-maxPeriod) <= maxPeriod*lowEdgeWindow {
 				period = refinePeriod(x, maxPeriod, 1, maxPeriod)
 			}
 			depth := minimum(prev, norm, next)
@@ -302,7 +304,7 @@ func lockedCandidate(x *[Window]float32, hz float64) float64 {
 	// and the one-semitone acceptance window.
 	const maxLockHz = 370
 	const minImprovement = .002
-	if hz < 2*65 || hz > 3*maxLockHz {
+	if hz < 2*minHz || hz > 3*maxLockHz {
 		return 0
 	}
 	period := 48000 / hz

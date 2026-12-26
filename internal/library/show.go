@@ -48,6 +48,8 @@ type SceneBank struct {
 	Slots [3]*Scene
 }
 
+const TuningCount = 7 // Stable, zero-based indices shared with the tuner guide.
+
 type Song struct {
 	Practice    *Practice `json:"practice,omitempty"`
 	Name        string
@@ -201,7 +203,7 @@ func (s Show) validateFields() error {
 		if v.Practice != nil && !v.Practice.valid() {
 			return errors.New("Invalid practice settings")
 		}
-		if !validLabel(v.Name) || !validRef(v.Rig) || v.Scene < 0 || v.Scene > 3 || v.BPM < dsp.MinBPM || v.BPM > dsp.MaxBPM || v.Tuning < 0 || v.Tuning > 2 {
+		if !validLabel(v.Name) || !validRef(v.Rig) || v.Scene < 0 || v.Scene > 3 || v.BPM < dsp.MinBPM || v.BPM > dsp.MaxBPM || v.Tuning < 0 || v.Tuning >= TuningCount {
 			return errors.New("Invalid song")
 		}
 	}

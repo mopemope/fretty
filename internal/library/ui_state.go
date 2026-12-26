@@ -6,12 +6,19 @@ import (
 	"path/filepath"
 )
 
+// TunerPreferences excludes transient progress, input and output state.
+type TunerPreferences struct {
+	A4, Set, Target int
+	Silent, Compact bool
+}
+
 // UIState restricts the local preference store to known files in the state directory.
 type UIState uint8
 
 const (
 	ToneUsage UIState = iota
 	DisplaySettings
+	TunerSettings
 	fxPresets
 )
 
@@ -25,6 +32,8 @@ func (k UIState) path() (string, error) {
 		return filepath.Join(dir, "tone-usage.json"), nil
 	case fxPresets:
 		return filepath.Join(dir, "fx-presets.json"), nil
+	case TunerSettings:
+		return filepath.Join(dir, "tuner.json"), nil
 	case DisplaySettings:
 		return filepath.Join(dir, "display.json"), nil
 	}

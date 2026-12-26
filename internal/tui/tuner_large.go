@@ -9,7 +9,7 @@ import (
 
 // Leave room for the full gauge, both meters and preview controls.
 func (p panel) largeTuner() bool {
-	return p.tuning() && !p.help && p.width >= 80 && p.height >= 22 && p.display.densityName() != "compact"
+	return p.tuning() && !p.compactTuner && !p.help && p.width >= 80 && p.height >= 22 && p.display.densityName() != "compact"
 }
 
 // Three cells per character, doubled horizontally to keep the notes legible
@@ -23,6 +23,7 @@ var tunerGlyphs = map[rune][5]string{
 	'F': {"###", "#  ", "## ", "#  ", "#  "},
 	'G': {"###", "#  ", "# #", "# #", "###"},
 	'#': {" # # ", "#####", " # # ", "#####", " # # "},
+	'1': {" # ", "## ", " # ", " # ", "###"},
 	'2': {"###", "  #", "###", "#  ", "###"},
 	'3': {"###", "  #", " ##", "  #", "###"},
 	'4': {"# #", "# #", "###", "  #", "  #"},
