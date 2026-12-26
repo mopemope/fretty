@@ -475,3 +475,47 @@ func TestTunerFineDirection(t *testing.T) {
 		}
 	}
 }
+
+func TestTunerNextUncheckedString(t *testing.T) {
+	s := newTuningScreen()
+	panelView(t, s.panel, "F6 Guide", "Tab S6")
+	sendLibrary(&s.panel, tea.KeyTab)
+	panelView(t, s.panel, "Fixed  S6  E2", "Tab S5")
+	applyPackMessage(&s.panel, tea.KeyPressMsg{Code: tea.KeyTab, IsRepeat: true})
+	for range 3 {
+		s.read(0)
+	}
+	panelView(t, s.panel, "OK  In tune", "1/6", "Tab S5")
+	showKeys(&s.panel, '1', tea.KeyTab)
+	panelView(t, s.panel, "Fixed  S5  A2", "1/6", "Waiting for input")
+	for range 3 {
+		s.read(500)
+	}
+	showKeys(&s.panel, tea.KeyF6, tea.KeyTab)
+	panelView(t, s.panel, "Fixed  S4  D3", "2/6")
+	for _, cents := range []float64{1000, 1500, 1900, 2400} {
+		for range 3 {
+			s.read(cents)
+		}
+		sendLibrary(&s.panel, tea.KeyTab)
+	}
+	panelView(t, s.panel, "Fixed  S1  E4", "6/6", "Backspace")
+	sendLibrary(&s.panel, tea.KeyBackspace)
+	applyPackMessage(&s.panel, meterTick{})
+	panelView(t, s.panel, "Fixed  S1  E4", "0/6", "Waiting for input", "Tab S6")
+	if s.stablePitch() || !s.muted {
+		t.Fatal("reset reused pitch or unmuted")
+	}
+}
+
+func TestTunerTabUsesSelectedSet(t *testing.T) {
+	s := newTuningScreen()
+	showKeys(&s.panel, tea.KeyF6, tea.KeyF6, tea.KeyF6, 'd', tea.KeyTab)
+	panelView(t, s.panel, "Half down Fixed  S6  D#2")
+	s.confirmed = 0b011111
+	sendLibrary(&s.panel, tea.KeyTab)
+	panelView(t, s.panel, "Last S6", "5/6")
+	if s.target != 6 || s.confirmed != 0b011111 {
+		t.Fatal("last unchecked string was skipped")
+	}
+}

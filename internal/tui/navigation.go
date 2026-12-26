@@ -165,7 +165,7 @@ func (p panel) helpBody(w int) []string {
 			lines = append(lines, p.tunerRecordingDetails()...)
 		}
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide / Next set  0 Chromatic",
-			"1–6 Lock string in current set", "d S6 D2 only · keeps current set",
+			"1–6 Lock string in current set", "Tab Next unchecked string", "Backspace Clear string progress", "d S6 D2 only · keeps current set",
 			"F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks",
 			"Muted still listens to input", "◆ OK after 160 ms within ±3 cents")
 	default:
@@ -174,7 +174,7 @@ func (p panel) helpBody(w int) []string {
 		p.help = false
 		switch {
 		case p.page >= delayPage:
-			lines = append(lines, "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User")
+			lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User")
 			if p.page == delayPage {
 				lines = append(lines, "T Tap delay · Sync taps Rhythm BPM", "1/8. = dotted eighth")
 			}

@@ -57,6 +57,8 @@ If the tuner shows an octave or a twelfth above the string you played, lock the 
 | F6 | Open the guide and cycle through standard, Drop D and half-step down. |
 | `d` | Lock just string 6 to D2. The set stays unchanged. For example, in Standard, pressing `6` afterwards targets E2 again. |
 | `1`–`6` | Lock to one string in the current set. |
+| Tab | Lock the next unchecked string, going from 6 to 1 and wrapping around. From Chromatic, Guide or the D2 shortcut, start at 6 in the selected set. The target stays put when all six are checked. |
+| Backspace | Clear the check marks and restart pitch confirmation without changing the target or A4. |
 | `0` | Return to chromatic mode. |
 | F7 / F8 / F9 | Lower or raise A4 within 430–450 Hz, or reset to 440 Hz. |
 
