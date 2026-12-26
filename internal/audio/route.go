@@ -19,6 +19,7 @@ const (
 )
 
 type route struct {
+	mark              func() // control loop only, nil without diagnostics
 	backing           practice.Player
 	room              *stereoRoom
 	autoNAMDBu        *float64

@@ -2,11 +2,37 @@
 
 ## Saved diagnostics
 
-Use `bin/fretty diagnostics compare a.json b.json` for two or more fixed sessions (v1–v3). Use `bin/fretty diagnostics summary session.json` for a v4 live library session. Append `--diagnostics PATH` last to a [hardware run](../README.md#play-through-your-own-hardware) using a fresh path outside the library.
+For an approved [hardware run](../README.md#play-through-your-own-hardware), append `--diagnostics PATH` last and choose a fresh path outside the library. Record which mode you used. Diagnostics disable model changes in the regular Amp chooser. Use Library mode to measure switching.
 
-Separate requested frames, negotiated periods and observed sizes. Approximate Go p99 includes muted successful blocks. Execution overruns and late starts are separate signals. Neither counts XRUNs. Treat missing measurements as unknown. For v4 inspect normal load, admission, transitions and restart outcomes separately. Compare audible gaps with changes in per-node pw-top ERR over the unmuted interval. ERR includes other errors too.
+During capture, press **Ctrl+O** in the TUI or enter **mark** in line mode when you hear a dropout. A marker includes reaction and input delay. It leaves mute and playback unchanged. The report contains timings and categories only. It excludes audio, device names, paths and song titles.
 
-In a v4 summary, `to_fade_ms` and `to_applied_ms` estimate the time from each switch request to the start of the fade and completion of the change, respectively. These are block-level estimates. A dash means the timestamp is unavailable. Read `restart_ms` separately.
+Read completed files offline with the updated binary.
+
+| Command | Accepted reports |
+|---|---|
+| `bin/fretty diagnostics compare a.json b.json` | Two or more fixed sessions, v1–v3 and v5 |
+| `bin/fretty diagnostics summary session.json` | One fixed v5 or Library v4/v6 session |
+| `bin/fretty diagnostics summary session.json --nodes nodes.json` | Same summary with separately collected node samples |
+
+### Reading a dropout
+
+- Compare requested frames, negotiated IN/OUT periods and observed frame ranges separately. The overall p99 includes successful muted blocks. v5 and v6 split steady load by the actual output mute state. v6 also splits pending transitions, including the final fade block and muted aborts. These rows describe the same callbacks as the aggregate rows. A dash means unavailable. Legacy reports keep their original aggregates.
+- `Go_over` counts processing beyond the observed block duration at 48 kHz. `gap_over` counts starts more than the **previous** block duration apart, attributed to the arriving block. Empty or failed blocks and restarts break the interval chain. Neither count measures XRUNs or latency.
+- In Library mode, compare the admission decision, actual transition load and restart result separately. `to_fade_ms` and `to_applied_ms` estimate times from request to fade start and completion at block resolution. `restart_ms` measures a stopped restart.
+- v5 and v6 retain the last 64 blocks with a processing overrun or start interval at least twice the previous block duration. `between_ms` runs from the previous processing end to this start. The last 64 audible markers are retained independently. Overwrite counts cover the whole session, including restarts. All times use the same origin at `started_at`.
+
+### Optional node samples
+
+After playback, supply an anonymized JSON array of 1–4096 samples, up to 1 MiB. Use only integer fields. Assign each node a local alias from 1 to 64. Convert timestamps to nonnegative milliseconds from the report's `started_at`, strictly increasing for each alias. Use cumulative nonnegative ERR counts. FretTTY does not run pw-top or store node data in the capture.
+
+```json
+[
+  {"at_ms": 0, "node": 1, "err": 7},
+  {"at_ms": 1000, "node": 1, "err": 8}
+]
+```
+
+For each node the table covers `(from_ms, to_ms]`. Compare `ERR_delta`, retained incident starts and audible marks independently. The first sample and counter resets have unknown deltas. Counts are unknown for missing or overwritten history and intervals extending beyond capture. [PipeWire pw-top](https://docs.pipewire.org/page_man_pw-top_1.html) combines XRUNs and other errors in ERR. A matching time alone cannot establish a cause.
 
 ### CPU time and scheduling
 

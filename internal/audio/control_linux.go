@@ -314,6 +314,14 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		err = s.route.finalError(err, closeErr)
 		rec.report(w, 2*time.Second)
 	}()
+	if d != nil {
+		s.route.mark = d.mark
+		if interactive {
+			report.WriteString("Diagnostics enabled. Press Ctrl+O to mark an audible gap.\n")
+		} else {
+			report.WriteString("Diagnostics enabled. Type mark to flag an audible gap.\n")
+		}
+	}
 	if interactive {
 		if session != nil {
 			session.RestartNotice = notice
@@ -402,6 +410,13 @@ func control(ctx context.Context, r *route, in io.Reader, w io.Writer, report st
 			switch line {
 			case "quit":
 				return nil
+			case "mark":
+				if r.mark != nil {
+					r.mark()
+				} else {
+					// Unrecognized commands must still fail closed.
+					r.active.Load().SetMuted(true)
+				}
 			case "unmute":
 				if ctx.Err() != nil {
 					return nil

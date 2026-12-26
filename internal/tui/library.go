@@ -532,6 +532,7 @@ func (p panel) adopt(msg libraryResult) panel {
 		next.practice = &practicePanel{player: p.practice.player}
 	}
 	next.setTuning = p.setTuning
+	next.markGap = p.markGap
 	next.ccDown = p.ccDown
 	next.clicking, next.drums = p.clicking && !p.muted && !next.controls.Muted(), p.drums
 	next.recorder, next.take, next.recLostFocus = p.recorder, p.take, p.recLostFocus

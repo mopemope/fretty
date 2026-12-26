@@ -254,16 +254,27 @@ func TestWarnRigLocations(t *testing.T) {
 
 func TestDiagnosticsSummary(t *testing.T) {
 	const file = "../../internal/diagnostics/testdata/v4.json"
+	nodes := filepath.Join(t.TempDir(), "nodes.json")
+	if err := os.WriteFile(nodes, []byte(`[{"at_ms":0,"node":1,"err":5},{"at_ms":8,"node":1,"err":7}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		args []string
 		code int
 	}{
+		{[]string{"summary", file, "--nodes", nodes}, 0},
+		{[]string{"summary", file, "--nodes"}, 2},
+		{[]string{"summary", file, "--nodes", ""}, 2},
+		{[]string{"summary", file, "--nodes", file}, 1},
 		{[]string{"summary", file}, 0}, {[]string{"summary"}, 2}, {[]string{"summary", file, file}, 2},
 		{[]string{"summary", "../../internal/diagnostics/testdata/v1.json"}, 1},
 		{[]string{"compare", file, file}, 1},
 	} {
 		var out, stderr bytes.Buffer
 		code := run(append([]string{"diagnostics"}, tc.args...), &out, &stderr)
+		if code == 0 && len(tc.args) == 4 && (!strings.Contains(strings.Join(strings.Fields(out.String()), " "), "1 0.000 8.000 2 — —") || !strings.Contains(out.String(), "mute_split=—")) {
+			t.Fatal("invented legacy measurements", out.String())
+		}
 		if code != tc.code || (code == 0) != strings.Contains(out.String(), "gapless=1 fallback=2") || (code == 0) != (stderr.Len() == 0) {
 			t.Fatal(code, out.String(), stderr.String())
 		}
