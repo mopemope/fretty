@@ -47,7 +47,7 @@ func (s *shifter) primePeriod(period int) {
 // Reuse the first scan's complex bins. The input runs backwards, so
 // conjugate each bin and undo the off-bin phase shift at the window
 // center. The newest group represents the sample 7.5 frames in the past.
-func (s *shifter) primePeaks(p *chordPeaks, frames int) bool {
+func (s *shifter) primePeaks(p *chordPeaks, frames int) (fit float64, rising bool) {
 	scale := 2. * peakStride / (float64(frames) * firstWeight)
 	const center = (peakStride - 1) / 2.
 	const radians = 2 * math.Pi / 48000
@@ -81,11 +81,48 @@ func (s *shifter) primePeaks(p *chordPeaks, frames int) bool {
 		dot += actual * estimate
 	}
 	if dot <= 0 || dot*dot < .5*signal*prediction {
-		return false
+		return 0, false
 	}
 	gain := complex(min(1., dot/prediction), 0)
 	for i := range p.count {
 		c.voices[i].value *= gain
 	}
-	return true
+	// Measure the explained energy and whether the predicted amplitude
+	// falls at least a quarter short. Never boost the initial estimates.
+	return dot * dot / (signal * prediction), .75*dot > prediction
+}
+
+func (c *chordBank) startStrum(fit float64, rising, unresolved bool) {
+	c.hold = 4 * downHop
+	switch {
+	case fit < .75 && (rising || unresolved):
+		// Learn cautiously while new strings enter, then restore normal
+		// tracking after 80 ms, around the first full-resolution scan.
+		c.settle, c.lmsStep = 15*downHop, .0015
+		if !unresolved {
+			// The first match already has bass support. Let a different
+			// dominant note replace it one hop sooner.
+			c.hold = 3 * downHop
+		}
+	case fit < .95 && unresolved:
+		// A close fit can be trusted even without a matching bass peak.
+		c.settle, c.lmsStep = peakWindow, .002
+	}
+}
+
+// Above Nyquist at the scan rate, folding cancels the reversal of the
+// input history. The half-group difference leads the center by a quarter
+// cycle. Undo that rotation and use the Hann coherent gain of 1/2.
+func (s *shifter) primeUpper(first int, bins []int) {
+	const center = (peakStride - 1) / 2.
+	const radians = 2 * math.Pi / 48000
+	c := &s.onset.chord
+	for i, k := range bins {
+		_, diff := s.scratch.spectra(k)
+		hz := c.bins[first+i].hz
+		offset := peakRate - hz - float64(k)*peakSpacing
+		angle := radians * (hz*(center-s.old) - offset*peakWindow/2)
+		c.voices[first+i].value = diff * (-1i) * rotation(angle) * (4. / peakSize)
+	}
+	c.primedUpper = true
 }

@@ -74,6 +74,45 @@ func TestToneDownFoldedPeak(t *testing.T) {
 	}
 }
 
+// Known phases at the old read head distinguish the folded difference
+// spectrum from the conjugated sum used to initialize low notes.
+func TestToneDownUpperPhase(t *testing.T) {
+	s := (Pitch{-2, 1}).prepare()
+	s.old = 437.25
+	c := &s.onset.chord
+	const first = chordPartials - 3
+	c.count = first
+	tones := []struct {
+		bin   int
+		phase float64
+	}{{174, .3}, {201, -1.2}, {235, 2.1}}
+	for j, tone := range tones {
+		c.bins[j].hz = float64(tone.bin) * peakSpacing
+		omega := 2 * math.Pi * (peakRate - c.bins[j].hz) / 48000
+		for i := range s.history {
+			s.history[(-i)&pitchMask] += float32(.1 * math.Cos(tone.phase-omega*float64(i)))
+		}
+	}
+	c.start(s.drift)
+	c.age = peakWindow
+	s.onset.frames = peakWindow
+	s.trackPeaks(0)
+	if c.count != chordPartials || !c.primedUpper {
+		t.Fatal("expected three upper partials at capacity")
+	}
+	for i, tone := range tones {
+		hz := peakRate - float64(tone.bin)*peakSpacing
+		omega := 2 * math.Pi * hz / 48000
+		// Response of the two groups of eight, including the difference.
+		gain := math.Pow(math.Sin(4*omega), 2) / (8 * math.Sin(omega/2))
+		want := complex(.1*gain, 0) * rotation(tone.phase-omega*s.old)
+		got := c.voices[first+i].value
+		if !(peakPower(got-want) < 1e-12) {
+			t.Errorf("%.1f Hz got %v want %v", hz, got, want)
+		}
+	}
+}
+
 // Keep the pre-regression sustain limits for chords whose upper partials
 // can fold into the low-frequency analysis. Each limit is rounded up to
 // the next hundredth of a percentage point.
@@ -104,8 +143,9 @@ func TestToneDownUpperPartials(t *testing.T) {
 	}
 }
 
-// Replay strums from the varied phase sweep. Each seed
-// starts at the first string of that case, independent of test order.
+// Replay strums from the varied phase sweep. Each seed starts at the
+// first string of that case, independent of test order. Some increases
+// were under 0.01 percentage point, so check each interval separately.
 func TestToneDownLateBass(t *testing.T) {
 	for _, tc := range []struct {
 		name                  string
@@ -114,13 +154,16 @@ func TestToneDownLateBass(t *testing.T) {
 		hi, lo                uint64
 		attack, next, sustain float64
 	}{
-		{"Gmaj7-18", []int{43, 47, 50, 55, 59, 66}, 18, 0x0bc7dd09f19dd488, 0x98f7160a05e066e9, 28, 3.8, 2.7},
-		{"Gmaj7-20", []int{43, 47, 50, 55, 59, 66}, 20, 0xcb34c997a7f34c17, 0xee1038e0b166f5d1, 34, 2.9, 2.1},
+		{"Gmaj7-18", []int{43, 47, 50, 55, 59, 66}, 18, 0x0bc7dd09f19dd488, 0x98f7160a05e066e9, 26, 3.746, 2.7},
+		{"Gmaj7-19", []int{43, 47, 50, 55, 59, 66}, 19, 0xf6b67b5a58d211a0, 0x940eb433f0f82f3b, 35.45, 1.79, 1.73},
+		{"Gmaj7-20", []int{43, 47, 50, 55, 59, 66}, 20, 0xcb34c997a7f34c17, 0xee1038e0b166f5d1, 31, 2.806, 2.1},
+		{"Dm7-20", []int{50, 57, 60, 65}, 20, 0xfe22f6cbbe39ca0d, 0xf733a1c640fa74ab, 14.90, .948, .818},
 		{"C7-18", []int{48, 55, 58, 64, 67}, 18, 0xdd4fae0f3aa795c7, 0x4c2f8d8c69c176bd, 12.81, 4.4, 7.2},
-		{"C7-20", []int{48, 55, 58, 64, 67}, 20, 0xa412acec1f8890b2, 0xfc69a5ea7b5a4328, 24.9, 2.04, 4.6},
+		{"C7-19", []int{48, 55, 58, 64, 67}, 19, 0x59c5080f78be1446, 0xde0361ad31ee6494, 24.30, 3.21, 2.68},
+		{"C7-20", []int{48, 55, 58, 64, 67}, 20, 0xa412acec1f8890b2, 0xfc69a5ea7b5a4328, 24.9, 1.947, 4.3},
 		{"Aadd9-13", []int{45, 52, 57, 61, 59, 64}, -13, 0xb46d590666b5a0df, 0x915a4213715bad6b, 21.5, 5.7, 3.45},
 		{"Bm7-16", []int{47, 54, 57, 62, 66}, 16, 0x5f3ab58f2b366e95, 0x0d747267285c35c5, 17.2, 2.2, 2.6},
-		{"Esus4-20", []int{40, 47, 52, 57, 59, 64}, 20, 0x1e3f020b7bbbbb41, 0xb96cc2b9069bfe7b, 23.50, 1.55, 1.9},
+		{"Esus4-20", []int{40, 47, 52, 57, 59, 64}, 20, 0x1e3f020b7bbbbb41, 0xb96cc2b9069bfe7b, 23.45, 1.475, 1.819},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(tc.hi, tc.lo))
@@ -160,7 +203,7 @@ func TestToneDownLateBass(t *testing.T) {
 			sustain := voicingResidual(x[24000:], tc.notes, -2)
 			t.Logf("residual %.4f / %.4f / %.4f%%", attack, next, sustain)
 			if !(attack <= tc.attack && next <= tc.next && sustain <= tc.sustain) {
-				t.Errorf("limits %.2f / %.2f / %.2f%%", tc.attack, tc.next, tc.sustain)
+				t.Errorf("limits %.3f / %.3f / %.3f%%", tc.attack, tc.next, tc.sustain)
 			}
 		})
 	}

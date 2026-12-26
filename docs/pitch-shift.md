@@ -32,7 +32,9 @@ Processing runs once after the gate before the first stage. When switching live 
 
 The [peak tracker](../internal/dsp/chord_peaks.go) normally starts with a zero-padded 5,120-sample Hamming window (107 ms at 48 kHz). At the first forced jump, rising energy without a comparable rise in high frequencies can indicate a late bass string. In that case it uses the most recent 4,864 samples (101 ms) and adjusts the phase and amplitude estimates for the shorter window. Later scans use a Hann window over 8,192 samples (171 ms). Playback continues while this history fills.
 
-For a late bass string, the tracker compares the initial waveform match with the measured peaks. If neither a matching peak nor a strong low component supports that period, the oscillators learn more slowly for the first 8,192 samples. If an untracked bass below 200 Hz becomes dominant during that time, the other strings keep their correction for four hops (21.3 ms) before the usual one-hop fade. A drop in input level can still end the hold early. This changes the correction applied to the current reads without delaying playback.
+For a late bass string, the tracker checks how much of the latest input energy the first estimate explains. At 95% or more it trusts the estimate even when the waveform match has no corresponding low peak. Below 75%, if the prediction also undershoots the level or lacks bass support, it halves the adaptation step for 80 ms. Other estimates without bass support learn at two thirds of the normal rate for 8,192 samples.
+
+If an untracked bass below 200 Hz becomes dominant during the first 8,192 samples, the other strings retain their correction for up to four hops (21.3 ms) before a one-hop fade. A weak estimate with a rising level and an already identified bass releases one hop earlier. A drop in input level can still end the hold early. This changes the correction applied to the current reads without delaying playback.
 
 The tracker averages groups of 16 samples and finds local peaks below 1.5 kHz. A 1,648 Hz partial, for example, appears near 1,352 Hz at this analysis rate. The same FFT also measures the difference between the two halves of each group. Once tracking has run for 8,192 samples, a stronger difference than sum lets a spare voice follow the upper frequency. This inference can be ambiguous for overlapping tones or input above 3 kHz. Low peaks retain priority, with at most 32 voices and one scan per eight hops. A new dominant peak outside the tracked bins triggers reacquisition. Diffuse spectra and too many peaks prevent acquisition.
 
@@ -62,19 +64,21 @@ Across 24 synthetic chords, both shifts and both spacings above, mean attack res
 | Gmaj7 | −2 | 18 ms | 0–250 ms | 38.443% | 35.724% |
 | C7 | −2 | 18 ms | 0–250 ms | 13.125% | 11.823% |
 
-When all 32 independent peak slots are in use, the [oscillators](../internal/dsp/chord.go) now reduce their adaptation step by 20%. Dropping weak upper partials instead helped C7 but increased the Aadd9 sustain residual from 3.47% to 3.92%. Keeping the partials and reducing the step brought it down to 3.32%.
+When all 32 independent peak slots are in use, the [oscillators](../internal/dsp/chord.go) reduce their adaptation step by 20%. If three or more upper partials fill the remaining slots together after initial adaptation, the tracker initializes their phases and amplitudes from the half-group difference spectrum and reduces the step by 25% in total. This avoids learning all the new components from silence at once. Discarding weak upper partials increased the Aadd9 sustain residual from 3.47% to 3.92%.
 
 The following full-step-down strums start on the high strings. Four intervals had regressed by at least 0.1 percentage point on f366957. The 18 ms Gmaj7 was a separate case with a large attack residual.
 
-| Chord | Spacing | Interval | b35009d | f366957 | Revised tracking |
-|---|---:|---|---:|---:|---:|
-| Gmaj7 | 20 ms | 0–250 ms | 38.141% | 38.529% | 33.215% |
-| Esus4 | 20 ms | 0–250 ms | 23.508% | 23.723% | 23.483% |
-| Bm7 | 16 ms | 250–500 ms | 2.307% | 2.592% | 2.087% |
-| C7 | 20 ms | 500–1,000 ms | 4.833% | 4.956% | 4.501% |
-| Gmaj7 | 18 ms | 0–250 ms | 38.443% | 35.724% | 27.059% |
+| Chord | Spacing | Interval | b35009d | f366957 | bbe97e3 | Revised |
+|---|---:|---|---:|---:|---:|---:|
+| Gmaj7 | 20 ms | 0–250 ms | 38.141% | 38.529% | 33.215% | 30.444% |
+| Esus4 | 20 ms | 0–250 ms | 23.508% | 23.723% | 23.483% | 23.434% |
+| Bm7 | 16 ms | 250–500 ms | 2.307% | 2.592% | 2.087% | 2.087% |
+| C7 | 20 ms | 500–1,000 ms | 4.833% | 4.956% | 4.501% | 4.213% |
+| Gmaj7 | 18 ms | 0–250 ms | 38.443% | 35.724% | 27.059% | 25.796% |
 
-Across 512 synthetic cases measured in three intervals, the largest increase relative to f366957 was 0.056 percentage point (C7, 250–500 ms). Even synthesizing Gmaj7 directly at the target frequencies gave 15.48% and 17.69% over the first 250 ms at 18 and 20 ms spacing. The measurement also captures changes in level as strings enter.
+Six smaller increases on bbe97e3 came from 20 ms strums. Dm7 returned to its f366957 values in all three intervals. In the second 250 ms, Gmaj7 fell from 2.8092% to 2.8053%, Esus4 from 1.5090% to 1.4702% and C7 from 2.0039% to 1.9444%.
+
+The development sweep included 512 synthetic cases plus 192 more for Dm7, Gmaj7, Esus4 and C7 with varied phases and 16, 18, 19 and 20 ms spacing. Compared with bbe97e3, 27 of the 2,112 measured intervals improved and the rest were unchanged at 12 decimal places. Even synthesizing Gmaj7 directly at the target frequencies gave 15.48% and 17.69% over the first 250 ms at 18 and 20 ms spacing. The measurement also captures changes in level as strings enter.
 
 The [voicing test](../internal/dsp/voicing_test.go) starts all strings together with six harmonics per note at amplitudes 0.05/h. After one second, it measures two seconds of output. The table shows the percentage of energy remaining after two passes subtracting the expected shifted partials, before (4b2a81c) and after adding peak tracking. Nearby partials can inflate this estimate. Smaller values indicate more energy at the targets. They do not measure perceived quality.
 

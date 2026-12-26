@@ -14,8 +14,8 @@ type chordBank struct {
 	period, ratio       float64 // zero period with active bins means independent peaks
 	lmsStep             float64
 	count, age, release int
-	moving              bool
-	strum, unresolved   bool
+	settle, hold        int // initial adaptation and pre-release hold, in samples
+	moving, primedUpper bool
 	bins                [chordPartials]chordPartial
 	voices              [chordPartials]chordVoice
 }
@@ -69,21 +69,19 @@ func (c *chordBank) retune(drift float64) {
 	for i := range c.count {
 		c.tunePartial(i, c.bins[i].hz)
 	}
-	c.age = 0
-	c.strum, c.unresolved = false, false
+	c.age, c.settle, c.hold = 0, 0, 0
 	c.lmsStep = c.adaptationStep()
 }
 
-// Both the bank size and the end of the first window fall on hop
-// boundaries. Keep these decisions out of the per-sample loop.
+// Once the initial estimate has settled, only the bank can change
+// the adaptation step. All changes occur at hop boundaries.
 func (c *chordBank) adaptationStep() float64 {
-	if c.unresolved && c.age < peakWindow {
-		// Avoid fitting the arriving bass to transient peaks.
-		return .002
-	}
 	if c.period == 0 && c.count == chordPartials {
 		// Independent peaks can share energy with nearby untracked
 		// partials. Reduce the update for their common error at capacity.
+		if c.primedUpper {
+			return .00225
+		}
 		return .0024
 	}
 	return .003
@@ -102,7 +100,9 @@ func (c *chordBank) jump(skip float64) {
 		return
 	}
 	c.moving = skip != 0
-	c.lmsStep = c.adaptationStep()
+	if c.age >= c.settle {
+		c.lmsStep = c.adaptationStep()
+	}
 	for i := range c.count {
 		b := &c.bins[i]
 		v := &c.voices[i]

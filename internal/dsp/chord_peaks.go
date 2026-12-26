@@ -158,14 +158,18 @@ func (s *shifter) trackPeaks(skip int) {
 		}
 		// A forced jump leaves no steady hop for the new oscillators
 		// to learn the incoming phases. Check the estimates before use.
-		if window != peakWindow && s.old-s.start >= downMaxTravel && !s.primePeaks(&p, window) {
-			c.count = 0
-			return
+		var fit float64
+		var rising bool
+		if window != peakWindow && s.old-s.start >= downMaxTravel {
+			fit, rising = s.primePeaks(&p, window)
+			if fit == 0 {
+				c.count = 0
+				return
+			}
 		}
 		c.start(s.drift)
 		if window == strumWindow {
-			c.strum = true
-			c.unresolved = p.unresolvedBass(skip)
+			c.startStrum(fit, rising, p.unresolvedBass(skip))
 		}
 		return
 	}
@@ -186,10 +190,10 @@ func (s *shifter) trackPeaks(skip int) {
 		dominant := p.power[i] >= .6
 		if c.count == chordPartials || dominant {
 			// A dominant bass can still belong to the same strum.
-			// Carry the other strings through the jump for four hops,
-			// then release normally before the next scan.
-			if dominant && hz < 200 && c.strum && c.age < peakWindow && c.release == 0 {
-				c.release = 5 * downHop
+			// Carry the other strings through the jump, then release
+			// normally before the next scan.
+			if dominant && hz < 200 && c.hold != 0 && c.age < peakWindow && c.release == 0 {
+				c.release = c.hold + downHop
 			} else {
 				c.stop()
 			}
@@ -202,6 +206,8 @@ func (s *shifter) trackPeaks(skip int) {
 	if c.age < peakWindow || c.release != 0 {
 		return
 	}
+	first := c.count
+	var bins [chordPartials]int
 	for i, hz := range p.hz[:p.count] {
 		if c.count == chordPartials {
 			break
@@ -215,8 +221,14 @@ func (s *shifter) trackPeaks(skip int) {
 		}
 		upper := peakRate - hz
 		if c.matchPeak(upper) < 0 {
+			bins[c.count] = k
 			c.addPeak(upper)
 		}
+	}
+	// Several silent voices starting together leave a large shared
+	// prediction error at capacity. Let the bass settle first.
+	if c.count == chordPartials && c.count-first >= 3 && c.age > c.settle {
+		s.primeUpper(first, bins[first:c.count])
 	}
 }
 
