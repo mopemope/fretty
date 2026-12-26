@@ -182,3 +182,22 @@ func TestRoomLateSchedule(t *testing.T) {
 		}
 	}
 }
+
+func TestSpectrumSum(t *testing.T) {
+	for _, n := range []int{0, 1, 2, 3, hop + 1, lateHop + 1} {
+		a, b := make([]complex128, n), make([]complex128, n)
+		got, want := make([]complex128, n+2), make([]complex128, n+2)
+		for k := range 7 {
+			for i := range n {
+				x := float64(7*i + k)
+				a[i] = complex(math.Sin(x), math.Cos(.19*x))
+				b[i] = complex(math.Cos(.23*x), math.Sin(.61*x))
+			}
+			addSpectrum(got[1:n+1], a, b)
+			addSpectrumGo(want[1:n+1], a, b)
+			if !slices.Equal(got, want) {
+				t.Fatal("different partition sum", n, k)
+			}
+		}
+	}
+}

@@ -184,7 +184,7 @@ func (r *fxRamp) next() float64 {
 }
 
 type fxState struct {
-	live            bool
+	live, refill    bool
 	activeComp      compressorParams
 	compMix, makeup fxRamp
 	reduction, peak float64
@@ -230,7 +230,27 @@ func (s *fxState) compress(x []float32, enabled bool, p compressorParams) {
 }
 
 // Invalidate in constant time. Stale samples remain unreachable until overwritten.
-type tapHistory struct{ write, valid int }
+type tapHistory struct {
+	write, valid int
+	mix          fxRamp
+	filling      bool
+}
+
+// A fresh render starts at the requested Mix, including pure delays.
+// Live activation starts dry until the first complete tap is available.
+func (h *tapHistory) setMix(mix float32, live bool) {
+	if h.valid == 0 {
+		h.filling = live
+	}
+	if !h.filling {
+		h.mix.set(float64(mix), live)
+	}
+}
+
+func (h *tapHistory) filled(mix float32) {
+	h.filling = false
+	h.mix.set(float64(mix), true)
+}
 
 func (h *tapHistory) read(buf []float32, n int) float32 {
 	if n > h.valid {
@@ -256,7 +276,7 @@ func (h *tapHistory) push(buf []float32, v float32) {
 
 type delayState struct {
 	tapHistory
-	mix, feedback           fxRamp
+	feedback                fxRamp
 	tap, nextTap, remaining int
 }
 
@@ -272,17 +292,20 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 	if !enabled {
 		mix = 0
 	}
-	s.mix.set(float64(mix), live)
+	s.setMix(mix, live)
 	if enabled {
 		s.feedback.set(float64(d.Feedback), s.tap != 0)
 	}
-	if s.tap == 0 {
+	if s.tap == 0 || s.filling {
 		s.tap = frames
 	}
 	for i, v := range x {
 		// Crossfade fixed taps instead of sweeping pitch. Finish the current
 		// transition before accepting another target, even within a block.
-		if enabled && s.remaining == 0 && s.tap != frames {
+		if s.filling && s.valid >= frames {
+			s.filled(mix)
+		}
+		if enabled && s.remaining == 0 && s.tap != frames && s.valid >= frames {
 			s.nextTap, s.remaining = frames, fadeSamples
 		}
 		wet := s.read(buf, s.tap)
@@ -316,7 +339,7 @@ const (
 
 type chorusState struct {
 	tapHistory
-	mix, depth  fxRamp
+	depth       fxRamp
 	phase, step float64
 }
 
@@ -332,12 +355,16 @@ func (s *chorusState) process(x, buf []float32, h Chorus, live bool) {
 	if !h.Enabled {
 		mix = 0
 	}
-	s.mix.set(float64(mix), live)
+	s.setMix(mix, live)
 	if h.Enabled {
 		s.depth.set(float64(h.Depth)*.01*chorusExcursion, s.valid > 0)
 		s.step = 2 * math.Pi * h.Rate / 48000
 	}
 	for i, v := range x {
+		// Allow a depth change during refill without reading unwritten samples.
+		if s.filling && s.valid >= chorusCenter+chorusExcursion {
+			s.filled(mix)
+		}
 		// 12 ms centre, up to ±8 ms. Interpolate adjacent samples at the fractional tap.
 		delay := chorusCenter + s.depth.next()*math.Sin(s.phase)
 		n := int(delay)

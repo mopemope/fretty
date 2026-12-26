@@ -471,11 +471,14 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	}
 	d := p.FX.Delay
 	frames := d.Frames(c.tempo)
+	liveTaps := c.fx.live || c.fx.refill
 	if c.muted || c.dryFX {
-		c.fx = fxState{}
+		// Full dry bypass discards echoes. On return, refill taps like
+		// a live activation without changing compressor startup.
+		c.fx = fxState{refill: c.dryFX && !c.muted}
 	} else {
 		c.fx.compress(left, p.FX.Compressor.Enabled, p.comp)
-		if !c.fx.pre.process(left, p.buffers.pre, d, frames, d.Enabled && d.Pre, c.fx.live) {
+		if !c.fx.pre.process(left, p.buffers.pre, d, frames, d.Enabled && d.Pre, liveTaps) {
 			return false
 		}
 	}
@@ -526,8 +529,8 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 			if x == nil {
 				break
 			}
-			c.fx.chorus[i].process(x, p.buffers.chorus[i], p.FX.Chorus, c.fx.live)
-			if !c.fx.post[i].process(x, p.buffers.post[i], d, frames, d.Enabled && !d.Pre, c.fx.live) {
+			c.fx.chorus[i].process(x, p.buffers.chorus[i], p.FX.Chorus, liveTaps)
+			if !c.fx.post[i].process(x, p.buffers.post[i], d, frames, d.Enabled && !d.Pre, liveTaps) {
 				return false
 			}
 		}
@@ -650,11 +653,14 @@ func (c *Controls) Correction(i int) Correction {
 	return adj
 }
 
-func (s *stage) resetIR() {
+// Clearing only the IR would let the upstream EQ ring back into it.
+func (s *stage) resetFilters() {
+	s.pre, s.post = equalizer{}, equalizer{}
 	if s.ir != nil {
 		s.ir.reset()
 	}
 	if s.second != nil {
+		s.second.pre, s.second.post = equalizer{}, equalizer{}
 		s.second.ir.reset()
 	}
 }
@@ -665,15 +671,11 @@ func (s *stage) resetIR() {
 func (s *stage) bypass(scratch []float32) bool {
 	if s.active {
 		s.active = false
-		s.pre, s.post = equalizer{}, equalizer{}
 		if d := s.resampler; d != nil {
 			// Bypass still needs the continuously delayed dry signal.
 			d.resetFilters()
 		}
-		s.resetIR()
-		if s.second != nil {
-			s.second.pre, s.second.post = equalizer{}, equalizer{}
-		}
+		s.resetFilters()
 	}
 	if s.model != nil && len(scratch) > 0 {
 		clear(scratch)

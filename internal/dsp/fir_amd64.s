@@ -39,3 +39,46 @@ taps:
 	VMOVUPD Y3, 96(DI)
 	VZEROUPPER
 	RET
+
+// Two complex bins per vector. Use separate multiplies and adds to
+// preserve rounding. The final bin of a real spectrum is unpaired.
+TEXT ·addSpectrumAVX2(SB), NOSPLIT, $0-72
+	MOVQ sum_base+0(FP), DI
+	MOVQ sum_len+8(FP), CX
+	MOVQ a_base+24(FP), SI
+	MOVQ b_base+48(FP), DX
+	XORQ AX, AX
+	CMPQ CX, $2
+	JL last
+	PCALIGN $32
+bins:
+	VMOVUPD (SI)(AX*1), Y0
+	VMOVUPD (DX)(AX*1), Y1
+	VPERMILPD $0, Y0, Y2
+	VPERMILPD $15, Y0, Y3
+	VPERMILPD $5, Y1, Y4
+	VMULPD Y1, Y2, Y2
+	VMULPD Y4, Y3, Y3
+	VADDSUBPD Y3, Y2, Y2
+	VADDPD (DI)(AX*1), Y2, Y2
+	VMOVUPD Y2, (DI)(AX*1)
+	ADDQ $32, AX
+	SUBQ $2, CX
+	CMPQ CX, $2
+	JGE bins
+last:
+	TESTQ CX, CX
+	JZ done
+	VMOVUPD (SI)(AX*1), X0
+	VMOVUPD (DX)(AX*1), X1
+	VPERMILPD $0, X0, X2
+	VPERMILPD $3, X0, X3
+	VPERMILPD $1, X1, X4
+	VMULPD X1, X2, X2
+	VMULPD X4, X3, X3
+	VADDSUBPD X3, X2, X2
+	VADDPD (DI)(AX*1), X2, X2
+	VMOVUPD X2, (DI)(AX*1)
+done:
+	VZEROUPPER
+	RET

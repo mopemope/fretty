@@ -38,6 +38,8 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 
 Changing position, markers, speed, tempo or count-in stops the backing. Press Space to start again at the configured starting speed. A start outside the active loop goes to A. With looping off, playback continues to the end. The guitar remains audible when pausing or leaving Practice unless muted. Focus loss or a too-small window mutes and closes Practice. Returning focus never restarts playback.
 
+Pause and stop fade the backing out over 2 ms. Pause freezes the position, including any count-in. Resume fades back in at the same position. Mute silences the output immediately.
+
 **LIMIT** means the stereo sum ran out of headroom. Reduce the backing or guitar level. Check input gain at the interface if PRE clips. The backing bypasses the Rig, including its pitch effects. MIDI cannot start playback or change Rigs in Practice.
 
 ## Save and recall

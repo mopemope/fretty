@@ -160,9 +160,11 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	}
 	if ok && !muted {
 		rhythm.Mix(samples, right)
-		if gen%2 == 0 && change == nil && !mono.Muted() {
-			r.backing.Mix(samples, right)
-		}
+	}
+	if ok && !muted && gen%2 == 0 && change == nil && !mono.Muted() {
+		r.backing.Mix(samples, right)
+	} else {
+		r.backing.Silence()
 	}
 	if !ok {
 		clear(out)

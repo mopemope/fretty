@@ -141,14 +141,20 @@ func (s *shifter) matchDown() float64 {
 	}
 	s.onset.wait = 0
 	best, loss := 0, math.Inf(1)
+	// At the first forced jump, favor the most recent strings of a
+	// strum. Keep the longer match for period checks and sustain.
+	span := 1536 // 32 ms
+	if travel >= downMaxTravel && s.onset.frames < peakWindow && !s.onset.scanned && s.onset.chord.count == 0 {
+		span = 1440 // 30 ms
+	}
 	var energy float64
-	for j := 0; j < 1536; j += 12 {
+	for j := 0; j < span; j += 12 {
 		v := float64(s.history[(s.pos-j)&pitchMask])
 		energy += v * v
 	}
 	errorAt := func(lag int, ceiling float64) float64 {
 		var err float64
-		for j := 0; j < 1536; j += 12 {
+		for j := 0; j < span; j += 12 {
 			d := float64(s.history[(s.pos-j)&pitchMask]) - float64(s.history[(s.pos-j-lag)&pitchMask])
 			err += d * d
 			if err >= ceiling {

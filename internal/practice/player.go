@@ -17,6 +17,7 @@ type Plan struct {
 	lead                   []float32
 	loop                   bool
 	index, pos, lap, count int
+	start                  int
 	volume                 float32
 	target                 atomic.Uint32
 	status                 atomic.Uint64
@@ -49,6 +50,7 @@ func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, erro
 		}
 	}
 	plan.pos = min(plan.passes[0].length-1, scale(frame-a, 100, s.Speed))
+	plan.start = plan.pos
 	plan.volume = gain(s.Volume)
 	plan.target.Store(math.Float32bits(plan.volume))
 	plan.publish()
@@ -57,7 +59,14 @@ func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, erro
 
 func gain(db int) float32 { return float32(math.Pow(10, float64(max(-60, min(0, db)))/20)) }
 
-type Player struct{ active atomic.Pointer[Plan] }
+const fadeFrames = Rate / 500 // 2 ms
+
+type Player struct {
+	active atomic.Pointer[Plan]
+	// Only the callback accesses these. Never retain a stopped track.
+	lastL, lastR float32
+	attenuation  int
+}
 type Status struct {
 	Frame, Speed, Lap                  int
 	Playing, Counting, Limited, Paused bool
@@ -133,15 +142,21 @@ func (run *Plan) sample(v *pass) (float32, float32) {
 			r = t.right[prev] + f*(r-t.right[prev])
 		}
 	}
-	// Keep exact loop length while tapering both edges over 2 ms.
-	f := float32(min(96, i, v.length-1-i)) / 96
+	// Taper both loop edges and the first samples after a seek.
+	f := float32(min(fadeFrames, i-run.start, v.length-1-i)) / fadeFrames
 	run.pos++
 	if run.pos == v.length && run.loop {
-		run.pos = 0
+		run.pos, run.start = 0, 0
 		run.lap++
 		run.index = min(run.index+1, len(run.passes)-1)
 	}
 	return l * f, r * f
+}
+
+// Silence discards a pending release immediately on mute or interruption.
+// Like Mix, it must be called only by the audio consumer.
+func (p *Player) Silence() {
+	p.lastL, p.lastR, p.attenuation = 0, 0, 0
 }
 
 // Mix receives the final stereo guitar path only when audible. The
@@ -149,6 +164,21 @@ func (run *Plan) sample(v *pass) (float32, float32) {
 func (p *Player) Mix(left, right []float32) {
 	run := p.active.Load()
 	if run == nil || run.paused.Load() {
+		// Ramp the last backing sample to zero without advancing the
+		// cursor, count-in or guitar. A quick resume reverses this ramp.
+		if run == nil && p.lastL == 0 && p.lastR == 0 {
+			p.attenuation = 0
+			return
+		}
+		for i := 0; i < len(left) && p.attenuation < fadeFrames; i++ {
+			p.attenuation++
+			w := float32(fadeFrames-p.attenuation) / fadeFrames
+			left[i] = run.add(left[i], p.lastL*w)
+			right[i] = run.add(right[i], p.lastR*w)
+		}
+		if run == nil && p.attenuation == fadeFrames {
+			p.Silence()
+		}
 		return
 	}
 	target := math.Float32frombits(run.target.Load())
@@ -159,8 +189,11 @@ func (p *Player) Mix(left, right []float32) {
 		}
 		l, r := run.sample(v)
 		run.volume += max(-1.0/240, min(1.0/240, target-run.volume))
-		left[i] = run.add(left[i], l*run.volume)
-		right[i] = run.add(right[i], r*run.volume)
+		p.lastL, p.lastR = l*run.volume, r*run.volume
+		p.attenuation = max(0, p.attenuation-1)
+		w := float32(fadeFrames-p.attenuation) / fadeFrames
+		left[i] = run.add(left[i], p.lastL*w)
+		right[i] = run.add(right[i], p.lastR*w)
 	}
 	run.publish()
 }
@@ -170,7 +203,7 @@ func (run *Plan) add(x, y float32) float32 {
 		return x
 	}
 	z := max(-ceiling, min(ceiling, x+y))
-	if z != x+y {
+	if run != nil && z != x+y {
 		run.limited.Store(true)
 	}
 	return z

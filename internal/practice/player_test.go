@@ -190,3 +190,75 @@ func TestPracticeLoopEdges(t *testing.T) {
 		}
 	}
 }
+
+func TestPracticeTransportFade(t *testing.T) {
+	tr := testTrack()
+	for i := range tr.left {
+		tr.left[i], tr.right[i] = .5, -.25
+	}
+	s := Default(tr.Len(), 120)
+	s.Volume = 0
+	plan, err := tr.Prepare(t.Context(), s, 240)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Player
+	p.Start(plan)
+	mix := func(n, start, step int) {
+		t.Helper()
+		l, r := make([]float32, n), make([]float32, n)
+		for i := range l {
+			l[i] = .125
+		}
+		p.Mix(l, r)
+		for i := range l {
+			w := float32(max(0, min(fadeFrames, start+i*step))) / fadeFrames
+			if l[i] != .125+.5*w || r[i] != -.25*w {
+				t.Fatal("gain", i, l[i], r[i], w)
+			}
+		}
+	}
+	mix(128, 0, 1)
+	p.TogglePause()
+	before := p.Status()
+	mix(37, 95, -1)
+	if before != p.Status() {
+		t.Fatal("cursor moved")
+	}
+	p.TogglePause()
+	mix(64, 60, 1)
+	p.TogglePause()
+	mix(128, 95, -1)
+	p.TogglePause()
+	mix(128, 1, 1)
+	if pos := p.Stop(); pos.Frame != 240+128+64+128 || p.Status().Playing {
+		t.Fatal(pos)
+	}
+	mix(37, 95, -1)
+	mix(128, 58, -1)
+	mix(37, 0, 0)
+}
+
+func TestPracticeInterruptCountIn(t *testing.T) {
+	tr := testTrack()
+	s := Default(tr.Len(), 120)
+	s.CountIn = true
+	plan, err := tr.Prepare(t.Context(), s, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Player
+	p.Start(plan)
+	var l, r [128]float32
+	p.Mix(l[:1], r[:1])
+	p.TogglePause()
+	p.Mix(l[1:32], r[1:32])
+	if plan.count != 1 || l[1] == 0 || !p.Status().Counting {
+		t.Fatal("count-in advanced or cut")
+	}
+	p.Silence()
+	p.Mix(l[32:], r[32:])
+	if plan.count != 1 || slices.ContainsFunc(l[32:], func(v float32) bool { return v != 0 }) {
+		t.Fatal("release after mute")
+	}
+}

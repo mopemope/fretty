@@ -70,16 +70,29 @@ func (f *filters) add(b Band) error {
 
 type bank struct {
 	filters
-	z [6][2]float64
+	z      [6][2]float64
+	silent bool
 }
 
 func (b *bank) tick(v float64) float64 {
+	if b.silent && v == 0 {
+		return 0
+	}
+	silent := true
 	for i := 0; i < b.count; i++ {
 		p, z := b.sections[i], &b.z[i]
+		// Settle each section on exact silence before its feedback can
+		// reach subnormal values. Test per sample, independent of block size.
+		if v == 0 && math.Abs(z[0]) < 1e-30 && math.Abs(z[1]) < 1e-30 {
+			*z = [2]float64{}
+			continue
+		}
+		silent = false
 		y := p.b0*v + z[0]
 		z[0], z[1] = p.b1*v-p.a1*y+z[1], p.b2*v-p.a2*y
 		v = y
 	}
+	b.silent = silent
 	return v
 }
 
@@ -88,6 +101,16 @@ type equalizer struct {
 	active, next bank
 	remaining    int
 	initialized  bool
+}
+
+// Keep a settled DC blocker across a short mute on a biased capture.
+// Discard both tone banks, including an unfinished edit.
+func (e *equalizer) muteMaster(p *plan) {
+	next := bank{filters: p.master}
+	if p.Master.DC && e.active.count != 0 && e.active.sections[0] == p.master.sections[0] {
+		next.z[0] = e.active.z[0]
+	}
+	*e = equalizer{active: next, initialized: true}
 }
 
 func (e *equalizer) startFade(f *filters) {

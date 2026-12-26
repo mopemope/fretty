@@ -8,19 +8,19 @@ const (
 	peakStride  = 16
 	peakSize    = fftSize * 2
 	peakWindow  = peakStride * peakSize // exactly pitchHistory
-	firstWindow = 20 * downHop          // 107 ms, before the first long jump at -2
+	firstWindow = 19 * downHop          // 101 ms, before the first long jump at -2
 	peakSpacing = 48000.0 / peakWindow
 )
 
 var (
-	peakWeights  = peakHann(peakWindow)
-	firstWeights = peakHann(firstWindow)
+	peakWeights  = peakCosine(peakWindow, .5)   // Hann
+	firstWeights = peakCosine(firstWindow, .54) // Hamming gives recent strings more weight
 )
 
-func peakHann(frames int) (w [peakSize]float64) {
+func peakCosine(frames int, weight float64) (w [peakSize]float64) {
 	n := frames / peakStride
 	for i := range n {
-		w[i] = (.5 - .5*math.Cos(2*math.Pi*float64(i)/float64(n))) / peakStride
+		w[i] = (weight - (1-weight)*math.Cos(2*math.Pi*float64(i)/float64(n))) / peakStride
 	}
 	return
 }
@@ -50,7 +50,7 @@ func (s *shifter) peaks(frames int) chordPeaks {
 	if frames == firstWindow {
 		weights = &firstWeights
 	}
-	// Average groups of 16 samples for analysis only. Apply a Hann window,
+	// Average groups of 16 samples for analysis only. Apply a cosine window,
 	// then combine even and odd transforms for the lower half of a 512-point FFT.
 	x := &s.scratch.x
 	for i, w := range weights {
@@ -83,14 +83,14 @@ func (s *shifter) peaks(frames int) chordPeaks {
 		if peaks.count == chordPartials {
 			return chordPeaks{}
 		}
-		// Quadratic interpolation of the Hann main lobe in log power.
+		// Quadratic interpolation of the main lobe in log power.
 		a, b := math.Log(max(l/p, 1e-12)), math.Log(max(r/p, 1e-12))
 		peaks.hz[peaks.count] = (float64(i) + .5*(a-b)/(a+b)) * peakSpacing
 		peaks.power[peaks.count] = p / largest
 		peaks.count++
 		explained += p
 	}
-	// A Hann-windowed sinusoid puts 48–67% of its power in the
+	// A full-window Hann sinusoid puts 48–67% of its power in the
 	// strongest bin. Zero padding spreads power across more bins.
 	if peaks.count < 2 || explained < .45*total*(float64(frames)/peakWindow) {
 		return chordPeaks{}

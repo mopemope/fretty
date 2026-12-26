@@ -264,4 +264,12 @@ func TestMasterEditPreservesDC(t *testing.T) {
 	if peak > 1e-8 {
 		t.Fatal("DC returned during EQ edit")
 	}
+	m.SetMuted(true)
+	if !m.Process(x[:128], nil) {
+		t.Fatal("mute")
+	}
+	m.SetMuted(false)
+	if !m.Process(x[:4800], nil) || max(slices.Max(x[:4800]), -slices.Min(x[:4800])) > 1e-8 {
+		t.Fatal("settled bias returned after a short mute")
+	}
 }
