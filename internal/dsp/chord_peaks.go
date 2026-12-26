@@ -17,9 +17,15 @@ const (
 )
 
 var (
-	peakWeights  = peakCosine(peakWindow, .5) // Hann
-	firstWeights = peakCosine(firstWindow, firstWeight)
-	strumWeights = peakCosine(strumWindow, firstWeight)
+	peakWeights    = peakCosine(peakWindow, .5) // Hann
+	firstWeights   = peakCosine(firstWindow, firstWeight)
+	strumWeights   = peakCosine(strumWindow, firstWeight)
+	halfGroupPhase = func() (w [fftSize]complex128) {
+		for k := range w {
+			w[k] = rotation(-math.Pi * float64(k) / peakSize)
+		}
+		return
+	}()
 )
 
 func peakCosine(frames int, weight float64) (w [peakSize]float64) {
@@ -47,6 +53,12 @@ func (q *peakScratch) spectra(k int) (sum, difference complex128) {
 
 func peakPower(v complex128) float64 {
 	return real(v)*real(v) + imag(v)*imag(v)
+}
+
+// Quadratic interpolation of the main lobe in log power.
+func peakFrequency(k int, l, p, r float64) float64 {
+	a, b := math.Log(max(l/p, 1e-12)), math.Log(max(r/p, 1e-12))
+	return (float64(k) + .5*(a-b)/(a+b)) * peakSpacing
 }
 
 type chordPeaks struct {
@@ -97,9 +109,7 @@ func (s *shifter) peaks(frames int) chordPeaks {
 		if peaks.count == chordPartials {
 			return chordPeaks{}
 		}
-		// Quadratic interpolation of the main lobe in log power.
-		a, b := math.Log(max(l/p, 1e-12)), math.Log(max(r/p, 1e-12))
-		peaks.hz[peaks.count] = (float64(i) + .5*(a-b)/(a+b)) * peakSpacing
+		peaks.hz[peaks.count] = peakFrequency(i, l, p, r)
 		peaks.bin[peaks.count] = i
 		peaks.power[peaks.count] = p / largest
 		peaks.count++
@@ -129,7 +139,7 @@ func (p *chordPeaks) unresolvedBass(skip int) bool {
 	return true
 }
 
-func (s *shifter) trackPeaks(skip int) {
+func (s *shifter) trackPeaks(skip int, poorSplice bool) {
 	d := &s.onset
 	// Use one shorter, zero-padded scan after a pick. Keep at least
 	// eight hops between scans, including the first full-resolution one.
@@ -151,8 +161,9 @@ func (s *shifter) trackPeaks(skip int) {
 		c.stop()
 		return
 	}
-	if c.count == 0 {
+	if c.count == 0 || c.provisional {
 		reprime := c.reprime && window == peakWindow
+		advance, unfold := c.advance, c.unfold
 		*c = chordBank{count: p.count}
 		for i, hz := range p.hz[:p.count] {
 			c.bins[i].hz = hz
@@ -162,21 +173,32 @@ func (s *shifter) trackPeaks(skip int) {
 		var fit float64
 		var rising bool
 		if window != peakWindow && s.old-s.start >= downMaxTravel {
-			fit, rising = s.primePeaks(&p, window)
+			fit, rising = s.primePeaks(&p, window, false)
 			if fit == 0 {
-				c.count = 0
+				if poorSplice && c.bridgeStrum(&p, window, skip) {
+					c.start(s.drift)
+					c.provisional = true
+					c.lmsStep, c.settle = .002, firstWindow
+				} else {
+					c.count = 0
+				}
 				return
 			}
-		} else if reprime {
-			// A released strum has a steady hop to learn from. Give
-			// its new oscillators a conservative phase-aligned start.
-			s.primePeaks(&p, window)
+		} else if reprime || advance != 0 {
+			s.primePeaks(&p, window, reprime)
 		}
 		c.start(s.drift)
+		c.unfold = unfold || reprime || advance != 0
+		if advance != 0 {
+			c.resumePhase(advance)
+		}
 		if window == strumWindow {
 			c.startStrum(fit, rising, p.unresolvedBass(skip))
 			if fit < .75 {
 				c.inferBass(&p, skip)
+				if c.inferredBass != 0 {
+					s.addUpperPeaks()
+				}
 			}
 		} else if fit > 0 {
 			// A late bass may escape the level test. Finish the jump
@@ -226,7 +248,18 @@ func (s *shifter) trackPeaks(skip int) {
 	c.refineWeak = inferred != 0
 	// Give low partials priority. Once the chord has settled, use spare
 	// voices for upper partials that folded below the 1.5 kHz limit.
-	if c.age < peakWindow || c.release != 0 {
+	if c.release != 0 {
+		return
+	}
+	if c.unfold {
+		// A replacement bank has a full window from the start. A
+		// retained short bank needs longer to settle its low voices.
+		if c.age >= peakWindow || (c.hold == 0 && c.age >= peakGap) {
+			s.addUpperPeaks()
+		}
+		return
+	}
+	if c.age < peakWindow {
 		return
 	}
 	first := c.count
@@ -252,6 +285,40 @@ func (s *shifter) trackPeaks(skip int) {
 	// prediction error at capacity. Let the bass settle first.
 	if c.count == chordPartials && c.count-first >= 3 && c.age > c.settle {
 		s.primeUpper(first, bins[first:c.count])
+	}
+}
+
+// A real low partial can hide an upper one at the same folded bin.
+// Recover the two half-group spectra and interleave them in frequency
+// space. The upper image is A - exp(-i*pi*k/N)*B, mirrored at 3 kHz.
+// This reuses the scan even when the low peak wins the power comparison.
+func (s *shifter) addUpperPeaks() {
+	c := &s.onset.chord
+	if c.count == chordPartials {
+		return
+	}
+	var power [fftSize]float64
+	var largest float64
+	for k := 1; k < fftSize; k++ {
+		sum, diff := s.scratch.spectra(k)
+		upper := ((sum + diff) - (sum-diff)*halfGroupPhase[k]) * .5
+		power[k] = peakPower(upper)
+		largest = max(largest, s.scratch.power[k])
+	}
+	for k := fftSize - 2; k > 1 && c.count < chordPartials; k-- {
+		l, p, r := power[k-1], power[k], power[k+1]
+		if p <= largest*.002 || p <= l || p < r {
+			continue
+		}
+		hz := peakRate - peakFrequency(k, l, p, r)
+		// With a short window and a newly inferred bass, only split
+		// aliases that would contaminate an existing low voice.
+		if c.inferredBass != 0 && c.matchPeak(peakRate-hz) < 0 {
+			continue
+		}
+		if c.matchPeak(hz) < 0 {
+			c.addPeak(hz)
+		}
 	}
 }
 

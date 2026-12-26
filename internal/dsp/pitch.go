@@ -194,8 +194,13 @@ func (s *shifter) matchDown() float64 {
 			if errorAt(int(c.period), energy*.2) > energy*.2 {
 				c.stop()
 			}
-		} else if c.count != 0 {
-			s.trackPeaks(short)
+		} else if c.count != 0 && !c.provisional {
+			// A second jump during the final fade can leave overlapping
+			// harmonics for the replacement bank to resolve.
+			if c.hold == downHop && c.release == downHop {
+				c.unfold = true
+			}
+			s.trackPeaks(short, false)
 		} else {
 			scan(downMaxTravel+1, downPeriod, 4)
 			scan(max(downMaxTravel+1, best-3), min(downPeriod, best+3), 1)
@@ -205,11 +210,15 @@ func (s *shifter) matchDown() float64 {
 					s.primePeriod(best)
 				}
 			} else {
-				s.trackPeaks(short)
+				// Only bridge a rejected fit if the best playable splice
+				// costs more energy than the signal itself. A short skip
+				// can force a second splice before the full scan.
+				poor := shortLoss > 1.25*energy || (2*short < downMaxTravel && shortLoss > energy)
+				s.trackPeaks(short, poor)
 			}
 		}
 		best, loss = short, shortLoss
-		if travel < downMaxTravel && (c.count == 0 || c.age < 4*downHop) {
+		if travel < downMaxTravel && (c.count == 0 || c.provisional || c.age < 4*downHop) {
 			s.onset.wait = downMaxTravel
 			return s.old
 		}

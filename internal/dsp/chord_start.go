@@ -47,7 +47,7 @@ func (s *shifter) primePeriod(period int) {
 // Reuse the current scan's complex bins. The input runs backwards, so
 // conjugate each bin and undo the off-bin phase shift at the window
 // center. The newest group represents the sample 7.5 frames in the past.
-func (s *shifter) primePeaks(p *chordPeaks, frames int) (fit float64, rising bool) {
+func (s *shifter) primePeaks(p *chordPeaks, frames int, reprime bool) (fit float64, rising bool) {
 	scale := 2. * peakStride / (float64(frames) * firstWeight)
 	if frames == peakWindow {
 		scale = 4. / peakSize // Hann coherent gain of 1/2
@@ -89,9 +89,8 @@ func (s *shifter) primePeaks(p *chordPeaks, frames int) (fit float64, rising boo
 		return 0, false
 	}
 	gain := complex(min(1., dot/prediction), 0)
-	if frames == peakWindow {
-		// This longer window can still contain the attack. Leave
-		// some headroom for the live estimate to settle.
+	if reprime {
+		// After a release leave headroom for the live estimate.
 		gain *= .75
 	}
 	for i := range p.count {
@@ -100,6 +99,44 @@ func (s *shifter) primePeaks(p *chordPeaks, frames int) (fit float64, rising boo
 	// Measure the explained energy and whether the predicted amplitude
 	// falls at least a quarter short. Never boost the initial estimates.
 	return dot * dot / (signal * prediction), .75*dot > prediction
+}
+
+// A rejected short scan supplies frequencies only. A long splice is
+// usually tolerable unless several late strings are still missing.
+// Infer them only from a strong octave and third harmonic in the scan.
+func (c *chordBank) bridgeStrum(p *chordPeaks, window, skip int) bool {
+	short := 2*skip < downMaxTravel
+	if !short && window != firstWindow {
+		return false
+	}
+	for i, hz := range p.hz[:p.count] {
+		bass := hz / 2
+		if bass < 48000./downMaxTravel || bass >= 200 || p.power[i] < .1 {
+			continue
+		}
+		j := c.matchPeak(3 * bass)
+		if j < 0 || j >= p.count || p.power[j] < .0625 {
+			continue
+		}
+		bass = p.hz[j] / 3
+		if c.count < chordPartials && c.matchPeak(bass) < 0 {
+			// start will initialize all voices at the playback ratio.
+			c.bins[c.count].hz = bass
+			c.count++
+		}
+	}
+	return short || c.count-p.count >= 2
+}
+
+// The full scan replaces the provisional frequencies. Its estimates
+// refer to the current read head. Keep that prediction intact while
+// undoing the accumulated jumps in the continuous output.
+func (c *chordBank) resumePhase(advance float64) {
+	for i := range c.count {
+		b := &c.bins[i]
+		b.fresh = rotation(2 * math.Pi * b.hz * advance / 48000)
+		c.voices[i].value *= complex(real(b.fresh), -imag(b.fresh))
+	}
 }
 
 func (c *chordBank) startStrum(fit float64, rising, unresolved bool) {
@@ -203,6 +240,10 @@ func (c *chordBank) releaseBass(p *chordPeaks, skip int, inferred bool) {
 }
 
 func (c *chordBank) refineStrum(p *chordPeaks) {
+	// Give the new voices one scan interval to share the error before
+	// returning to normal adaptation.
+	c.unfold = true
+	c.lmsStep, c.settle = .0027, c.age+peakGap
 	// The short Hamming scan can displace a weak peak by more than
 	// one bin. Keep the phase of the nearest voice within two bins.
 	// If it's already in use, don't split it into competing voices.
@@ -234,10 +275,32 @@ func (c *chordBank) refineStrum(p *chordPeaks) {
 			if distance > .5 {
 				// Nearby partials can pull a weak peak off center even
 				// in the full window. Retain a quarter of the old estimate.
-				c.tunePartial(best, hz+.25*(c.bins[best].hz-hz))
+				b := &c.bins[best]
+				target := hz + .25*(b.hz-hz)
+				// If two distant voices bracket this peak, don't move
+				// one while the new voices are still learning phase.
+				if distance > 1.5*peakSpacing && c.bracketed(hz) {
+					// Discard the ambiguous frequency error immediately.
+					b.energy, b.phase = 0, 0
+					b.pendingHz = target
+				} else {
+					c.tunePartial(best, target)
+				}
 			}
 		}
 	}
+}
+
+func (c *chordBank) bracketed(hz float64) bool {
+	var below, above bool
+	for i := range c.count {
+		delta := c.bins[i].hz - hz
+		if math.Abs(delta) < 3*peakSpacing {
+			below = below || delta < 0
+			above = above || delta > 0
+		}
+	}
+	return below && above
 }
 
 // Above Nyquist at the scan rate, folding cancels the reversal of the
