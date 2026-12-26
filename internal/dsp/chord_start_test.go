@@ -154,9 +154,10 @@ func TestToneDownLateBass(t *testing.T) {
 		hi, lo                uint64
 		attack, next, sustain float64
 	}{
-		{"Gmaj7-18", []int{43, 47, 50, 55, 59, 66}, 18, 0x0bc7dd09f19dd488, 0x98f7160a05e066e9, 26, 3.746, 2.7},
-		{"Gmaj7-19", []int{43, 47, 50, 55, 59, 66}, 19, 0xf6b67b5a58d211a0, 0x940eb433f0f82f3b, 35.45, 1.79, 1.73},
-		{"Gmaj7-20", []int{43, 47, 50, 55, 59, 66}, 20, 0xcb34c997a7f34c17, 0xee1038e0b166f5d1, 31, 2.806, 2.1},
+		{"Gmaj7-18", []int{43, 47, 50, 55, 59, 66}, 18, 0x0bc7dd09f19dd488, 0x98f7160a05e066e9, 24, 3.742, 2.7},
+		{"Gmaj7-18-normal-window", []int{43, 47, 50, 55, 59, 66}, 18, 0xd3d0d20d9a34e654, 0xcf2857e4e7734c2f, 34.5, 1.458, 1.465},
+		{"Gmaj7-19", []int{43, 47, 50, 55, 59, 66}, 19, 0xf6b67b5a58d211a0, 0x940eb433f0f82f3b, 32, 1.7884, 1.73},
+		{"Gmaj7-20", []int{43, 47, 50, 55, 59, 66}, 20, 0xcb34c997a7f34c17, 0xee1038e0b166f5d1, 26, 2.806, 2.1},
 		{"Dm7-20", []int{50, 57, 60, 65}, 20, 0xfe22f6cbbe39ca0d, 0xf733a1c640fa74ab, 14.90, .948, .818},
 		{"C7-18", []int{48, 55, 58, 64, 67}, 18, 0xdd4fae0f3aa795c7, 0x4c2f8d8c69c176bd, 12.81, 4.4, 7.2},
 		{"C7-19", []int{48, 55, 58, 64, 67}, 19, 0x59c5080f78be1446, 0xde0361ad31ee6494, 24.30, 3.21, 2.68},
@@ -203,9 +204,47 @@ func TestToneDownLateBass(t *testing.T) {
 			sustain := voicingResidual(x[24000:], tc.notes, -2)
 			t.Logf("residual %.4f / %.4f / %.4f%%", attack, next, sustain)
 			if !(attack <= tc.attack && next <= tc.next && sustain <= tc.sustain) {
-				t.Errorf("limits %.3f / %.3f / %.3f%%", tc.attack, tc.next, tc.sustain)
+				t.Errorf("limits %.4f / %.4f / %.4f%%", tc.attack, tc.next, tc.sustain)
 			}
 		})
+	}
+}
+
+// A 150 Hz period match and a weak low peak are insufficient on their
+// own. Only infer 110 Hz when the octave and fifth agree as well.
+func TestToneDownInferredBass(t *testing.T) {
+	const skip = 320
+	p := chordPeaks{
+		count: 5,
+		hz:    [chordPartials]float64{92, 165, 220, 300, 450},
+		power: [chordPartials]float64{.02, .2, .3, 1, .4},
+	}
+	c := chordBank{count: p.count}
+	for i, hz := range p.hz[:p.count] {
+		c.bins[i].hz = hz
+	}
+	c.voices[0].value = .01 - .02i
+	c.start(.1)
+	for i := range p.count {
+		weak, before := p, c
+		if i == 0 {
+			weak.power[i] = .5 // never replace an established partial
+		} else {
+			weak.power[i] = .01
+		}
+		c.inferBass(&weak, skip)
+		if c != before {
+			t.Fatalf("changed tracking without evidence at %.1f Hz", p.hz[i])
+		}
+	}
+	c.inferBass(&p, skip)
+	if c.inferredBass != 1 || c.bins[0].hz != 110 || c.voices[0].value != .01-.02i ||
+		c.count != p.count+1 || c.matchPeak(150) != p.count {
+		t.Fatal("incorrect inferred partials")
+	}
+	c.retune(.05)
+	if c.inferredBass != 0 {
+		t.Fatal("provisional match survived interval change")
 	}
 }
 

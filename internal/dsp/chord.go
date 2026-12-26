@@ -15,6 +15,7 @@ type chordBank struct {
 	lmsStep             float64
 	count, age, release int
 	settle, hold        int // initial adaptation and pre-release hold, in samples
+	inferredBass        int // one-based index until the first full scan
 	moving, primedUpper bool
 	bins                [chordPartials]chordPartial
 	voices              [chordPartials]chordVoice
@@ -70,6 +71,7 @@ func (c *chordBank) retune(drift float64) {
 		c.tunePartial(i, c.bins[i].hz)
 	}
 	c.age, c.settle, c.hold = 0, 0, 0
+	c.inferredBass = 0
 	c.lmsStep = c.adaptationStep()
 }
 

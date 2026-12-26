@@ -110,6 +110,82 @@ func (c *chordBank) startStrum(fit float64, rising, unresolved bool) {
 	}
 }
 
+// One overtone alone is ambiguous in a chord. Require strong second
+// and third harmonics before using a waveform match as a fundamental.
+func (p *chordPeaks) supportedFundamental(skip int) float64 {
+	if skip <= 0 {
+		return 0
+	}
+	f := 48000. / float64(skip)
+	var second, third bool
+	for i, hz := range p.hz[:p.count] {
+		if p.power[i] >= .1 {
+			second = second || math.Abs(hz-2*f) < peakSpacing
+			third = third || math.Abs(hz-3*f) < peakSpacing
+		}
+	}
+	if second && third {
+		return f
+	}
+	return 0
+}
+
+// A late string can have barely one cycle in the first window. Look
+// below the matched note for a missing bass with a clear octave and fifth.
+func (c *chordBank) inferBass(p *chordPeaks, skip int) {
+	fundamental := p.supportedFundamental(skip)
+	if fundamental == 0 {
+		return
+	}
+	for i, hz := range p.hz[:p.count] {
+		bass := hz / 2
+		if bass >= fundamental-peakSpacing {
+			break
+		}
+		if bass < 48000./downMaxTravel-peakSpacing || p.power[i] < .1 || c.matchPeak(bass) >= 0 {
+			continue
+		}
+		fifth := 1.5 * bass
+		j := c.matchPeak(fifth)
+		if j < 0 || p.power[j] < .05 || math.Abs(p.hz[j]-fifth) >= peakSpacing/2 {
+			continue
+		}
+		// Reuse only a weak estimate within the Hamming main lobe.
+		// Keep its complex value at the read head, leaving the other
+		// strings and the measured fit intact.
+		best, distance := -1, 2.*48000/strumWindow
+		for k, f := range p.hz[:p.count] {
+			if delta := math.Abs(f - bass); delta < distance && p.power[k] < .1 {
+				best, distance = k, delta
+			}
+		}
+		if best >= 0 {
+			c.tunePartial(best, bass)
+			c.inferredBass = best + 1
+			if c.count < chordPartials && c.matchPeak(fundamental) < 0 {
+				c.addPeak(fundamental)
+			}
+			return
+		}
+	}
+}
+
+func (c *chordBank) bassHold(p *chordPeaks, skip int, inferred bool) int {
+	if c.hold == downHop {
+		// The first scan did not indicate a strum. Only keep tracking
+		// beyond this jump if both scans agree on the overtones.
+		f := p.supportedFundamental(skip)
+		if f != 0 && c.matchPeak(2*f) >= 0 && c.matchPeak(3*f) >= 0 {
+			return 3 * downHop
+		}
+	}
+	if inferred && skip > 0 && c.matchPeak(48000./float64(skip)) < 0 {
+		// The waveform now suggests a different period.
+		return min(c.hold, 3*downHop)
+	}
+	return c.hold
+}
+
 // Above Nyquist at the scan rate, folding cancels the reversal of the
 // input history. The half-group difference leads the center by a quarter
 // cycle. Undo that rotation and use the Hann coherent gain of 1/2.

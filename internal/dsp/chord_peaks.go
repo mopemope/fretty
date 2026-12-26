@@ -170,9 +170,18 @@ func (s *shifter) trackPeaks(skip int) {
 		c.start(s.drift)
 		if window == strumWindow {
 			c.startStrum(fit, rising, p.unresolvedBass(skip))
+			if fit < .75 {
+				c.inferBass(&p, skip)
+			}
+		} else if fit > 0 {
+			// A late bass may escape the level test. Finish the jump
+			// before fading if the next scan finds one.
+			c.hold = downHop
 		}
 		return
 	}
+	inferred := c.inferredBass
+	c.inferredBass = 0
 	// Keep phase estimates through small detuning and fading overtones.
 	// Refine imprecise estimates without resetting the other voices.
 	// Admit emerging overtones as the strings of a strum come in.
@@ -181,19 +190,21 @@ func (s *shifter) trackPeaks(skip int) {
 		if p.power[i] <= .05 {
 			continue
 		}
-		if j := c.matchPeak(hz); j >= 0 {
+		dominant := p.power[i] >= .6
+		// An inferred bass becoming dominant still needs reacquisition.
+		j := c.matchPeak(hz)
+		if j >= 0 && !(dominant && j+1 == inferred) {
 			if math.Abs(hz-c.bins[j].hz) > .5 {
 				c.tunePartial(j, hz)
 			}
 			continue
 		}
-		dominant := p.power[i] >= .6
 		if c.count == chordPartials || dominant {
 			// A dominant bass can still belong to the same strum.
 			// Carry the other strings through the jump, then release
 			// normally before the next scan.
 			if dominant && hz < 200 && c.hold != 0 && c.age < peakWindow && c.release == 0 {
-				c.release = c.hold + downHop
+				c.release = c.bassHold(&p, skip, inferred != 0) + downHop
 			} else {
 				c.stop()
 			}

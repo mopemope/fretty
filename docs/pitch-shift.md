@@ -34,7 +34,9 @@ The [peak tracker](../internal/dsp/chord_peaks.go) normally starts with a zero-p
 
 For a late bass string, the tracker checks how much of the latest input energy the first estimate explains. At 95% or more it trusts the estimate even when the waveform match has no corresponding low peak. Below 75%, if the prediction also undershoots the level or lacks bass support, it halves the adaptation step for 80 ms. Other estimates without bass support learn at two thirds of the normal rate for 8,192 samples.
 
-If an untracked bass below 200 Hz becomes dominant during the first 8,192 samples, the other strings retain their correction for up to four hops (21.3 ms) before a one-hop fade. A weak estimate with a rising level and an already identified bass releases one hop earlier. A drop in input level can still end the hold early. This changes the correction applied to the current reads without delaying playback.
+When a late bass enters with only one or two cycles in the first scan, the estimate can be several bins off. Below 75% fit, the tracker looks for strong second and third harmonics of the waveform match. If a lower note also has a clear octave and fifth, it retunes a nearby weak peak to that note and uses a spare voice for the matched fundamental if missing. The inferred bass remains provisional until the next scan. A dominant bass still triggers reacquisition.
+
+If a new bass below 200 Hz becomes dominant during the first 8,192 samples of tracking, a primed strum retains its correction for up to four hops (21.3 ms) before a one-hop fade. A weak estimate with a rising level and an already identified bass releases one hop earlier. So does an inferred bass if the waveform now suggests an untracked period. With the normal first window, a primed bank holds for one hop, or three when both scans support the second and third harmonics. A drop in input level can still end the hold early. This changes the correction applied to the current reads without delaying playback.
 
 The tracker averages groups of 16 samples and finds local peaks below 1.5 kHz. A 1,648 Hz partial, for example, appears near 1,352 Hz at this analysis rate. The same FFT also measures the difference between the two halves of each group. Once tracking has run for 8,192 samples, a stronger difference than sum lets a spare voice follow the upper frequency. This inference can be ambiguous for overlapping tones or input above 3 kHz. Low peaks retain priority, with at most 32 voices and one scan per eight hops. A new dominant peak outside the tracked bins triggers reacquisition. Diffuse spectra and too many peaks prevent acquisition.
 
@@ -68,7 +70,7 @@ When all 32 independent peak slots are in use, the [oscillators](../internal/dsp
 
 The following full-step-down strums start on the high strings. Four intervals had regressed by at least 0.1 percentage point on f366957. The 18 ms Gmaj7 was a separate case with a large attack residual.
 
-| Chord | Spacing | Interval | b35009d | f366957 | bbe97e3 | Revised |
+| Chord | Spacing | Interval | b35009d | f366957 | bbe97e3 | 330e750 |
 |---|---:|---|---:|---:|---:|---:|
 | Gmaj7 | 20 ms | 0–250 ms | 38.141% | 38.529% | 33.215% | 30.444% |
 | Esus4 | 20 ms | 0–250 ms | 23.508% | 23.723% | 23.483% | 23.434% |
@@ -78,7 +80,16 @@ The following full-step-down strums start on the high strings. Four intervals ha
 
 Six smaller increases on bbe97e3 came from 20 ms strums. Dm7 returned to its f366957 values in all three intervals. In the second 250 ms, Gmaj7 fell from 2.8092% to 2.8053%, Esus4 from 1.5090% to 1.4702% and C7 from 2.0039% to 1.9444%.
 
-The development sweep included 512 synthetic cases plus 192 more for Dm7, Gmaj7, Esus4 and C7 with varied phases and 16, 18, 19 and 20 ms spacing. Compared with bbe97e3, 27 of the 2,112 measured intervals improved and the rest were unchanged at 12 decimal places. Even synthesizing Gmaj7 directly at the target frequencies gave 15.48% and 17.69% over the first 250 ms at 18 and 20 ms spacing. The measurement also captures changes in level as strings enter.
+The development sweep included 512 synthetic cases plus 192 more for Dm7, Gmaj7, Esus4 and C7 with varied phases and 16, 18, 19 and 20 ms spacing. From bbe97e3 to 330e750, 27 of the 2,112 measured intervals improved. Relative to 330e750 the new bass tracking improved 39 attacks, six second windows and one sustain. The rest were unchanged at 12 decimal places.
+
+For the Gmaj7 regression cases below, the first jump occurs at 112 ms. At 20 ms spacing, the lowest string enters around 100 ms and its weak peak initially appears at 80.5 Hz. The octave at 196.5 Hz and fifth at 146.8 Hz support a bass near 98 Hz. The last column uses the same string onsets and phases synthesized directly at the target frequencies. It illustrates how much the changing levels alone can affect this measurement.
+
+| Gmaj7 spacing | First window | 0–250 ms on 330e750 | New 0–250 ms | Direct synthesis 0–250 ms |
+|---|---|---:|---:|---:|
+| 18 ms | Short | 25.796% | 23.889% | 15.480% |
+| 18 ms | Normal | 40.872% | 34.132% | 22.441% |
+| 19 ms | Short | 35.442% | 31.571% | 18.506% |
+| 20 ms | Short | 30.444% | 25.927% | 17.690% |
 
 The [voicing test](../internal/dsp/voicing_test.go) starts all strings together with six harmonics per note at amplitudes 0.05/h. After one second, it measures two seconds of output. The table shows the percentage of energy remaining after two passes subtracting the expected shifted partials, before (4b2a81c) and after adding peak tracking. Nearby partials can inflate this estimate. Smaller values indicate more energy at the targets. They do not measure perceived quality.
 
