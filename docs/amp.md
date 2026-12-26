@@ -78,6 +78,10 @@ Amp shows DLY (Delay), CMP (Compressor) and CHO (Chorus) when space allows. A fi
 | Compressor | Threshold −60 to 0 dB, Ratio 1:1 to 20:1, Attack 1–100 ms, Release 10–2000 ms, Makeup ±12 dB | Start at −18 dB and 4:1. Increase Attack to let more of the pick through. Check levels before raising Makeup, which drives the following stages harder. |
 | Chorus | Rate 0.1–5 Hz, Depth 0–100%, Mix 0–100% | Start at 0.8 Hz, 40% depth and 30% mix. At 100% mix only the modulated signal remains. |
 
+**Keep Dry** leaves the direct signal at full level and adds repeats at the selected Mix. Use it to keep playing through the first repeat, even at 100% Mix. The sum can be louder, so leave headroom and check POST. With Keep Dry off, raising Mix reduces the direct level as before.
+
+**Trails** lets existing repeats decay when switching Delay off. New notes pass through without entering the delay. The outgoing setting controls the tail, including on A/B. Changing PRE/POST while enabled fades the old position out. Muting, full bypass and Tuner clear the tail. Both switches default to off.
+
 Delay Sync offers quarter, dotted eighth (`1/8.`), eighth and sixteenth notes. Set the tempo in **F10 Rhythm** from Amp. The Time row shows the resulting delay even with the click stopped. At 120 BPM a dotted eighth lasts 375 ms. Turn Sync off to edit the stored millisecond value again. Rigs store the subdivision. DI reamp uses the saved Rhythm tempo for both tracks, defaulting to 120 BPM. Offline `rig compare` defaults to 120 BPM. Override both with 40–240 BPM, for example `fretty rig compare --bpm 90 --dry take.di.wav clean.toml` and `fretty tui --reamp take.di.wav clean.toml --bpm 90`. Put the reamp option last. Both show the tempo used. At 90 BPM a dotted eighth lasts 500 ms. Follow the [hardware checks](../README.md#play-through-your-own-hardware) before reamping. Loop playback keeps the DI length and cuts tails at the loop boundary.
 
 The [Rig file](rig.md#optional-fx) holds one of each effect. Mute or full dry bypass clears pending echoes. The click and drums stay dry.
