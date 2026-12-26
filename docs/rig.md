@@ -133,6 +133,8 @@ sync = "1/8."
 feedback = 0.30
 mix = 0.25
 pre = false
+keep_dry = false
+trails = false
 
 [fx.compressor]
 enabled = true

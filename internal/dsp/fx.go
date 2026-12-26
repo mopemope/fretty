@@ -35,6 +35,8 @@ type Delay struct {
 	Feedback float32 `json:"feedback"`
 	Mix      float32 `json:"mix"`
 	Pre      bool    `json:"pre"`
+	KeepDry  bool    `json:"keep_dry,omitzero"`
+	Trails   bool    `json:"trails,omitzero"`
 }
 
 // WithDefaults supplies starting points for the editor without changing a saved Rig.
@@ -256,7 +258,9 @@ func (h *tapHistory) push(buf []float32, v float32) {
 
 type delayState struct {
 	tapHistory
-	mix, feedback           fxRamp
+	mix, dryCut, feedback   fxRamp
+	trails                  bool
+	quiet                   int
 	tap, nextTap, remaining int
 }
 
@@ -268,14 +272,22 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 		*s = delayState{}
 		return true
 	}
-	mix := d.Mix
-	if !enabled {
-		mix = 0
-	}
-	s.mix.set(float64(mix), live)
+	// Use the outgoing side's controls when A/B switches to a disabled
+	// delay. Moving between PRE and POST always fades out the old route.
+	tail := !d.Enabled && s.trails && s.mix.target > 0
+	dryCut := 0.
 	if enabled {
+		s.trails, s.quiet = d.Trails, 0
+		s.mix.set(float64(d.Mix), live)
+		if !d.KeepDry {
+			dryCut = float64(d.Mix)
+		}
 		s.feedback.set(float64(d.Feedback), s.tap != 0)
+	} else if !tail {
+		s.trails = false
+		s.mix.set(0, live)
 	}
+	s.dryCut.set(dryCut, live)
 	if s.tap == 0 {
 		s.tap = frames
 	}
@@ -294,14 +306,30 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 				s.tap = s.nextTap
 			}
 		}
-		echo := v + wet*float32(s.feedback.next())
+		input := v
+		if tail {
+			input = 0
+		}
+		echo := input + wet*float32(s.feedback.next())
 		if !finite(echo) {
 			return false
 		}
 		s.push(buf, echo)
 		w := float32(s.mix.next())
-		x[i] = v*(1-w) + wet*w
-		if !enabled && s.mix.left == 0 {
+		x[i] = v*(1-float32(s.dryCut.next())) + wet*w
+		if tail {
+			// Once a complete tap is below -140 dBFS, nothing louder
+			// remains in the feedback loop. Finish any pending fades.
+			if s.remaining != 0 || math.Abs(float64(echo)) > 1e-7 {
+				s.quiet = 0
+			} else {
+				s.quiet++
+			}
+			if s.quiet < s.tap || s.dryCut.left != 0 {
+				continue
+			}
+		}
+		if !enabled && (tail || s.mix.left == 0) {
 			*s = delayState{}
 			break
 		}
