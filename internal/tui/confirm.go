@@ -31,6 +31,11 @@ func (p panel) requestQuit(force bool) (tea.Model, tea.Cmd) {
 	if force {
 		return p.quitAmp()
 	}
+	if b := p.browser; b != nil && b.unbackedDraft() {
+		p.muteFor("Confirm")
+		b.notice = "Unsaved draft · Keep or Revert first"
+		return p, nil
+	}
 	if b := p.browser; b.previewHasAmpEdits() {
 		// The current controls belong to the candidate. Saving here
 		// would write the wrong sound.

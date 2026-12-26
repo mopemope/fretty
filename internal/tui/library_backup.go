@@ -7,6 +7,32 @@ import (
 	"github.com/mopemope/fretty/internal/library"
 )
 
+func (b *browser) draftState() library.DraftState {
+	return library.DraftState{Draft: b.draft, Saved: b.savedPreset, BackupFailed: b.backupFailed}
+}
+
+func (b *browser) resumeDraft(state library.DraftState) {
+	b.visible = true
+	b.draft, b.savedPreset, b.backupFailed = state.Draft, state.Saved, state.BackupFailed
+}
+
+// A successful backup can be replaced while the candidate is playing.
+func (b *browser) unbackedDraft() bool {
+	d := b.session.SwitchDraft
+	return d != nil && (d.BackupFailed || b.session.BackupChanged())
+}
+
+func (b *browser) resumeUnbackedDraft() {
+	s := b.session
+	if s.Return == nil {
+		if b.unbackedDraft() {
+			b.resumeDraft(*s.SwitchDraft)
+			b.backupFailed = true
+		}
+		s.SwitchDraft = nil
+	}
+}
+
 func (b *browser) offerRecovery() {
 	b.backupFailed = false
 	q, index, err := b.session.ReadBackup()

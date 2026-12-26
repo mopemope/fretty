@@ -119,6 +119,7 @@ type Session struct {
 	SwitchID      uint64
 	RestartNotice *SwitchRequest
 	PackRestart   *PackRestart
+	SwitchDraft   *DraftState
 	BeforePreview *Performance
 	Clock         int
 	PlayView      bool             `json:"-"` // Keep the performance view across stream restarts.
@@ -180,11 +181,18 @@ func (s *Session) ResolveRig(slot RigRef) (Entry, RigSlotStatus) {
 	return Entry{}, RigSlotMissing
 }
 
+// DraftState transfers the editor and its comparison point together.
+type DraftState struct {
+	Draft        Draft
+	Saved        config.Preset
+	BackupFailed bool
+}
+
 // PackRestart transfers editor ownership only after the old stream has joined.
 type PackRestart struct {
+	DraftState
 	Fixture                   *Entry
-	Draft                     Draft
-	Saved, Base               config.Preset
+	Base                      config.Preset
 	Candidate                 *config.Preset
 	Kind                      string
 	Folder, Row, Stage        int

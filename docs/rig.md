@@ -26,6 +26,8 @@ Overwriting changes the Rig file’s hash. Reassign Library slots that report **
 
 When you open Library while holding a momentary MIDI switch, the new draft uses the switch's released setting. Release the pedal before previewing a Rig or a folder variant. Reverting restores the previous Amp sound and its **Unsaved** marker. If the original Amp has pending edits, choose Keep or Revert before quitting. To save those edits, revert first. Folder Variants also protects a pending Library draft.
 
+When preparing **v** or **p** from the Library list, **q** mutes and asks before discarding a draft. If a live fade is already underway, **q** mutes and waits for the switch result. Check the current Rig and press **q** again to quit. During Folder Variants preparation, use **m** to mute.
+
 Leave the device config's model_file empty for presets and Rigs. Use [configured folders](../README.md#configuration-paths) or pass a directory to limit scanning and saving.
 
 ```sh
@@ -43,6 +45,8 @@ The library stores search text, history, path hashes and a separate recoverable 
 If F5 finds a different set of library folders, the new library has its own Show. Release any held MIDI effect and retry F5 if prompted. For unsaved [Practice](practice.md) changes linked to a song, press **s** to save to the original Show before switching, **d** to discard on switching or **Esc** to stay in the original library.
 
 Each library has one recovery draft. If another session changes it, **No draft backup** means your edits are still in memory. Use **s** to save a valid Rig under a new name before leaving. Undo and discard preserve the other session's draft. If the draft changes while the recovery prompt is open, deleting it requires confirmation of the new draft.
+
+With **No draft backup**, applying the Rig or choosing Keep or Revert after a preview brings you back to the Library editor with your draft and undo history. Resolve the preview before quitting. Folder Variants keeps the same warning when you return to the list after a muted restart.
 
 In the `/` search field, type or paste a single line, browse matching history with ↑/↓ and press Enter to apply. Delete removes a selected query. Ctrl+Z and Ctrl+Y undo and redo deletions. Repeating a search protects that term from earlier deletions in the same tab.
 

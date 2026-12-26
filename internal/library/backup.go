@@ -38,6 +38,16 @@ func (s *Session) EnableBackup() {
 	s.backupPath = strings.TrimSuffix(path, ".json") + ".draft"
 }
 
+// BackupChanged checks the last known revision without adopting another
+// editor's file. A subsequent undo or discard must still use our revision.
+func (s *Session) BackupChanged() bool {
+	if s.backupPath == "" {
+		return false
+	}
+	data, err := readState(s.backupPath, backupLimit)
+	return err != nil || data == nil || sha256.Sum256(data) != s.backupBase
+}
+
 func (s *Session) ClearBackup() error {
 	if s.backupPath == "" {
 		return nil
