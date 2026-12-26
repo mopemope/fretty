@@ -60,6 +60,7 @@ var fxControls = [...][]fxControl{
 		{1, 20, "Compression above threshold"},
 		{1, 100, "How quickly compression starts"},
 		{10, 2000, "How quickly gain recovers"},
+		{hint: "Soften gain changes on low notes"},
 		{-12, 12, "Gain after compression"},
 	},
 	{

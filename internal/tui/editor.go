@@ -298,6 +298,9 @@ func (p panel) renderEdit(w int) (stage, summary, detail, keys string) {
 		}
 	} else if e.page < delayPage {
 		stage = page + " All"
+		if e.page == 2 && e.field == 2 && v.Gate.Hold < 3 {
+			detail = "Low notes break up? Try Hold 3–5 ms"
+		}
 	} else {
 		stage = p.fxComparisonLine(w, v.FX)
 		const switches = "F5 Next  1–3 FX  Space On/Off  "

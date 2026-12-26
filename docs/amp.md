@@ -79,7 +79,7 @@ Amp shows DLY (Delay), CMP (Compressor) and CHO (Chorus) when space allows. A fi
 | Effect | Controls | Try this |
 |---|---|---|
 | Digital Delay | Time 1–1500 ms, Feedback 0–95%, Mix 0–100%, Sync and Position | Start at 350 ms with 30% feedback and 25% mix. POST repeats the processed sound. PRE sends repeats through the stages together with the next note. |
-| Compressor | Threshold −60 to 0 dB, Ratio 1:1 to 20:1, Attack 1–100 ms, Release 10–2000 ms, Makeup ±12 dB | Start at −18 dB and 4:1. Increase Attack to let more of the pick through. Check levels before raising Makeup, which drives the following stages harder. |
+| Compressor | Threshold −60 to 0 dB, Ratio 1:1 to 20:1, Attack 1–100 ms, Release 10–2000 ms, Smooth on/off, Makeup ±12 dB | Start at −18 dB and 4:1. Increase Attack to let more of the pick through. Check levels before raising Makeup, which drives the following stages harder. |
 | Chorus | Rate 0.1–5 Hz, Depth, Mix and Width 0–100% | Start at 0.8 Hz, 40% depth and 30% mix. At 100% mix only the modulated signal remains. |
 
 **Keep Dry** leaves the direct signal at full level and adds repeats at the selected Mix. Use it to keep playing through the first repeat, even at 100% Mix. The sum can be louder, so leave headroom and check POST. With Keep Dry off, raising Mix reduces the direct level as before.
@@ -117,6 +117,8 @@ The graphs preview the settings even when the effect is off. They use no audio s
 On Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
 
 ### Gain reduction
+
+For a cleaner sustained bass note, select **Smooth** above Makeup and press →. It adds 2 ms smoothing to the gain reduction and may let more of a sharp attack through. Check POST and compare with ←. Smooth defaults to off and is saved with the Rig and Compressor presets.
 
 On Compressor, **GAIN REDUCTION** shows the strongest attenuation before Makeup since the previous meter update. The bar fills at 24 dB and the number can go higher. A reading of 10 dB means the compressor removed 10 dB. Watch POST separately for the final level. The silent demo has dry meters only.
 
@@ -156,7 +158,7 @@ On a Rig, press `e` until you reach Gate. Set Threshold just above the idle nois
 
 A closed gate ignores isolated one-sample spikes. Within three samples, one must reach Threshold and a second must reach the closing level. This can delay opening by up to two samples (42 µs at 48 kHz) for a qualifying pick. Very short isolated sounds may stay attenuated. The gate cannot remove hum while you play.
 
-- Increase Hold if low notes break up. Changing Hold uses the time already spent below the closing level.
+- If low notes break up with a short Hold, try 3–5 ms first. Increase it further if necessary. Changing Hold uses the time already spent below the closing level.
 - Increase Release for a longer fade after Hold. Shorten it for tighter stops.
 - Range sets the final attenuation. Try a smaller value if complete silence sounds abrupt. At 0 dB the signal passes unchanged while detection continues. Live Range changes blend over 5 ms.
 

@@ -88,3 +88,17 @@ func TestGateLearnBypassNotice(t *testing.T) {
 		t.Fatal("started in bypass")
 	}
 }
+
+func TestGateHoldTip(t *testing.T) {
+	p, _ := practiceScreen(t)
+	p.width, p.height = 38, 10
+	p.goPage(2)
+	p.field = 2
+	showKeys(&p, '=', '1', tea.KeyEnter)
+	panelView(t, p, "Hold  1 ms", "Try Hold 3–5 ms")
+	showKeys(&p, '=', '5', tea.KeyEnter)
+	panelView(t, p, "Hold  5 ms")
+	if _, _, tip, _ := p.renderEdit(36); tip != "" {
+		t.Fatal(tip)
+	}
+}

@@ -124,7 +124,7 @@ func (e editor) editNumber(v *dsp.Edit) numberField {
 			n := integer("Release ms", &c.Release)
 			n.step = 10
 			return n
-		case 5:
+		case 6:
 			return integer("Makeup dB", &c.Makeup)
 		}
 	case chorusPage:

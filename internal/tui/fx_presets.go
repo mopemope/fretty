@@ -79,7 +79,11 @@ func (e editor) presetSummary(f dsp.FX) string {
 		return fmt.Sprintf("%s %s %s FB%.1f%% M%.1f%%", on(d.Enabled), length, pos, 100*d.Feedback, 100*d.Mix)
 	case compressorPage:
 		c := f.Compressor
-		return fmt.Sprintf("%s %ddB %d:1 %d/%dms %+ddB", on(c.Enabled), c.Threshold, c.Ratio, c.Attack, c.Release, c.Makeup)
+		mode := on(c.Enabled)
+		if c.Smooth {
+			mode += " Smooth"
+		}
+		return fmt.Sprintf("%s %ddB %d:1 %d/%dms %+ddB", mode, c.Threshold, c.Ratio, c.Attack, c.Release, c.Makeup)
 	default:
 		h := f.Chorus
 		if h.Width > 0 {

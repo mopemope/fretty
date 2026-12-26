@@ -126,6 +126,8 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 			return adjust("Attack", &c.Attack, 1, " ms")
 		case 4:
 			return adjust("Release", &c.Release, 10, " ms")
+		case 5:
+			return toggle("Smooth", &c.Smooth)
 		default:
 			return adjust("Makeup", &c.Makeup, 1, " dB")
 		}
@@ -163,7 +165,7 @@ func (d *saveChanges) fx(a, b dsp.FX) {
 func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
 	a, b = a.WithDefaults(), b.WithDefaults()
 	// At 38×10 both comparison views have room for six changes.
-	// Combine the three switches only when a longer list would clip.
+	// Combine switches only when a longer list would clip.
 	compact := false
 	if e.page == delayPage && name == "" {
 		x, y := a.Delay, b.Delay
@@ -174,6 +176,11 @@ func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
 			}
 		}
 		compact = changes > 6
+	} else if e.page == compressorPage && name == "" {
+		x, y := a.Compressor, b.Compressor
+		compact = x.Enabled != y.Enabled && x.Smooth != y.Smooth &&
+			x.Threshold != y.Threshold && x.Ratio != y.Ratio && x.Attack != y.Attack &&
+			x.Release != y.Release && x.Makeup != y.Makeup
 	}
 	var switches []string
 	for field := range e.fieldCount() {
@@ -186,7 +193,7 @@ func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
 			label = "Manual time"
 		}
 		switch {
-		case compact && (field == 0 || field == 5 || field == 6):
+		case compact && (field == 0 || field == 5 || e.page == delayPage && field == 6):
 			if x != y {
 				change := "0→1"
 				if y == "OFF" {
@@ -194,7 +201,7 @@ func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
 				}
 				switches = append(switches, label+" "+change)
 			}
-			if field == 6 {
+			if field == 6 || e.page == compressorPage && field == 5 {
 				*d = append(*d, strings.Join(switches, "  "))
 			}
 		case e.page == delayPage && field == 3:

@@ -26,6 +26,7 @@ type Plan struct {
 	target                 atomic.Uint32
 	status                 atomic.Uint64
 	limited                atomic.Bool
+	meter                  mixMeter
 }
 
 func (t *Track) Prepare(ctx context.Context, s Settings, frame int) (*Plan, error) {
@@ -99,6 +100,7 @@ type Player struct {
 	attenuation  int
 }
 type Status struct {
+	Mix                                MixStatus
 	Frame, Speed, Lap                  int
 	Playing, Counting, Limited, Paused bool
 }
@@ -162,7 +164,7 @@ func (run *Plan) snapshot() Status {
 	return Status{
 		Frame: int(x & 0x3fffffff), Speed: int(x >> 32 & 255), Lap: int(x >> 40),
 		Playing: x&(1<<31) != 0, Counting: x&(1<<30) != 0,
-		Limited: run.limited.Load(), Paused: run.paused.Load(),
+		Mix: run.meter.snapshot(), Limited: run.limited.Load(), Paused: run.paused.Load(),
 	}
 }
 
@@ -230,8 +232,7 @@ func (b Block) Mix(left, right []float32) {
 		for i := 0; i < len(left) && p.attenuation < fadeFrames; i++ {
 			p.attenuation++
 			w := float32(fadeFrames-p.attenuation) / fadeFrames
-			left[i] = run.add(left[i], p.lastL*w)
-			right[i] = run.add(right[i], p.lastR*w)
+			left[i], right[i], _ = run.addStereo(left[i], right[i], p.lastL*w, p.lastR*w)
 		}
 		if run == nil && p.attenuation == fadeFrames {
 			p.Silence()
@@ -249,19 +250,29 @@ func (b Block) Mix(left, right []float32) {
 		p.lastL, p.lastR = l*run.volume, r*run.volume
 		p.attenuation = max(0, p.attenuation-1)
 		w := float32(fadeFrames-p.attenuation) / fadeFrames
-		left[i] = run.add(left[i], p.lastL*w)
-		right[i] = run.add(right[i], p.lastR*w)
+		x, y, limited := run.addStereo(left[i], right[i], p.lastL*w, p.lastR*w)
+		run.meter.observe(left[i], right[i], l*w, r*w, limited)
+		left[i], right[i] = x, y
+	}
+	if run.pos >= run.passes[run.index].length {
+		run.meter.publish()
 	}
 	run.publish()
 }
-func (run *Plan) add(x, y float32) float32 {
-	const ceiling float32 = 1 - 1.0/(1<<24)
-	if x > ceiling || x < -ceiling {
-		return x
-	}
-	z := max(-ceiling, min(ceiling, x+y))
-	if run != nil && z != x+y {
+
+func (run *Plan) addStereo(l, r, a, b float32) (float32, float32, bool) {
+	x, left := addTrack(l, a)
+	y, right := addTrack(r, b)
+	if run != nil && (left || right) {
 		run.limited.Store(true)
 	}
-	return z
+	return x, y, left || right
+}
+
+func addTrack(x, y float32) (float32, bool) {
+	if x > ceiling || x < -ceiling {
+		return x, false
+	}
+	z := max(-ceiling, min(ceiling, x+y))
+	return z, z != x+y
 }

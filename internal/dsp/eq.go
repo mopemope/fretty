@@ -3,6 +3,7 @@ package dsp
 import (
 	"fmt"
 	"math"
+	"slices"
 )
 
 type Band struct {
@@ -30,6 +31,8 @@ type biquad struct{ b0, b1, b2, a1, a2 float64 }
 type filters struct {
 	count    int
 	sections [6]biquad
+	// Only the first active section sees the raw bank input.
+	low Band
 }
 
 // Normalized RBJ biquads. Only called when building a control snapshot.
@@ -62,6 +65,12 @@ func (f *filters) add(b Band) error {
 	}
 	if !b.Enabled || b.DB == 0 && b.Kind != "low_cut" && b.Kind != "high_cut" {
 		return nil
+	}
+	if f.count == 0 && b.Hz <= 200 {
+		f.low = b
+	}
+	if b.Q > 1.5 {
+		f.low = Band{}
 	}
 	f.sections[f.count] = biquad{p.b0 / a0, p.b1 / a0, p.b2 / a0, p.a1 / a0, p.a2 / a0}
 	f.count++
@@ -96,11 +105,26 @@ func (b *bank) tick(v float64) float64 {
 	return v
 }
 
+// Use input history only for small edits to the first low-frequency
+// band. A different cascade, high resonance or gain jump uses the
+// ordinary transition with its unchanged prefix intact.
+func (f *filters) warmEdit(next *filters) bool {
+	a, b := f.low, next.low
+	return a.Enabled && b.Enabled && a.Kind == b.Kind && a.DB == b.DB &&
+		math.Abs(a.Hz-b.Hz) <= 10 && math.Abs(a.Q-b.Q) <= .1+1e-12 &&
+		f.count == next.count && f.sections[0] != next.sections[0] &&
+		slices.Equal(f.sections[1:f.count], next.sections[1:next.count])
+}
+
+const eqHistory = 480 // 10 ms at 48 kHz
+
 // Finish a transition before accepting the latest target. Never interpolate poles.
 type equalizer struct {
-	active, next bank
-	remaining    int
-	initialized  bool
+	active, next          bank
+	remaining             int
+	initialized           bool
+	history               [eqHistory]float32
+	write, valid, catchup int
 }
 
 // Keep a settled DC blocker across a short mute on a biased capture.
@@ -121,6 +145,9 @@ func (e *equalizer) startFade(f *filters) {
 		for i := 0; i < min(e.active.count, f.count) && e.active.sections[i] == f.sections[i]; i++ {
 			e.next.z[i] = e.active.z[i]
 		}
+		if e.valid == eqHistory && e.active.warmEdit(f) {
+			e.catchup = eqHistory
+		}
 		e.remaining = fadeSamples
 	}
 }
@@ -137,7 +164,18 @@ func (e *equalizer) process(x []float32, f *filters) bool {
 	}
 	for i, v := range x {
 		y := e.active.tick(float64(v))
-		if e.remaining > 0 {
+		// Replay at most two inputs per frame while the old bank stays
+		// audible. At distance one, the second input is this frame.
+		if e.catchup > 0 {
+			read := (e.write + eqHistory - e.catchup) % eqHistory
+			e.next.tick(float64(e.history[read]))
+			second := v
+			if e.catchup > 1 {
+				second = e.history[(read+1)%eqHistory]
+			}
+			e.next.tick(float64(second))
+			e.catchup--
+		} else if e.remaining > 0 {
 			e.remaining--
 			t := float64(e.remaining) / fadeSamples
 			y = t*y + (1-t)*e.next.tick(float64(v))
@@ -148,6 +186,13 @@ func (e *equalizer) process(x []float32, f *filters) bool {
 					e.startFade(f)
 				}
 			}
+		}
+		if e.active.low.Enabled {
+			e.history[e.write] = v
+			e.write = (e.write + 1) % eqHistory
+			e.valid = min(e.valid+1, eqHistory)
+		} else {
+			e.valid = 0
 		}
 		x[i] = float32(y)
 		if !finite(x[i]) {

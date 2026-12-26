@@ -270,3 +270,26 @@ func TestFXDirectSelectionAndFocus(t *testing.T) {
 		t.Fatal("new editor session should start on the switch")
 	}
 }
+
+func TestCompressorSmooth(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF5, '2', tea.KeyUp, tea.KeyUp, tea.KeyRight)
+	panelView(t, p, "Smooth  ON")
+	if !p.demoFX.Compressor.Smooth || p.demoFX.Compressor.Makeup != 0 {
+		t.Fatal(p.demoFX)
+	}
+	if !strings.Contains(p.presetSummary(p.demoFX), "Smooth") {
+		t.Fatal("preset missing mode")
+	}
+	sendHistoryKey(&p, 'z')
+	if p.demoFX.Compressor.Smooth {
+		t.Fatal("undo")
+	}
+	var d saveChanges
+	f := dsp.FX{Compressor: dsp.Compressor{Enabled: true, Threshold: -10, Ratio: 8, Attack: 3, Release: 30, Makeup: 4, Smooth: true}}
+	d.fxPage(p.editor, "", dsp.FX{}, f)
+	if len(d) != 6 || !strings.Contains(d[4], "Smooth") || !strings.Contains(d[5], "Makeup") {
+		t.Fatal(d)
+	}
+}

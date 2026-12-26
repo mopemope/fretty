@@ -19,6 +19,7 @@ type Compressor struct {
 	Attack    int  `json:"attack_ms"`
 	Release   int  `json:"release_ms"`
 	Makeup    int  `json:"makeup_db"`
+	Smooth    bool `json:"smooth,omitzero"`
 }
 
 type Chorus struct {
@@ -43,7 +44,7 @@ type Delay struct {
 // WithDefaults supplies starting points for the editor without changing a saved Rig.
 func (f FX) WithDefaults() FX {
 	if f.Compressor == (Compressor{}) {
-		f.Compressor = Compressor{false, -18, 4, 10, 120, 0}
+		f.Compressor = Compressor{Threshold: -18, Ratio: 4, Attack: 10, Release: 120}
 	}
 	if f.Chorus == (Chorus{}) {
 		f.Chorus = Chorus{Rate: .8, Depth: 40, Mix: .3}
@@ -142,11 +143,21 @@ func (f FX) warmup(bpm int) int {
 	return n
 }
 
-type compressorParams struct{ threshold, exponent, attack, release, makeup float64 }
+type compressorParams struct {
+	threshold, exponent, attack, release, makeup float64
+	smooth                                       float64
+}
+
+// 2 ms low-pass on gain reduction, with no peak hold or audio lookahead.
+var reductionPole = -math.Expm1(-1.0 / (48 * 2))
 
 func (c Compressor) compile() compressorParams {
+	smooth := 0.0
+	if c.Smooth {
+		smooth = 1
+	}
 	return compressorParams{linear(float64(c.Threshold)), 1/float64(c.Ratio) - 1,
-		-math.Expm1(-1 / (48 * float64(c.Attack))), -math.Expm1(-1 / (48 * float64(c.Release))), linear(float64(c.Makeup))}
+		-math.Expm1(-1 / (48 * float64(c.Attack))), -math.Expm1(-1 / (48 * float64(c.Release))), linear(float64(c.Makeup)), smooth}
 }
 
 // Only the processing thread touches samples. The control thread copies
@@ -201,13 +212,13 @@ func (r *fxRamp) next() float64 {
 }
 
 type fxState struct {
-	live, refill    bool
-	activeComp      compressorParams
-	compMix, makeup fxRamp
-	reduction, peak float64
-	pre             delayState
-	post            [2]delayState
-	chorus          [2]chorusState
+	live, refill               bool
+	activeComp                 compressorParams
+	compMix, makeup, smoothMix fxRamp
+	reduction, smoothed, peak  float64
+	pre                        delayState
+	post                       [2]delayState
+	chorus                     [2]chorusState
 }
 
 func (s *fxState) compress(x []float32, enabled bool, p compressorParams) {
@@ -225,6 +236,7 @@ func (s *fxState) compress(x []float32, enabled bool, p compressorParams) {
 	}
 	s.compMix.set(target, s.live)
 	s.makeup.set(p.makeup, s.live && s.compMix.value > 0)
+	s.smoothMix.set(p.smooth, s.live && s.compMix.value > 0)
 	for i, v := range x {
 		// Peak detector, hard knee. Smooth gain reduction independently of makeup.
 		reduction := 0.
@@ -236,11 +248,20 @@ func (s *fxState) compress(x []float32, enabled bool, p compressorParams) {
 			k = p.attack
 		}
 		s.reduction += (reduction - s.reduction) * k
+		// Keep the original detector independent of the optional pole.
+		// Fade mode changes in gain space, including the reduction meter.
+		reduction = s.reduction
+		if w := s.smoothMix.next(); w > 0 {
+			s.smoothed += (reduction - s.smoothed) * reductionPole
+			reduction += w * (s.smoothed - reduction)
+		} else {
+			s.smoothed = reduction
+		}
 		mix := s.compMix.next()
-		s.peak = max(s.peak, mix*s.reduction)
-		x[i] = v * float32(1+mix*((1-s.reduction)*s.makeup.next()-1))
+		s.peak = max(s.peak, mix*reduction)
+		x[i] = v * float32(1+mix*((1-reduction)*s.makeup.next()-1))
 		if !enabled && s.compMix.left == 0 {
-			s.reduction = 0
+			s.reduction, s.smoothed = 0, 0
 			return
 		}
 	}
@@ -393,8 +414,10 @@ const (
 
 type chorusState struct {
 	tapHistory
-	depth, width fxRamp
-	phase, step  float64
+	width            fxRamp
+	depth, nextDepth float64
+	depthFade        int
+	phase, step      float64
 }
 
 func (s *chorusState) process(x, buf []float32, h Chorus, live, right bool) {
@@ -410,8 +433,11 @@ func (s *chorusState) process(x, buf []float32, h Chorus, live, right bool) {
 		mix = 0
 	}
 	s.setMix(mix, live)
+	depth := float64(h.Depth) * .01 * chorusExcursion
 	if h.Enabled {
-		s.depth.set(float64(h.Depth)*.01*chorusExcursion, s.valid > 0)
+		if s.valid == 0 || s.filling {
+			s.depth = depth
+		}
 		if right {
 			s.width.set(float64(h.Width)*.01, s.valid > 0)
 		}
@@ -422,13 +448,21 @@ func (s *chorusState) process(x, buf []float32, h Chorus, live, right bool) {
 		if s.filling && s.valid >= chorusCenter+chorusExcursion {
 			s.filled(mix)
 		}
-		// 12 ms centre, up to ±8 ms. Interpolate adjacent samples at the fractional tap.
-		offset := s.depth.next() * math.Sin(s.phase)
-		wet := s.tap(buf, chorusCenter+offset)
-		// Blend the right channel's own two taps. Changing Width
-		// never sweeps the delay head or feeds left audio into right.
-		if w := float32(s.width.next()); w > 0 && offset != 0 {
-			wet = wet*(1-w) + s.tap(buf, chorusCenter-offset)*w
+		// Ramping depth itself can move the read head faster than
+		// playback. Fade two taps sharing one LFO and the same history.
+		// Finish a fade before taking the latest target, even mid-block.
+		if h.Enabled && s.depthFade == 0 && s.depth != depth {
+			s.nextDepth, s.depthFade = depth, fadeSamples
+		}
+		lfo, width := math.Sin(s.phase), float32(s.width.next())
+		wet := s.modulated(buf, s.depth*lfo, width)
+		if s.depthFade > 0 {
+			s.depthFade--
+			k := float32(s.depthFade) / fadeSamples
+			wet = wet*k + s.modulated(buf, s.nextDepth*lfo, width)*(1-k)
+			if s.depthFade == 0 {
+				s.depth = s.nextDepth
+			}
 		}
 		s.phase += s.step
 		if s.phase >= 2*math.Pi {
@@ -442,6 +476,16 @@ func (s *chorusState) process(x, buf []float32, h Chorus, live, right bool) {
 			break
 		}
 	}
+}
+
+// Both taps belong to this channel. Width never mixes the left input
+// into the right or changes either read position.
+func (s *chorusState) modulated(buf []float32, offset float64, width float32) float32 {
+	wet := s.tap(buf, chorusCenter+offset)
+	if width > 0 && offset != 0 {
+		wet = wet*(1-width) + s.tap(buf, chorusCenter-offset)*width
+	}
+	return wet
 }
 
 func (s *chorusState) tap(buf []float32, delay float64) float32 {

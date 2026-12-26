@@ -354,3 +354,17 @@ func TestPracticeRejectedPitchKeepsPlayback(t *testing.T) {
 		m.stop()
 	}
 }
+
+func TestPracticeLevels(t *testing.T) {
+	m := practice.MixStatus{Frames: 4800, TrackDB: -27, FreePercent: 5}
+	if v := practiceLevels(-8, -18, m); !strings.Contains(v, "5% free · Try T-27 dB") {
+		t.Fatal(v)
+	}
+	if v := practiceLevels(-8, -28, m); strings.Contains(v, "Try") {
+		t.Fatal(v)
+	}
+	m.LowerGuitar = true
+	if v := practiceLevels(-8, -18, m); !strings.Contains(v, "Lower guitar") {
+		t.Fatal(v)
+	}
+}

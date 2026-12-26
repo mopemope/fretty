@@ -142,6 +142,7 @@ threshold_db = -18
 ratio = 4
 attack_ms = 10
 release_ms = 120
+smooth = false # optional extra smoothing of gain reduction
 makeup_db = 0
 
 [fx.chorus]

@@ -499,11 +499,17 @@ func (p panel) practiceLines(w int, state string) []string {
 		status = "CLIP " + clip
 	} else if v.Limited {
 		status = "LIMIT"
+		if v.Mix.Frames > 0 {
+			status = fmt.Sprintf("LIMIT %.2f%%", 100*float64(v.Mix.LimitedFrames)/float64(v.Mix.Frames))
+			if v.Mix.LimitedFrames > 0 && v.Mix.LimitedFrames*10000 < v.Mix.Frames {
+				status = "LIMIT <0.01%"
+			}
+		}
 	}
 	lines = append(lines, cleanLabel(m.track.Name), fmt.Sprintf("%s / %s  %s", frameTime(pos), frameTime(m.track.Len()), status),
 		fmt.Sprintf("A%s B%s %s z/x %+dst", frameTime(s.A), frameTime(s.B), on(s.Loop), s.Transpose),
 		fmt.Sprintf("%d%%  +%d%%/lap  %d BPM  Count %s", speed, s.Step, s.BPM, on(s.CountIn)),
-		fmt.Sprintf("Guitar %+d dB  Track %+d dB", p.output, s.Volume))
+		practiceLevels(p.output, s.Volume, v.Mix))
 	if m.options {
 		var slots []string
 		for i, slot := range m.sections {
@@ -524,6 +530,19 @@ func (p panel) practiceLines(w int, state string) []string {
 		}
 	}
 	return append(lines, hint)
+}
+
+func practiceLevels(guitar, track int, m practice.MixStatus) string {
+	switch {
+	case m.LowerGuitar:
+		return fmt.Sprintf("Guitar %+d Track %+d · Lower guitar", guitar, track)
+	case m.Frames > 0 && m.TrackDB < track:
+		return fmt.Sprintf("G%+d T%+d  %d%% free · Try T%+d dB", guitar, track, m.FreePercent, m.TrackDB)
+	case m.Frames > 0:
+		return fmt.Sprintf("Guitar %+d Track %+d dB · %d%% free", guitar, track, m.FreePercent)
+	default:
+		return fmt.Sprintf("Guitar %+d dB  Track %+d dB", guitar, track)
+	}
 }
 
 func practiceDelayHint(d dsp.Delay, bpm100, session int, playing bool) string {
