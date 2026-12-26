@@ -38,6 +38,8 @@ You can tune while muted. `u` turns on dry monitoring. If the display says **No 
 
 At 80×22 or larger, the tuner shows the target note, measured note and adjustment side by side in large characters. An up arrow means raise the pitch, a down arrow means lower it, and a check mark confirms stable tuning. A question mark means check the selected string or lock a target. Choose compact density to keep the small layout.
 
+In Guide or with a string locked, **3/6** means three different strings have reached OK in this session. Wider layouts mark them with ✓. The count tracks past confirmations. Watch the live gauge when rechecking a string. Changing the tuning set or A4, or leaving Tuner, clears progress. Confirming the D2 shortcut outside Drop D clears the sixth string’s mark. Just outside the accepted range, **Fine tune ↑** or **↓** indicates which way to adjust.
+
 The tuner checks for new readings about every 33 ms. The meters refresh every 100 ms. The detector reduces broadband noise before estimating pitch. This leaves the input meter and the sound you hear unchanged.
 
 If you enter while recording, a successful save appears in the title for three seconds. Saving and failure notices stay visible until the status changes. Press `?` to scroll through the last recording paths and any error, including a failed half of a Mix+DI take.

@@ -25,6 +25,7 @@ type Chorus struct {
 	Enabled bool    `json:"enabled"`
 	Rate    float64 `json:"rate_hz"`
 	Depth   int     `json:"depth_percent"`
+	Width   int     `json:"width_percent,omitzero"`
 	Mix     float32 `json:"mix"`
 }
 
@@ -35,6 +36,8 @@ type Delay struct {
 	Feedback float32 `json:"feedback"`
 	Mix      float32 `json:"mix"`
 	Pre      bool    `json:"pre"`
+	KeepDry  bool    `json:"keep_dry,omitzero"`
+	Trails   bool    `json:"trails,omitzero"`
 }
 
 // WithDefaults supplies starting points for the editor without changing a saved Rig.
@@ -43,7 +46,7 @@ func (f FX) WithDefaults() FX {
 		f.Compressor = Compressor{false, -18, 4, 10, 120, 0}
 	}
 	if f.Chorus == (Chorus{}) {
-		f.Chorus = Chorus{false, .8, 40, .3}
+		f.Chorus = Chorus{Rate: .8, Depth: 40, Mix: .3}
 	}
 	if f.Delay == (Delay{}) {
 		f.Delay = Delay{TimeMS: 350, Feedback: .3, Mix: .25}
@@ -57,8 +60,8 @@ func (f FX) Validate() error {
 	if c.Threshold < -60 || c.Threshold > 0 || c.Ratio < 1 || c.Ratio > 20 || c.Attack < 1 || c.Attack > 100 || c.Release < 10 || c.Release > 2000 || c.Makeup < -12 || c.Makeup > 12 {
 		return errors.New("invalid compressor threshold, ratio, attack, release or makeup")
 	}
-	if !(h.Rate >= .1 && h.Rate <= 5) || h.Depth < 0 || h.Depth > 100 || !finite(h.Mix) || h.Mix < 0 || h.Mix > 1 {
-		return errors.New("invalid chorus rate, depth or mix")
+	if !(h.Rate >= .1 && h.Rate <= 5) || h.Depth < 0 || h.Depth > 100 || h.Width < 0 || h.Width > 100 || !finite(h.Mix) || h.Mix < 0 || h.Mix > 1 {
+		return errors.New("invalid chorus rate, depth, width or mix")
 	}
 	if d.TimeMS < 1 || d.TimeMS > 1500 || !finite(d.Feedback) || d.Feedback < 0 || d.Feedback > .95 || !finite(d.Mix) || d.Mix < 0 || d.Mix > 1 {
 		return errors.New("invalid delay time, feedback or mix")
@@ -270,7 +273,9 @@ func (h *tapHistory) push(buf []float32, v float32) {
 
 type delayState struct {
 	tapHistory
-	mix, feedback           fxRamp
+	mix, dryCut, feedback   fxRamp
+	trails                  bool
+	quiet                   int
 	tap, nextTap, remaining int
 }
 
@@ -282,14 +287,22 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 		*s = delayState{}
 		return true
 	}
-	mix := d.Mix
-	if !enabled {
-		mix = 0
-	}
-	s.mix.set(float64(mix), live)
+	// Use the outgoing side's controls when A/B switches to a disabled
+	// delay. Moving between PRE and POST always fades out the old route.
+	tail := !d.Enabled && s.trails && s.mix.target > 0
+	dryCut := 0.
 	if enabled {
+		s.trails, s.quiet = d.Trails, 0
+		s.mix.set(float64(d.Mix), live)
+		if !d.KeepDry {
+			dryCut = float64(d.Mix)
+		}
 		s.feedback.set(float64(d.Feedback), s.tap != 0)
+	} else if !tail {
+		s.trails = false
+		s.mix.set(0, live)
 	}
+	s.dryCut.set(dryCut, live)
 	if s.tap == 0 {
 		s.tap = frames
 	}
@@ -308,14 +321,30 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 				s.tap = s.nextTap
 			}
 		}
-		echo := v + wet*float32(s.feedback.next())
+		input := v
+		if tail {
+			input = 0
+		}
+		echo := input + wet*float32(s.feedback.next())
 		if !finite(echo) {
 			return false
 		}
 		s.push(buf, echo)
 		w := float32(s.mix.next())
-		x[i] = v*(1-w) + wet*w
-		if !enabled && s.mix.left == 0 {
+		x[i] = v*(1-float32(s.dryCut.next())) + wet*w
+		if tail {
+			// Once a complete tap is below -140 dBFS, nothing louder
+			// remains in the feedback loop. Finish any pending fades.
+			if s.remaining != 0 || math.Abs(float64(echo)) > 1e-7 {
+				s.quiet = 0
+			} else {
+				s.quiet++
+			}
+			if s.quiet < s.tap || s.dryCut.left != 0 {
+				continue
+			}
+		}
+		if !enabled && (tail || s.mix.left == 0) {
 			*s = delayState{}
 			break
 		}
@@ -330,11 +359,11 @@ const (
 
 type chorusState struct {
 	tapHistory
-	mix, depth  fxRamp
-	phase, step float64
+	mix, depth, width fxRamp
+	phase, step       float64
 }
 
-func (s *chorusState) process(x, buf []float32, h Chorus, live bool) {
+func (s *chorusState) process(x, buf []float32, h Chorus, live, right bool) {
 	if !h.Enabled && s.mix.value == 0 && s.valid == 0 {
 		return
 	}
@@ -349,14 +378,20 @@ func (s *chorusState) process(x, buf []float32, h Chorus, live bool) {
 	s.mix.set(float64(mix), live)
 	if h.Enabled {
 		s.depth.set(float64(h.Depth)*.01*chorusExcursion, s.valid > 0)
+		if right {
+			s.width.set(float64(h.Width)*.01, s.valid > 0)
+		}
 		s.step = 2 * math.Pi * h.Rate / 48000
 	}
 	for i, v := range x {
 		// 12 ms centre, up to ±8 ms. Interpolate adjacent samples at the fractional tap.
-		delay := chorusCenter + s.depth.next()*math.Sin(s.phase)
-		n := int(delay)
-		f := float32(delay - float64(n))
-		wet := s.read(buf, n)*(1-f) + s.read(buf, n+1)*f
+		offset := s.depth.next() * math.Sin(s.phase)
+		wet := s.tap(buf, chorusCenter+offset)
+		// Blend the right channel's own two taps. Changing Width
+		// never sweeps the delay head or feeds left audio into right.
+		if w := float32(s.width.next()); w > 0 && offset != 0 {
+			wet = wet*(1-w) + s.tap(buf, chorusCenter-offset)*w
+		}
 		s.phase += s.step
 		if s.phase >= 2*math.Pi {
 			s.phase -= 2 * math.Pi
@@ -369,4 +404,10 @@ func (s *chorusState) process(x, buf []float32, h Chorus, live bool) {
 			break
 		}
 	}
+}
+
+func (s *chorusState) tap(buf []float32, delay float64) float32 {
+	n := int(delay)
+	f := float32(delay - float64(n))
+	return s.read(buf, n)*(1-f) + s.read(buf, n+1)*f
 }

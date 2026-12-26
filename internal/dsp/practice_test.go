@@ -67,3 +67,26 @@ func TestPracticeDelayBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestPracticeStereoChorusDelay(t *testing.T) {
+	// Opposite chorus taps at frame 12000 must both repeat 32000 frames
+	// later at 90 BPM, even though the session tempo is 120 BPM.
+	for _, block := range []int{127, 512} {
+		m := fxProcessor(t, FX{
+			Chorus: Chorus{Enabled: true, Rate: 1, Depth: 100, Mix: 1, Width: 100},
+			Delay:  Delay{Enabled: true, Sync: "1/4", TimeMS: 10, Mix: 1},
+		})
+		m.SetDelayTempo(120)
+		l, r := make([]float32, 44001), make([]float32, 44001)
+		l[12000-960], l[12000-192] = .25, .75
+		for i := 0; i < len(l); i += block {
+			end := min(i+block, len(l))
+			if ok, muted, _ := m.ProcessPracticeGuitar(l[i:end], r[i:end], 0, PracticeTempo{BPM100: 9000}); !ok || muted {
+				t.Fatal("render")
+			}
+		}
+		if l[44000] != .25 || r[44000] != .75 {
+			t.Fatal(block, l[44000], r[44000])
+		}
+	}
+}

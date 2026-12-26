@@ -157,7 +157,8 @@ type chain struct {
 	pitchStarted         bool
 	pitchFade, pitchWait int
 	mixer                *branchMixer
-	right                *rightChannel
+	right                rightChannel
+	stereoPost           bool
 	stereoIR             bool
 	splitAt              int
 	gate                 gateSwitch
@@ -254,10 +255,7 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	c := &chain{splitAt: split}
 	var probe *chain
 	if r.Mixer != nil && r.Mixer.ShouldAlign() {
-		probe = &chain{right: &rightChannel{}}
-	}
-	if split < len(r.Blocks) {
-		c.right = &rightChannel{}
+		probe = &chain{}
 	}
 	remaining := partitionBudget
 	seen := map[string]bool{}
@@ -351,7 +349,6 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 				if index != len(r.Blocks)-1 {
 					return nil, fmt.Errorf("%q: move the stereo IR to the final stage", b.ID)
 				}
-				c.right = &rightChannel{}
 				s.second = &irChannel{ir: build(taps[1])}
 			}
 			if len(taps) == 2 {
@@ -528,19 +525,37 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	if mixer != nil && !mixer.process(left, right) {
 		return false
 	}
+	// Serial rigs stay mono through the final stage. Once either post
+	// effect is prepared, maintain both histories even at Width zero so
+	// live edits cannot lose an existing repeat or restart master EQ.
+	if c.splitAt == len(c.stages) && !c.stereoIR && right != nil {
+		if !c.stereoPost {
+			if p.buffers.chorus[0] == nil && p.buffers.post[0] == nil {
+				c.fx.live = !c.muted && !c.dryFX
+				if !c.master.process(left, &p.master) {
+					return false
+				}
+				copy(right, left)
+				return true
+			}
+			c.right.master = c.master
+			c.stereoPost = true
+		}
+		copy(right, left)
+	}
 	if !c.muted && !c.dryFX {
 		for i, x := range [2][]float32{left, right} {
 			if x == nil {
 				break
 			}
-			c.fx.chorus[i].process(x, p.buffers.chorus[i], p.FX.Chorus, c.fx.live)
+			c.fx.chorus[i].process(x, p.buffers.chorus[i], p.FX.Chorus, c.fx.live, i == 1)
 			if !taps.process(&c.fx.post[i], x, p.buffers.post[i], d, d.Enabled && !d.Pre, c.fx.live) {
 				return false
 			}
 		}
 		c.fx.live = true
 	}
-	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
+	return c.master.process(left, &p.master) && (right == nil || c.right.master.process(right, &p.master))
 }
 
 func (s *stage) processWet(x, right, dry []float32, b *BlockEdit, a *blockParams, muted bool) bool {

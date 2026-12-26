@@ -224,3 +224,19 @@ func TestFXControls(t *testing.T) {
 		panelView(t, p, "Stages → Chorus ON → Delay OFF")
 	}
 }
+
+func TestDelayOutputSwitches(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 100, 28
+	showKeys(&p, tea.KeyF5, 'a', tea.KeyUp, tea.KeyUp, tea.KeyRight, tea.KeyUp, tea.KeyRight)
+	panelView(t, p, "Keep Dry  ON", "Trails  ON")
+	if d := p.demoFX.Delay; d.Enabled || !d.KeepDry || !d.Trails {
+		t.Fatal(d)
+	}
+	showKeys(&p, 'w', 'w')
+	panelView(t, p, "Keep Dry", "Trails")
+	showKeys(&p, 'a')
+	if d := p.demoFX.Delay; d.KeepDry || d.Trails {
+		t.Fatal(d)
+	}
+}

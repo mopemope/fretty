@@ -70,7 +70,7 @@ func TestStageRamp(t *testing.T) {
 func TestStageRampStereo(t *testing.T) {
 	for _, merged := range []bool{false, true} {
 		s := stage{input: 1, correction: 1, merged: merged, ir: newFIR([]float32{.5}), second: &irChannel{ir: newFIR([]float32{.5})}}
-		c := chain{stages: []stage{s}, right: &rightChannel{}, splitAt: 0}
+		c := chain{stages: []stage{s}, splitAt: 0}
 		var p plan
 		var l, r [64]float32
 		run := func(gain, mix float32) {

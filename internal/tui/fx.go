@@ -100,6 +100,10 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 			return percent("Feedback", &a.Feedback)
 		case 4:
 			return percent("Mix", &a.Mix)
+		case 5:
+			return toggle("Keep Dry", &a.KeepDry)
+		case 6:
+			return toggle("Trails", &a.Trails)
 		default:
 			if d != 0 {
 				a.Pre = d < 0
@@ -140,8 +144,10 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 			return fmt.Sprintf("Rate  %.1f Hz", h.Rate)
 		case 2:
 			return adjust("Depth", &h.Depth, 1, "%")
-		default:
+		case 3:
 			return percent("Mix", &h.Mix)
+		default:
+			return adjust("Width", &h.Width, 1, "%")
 		}
 	}
 }
@@ -156,6 +162,20 @@ func (d *saveChanges) fx(a, b dsp.FX) {
 // stored milliseconds even when Sync overrides the audible delay time.
 func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
 	a, b = a.WithDefaults(), b.WithDefaults()
+	// At 38×10 both comparison views have room for six changes.
+	// Combine the three switches only when a longer list would clip.
+	compact := false
+	if e.page == delayPage && name == "" {
+		x, y := a.Delay, b.Delay
+		changes := 0
+		for _, changed := range []bool{x.Enabled != y.Enabled, x.Sync != y.Sync, x.TimeMS != y.TimeMS, x.Feedback != y.Feedback, x.Mix != y.Mix, x.Pre != y.Pre, x.KeepDry != y.KeepDry, x.Trails != y.Trails} {
+			if changed {
+				changes++
+			}
+		}
+		compact = changes > 6
+	}
+	var switches []string
 	for field := range e.fieldCount() {
 		e.field = field
 		label, x, _ := strings.Cut(e.fxParameter(&a, 0), "  ")
@@ -166,6 +186,17 @@ func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
 			label = "Manual time"
 		}
 		switch {
+		case compact && (field == 0 || field == 5 || field == 6):
+			if x != y {
+				change := "0→1"
+				if y == "OFF" {
+					change = "1→0"
+				}
+				switches = append(switches, label+" "+change)
+			}
+			if field == 6 {
+				*d = append(*d, strings.Join(switches, "  "))
+			}
 		case e.page == delayPage && field == 3:
 			d.addFXValue(label, float64(a.Delay.Feedback)*100, float64(b.Delay.Feedback)*100, "%", 1)
 		case e.page == delayPage && field == 4:
