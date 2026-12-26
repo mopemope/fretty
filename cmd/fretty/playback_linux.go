@@ -18,6 +18,8 @@ import (
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/recording"
+	"github.com/mopemope/fretty/internal/toneplan"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 const setupCGO = true
@@ -120,4 +122,18 @@ func takeControls(ctx context.Context, fd int, w io.Writer, sink string, p *reco
 		}
 	}
 	return nil
+}
+
+func compareTakes(cfg config.Config, out io.Writer) error {
+	ctx, cancel := signal.NotifyContext(context.Background(), stopSignals()...)
+	defer cancel()
+	return tui.RunTakes(ctx, os.Stdin, out, cfg, func(s toneplan.Reamp, blind, match bool) error {
+		if cfg.SourcePath == "" {
+			return errors.New("Configure audio before playback")
+		}
+		if cfg.ModelFile != "" {
+			return errors.New("Clear model_file before playback")
+		}
+		return audio.RunReamp(ctx, cfg.Audio, os.Stdin, out, s, blind, match)
+	})
 }

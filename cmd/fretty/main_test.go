@@ -840,3 +840,18 @@ func TestDoctorOffline(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestRecordingCompareCLI(t *testing.T) {
+	for _, tail := range []string{"", "--config config.json", "--config", "--blind", "--config --blind", "--file x", "--config x extra"} {
+		args := append([]string{"recording", "compare"}, strings.Fields(tail)...)
+		var stderr bytes.Buffer
+		code := runCLI(args, io.Discard, &stderr, nil)
+		if tail == "" || tail == "--config config.json" {
+			if code != 1 || !strings.Contains(stderr.String(), "terminal") {
+				t.Fatal(tail, code, stderr.String())
+			}
+		} else if code != 2 {
+			t.Fatal(tail, code)
+		}
+	}
+}

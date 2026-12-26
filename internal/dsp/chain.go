@@ -149,6 +149,7 @@ type rightChannel struct {
 type chain struct {
 	fx                   fxState
 	tempo                int
+	practice             PracticeTempo
 	dryFX                bool
 	bypassDelay          laneState
 	muted                bool
@@ -454,6 +455,12 @@ func (m *Mono) wet(x, right []float32, p *plan) bool {
 			return false
 		}
 		x = x[n:]
+		if t := &m.chain.practice; len(x) > 0 && t.ChangeAt > 0 {
+			t.ChangeAt -= n
+			if t.ChangeAt <= 0 {
+				*t = PracticeTempo{BPM100: t.Next100}
+			}
+		}
 	}
 	if peak := m.chain.fx.peak; peak > 0 {
 		m.publishReduction(peak)
@@ -467,12 +474,12 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		return false
 	}
 	d := p.FX.Delay
-	frames := d.Frames(c.tempo)
+	taps := c.practice.taps(d, c.tempo)
 	if c.muted || c.dryFX {
 		c.fx = fxState{}
 	} else {
 		c.fx.compress(left, p.FX.Compressor.Enabled, p.comp)
-		if !c.fx.pre.process(left, p.buffers.pre, d, frames, d.Enabled && d.Pre, c.fx.live) {
+		if !taps.process(&c.fx.pre, left, p.buffers.pre, d, d.Enabled && d.Pre, c.fx.live) {
 			return false
 		}
 	}
@@ -542,7 +549,7 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 				break
 			}
 			c.fx.chorus[i].process(x, p.buffers.chorus[i], p.FX.Chorus, c.fx.live, i == 1)
-			if !c.fx.post[i].process(x, p.buffers.post[i], d, frames, d.Enabled && !d.Pre, c.fx.live) {
+			if !taps.process(&c.fx.post[i], x, p.buffers.post[i], d, d.Enabled && !d.Pre, c.fx.live) {
 				return false
 			}
 		}

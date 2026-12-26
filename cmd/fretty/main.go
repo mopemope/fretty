@@ -32,6 +32,7 @@ const usage = `Usage:
   fretty profile undo
   fretty profile clear --yes
   fretty recording list [--limit N]
+  fretty recording compare [--config PATH]  (terminal, offline until p)
   fretty recording select-di
   fretty recording clear-di
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
@@ -131,6 +132,29 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		return runProfile(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "recording" {
+		if len(args) > 1 && args[1] == "compare" {
+			path := ""
+			if len(args) == 4 && args[2] == "--config" && strings.TrimSpace(args[3]) != "" && !strings.HasPrefix(args[3], "--") {
+				path = args[3]
+			} else if len(args) != 2 {
+				fmt.Fprintln(stderr, "fretty recording compare [--config PATH]")
+				return 2
+			}
+			out, ok := stdout.(*os.File)
+			if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
+				fmt.Fprintln(stderr, "recording compare requires a terminal on stdin and stdout")
+				return 1
+			}
+			cfg, err := optionalConfig(path)
+			if err == nil {
+				err = compareTakes(cfg, out)
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 0
+		}
 		if len(args) == 2 && (args[1] == "select-di" || args[1] == "clear-di") {
 			var err error
 			if args[1] == "select-di" {
@@ -175,7 +199,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			args = args[:4]
 		}
 		if len(args) != 4 || args[1] != "play" || args[2] != "--file" || strings.TrimSpace(args[3]) == "" {
-			fmt.Fprintln(stderr, "fretty recording list [--limit N]\nfretty recording select-di\nfretty recording clear-di\nfretty recording play --file PATH [--config PATH]")
+			fmt.Fprintln(stderr, "fretty recording list [--limit N]\nfretty recording compare [--config PATH]\nfretty recording select-di\nfretty recording clear-di\nfretty recording play --file PATH [--config PATH]")
 			return 2
 		}
 		if err := playRecording(args[3], path, stdout); err != nil {
