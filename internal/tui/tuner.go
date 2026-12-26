@@ -91,6 +91,22 @@ func (p *panel) selectTarget(target int) {
 	p.resetTunerHistory()
 }
 
+// Start at the low string in automatic modes and after the independent
+// D2 shortcut. A numbered lock continues toward the high strings.
+func (d tunerDisplay) nextUnchecked() int {
+	n := max(1, d.target)
+	for range 6 {
+		n--
+		if n == 0 {
+			n = 6
+		}
+		if d.confirmed&(1<<(n-1)) == 0 {
+			return n
+		}
+	}
+	return 0
+}
+
 func (p *panel) adjustReference(key string) {
 	a4 := tuner.DefaultA4
 	switch key {
@@ -500,7 +516,20 @@ func (p panel) tunerLines(w int, state string) []string {
 		}
 		lines = append(lines, center(compact))
 	} else if len(lines)+3 <= p.height {
-		lines = append(lines, center(f6+" 0 Chromatic 1–6 "+lock), center(shortcuts))
+		targets := f6 + " 0 Chromatic 1–6 " + lock
+		next := p.nextUnchecked()
+		action := "Backspace Reset"
+		if next == p.target && next != 0 {
+			action = fmt.Sprintf("Last S%d", next)
+		} else if next != 0 {
+			action = fmt.Sprintf("Tab S%d", next)
+		}
+		if ansi.StringWidth(targets+" "+action) <= w {
+			targets += " " + action
+		} else if p.target != dropD {
+			targets = "F6 0 Chromatic 1–6 " + action
+		}
+		lines = append(lines, center(targets), center(shortcuts))
 	}
 	return append(lines, center(keys))
 }

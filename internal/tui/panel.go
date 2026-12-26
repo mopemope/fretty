@@ -39,6 +39,7 @@ type panel struct {
 	fxMenu      *fxPresetMenu
 	pairs       fxPairs
 	fxView      fxView
+	fxFields    [len(fxNames)]int
 	fxPresetState
 
 	number            *numberEntry
@@ -1002,6 +1003,17 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "d":
 				p.selectTarget(dropD)
 				return p, nil
+			case "tab":
+				if next := p.nextUnchecked(); !msg.IsRepeat && next != 0 {
+					p.selectTarget(next)
+				}
+				return p, nil
+			case "backspace":
+				if !msg.IsRepeat {
+					p.confirmed = 0
+					p.resetTunerHistory()
+				}
+				return p, nil
 			case "f7", "f8", "f9":
 				if !msg.IsRepeat {
 					p.adjustReference(key)
@@ -1064,6 +1076,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if p.page >= delayPage && p.canEditFX() {
 				switch key {
+				case "1", "2", "3":
+					if !msg.IsRepeat {
+						p.goPage(delayPage + int(key[0]-'1'))
+					}
+					return p, nil
 				case "w":
 					if !msg.IsRepeat {
 						p.fxView = (p.fxView + 1) % 3
