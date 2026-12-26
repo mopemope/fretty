@@ -32,17 +32,13 @@ func PracticeLeadIn(bpm, percent int, meter string) []float32 {
 		return nil
 	}
 	beat := float64(beatUnits) * 100 / float64(bpm*percent)
-	// BPM always denotes quarter notes. Accent both groups of three eighths.
-	beats, group := 4, 4
-	switch meter {
-	case "3/4":
-		beats, group = 3, 3
-	case "6/8":
-		beats, group, beat = 6, 3, beat/2
-	case "", "4/4":
-	default:
+	index := gridIndex(meter)
+	if index < 0 {
 		return nil
 	}
+	g := grids[index]
+	beat /= float64(g.subdivision)
+	beats, group := g.beats, g.group
 	out := make([]float32, int(math.Round(float64(beats)*beat)))
 	for i := range beats {
 		copy(out[int(math.Round(float64(i)*beat)):], clicks[min(i%group, 1)][:])
@@ -74,6 +70,8 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 		m.mixRock(dst, right, bpm, gain*drumLevel, &rockKit, DrumPattern((play&patternMask)/patternUnit))
 		return
 	}
+	grid := grids[(play&patternMask)/patternUnit]
+	bpm *= grid.subdivision
 	// Most blocks are entirely between clicks. Advance only the clock.
 	if m.pos == len(clicks[0]) && len(dst) <= (beatUnits-m.phase)/bpm {
 		m.phase += len(dst) * bpm
@@ -82,7 +80,7 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 	for i, x := range dst {
 		if m.phase >= beatUnits {
 			m.phase -= beatUnits
-			m.beat = (m.beat + 1) % 4
+			m.beat = (m.beat + 1) % grid.beats
 			if m.beat == 0 {
 				m.bar++
 			}
@@ -96,7 +94,7 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 			continue
 		}
 		wave := 1
-		if m.beat == 0 {
+		if m.beat%grid.group == 0 {
 			wave = 0
 		}
 		click := clicks[wave][m.pos] * m.level

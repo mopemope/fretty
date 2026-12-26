@@ -97,6 +97,7 @@ func TestUnsupportedFirstNAMStaysSelected(t *testing.T) {
 		if chosen := p.browser.entry().Path; chosen != path {
 			t.Fatal("wrong starting candidate", chosen)
 		}
+		checkLibraryView(t, p, "44.1k≠48k")
 		sendLibrary(&p, '+')
 		original := p.controls
 		cmd := sendLibrary(&p, 'v')

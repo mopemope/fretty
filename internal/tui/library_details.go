@@ -84,7 +84,7 @@ func entryDetailsFor(c *library.Catalog, e library.Entry, scanned map[string]boo
 		d.pages[0].fields = append(d.pages[0].fields, detailField{"Make", e.Make}, detailField{"Model", e.Model})
 	}
 	if e.Kind == "nam" || e.Kind == "ir" {
-		d.pages[0].fields = append(d.pages[0].fields, detailField{"Role", assetRole(e)})
+		d.pages[0].fields = append(d.pages[0].fields, detailField{"Role", assetRole(e)}, detailField{"Sample rate", rateHint(e)})
 	}
 	for i, stage := range e.Stages {
 		path, lookup := stagePaths(e.Path, stage.Path)

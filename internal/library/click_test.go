@@ -15,7 +15,7 @@ func TestClickSettings(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	path := filepath.Join(home, ".local", "state", "fretty", "click.json")
-	for _, want := range []ClickSettings{{BPM: 40, GainDB: -60}, {BPM: 240, GainDB: 12, DrumGainDB: -60, Pattern: 3, CountIn: true}, {BPM: 137}} {
+	for _, want := range []ClickSettings{{BPM: 40, GainDB: -60}, {BPM: 240, GainDB: 12, DrumGainDB: -60, Pattern: 3, CountIn: true}, {BPM: 137, Meter: "6/8"}} {
 		if err := want.Save(); err != nil {
 			t.Fatal(err)
 		}
@@ -36,6 +36,7 @@ func TestClickSettings(t *testing.T) {
 		t.Fatal("saved invalid drum level")
 	}
 	for _, data := range []string{
+		`{"bpm":120,"gain_db":0,"meter":"7/8"}`,
 		`{"bpm":120,"gain_db":0,"drum_gain_db":-61}`,
 		`{"bpm":120,"gain_db":0,"drum_gain_db":null}`,
 		"{", `{"bpm":120}`, `{"bpm":120,"gain_db":null}`, `{"bpm":120,"gain_db":0,"pattern":4}`, `{"bpm":241,"gain_db":0}`, `{"bpm":100,"gain_db":13}`, strings.Repeat(" ", 1025),

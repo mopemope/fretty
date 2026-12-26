@@ -24,6 +24,7 @@ import (
 type panel struct {
 	markGap   func()
 	practice  *practicePanel
+	gateLearn *dsp.GateLearn
 	knobCache *knobCache
 	rackCache *rackCache
 	setTuning func(bool)
@@ -257,6 +258,7 @@ func nextMeterTick() tea.Cmd {
 func (p panel) small() bool { return p.width < 38 || p.height < 10 }
 
 func (p *panel) mute(on bool) {
+	p.closeGateLearn()
 	if on {
 		if p.practicing() {
 			p.practice.stop()
@@ -558,6 +560,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		p.closeGateLearn()
 		p.outputPedal = outputPedal{}
 		p.interruptInput()
 		p.edits.interrupt()
@@ -590,6 +593,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.clickHint, p.patternHint = false, false
 		key := shortcut(msg)
 		p.edits.onKey(key, msg.IsRepeat)
+		if p.gateLearn != nil {
+			return p.gateKey(msg)
+		}
 		if key != "T" && key != "shift+t" {
 			p.delayTaps.taps = nil
 		}
@@ -708,6 +714,20 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.chooser == nil && p.rhythm == nil && p.rigSlots == nil && !p.menuOpen && p.canNavigate() {
 			if p.page == 0 {
+				if key == "ctrl+l" && !msg.IsRepeat && p.canPractice() && p.hasEffects && p.demoTick == nil {
+					p.refreshRecording()
+					if p.take.Busy() {
+						p.saveNotice = recordingBlocked
+						return p, nil
+					}
+					if p.controls.Bypassed() {
+						p.saveNotice = "Turn off bypass for Gate learn"
+						return p, nil
+					}
+					p.muteFor("Gate learn")
+					p.gateLearn = p.controls.LearnGate()
+					return p, nil
+				}
 				if key == "ctrl+g" && !msg.IsRepeat {
 					p.openSettings()
 					return p, nil
@@ -1407,6 +1427,10 @@ func (p panel) renderView() tea.View {
 	}
 	if p.chooser != nil {
 		v.SetContent(p.layout(p.chooserLines(w, state)))
+		return v
+	}
+	if p.gateLearn != nil {
+		v.SetContent(p.layout(p.gateLines()))
 		return v
 	}
 	if p.practicing() {

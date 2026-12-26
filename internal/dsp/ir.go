@@ -56,57 +56,89 @@ func DecodeBackingReader(r io.Reader, size, seconds int) ([][]float32, int, erro
 }
 
 func readWave(r io.Reader, size, limit int, di bool, backingRate *int) ([][]float32, error) {
+	var planes [][]float32
+	err := walkWave(r, size, func(format []byte, n int) error {
+		var err error
+		planes, err = readWaveData(r, format, n, limit, di, backingRate)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return planes, nil
+}
+
+// WaveSampleRate inspects the container only. A matching rate does not
+// replace format, sample and length validation on load.
+func WaveSampleRate(data []byte) uint32 {
+	r := bytes.NewReader(data)
+	var rate uint32
+	err := walkWave(r, len(data), func(format []byte, n int) error {
+		if len(format) < 16 {
+			return errWave
+		}
+		rate = binary.LittleEndian.Uint32(format[4:])
+		_, err := r.Seek(int64(n), io.SeekCurrent)
+		return err
+	})
+	if err != nil {
+		return 0
+	}
+	return rate
+}
+
+// visit consumes exactly the data chunk, excluding its padding.
+func walkWave(r io.Reader, size int, visit func([]byte, int) error) error {
 	le := binary.LittleEndian
 	var h [12]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil || size < 12 || string(h[:4]) != "RIFF" || string(h[8:]) != "WAVE" || uint64(le.Uint32(h[4:])) != uint64(size-8) {
-		return nil, errWave
+		return errWave
 	}
 	var format []byte
-	var planes [][]float32
+	var found bool
 	for left := size - 12; left > 0; {
 		if left < 8 {
-			return nil, errWave
+			return errWave
 		}
 		if _, err := io.ReadFull(r, h[:8]); err != nil {
-			return nil, errWave
+			return errWave
 		}
 		n := int64(le.Uint32(h[4:]))
 		if n+n%2 > int64(left-8) {
-			return nil, errWave
+			return errWave
 		}
 		left -= 8 + int(n+n%2)
 		skip := n % 2
 		switch string(h[:4]) {
 		case "fmt ":
 			if format != nil || n > 40 {
-				return nil, errWave
+				return errWave
 			}
 			format = make([]byte, n)
 			if _, err := io.ReadFull(r, format); err != nil {
-				return nil, errWave
+				return errWave
 			}
 		case "data":
-			if planes != nil || format == nil {
-				return nil, errWave
+			if found || format == nil {
+				return errWave
 			}
-			var err error
-			planes, err = readWaveData(r, format, int(n), limit, di, backingRate)
-			if err != nil {
-				return nil, err
+			found = true
+			if err := visit(format, int(n)); err != nil {
+				return err
 			}
 		default:
 			skip += n
 		}
 		if skip > 0 {
 			if _, err := io.CopyN(io.Discard, r, skip); err != nil {
-				return nil, errWave
+				return errWave
 			}
 		}
 	}
-	if planes == nil {
-		return nil, errWave
+	if !found {
+		return errWave
 	}
-	return planes, nil
+	return nil
 }
 
 func readWaveData(r io.Reader, format []byte, size, limit int, di bool, backingRate *int) ([][]float32, error) {
