@@ -36,6 +36,25 @@ func TestNumericInputRange(t *testing.T) {
 	}
 }
 
+func TestNumericMixFineStepToLimit(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	p.page, p.field = delayPage, 4
+	for _, tc := range []struct {
+		value string
+		key   rune
+		want  float32
+	}{{"99.9", tea.KeyRight, 1}, {"0.1", tea.KeyLeft, 0}} {
+		if err := p.applyNumber(tc.value, 0); err != "" {
+			t.Fatal(err)
+		}
+		commandKey(&p, tc.key)
+		if got := p.stageSettings().FX.Delay.Mix; got != tc.want {
+			t.Fatalf("fine step from %s%% gave %v, want %v (%s)", tc.value, got, tc.want, p.editNotice)
+		}
+	}
+}
+
 func TestNumericBounds(t *testing.T) {
 	for _, tc := range []struct {
 		page, field int

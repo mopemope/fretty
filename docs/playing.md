@@ -10,7 +10,7 @@ The wide display shows the current PRE level as **NO SIGNAL**, **Low**, **OK** o
 
 The NOW bar runs from −60 to 0 dBFS. Cyan and green show the lower levels. Yellow starts at −6 dBFS and red indicates clipping. As the bar falls, a thin marker (▎) holds the MAX position until you press `r`. The MAX number and CLIP warning remain readable without color.
 
-Show, Rig slots and the live Library list keep a short warning in the header. **CLIP PRE** takes priority over **CLIP POST**, followed by **Mix limited** when only the rhythm mix reached its ceiling. Return to Amp and press `r` to clear peaks. In [Practice](practice.md#controls), use `x` because `r` resets the loop.
+Show, Rig slots and the live Library list keep a short warning in the header. **CLIP PRE** takes priority over **CLIP POST**, followed by **Mix limited** when only the rhythm mix reached its ceiling. Return to Amp and press `r` to clear peaks. In [Practice](practice.md#controls), use `Shift+X` to clear peaks. Lowercase `x` raises the loop by a semitone and `r` resets it.
 
 | On Amp | Action |
 |---|---|

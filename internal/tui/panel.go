@@ -111,6 +111,7 @@ type panel struct {
 	errorNotice              string
 	expiringNotice           string
 	noticeDeadline           time.Time
+	gapDeadline              time.Time
 	tones                    *toneHistory
 	pendingAI                string
 	aiTicks                  int
@@ -453,6 +454,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	case meterTick:
+		if !p.gapDeadline.IsZero() && time.Now().After(p.gapDeadline) {
+			p.gapDeadline = time.Time{}
+		}
 		if p.expiringNotice != "" && time.Now().After(p.noticeDeadline) {
 			if p.saveNotice == p.expiringNotice {
 				p.saveNotice = ""
@@ -634,8 +638,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "ctrl+o" && p.markGap != nil {
 			if !msg.IsRepeat {
 				p.markGap()
-				if p.saveNotice == "" || p.saveNotice == p.expiringNotice {
+				if p.saveNotice == "" || p.saveNotice == gapMarked {
 					p.successNotice(gapMarked)
+				} else {
+					// Keep the existing error or save result and its expiry.
+					p.gapDeadline = time.Now().Add(noticeDuration)
 				}
 			}
 			return p, nil

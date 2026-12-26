@@ -183,6 +183,56 @@ func TestPracticeRigGuard(t *testing.T) {
 	panelView(t, p, "Practice *", "95%")
 }
 
+func TestPracticeCancelQueuedSwitch(t *testing.T) {
+	p, _ := practiceScreen(t)
+	openPracticeWAV(t, &p, practiceWAV(t, 48000))
+	showKeys(&p, '-', tea.KeyEsc, 'i', 'p')
+	first := sendLibrary(&p, 'd')
+	if first == nil {
+		t.Fatal("did not start the first switch")
+	}
+	sendLibrary(&p, 'v')
+	applyPackMessage(&p, first())
+	panelView(t, p, "Unsaved Practice", "Switch Rig?")
+	sendLibrary(&p, tea.KeyEsc)
+	if p.browser.busy || p.browser.switching || p.browser.cancel != nil {
+		t.Fatal("canceled confirmation left a phantom worker")
+	}
+	sendLibrary(&p, 'p')
+	panelView(t, p, "Unsaved Practice", "Switch Rig?")
+}
+
+func TestPracticeSongAfterRigSaveAs(t *testing.T) {
+	p, s := practiceScreen(t)
+	entry, _ := s.ResolveRig(p.rigRef())
+	if err := s.AssignRigSlot(0, entry); err != nil {
+		t.Fatal(err)
+	}
+	showKeys(&p, tea.KeyF6, 's', 'c', tea.KeyEnter, tea.KeyTab, 'a', 'x', tea.KeyEnter, tea.KeyEnter)
+	openPracticeWAV(t, &p, practiceWAV(t, 48000))
+	showKeys(&p, '-', tea.KeyUp, tea.KeyEsc, tea.KeyF11, tea.KeyEnter, 's', 'a', 'N')
+	save := sendLibrary(&p, tea.KeyEnter)
+	if save == nil {
+		t.Fatal(p.View().Content)
+	}
+	applyPackMessage(&p, save())
+	panelView(t, p, "Unsaved Practice", "Switch Rig?")
+	if s.Show.Songs[0].Rig == p.rigRef() {
+		t.Fatal("expected a new Rig")
+	}
+	showKeys(&p, tea.KeyEsc, tea.KeyF6, tea.KeyTab, 'r')
+	if !p.practiceUnsaved() {
+		t.Fatal("renaming a song discarded its Practice draft")
+	}
+	showKeys(&p, 'y', tea.KeyEnter, tea.KeyEsc)
+	sendHistoryKey(&p, 'p')
+	panelView(t, p, "Practice *", "xy", "95%")
+	sendLibrary(&p, 's')
+	if v := s.Show.Songs[0].Practice; v == nil || v.Settings.Speed != 95 || p.practiceUnsaved() {
+		t.Fatal("could not save to original song after Save As", p.View().Content)
+	}
+}
+
 func TestPracticeDeleteSong(t *testing.T) {
 	p, s := practiceScreen(t)
 	showKeys(&p, tea.KeyF6, 's', 'c', tea.KeyEnter, tea.KeyTab, 'a', 'x', tea.KeyEnter, tea.KeyEnter)

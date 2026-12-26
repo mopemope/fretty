@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/mopemope/fretty/internal/recording"
@@ -121,12 +122,18 @@ func TestDiagnosticGapInRhythm(t *testing.T) {
 	p.refreshRecording()
 	p.held.Input = 1
 	showKeys(&p, 'u', tea.KeyF10)
+	p.failureNotice("Load failed")
 	commandKey(&p, 'o')
 	panelView(t, p, "RHYTHM", "Gap marked", "Live", "b 4/4", "CLIP PRE", "WAV error", "Esc Back")
-	if marks != 1 || p.muted || p.rhythm == nil {
+	if marks != 1 || p.muted || p.rhythm == nil || !p.noticeError() || p.saveNotice != "Load failed" {
 		t.Fatal(marks, p.View().Content)
 	}
 	sendLibrary(&p, 'm')
 	commandKey(&p, 'o')
 	panelView(t, p, "Gap marked", "Muted", "b 4/4", "Esc Back")
+	p.gapDeadline = time.Now().Add(-time.Second)
+	applyPackMessage(&p, meterTick{})
+	if strings.Contains(p.View().Content, "Gap marked") || !p.noticeError() {
+		t.Fatal("marker did not expire separately from the error")
+	}
 }

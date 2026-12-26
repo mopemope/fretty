@@ -86,9 +86,22 @@ func (p *panel) closePractice() {
 }
 
 func (p panel) practiceSong() *library.Song {
+	return p.songForRig(p.rigRef())
+}
+
+// Saving the Amp under a new name changes the current Rig. Existing
+// Practice edits still belong to the song that owned the loaded WAV.
+func (p panel) draftSong() *library.Song {
+	if song := p.practice.song; song != nil {
+		return p.songForRig(song.Rig)
+	}
+	return p.practiceSong()
+}
+
+func (p panel) songForRig(rig library.RigRef) *library.Song {
 	if p.browser != nil {
 		s := p.browser.session
-		if i := s.SongIndex; i > 0 && i <= len(s.Show.Songs) && s.Show.Songs[i-1].Rig == p.rigRef() {
+		if i := s.SongIndex; i > 0 && i <= len(s.Show.Songs) && s.Show.Songs[i-1].Rig == rig {
 			return &s.Show.Songs[i-1]
 		}
 	}
@@ -103,7 +116,7 @@ func (p *panel) syncPracticeSong() {
 	if m == nil || m.song == nil {
 		return
 	}
-	song := p.practiceSong()
+	song := p.draftSong()
 	if song == nil || song.BPM != m.song.BPM {
 		p.practice = &practicePanel{player: m.player}
 	} else {
@@ -214,7 +227,7 @@ func (p *panel) savePractice() bool {
 	}
 	v := m.baseline
 	v.Settings, v.Sections = m.settings, m.sections
-	if song := p.practiceSong(); song != m.song {
+	if song := p.draftSong(); song != m.song {
 		m.hint = "Not saved · song changed"
 		return false
 	} else if song != nil {
@@ -227,7 +240,7 @@ func (p *panel) savePractice() bool {
 			m.hint = "Song save failed"
 			return false
 		}
-		m.song = p.practiceSong()
+		m.song = p.draftSong()
 		m.hint = "Saved to " + song.Name
 	} else {
 		if err := v.Save(); errors.Is(err, library.ErrStateChanged) {
@@ -571,7 +584,7 @@ func (p panel) practiceLines(w int, state string) []string {
 	if p.practiceUnsaved() {
 		title += " *"
 	}
-	if song := p.practiceSong(); song != nil {
+	if song := p.draftSong(); song != nil {
 		title += " · " + song.Name
 	}
 	lines := []string{state + "  " + title}

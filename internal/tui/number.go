@@ -23,7 +23,10 @@ func integer(name string, v *int, low, high float64) numberField {
 }
 
 func percent(name string, v *float32, high float64) numberField {
-	return numberField{name + " %", float64(*v) * 100, 1, .1, 0, high, func(x float64) { *v = float32(x / 100) }}
+	// A float32 fraction can be off by up to 0.000003 percentage points.
+	// Remove that noise before stepping, without rounding typed input.
+	value := math.Round(float64(*v)*1e7) / 1e5
+	return numberField{name + " %", value, 1, .1, 0, high, func(x float64) { *v = float32(x / 100) }}
 }
 
 func decimal(name string, v *float64, step, fine, low, high float64) numberField {

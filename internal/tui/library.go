@@ -399,15 +399,17 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 		defer b.cancel()
 		b.cancel = nil
 	}
+	// A queued switch can pause for confirmation. Retire the completed
+	// worker first so canceling that prompt leaves the Library idle.
+	target := b.midiTarget
+	b.midiTarget = nil
+	b.busy, b.switching = false, false
 	if b.queued != "" {
 		key := b.queued
 		b.queued = ""
-		return p.prepareTarget(key, b.midiTarget)
+		return p.prepareTarget(key, target)
 	}
-	direct := b.midiTarget != nil
-	b.midiTarget = nil
-	b.busy = false
-	b.switching = false
+	direct := target != nil
 	if msg.packAction != "" {
 		if handled := p.finishPackPreparation(msg); handled {
 			return p, nil

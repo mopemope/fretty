@@ -43,7 +43,7 @@ func (p panel) layout(lines []string) string {
 	w := p.contentWidth()
 	// Ctrl+O also works inside panels without the Amp notice row. Keep
 	// their existing recording, error and transport rows in place.
-	if p.saveNotice == gapMarked && len(lines) > 0 && !slices.ContainsFunc(lines, func(row string) bool {
+	if (p.saveNotice == gapMarked || !p.gapDeadline.IsZero()) && len(lines) > 0 && !slices.ContainsFunc(lines, func(row string) bool {
 		return strings.Contains(row, gapMarked)
 	}) {
 		const mark = "  Gap marked"
