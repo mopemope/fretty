@@ -112,7 +112,23 @@ func (s *shifter) peaks(frames int) chordPeaks {
 	return peaks
 }
 
-func (s *shifter) trackPeaks() {
+// The short waveform match suggests a period, not necessarily a note.
+// Trust the normal adaptation rate if the strum supports it within one
+// window bin, or a strong bass below the midpoint to its second harmonic.
+func (p *chordPeaks) unresolvedBass(skip int) bool {
+	if skip <= 0 {
+		return false
+	}
+	hz := 48000. / float64(skip)
+	for i, f := range p.hz[:p.count] {
+		if math.Abs(f-hz) < 48000./strumWindow || (f < 1.5*hz && p.power[i] > .1) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *shifter) trackPeaks(skip int) {
 	d := &s.onset
 	// Use one shorter, zero-padded scan after a pick. Keep at least
 	// eight hops between scans, including the first full-resolution one.
@@ -147,6 +163,10 @@ func (s *shifter) trackPeaks() {
 			return
 		}
 		c.start(s.drift)
+		if window == strumWindow {
+			c.strum = true
+			c.unresolved = p.unresolvedBass(skip)
+		}
 		return
 	}
 	// Keep phase estimates through small detuning and fading overtones.
@@ -163,8 +183,16 @@ func (s *shifter) trackPeaks() {
 			}
 			continue
 		}
-		if c.count == chordPartials || p.power[i] >= .6 {
-			c.stop()
+		dominant := p.power[i] >= .6
+		if c.count == chordPartials || dominant {
+			// A dominant bass can still belong to the same strum.
+			// Carry the other strings through the jump for four hops,
+			// then release normally before the next scan.
+			if dominant && hz < 200 && c.strum && c.age < peakWindow && c.release == 0 {
+				c.release = 5 * downHop
+			} else {
+				c.stop()
+			}
 			return
 		}
 		c.addPeak(hz)

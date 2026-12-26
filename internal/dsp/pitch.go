@@ -195,7 +195,7 @@ func (s *shifter) matchDown() float64 {
 				c.stop()
 			}
 		} else if c.count != 0 {
-			s.trackPeaks()
+			s.trackPeaks(short)
 		} else {
 			scan(downMaxTravel+1, downPeriod, 4)
 			scan(max(downMaxTravel+1, best-3), min(downPeriod, best+3), 1)
@@ -205,7 +205,7 @@ func (s *shifter) matchDown() float64 {
 					s.primePeriod(best)
 				}
 			} else {
-				s.trackPeaks()
+				s.trackPeaks(short)
 			}
 		}
 		best, loss = short, shortLoss

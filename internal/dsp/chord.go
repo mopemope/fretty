@@ -12,8 +12,10 @@ const chordPartials = 32 // processed in groups of four
 // still comes from the short delay line.
 type chordBank struct {
 	period, ratio       float64 // zero period with active bins means independent peaks
+	lmsStep             float64
 	count, age, release int
 	moving              bool
+	strum, unresolved   bool
 	bins                [chordPartials]chordPartial
 	voices              [chordPartials]chordVoice
 }
@@ -37,7 +39,8 @@ func rotation(angle float64) complex128 {
 }
 
 func (c *chordBank) stop() {
-	if c.count != 0 && c.release == 0 {
+	// Quiet input or a new pick cancels any hold without restarting a fade.
+	if c.count != 0 && (c.release == 0 || c.release > downHop) {
 		c.release = downHop
 	}
 }
@@ -67,6 +70,23 @@ func (c *chordBank) retune(drift float64) {
 		c.tunePartial(i, c.bins[i].hz)
 	}
 	c.age = 0
+	c.strum, c.unresolved = false, false
+	c.lmsStep = c.adaptationStep()
+}
+
+// Both the bank size and the end of the first window fall on hop
+// boundaries. Keep these decisions out of the per-sample loop.
+func (c *chordBank) adaptationStep() float64 {
+	if c.unresolved && c.age < peakWindow {
+		// Avoid fitting the arriving bass to transient peaks.
+		return .002
+	}
+	if c.period == 0 && c.count == chordPartials {
+		// Independent peaks can share energy with nearby untracked
+		// partials. Reduce the update for their common error at capacity.
+		return .0024
+	}
+	return .003
 }
 
 func (c *chordBank) tunePartial(i int, hz float64) {
@@ -82,6 +102,7 @@ func (c *chordBank) jump(skip float64) {
 		return
 	}
 	c.moving = skip != 0
+	c.lmsStep = c.adaptationStep()
 	for i := range c.count {
 		b := &c.bins[i]
 		v := &c.voices[i]
@@ -135,7 +156,7 @@ func (c *chordBank) sample(x, w float32) float32 {
 	}
 	// LMS update. Each phase reference has magnitude at most one,
 	// so the step times the total reference energy is at most 0.096.
-	gain := (float64(x) - pred) * .003
+	gain := (float64(x) - pred) * c.lmsStep
 	for i := 0; i < c.count; i += 4 {
 		c.voices[i].adapt(gain)
 		c.voices[i+1].adapt(gain)
@@ -145,7 +166,9 @@ func (c *chordBank) sample(x, w float32) float32 {
 	correction := out - pred
 	if c.release > 0 {
 		c.release--
-		correction *= float64(c.release) / downHop
+		if c.release < downHop {
+			correction *= float64(c.release) / downHop
+		}
 		if c.release == 0 {
 			c.period, c.count = 0, 0
 		}

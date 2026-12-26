@@ -32,6 +32,8 @@ Processing runs once after the gate before the first stage. When switching live 
 
 The [peak tracker](../internal/dsp/chord_peaks.go) normally starts with a zero-padded 5,120-sample Hamming window (107 ms at 48 kHz). At the first forced jump, rising energy without a comparable rise in high frequencies can indicate a late bass string. In that case it uses the most recent 4,864 samples (101 ms) and adjusts the phase and amplitude estimates for the shorter window. Later scans use a Hann window over 8,192 samples (171 ms). Playback continues while this history fills.
 
+For a late bass string, the tracker compares the initial waveform match with the measured peaks. If neither a matching peak nor a strong low component supports that period, the oscillators learn more slowly for the first 8,192 samples. If an untracked bass below 200 Hz becomes dominant during that time, the other strings keep their correction for four hops (21.3 ms) before the usual one-hop fade. A drop in input level can still end the hold early. This changes the correction applied to the current reads without delaying playback.
+
 The tracker averages groups of 16 samples and finds local peaks below 1.5 kHz. A 1,648 Hz partial, for example, appears near 1,352 Hz at this analysis rate. The same FFT also measures the difference between the two halves of each group. Once tracking has run for 8,192 samples, a stronger difference than sum lets a spare voice follow the upper frequency. This inference can be ambiguous for overlapping tones or input above 3 kHz. Low peaks retain priority, with at most 32 voices and one scan per eight hops. A new dominant peak outside the tracked bins triggers reacquisition. Diffuse spectra and too many peaks prevent acquisition.
 
 Waveform matching uses 32 ms throughout. At −2 the first forced jump can coincide with the first usable chord estimate, leaving no time to learn phases before the jump. In that case [initialization](../internal/dsp/chord_start.go) uses one cycle at the old read position for a shared period, or the complex spectrum of the first scan for independent peaks. The latter estimate must fit the most recent 1,024 samples and can only be scaled down. A drop of at least 24 dB below the decaying peak for 128 samples releases the correction even if the strings are still making quiet noise. The 696-sample read lag limit is unchanged.
@@ -48,9 +50,9 @@ The [acquisition tests](../internal/dsp/chord_start_test.go) cover two distinct 
 | D7 | −1 | 10 ms | 1–3 s | 2.93% | 3.86% | 2.93% |
 | E7 | −2 | 0 ms | 1–3 s | 3.51% | 3.98% | 3.51% |
 
-Across 24 synthetic chords, both shifts and both spacings above, mean attack residual fell from 8.09% on a9f2de6 to 6.49% on b35009d. With upper partial tracking it stayed at 6.49% and the 1–3 s mean fell from 2.72% to 2.34%. The [regression cases](../internal/dsp/chord_start_test.go) include five sustained chords and two high-to-low strums from a separate sweep with varied phases and amplitudes. The strums use 18 ms nominal spacing with up to 30 samples of jitter.
+Across 24 synthetic chords, both shifts and both spacings above, mean attack residual fell from 8.09% on a9f2de6 to 6.49% on b35009d. With upper partial tracking it stayed at 6.49% and the 1–3 s mean fell from 2.72% to 2.34%. The [regression cases](../internal/dsp/chord_start_test.go) include five sustained chords and strums with varied phases, amplitudes and up to 30 samples of onset jitter.
 
-| Chord | Shift | Spacing | Interval | On b35009d | With upper partials and adaptive first window |
+| Chord | Shift | Spacing | Interval | On b35009d | With upper partials and adaptive first window (f366957) |
 |---|---:|---:|---|---:|---:|
 | C | −2 | 0 ms | 1–3 s | 3.620% | 3.215% |
 | G | −2 | 0 ms | 1–3 s | 2.813% | 2.423% |
@@ -59,6 +61,20 @@ Across 24 synthetic chords, both shifts and both spacings above, mean attack res
 | B7 | −1 | 10 ms | 1–3 s | 3.041% | 2.245% |
 | Gmaj7 | −2 | 18 ms | 0–250 ms | 38.443% | 35.724% |
 | C7 | −2 | 18 ms | 0–250 ms | 13.125% | 11.823% |
+
+When all 32 independent peak slots are in use, the [oscillators](../internal/dsp/chord.go) now reduce their adaptation step by 20%. Dropping weak upper partials instead helped C7 but increased the Aadd9 sustain residual from 3.47% to 3.92%. Keeping the partials and reducing the step brought it down to 3.32%.
+
+The following full-step-down strums start on the high strings. Four intervals had regressed by at least 0.1 percentage point on f366957. The 18 ms Gmaj7 was a separate case with a large attack residual.
+
+| Chord | Spacing | Interval | b35009d | f366957 | Revised tracking |
+|---|---:|---|---:|---:|---:|
+| Gmaj7 | 20 ms | 0–250 ms | 38.141% | 38.529% | 33.215% |
+| Esus4 | 20 ms | 0–250 ms | 23.508% | 23.723% | 23.483% |
+| Bm7 | 16 ms | 250–500 ms | 2.307% | 2.592% | 2.087% |
+| C7 | 20 ms | 500–1,000 ms | 4.833% | 4.956% | 4.501% |
+| Gmaj7 | 18 ms | 0–250 ms | 38.443% | 35.724% | 27.059% |
+
+Across 512 synthetic cases measured in three intervals, the largest increase relative to f366957 was 0.056 percentage point (C7, 250–500 ms). Even synthesizing Gmaj7 directly at the target frequencies gave 15.48% and 17.69% over the first 250 ms at 18 and 20 ms spacing. The measurement also captures changes in level as strings enter.
 
 The [voicing test](../internal/dsp/voicing_test.go) starts all strings together with six harmonics per note at amplitudes 0.05/h. After one second, it measures two seconds of output. The table shows the percentage of energy remaining after two passes subtracting the expected shifted partials, before (4b2a81c) and after adding peak tracking. Nearby partials can inflate this estimate. Smaller values indicate more energy at the targets. They do not measure perceived quality.
 

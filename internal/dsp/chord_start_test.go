@@ -54,7 +54,7 @@ func TestToneDownFoldedPeak(t *testing.T) {
 			s.history[i] = float32(v)
 		}
 		s.onset.frames = peakWindow
-		s.trackPeaks()
+		s.trackPeaks(0)
 		c := &s.onset.chord
 		if c.count != 2 || c.matchPeak(low) < 0 || c.matchPeak(high) >= 0 {
 			t.Fatal("unexpected initial peaks", hz)
@@ -62,7 +62,7 @@ func TestToneDownFoldedPeak(t *testing.T) {
 		c.age = peakWindow
 		for range 2 {
 			s.onset.frames = peakWindow
-			s.trackPeaks()
+			s.trackPeaks(0)
 		}
 		want := 2
 		if hz == high {
@@ -104,23 +104,32 @@ func TestToneDownUpperPartials(t *testing.T) {
 	}
 }
 
-// Replay two high-to-low strums from the varied phase sweep. Each seed
+// Replay strums from the varied phase sweep. Each seed
 // starts at the first string of that case, independent of test order.
 func TestToneDownLateBass(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		notes  []int
-		hi, lo uint64
-		limit  float64
+		name                  string
+		notes                 []int
+		spacing               int // milliseconds, positive for high to low
+		hi, lo                uint64
+		attack, next, sustain float64
 	}{
-		{"Gmaj7", []int{43, 47, 50, 55, 59, 66}, 0x0bc7dd09f19dd488, 0x98f7160a05e066e9, 36.49},
-		{"C7", []int{48, 55, 58, 64, 67}, 0xdd4fae0f3aa795c7, 0x4c2f8d8c69c176bd, 12.81},
+		{"Gmaj7-18", []int{43, 47, 50, 55, 59, 66}, 18, 0x0bc7dd09f19dd488, 0x98f7160a05e066e9, 28, 3.8, 2.7},
+		{"Gmaj7-20", []int{43, 47, 50, 55, 59, 66}, 20, 0xcb34c997a7f34c17, 0xee1038e0b166f5d1, 34, 2.9, 2.1},
+		{"C7-18", []int{48, 55, 58, 64, 67}, 18, 0xdd4fae0f3aa795c7, 0x4c2f8d8c69c176bd, 12.81, 4.4, 7.2},
+		{"C7-20", []int{48, 55, 58, 64, 67}, 20, 0xa412acec1f8890b2, 0xfc69a5ea7b5a4328, 24.9, 2.04, 4.6},
+		{"Aadd9-13", []int{45, 52, 57, 61, 59, 64}, -13, 0xb46d590666b5a0df, 0x915a4213715bad6b, 21.5, 5.7, 3.45},
+		{"Bm7-16", []int{47, 54, 57, 62, 66}, 16, 0x5f3ab58f2b366e95, 0x0d747267285c35c5, 17.2, 2.2, 2.6},
+		{"Esus4-20", []int{40, 47, 52, 57, 59, 64}, 20, 0x1e3f020b7bbbbb41, 0xb96cc2b9069bfe7b, 23.50, 1.55, 1.9},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(tc.hi, tc.lo))
-			x := make([]float32, 12000)
+			x := make([]float32, 48000)
 			for k, note := range tc.notes {
-				onset := (len(tc.notes) - 1 - k) * 864 // 18 ms between strings
+				onset := (len(tc.notes) - 1 - k) * tc.spacing * 48
+				if tc.spacing < 0 {
+					onset = -k * tc.spacing * 48
+				}
 				if onset > 0 {
 					onset += rng.IntN(61) - 30
 				}
@@ -133,18 +142,43 @@ func TestToneDownLateBass(t *testing.T) {
 					}
 				}
 			}
+			whole := slices.Clone(x)
+			if !(Pitch{-2, 1}).prepare().process(whole) {
+				t.Fatal("nonfinite")
+			}
 			s := (Pitch{-2, 1}).prepare()
 			for block := range slices.Chunk(x, 37) {
 				if !s.process(block) {
 					t.Fatal("nonfinite")
 				}
 			}
-			attack := voicingResidual(x, tc.notes, -2)
-			t.Logf("first 250 ms residual %.4f%%", attack)
-			if !(attack <= tc.limit) {
-				t.Errorf("attack exceeds %.2f%%", tc.limit)
+			if !slices.Equal(x, whole) {
+				t.Fatal("strum changed with block size")
+			}
+			attack := voicingResidual(x[:12000], tc.notes, -2)
+			next := voicingResidual(x[12000:24000], tc.notes, -2)
+			sustain := voicingResidual(x[24000:], tc.notes, -2)
+			t.Logf("residual %.4f / %.4f / %.4f%%", attack, next, sustain)
+			if !(attack <= tc.attack && next <= tc.next && sustain <= tc.sustain) {
+				t.Errorf("limits %.2f / %.2f / %.2f%%", tc.attack, tc.next, tc.sustain)
 			}
 		})
+	}
+}
+
+// A mute during the hold must still release within a hop of the weak
+// input threshold. Crossing the silence threshold must not restart it.
+func TestToneDownStrumRelease(t *testing.T) {
+	s := (Pitch{-2, 1}).prepare()
+	s.onset.level = .1
+	c := &s.onset.chord
+	*c = chordBank{count: 1, release: 5 * downHop}
+	var silence [downHop + downHop/2]float32
+	if !s.process(silence[:downHop]) || c.release != downHop/2-1 {
+		t.Fatal("expected fade after weak input", c.release)
+	}
+	if !s.process(silence[downHop:]) || c.count != 0 {
+		t.Fatal("strum correction outlived mute")
 	}
 }
 
