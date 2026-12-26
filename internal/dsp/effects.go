@@ -165,6 +165,7 @@ type plan struct {
 	pair    *atomic.Uint32
 	amps    [8]bool
 	buffers fxBuffers
+	meters  fxMeters
 	comp    compressorParams
 	trim    inputTrim
 	autoDB  float64

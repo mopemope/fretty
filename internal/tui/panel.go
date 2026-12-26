@@ -37,6 +37,7 @@ type panel struct {
 
 	delayTaps   tempoTaps
 	reductionDB float64
+	fxPeaks     dsp.FXReading
 	fxMenu      *fxPresetMenu
 	pairs       fxPairs
 	fxView      fxView
@@ -278,6 +279,7 @@ func (p *panel) mute(on bool) {
 	if on {
 		p.reductionDB = 0
 		p.controls.TakeGainReductionDB()
+		p.clearFXPeaks()
 	}
 }
 
@@ -285,6 +287,7 @@ func (p *panel) clearPeaks() {
 	p.controls.TakePeaks()
 	p.reductionDB = 0
 	p.controls.TakeGainReductionDB()
+	p.clearFXPeaks()
 	p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
 	p.heldOutputWithEffects, p.meterModeChanged = false, false
 }
@@ -498,6 +501,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					return p.restart(result)
 				}
+			} else if f := b.pending.fade; f != nil && f.Mono != nil {
+				// The next Rig may be filling its delay for several meter ticks.
+				f.Mono.TakeFXPeaks()
 			}
 		}
 		if p.demoTick != nil {
@@ -514,6 +520,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		p.current = p.controls.TakePeaks()
 		p.reductionDB = p.controls.TakeGainReductionDB()
+		if !p.showFXLevels() {
+			p.clearFXPeaks()
+		} else {
+			p.fxPeaks = p.controls.TakeFXPeaks()
+		}
 		p.held.Input = max(p.held.Input, p.current.Input)
 		p.held.RhythmLimited = p.held.RhythmLimited || p.current.RhythmLimited
 		// Keep the hint with the peak, even after a bypass or tuner switch.
@@ -1262,6 +1273,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.knob = 0
 				p.stageMix = stageMixFocus{}
 				p.controls.SetBypass(!p.controls.Bypassed())
+				p.clearFXPeaks()
 				p.meterModeChanged = true
 			}
 		case "m":

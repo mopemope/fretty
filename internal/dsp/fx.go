@@ -184,6 +184,7 @@ func (p *plan) prepareFX(old *plan) {
 	if old != nil {
 		p.buffers = old.buffers
 	}
+	p.prepareMeters(old)
 	b := &p.buffers
 	if d := p.FX.Delay; d.Enabled {
 		if d.Pre && b.pre == nil {
@@ -225,6 +226,7 @@ func (r *fxRamp) next() float64 {
 }
 
 type fxState struct {
+	levels                     FXPeaks
 	live, refill               bool
 	activeComp                 compressorParams
 	compMix, makeup, smoothMix fxRamp

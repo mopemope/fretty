@@ -923,6 +923,12 @@ func (p panel) playingLines(w int, state string) []string {
 	if p.page != 0 {
 		if p.page >= delayPage {
 			fields = p.fxRows(w, room+1)
+			// On very short screens use the hint row. Never displace an edit warning.
+			if (room < 1 || p.page == compressorPage && room < 2) && p.editNotice == "" {
+				if line := p.fxLevelLine(p.stageSettings().FX, w); line != "" {
+					output = line
+				}
+			}
 		} else {
 			fields = p.editRows(w, room+1)
 		}

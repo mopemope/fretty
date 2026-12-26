@@ -110,6 +110,13 @@ func (p panel) fxCards(w int, f dsp.FX) []string {
 			title += fmt.Sprintf(" [%d]", i+1)
 		}
 		card := stageCard(title, labels[i], !enabled[i], i)
+		if enabled[i] && p.showFXLevels() && !p.meterModeChanged {
+			peaks := p.insertPeaks(delayPage + i)
+			pair := peakDB(peaks.Input) + "→" + peakDB(peaks.Output)
+			if ansi.StringWidth(card.detail+" "+pair) <= width-2 {
+				card.detail += " " + pair
+			}
+		}
 		cards = append(cards, card.view(width, steel.Background(knobLights[i])))
 	}
 	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, cards[0], " ", cards[1], " ", cards[2]), "\n")
@@ -155,13 +162,30 @@ func (p panel) fxRows(w, available int) []string {
 	if meter {
 		budget--
 	}
+	level := p.fxLevelLine(f, w)
+	if available < 2 || meter && available < 3 {
+		level = ""
+	}
+	if level != "" {
+		budget--
+	}
+	needed := 2 // one field and the status row
+	if meter {
+		needed++
+	}
+	if level != "" {
+		needed++
+	}
 	if budget >= 5 && w >= 60 {
 		rows = p.fxCards(w, f)
-	} else if budget > 0 || (budget < 0 && available >= 2 && (!meter || available >= 3)) {
+	} else if budget > 0 || (budget < 0 && available >= needed) {
 		rows = []string{strong.Render(fxStatus(f))}
 	}
 	if meter {
 		rows = append(rows, accent.Render(p.reductionLine(w)))
+	}
+	if level != "" {
+		rows = append(rows, level)
 	}
 	if spare > len(rows) && !p.controls.Bypassed() {
 		if path := p.fxPath(); ansi.StringWidth(path) <= w {

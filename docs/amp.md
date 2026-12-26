@@ -122,6 +122,12 @@ The graphs preview the settings even when the effect is off. They use no audio s
 
 On Amp, Play or Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
 
+### Effect levels
+
+While playing, an enabled effect shows **IN** and **OUT** peaks in dBFS in its editor. On the cards, read the two figures from left to right. Press **1**, **2** or **3** inside FX for the detailed meters. At narrow sizes the numbers take priority over the bars. **r** clears peaks.
+
+The values cover the last meter interval (about 100 ms). Each is the largest absolute sample across both channels. They can come from different samples. Compressor OUT includes Makeup. Delay follows its selected PRE or POST position. Disabled effects and the outgoing Delay tail have no separate reading. Muting, dry bypass, tuning and the silent demo hide these meters. An internal peak above 0 dBFS can be attenuated later. Check POST for output clipping.
+
 ### Gain reduction
 
 For a cleaner sustained bass note, select **Smooth** above Makeup and press →. It adds 2 ms smoothing to the gain reduction and may let more of a sharp attack through. Check POST and compare with ←. Smooth defaults to off and is saved with the Rig and Compressor presets.

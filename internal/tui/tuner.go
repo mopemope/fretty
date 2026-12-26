@@ -78,6 +78,7 @@ func (p *panel) toggleTuner() {
 	p.resumeBeat = p.resumeBeat || p.clicking
 	p.clicking = false
 	p.generation = p.controls.ToggleTuner()
+	p.clearFXPeaks()
 	if p.setTuning != nil {
 		p.setTuning(p.tuning())
 	}
