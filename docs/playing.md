@@ -30,6 +30,16 @@ In the wide Play view, follow the tempo and highlighted beat while the rhythm ru
 
 **Switching windows can leave the guitar and rhythm playing.** Press `m` first for silence. Amp, Play, Help on Amp and Rhythm continue playing in the background. Tones, Go to and Tuner mute on reported focus loss. Recording stops on focus loss even when the guitar stays live. Shrinking below 38×10 mutes audio. Returning to the terminal never unmutes it.
 
+### Set Gate from your playing
+
+With a live Rig on Amp or Play, finish recording, turn off global bypass and press **Ctrl+L**. Output stays muted throughout. Leave the guitar volume and interface gain fixed. The software cannot detect changes to physical knobs.
+
+1. Damp the strings and press **Enter**. Stay quiet for two seconds.
+2. Start playing soft, sustained notes. Press **Enter** and keep playing for two seconds.
+3. Check the range. **Enter** enables Gate at the lowest suggested threshold. **Esc** cancels. Both leave output muted. Use **Ctrl+Z** to undo an edit.
+
+The measurement uses levels after INPUT and the same two-sample confirmation as Gate. The suggested range leaves room for the 5 dB closing margin and soft attacks. Silence, unstable noise, clipping, overlapping levels or changes to software input settings can prevent a suggestion. No recording is saved. Check the sustain at low volume before saving the Rig.
+
 ## Tuner
 
 Press `t` with real input. The tuner stops recording and rhythm. If unmuted, you hear dry guitar with the current gains. Press `t` again or Esc to return. The same Amp remembers your tuning and string.
@@ -57,6 +67,8 @@ If the tuner shows an octave or a twelfth above the string you played, lock the 
 | F6 | Open the guide and cycle through standard, Drop D and half-step down. |
 | `d` | Lock just string 6 to D2. The set stays unchanged. For example, in Standard, pressing `6` afterwards targets E2 again. |
 | `1`–`6` | Lock to one string in the current set. |
+| Tab | Lock the next unchecked string, going from 6 to 1 and wrapping around. From Chromatic, Guide or the D2 shortcut, start at 6 in the selected set. The target stays put when all six are checked. |
+| Backspace | Clear the check marks and restart pitch confirmation without changing the target or A4. |
 | `0` | Return to chromatic mode. |
 | F7 / F8 / F9 | Lower or raise A4 within 430–450 Hz, or reset to 440 Hz. |
 
@@ -66,11 +78,12 @@ On Amp with real input, press **F10** while muted to check the click and drum vo
 
 Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
 
-After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching sounds starts on beat one. The filled dot in `●○○○` marks the beat. The click accents beat one. If it is hard to hear, pause your playing and watch POST.
+After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching sounds starts on beat one. The filled dot in `●○○○` marks the beat. In 4/4 and 3/4 the click accents beat one. In 6/8 the first and fourth eighth notes are accented. BPM always counts quarter notes. If it is hard to hear, pause your playing and watch POST.
 
 | Key | On Amp or in Rhythm |
 |---|---|
 | F10 | Open or close Rhythm. |
+| b in Rhythm | Cycle 4/4, 3/4 and 6/8 for click and Play. The click restarts on beat one. Changing meter stops drums, which require 4/4. |
 | Shift+D | Next drum pattern. |
 | `[` / `]` | Slower / faster by 1 BPM. Leave Chain or the pedal picker first. |
 | `{` / `}` | Slower / faster by 10 BPM. |
@@ -102,7 +115,7 @@ Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep you
 
 **Mix limited** means the sum of guitar and rhythm hit the mix ceiling on at least one channel. Lower the click or drum level in F10. PRE and POST clip warnings take priority. Press `r` to clear the held readings.
 
-Tempo, both volumes, pattern and count-in save automatically on exit across amps and Rigs. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`). New sessions start muted with both rhythms stopped.
+Meter, tempo, both volumes, pattern and count-in save automatically on exit across amps and Rigs. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`). New sessions start muted with both rhythms stopped.
 
 Without saved settings, tempo starts at 120 BPM, count-in is off and both volumes start at the initial OUTPUT gain capped at 0 dB. A previously saved shared level initializes both volumes.
 

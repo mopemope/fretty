@@ -7,7 +7,9 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 1. Press **o**, type or paste a local WAV path without quotes and press Enter. Use a regular file, 250 ms to 10 minutes long, mono or stereo, 44.1 or 48 kHz, PCM16, PCM24 or float32. FretTTY decodes the WAV in blocks and keeps the decoded track in memory. A ten-minute stereo track at 48 kHz needs about 220 MiB for the samples. Conversion from 44.1 kHz needs additional temporary memory.
 2. With your output volume low, press **u** to hear your guitar. **Space** starts the backing. It starts at −18 dB for a new track. Preparation can take a moment for long tracks at reduced speeds. Press **m** to cancel and mute.
 3. Press **a** at the start of the phrase. This stops the backing and marks A. Seek to the end, or play on and press **b** to mark B. B must be at least 250 ms after A. The cursor returns to A. Press **Space** to repeat the phrase.
-4. Use **−** or **+** to change speed in five percentage point steps from 50% to 125%. Try 75%, then press **g** for +5 points on each pass up to 100%. Press **c** for a four-beat count-in, then **Space**. The count-in follows the selected speed. The track keeps its original pitch target. Transients can sound different at slower speeds.
+4. Use **−** or **+** to change speed in five percentage point steps from 50% to 125%. Try 75%, then press **g** for +5 points on each pass up to 100%. Press **c** for a one-bar count-in, then **Space**. The count-in follows the selected speed. A new track uses the Rhythm meter until you choose another with **h**. Transients can sound different at slower speeds.
+
+To change key, select a loop of up to 30 seconds and use **z** or **x**. The backing shifts by up to six semitones either way. The guitar, count-in and original file stay unchanged. Preparation runs before playback and caches one stereo excerpt (up to 11 MiB). The loop keeps its length at the selected speed. Listen for changes in sharp drum attacks, especially with large shifts or slow speeds. Switching looping off or extending the loop past 30 seconds resets the shift.
 
 ## Controls
 
@@ -23,6 +25,7 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 | a / b | Mark A or B and enable the loop |
 | l / r | Toggle looping or reset both markers and rewind |
 | − / + | Change speed while preserving pitch |
+| z / x | Lower or raise the backing loop by one semitone |
 | g | Cycle +5, +10 and off below 100%. Enabling acceleration turns on looping |
 | t | Cycle the speed target in five-point steps above the starting speed through 100%. Use g to enable acceleration |
 | h | Cycle the Practice count-in through 4/4, 3/4 and 6/8. BPM counts quarter notes. In 6/8 the first and fourth eighths are accented |
@@ -37,7 +40,7 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 | s | Save settings while muted |
 | Esc | Stop the backing and return to Amp or Play |
 
-Changing position, markers, speed, tempo, delay follow or count-in stops the backing. Press Space to start again at the configured starting speed. A start outside the active loop goes to A. With looping off, playback continues to the end. The guitar remains audible when pausing or leaving Practice unless muted. Focus loss or a too-small window mutes and closes Practice. Returning focus never restarts playback.
+Changing position, markers, pitch, speed, tempo, delay follow or count-in stops the backing. Press Space to start again at the configured starting speed. A start outside the active loop goes to A. With looping off, playback continues to the end. The guitar remains audible when pausing or leaving Practice unless muted. Focus loss or a too-small window mutes and closes Practice. Returning focus never restarts playback.
 
 **Delay follow** applies to a tempo-synced PRE or POST delay during the count-in and backing. With a 120 BPM track at 75%, quarter notes repeat every 666.7 ms. At 80% they repeat every 625 ms. Practice shows the effective BPM and time, including fractional tempos. Above 1,500 ms the display shows the fallback session BPM. Manual delay times stay fixed. Pausing, stopping, muting or leaving Practice restores the session tempo. Acceleration never writes its effective BPM to a song.
 
@@ -49,9 +52,9 @@ Pause and stop fade the backing out over 2 ms. Pause freezes the position, inclu
 
 ## Save and recall
 
-To keep up to three exercises per WAV or per song, set a loop and press **m**, then **Tab** to see the slots. Choose an empty number, type a name and press **Enter**. Each slot remembers both markers, starting speed, target, step, BPM, delay follow, count-in, meter and backing level. Clear and re-add a slot to change it. Press **s** to persist additions or deletions. The meter only affects the Practice count-in. F10 Rhythm is unchanged.
+To keep up to three exercises per WAV or per song, set a loop and press **m**, then **Tab** to see the slots. Choose an empty number, type a name and press **Enter**. Each slot remembers both markers, starting speed, target, step, BPM, delay follow, count-in, meter, pitch shift and backing level. Clear and re-add a slot to change it. Press **s** to persist additions or deletions. Changing the Practice meter leaves F10 Rhythm unchanged.
 
-Press **m**, then **s**. With no current setlist song, FretTTY saves the markers, loop, speed, acceleration, tempo, delay follow, count-in and backing volume under `$XDG_STATE_HOME/fretty/practice/` (fallback `~/.local/state/fretty/practice/`). Reopening the same WAV restores the settings even after a rename. Guitar gain is an Amp edit.
+Press **m**, then **s**. With no current setlist song, FretTTY saves the markers, loop, speed, acceleration, tempo, delay follow, count-in, meter, pitch shift and backing volume under `$XDG_STATE_HOME/fretty/practice/` (fallback `~/.local/state/fretty/practice/`). Reopening the same WAV restores the settings even after a rename. Guitar gain is an Amp edit.
 
 If another session changes the standalone WAV settings, **Not saved · settings changed** leaves your edits on screen and preserves the other session's file. Note any changes you want to keep before pressing **o** to reopen the WAV. Reopening replaces your local edits with the saved settings.
 

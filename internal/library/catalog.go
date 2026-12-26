@@ -3,8 +3,10 @@ package library
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -42,6 +44,7 @@ type SavedStage struct {
 }
 
 type Entry struct {
+	SampleRate                                                               float64 `json:"-"` // Declared header only. Zero means unavailable.
 	soundKey                                                                 [32]byte
 	layoutKey                                                                string
 	InputDB, OutputDB                                                        int // Saved gains for the Rig preview.
@@ -222,6 +225,10 @@ func ScanCabIR(ctx context.Context, dir string) (*Catalog, error) {
 			return err
 		}
 		e.Hash = hash
+		e.SampleRate = float64(dsp.WaveSampleRate(data))
+		if e.SampleRate > 0 && e.SampleRate != 48000 {
+			return fmt.Errorf("IR %g Hz · need 48000 Hz", e.SampleRate)
+		}
 		return block.ValidateIR(data)
 	}})
 }
@@ -471,6 +478,9 @@ func (e *Entry) inspect() error {
 		return err
 	}
 	e.Hash = hash
+	if e.Kind == "ir" {
+		e.SampleRate = float64(dsp.WaveSampleRate(data))
+	}
 	if e.Kind == "nam" {
 		if err := e.metadata(data); err != nil {
 			return err
@@ -525,6 +535,7 @@ func CheckMetadata(data []byte) error {
 
 func (e *Entry) metadata(data []byte) error {
 	var doc struct {
+		Rate     jsontext.Value `json:"sample_rate"`
 		Metadata struct {
 			Name    string   `json:"name"`
 			Author  string   `json:"modeled_by"`
@@ -539,6 +550,11 @@ func (e *Entry) metadata(data []byte) error {
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return err
+	}
+	e.SampleRate = 0
+	var rate float64
+	if len(doc.Rate) > 0 && json.Unmarshal(doc.Rate, &rate) == nil && rate > 0 {
+		e.SampleRate = rate
 	}
 	m := doc.Metadata
 	if m.Name != "" {

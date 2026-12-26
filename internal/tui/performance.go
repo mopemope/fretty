@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 )
 
@@ -133,11 +134,18 @@ func (p panel) performance(w int, header, footer, model, reason, detail string, 
 			} else if position > 0 {
 				beat += "   COUNT IN   "
 			}
-			for i := 1; i <= 4; i++ {
+			beats := dsp.MeterBeats(p.click.Meter)
+			for i := 1; i <= beats; i++ {
+				dot := fmt.Sprintf("·%d·", i)
 				if position == i {
-					beat += "  [●●●]  "
+					dot = "[●●●]"
+				}
+				if beats == 6 {
+					beat += fmt.Sprintf(" %5s", dot)
+				} else if position == i {
+					beat += "  " + dot + "  "
 				} else {
-					beat += fmt.Sprintf("   ·%d·   ", i)
+					beat += "   " + dot + "   "
 				}
 			}
 		}

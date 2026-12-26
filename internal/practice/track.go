@@ -27,6 +27,7 @@ type Track struct {
 	Name, Hash  string
 	left, right []float32
 	cache       passCache
+	pitch       pitchCache
 }
 
 // A ten-minute track fits in int32, but a ratio numerator may not.
@@ -113,6 +114,7 @@ func (r wavReader) Read(p []byte) (int, error) {
 }
 
 type Settings struct {
+	Transpose                int    `json:"transpose,omitzero"`
 	FollowDelay              bool   `json:"follow_delay,omitzero"`
 	Target                   int    `json:"target,omitzero"`
 	Meter                    string `json:"meter,omitempty"`
@@ -133,9 +135,10 @@ func (s Settings) Goal() int {
 }
 
 func (s Settings) Valid(frames int) bool {
-	return (s.Meter == "" || s.Meter == "3/4" || s.Meter == "6/8") &&
+	return dsp.MeterBeats(s.Meter) > 0 &&
 		(s.Target == 0 || s.Target > s.Speed && s.Target <= 100 && s.Target%5 == 0) &&
 		frames <= maxSeconds*Rate && s.A >= 0 && s.B <= frames && s.B >= MinLoop && s.A <= s.B-MinLoop &&
+		(s.Transpose == 0 || s.CanTranspose() && s.Transpose >= -MaxShift && s.Transpose <= MaxShift) &&
 		s.Speed >= 50 && s.Speed <= 125 && s.Speed%5 == 0 && (s.Step == 0 || s.Loop && s.Speed < 100 && (s.Step == 5 || s.Step == 10)) &&
 		s.BPM >= dsp.MinBPM && s.BPM <= dsp.MaxBPM && s.Volume >= -60 && s.Volume <= 0
 }
@@ -153,17 +156,27 @@ type pass struct {
 
 func (t *Track) schedule(ctx context.Context, a, b, speed int) (pass, error) {
 	n := int((int64(b-a)*100 + int64(speed/2)) / int64(speed))
+	return t.stretch(ctx, a, b, speed, n)
+}
+
+// A zero speed selects an exact duration ratio for pitch preparation.
+// Normal playback retains its integer percentage even when n is rounded.
+func (t *Track) stretch(ctx context.Context, a, b, speed, n int) (pass, error) {
 	p := pass{start: a, end: b, speed: speed, length: n}
 	if speed == 100 {
 		return p, nil
 	}
 	p.offsets = make([]int, (n+hop-1)/hop)
 	p.offsets[0] = a
+	mul, div := speed, 100
+	if speed == 0 {
+		mul, div = b-a, n
+	}
 	for i := 1; i < len(p.offsets); i++ {
 		if err := ctx.Err(); err != nil {
 			return pass{}, err
 		}
-		at := a + scale(i*hop, speed, 100)
+		at := a + scale(i*hop, mul, div)
 		last := b - hop - overlap
 		if i == len(p.offsets)-1 {
 			last = b - max(overlap, n-i*hop)

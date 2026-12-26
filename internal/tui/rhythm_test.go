@@ -210,3 +210,35 @@ func TestRhythmPracticeTempo(t *testing.T) {
 		t.Fatal(p.click)
 	}
 }
+
+func TestRhythmMeter(t *testing.T) {
+	p := ampPanel("")
+	for _, k := range []rune{tea.KeyF10, 'u', 'd', 'b', 'd'} {
+		sendLibrary(&p, k)
+	}
+	if p.drums || p.clicking || p.click.Meter != "3/4" {
+		t.Fatal(p.click)
+	}
+	sendLibrary(&p, 'k')
+	sendLibrary(&p, 'b')
+	if !p.clicking || p.click.Meter != "6/8" {
+		t.Fatal(p.click)
+	}
+	panelView(t, p, "6/8", "○○○○○○", "Drums 4/4 only")
+	sendLibrary(&p, 'b')
+	sendLibrary(&p, 'd')
+	if !p.drums || !p.clicking {
+		t.Fatal("drums unavailable in 4/4")
+	}
+}
+
+func TestPlaySixEighths(t *testing.T) {
+	p := ampPanel("")
+	p.width, p.height = 100, 32
+	var m dsp.Mono
+	p.controls = &m.Controls
+	showKeys(&p, tea.KeyF10, 'b', 'b', 'u', 'k', tea.KeyEsc, tea.KeyF12)
+	x := make([]float32, 60001)
+	m.Process(x, x)
+	panelView(t, p, "PLAY", "6/8", "BAR 001", "·5·", "[●●●]", "○○○○○●")
+}

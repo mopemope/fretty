@@ -276,6 +276,14 @@ func (p panel) scanChoices() tea.Cmd {
 			}
 			if len(result.entries) == 0 {
 				result.folder = empty
+				if cab {
+					for _, skip := range catalog.Exclusions {
+						if strings.HasPrefix(skip.Reason, "IR ") {
+							result.folder = skip.Reason
+							break
+						}
+					}
+				}
 			}
 		}
 		if includeRigs {
@@ -1027,6 +1035,10 @@ func (c *chooser) toneLabel(choice namChoice, w int) string {
 			prefix = "▶ " + prefix
 		}
 	}
+	badge := strings.TrimSpace(rateBadge(c.info[choice]))
+	if badge != "" && ansi.StringWidth(badge)+12 < w {
+		return rankedLabel(prefix, name, " · "+parent, c.rank[choice], w-1-ansi.StringWidth(badge)) + " " + badge
+	}
 	return rankedLabel(prefix, name, " · "+parent, c.rank[choice], w)
 }
 
@@ -1255,6 +1267,8 @@ func (p panel) chooserLines(w int, state string) []string {
 		status = c.status
 	case c.folder != "":
 		status = c.folder
+	case c.query == "" && c.info[c.selected].Kind == "nam" && c.info[c.selected].SampleRate != 48000:
+		status = rateHint(c.info[c.selected])
 	case c.query != "":
 		status = "Search " + count + "  " + cleanLabel(c.query)
 		if c.matches == 0 {
@@ -1296,6 +1310,8 @@ func (p panel) chooserLines(w int, state string) []string {
 			} else if c.cab {
 				right[0] = "Selected Cab IR"
 				right[2] = "48 kHz WAV · mono or stereo"
+			} else if e.Kind == "nam" {
+				right[2] = rateHint(e) + " · " + right[2]
 			}
 			if p.amp != nil && w >= wideBody && p.height >= 20 {
 				current := p.amp.ModelFile

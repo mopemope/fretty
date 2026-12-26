@@ -129,6 +129,9 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 	enabled := play&audible != 0
 	dry := generation%2 != 0 || m.Bypassed()
 	plan := m.effects.Load()
+	if probe := m.learn.Load(); probe != nil && !enabled && !dry && plan == probe.plan && generation == probe.generation {
+		probe.feed(src[:min(len(dst), len(src))])
+	}
 	m.applyGains(m.gainControl(plan).Load(), enabled)
 	if enabled {
 		for i := range dst {

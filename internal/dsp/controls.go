@@ -18,6 +18,7 @@ type Controls struct {
 	request         string
 	oversampleDelay int // immutable after preparation
 	effects         atomic.Pointer[plan]
+	learn           atomic.Pointer[GateLearn]
 	corrections     [8]Correction
 	peaks           atomic.Uint64
 	reductionPeak   atomic.Uint64
@@ -69,6 +70,7 @@ func (c *Controls) SetMuted(muted bool) {
 	if muted {
 		c.playback.And(^(audible | tempoMask))
 	} else {
+		c.learn.Store(nil)
 		c.playback.Or(audible)
 	}
 }
@@ -118,7 +120,7 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 			return
 		}
 		next := old&^(tempoMask|rockMode|patternMask|countIn) | uint32(bpm) | mode
-		if old&tempoMask == 0 || old&rockMode != mode&rockMode {
+		if old&tempoMask == 0 || old&rockMode != mode&rockMode || mode&rockMode == 0 && old&patternMask != mode&patternMask {
 			next += newBeat
 		}
 		if c.playback.CompareAndSwap(old, next) {
@@ -142,7 +144,7 @@ func (c *Controls) SetRhythmGains(clickDB, drumDB int) {
 	c.rhythmGains.Store(gainPair(clickDB, drumDB))
 }
 
-// ClickBeat returns the last rendered beat (1–4), or zero while stopped
+// ClickBeat returns the last rendered beat (1–6), or zero while stopped
 // or waiting for the first audio block of this start.
 func (c *Controls) ClickBeat() int {
 	_, beat := c.ClickPosition()
@@ -168,12 +170,14 @@ func (c *Controls) CountingIn() bool {
 
 // SetGains applies both gains immediately on the next block.
 func (c *Controls) SetGains(inputDB, outputDB int) {
+	c.learn.Store(nil)
 	c.gainControl(c.effects.Load()).Store(gainPair(inputDB, outputDB))
 }
 
 // SetGainTarget publishes one pair. Edits made while muted take effect
 // immediately even if unmuted before the next audio block.
 func (c *Controls) SetGainTarget(inputDB, outputDB int) {
+	c.learn.Store(nil)
 	c.gainControl(c.effects.Load()).Store(c.targetPair(inputDB, outputDB))
 }
 
@@ -195,7 +199,12 @@ func (c *Controls) targetPair(inputDB, outputDB int) uint32 {
 }
 
 // SetBypass selects the dry signal without changing either gain or mute.
-func (c *Controls) SetBypass(on bool) { c.bypass.Store(on) }
+func (c *Controls) SetBypass(on bool) {
+	if on {
+		c.learn.Store(nil)
+	}
+	c.bypass.Store(on)
+}
 
 // Bypassed reports the requested switch position.
 func (c *Controls) Bypassed() bool { return c.bypass.Load() }
