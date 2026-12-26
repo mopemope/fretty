@@ -12,6 +12,23 @@ import (
 	"testing"
 )
 
+func comparisonSine(ch, frames int) []byte {
+	w := make([]byte, 44+2*ch*frames)
+	copy(w, "RIFF")
+	copy(w[8:], "WAVEfmt ")
+	copy(w[36:], "data")
+	for i, v := range map[int]int{4: len(w) - 8, 16: 16, 24: 48000, 28: 96000 * ch, 40: len(w) - 44} {
+		binary.LittleEndian.PutUint32(w[i:], uint32(v))
+	}
+	for i, v := range map[int]int{20: 1, 22: ch, 32: ch * 2, 34: 16} {
+		binary.LittleEndian.PutUint16(w[i:], uint16(v))
+	}
+	for i := range frames {
+		binary.LittleEndian.PutUint16(w[44+2*i:], uint16(int16(3276.8*math.Sin(2*math.Pi*1000*float64(i)/48000))))
+	}
+	return w
+}
+
 func TestRigCompare(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
@@ -29,20 +46,7 @@ func TestRigCompare(t *testing.T) {
 	}
 	a, b := rig(0), rig(-6)
 	wave := func(ch int) string {
-		w := make([]byte, 44+2*ch*48000)
-		copy(w, "RIFF")
-		copy(w[8:], "WAVEfmt ")
-		copy(w[36:], "data")
-		for i, v := range map[int]int{4: len(w) - 8, 16: 16, 24: 48000, 28: 96000 * ch, 40: len(w) - 44} {
-			binary.LittleEndian.PutUint32(w[i:], uint32(v))
-		}
-		for i, v := range map[int]int{20: 1, 22: ch, 32: ch * 2, 34: 16} {
-			binary.LittleEndian.PutUint16(w[i:], uint16(v))
-		}
-		for i := range 48000 {
-			binary.LittleEndian.PutUint16(w[44+2*i:], uint16(int16(3276.8*math.Sin(2*math.Pi*1000*float64(i)/48000))))
-		}
-		return write(fmt.Sprintf("dry%d.wav", ch), w)
+		return write(fmt.Sprintf("dry%d.wav", ch), comparisonSine(ch, 48000))
 	}
 	dry := wave(1)
 	var out bytes.Buffer

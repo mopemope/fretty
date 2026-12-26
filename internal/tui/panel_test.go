@@ -512,3 +512,53 @@ func TestHeldOutputHintAcrossModes(t *testing.T) {
 		check(true)
 	}
 }
+
+func TestPanelAudibleMarker(t *testing.T) {
+	var c dsp.Controls
+	p := newPanel(&c, "BYPASS", config.Preset{})
+	send := func(msg tea.Msg) {
+		next, _ := p.Update(msg)
+		p = next.(panel)
+	}
+	key := tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl}
+	send(tea.WindowSizeMsg{Width: 80, Height: 24})
+	n := 0
+	p.markGap = func() { n++ }
+	send(key)
+	if n != 1 || !c.Muted() || p.saveNotice != "Audible gap marked" {
+		t.Fatal(n, c.Muted(), p.saveNotice)
+	}
+	c.SetMuted(false)
+	p.saveNotice = "Keep this warning"
+	send(key)
+	if n != 2 || c.Muted() || p.saveNotice != "Keep this warning" {
+		t.Fatal(n, c.Muted(), p.saveNotice)
+	}
+	key.IsRepeat = true
+	send(key)
+	key.IsRepeat = false
+	send(tea.BlurMsg{})
+	send(key)
+	if n != 2 || c.Muted() {
+		t.Fatal(n, c.Muted())
+	}
+}
+
+func TestPanelMarkerCancelsLiveGainReset(t *testing.T) {
+	p := ampPanel("")
+	marks := 0
+	p.markGap = func() { marks++ }
+	sendLibrary(&p, tea.KeyDown)
+	sendLibrary(&p, tea.KeyLeft)
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, '0')
+	if p.resetUntil.IsZero() {
+		t.Fatal("gain reset was not armed")
+	}
+	next, _ := p.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	p = next.(panel)
+	sendLibrary(&p, '0')
+	if _, out := p.controls.GainTargets(); marks != 1 || out != -1 || p.controls.Muted() {
+		t.Fatal("mark must cancel the pending gain increase", marks, out)
+	}
+}

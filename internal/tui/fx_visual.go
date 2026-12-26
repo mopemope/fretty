@@ -93,6 +93,10 @@ func (p panel) fxGraphRows(f dsp.FX, w, h int) []string {
 		title = fmt.Sprintf("LFO  %.2f Hz  12 ±%.2f ms", c.Rate, depth)
 		top, bottom, left, right = "20ms", "4ms", "0", fmt.Sprintf("%.2f s", span)
 		g.curve(func(x float64) float64 { return .5 + depth/16*math.Sin(2*math.Pi*c.Rate*span*x) })
+		if c.Width > 0 {
+			title = fmt.Sprintf("LFO  %.2f Hz  Width %d%%", c.Rate, c.Width)
+			g.curve(func(x float64) float64 { return .5 - depth/16*math.Sin(2*math.Pi*c.Rate*span*x) })
+		}
 	}
 	rows := []string{section(title, w)}
 	for i := range g.height {

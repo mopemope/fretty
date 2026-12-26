@@ -1,6 +1,7 @@
 package dsp
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
 	"os"
@@ -321,4 +322,26 @@ func TestReadReference(t *testing.T) {
 	binary.LittleEndian.PutUint32(w[24:], 44100)
 	binary.LittleEndian.PutUint32(w[28:], 88200)
 	check(w, false)
+}
+
+func TestPracticeStreamingWAV(t *testing.T) {
+	w := monoWave(3, 16385)
+	w[44+3*16384+2] = 64
+	r := bytes.NewReader(w)
+	samples, _, err := DecodeBackingReader(r, len(w), 1)
+	if err != nil || samples[0][16384] != .5 || r.Len() != 0 {
+		t.Fatal("last sample or padding", err)
+	}
+	for _, n := range []int{7, 15, 37, 44 + 8192*3 + 20, len(w) - 1} {
+		if _, _, err := DecodeBackingReader(bytes.NewReader(w[:n]), len(w), 1); err == nil {
+			t.Fatal("truncation", n)
+		}
+	}
+	for _, tail := range []string{"data\x00\x00\x00\x00", "fmt \x00\x00\x00\x00", "JUNK\xff\xff\xff\xff"} {
+		bad := append(w, tail...)
+		binary.LittleEndian.PutUint32(bad[4:], uint32(len(bad)-8))
+		if _, _, err := DecodeBacking(bad, 1); err == nil {
+			t.Fatal("accepted invalid tail", tail)
+		}
+	}
 }

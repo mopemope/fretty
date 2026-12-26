@@ -239,6 +239,35 @@ func TestPracticeTransportFade(t *testing.T) {
 	mix(37, 0, 0)
 }
 
+// An edit after the delay reads the tempo takes effect in the next
+// block, never halfway through the current backing mix.
+func TestPracticePauseSnapshot(t *testing.T) {
+	tr := testTrack()
+	s := Default(tr.Len(), 120)
+	s.FollowDelay = true
+	plan, err := tr.Prepare(t.Context(), s, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Player
+	p.Start(plan)
+	var l, r [128]float32
+	b := p.Block()
+	p.TogglePause()
+	b.Mix(l[:], r[:])
+	if b.Tempo().BPM100 == 0 || p.Status().Frame != len(l) {
+		t.Fatal("pause interrupted the active block")
+	}
+	paused := p.Block()
+	p.TogglePause()
+	clear(l[:])
+	clear(r[:])
+	paused.Mix(l[:], r[:])
+	if paused.Tempo().BPM100 != 0 || p.Status().Frame != len(l) || l[0] == 0 || l[fadeFrames-1] != 0 {
+		t.Fatal("resume interrupted the paused block")
+	}
+}
+
 func TestPracticeInterruptCountIn(t *testing.T) {
 	tr := testTrack()
 	s := Default(tr.Len(), 120)

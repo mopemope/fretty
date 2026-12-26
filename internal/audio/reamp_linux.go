@@ -6,7 +6,10 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"io"
 	"math"
+	"os"
+	"slices"
 
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty/internal/config"
@@ -31,7 +34,6 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 	}
 	var tracks [2][2][]float32
 	var rows [2]toneplan.Comparison
-	peak := 1.0
 	bpm := cfg.ReampBPM
 	for i, path := range c.Names[:count] {
 		if err := ctx.Err(); err != nil {
@@ -52,12 +54,51 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 		if err != nil {
 			return nil, nil, fmt.Errorf("Rig %q: %w", path, err)
 		}
-		peak = max(peak, rows[i].TruePeak)
 	}
 	if bpm == 0 {
 		bpm = 120
 	}
 	c.BPM = bpm
+	return finishReamp(c, tracks, rows, count)
+}
+
+// RunReamp only consumes previously measured buffers. No capture, MIDI,
+// recorder or live Rig is attached to this playback-only stream.
+func RunReamp(ctx context.Context, a config.Audio, in *os.File, w io.Writer, s toneplan.Reamp, blind, match bool) error {
+	source, c, err := selectedReamp(s, blind, match)
+	if err != nil {
+		return err
+	}
+	return serveStream(ctx, config.Config{Audio: a, Riff: true}, in, w, true, nil, nil, nil, open, nil, nil, source, c)
+}
+
+func selectedReamp(s toneplan.Reamp, blind, match bool) (riffSource, *tui.Comparison, error) {
+	if s.Rigs[0] == nil || s.Rigs[1] == nil && (blind || match) {
+		return nil, nil, fmt.Errorf("Check Rig selection")
+	}
+	c := &tui.Comparison{LoopFrames: s.Pair.DI.Frames, BPM: s.BPM, Blind: blind, Loudness: match}
+	var tracks [2][2][]float32
+	var rows [2]toneplan.Comparison
+	count := 0
+	for i, loop := range s.Rigs {
+		if loop == nil {
+			break
+		}
+		c.Names[i], rows[i] = loop.Name, loop.Row
+		for j, ch := range loop.Audio {
+			if len(ch) != c.LoopFrames || c.LoopFrames <= 0 {
+				return nil, nil, fmt.Errorf("Invalid loop")
+			}
+			// Trim is destructive. Keep the original A for later comparisons.
+			tracks[i][j] = slices.Clone(ch)
+		}
+		count++
+	}
+	return finishReamp(c, tracks, rows, count)
+}
+
+func finishReamp(c *tui.Comparison, tracks [2][2][]float32, rows [2]toneplan.Comparison, count int) (riffSource, *tui.Comparison, error) {
+	peak := max(1, rows[0].TruePeak, rows[1].TruePeak)
 	c.TrimDB = 20 * math.Log10(1/peak)
 	if c.Loudness {
 		toneplan.MatchLoudness(rows[:])

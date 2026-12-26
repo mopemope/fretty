@@ -32,10 +32,11 @@ const usage = `Usage:
   fretty profile undo
   fretty profile clear --yes
   fretty recording list [--limit N]
+  fretty recording compare [--config PATH]  (terminal, offline until p)
   fretty recording select-di
   fretty recording clear-di
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
-  fretty diagnostics summary FILE
+  fretty diagnostics summary FILE [--nodes FILE]
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
   fretty config setup  (choose or change audio devices, Linux + cgo, interactive terminal)
@@ -49,7 +50,7 @@ const usage = `Usage:
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty show backup [--config PATH] [--dir DIR] [--part show|slots] --out FILE
   fretty show restore [--config PATH] [--dir DIR] --file FILE (--check | --apply TOKEN)
-  fretty show check [--file PATH] [--dir DIR]
+  fretty show check [--file PATH] [--dir DIR] [--all] [--sound [--dry WAV] [--full-scale-dbu N]]
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N] [--sound]
   fretty rig compare [--bpm N] [--dry WAV] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
@@ -131,6 +132,29 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		return runProfile(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "recording" {
+		if len(args) > 1 && args[1] == "compare" {
+			path := ""
+			if len(args) == 4 && args[2] == "--config" && strings.TrimSpace(args[3]) != "" && !strings.HasPrefix(args[3], "--") {
+				path = args[3]
+			} else if len(args) != 2 {
+				fmt.Fprintln(stderr, "fretty recording compare [--config PATH]")
+				return 2
+			}
+			out, ok := stdout.(*os.File)
+			if !ok || !term.IsTerminal(out.Fd()) || !term.IsTerminal(os.Stdin.Fd()) {
+				fmt.Fprintln(stderr, "recording compare requires a terminal on stdin and stdout")
+				return 1
+			}
+			cfg, err := optionalConfig(path)
+			if err == nil {
+				err = compareTakes(cfg, out)
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 1
+			}
+			return 0
+		}
 		if len(args) == 2 && (args[1] == "select-di" || args[1] == "clear-di") {
 			var err error
 			if args[1] == "select-di" {
@@ -175,7 +199,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			args = args[:4]
 		}
 		if len(args) != 4 || args[1] != "play" || args[2] != "--file" || strings.TrimSpace(args[3]) == "" {
-			fmt.Fprintln(stderr, "fretty recording list [--limit N]\nfretty recording select-di\nfretty recording clear-di\nfretty recording play --file PATH [--config PATH]")
+			fmt.Fprintln(stderr, "fretty recording list [--limit N]\nfretty recording compare [--config PATH]\nfretty recording select-di\nfretty recording clear-di\nfretty recording play --file PATH [--config PATH]")
 			return 2
 		}
 		if err := playRecording(args[3], path, stdout); err != nil {
@@ -232,8 +256,15 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 	switch {
 	case len(args) == 0, len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h"):
 		fmt.Fprint(stdout, usage)
-	case len(args) == 3 && args[0] == "diagnostics" && args[1] == "summary":
-		if err := diagnostics.Summary(stdout, args[2]); err != nil {
+	case len(args) >= 3 && args[0] == "diagnostics" && args[1] == "summary":
+		var nodes string
+		if len(args) == 5 && args[3] == "--nodes" && args[4] != "" {
+			nodes = args[4]
+		} else if len(args) != 3 {
+			fmt.Fprint(stderr, usage)
+			return 2
+		}
+		if err := diagnostics.SummaryWithNodes(stdout, args[2], nodes); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -244,7 +275,9 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		}
 	case len(args) >= 2 && args[0] == "show" && (args[1] == "backup" || args[1] == "restore"):
 		return showTransfer(args[1], args[2:], stdout, stderr)
-	case len(args) >= 2 && (args[0] == "library" && args[1] == "list" || args[0] == "show" && args[1] == "check"):
+	case len(args) >= 2 && args[0] == "show" && args[1] == "check":
+		return runShowCheck(args[2:], stdout, stderr)
+	case len(args) >= 2 && args[0] == "library" && args[1] == "list":
 		opts := args[2:]
 		var path, dir, query string
 		if len(opts) >= 2 && opts[0] == "--file" && opts[1] != "" {
@@ -253,24 +286,16 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		if len(opts) >= 2 && opts[0] == "--dir" && opts[1] != "" {
 			dir, opts = opts[1], opts[2:]
 		}
-		if args[0] == "library" && len(opts) == 2 && opts[0] == "--filter" {
+		if len(opts) == 2 && opts[0] == "--filter" {
 			query = opts[1]
 		} else if len(opts) != 0 {
 			fmt.Fprint(stderr, usage)
 			return 2
 		}
-		var cfg config.Config
-		if path != "" || dir == "" {
-			var err error
-			cfg, err = config.LoadResolved(path)
-			if err != nil {
-				fmt.Fprintln(stderr, err)
-				return 1
-			}
-		}
-		cfg.LibraryDir = dir
-		if args[0] == "show" {
-			return runShowCheck(cfg, stdout, stderr)
+		cfg, err := libraryConfig(path, dir)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
 		}
 		catalog, err := library.ScanConfig(cfg)
 		if err != nil {
@@ -863,31 +888,4 @@ func fullScale(arg string) (*float64, error) {
 		return nil, fmt.Errorf("Set --full-scale-dbu between -40 and 40")
 	}
 	return &v, nil
-}
-
-func runShowCheck(cfg config.Config, stdout, stderr io.Writer) int {
-	catalog, err := library.ScanEditor(cfg)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	songs, err := catalog.CheckSavedSetlist()
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
-	}
-	if len(songs) == 0 {
-		fmt.Fprintln(stderr, "Setlist empty")
-		return 1
-	}
-	code := 0
-	for i, song := range songs {
-		status := "OK"
-		if song.Err != nil {
-			code = 1
-			status = song.Err.Error()
-		}
-		fmt.Fprintf(stdout, "%d %s %q\n", i+1, status, song.Name)
-	}
-	return code
 }

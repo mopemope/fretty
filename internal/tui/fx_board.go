@@ -50,6 +50,8 @@ var fxControls = [...][]fxControl{
 		{1, 1500, "Time between repeats"},
 		{0, 95, "Feedback controls repeat decay"},
 		{0, 100, "Level of the repeats"},
+		{hint: "Keep full dry level · check POST"},
+		{hint: "Let echoes decay after Delay OFF"},
 		{hint: "PRE before stages · POST after Chorus"},
 	},
 	{
@@ -65,6 +67,7 @@ var fxControls = [...][]fxControl{
 		{.1, 5, "Modulation speed"},
 		{0, 100, "Pitch variation"},
 		{0, 100, "Balance of dry and modulated tone"},
+		{0, 100, "Stereo spread of modulation"},
 	},
 }
 

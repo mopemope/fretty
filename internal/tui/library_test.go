@@ -235,6 +235,8 @@ func livePanel(t *testing.T, applied bool) (panel, *library.Session) {
 func TestLibraryLive(t *testing.T) {
 	p, s := livePanel(t, true)
 	p.setTuning = func(bool) {}
+	marks := 0
+	p.markGap = func() { marks++ }
 	old := p.controls
 	sendLibrary(&p, 'd')
 	cmd := sendLibrary(&p, 'p')
@@ -261,6 +263,10 @@ func TestLibraryLive(t *testing.T) {
 	}
 	if p.setTuning == nil {
 		t.Fatal("lost tuner worker after live handoff")
+	}
+	p.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	if marks != 1 {
+		t.Fatal("lost audible marker after live handoff")
 	}
 }
 

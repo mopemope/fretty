@@ -136,6 +136,15 @@ func Analyze(x *[Window]float32) Reading {
 		x = &smooth
 	}
 	pitch := detectPitch(x)
+	// Decay across a long period biases the unnormalized YIN minimum.
+	// Refine only the low register, leaving the cutoff fit and the
+	// detector's choice of fundamental intact.
+	if pitch.Hz > 65*(1+edgeWindow) && pitch.Hz <= 100 {
+		period := 48000 / pitch.Hz
+		if fit := refinePeriod(x, period, 1, period); inRange(fit) {
+			pitch = PitchAt(48000/fit, DefaultA4)
+		}
+	}
 	return Reading{Pitch: pitch, Candidate: lockedCandidate(x, pitch.Hz), Level: Present}
 }
 

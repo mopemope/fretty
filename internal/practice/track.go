@@ -2,6 +2,7 @@
 package practice
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -25,6 +26,7 @@ const (
 type Track struct {
 	Name, Hash  string
 	left, right []float32
+	cache       passCache
 }
 
 // A ten-minute track fits in int32, but a ratio numerator may not.
@@ -61,25 +63,19 @@ func Open(ctx context.Context, path string) (*Track, error) {
 	if err != nil || !os.SameFile(st, info) || st.Size() != info.Size() {
 		return nil, errors.New("WAV changed during open")
 	}
-	data := make([]byte, int(info.Size()))
-	for i := 0; i < len(data); {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		n, err := io.ReadFull(f, data[i:min(i+1<<20, len(data))])
-		if err != nil {
-			return nil, errors.New("Cannot read WAV")
-		}
-		i += n
+	digest := sha256.New()
+	reader := bufio.NewReaderSize(wavReader{ctx, f}, 64<<10)
+	planes, rate, err := dsp.DecodeBackingReader(io.TeeReader(reader, digest), int(st.Size()), maxSeconds)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
-	hash := fmt.Sprintf("%x", sha256.Sum256(data))
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	planes, rate, err := dsp.DecodeBacking(data, maxSeconds)
 	if err != nil {
 		return nil, err
 	}
+	if end, err := f.Stat(); err != nil || end.Size() != st.Size() || !end.ModTime().Equal(st.ModTime()) {
+		return nil, errors.New("WAV changed during read")
+	}
+	hash := fmt.Sprintf("%x", digest.Sum(nil))
 	if len(planes[0]) < rate/4 {
 		return nil, errors.New("WAV shorter than 250 ms")
 	}
@@ -98,10 +94,26 @@ func Open(ctx context.Context, path string) (*Track, error) {
 			}
 		}
 	}
-	return &Track{filepath.Base(path), hash, planes[0], planes[len(planes)-1]}, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return &Track{Name: filepath.Base(path), Hash: hash, left: planes[0], right: planes[len(planes)-1]}, nil
+}
+
+type wavReader struct {
+	ctx  context.Context
+	file *os.File
+}
+
+func (r wavReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.file.Read(p)
 }
 
 type Settings struct {
+	FollowDelay              bool   `json:"follow_delay,omitzero"`
 	Target                   int    `json:"target,omitzero"`
 	Meter                    string `json:"meter,omitempty"`
 	A, B                     int    // 48 kHz source frames, exclusive B

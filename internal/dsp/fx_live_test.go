@@ -129,3 +129,36 @@ func TestDelayFirstLiveRepeat(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveDelayEditsDuringRefill(t *testing.T) {
+	for _, trails := range []bool{false, true} {
+		var s delayState
+		var buf, x [960]float32
+		for i := range x {
+			x[i] = .25
+		}
+		d := Delay{Enabled: true, Mix: 1, KeepDry: !trails, Trails: trails}
+		if !s.process(x[:320], buf[:], d, 720, true, true) {
+			t.Fatal("enable")
+		}
+		d = Delay{Enabled: !trails, Mix: 1}
+		frames := 720
+		if trails {
+			frames = 48 // disabled settings must not change the outgoing tap
+		}
+		if !s.process(x[320:], buf[:], d, frames, d.Enabled, true) {
+			t.Fatal("edit")
+		}
+		for i, v := range x[:720] {
+			if v != .25 {
+				t.Fatal("dry changed before first repeat", trails, i, v)
+			}
+		}
+		if trails && x[959] != .5 {
+			t.Fatal("lost pending echo", x[959])
+		}
+		if !trails && (x[720] != .25 || x[959] != .25) {
+			t.Fatal("dry and wet ramps out of sync", x[720], x[959])
+		}
+	}
+}

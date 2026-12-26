@@ -63,7 +63,7 @@ func TestCompressorResponse(t *testing.T) {
 }
 
 func TestFXBlockBoundaries(t *testing.T) {
-	fx := FX{Compressor: Compressor{true, -18, 3, 5, 80, 0}, Chorus: Chorus{true, 1.5, 60, .4}, Delay: Delay{Enabled: true, TimeMS: 15, Feedback: .6, Mix: .3}}
+	fx := FX{Compressor: Compressor{true, -18, 3, 5, 80, 0}, Chorus: Chorus{Enabled: true, Rate: 1.5, Depth: 60, Mix: .4}, Delay: Delay{Enabled: true, TimeMS: 15, Feedback: .6, Mix: .3}}
 	a, b := fxProcessor(t, fx), fxProcessor(t, fx)
 	x := tone(12000)
 	clear(x[5000:])
@@ -89,7 +89,7 @@ func TestFXBlockBoundaries(t *testing.T) {
 func TestFXHistoryReset(t *testing.T) {
 	for _, mode := range []string{"mute", "bypass", "tuner", "disable"} {
 		t.Run(mode, func(t *testing.T) {
-			fx := FX{Delay: Delay{Enabled: true, TimeMS: 20, Feedback: .7, Mix: .5}, Chorus: Chorus{true, 1, 0, .5}}
+			fx := FX{Delay: Delay{Enabled: true, TimeMS: 20, Feedback: .7, Mix: .5}, Chorus: Chorus{Enabled: true, Rate: 1, Depth: 0, Mix: .5}}
 			m := fxProcessor(t, fx)
 			play := func(n int, src []float32) []float32 {
 				x := make([]float32, n)
@@ -134,7 +134,7 @@ func TestChorusTapAndStereo(t *testing.T) {
 	for _, depth := range []int{0, 75} {
 		m := mixerRig(t, Mixer{Left: Lane{Pan: -100, Solo: true}, Right: Lane{Pan: 100, Solo: true, Invert: true}}, false)
 		v := m.Settings()
-		v.FX.Chorus = Chorus{true, 1, depth, 1}
+		v.FX.Chorus = Chorus{Enabled: true, Rate: 1, Depth: depth, Mix: 1}
 		v.FX.Delay = Delay{Enabled: true, TimeMS: 1, Mix: 1}
 		if err := m.UpdateEffects(v); err != nil {
 			t.Fatal(err)
@@ -284,7 +284,7 @@ func (s *impulseSpy) Process(in, out []float32) {
 }
 
 func TestFXProbe(t *testing.T) {
-	m := fxProcessor(t, FX{Delay: Delay{Enabled: true, Pre: true, TimeMS: 350, Mix: 1}, Chorus: Chorus{true, 1, 50, 1}})
+	m := fxProcessor(t, FX{Delay: Delay{Enabled: true, Pre: true, TimeMS: 350, Mix: 1}, Chorus: Chorus{Enabled: true, Rate: 1, Depth: 50, Mix: 1}})
 	spy := &impulseSpy{}
 	m.chain.stages[0].model = spy
 	e := m.Settings()
@@ -354,7 +354,7 @@ func TestFXBypassDuringAB(t *testing.T) {
 		{"Compressor", FX{Compressor: Compressor{true, 0, 1, 1, 10, 0}}, FX{Compressor: Compressor{false, 0, 1, 1, 10, 12}}},
 		{"Detector", FX{Compressor: Compressor{true, -24, 4, 2, 10, 0}}, FX{Compressor: Compressor{false, 0, 1, 1, 10, 0}}},
 		{"Delay", FX{Delay: Delay{Enabled: true, TimeMS: 1, Mix: .8}}, FX{Delay: Delay{TimeMS: 5, Feedback: .95}}},
-		{"Chorus", FX{Chorus: Chorus{true, 2, 80, .6}}, FX{Chorus: Chorus{false, .1, 0, 0}}},
+		{"Chorus", FX{Chorus: Chorus{Enabled: true, Rate: 2, Depth: 80, Mix: .6}}, FX{Chorus: Chorus{Enabled: false, Rate: .1, Depth: 0, Mix: 0}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			render := func(off FX, block int) []float32 {

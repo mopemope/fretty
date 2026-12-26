@@ -225,7 +225,7 @@ func (p panel) recallSong(index int) (tea.Model, tea.Cmd) {
 				return config.Preset{}, fmt.Errorf("Song scene chain changed")
 			}
 			scene := bank.Slots[song.Scene-1]
-			applyRigSettings(q.Rig, scene.Edit)
+			library.ApplyRigSettings(q.Rig, scene.Edit)
 			q.InputDB, q.OutputDB = scene.Input, scene.Output
 		}
 		result.song = index + 1

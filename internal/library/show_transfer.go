@@ -72,7 +72,8 @@ func (c *Catalog) transferRig(e Entry) (transferRig, error) {
 	return transferRig{local: Reference(e.Path, e.Hash), portable: portable, chain: chain, count: len(p.Rig.Blocks)}, nil
 }
 
-func (c *Catalog) translate(b showBackup, restore bool) error {
+// The read-only Show check resolves copies so it can report every broken reference.
+func (c *Catalog) transferResolver(restore bool) func(*RigRef, *SceneBank) error {
 	entries := map[string]Entry{}
 	names := map[string]int{}
 	for _, e := range c.Entries {
@@ -91,24 +92,30 @@ func (c *Catalog) translate(b showBackup, restore bool) error {
 		}
 		entries[key] = e
 	}
-	seen := map[RigRef]transferRig{}
-	resolve := func(ref *RigRef, bank *SceneBank) error {
+	// Opening and hashing can be expensive. Inspect each scanned file once,
+	// including failures, then compare every saved revision independently.
+	type inspection struct {
+		rig transferRig
+		err error
+	}
+	seen := map[string]inspection{}
+	return func(ref *RigRef, bank *SceneBank) error {
 		e := entries[ref.File]
 		if e.Path == "" {
 			return errors.New("Rig missing or ambiguous in library")
 		}
-		r, ok := seen[*ref]
+		result, ok := seen[ref.File]
 		if !ok {
-			var err error
-			r, err = c.transferRig(e)
-			if err != nil {
-				return err
+			result.rig, result.err = c.transferRig(e)
+			if result.err == nil && names[result.rig.portable.File] != 1 {
+				result.err = fmt.Errorf("Ambiguous relative Rig name for %q", e.Name)
 			}
-			if names[r.portable.File] != 1 {
-				return fmt.Errorf("Ambiguous relative Rig name for %q", e.Name)
-			}
-			seen[*ref] = r
+			seen[ref.File] = result
 		}
+		if result.err != nil {
+			return result.err
+		}
+		r := result.rig
 		from, to := r.local, r.portable
 		fromChain, toChain := r.chain, r.portable.Hash
 		if restore {
@@ -127,6 +134,10 @@ func (c *Catalog) translate(b showBackup, restore bool) error {
 		*ref = to
 		return nil
 	}
+}
+
+func (c *Catalog) translate(b showBackup, restore bool) error {
+	resolve := c.transferResolver(restore)
 	if b.Slots != nil {
 		for i := range b.Slots {
 			if b.Slots[i] != (rigSlot{}) {

@@ -130,7 +130,7 @@ func (p panel) switchTone(leave bool) (tea.Model, tea.Cmd) {
 func (p panel) prepareTone() (tea.Model, tea.Cmd) {
 	b := p.baseline
 	saved := library.Clone(config.Preset{Name: "Tone A", Rig: b.rig, InputDB: b.input, OutputDB: b.output, GainMemory: b.memory})
-	applyRigSettings(saved.Rig, b.edit)
+	library.ApplyRigSettings(saved.Rig, b.edit)
 	edited := p.ampSnapshot()
 	restart := p.amp.RestartNAM
 	if p.rig == nil {

@@ -137,6 +137,8 @@ func (e editor) editNumber(v *dsp.Edit) numberField {
 			return integer("Depth %", &h.Depth)
 		case 3:
 			return percent("Chorus Mix", &h.Mix)
+		case 4:
+			return integer("Width %", &h.Width)
 		}
 	}
 	return numberField{}

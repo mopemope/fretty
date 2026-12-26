@@ -22,6 +22,7 @@ import (
 )
 
 type panel struct {
+	markGap   func()
 	practice  *practicePanel
 	knobCache *knobCache
 	rackCache *rackCache
@@ -178,8 +179,9 @@ type Tuner struct {
 	SetActive func(bool)
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, pitch Tuner, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings, backing *practice.Player) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, pitch Tuner, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings, backing *practice.Player, markGap func()) error {
 	model := newPanel(controls, name, preset)
+	model.markGap = markGap
 	model.display = displayDefaults()
 	model.latest, model.setTuning = pitch.Latest, pitch.SetActive
 	if amp != nil {
@@ -193,6 +195,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	}
 	if comparison == nil && pitch.Latest != nil && backing != nil && (session == nil || !session.Offline) {
 		model.practice = &practicePanel{player: backing}
+		defer backing.Stop()
 	}
 	if click != nil {
 		model.click = click
@@ -619,6 +622,15 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
+			return p, nil
+		}
+		if key == "ctrl+o" && p.markGap != nil {
+			if !msg.IsRepeat {
+				p.markGap()
+				if p.saveNotice == "" || p.saveNotice == p.expiringNotice {
+					p.successNotice("Audible gap marked")
+				}
+			}
 			return p, nil
 		}
 		// A held Esc must not quit after closing Help or leaving a child.
