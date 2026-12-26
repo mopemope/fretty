@@ -481,8 +481,15 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		// a live activation without changing compressor startup.
 		c.fx = fxState{refill: c.dryFX && !c.muted}
 	} else {
+		levels := &c.fx.levels
+		if p.FX.Compressor.Enabled {
+			levels.Compressor.Input = blockPeak(levels.Compressor.Input, left)
+		}
 		c.fx.compress(left, p.FX.Compressor.Enabled, p.comp)
-		if !taps.process(&c.fx.pre, left, p.buffers.pre, d, d.Enabled && d.Pre, liveTaps) {
+		if p.FX.Compressor.Enabled {
+			levels.Compressor.Output = blockPeak(levels.Compressor.Output, left)
+		}
+		if !taps.metered(&c.fx.pre, left, p.buffers.pre, d, d.Enabled && d.Pre, liveTaps, &levels.Delay) {
 			return false
 		}
 	}
@@ -551,8 +558,15 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 			if x == nil {
 				break
 			}
+			levels := &c.fx.levels
+			if p.FX.Chorus.Enabled {
+				levels.Chorus.Input = blockPeak(levels.Chorus.Input, x)
+			}
 			c.fx.chorus[i].process(x, p.buffers.chorus[i], p.FX.Chorus, liveTaps, i == 1)
-			if !taps.process(&c.fx.post[i], x, p.buffers.post[i], d, d.Enabled && !d.Pre, liveTaps) {
+			if p.FX.Chorus.Enabled {
+				levels.Chorus.Output = blockPeak(levels.Chorus.Output, x)
+			}
+			if !taps.metered(&c.fx.post[i], x, p.buffers.post[i], d, d.Enabled && !d.Pre, liveTaps, &levels.Delay) {
 				return false
 			}
 		}

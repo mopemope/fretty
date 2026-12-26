@@ -191,6 +191,7 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 			}
 			m.chain.muted = !enabled
 			m.chain.dryFX = false
+			m.chain.fx.levels = FXPeaks{}
 		}
 		if !enabled || (target == 0 && m.dryMix == 0 && m.OversampleDelay() == 0) {
 			// Muted blocks advance history with silence.
@@ -220,6 +221,8 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		if !enabled {
 			clear(dst)
 			clear(right)
+		} else if m.chain != nil && !dry {
+			plan.meters.publish(m.chain.fx.levels)
 		}
 	}
 	if enabled && generation%2 == 0 && play&tempoMask != 0 {
