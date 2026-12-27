@@ -37,9 +37,10 @@ const (
 	MaxBytes   = 512 << 20
 )
 
-// SavedStage contains only the reference and provenance stored in the Rig.
+// SavedStage records the stage reference, provenance and gain memories.
 // Path is resolved at scan time, even if the asset is absent.
 type SavedStage struct {
+	ampGain                         dsp.AmpGain
 	Path, Kind, Branch, Role        string
 	Author, Source, License, SHA256 string
 }
@@ -48,6 +49,7 @@ type Entry struct {
 	SampleRate                                                               float64 `json:"-"` // Declared header only. Zero means unavailable.
 	soundKey                                                                 [32]byte
 	layoutKey                                                                string
+	gainMemory                                                               config.GainMemory
 	InputDB, OutputDB                                                        int // Saved gains for the Rig preview.
 	CreditState                                                              assetcredit.State
 	dirs                                                                     config.AssetDirs // Reopen a Rig with the same bases used during inspection.
@@ -461,10 +463,12 @@ func (e *Entry) inspect() error {
 		}
 		e.layoutKey = chainKey(p.Rig, false)
 		e.soundKey = soundKey(p.Rig)
+		e.gainMemory = p.GainMemory
 		e.Stages = make([]SavedStage, 0, len(p.Rig.Blocks))
 		for _, b := range p.Rig.Blocks {
 			e.Stages = append(e.Stages, SavedStage{
-				Path: b.File, Kind: b.Kind, Branch: b.Branch, Role: b.Role,
+				ampGain: b.AmpGain,
+				Path:    b.File, Kind: b.Kind, Branch: b.Branch, Role: b.Role,
 				Author: b.Author, Source: b.Source, License: b.License, SHA256: b.SHA256,
 			})
 			if b.Author != "" {

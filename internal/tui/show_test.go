@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 )
 
@@ -18,6 +20,24 @@ func showPanel(t *testing.T) (panel, *library.Session) {
 		t.Fatal(err)
 	}
 	s.MIDIDevice = "test"
+	return sessionPanel(ready, s), s
+}
+
+func customShowPanel(t *testing.T, edit func(*config.Preset)) (panel, *library.Session) {
+	t.Helper()
+	p, s := testLibrary(t)
+	q := p.currentPreset()
+	edit(&q)
+	if err := library.SaveAs(s.Dir, "show.json", q); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.IncludeSaved("show.json"); err != nil {
+		t.Fatal(err)
+	}
+	ready, err := s.Entries[len(s.Entries)-1].PrepareRig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return sessionPanel(ready, s), s
 }
 
@@ -146,6 +166,163 @@ func TestSongRestart(t *testing.T) {
 		next := sessionPanel(s.Next, s)
 		if next.output != -12 || next.click.BPM != 119 || next.set != 1 || s.SongIndex != 1 || s.PendingSong != 0 {
 			t.Fatal("song handoff")
+		}
+		if next.otherOutput != p.otherOutput {
+			t.Fatalf("scene overwrote the Rig's implicit second output gain: got %d, want %d", next.otherOutput, p.otherOutput)
+		}
+	}
+}
+
+func TestSceneInactiveAmpGain(t *testing.T) {
+	p, s := showPanel(t)
+	showKeys(&p, '2', tea.KeyRight, tea.KeyEnter, 'a', tea.KeyLeft,
+		tea.KeyF6, 's', 'b', tea.KeyEnter, tea.KeyTab, 'a', '1', tea.KeyEnter, tea.KeyEsc)
+	if len(s.Show.Banks) != 1 || len(s.Show.Songs) != 1 {
+		t.Fatal("scene or song missing")
+	}
+	scene := s.Show.Banks[0].Slots[0]
+	if got := scene.Edit.Blocks[0].AmpGain; got != (dsp.AmpGain{DB: -1}) {
+		t.Errorf("scene captured the other gain: %+v", got)
+	}
+	if p.leaveSoundWarning() == "" {
+		t.Error("switching Rigs would discard the unsaved A gain")
+	}
+	// Earlier versions stored the inactive gain too. It must neither
+	// affect the matching scene nor replace a later edit to that gain.
+	g := &scene.Edit.Blocks[0].AmpGain
+	g.OtherDB, g.OtherCompensate = 1, true
+	showKeys(&p, 'a', '2', tea.KeyRight, tea.KeyEnter, 'a')
+	if p.sceneIndex() != 1 {
+		t.Error("changing A hid the matching B sound")
+	}
+	showKeys(&p, '2', tea.KeyLeft, tea.KeyF7)
+	want := dsp.AmpGain{DB: -1, OtherDB: 2}
+	if got := p.controls.Settings().Blocks[0].AmpGain; got != want {
+		t.Errorf("scene recall changed A: %+v", got)
+	}
+	sendHistoryKey(&p, 'z')
+	if got := p.controls.Settings().Blocks[0].AmpGain; got.DB != -2 || got.OtherDB != 2 {
+		t.Errorf("undo changed A: %+v", got)
+	}
+	applyPackMessage(&p, tea.KeyPressMsg{Mod: tea.ModCtrl, Code: tea.KeyRight})
+	if got := p.controls.Settings().Blocks[0].AmpGain; got != want || s.SongIndex != 1 {
+		t.Errorf("song recall changed A or failed to advance: %+v, song %d", got, s.SongIndex)
+	}
+	if g.OtherDB != 1 || !g.OtherCompensate {
+		t.Fatal("recall edited the saved scene")
+	}
+}
+
+func TestSceneLeaveAfterGainSwap(t *testing.T) {
+	p, s := customShowPanel(t, func(q *config.Preset) {
+		q.GainMemory = config.GainMemory{Active: "B", OtherOutput: -12}
+		q.Rig.Blocks[0].AmpGain = dsp.AmpGain{DB: -1, OtherDB: 1, OtherCompensate: true}
+	})
+	showKeys(&p, 'a', tea.KeyF6, 's', 'a', tea.KeyEnter, tea.KeyEsc)
+	if p.leaveSoundWarning() != "" {
+		t.Fatal("unchanged B blocked a song switch after recalling A")
+	}
+	showKeys(&p, 'a', '2', tea.KeyEnter, 'a')
+	if p.sceneIndex() != 1 || p.leaveSoundWarning() == "" {
+		t.Fatal("the inactive B trim needs saving even when A still matches")
+	}
+	// A different Rig loading this scene must keep the destination's A,
+	// even if an old scene contains a conflicting copy of the other gain.
+	s.Show.Banks[0].Slots[0].Edit.Blocks[0].AmpGain.OtherDB = 5
+	s.Show.Songs = []library.Song{{Name: "Lead", Rig: p.rigRef(), Scene: 1, BPM: 120}}
+	other, _ := testLibrary(t)
+	other.attachLibrary(s, other.rigSource)
+	_, cmd := other.stepSong(1)
+	if cmd == nil {
+		t.Fatal("missing song worker")
+	}
+	result := cmd().(libraryResult)
+	if result.err != nil {
+		t.Fatal(result.err)
+	}
+	applyPackMessage(&other, result)
+	next := sessionPanel(s.Next, s)
+	g := next.controls.Settings().Blocks[0].AmpGain
+	if !next.memoryB || next.otherOutput != -12 || g.OtherDB != 1 || !g.OtherCompensate || next.leaveSoundWarning() != "" {
+		t.Fatalf("wrong destination memory: B=%t, output=%d, gain=%+v", next.memoryB, next.otherOutput, g)
+	}
+}
+
+func TestSceneLeaveAfterLibraryApply(t *testing.T) {
+	for _, stage := range []bool{false, true} {
+		p, s := showPanel(t)
+		showKeys(&p, tea.KeyF6, tea.KeyTab, 'a', 'x', tea.KeyEnter, tea.KeyEsc)
+		if stage {
+			showKeys(&p, '2', tea.KeyRight)
+		} else {
+			p.output--
+			p.publishGains()
+		}
+		showKeys(&p, 'a', 'i')
+		cmd := sendLibrary(&p, 'p')
+		if cmd == nil {
+			t.Fatal("missing Apply worker")
+		}
+		applyPackMessage(&p, cmd())
+		next := sessionPanel(s.Next, s)
+		for _, store := range []bool{false, true} {
+			if store {
+				showKeys(&next, tea.KeyF6, 's', 'b', tea.KeyEnter, tea.KeyEsc)
+			}
+			cmd := applyPackMessage(&next, tea.KeyPressMsg{Mod: tea.ModCtrl, Code: tea.KeyRight})
+			if cmd != nil || s.SongIndex != 0 || !strings.Contains(next.saveNotice, "Gain A/B") {
+				t.Fatalf("unprotected A after Apply (stage=%t, scene=%t): %q", stage, store, next.saveNotice)
+			}
+		}
+	}
+}
+
+func TestSongProtectsEditedBMatchingSavedA(t *testing.T) {
+	p, s := customShowPanel(t, func(q *config.Preset) {
+		q.Rig.Blocks[0].AmpGain.OtherDB = 1
+	})
+	showKeys(&p, tea.KeyF6, tea.KeyTab, 'a', 'x', tea.KeyEnter, tea.KeyEsc)
+	if p.leaveSoundWarning() != "" {
+		t.Fatal("unchanged saved Rig blocked")
+	}
+	showKeys(&p, 'a', '2', tea.KeyLeft)
+	if !p.memoryB || p.controls.Settings().Blocks[0].AmpGain != (dsp.AmpGain{}) {
+		t.Fatal("expected edited B to sound like saved A")
+	}
+	if p.leaveSoundWarning() == "" {
+		t.Error("unsaved B would be discarded")
+	}
+	sendLibrary(&p, 'i')
+	cmd := sendLibrary(&p, 'p')
+	if cmd == nil {
+		t.Fatal("missing Apply worker")
+	}
+	applyPackMessage(&p, cmd())
+	next := sessionPanel(s.Next, s)
+	if next.leaveSoundWarning() == "" {
+		t.Error("unsaved B would be discarded after Apply")
+	}
+}
+
+func TestSceneInvalidBankDoesNotAdvance(t *testing.T) {
+	p, s := customShowPanel(t, func(q *config.Preset) {
+		pedal := q.Rig.Blocks[0]
+		pedal.ID, pedal.Role = "pedal", "pedal"
+		q.Rig.Blocks = append(q.Rig.Blocks, pedal)
+	})
+	showKeys(&p, tea.KeyF6, 's', 'a', tea.KeyEnter, tea.KeyTab, 'a', 'x', tea.KeyEnter, tea.KeyRight, 't', tea.KeyEsc)
+	bank := &s.Show.Banks[0]
+	for _, count := range []int{1, 2} {
+		bank.Count = count
+		if count == 2 {
+			bank.Slots[0].Edit.Blocks[1].AmpGain.OtherDB = 3
+		}
+		if p.sceneIndex() != 0 {
+			t.Errorf("invalid scene matched, count=%d", count)
+		}
+		applyPackMessage(&p, tea.KeyPressMsg{Mod: tea.ModCtrl, Code: tea.KeyRight})
+		if s.SongIndex != 0 || p.click.BPM != 120 || p.set != 0 {
+			t.Errorf("invalid scene advanced, count=%d: %s", count, p.saveNotice)
 		}
 	}
 }
@@ -312,7 +489,7 @@ func TestShowDraftAndInactiveGain(t *testing.T) {
 	p.output--
 	p.swapMemory()
 	showKeys(&p, tea.KeyF6, 's', 'b', tea.KeyEnter, tea.KeyEsc)
-	if len(s.Show.Banks) != 1 || p.canLeaveSound() {
+	if len(s.Show.Banks) != 1 || p.leaveSoundWarning() == "" {
 		t.Fatal("discarded inactive gain")
 	}
 }

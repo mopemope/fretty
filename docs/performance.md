@@ -8,7 +8,7 @@ Use a saved Rig in [Rig playback with the Library](rig.md#files-and-playback). T
 2. Return with Esc. Adjust the sound for rhythm and lead, then store **B** and **C** the same way. Replacing a scene asks for confirmation and updates every song that uses that slot.
 3. From Amp or Play, press **F7**, **F8** or **F9** for A, B or C, or use Enter in Scenes. The star marks a matching sound. Ctrl+Z undoes the last scene change. A live gain increase during undo can require a second press.
 
-A scene stores the active input and output gains, gate, pitch, master EQ, stage gains, bypass, EQ, Mix, Compressor, Chorus and Digital Delay. It leaves the other gain memory alone. Switching scenes on the same Rig reuses the running processor. Check levels before live use. If automatic input trim blocks a change, mute and retry.
+A scene stores the active input and output gains, each amp’s active GAIN and level trim, Presence, Resonance, gate, pitch, master EQ, stage gains, bypass, EQ, Mix, Compressor, Chorus and Digital Delay. Recalling a scene keeps the other side of Gain A/B intact, even for scenes saved by older versions. When loading a different Rig, the other side comes from that Rig. Switching scenes on the same Rig reuses the running processor. Check levels before live use. If automatic input trim blocks a change, mute and retry.
 
 To change models, stage order or routing, save and scan a new Rig first. Use Delete and confirm to clear a scene after removing it from any songs.
 
@@ -29,7 +29,7 @@ From Setlist, press **a** to add the current saved Rig and its matching scene, t
 
 From Amp or Play, use **Ctrl+→** for the next song and **Ctrl+←** for the previous one. Navigation wraps. A song sets the rhythm and synchronized delay tempo and selects a tuner guide. The guide does not retune the instrument. The song position advances only after a successful switch.
 
-A song with a different Rig or the original saved sound uses the [Rig switching path](rig.md#rig-slots). Save changes to the other gain memory or chain before leaving. Allow time for preparation and check for a muted restart. If a live change is unavailable while rhythm is playing, mute and try again. Finish recording before opening Show or changing songs. The three scene shortcuts remain available during recording.
+A song with a different Rig or the original saved sound uses the [Rig switching path](rig.md#rig-slots). Save changes to the other gain memory or chain before leaving. The setlist compares them with the scanned Rig even after Library Apply. If you save a new Rig, load it before continuing. Allow time for preparation and check for a muted restart. If a live change is unavailable while rhythm is playing, mute and try again. Finish recording before opening Show or changing songs. The three scene shortcuts remain available during recording.
 
 After loading a song, press **Ctrl+P** to [practice with a local WAV](practice.md). Saving in Practice links loop settings to that song and updates its BPM.
 
@@ -37,7 +37,7 @@ After loading a song, press **Ctrl+P** to [practice with a local WAV](practice.m
 
 Run `fretty show check` without opening audio or MIDI. Use `--file PATH` for a specific device config. If you play with `--library DIR`, supply the same folder with `--dir DIR` after any `--file` option. Each library has its own Show.
 
-The report gives one result per song, in order. It checks the Rig path and revision, reads each stage asset and verifies any saved SHA256, then compares the selected scene with the stage count and chain including asset hashes. The command exits with 1 if a song fails, the setlist is empty or the Show cannot be read. A missing scene is reported against its song even when it prevents playback from loading the Show.
+The report gives one result per song, in order. It checks the Rig path and revision, reads each stage asset and verifies any saved SHA256, then compares the selected scene with the stage count and chain including asset hashes. It flags amp controls assigned to a pedal or IR. The command exits with 1 if a song fails, the setlist is empty or the Show cannot be read. A missing scene is reported against its song even when it prevents playback from loading the Show.
 
 In a running session, mute with **m**, open **F6 → Setlist** and press **c**. This checks the current Show against the current catalog and reopens the referenced files. Use ↑/↓ to inspect a song and Esc to cancel or go back. Rescan after changing files. Both **c** and the default command check song references only.
 
@@ -68,6 +68,8 @@ fretty show backup --part slots --out slots.json
 ```
 
 The Show includes song order, scenes, MIDI channel and assignments, and song-linked practice settings and sections. Slots travel separately so each restore replaces one state file. Favorites, history and standalone WAV practice settings stay local. The backups contain references only. Supply your own Rigs and assets at the destination. Keep the same relative Rig filenames. FretTTY checks the saved controls, chain and asset hashes against the destination catalog. Missing, ambiguous or changed Rigs block the transfer.
+
+New Show and slot backups use version 2 to check both sides of each amp’s GAIN and level trim. Update FretTTY on the destination before restoring them. Version 1 backups still load, but they cannot verify the inactive amp settings. Check those settings manually before switching A/B.
 
 ```sh
 fretty show restore --file show.json --check
