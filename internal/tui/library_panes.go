@@ -159,7 +159,7 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 	}
 	if blocks := b.draft.Preset.Rig.Blocks; len(blocks) > 0 && height >= 12 && (e.Kind == "nam" || e.Kind == "ir") {
 		current := blocks[b.draft.Index]
-		if current.File == e.Path {
+		if sameStageFile(b.draft.Preset.RigPath, current.File, current.SHA256, e) {
 			rows = append(rows, "Same file as draft stage")
 		} else {
 			rows = append(rows, fmt.Sprintf("Draft %d · %s", b.draft.Index+1, cleanLabel(filepath.Base(current.File))))

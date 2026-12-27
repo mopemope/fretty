@@ -115,6 +115,18 @@ func entryDetailsFor(c *library.Catalog, e library.Entry, scanned map[string]boo
 	return d
 }
 
+// Match saved ../ references against the catalog without I/O during rendering.
+func sameStageFile(rig, asset, hash string, selected library.Entry) bool {
+	if hash != "" && selected.Hash != "" && !strings.EqualFold(hash, selected.Hash) {
+		return false
+	}
+	if asset == selected.Path {
+		return true
+	}
+	_, lookup := stagePaths(rig, asset)
+	return lookup != "" && lookup == selected.Path
+}
+
 // LoadRig prefixes relative references with the Rig directory. Preserve
 // their spelling: cleaning "absent/../amp.nam" could match an unrelated
 // catalog entry even though the original reference cannot be opened.

@@ -1323,26 +1323,28 @@ func (p panel) chooserLines(w int, state string) []string {
 				right[2] = rateHint(e) + " · " + right[2]
 			}
 			if p.amp != nil && w >= wideBody && p.height >= 20 {
-				current := p.amp.ModelFile
+				current, hash := p.amp.ModelFile, ""
 				switch {
 				case c.cab:
 					current = p.amp.CabFile
 					if c.cabIndex >= 0 && p.rig != nil && c.cabIndex < len(p.rig.Blocks) {
-						current = p.rig.Blocks[c.cabIndex].File
+						stage := p.rig.Blocks[c.cabIndex]
+						current, hash = stage.File, stage.SHA256
 					}
 				case e.Kind == "rig":
-					current = p.rigSource.RigPath
+					current, hash = p.rigSource.RigPath, p.rigSource.RigHash
 				case c.stage != "":
 					current = ""
 					if !c.addPedal && c.namRow >= 0 && c.namRow < len(c.namTargets) {
 						if i := c.namTargets[c.namRow]; i >= 0 && i < len(p.switchBlocks()) {
-							current = p.switchBlocks()[i].File
+							stage := p.switchBlocks()[i]
+							current, hash = stage.File, stage.SHA256
 						}
 					}
 				}
 				if current != "" {
 					label := "Current: " + cleanLabel(filepath.Base(current))
-					if current == e.Path {
+					if sameStageFile(p.rigSource.RigPath, current, hash, e) {
 						label = "Same file as loaded"
 					}
 					right = slices.Insert(right, 3, label)
