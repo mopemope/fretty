@@ -1,0 +1,190 @@
+package toneplan
+
+import (
+	"context"
+	"maps"
+	"slices"
+
+	"github.com/mopemope/fretty/internal/dsp"
+)
+
+const MaxFeedbackIssues = 3
+
+// The host interprets the player's words. Only these observations reach
+// the planner, never a free-form comment or an inferred live TUI slot.
+type feedbackRequest struct {
+	pick
+	Issues []string `json:"issues"`
+}
+
+type feedbackRule struct {
+	control   string
+	direction int
+}
+
+var feedbackRules = map[string]feedbackRule{
+	"boomy": {"bass_db", -1}, "thin": {"bass_db", 1},
+	"buried": {"middle_db", 1}, "too_mid_forward": {"middle_db", -1},
+	"harsh": {"treble_db", -1}, "dull": {"treble_db", 1},
+	"too_distorted": {"amp_gain_db", -1}, "too_clean": {"amp_gain_db", 1},
+	"gate_cuts_tail": {"gate_threshold_db", -1}, "gate_leaks_noise": {"gate_threshold_db", 1},
+	"too_compressed": {"compressor.threshold_db", 1}, "too_dynamic": {"compressor.threshold_db", -1},
+	"too_much_delay": {"delay.mix", -1}, "too_little_delay": {"delay.mix", 1},
+	"too_much_chorus": {"chorus.mix", -1}, "too_little_chorus": {"chorus.mix", 1},
+	"too_much_room": {"room.mix", -1}, "too_little_room": {"room.mix", 1},
+}
+
+func FeedbackIssues() []string { return slices.Sorted(maps.Keys(feedbackRules)) }
+
+func (q feedbackRequest) valid() bool {
+	if !q.pick.valid() || len(q.Issues) < 1 || len(q.Issues) > MaxFeedbackIssues {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, issue := range q.Issues {
+		rule, ok := feedbackRules[issue]
+		if !ok || seen[rule.control] {
+			return false
+		}
+		seen[rule.control] = true
+	}
+	return true
+}
+
+// FeedbackChange reports the original setting and the new values in variant order.
+type FeedbackChange struct {
+	Issue   string    `json:"issue"`
+	Control string    `json:"control"`
+	Before  float32   `json:"before"`
+	After   []float32 `json:"after"`
+}
+
+type adjustmentStatus int
+
+const (
+	adjusted adjustmentStatus = iota
+	inactive
+	limited
+)
+
+// A failed adjustment invalidates the entire variant. Never turn a
+// disabled effect on, remove one, or turn Gate off by crossing zero.
+func (r feedbackRule) adjust(v *ToneSettings, amount int) (before, after float32, status adjustmentStatus) {
+	step := r.direction * amount
+	db := func(p *int, low, high int) (float32, float32, adjustmentStatus) {
+		old := *p
+		if old+step < low || old+step > high {
+			return 0, 0, limited
+		}
+		*p += step
+		return float32(old), float32(*p), adjusted
+	}
+	mix := func(p *float32) (float32, float32, adjustmentStatus) {
+		old := *p
+		if old == 0 {
+			return 0, 0, inactive
+		}
+		// For quiet effects, keep at least half of the original wet signal.
+		percent := old * 100
+		delta := min(3, percent/4)
+		next := min(100, percent+float32(step)*delta) / 100
+		if next == old || next == 0 {
+			return 0, 0, limited
+		}
+		*p = next
+		return old, next, adjusted
+	}
+	switch r.control {
+	case "bass_db":
+		return db(&v.Bass, -15, 15)
+	case "middle_db":
+		return db(&v.Middle, -15, 15)
+	case "treble_db":
+		return db(&v.Treble, -15, 15)
+	case "amp_gain_db":
+		return db(&v.Gain, dsp.MinGainDB, dsp.MaxGainDB)
+	case "gate_threshold_db":
+		if v.Gate == 0 {
+			return 0, 0, inactive
+		}
+		return db(&v.Gate, -100, -1)
+	case "compressor.threshold_db":
+		if !v.FX.Compressor.Enabled || v.FX.Compressor.Ratio == 1 {
+			return 0, 0, inactive
+		}
+		step *= 2
+		return db(&v.FX.Compressor.Threshold, dsp.MinCompressorThresholdDB, 0)
+	case "delay.mix":
+		return mix(&v.FX.Delay.Mix)
+	case "chorus.mix":
+		return mix(&v.FX.Chorus.Mix)
+	case "room.mix":
+		return mix(&v.FX.Room.Mix)
+	}
+	return 0, 0, inactive
+}
+
+func (q feedbackRequest) compare(ctx context.Context, a *Resolver) Result {
+	var queue proposalSnapshot
+	base, err := queue.selectPlan(q.pick)
+	if err != nil {
+		return Failure(err)
+	}
+	if _, err := base.annotated(); err != nil {
+		return Failure(err)
+	}
+	original, err := base.controls()
+	if err != nil {
+		return Failure(err)
+	}
+	specs := []PlanSpec{original.snapshot(base)}
+	changes := make([]FeedbackChange, len(q.Issues))
+variants:
+	for amount := 1; amount <= 2; amount++ {
+		v := original
+		values := make([]float32, len(q.Issues))
+		for i, issue := range q.Issues {
+			rule := feedbackRules[issue]
+			before, after, status := rule.adjust(&v, amount)
+			switch status {
+			case inactive:
+				return Result{Version: 1, Code: "inactive_control", Hints: []string{"Check " + rule.control + " on the selected sound. Only an active control can be adjusted."}}
+			case limited:
+				if amount == 1 {
+					return Failure(outOfRange)
+				}
+				break variants
+			}
+			if amount == 1 {
+				changes[i] = FeedbackChange{Issue: issue, Control: rule.control, Before: before}
+			} else if after == changes[i].After[0] {
+				break variants
+			}
+			values[i] = after
+		}
+		for i, value := range values {
+			changes[i].After = append(changes[i].After, value)
+		}
+		specs = append(specs, v.snapshot(base))
+	}
+	r := a.evaluate(ctx, specs)
+	if len(r.Measurements) == 0 {
+		return r
+	}
+	r.compactComparison(nil)
+	r.Feedback = changes
+	if r.Code != "ok" {
+		return r
+	}
+	r.Hints = append(r.Hints, "Compare each change against the first sound. Check level separately from tone. Confirm by ear before choosing.")
+	if len(specs) == 2 {
+		r.Hints = append(r.Hints, "Only the smaller adjustment fits the available range.")
+	}
+	for _, m := range r.Measurements {
+		if m.TruePeak >= 1 {
+			r.Hints = append(r.Hints, "True peak reached full scale. Reduce level and recheck before auditioning.")
+			break
+		}
+	}
+	return r
+}

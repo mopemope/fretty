@@ -234,6 +234,20 @@ OpenCode が希望に近い `style` を選びます。`query` は NAM の検索�
 
 候補は固定の出発点です。歪み方は NAM と入力レベルによって変わります。実際に届いた案は `stage_slot` で確認してください。
 
+### 試奏した感想から音を調整する
+
+`after-playing` プロンプトを選ぶか、試した案と、残したいところ、気になるところを伝えます。
+
+> 直前に AI タブに送った2番を弾いた。歪みはこのまま。高域が刺さってバンドの中で埋もれる。ディレイも少し深い。元の音と比べて。まだ送らないで。
+
+OpenCode は `tone_history` の `batch` と `stage_slot` で試した案を特定し、感想を `harsh`、`buried`、`too_much_delay` に対応させて `tone_feedback` に渡します。1回に調整できるのは別々の項目を最大3つです。上の例では同じ NAM と IR のまま、高域を下げ、中域を上げ、ディレイの Mix を減らします。オフのエフェクトは追加しません。
+
+元の案、控えめの案、強めの案の順で、設定値と合成リフの測定結果を比較できます。調整範囲によっては控えめの案だけが返ります。TUI で手動変更した値は読み取れないので、変更した場合はその設定も伝えてください。
+
+> 控えめの案を基準に、もう少しだけ低音の膨らみを抑えて。今回の比較だけ AI タブに送って。
+
+次の調整では選んだ `plan_result.plans` の1件を `base` にします。送信には `--allow-stage` と明示的な許可が必要です。`tone_stage` に渡すのは成功した `plan_result` だけです。
+
 ### 気に入った案をもとに音を詰める
 
 > 直前の2番を基準に、低音を締めて中域を前に出したい。tone_shape の tighter で軽めと強めの2案を作り、tone_evaluate で元の案と比べて。音量差と音色の変化を分けて教えて。まだ AI タブには送らないで。
@@ -309,6 +323,6 @@ Library の **F4** は候補を draft に入れる操作です。Amp での試�
 
 ## うまくいかないとき
 
-- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。既定は15ツールです。`--allow-stage` で2ツール、`--allow-songs` で4ツール、`--allow-di` で3ツール、`--allow-profile` で1ツール増えます。参照 WAV は `--reference WAV` で1ツール、または `--allow-reference` で2ツール増えます。
+- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。既定は16ツールです。`--allow-stage` で2ツール、`--allow-songs` で4ツール、`--allow-di` で3ツール、`--allow-profile` で1ツール増えます。参照 WAV は `--reference WAV` で1ツール、または `--allow-reference` で2ツール増えます。
 - **No AI proposals** の場合は、OpenCode と FretTTY が同じユーザー、XDG 設定、キャッシュを使っているか確認します。候補は24時間有効です。Library セッションでは [F4 で下書きに取り込む](tone.md#optional-f4-handoff)方式になります。
 - **unavailable** の場合は、ファイルの移動や変更を確認します。Downloads の場合は `tone_downloads` で選び直してから、もう一度準備します。

@@ -44,7 +44,7 @@ const usage = `Usage:
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
   fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV | --allow-reference]
-  fretty tone target|recommend|guide|search|similar|match|plan|fx|refine|shape|history|compare --json  (read JSON from stdin)
+  fretty tone target|recommend|guide|search|similar|match|plan|fx|refine|shape|history|compare|feedback --json  (read JSON from stdin)
   fretty tone song_find|song_load|song_save|song_delete --json
   fretty tone select-reference WAV
   fretty tone clear-reference

@@ -16,6 +16,8 @@ import (
 func InvalidRequest(operation string) Result {
 	r := Failure(Invalid)
 	switch operation {
+	case "feedback":
+		r.Hints = []string{"Choose one base or batch and stage_slot. Use 1–3 distinct issues on different controls. Clarify conflicting or ambiguous feedback."}
 	case "target", "recommend":
 		r.Hints = []string{"Choose a supported style and short, path-free labels. For tone_recommend send target, optionally with both heads and cabs containing 1–4 distinct confirmed local references each."}
 	case "fx":
@@ -40,6 +42,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	var fx fxRequest
 	var refinement Refinement
 	var comparison compareRequest
+	var feedback feedbackRequest
 	var req struct {
 		Plans []PlanSpec `json:"plans"`
 	}
@@ -66,6 +69,10 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return similar(ctx, data)
 	case "history":
 		return history(ctx, data)
+	case "feedback":
+		if Decode(data, &feedback) != nil || !feedback.valid() {
+			return InvalidRequest(operation)
+		}
 	case "compare":
 		if Decode(data, &comparison) != nil || !comparison.valid() {
 			return InvalidRequest(operation)
@@ -119,6 +126,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	switch operation {
 	case "fx":
 		return fx.plans(ctx, c)
+	case "feedback":
+		return feedback.compare(ctx, &Resolver{Catalog: c})
 	case "compare":
 		return comparison.compare(ctx, &Resolver{Catalog: c})
 	case "search":
