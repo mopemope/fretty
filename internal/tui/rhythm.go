@@ -11,7 +11,22 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
-var drumNames = [dsp.PatternCount]string{"Rock 8", "Rock 8 Heavy", "Rock 16", "Shuffle"}
+var drumPatterns = [dsp.PatternCount]struct{ name, detail string }{
+	dsp.Rock8:     {"Rock 8", "Straight eighths"},
+	dsp.Heavy:     {"Rock 8 Heavy", "Extra kicks"},
+	dsp.Rock16:    {"Rock 16", "Sixteenth hats"},
+	dsp.Shuffle:   {"Shuffle", "Swing eighths"},
+	dsp.HalfTime:  {"Half Time", "Snare on 3"},
+	dsp.Pocket:    {"Pocket", "Syncopated kick"},
+	dsp.Funk16:    {"Funk 16", "Ghost snares"},
+	dsp.FourFloor: {"Four Floor", "Offbeat hats"},
+	dsp.Punk:      {"Punk", "Double time"},
+	dsp.Train:     {"Train", "Rolling snare"},
+	dsp.Blues12:   {"Blues 12", "Triplet hats"},
+	dsp.JazzSwing: {"Jazz Swing", "Light skip beat"},
+}
+
+var kitNames = [dsp.KitCount]string{"Rock", "Dry", "Warm", "Deep", "Bright"}
 
 type rhythmPanel struct {
 	editDrums bool
@@ -59,7 +74,7 @@ func (p *panel) syncRhythm() {
 	}
 	p.controls.SetRhythmGains(p.click.GainDB, p.click.DrumGainDB)
 	if p.drums {
-		p.controls.SetDrums(p.click.BPM, p.click.Pattern, p.click.CountIn)
+		p.controls.SetDrumKit(p.click.BPM, p.click.Pattern, p.click.Kit, p.click.CountIn)
 	} else {
 		p.controls.SetClick(p.click.BPM, p.click.Meter)
 	}
@@ -167,6 +182,16 @@ func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
 			p.editNotice = ""
 			p.syncRhythm()
 		}
+	case "j", "l":
+		if msg.IsRepeat || r.digits != "" {
+			return
+		}
+		step := dsp.DrumKit(1)
+		if key == "j" {
+			step = dsp.KitCount - 1
+		}
+		p.click.Kit = (p.click.Kit + step) % dsp.KitCount
+		p.syncRhythm()
 	case "c":
 		if !msg.IsRepeat {
 			p.click.CountIn = !p.click.CountIn
@@ -219,12 +244,148 @@ func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
 	}
 }
 
-func (p panel) pulse() string {
-	dots := []rune(strings.Repeat("○", dsp.MeterBeats(p.click.Meter)))
-	if beat := p.controls.ClickBeat(); beat > 0 && beat <= len(dots) {
-		dots[beat-1] = '●'
+// Keep the active number readable without color and separate the two
+// groups of three eighths in compound time.
+func beatStrip(beats, current int) string {
+	var strip strings.Builder
+	for i := 1; i <= beats; i++ {
+		if beats == 6 && i == 4 {
+			strip.WriteString(" │ ")
+		}
+		if i == current {
+			strip.WriteString(focus.Render("[" + strconv.Itoa(i) + "]"))
+		} else {
+			strip.WriteString(" " + strconv.Itoa(i) + " ")
+		}
 	}
-	return string(dots)
+	return strip.String()
+}
+
+func barLabel(pos dsp.RhythmPosition) string {
+	if pos.Bar > 0 {
+		return fmt.Sprintf("BAR %03d", pos.Bar)
+	}
+	if pos.Beat > 0 {
+		return "COUNT IN"
+	}
+	return ""
+}
+
+// Show the sounding pattern until the quarter-note latch. When stopped,
+// playing a click or counting in, preview the selection without a playhead.
+func (p panel) drumRows(w int, pos dsp.RhythmPosition) []string {
+	c := p.click
+	playing := p.drums && pos.Bar > 0
+	pattern := c.Pattern
+	title := fmt.Sprintf("PATTERN  ← →  %02d/%d", c.Pattern+1, dsp.PatternCount)
+	if playing {
+		pattern = pos.Pattern
+		if pattern != c.Pattern || pos.Kit != c.Kit {
+			title += " · NEXT BEAT"
+		}
+	}
+	lines := []string{section(title, w)}
+	// Reserve space for volume, transport, warnings, recording and mute.
+	showGrid := p.height >= 18 && dsp.MeterBeats(c.Meter) == 4
+	columns := 1
+	if w >= 66 {
+		columns = 2
+	}
+	total := (len(drumPatterns) + columns - 1) / columns
+	rows := p.height - 12
+	legend := showGrid && p.height >= 21
+	if showGrid {
+		rows -= 4
+	}
+	if legend {
+		rows--
+	}
+	rows = min(total, rows)
+	start := min(max(0, int(c.Pattern)/columns-1), total-rows)
+	for i := start; i < start+rows; i++ {
+		var row string
+		for j := i * columns; j < min((i+1)*columns, len(drumPatterns)); j++ {
+			info := drumPatterns[j]
+			entry := fmt.Sprintf("%-14s %-17s", info.name, info.detail)
+			if dsp.DrumPattern(j) == c.Pattern {
+				row += focus.Render("› " + entry)
+			} else {
+				row += "  " + entry
+			}
+		}
+		lines = append(lines, row)
+	}
+	kit := fmt.Sprintf("j/l Kit  %d/%d  %s", c.Kit+1, dsp.KitCount, kitNames[c.Kit])
+	if w >= 48 {
+		kit = "j/l Kit "
+		for i, name := range kitNames {
+			if dsp.DrumKit(i) == c.Kit {
+				kit += focus.Render(" [" + name + "]")
+			} else {
+				kit += "  " + name + " "
+			}
+		}
+	}
+	lines = append(lines, kit)
+	if showGrid {
+		if !playing {
+			pos = dsp.RhythmPosition{}
+		}
+		lines = append(lines, drumLanes(w, pattern.Grid(), pos)...)
+		if legend {
+			lines = append(lines, "X Accent  x Light  g Ghost  · Rest")
+		}
+	}
+	return lines
+}
+
+func drumLanes(w int, grid dsp.DrumGrid, pos dsp.RhythmPosition) []string {
+	steps := grid.StepsPerBeat()
+	head := "1e+a2e+a3e+a4e+a"
+	if steps == 3 {
+		head = "1+a2+a3+a4+a"
+	}
+	// Six label cells, plus brackets and a trailing space per beat.
+	free := w - 6 - 4*(steps+3)
+	spacing := strings.Repeat(" ", min(2, max(0, free)/(4*(steps-1))))
+	var lines []string
+	for _, lane := range []struct{ label, marks string }{
+		{"Beat", head}, {"Kick", grid.Kick}, {"Snare", grid.Snare}, {"Hat", grid.Hat},
+	} {
+		var line strings.Builder
+		fmt.Fprintf(&line, "%-6s", lane.label)
+		for beat := 1; beat <= 4; beat++ {
+			active := pos.Beat == beat
+			if active {
+				line.WriteByte('[')
+			} else {
+				line.WriteByte(' ')
+			}
+			for step := 0; step < steps; step++ {
+				if step != 0 {
+					line.WriteString(spacing)
+				}
+				mark := string(lane.marks[(beat-1)*steps+step])
+				if mark == "." {
+					mark = "·"
+				}
+				if active && pos.Step == step {
+					if lane.label == "Beat" {
+						mark = "▼"
+					}
+					mark = focus.Render(mark)
+				}
+				line.WriteString(mark)
+			}
+			if active {
+				line.WriteString("] ")
+			} else {
+				line.WriteString("  ")
+			}
+		}
+		lines = append(lines, line.String())
+	}
+	return lines
 }
 
 func (p panel) rhythmLines(w int, state string) []string {
@@ -238,16 +399,22 @@ func (p panel) rhythmLines(w int, state string) []string {
 		}
 	}
 	if dsp.MeterBeats(c.Meter) != 4 {
-		transport = "k Click · Drums require 4/4"
+		transport = "k Click · Drums 4/4 only"
 	}
 	count := "OFF"
 	if c.CountIn {
 		count = "1 bar"
 	}
-	if p.controls.CountingIn() {
-		count = "COUNT"
+	pos := p.controls.RhythmPosition()
+	beats := dsp.MeterBeats(c.Meter)
+	tempo := fmt.Sprintf("%d BPM  %s", c.BPM, beatStrip(beats, pos.Beat))
+	if beats == 4 {
+		if w >= 44 {
+			tempo += "   c Count-in " + count
+		} else {
+			tempo += "  c In " + count
+		}
 	}
-	tempo := fmt.Sprintf("%d BPM %s   c Count-in %s", c.BPM, p.pulse(), count)
 	click := fmt.Sprintf("Click %+ddB", c.GainDB)
 	drums := fmt.Sprintf("Drums %+ddB", c.DrumGainDB)
 	if r.editDrums {
@@ -268,32 +435,23 @@ func (p panel) rhythmLines(w int, state string) []string {
 	if meter == "" {
 		meter = "4/4"
 	}
-	if dsp.MeterBeats(meter) != 4 {
-		tempo = fmt.Sprintf("%d BPM %s · Drums 4/4 only", c.BPM, p.pulse())
+	header := accent.Render("RHYTHM") + "   " + state + "  b " + meter
+	if pos.Beat > 0 && p.gapDeadline.IsZero() && p.saveNotice != gapMarked {
+		header += "   " + accent.Render(barLabel(pos))
 	}
-	lines := []string{accent.Render("RHYTHM") + "   " + state + "  b " + meter, strong.Render(tempo)}
+	lines := []string{header, strong.Render(tempo)}
 	if r.digits != "" {
-		lines = append(lines, drumNames[c.Pattern], edit, "Backspace Erase   Space Tap", click+"  "+drums, transport)
+		lines = append(lines, drumPatterns[c.Pattern].name, edit, "Backspace Erase   Space Tap", click+"  "+drums, transport)
 	} else {
 		if p.height >= 16 {
-			lines = append(lines, section("PATTERN   ← →", w))
-			descriptions := []string{"Straight eighths", "Extra kicks", "Sixteenth hats", "Swing eighths"}
-			for i, name := range drumNames {
-				row := fmt.Sprintf("%-14s %s", name, descriptions[i])
-				if dsp.DrumPattern(i) == c.Pattern {
-					row = accent.Render("› " + row)
-				} else {
-					row = "  " + row
-				}
-				lines = append(lines, row)
-			}
+			lines = append(lines, p.drumRows(w, pos)...)
 			label := fmt.Sprintf("CONTROLS   h Half  x Double  r Restore %d", r.entryBPM)
 			if w < 48 {
 				label = fmt.Sprintf("CONTROLS  h ½  x 2×  r %d", r.entryBPM)
 			}
 			lines = append(lines, section(label, w))
 		} else {
-			lines = append(lines, "← → Pattern   "+accent.Render(drumNames[c.Pattern]))
+			lines = append(lines, "← → "+accent.Render(drumPatterns[c.Pattern].name)+"   j/l Kit "+kitNames[c.Kit])
 		}
 		lines = append(lines,
 			"↑ ↓ BPM ±1   { } ±10   , . Volume",
@@ -311,6 +469,10 @@ func (p panel) rhythmLines(w int, state string) []string {
 }
 
 func (p panel) clickLines(w int) []string {
+	return p.clickLinesAt(w, p.controls.RhythmPosition())
+}
+
+func (p panel) clickLinesAt(w int, pos dsp.RhythmPosition) []string {
 	c := p.click
 	status := fmt.Sprintf("k Click/d Drums OFF %d BPM", c.BPM)
 	switch {
@@ -319,12 +481,12 @@ func (p panel) clickLines(w int) []string {
 	case p.clicking:
 		label := "k Click ON"
 		if p.drums {
-			label = "d " + drumNames[c.Pattern]
+			label = "d " + drumPatterns[c.Pattern].name
 		}
-		if p.controls.CountingIn() {
+		if pos.Bar == 0 && pos.Beat > 0 {
 			label = "d Count-in"
 		}
-		status = fmt.Sprintf("%s %d BPM %s", label, c.BPM, p.pulse())
+		status = fmt.Sprintf("%s %d BPM", label, c.BPM)
 	}
 	if p.resumeBeat && !p.clicking && !p.patternHint {
 		key := "k Click"
@@ -338,9 +500,6 @@ func (p panel) clickLines(w int) []string {
 	}
 	if dsp.MeterBeats(c.Meter) != 4 {
 		status = fmt.Sprintf("%s %d BPM k Click", c.Meter, c.BPM)
-		if p.clicking {
-			status += " " + p.pulse()
-		}
 	}
 	target, gain := "k", c.GainDB
 	if p.drums {
@@ -349,7 +508,27 @@ func (p panel) clickLines(w int) []string {
 	if p.clicking {
 		target = ""
 	}
-	status += fmt.Sprintf(" %s%+ddB", target, gain)
+	level := fmt.Sprintf(" %s%+ddB", target, gain)
+	if p.clicking {
+		beats := dsp.MeterBeats(c.Meter)
+		dots := []rune(strings.Repeat("○", beats))
+		if pos.Beat > 0 && pos.Beat <= beats {
+			dots[pos.Beat-1] = '●'
+		}
+		status += " " + string(dots)
+		if pos.Beat > 0 {
+			if number := fmt.Sprintf(" %d/%d", pos.Beat, beats); ansi.StringWidth(status+number+level) <= w {
+				status += number
+			}
+			if bar := "  " + barLabel(pos); !p.playView && pos.Bar > 0 && ansi.StringWidth(status+bar+level) <= w {
+				status += bar
+			}
+		}
+		if kit := "  Kit " + kitNames[c.Kit]; p.drums && ansi.StringWidth(status+kit+level) <= w {
+			status += kit
+		}
+	}
+	status += level
 	tempo := "[] BPM"
 	if p.stageMix.chain {
 		tempo = ""
@@ -357,7 +536,7 @@ func (p panel) clickLines(w int) []string {
 	hints := strings.TrimSpace(tempo + "  ,. Vol")
 	if p.page == 0 {
 		if p.patternHint && (!p.clicking || !p.drums) {
-			hints = "Shift+D " + drumNames[c.Pattern]
+			hints = "Shift+D " + drumPatterns[c.Pattern].name
 		} else {
 			hints += "  Shift+D Next"
 		}

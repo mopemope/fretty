@@ -251,7 +251,7 @@ func TestTransitionMixerDelay(t *testing.T) {
 // Compare both output channels to an uninterrupted stream, including the
 // crossfade, fractional beat boundaries and voices still ringing at handoff.
 func TestTransitionRhythm(t *testing.T) {
-	for _, mode := range []string{"click", "drums", "count-in"} {
+	for _, mode := range []string{"click", "drums", "count-in", "deep-train"} {
 		t.Run(mode, func(t *testing.T) {
 			const n = 128
 			// Equal one-tap stereo Rigs isolate any change in the accompaniment
@@ -270,6 +270,8 @@ func TestTransitionRhythm(t *testing.T) {
 				m.SetRhythmGains(-11, -19)
 				if mode == "click" {
 					m.SetMetronome(173)
+				} else if mode == "deep-train" {
+					m.SetDrumKit(173, dsp.Train, dsp.KitDeep, false)
 				} else {
 					m.SetDrums(173, dsp.Rock16, mode == "count-in")
 				}
@@ -288,7 +290,7 @@ func TestTransitionRhythm(t *testing.T) {
 				r.data(out, in, n)
 				ref.data(want, in, n)
 				a, b := r.active.Load(), ref.active.Load()
-				if !bytes.Equal(out, want) || a.ClickBeat() != b.ClickBeat() || a.CountingIn() != b.CountingIn() {
+				if !bytes.Equal(out, want) || a.RhythmPosition() != b.RhythmPosition() {
 					t.Fatalf("block %d beat %d/%d count-in %t/%t", block, a.ClickBeat(), b.ClickBeat(), a.CountingIn(), b.CountingIn())
 				}
 			}

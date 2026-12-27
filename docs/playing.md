@@ -80,17 +80,18 @@ If the tuner shows an octave or a twelfth above the string you played, lock the 
 
 ## Click
 
-On Amp with real input, press **F10** while muted to check the click and drum volumes. Lower a high saved drum level before unmuting. Earlier versions increased drum and count-in levels. This update raises the kit by about 1.7 dB RMS at 120 BPM and leaves the count-in unchanged. At +12 dB the drums alone peak near −2 dBFS at 120 BPM and can peak higher on fast patterns. A loud guitar can push the mix into clipping. Lower the drum level if POST reaches the top.
+On Amp with real input, press **F10** while muted to check the click and drum volumes. Lower a high saved drum level before unmuting. Fast rolls and overlapping hits can peak higher than a steady backbeat. Lower the drum level if POST reaches the top or you see **Mix limited**.
 
 Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
 
-After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching sounds starts on beat one. The filled dot in `●○○○` marks the beat. In 4/4 and 3/4 the click accents beat one. In 6/8 the first and fourth eighth notes are accented. BPM always counts quarter notes. If it is hard to hear, pause your playing and watch POST.
+After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching between click and drums starts on beat one. The filled dot marks the beat on Amp. Where space allows, `○●○○ 2/4` means beat two of four. Rhythm shows the current number in brackets, the bar number and a separate **COUNT IN** before bar one. In 4/4 and 3/4 the click accents beat one. In 6/8 the first and fourth eighth notes are accented. BPM always counts quarter notes. If it is hard to hear, pause your playing and watch POST.
 
 | Key | On Amp or in Rhythm |
 |---|---|
 | F10 | Open or close Rhythm. |
 | b in Rhythm | Cycle 4/4, 3/4 and 6/8 for click and Play. The click restarts on beat one. Changing meter stops drums, which require 4/4. |
-| Shift+D | Next drum pattern. |
+| Shift+D | Next drum pattern. In Rhythm, ← and → step backward and forward. |
+| j / l in Rhythm | Previous / next drum kit. |
 | `[` / `]` | Slower / faster by 1 BPM. Leave Chain or the pedal picker first. |
 | `{` / `}` | Slower / faster by 10 BPM. |
 | `,` / `.` | Quieter / louder by 1 dB. Changes apply on the next hit and affect recordings. |
@@ -108,7 +109,11 @@ Muting, shrinking below 38×10 or entering Tuner stops the rhythm. After unmutin
 
 ### Choose a drum pattern
 
-Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep your place in the bar. All four patterns use the same [acoustic samples](../internal/dsp/drums/README.md) in 4/4 with snare on beats 2 and 4. The kit emphasizes the kick beater and snare crack. The boost tapers off from 75 to 125 ms to keep fast hits distinct. Tempo changes preserve pitch.
+In **F10 Rhythm**, use **← / →** to choose a 4/4 groove and **j / l** to choose its kit. Try **Funk 16** with **Dry** for short, distinct hits or **Blues 12** with **Warm** for a softer triplet feel. Changes take effect together on the next quarter note without cutting off ringing hits or restarting the bar. Changing tempo preserves pitch.
+
+All five kits use the same [acoustic kick, snare and closed hat recordings](../internal/dsp/drums/README.md). **Rock** keeps the original sound. **Dry** shortens the tails, **Warm** softens the highs, **Deep** lowers the tuning and **Bright** emphasizes the stick and beater. Ghost snares have a shorter, darker sound.
+
+At 18 rows or more, the 4/4 grid shows one bar of **Kick**, **Snare** and **Hat**. Each beat has four sixteenth notes or three triplet positions. Read `X` as accented, `x` as light, `g` as a ghost note and `·` as a rest. Brackets surround the current beat and `▼` follows the subdivision, including rests. **NEXT BEAT** means the grid still shows the groove you hear while the selected change waits. Stopping, counting in or playing the click leaves a static preview.
 
 | Pattern | What you hear |
 |---|---|
@@ -116,14 +121,22 @@ Use ←/→ in Rhythm. Changes take effect on the next quarter note and keep you
 | Rock 8 Heavy | Extra kicks on the offbeats after 1 and 3. |
 | Rock 16 | Sixteenth-note hats. |
 | Shuffle | The offbeat falls on the last triplet. |
+| Half Time | A single snare on beat 3 with syncopated kicks. |
+| Pocket | Kick pickups and an extra hat leading into the next bar. |
+| Funk 16 | Sixteenth-note syncopation with ghost snares around the backbeat. |
+| Four Floor | Kick on all four beats with hats between them. |
+| Punk | Double-time backbeat with offbeat snares. |
+| Train | A rolling snare with accents on 2 and 4. |
+| Blues 12 | Three hat strokes per beat and a kick pickup into beat 3. |
+| Jazz Swing | Light kicks with a skipping triplet figure on the hat. |
 
 ### Saved rhythm settings
 
 **Mix limited** means the sum of guitar and rhythm hit the mix ceiling on at least one channel. Lower the click or drum level in F10. PRE and POST clip warnings take priority. Press `r` to clear the held readings.
 
-Meter, tempo, both volumes, pattern and count-in save automatically on exit across amps and Rigs. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`). New sessions start muted with both rhythms stopped.
+Meter, tempo, both volumes, pattern, kit and count-in save automatically on exit across amps and Rigs. The file is `$XDG_STATE_HOME/fretty/click.json` (default `~/.local/state/fretty/click.json`). New sessions start muted with both rhythms stopped.
 
-Without saved settings, tempo starts at 120 BPM, count-in is off and both volumes start at the initial OUTPUT gain capped at 0 dB. A previously saved shared level initializes both volumes.
+Older settings without a kit select Rock. Without saved settings, the pattern is Rock 8 at 120 BPM, count-in is off and both volumes start at the initial OUTPUT gain capped at 0 dB. A previously saved shared level initializes both volumes.
 
 ## Recording
 

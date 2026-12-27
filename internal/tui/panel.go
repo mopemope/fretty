@@ -253,6 +253,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 const meterInterval = 100 * time.Millisecond
 
 type meterTick struct{}
+type rhythmTick struct{}
 
 func (p panel) Init() tea.Cmd {
 	if p.browser != nil {
@@ -467,6 +468,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		return p, nil
+	case rhythmTick:
+		// View reads the audio clock directly. Never advance it on a UI timer.
+		return p, nil
 	case meterTick:
 		if !p.gapDeadline.IsZero() && time.Now().After(p.gapDeadline) {
 			p.gapDeadline = time.Time{}
@@ -520,14 +524,18 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.demoTick != nil {
 			p.demoTick()
 		}
-		var pitchTick tea.Cmd
+		var refresh tea.Cmd
 		if p.tuning() {
 			p.updatePitch(p.latest())
 			if p.pollTuner() {
-				pitchTick = p.nextTunerTick(false)
+				refresh = p.nextTunerTick(false)
 			} else {
 				p.pendingPitch = nil
 			}
+		} else if p.clicking {
+			// Refresh between meter samples, even at 240 BPM (62.5 ms per
+			// sixteenth). Do not drain meters or change polling intervals.
+			refresh = tea.Tick(meterInterval/2, func(time.Time) tea.Msg { return rhythmTick{} })
 		}
 		p.current = p.controls.TakePeaks()
 		p.reductionDB = p.controls.TakeGainReductionDB()
@@ -551,11 +559,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.aiTicks++
 			if p.aiTicks == 30 {
 				p.aiTicks = -1
-				return p, tea.Batch(nextMeterTick(), pitchTick, p.pollAI())
+				return p, tea.Batch(nextMeterTick(), refresh, p.pollAI())
 			}
 		}
-		if pitchTick != nil {
-			return p, tea.Batch(nextMeterTick(), pitchTick)
+		if refresh != nil {
+			return p, tea.Batch(nextMeterTick(), refresh)
 		}
 		return p, nextMeterTick()
 	case tea.WindowSizeMsg:

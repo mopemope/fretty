@@ -64,25 +64,29 @@ func (p Pitch) prepare() *shifter {
 		s.start, s.old, s.fresh, s.hop = downStart, downStart, downStart, downHop
 	}
 
-	// Precompute windowed sinc interpolation with a lower cutoff for upward shifts.
+	fillPitchKernel(&s.kernel, ratio)
+	return s
+}
+
+// Precompute windowed sinc interpolation with a lower cutoff for upward shifts.
+func fillPitchKernel(kernel *[256][pitchTaps]float32, ratio float64) {
 	cutoff := min(1., .85/ratio)
-	for i := range s.kernel {
+	for i := range kernel {
 		var sum float64
-		for j := range s.kernel[i] {
+		for j := range kernel[i] {
 			x := float64(j-pitchTaps/2+1) - float64(i)/256
 			v := cutoff
 			if x != 0 {
 				v = math.Sin(math.Pi*cutoff*x) / (math.Pi * x)
 			}
 			v *= .5 + .5*math.Cos(2*math.Pi*x/pitchTaps)
-			s.kernel[i][j] = float32(v)
+			kernel[i][j] = float32(v)
 			sum += v
 		}
-		for j := range s.kernel[i] {
-			s.kernel[i][j] /= float32(sum)
+		for j := range kernel[i] {
+			kernel[i][j] /= float32(sum)
 		}
 	}
-	return s
 }
 
 func (s *shifter) read(delay float64) float32 {

@@ -1,6 +1,6 @@
 package dsp
 
-// BPM is always quarter notes. In click mode the two drum pattern bits
+// BPM is always quarter notes. In click mode the drum pattern bits
 // select this grid. The zero value keeps existing 4/4 settings.
 type beatGrid struct {
 	name                      string

@@ -127,8 +127,9 @@ func (p panel) performance(w int, header, footer, model, reason, detail string, 
 	}
 	if p.latest != nil {
 		beat := fmt.Sprintf("RHYTHM   %d BPM", p.click.BPM)
+		pos := p.controls.RhythmPosition()
 		if p.clicking {
-			bar, position := p.controls.ClickPosition()
+			bar, position := pos.Bar, pos.Beat
 			if bar > 0 {
 				beat += fmt.Sprintf("    BAR %03d   ", bar)
 			} else if position > 0 {
@@ -138,7 +139,7 @@ func (p panel) performance(w int, header, footer, model, reason, detail string, 
 			for i := 1; i <= beats; i++ {
 				dot := fmt.Sprintf("·%d·", i)
 				if position == i {
-					dot = "[●●●]"
+					dot = fmt.Sprintf("[●%d●]", i)
 				}
 				if beats == 6 {
 					beat += fmt.Sprintf(" %5s", dot)
@@ -150,7 +151,7 @@ func (p panel) performance(w int, header, footer, model, reason, detail string, 
 			}
 		}
 		body = append(body, panelSection(beat, w, p.clicking))
-		for _, row := range p.clickLines(w) {
+		for _, row := range p.clickLinesAt(w, pos) {
 			body = append(body, strong.Render(row))
 		}
 	}

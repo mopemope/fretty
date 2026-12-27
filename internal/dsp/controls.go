@@ -25,7 +25,7 @@ type Controls struct {
 	generation      atomic.Uint64
 	delayBPM        atomic.Uint32
 	playback        atomic.Uint32
-	clickBeat       atomic.Uint64 // rendered bar above the session and beat
+	clickBeat       atomic.Uint64 // rendered bar above the session, kit, pattern, step and beat
 	rhythmGains     atomic.Uint32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
@@ -77,18 +77,20 @@ func (c *Controls) SetMuted(muted bool) {
 	}
 }
 
-// Playback packs BPM (zero means off), audible, drums, two pattern bits,
-// count-in, history validity and a session number at block boundaries.
+// Playback packs BPM (zero means off), audible, drums, four pattern bits,
+// three kit bits, count-in, history validity and a session number at block boundaries.
 // Increment the upper bits on start so even a rapid off/on resets the beat.
 const (
 	tempoMask   uint32 = 255
 	audible     uint32 = 256
 	rockMode    uint32 = 512
 	patternUnit uint32 = 1024
-	patternMask uint32 = 3 * patternUnit
-	countIn     uint32 = 4096
-	historyOK   uint32 = 8192
-	newBeat     uint32 = 16384
+	patternMask uint32 = 15 * patternUnit
+	kitUnit     uint32 = 16 * patternUnit
+	kitMask     uint32 = 7 * kitUnit
+	countIn     uint32 = 8 * kitUnit
+	historyOK   uint32 = 2 * countIn
+	newBeat     uint32 = 2 * historyOK
 	MinBPM             = 40
 	MaxBPM             = 240
 )
@@ -102,10 +104,15 @@ func (c *Controls) SetRockDrums(bpm int) { c.SetDrums(bpm, Rock8, false) }
 // SetDrums keeps the beat clock across pattern changes. The count-in
 // setting is sampled only at the start of a new drum session.
 func (c *Controls) SetDrums(bpm int, pattern DrumPattern, count bool) {
-	if pattern >= PatternCount {
+	c.SetDrumKit(bpm, pattern, KitRock, count)
+}
+
+// SetDrumKit publishes the pattern and kit together without restarting playback.
+func (c *Controls) SetDrumKit(bpm int, pattern DrumPattern, kit DrumKit, count bool) {
+	if pattern >= PatternCount || kit >= KitCount {
 		return
 	}
-	mode := rockMode | uint32(pattern)*patternUnit
+	mode := rockMode | uint32(pattern)*patternUnit | uint32(kit)*kitUnit
 	if count {
 		mode |= countIn
 	}
@@ -122,7 +129,7 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 		if old&audible == 0 || c.Generation()%2 != 0 {
 			return
 		}
-		next := old&^(tempoMask|rockMode|patternMask|countIn) | uint32(bpm) | mode
+		next := old&^(tempoMask|rockMode|patternMask|kitMask|countIn) | uint32(bpm) | mode
 		if old&tempoMask == 0 || old&rockMode != mode&rockMode || mode&rockMode == 0 && old&patternMask != mode&patternMask {
 			next += newBeat
 		}
@@ -156,19 +163,38 @@ func (c *Controls) ClickBeat() int {
 
 // ClickPosition reports the rendered bar and beat together. Count-in uses bar zero.
 func (c *Controls) ClickPosition() (int, int) {
+	pos := c.RhythmPosition()
+	return pos.Bar, pos.Beat
+}
+
+// RhythmPosition identifies the rendered beat (one-based) and drum
+// subdivision within it (zero-based). Beat zero means no active playhead.
+type RhythmPosition struct {
+	Bar, Beat, Step int
+	Pattern         DrumPattern
+	Kit             DrumKit
+}
+
+// RhythmPosition returns a single snapshot, including the pattern and kit
+// actually heard while an edit is waiting for the next quarter note.
+func (c *Controls) RhythmPosition() RhythmPosition {
 	play := c.playback.Load()
 	pos := c.clickBeat.Load()
-	beat := uint32(pos)
-	if play&tempoMask == 0 || beat/newBeat != play/newBeat {
-		return 0, 0
+	v := uint32(pos)
+	if play&tempoMask == 0 || v/newBeat != play/newBeat {
+		return RhythmPosition{}
 	}
-	return int(pos >> 32), int(beat & tempoMask)
+	return RhythmPosition{
+		Bar: int(pos >> 32), Beat: int(v & 7), Step: int(v >> 3 & 3),
+		Pattern: DrumPattern((v & patternMask) / patternUnit),
+		Kit:     DrumKit((v & kitMask) / kitUnit),
+	}
 }
 
 // CountingIn reports the audible lead-in, independent of the next start setting.
 func (c *Controls) CountingIn() bool {
-	play, beat := c.playback.Load(), uint32(c.clickBeat.Load())
-	return play&tempoMask != 0 && beat/newBeat == play/newBeat && beat&countIn != 0
+	pos := c.RhythmPosition()
+	return pos.Bar == 0 && pos.Beat != 0
 }
 
 // SetGains applies both gains immediately on the next block.
