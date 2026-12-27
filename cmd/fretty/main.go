@@ -41,7 +41,7 @@ const usage = `Usage:
   fretty config init
   fretty config setup  (choose or change audio devices, Linux + cgo, interactive terminal)
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
-  fretty config validate --playback [--file PATH]  (also check explicit device names)
+  fretty config validate --playback [--file PATH]  (also check device names and input channel)
   fretty config paths [--file PATH]  (show config and resolved paths)
   fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV | --allow-reference]
   fretty tone target|recommend|guide|search|similar|match|plan|fx|refine|shape|history|compare|feedback --json  (read JSON from stdin)
@@ -784,7 +784,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "Configuration format and playback device names valid. Devices, formats, models and playback were not tested.")
+		fmt.Fprintln(stdout, "Configuration format, device names and input channel range valid. Devices, formats, models and playback were not tested.")
 	case (len(args) == 2 || len(args) == 4 && args[2] == "--file" && args[3] != "") && args[0] == "config" && (args[1] == "validate" || args[1] == "paths"):
 		var path string
 		if len(args) == 4 {

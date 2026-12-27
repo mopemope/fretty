@@ -11,7 +11,7 @@
 | やりたいこと | 操作 |
 |---|---|
 | 画面に慣れる | `fretty tui --demo` を起動して **u**。メーターが動きます。[デモの音色](demo.md)は終了時に消えます。 |
-| 設定と機器名を点検する | `fretty doctor` でビルドや保存先、`fretty config paths` で設定ファイルと探索先を確認。`fretty config validate --playback` は機器名の書式まで検査します。接続確認は別途必要です。 |
+| 設定と機器名を点検する | `fretty doctor` でビルドや保存先、`fretty config paths` で設定ファイルと探索先を確認。`fretty config validate --playback` は機器名の書式と入力チャンネル番号の範囲も検査します。接続と実際のチャンネル数は別途確認してください。 |
 | NAM ファイルを検査する | `fretty model check --file ./clean.nam` で形式、周波数、処理方式を確認。サイズ可変モデルでは末尾に `--size smallest` または `--size full` を付けて[読み込みを比較](models.md#check-a-capture-offline)できます。 |
 | 素材を探す | `fretty library list --dir ./tones --filter 'kind:nam name:clean'` で名前に clean を含む NAM を一覧表示。[条件の指定方法](rig.md#search-and-history) |
 | 自分の素材で音色を組む | `fretty tui --library ./tones` で[オフライン編集](rig.md#make-a-saved-tone)。空の Rig で **1** はキャビネット込みの NAM、**2** はヘッドの NAM とキャビネットの IR を組み合わせます。**F8** で経路を確認し、**s** で別名保存します。 |

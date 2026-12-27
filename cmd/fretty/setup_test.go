@@ -194,6 +194,36 @@ func TestSetupExistingAndNonTTY(t *testing.T) {
 	}
 }
 
+func TestValidatePlaybackInputChannel(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	path := filepath.Join(t.TempDir(), "config.toml")
+	const body = "schema_version=1\n[audio]\ninput_device='in'\noutput_device='out'\ninput_channel="
+	for _, channel := range []string{"31", "32"} {
+		if err := os.WriteFile(path, []byte(body+channel+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var out, stderr bytes.Buffer
+		if code := run([]string{"config", "validate", "--file", path}, io.Discard, &stderr); code != 0 {
+			t.Fatal(channel, code, stderr.String())
+		}
+		stderr.Reset()
+		code := run([]string{"config", "validate", "--playback", "--file", path}, io.Discard, &stderr)
+		if channel == "31" {
+			if code != 0 {
+				t.Fatal(channel, code, stderr.String())
+			}
+			continue
+		}
+		if code != 1 || !strings.Contains(stderr.String(), "audio.input_channel") {
+			t.Error(channel, code, stderr.String())
+		}
+		if code := doctor(path, &out); code != 1 || !strings.Contains(out.String(), "Device names · OK") ||
+			!strings.Contains(out.String(), "Input channel · audio.input_channel") {
+			t.Error(channel, code, out.String())
+		}
+	}
+}
+
 func TestValidatePlaybackAndOfflineTemplate(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", root)
