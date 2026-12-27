@@ -67,7 +67,7 @@ func (m *metronome) mix(dst, right []float32, play uint32, gain float32) {
 	}
 	bpm := int(play & tempoMask)
 	if play&rockMode != 0 {
-		m.mixRock(dst, right, bpm, gain*drumLevel, &rockKit, DrumPattern((play&patternMask)/patternUnit))
+		m.mixRock(dst, right, bpm, gain*drumLevel, &drumKits[(play&kitMask)/kitUnit], DrumPattern((play&patternMask)/patternUnit))
 		return
 	}
 	grid := grids[(play&patternMask)/patternUnit]

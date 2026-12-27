@@ -212,7 +212,7 @@ func (p panel) helpBody(w int) []string {
 			lines = append(lines, p.hint("j Tone Down · Half → Full → Off"), "Half step: E → E♭   Full step: E → D", "All strings shift together")
 		}
 		compactBeat := p.height <= 12 && p.page == 0 && !p.stageMix.active && p.latest != nil && !p.canToneDown() && !p.controls.Bypassed()
-		beat := []string{"u Unmute then k Click / d Rock drums", "[ Slower   ] Faster  (40–240 BPM)", ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit"}
+		beat := []string{"u Unmute then k Click / d Drums", "[ Slower   ] Faster  (40–240 BPM)", ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit"}
 		if compactBeat {
 			lines = append(lines, beat...)
 		}
@@ -268,7 +268,7 @@ func (p panel) helpBody(w int) []string {
 			if p.page != 0 {
 				rhythm = "Esc → F10 Rhythm"
 			}
-			lines = append(lines, "─ RHYTHM", rhythm+" · Tab Click / Drums", "Shift+D Next drum pattern")
+			lines = append(lines, "─ RHYTHM", rhythm+" · Tab Click / Drums", "Shift+D Next drum pattern", "j/l Drum kit in Rhythm")
 			if !compactBeat {
 				if p.stageMix.chain {
 					beat = append(beat[:1], beat[2:]...)
