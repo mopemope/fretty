@@ -2,6 +2,7 @@ package dsp
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -332,17 +333,23 @@ func (f *fir) scalar(x []float32) {
 // ReadReference accepts a bounded native-rate clip for offline tone analysis.
 // Keep stereo channels separate so opposed signals cannot cancel.
 func ReadReference(path string) ([][]float32, error) {
+	planes, _, err := ReadReferenceWithDigest(path)
+	return planes, err
+}
+
+// ReadReferenceWithDigest pins exactly the bytes decoded for a local selection.
+func ReadReferenceWithDigest(path string) ([][]float32, [32]byte, error) {
 	const seconds = 30
 	invalid := errors.New("Use a 48 kHz mono or stereo WAV from 250 ms to 30 seconds (PCM16, PCM24 or float32)")
 	data, err := readAsset(path, 8*seconds*48000+65536, invalid)
 	if err != nil {
-		return nil, invalid
+		return nil, [32]byte{}, invalid
 	}
 	channels, rate, err := DecodeBacking(data, seconds)
 	if err != nil || rate != 48000 || len(channels[0]) < rate/4 {
-		return nil, invalid
+		return nil, [32]byte{}, invalid
 	}
-	return channels, nil
+	return channels, sha256.Sum256(data), nil
 }
 
 // ReadDI accepts an explicitly selected dry guitar take. Reject stereo

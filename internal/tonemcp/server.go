@@ -61,6 +61,7 @@ func serve(in io.ReadCloser, out io.Writer, allowStage bool, execute executeFunc
 
 type Options struct {
 	Stage, DI, Profile, Songs bool
+	SelectedReference         bool
 	Reference                 *toneplan.Reference
 }
 
@@ -121,7 +122,7 @@ func (s *session) read(ctx context.Context, in io.Reader) {
 }
 
 func (s *session) toolReply(id any, r toneplan.Result) error {
-	r = r.CheckDI()
+	r = r.CheckReference().CheckDI()
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -295,8 +296,10 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 				var commit func() toneplan.Result
 				if s.options.Songs && strings.HasPrefix(t.operation, "song_") {
 					r, commit = toneplan.PrepareSong(ctx, t.operation, p.Args)
-				} else if s.options.Reference != nil && t.operation == "match_wav" {
-					r = s.options.Reference.Match(ctx, p.Args)
+				} else if s.options.SelectedReference && t.operation == "reference" {
+					r = toneplan.ReferenceStatus(p.Args)
+				} else if (s.options.Reference != nil || s.options.SelectedReference) && t.operation == "match_wav" {
+					r = s.options.Reference.MatchWAV(ctx, p.Args, s.options.DI)
 				} else if s.options.Profile && t.operation == "profile" {
 					r = toneplan.ProfileResult(p.Args)
 				} else if s.options.DI && (t.operation == "di_analyze" || t.operation == "di_evaluate" || t.operation == "di_match") {

@@ -43,10 +43,12 @@ const usage = `Usage:
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
-  fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV]
+  fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV | --allow-reference]
   fretty tone target|recommend|guide|search|similar|match|plan|fx|refine|shape|history|compare --json  (read JSON from stdin)
   fretty tone song_find|song_load|song_save|song_delete --json
-  fretty tone match --json --reference WAV [--dry WAV]  (read {"base": PLAN} from stdin)
+  fretty tone select-reference WAV
+  fretty tone clear-reference
+  fretty tone match --json --reference WAV [--dry WAV]  (read base or bases and optional start_ms, end_ms from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty show backup [--config PATH] [--dir DIR] [--part show|slots] --out FILE
@@ -220,7 +222,9 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		for i := 2; i < len(args); i++ {
 			flag := args[i]
 			switch {
-			case flag == "--reference" && reference == "" && i+1 < len(args) && args[i+1] != "" && !strings.HasPrefix(args[i+1], "--"):
+			case flag == "--allow-reference" && !opts.SelectedReference && reference == "":
+				opts.SelectedReference = true
+			case flag == "--reference" && !opts.SelectedReference && reference == "" && i+1 < len(args) && args[i+1] != "" && !strings.HasPrefix(args[i+1], "--"):
 				i++
 				reference = args[i]
 			case flag == "--allow-di" && !opts.DI:
@@ -236,7 +240,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			}
 		}
 		if !valid {
-			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV]")
+			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV | --allow-reference]")
 			return 2
 		}
 		if reference != "" {
@@ -255,6 +259,22 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		return 0
 	}
 	if len(args) > 0 && args[0] == "tone" {
+		if len(args) == 3 && args[1] == "select-reference" {
+			if err := toneplan.SelectReference(args[2]); err != nil {
+				fmt.Fprintln(stderr, "Cannot select reference. Check the local WAV and private data folder.")
+				return 1
+			}
+			fmt.Fprintln(stdout, "Selected for 30 minutes. Revoke with fretty tone clear-reference.")
+			return 0
+		}
+		if len(args) == 2 && args[1] == "clear-reference" {
+			if err := toneplan.ClearReference(); err != nil {
+				fmt.Fprintln(stderr, "Cannot clear the reference selection.")
+				return 1
+			}
+			fmt.Fprintln(stdout, "Reference selection cleared.")
+			return 0
+		}
 		return runTone(args[1:], os.Stdin, stdout)
 	}
 	if len(args) >= 2 && args[0] == "rig" && (args[1] == "backup" || args[1] == "restore") {

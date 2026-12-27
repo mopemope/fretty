@@ -158,13 +158,23 @@ AI と共有する場合は起動引数を `["mcp","--stdio","--allow-profile"]`
 
 ### 参照 WAV に近づける
 
-自分で録音したギター単独の見本など、利用できる音源を 48 kHz、モノラルまたはステレオ、0.25〜30 秒の WAV にします。MCP の起動引数を `["mcp","--stdio","--reference","/absolute/path/target.wav"]` に変更して再起動します。
+利用権限のあるギター単独の WAV を用意します。48 kHz、モノラルまたはステレオ、0.25〜30 秒、PCM16・PCM24・float32 に対応しています。
 
-> 起動時に指定した見本に「Sunset Clean」を近づけたい。tone_match_wav で設定を提案して、調整前後の差と試聴のポイントを教えて。
+**起動したまま見本を切り替える場合**は、OpenCode の起動引数を `["mcp","--stdio","--allow-reference"]` に変更して一度だけ再接続します。手元の端末で次のように選びます。別の WAV を選ぶときは同じコマンドを新しいファイル名で実行します。
 
-起動時に読み込んだ見本の測定値を使います。ファイルを差し替えたら再起動してください。ホストには起動引数が見え、測定値とモデル情報が外部 AI に送られる場合があります。ツールの応答にはパスや音声を含めません。
+```sh
+fretty tone select-reference target.wav
+```
 
-MCP では合成 DI を使うため、演奏の違いも結果に影響します。見本と同じ演奏のドライ録音がある場合は、開始位置とフレーム数をそろえ、[入力例](tone.md#match-a-reference-wav)の `base.json` を用意して CLI で比較できます。
+> 選択したギター単独の見本の1秒から4秒までを使って、さっきの NAM 3つを比較して。調整前後の差と、どの候補が一番近かったかを教えて。まだ AI タブには送らないで。
+
+`match-wav` プロンプトからも開始できます。`tone_reference` が返す `reference_id` を使って `tone_match_wav` が比較します。区間は `start_ms` 以上 `end_ms` 未満で、最短250 msです。候補は最大3件で、調整後の距離が小さい順に並びます。フルミックスは他の楽器の影響を受けるため、`source` に `full_mix` を指定して参考値として扱います。
+
+選択は同じユーザーと保存先の `--allow-reference` 付きセッションで30分間共有されます。終了後は `fretty tone clear-reference` で解除してください。音声やパスをツールに渡す必要はありません。ローカルの選択記録には解除・再選択までパスなどが残ります。固定の見本を使う場合は従来の `--reference target.wav` も使えます。固定モードではホストに起動引数が見えます。
+
+**自分の演奏で比較する場合**は、起動引数に `--allow-di` を追加し、`fretty recording select-di` で同じ演奏のドライ録音を選びます。「選択した DI を使って」と指定すると、`tone_di_analyze` の `selection_id` を使います。指定しないときは合成 DI を使います。見本全体か指定区間と開始位置・フレーム数をそろえてください。自動で位置は合わせません。
+
+CLI では [入力例](tone.md#match-a-reference-wav) の `base.json` を用意して次のように実行します。
 
 ```sh
 fretty tone match --json --reference target.wav --dry dry.wav < base.json
@@ -277,6 +287,6 @@ Library の **F4** は候補を draft に入れる操作です。Amp での試�
 
 ## うまくいかないとき
 
-- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。既定は15ツールです。`--allow-stage` で2ツール、`--allow-songs` で4ツール、`--allow-di` で3ツール、`--allow-profile` と `--reference WAV` でそれぞれ1ツール増えます。
+- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。既定は15ツールです。`--allow-stage` で2ツール、`--allow-songs` で4ツール、`--allow-di` で3ツール、`--allow-profile` で1ツール増えます。参照 WAV は `--reference WAV` で1ツール、または `--allow-reference` で2ツール増えます。
 - **No AI proposals** の場合は、OpenCode と FretTTY が同じユーザー、XDG 設定、キャッシュを使っているか確認します。候補は24時間有効です。Library セッションでは [F4 で下書きに取り込む](tone.md#optional-f4-handoff)方式になります。
 - **unavailable** の場合は、ファイルの移動や変更を確認します。Downloads の場合は `tone_downloads` で選び直してから、もう一度準備します。
