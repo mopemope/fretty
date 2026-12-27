@@ -39,6 +39,46 @@ func TestSelectionDI(t *testing.T) {
 	if err != nil || len(x) != 1 || x[0] != .5 || id == "" {
 		t.Fatal(err, id, x)
 	}
+	bad := filepath.Join(dir, "20261224T123457Z-aabbccddeeff.di.wav")
+	for _, sample := range [][]byte{{0, 0, 0xc0, 0x7f}, {0, 0, 0x80, 0x7f}, {0, 0, 0x80, 0xff}} {
+		if err := os.WriteFile(bad, append(h[:], sample...), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := SelectDI(bad); err != DIChanged {
+			t.Error("accepted non-finite DI", err)
+		}
+		if got, _, err := SelectedDI(id); err != nil || got != id {
+			t.Fatal("lost previous selection", got, err)
+		}
+	}
+	list, err := Recent(1)
+	if err != nil || len(list) != 1 || list[0].Path != bad {
+		t.Fatal(list, err)
+	}
+	// Allow a filesystem clock tick, then repair in place and restore mtime.
+	// The old list must still be rejected.
+	time.Sleep(15 * time.Millisecond)
+	if err := os.WriteFile(bad, append(h[:], 0, 0, 0, 63), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mtime := list[0].info.ModTime()
+	if err := os.Chtimes(bad, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	if err := list[0].SelectDI(); err != DIChanged {
+		t.Fatal("accepted edited DI", err)
+	}
+	root, err := selectionRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := publishSelection(root, selection{Name: filepath.Base(bad)}, list[0].info); err != DIChanged {
+		t.Fatal("published a stale selection", err)
+	}
+	if got, _, err := SelectedDI(id); err != nil || got != id {
+		t.Fatal("lost previous choice after stale selection", err)
+	}
 	write(1)
 	if _, _, err := SelectedDI(id); err != DIChanged {
 		t.Fatal(err)

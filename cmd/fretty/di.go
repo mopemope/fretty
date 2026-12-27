@@ -14,8 +14,9 @@ import (
 )
 
 func chooseDI(out io.Writer) error {
-	if !term.IsTerminal(os.Stdin.Fd()) {
-		return fmt.Errorf("Select a DI in a terminal")
+	terminal, ok := out.(*os.File)
+	if !ok || !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(terminal.Fd()) {
+		return fmt.Errorf("recording select-di requires a terminal on stdin and stdout")
 	}
 	return selectDI(os.Stdin, out)
 }
@@ -25,18 +26,22 @@ func selectDI(in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var options []string
+	var options []recording.Take
+	menu := bufio.NewWriter(out)
 	for _, take := range takes {
 		if strings.HasSuffix(take.Path, ".di.wav") {
-			options = append(options, take.Path)
-			fmt.Fprintf(out, "%d  %s  %.2f s\n", len(options), filepath.Base(take.Path), float64(take.Frames)/recording.Rate)
+			options = append(options, take)
+			fmt.Fprintf(menu, "%d  %s  %.2f s\n", len(options), filepath.Base(take.Path), float64(take.Frames)/recording.Rate)
 		}
 	}
 	if len(options) == 0 {
 		return recording.DINone
 	}
-	fmt.Fprintln(out, "All --allow-di MCP sessions for this user and data directory may analyze the chosen DI for 30 minutes. Hosts may send metrics and model settings to external AI. Audio and recording names stay local.")
-	fmt.Fprint(out, "Choose DI number to allow (Enter cancels): ")
+	fmt.Fprintln(menu, "All --allow-di MCP sessions for this user and data directory may analyze the chosen DI for 30 minutes. Hosts may send metrics and model settings to external AI. Audio and recording names stay local.")
+	fmt.Fprint(menu, "Choose DI number to allow (Enter cancels): ")
+	if err := menu.Flush(); err != nil {
+		return err
+	}
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil {
 		return err
@@ -49,8 +54,8 @@ func selectDI(in io.Reader, out io.Writer) error {
 	if err != nil || n < 1 || n > len(options) {
 		return fmt.Errorf("Invalid DI number")
 	}
-	if err := recording.SelectDI(options[n-1]); err != nil {
-		return err
+	if err := options[n-1].SelectDI(); err != nil {
+		return fmt.Errorf("Could not select this DI. Check the take and run fretty recording select-di again: %w", err)
 	}
 	fmt.Fprintln(out, "Selected for 30 minutes. Revoke with fretty recording clear-di.")
 	return nil

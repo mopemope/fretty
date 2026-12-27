@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,6 +17,50 @@ import (
 	"github.com/mopemope/fretty/internal/tonemcp"
 	"github.com/mopemope/fretty/internal/toneplan"
 )
+
+func TestSelectDIRequiresVisibleChoices(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	w, err := recording.NewDI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.WriteBlock(make([]byte, 4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Finish(nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	in := strings.NewReader("1\n")
+	r, out := io.Pipe()
+	r.Close()
+	defer out.Close()
+	if err := selectDI(in, out); err != io.ErrClosedPipe || in.Len() != 2 {
+		t.Error("read choice after failed output", err, in.Len())
+	}
+	if _, _, err := recording.SelectedDI(""); err != recording.DINone {
+		t.Fatal("changed selection", err)
+	}
+}
+
+func TestSelectDIRejectsRedirectedOutput(t *testing.T) {
+	tty, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tty.Close()
+	old := os.Stdin
+	os.Stdin = tty
+	defer func() { os.Stdin = old }()
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	out, err := os.CreateTemp(t.TempDir(), "redirected")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if err := chooseDI(out); err == nil || !strings.Contains(err.Error(), "stdout") {
+		t.Fatal(err)
+	}
+}
 
 func TestDIMCP(t *testing.T) {
 	dir := toneFixture(t)

@@ -3,6 +3,7 @@ package recording
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -40,7 +41,7 @@ func (p Pair) Aligned() bool { return p.DI.Frames > 0 && p.DI.Frames == p.Mix.Fr
 
 // Read one explicit selection. This never creates or uses a persisted
 // selection for external tools. Native headers are validated byte for byte.
-func (p Pair) payload(di bool) ([]byte, error) {
+func (p Pair) payload(di bool, listed os.FileInfo) ([]byte, error) {
 	t, suffix := p.DI, ".di.wav"
 	if !di {
 		if !p.Aligned() {
@@ -57,7 +58,7 @@ func (p Pair) payload(di bool) ([]byte, error) {
 		return nil, err
 	}
 	defer root.Close()
-	raw, err := readNative(root, p.Name+suffix, di)
+	raw, err := readNative(root, p.Name+suffix, di, listed)
 	if err != nil || len(raw)/4 != t.Frames {
 		return nil, DIChanged
 	}
@@ -65,7 +66,7 @@ func (p Pair) payload(di bool) ([]byte, error) {
 }
 
 func (p Pair) ReadDI() ([]float32, [32]byte, error) {
-	raw, err := p.payload(true)
+	raw, err := p.payload(true, p.DI.info)
 	if err != nil {
 		return nil, [32]byte{}, err
 	}
@@ -75,7 +76,7 @@ func (p Pair) ReadDI() ([]float32, [32]byte, error) {
 
 func (p Pair) ReadMix() ([2][]float32, [32]byte, error) {
 	var out [2][]float32
-	raw, err := p.payload(false)
+	raw, err := p.payload(false, p.Mix.info)
 	if err != nil {
 		return out, [32]byte{}, err
 	}
@@ -89,6 +90,7 @@ func (p Pair) ReadMix() ([2][]float32, [32]byte, error) {
 }
 
 func (p Pair) Unchanged(di bool, hash [32]byte) bool {
-	raw, err := p.payload(di)
+	// After selection, compare the actual samples even if the file was restored.
+	raw, err := p.payload(di, nil)
 	return err == nil && sha256.Sum256(raw) == hash
 }

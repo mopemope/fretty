@@ -337,9 +337,24 @@ func TestReampPickerReferenceLimits(t *testing.T) {
 	if err := os.WriteFile(path, b, 0600); err != nil {
 		t.Fatal(err)
 	}
+	// Make the edit visible even if both writes land in one filesystem tick.
+	past := time.Unix(1, 0)
+	if err := os.Chtimes(path, past, past); err != nil {
+		t.Fatal(err)
+	}
 	cmd := pickerKey(&m, 'm')
 	if cmd == nil {
 		t.Fatal("missing reference check")
+	}
+	pickerSend(&m, cmd())
+	if m.session.Pair.Name != "" || !strings.Contains(m.notice, "Rescan") {
+		t.Fatal("accepted a Mix changed after listing", m.View().Content)
+	}
+	pickerKey(&m, 'r')
+	pickerRun(t, &m, tea.KeyEnter)
+	cmd = pickerKey(&m, 'm')
+	if cmd == nil {
+		t.Fatal("missing reference check after rescan")
 	}
 	pickerSend(&m, cmd())
 	if m.session.Mix() != nil || !strings.Contains(m.notice, "reference WAV") {
