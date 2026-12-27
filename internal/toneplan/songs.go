@@ -240,8 +240,15 @@ func changeSong(ctx context.Context, next *savedSong, revision string) Result {
 		entry = next.SongEntry
 		rows = slices.Insert(rows, 0, *next)
 	}
-	if err := store.write(rows); err != nil {
+	return store.publish(rows, entry)
+}
+
+func (s *songStore) publish(rows []savedSong, entry SongEntry) Result {
+	if err := s.replace(rows); err != nil {
 		return songsUnavailable()
+	}
+	if err := s.lock.Sync(); err != nil {
+		return songError("songs_unavailable", "The change is visible but may not survive a crash. Find the song part again before retrying.")
 	}
 	return songResult(entry)
 }

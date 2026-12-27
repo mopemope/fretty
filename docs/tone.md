@@ -311,6 +311,7 @@ Ask “Save the second proposal as the solo in Sky Clock by Example Band.” Lat
 2. Use `tone_song_find` with any combination of those labels as case-insensitive substrings. Use `{}` for all parts. Results are newest first, eight per page. Repeat the filters with `next_offset` as `offset` for the next page. Confirm ambiguous matches.
 3. Send the chosen `revision` to `tone_song_load`. It rechecks the NAM and IR files and returns `plan_result`. Pass only that object to `tone_evaluate` or approved `tone_stage`. For `tone_refine`, `tone_shape` or `tone_fx`, use its first plan as `base`.
 4. Only after approval to replace that exact part, repeat the save with the same labels and the current revision as `replace_revision`. For an approved deletion send only `revision` to `tone_song_delete`. On `song_changed`, find the entry again and confirm the new choice.
+   If `songs_unavailable` reports that the change is visible but may not survive a crash, use `tone_song_find` to check the current entry before retrying.
 
 CLI commands take the same JSON on stdin. Substitute the actual batch and revision from your results.
 

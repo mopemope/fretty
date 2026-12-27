@@ -112,7 +112,7 @@ func (s *songStore) read() ([]savedSong, error) {
 	return rows, nil
 }
 
-func (s *songStore) write(rows []savedSong) error {
+func (s *songStore) replace(rows []savedSong) error {
 	data, err := json.Marshal(rows)
 	if err != nil || len(data) > maxSongBytes {
 		return Invalid
@@ -127,8 +127,5 @@ func (s *songStore) write(rows []savedSong) error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err = s.root.Rename(name, songFile); err != nil {
-		return err
-	}
-	return s.lock.Sync()
+	return s.root.Rename(name, songFile)
 }
