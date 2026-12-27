@@ -33,7 +33,7 @@ func (q compareRequest) valid() bool {
 }
 
 // Independent picks need not share an edit history. Validate each original
-// before taking a v3 snapshot of its effective controls. This keeps the
+// before taking a custom snapshot of its effective controls. This keeps the
 // single-edit comparison checks in evaluate and stage intact.
 func (q compareRequest) compare(ctx context.Context, resolver *Resolver) Result {
 	var queue proposalSnapshot
@@ -61,10 +61,7 @@ func (q compareRequest) compare(ctx context.Context, resolver *Resolver) Result 
 			return Result{Version: 1, Code: "duplicate_settings", Hints: []string{"Choose distinct final controls. Two picks resolve to the same sound settings."}}
 		}
 		seen[v] = true
-		plans = append(plans, PlanSpec{
-			Version: 3, Amp: p.Amp, Cab: p.Cab, Gain: v.Gain, GateDB: v.Gate,
-			Bass: v.Bass, Middle: v.Middle, Treble: v.Treble,
-		})
+		plans = append(plans, v.snapshot(p))
 	}
 	r := resolver.evaluate(ctx, plans)
 	if len(r.Measurements) == 0 {

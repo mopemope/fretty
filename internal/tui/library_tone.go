@@ -28,6 +28,7 @@ func describePreset(p config.Preset) []string {
 	lines := []string{fmt.Sprintf("%q  IN %+d / OUT %+d dB", p.Name, p.InputDB, p.OutputDB),
 		fmt.Sprintf("Final EQ %+d / %+d / %+d dB  DC %t", r.Master.Bass, r.Master.Middle, r.Master.Treble, r.Master.DC),
 		fmt.Sprintf("Gate %t  Pitch %+d  Mixer %t", r.Gate.Enabled, r.Pitch.Semitones, r.Mixer != nil)}
+	lines = append(lines, proposalFXDetails(r, 80)...)
 	for _, b := range r.Blocks {
 		lines = append(lines, fmt.Sprintf("%s %q %q  IN %+d OUT %+d Mix %.2f bypass %t", b.Kind, b.Role, filepath.Base(b.File), b.InDB, b.OutDB, b.Mix, b.Bypass),
 			fmt.Sprintf("Author %q Source %q Terms %q", b.Author, b.Source, b.License), "SHA256 "+b.SHA256)
@@ -146,6 +147,8 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 			reason = fmt.Sprintf("%s %+d dB (now %+d dB)", label, step.Delta, value)
 		case s.Style != "":
 			reason = s.Style + " / " + s.Variant
+		case s.Version == 4:
+			reason = "Custom gain, EQ, Gate and FX"
 		case s.Version == 3:
 			reason = "Custom gain, EQ and Gate"
 		case s.Bass != 0:

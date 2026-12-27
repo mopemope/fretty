@@ -189,6 +189,17 @@ func TestMCPParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fx := compare("fx", fmt.Sprintf(`{"base":%s,"variants":[{"delay":{"enabled":true,"time_ms":380,"feedback":0.25,"mix":0.18}}]}`, base))
+	if fx.Count != 2 || fx.Plans[1].Version != 4 || fx.Plans[1].FX.Delay.TimeMS != 380 || fx.Batch != "" {
+		t.Fatal(fx)
+	}
+	fxData, err := json.Marshal(fx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eval := compare("evaluate", string(fxData)); eval.Count != 2 || eval.Measurements[1].Settings.FX.Delay.Mix != .18 || eval.Measurements[0].Left == eval.Measurements[1].Left {
+		t.Fatal(eval)
+	}
 	edit := fmt.Sprintf(`{"base":%s,"field":"middle_db","deltas_db":[1,2]}`, base)
 	refined := compare("refine", edit)
 	if refined.Count != 3 || !reflect.DeepEqual(refined.Plans[0], plans.Plans[1]) {

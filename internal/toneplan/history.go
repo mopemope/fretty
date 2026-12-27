@@ -101,6 +101,8 @@ func history(ctx context.Context, data []byte) Result {
 				group = len(groups)
 				groups = append(groups, p)
 			}
+			// Retain only room controls, never the IR identifiers.
+			settings.FX.Room.ID, settings.FX.Room.SHA = "", ""
 			slot := HistorySlot{Slot: i + 1, AssetGroup: group + 1, Settings: settings, Style: p.Style, Variant: p.Variant}
 			if n := len(p.Steps); n > 0 {
 				slot.LastStep = &p.Steps[n-1]

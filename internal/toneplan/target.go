@@ -134,7 +134,7 @@ func targetRequest(ctx context.Context, operation string, data []byte) Result {
 	}
 	t.defaults()
 	if operation == "target" {
-		r := guidance("ready", "tone_recommend", "Pass target unchanged under target to tone_recommend. These are starting assumptions. Pickup and effects are advice only.")
+		r := guidance("ready", "tone_recommend", "Pass target unchanged under target to tone_recommend. These are starting assumptions. Pickup stays manual. Use tone_fx for effect settings after choosing an amp.")
 		r.Target = &t
 		return r
 	}

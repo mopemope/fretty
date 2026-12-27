@@ -44,7 +44,7 @@ const usage = `Usage:
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
   fretty mcp --stdio [--allow-stage] [--allow-di] [--allow-profile] [--reference WAV]
-  fretty tone target|recommend|guide|search|similar|match|plan|refine|shape|history|compare --json  (read JSON from stdin)
+  fretty tone target|recommend|guide|search|similar|match|plan|fx|refine|shape|history|compare --json  (read JSON from stdin)
   fretty tone match --json --reference WAV [--dry WAV]  (read {"base": PLAN} from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE

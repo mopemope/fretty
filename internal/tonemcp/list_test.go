@@ -1,11 +1,15 @@
 package tonemcp
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json/v2"
 	"io"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func BenchmarkToolsList(b *testing.B) {
@@ -47,5 +51,17 @@ func TestRepeatedToolsList(t *testing.T) {
 				t.Fatalf("unexpected list for stage=%t id=%s", stage, id)
 			}
 		}
+	}
+}
+
+func TestToolListLineBudget(t *testing.T) {
+	var out bytes.Buffer
+	s := session{out: &out, list: sessionTools(Options{Stage: true, Profile: true, DI: true, Reference: new(toneplan.Reference)})}
+	if err := s.replyList(strings.Repeat("x", 256)); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("full tools/list line %d bytes", out.Len())
+	if out.Len() >= bufio.MaxScanTokenSize {
+		t.Fatal("stdio tool list exceeds scanner capacity")
 	}
 }

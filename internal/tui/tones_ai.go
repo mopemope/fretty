@@ -128,12 +128,15 @@ func (r *aiResult) read(ctx context.Context, cfg config.Config, fullScale *float
 		m, amp := preset.Rig.Master, preset.Rig.Blocks[0]
 		ai.Presets = append(ai.Presets, preset)
 		label := fmt.Sprintf("%d %s EQ %+d/%+d/%+d IN %+d", i+1, filepath.Base(amp.File), m.Bass, m.Middle, m.Treble, amp.InDB)
-		if variant := spec.ShapeLabel(); spec.Version == 3 || variant != "" {
+		if variant := spec.ShapeLabel(); spec.Version >= 3 || variant != "" {
 			if variant == "" {
 				variant = spec.Variant
 			}
 			if variant == "" {
 				variant = "Custom"
+				if spec.Version == 4 {
+					variant = proposalFXLabel(preset.Rig)
+				}
 			}
 			gate := "off"
 			if preset.Rig.Gate.Enabled {
@@ -389,12 +392,21 @@ func (p panel) aiLines(lines []string, w int) []string {
 	}
 	if r := c.ai.Presets[c.aiSlot-1].Rig; r != nil && len(lines)+len(footer)+2 <= p.height {
 		role := "Amp+Cab"
-		if len(r.Blocks) > 1 {
+		if r.Blocks[0].Role == "amp_head" {
 			role = "Head+IR"
 		}
 		gate := "off"
 		if r.Gate.Enabled {
 			gate = fmt.Sprint(r.Gate.Threshold)
+		}
+		fx := proposalFXDetails(r, w)
+		for _, b := range r.Blocks {
+			if b.Role == "room" || b.Role == "reverb" {
+				fx = append(fx, fmt.Sprintf("%s %.1f%% %s", b.Role, 100*b.Mix, cleanLabel(filepath.Base(b.File))))
+			}
+		}
+		if len(lines)+len(footer)+len(c.ai.Labels)+len(fx)+2 <= p.height {
+			footer = append(fx, footer...)
 		}
 		detail := fmt.Sprintf("%s IN%+d dB Gate %s", role, r.Blocks[0].InDB, gate)
 		if len(lines)+len(footer)+3 <= p.height {
@@ -455,7 +467,52 @@ func sameAssets(a, b config.Preset) bool {
 	return true
 }
 
+func proposalFXDetails(r *dsp.Rig, width int) []string {
+	var lines []string
+	for _, page := range []int{delayPage, compressorPage, chorusPage} {
+		e := editor{page: page}
+		name := e.pageName()
+		if summary := e.presetSummary(r.FX, width-len(name)-1); summary != "" {
+			lines = append(lines, name+" "+summary)
+		}
+	}
+	return lines
+}
+
+func proposalFXLabel(r *dsp.Rig) string {
+	var labels []string
+	if d := r.FX.Delay; d.Enabled {
+		length := d.Sync
+		if length == "" {
+			length = fmt.Sprintf("%dms", d.TimeMS)
+		}
+		labels = append(labels, fmt.Sprintf("DLY %s %.0f%%", length, 100*d.Mix))
+	}
+	if c := r.FX.Compressor; c.Enabled {
+		labels = append(labels, fmt.Sprintf("CMP %ddB", c.Threshold))
+	}
+	if h := r.FX.Chorus; h.Enabled {
+		labels = append(labels, fmt.Sprintf("CHO %.0f%%", 100*h.Mix))
+	}
+	for _, b := range r.Blocks {
+		if b.Role == "room" || b.Role == "reverb" {
+			labels = append(labels, fmt.Sprintf("%s %.0f%%", b.Role, 100*b.Mix))
+		}
+	}
+	return strings.Join(labels, " ")
+}
+
 func liveRiseOK(current, target config.Preset) bool {
+	// The live shortcut changes only input and EQ. Reload muted for a
+	// different FX chain or room blend, even on the very same assets.
+	if current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
+		return false
+	}
+	for i, b := range target.Rig.Blocks {
+		if (b.Role == "room" || b.Role == "reverb") && current.Rig.Blocks[i].Mix != b.Mix {
+			return false
+		}
+	}
 	a, b := current.Rig.Master, target.Rig.Master
 	// Never open a closed gate live. Count simultaneous boosts together
 	// without assuming that cuts elsewhere will cancel them out.

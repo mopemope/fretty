@@ -18,6 +18,8 @@ func InvalidRequest(operation string) Result {
 	switch operation {
 	case "target", "recommend":
 		r.Hints = []string{"Choose a supported style and short, path-free labels. For tone_recommend put only the tone_target target object under target."}
+	case "fx":
+		r.Hints = []string{"Select a base or batch and stage_slot, then supply one or two distinct complete FX replacements. Use {} for dry."}
 	case "similar":
 		r.Hints = []string{"Use reference with only id and sha256 from a local NAM search, a supported goal and limit 1–5."}
 	case "guide", "prepare":
@@ -35,6 +37,7 @@ func InvalidRequest(operation string) Result {
 // Configuration always comes from the user's local settings.
 func Execute(ctx context.Context, operation string, data []byte) Result {
 	var q Query
+	var fx fxRequest
 	var refinement Refinement
 	var comparison compareRequest
 	var req struct {
@@ -49,6 +52,10 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	switch operation {
 	case "target", "recommend":
 		return targetRequest(ctx, operation, data)
+	case "fx":
+		if Decode(data, &fx) != nil || !fx.valid() || len(fx.Variants) < 1 || len(fx.Variants) > 2 {
+			return InvalidRequest("fx")
+		}
 	case "match":
 		var req matchRequest
 		if Decode(data, &req) != nil || req.Base.Version == 0 || req.Target.Version == 0 {
@@ -78,7 +85,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 			return Failure(Invalid)
 		}
 		for _, s := range req.Plans {
-			if (s.Version != 1 && s.Version != 3) || s.Steps != nil || s.Style != "" || s.Variant != "" {
+			if (s.Version != 1 && s.Version != 3 && s.Version != 4) || s.Steps != nil || s.Style != "" || s.Variant != "" {
 				return Failure(Invalid)
 			}
 		}
@@ -110,6 +117,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return Failure(err)
 	}
 	switch operation {
+	case "fx":
+		return fx.plans(ctx, c)
 	case "compare":
 		return comparison.compare(ctx, &Resolver{Catalog: c})
 	case "search":

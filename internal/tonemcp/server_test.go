@@ -82,7 +82,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 			case 3:
-				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape", "tone_history", "tone_compare", "tone_similar", "tone_match", "tone_target", "tone_recommend"}
+				want := []string{"tone_search", "tone_plan", "tone_fx", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape", "tone_history", "tone_compare", "tone_similar", "tone_match", "tone_target", "tone_recommend"}
 				if stage {
 					want = append(want, "tone_stage", "tone_prepare")
 				}
@@ -103,7 +103,7 @@ func TestBoundary(t *testing.T) {
 							t.Fatal(tool)
 						}
 					}
-					if tool.Name == "tone_refine" || tool.Name == "tone_shape" || tool.Name == "tone_compare" {
+					if tool.Name == "tone_fx" || tool.Name == "tone_refine" || tool.Name == "tone_shape" || tool.Name == "tone_compare" {
 						selector := tool.Input
 						if tool.Name == "tone_compare" {
 							selector = tool.Input["properties"].(object)["picks"].(object)["items"].(object)

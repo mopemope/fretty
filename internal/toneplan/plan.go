@@ -212,6 +212,7 @@ func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
 }
 
 type PlanSpec struct {
+	FX       *Effects     `json:"fx,omitempty"`
 	Version  int          `json:"version"`
 	Amp      Ref          `json:"amp"`
 	Cab      *Ref         `json:"cab,omitempty"`
@@ -341,7 +342,8 @@ func (a *Resolver) resolve(ctx context.Context, s PlanSpec, base config.Preset, 
 		return zero, err
 	}
 	amp.InDB = gain
-	rig := &dsp.Rig{Blocks: []dsp.Block{amp}, Gate: gate, Master: master}
+	fx := s.effects()
+	rig := &dsp.Rig{FX: fx.FX, Blocks: []dsp.Block{amp}, Gate: gate, Master: master}
 	if base.Rig != nil {
 		rig.FullScale = base.Rig.FullScale
 		for i, old := range base.Rig.Blocks {
@@ -359,6 +361,14 @@ func (a *Resolver) resolve(ctx context.Context, s PlanSpec, base config.Preset, 
 			return zero, err
 		}
 		rig.Blocks = append(rig.Blocks, cab)
+	}
+	if r := fx.Room; r != (RoomIR{}) {
+		room, err := a.block(ctx, Ref{ID: r.ID, SHA: r.SHA, Role: r.Role}, "ir", receipts)
+		if err != nil {
+			return zero, err
+		}
+		room.ID, room.Mix = "room", r.Mix
+		rig.Blocks = append(rig.Blocks, room)
 	}
 	p := config.Preset{Name: "Tone", Rig: rig, InputDB: base.InputDB, OutputDB: base.OutputDB}
 	if _, err := rig.Prepare(); err != nil {
@@ -401,6 +411,9 @@ func (a *Resolver) resolvePlans(ctx context.Context, specs []PlanSpec) (Result, 
 		// Keep mutable references private to each returned candidate.
 		if s.Cab != nil {
 			s.Cab = new(*s.Cab)
+		}
+		if s.FX != nil {
+			s.FX = new(*s.FX)
 		}
 		s.Steps = slices.Clone(s.Steps)
 		r.Plans = append(r.Plans, s)

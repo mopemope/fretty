@@ -182,7 +182,7 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 		return Failure(Invalid)
 	}
 	comparable := false
-	for _, p := range presets {
+	for i, p := range presets {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
@@ -190,7 +190,7 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate))
+		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, r.Plans[i].effects()))
 		r.Measurements = append(r.Measurements, m)
 		comparable = comparable || m.Code == "ok"
 	}
