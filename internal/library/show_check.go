@@ -55,7 +55,7 @@ func (c *Catalog) CheckSavedShow(all bool) ShowCheck {
 
 	// Run the backup resolver on copies. A locally playable song can still
 	// have an ambiguous relative name on transfer.
-	resolve := c.transferResolver(false)
+	resolve := c.transferResolver(false, showBackupVersion)
 	if report.ShowErr == nil {
 		for i, bank := range show.Banks {
 			report.ShowRefs = append(report.ShowRefs, ReferenceCheck{fmt.Sprintf("Bank %d", i+1), resolve(&bank.Rig, &bank)})
@@ -137,8 +137,7 @@ func (s *Session) checkSongs(ctx context.Context) []SongCheck {
 		case bank.Count != len(rig.preset.Rig.Blocks) || bank.Chain != rig.chain:
 			result.Err = fmt.Errorf("Scene %c chain changed", 'A'+song.Scene-1)
 		default:
-			ApplyRigSettings(result.Preset.Rig, scene.Edit)
-			result.Preset.InputDB, result.Preset.OutputDB = scene.Input, scene.Output
+			result.Err = bank.ApplyTo(song.Scene-1, &result.Preset)
 		}
 	}
 	return results

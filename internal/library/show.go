@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
@@ -30,6 +31,35 @@ type Scene struct {
 	Edit          dsp.Edit
 }
 
+// EditFor applies only the active side of Gain A/B. Older scenes can
+// contain a stale copy of the other side. Never write it back to the Rig.
+func (s Scene) EditFor(current dsp.Edit) dsp.Edit {
+	for i := range s.Edit.Blocks {
+		g, prev := &s.Edit.Blocks[i].AmpGain, current.Blocks[i].AmpGain
+		g.OtherDB, g.OtherCompensate = prev.OtherDB, prev.OtherCompensate
+	}
+	return s.Edit
+}
+
+// ApplyTo overlays a scene on a private copy of its saved Rig. Resolve
+// implicit B gains before replacing A, just as a direct Rig load would.
+func (b *SceneBank) ApplyTo(slot int, p *config.Preset) error {
+	if err := b.CheckSlot(slot, p.Rig.Blocks); err != nil {
+		return err
+	}
+	s := b.Slots[slot]
+	if p.GainMemory.Active == "" && (p.InputDB != s.Input || p.OutputDB != s.Output) {
+		p.GainMemory = config.GainMemory{Active: "A", OtherInput: p.InputDB, OtherOutput: p.OutputDB}
+	}
+	p.InputDB, p.OutputDB = s.Input, s.Output
+	var current dsp.Edit
+	for i, b := range p.Rig.Blocks {
+		current.Blocks[i].AmpGain = b.AmpGain
+	}
+	ApplyRigSettings(p.Rig, s.EditFor(current))
+	return nil
+}
+
 // ApplyRigSettings overlays the ordered controls without changing the stage identities.
 func ApplyRigSettings(r *dsp.Rig, edit dsp.Edit) {
 	r.FX = edit.FX
@@ -46,6 +76,26 @@ type SceneBank struct {
 	Chain string
 	Count int
 	Slots [3]*Scene
+}
+
+// CheckSlot validates the original scene against the referenced stages
+// before EditFor replaces any legacy gain values.
+func (b *SceneBank) CheckSlot(slot int, blocks []dsp.Block) error {
+	if slot < 0 || slot >= len(b.Slots) || b.Slots[slot] == nil {
+		return fmt.Errorf("Scene %c missing", 'A'+slot)
+	}
+	if b.Count != len(blocks) {
+		return fmt.Errorf("Scene %c chain changed", 'A'+slot)
+	}
+	for i, edit := range b.Slots[slot].Edit.Blocks {
+		if edit.AmpGain == (dsp.AmpGain{}) && edit.AmpTone == (dsp.AmpTone{}) {
+			continue
+		}
+		if i >= len(blocks) || !blocks[i].IsAmp() {
+			return fmt.Errorf("Scene %c: stage %d is not an amp", 'A'+slot, i+1)
+		}
+	}
+	return nil
 }
 
 const TuningCount = 7 // Stable, zero-based indices shared with the tuner guide.
@@ -108,6 +158,33 @@ func soundKey(r *dsp.Rig) [32]byte {
 
 func (e Entry) MatchesSound(r *dsp.Rig, input, output int) bool {
 	return input == e.InputDB && output == e.OutputDB && soundKey(r) == e.soundKey
+}
+
+// CompareGainMemory checks the selected slot and the inactive gains
+// against the scanned Rig even after Library Apply resets the edit baseline.
+func (e Entry) CompareGainMemory(p config.Preset) (sameSlot, sameInactive bool) {
+	sameSlot = (p.GainMemory.Active == "B") == (e.gainMemory.Active == "B")
+	in, out := e.InputDB, e.OutputDB
+	if sameSlot && e.gainMemory.Active != "" {
+		in, out = e.gainMemory.OtherInput, e.gainMemory.OtherOutput
+	}
+	otherIn, otherOut := p.InputDB, p.OutputDB
+	if p.GainMemory.Active != "" {
+		otherIn, otherOut = p.GainMemory.OtherInput, p.GainMemory.OtherOutput
+	}
+	if in != otherIn || out != otherOut || len(e.Stages) != len(p.Rig.Blocks) {
+		return sameSlot, false
+	}
+	for i, stage := range e.Stages {
+		saved, live := stage.ampGain, p.Rig.Blocks[i].AmpGain
+		if !sameSlot {
+			saved = saved.Swapped()
+		}
+		if live.OtherDB != saved.OtherDB || live.OtherCompensate != saved.OtherCompensate {
+			return sameSlot, false
+		}
+	}
+	return sameSlot, true
 }
 
 func SceneChain(r *dsp.Rig) string { return chainKey(r, true) }

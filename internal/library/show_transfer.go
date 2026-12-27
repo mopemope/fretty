@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 )
 
 // Each transfer replaces exactly one state file. Slot imports preserve the
@@ -22,10 +23,13 @@ type showBackup struct {
 	Slots   *[RigSlotCount]rigSlot `json:"slots,omitempty"`
 }
 
-const showBackupFormat = "fretty-show-references"
+const (
+	showBackupFormat  = "fretty-show-references"
+	showBackupVersion = 2
+)
 
 func (b showBackup) validate() error {
-	if b.Format != showBackupFormat || b.Version != 1 || (b.Show == nil) == (b.Slots == nil) {
+	if b.Format != showBackupFormat || (b.Version != 1 && b.Version != showBackupVersion) || (b.Show == nil) == (b.Slots == nil) {
 		return errors.New("Invalid Show backup")
 	}
 	if b.Show != nil {
@@ -45,13 +49,13 @@ func (b showBackup) validate() error {
 type transferRig struct {
 	local, portable RigRef
 	chain           string
-	count           int
+	blocks          []dsp.Block
 }
 
 // Bind the relative Rig name to the actual stage bytes and saved controls.
 // Absolute asset paths can differ across machines. Only the scanned catalog
 // supplies filenames, never the incoming document.
-func (c *Catalog) transferRig(e Entry) (transferRig, error) {
+func (c *Catalog) transferRig(e Entry, version int) (transferRig, error) {
 	p, err := config.LoadRigWithDirs(e.Path, e.dirs)
 	if err != nil {
 		return transferRig{}, err
@@ -68,12 +72,19 @@ func (c *Catalog) transferRig(e Entry) (transferRig, error) {
 		p.Rig.Blocks[i].File = ""
 	}
 	id := fmt.Sprintf("%q %d %d %+v %s %x", p.Name, p.InputDB, p.OutputDB, p.GainMemory, SceneChain(p.Rig), soundKey(p.Rig))
+	// soundKey describes only the audible settings. Version 1 references
+	// did not bind the inactive amp gains. Keep those backups readable.
+	if version >= 2 {
+		for _, b := range p.Rig.Blocks {
+			id += fmt.Sprintf(" %d %t", b.AmpGain.OtherDB, b.AmpGain.OtherCompensate)
+		}
+	}
 	portable := RigRef{fileKey(restoredRigName(c.RelativePath(e.Path))), fileKey(id)}
-	return transferRig{local: Reference(e.Path, e.Hash), portable: portable, chain: chain, count: len(p.Rig.Blocks)}, nil
+	return transferRig{local: Reference(e.Path, e.Hash), portable: portable, chain: chain, blocks: p.Rig.Blocks}, nil
 }
 
 // The read-only Show check resolves copies so it can report every broken reference.
-func (c *Catalog) transferResolver(restore bool) func(*RigRef, *SceneBank) error {
+func (c *Catalog) transferResolver(restore bool, version int) func(*RigRef, *SceneBank) error {
 	entries := map[string]Entry{}
 	names := map[string]int{}
 	for _, e := range c.Entries {
@@ -106,7 +117,7 @@ func (c *Catalog) transferResolver(restore bool) func(*RigRef, *SceneBank) error
 		}
 		result, ok := seen[ref.File]
 		if !ok {
-			result.rig, result.err = c.transferRig(e)
+			result.rig, result.err = c.transferRig(e, version)
 			if result.err == nil && names[result.rig.portable.File] != 1 {
 				result.err = fmt.Errorf("Ambiguous relative Rig name for %q", e.Name)
 			}
@@ -126,8 +137,15 @@ func (c *Catalog) transferResolver(restore bool) func(*RigRef, *SceneBank) error
 			return fmt.Errorf("Rig %q changed", e.Name)
 		}
 		if bank != nil {
-			if bank.Chain != fromChain || bank.Count != r.count {
+			if bank.Chain != fromChain || bank.Count != len(r.blocks) {
 				return fmt.Errorf("Scene chain changed for %q", e.Name)
+			}
+			for i, scene := range bank.Slots {
+				if scene != nil {
+					if err := bank.CheckSlot(i, r.blocks); err != nil {
+						return err
+					}
+				}
 			}
 			bank.Chain = toChain
 		}
@@ -137,7 +155,7 @@ func (c *Catalog) transferResolver(restore bool) func(*RigRef, *SceneBank) error
 }
 
 func (c *Catalog) translate(b showBackup, restore bool) error {
-	resolve := c.transferResolver(restore)
+	resolve := c.transferResolver(restore, b.Version)
 	if b.Slots != nil {
 		for i := range b.Slots {
 			if b.Slots[i] != (rigSlot{}) {
@@ -168,7 +186,7 @@ func (c *Catalog) translate(b showBackup, restore bool) error {
 }
 
 func (c *Catalog) BackupShow(out string, slots bool) error {
-	b := showBackup{Format: showBackupFormat, Version: 1}
+	b := showBackup{Format: showBackupFormat, Version: showBackupVersion}
 	s := Session{Catalog: c}
 	if slots {
 		if err := s.readSelection(); err != nil {
@@ -270,6 +288,9 @@ func (c *Catalog) RestoreShow(file, apply string, w io.Writer) error {
 	if apply == "" {
 		var preview bytes.Buffer
 		fmt.Fprintf(&preview, "Destination %q\n", path)
+		if b.Version == 1 {
+			fmt.Fprintln(&preview, "Version 1 backup cannot verify inactive amp GAIN or trim")
+		}
 		if b.Show != nil {
 			if s.Show.Channel != b.Show.Channel {
 				fmt.Fprintf(&preview, "MIDI channel %d -> %d\n", s.Show.Channel+1, b.Show.Channel+1)

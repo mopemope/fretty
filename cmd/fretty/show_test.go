@@ -206,6 +206,25 @@ func TestShowTransfer(t *testing.T) {
 			t.Fatal(err)
 		}
 		restore := []string{"show", "restore", "--dir", dst, "--file", file}
+		// The active sound is identical, but pressing A/B on the
+		// destination would recall a different drive or level trim.
+		rig := filepath.Join(dst, "lead.json")
+		original, err := os.ReadFile(rig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, gain := range []string{`"other_db":3`, `"other_compensate":true`} {
+			changed := bytes.Replace(original, []byte(`"id":"amp"`), []byte(`"id":"amp","amp_gain":{`+gain+`}`), 1)
+			if err := os.WriteFile(rig, changed, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := call(1, append(restore, "--check")...); !strings.Contains(got, `Rig "Lead" changed`) {
+				t.Fatal(got)
+			}
+		}
+		if err := os.WriteFile(rig, original, 0600); err != nil {
+			t.Fatal(err)
+		}
 		if part == "slots" {
 			local := open(dst)
 			local.ToggleFavorite(0)
