@@ -218,19 +218,26 @@ func (c *Catalog) BackupShow(out string, slots bool) error {
 	return publishBackup(out, append(data, '\n'))
 }
 
-func (c *Catalog) RestoreShow(file, apply string, w io.Writer) error {
+// Check the document independently of the local catalog. A backup may
+// belong to another machine or refer to Rigs that have since moved.
+func readShowBackup(file string) (showBackup, []byte, error) {
+	var b showBackup
 	raw, err := readState(file, showLimit)
 	if err != nil {
-		return err
+		return b, nil, err
 	}
 	if raw == nil {
-		return os.ErrNotExist
+		return b, nil, os.ErrNotExist
 	}
-	var b showBackup
 	if err := json.Unmarshal(raw, &b, json.RejectUnknownMembers(true)); err != nil {
-		return err
+		return b, nil, err
 	}
-	if err := b.validate(); err != nil {
+	return b, raw, b.validate()
+}
+
+func (c *Catalog) RestoreShow(file, apply string, w io.Writer) error {
+	b, raw, err := readShowBackup(file)
+	if err != nil {
 		return err
 	}
 	if err := c.translate(b, true); err != nil {
@@ -283,8 +290,9 @@ func (c *Catalog) RestoreShow(file, apply string, w io.Writer) error {
 	if int64(len(data)) >= limit {
 		return errors.New("Restored state too large")
 	}
-	// Bind explicit approval to both sides of the preview and the destination.
-	token := fileKey(fmt.Sprintf("%q %x %x", path, base, sha256.Sum256(data)))
+	// Translation replaces portable asset hashes with local Rig revisions.
+	// Different backups can therefore produce identical destination rows.
+	token := fileKey(fmt.Sprintf("%q %x %x %x", path, base, sha256.Sum256(raw), sha256.Sum256(data)))
 	if apply == "" {
 		var preview bytes.Buffer
 		fmt.Fprintf(&preview, "Destination %q\n", path)
