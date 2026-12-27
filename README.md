@@ -89,7 +89,7 @@ pactl list sinks
 
 At the path printed by init, edit the [TOML template](internal/config/example.toml). Replace `YOUR_INPUT` with the exact source **Name** for the guitar input and `YOUR_OUTPUT` with the exact **Name** of a stereo sink. Choose physical input over a monitor source. Set a zero-based `input_channel` if you need a channel other than the first and leave `model_file` empty for BYPASS.
 
-Run `fretty config validate --playback` before following the [muted startup steps](#every-time-you-play). It checks file format and explicit device names without testing devices, stream formats, models or sound. Plain `config validate` checks the configuration format, including when the template still has placeholders for offline use.
+Run `fretty config validate --playback` before following the [muted startup steps](#every-time-you-play). It checks the file format, explicit device names and input channel range. It cannot verify the connected device’s channel count, stream formats, models or sound. Plain `config validate` checks the configuration format, including when the template still has placeholders for offline use.
 
 ### Optional live guitar processing
 

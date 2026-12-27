@@ -135,7 +135,7 @@ func parseSetupDevices(data []byte, kind string) ([]setupDevice, error) {
 		}
 		n, err := strconv.Atoi(strings.TrimSuffix(fields[1], "ch"))
 		channels := strings.Split(entry.ChannelMap, ",")
-		if err != nil || n < 1 || n > 32 || n != len(channels) {
+		if err != nil || n < 1 || n > config.MaxInputChannels || n != len(channels) {
 			continue
 		}
 		if slices.ContainsFunc(channels, func(channel string) bool {

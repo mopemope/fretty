@@ -118,9 +118,6 @@ func SaveSetupContext(ctx context.Context, path string, audio Audio) error {
 	if err := audio.ValidatePlayback(); err != nil {
 		return err
 	}
-	if audio.InputChannel < 0 {
-		return errors.New("Set audio.input_channel to a nonnegative integer")
-	}
 	data, err := toml.Marshal(map[string]any{
 		"schema_version": 1,
 		"audio": map[string]any{

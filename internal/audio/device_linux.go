@@ -112,6 +112,11 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 	if err != nil {
 		return nil, fmt.Errorf("output_device: %w", err)
 	}
+	if !riff {
+		if err := a.ValidateInputChannel(); err != nil {
+			return nil, err
+		}
+	}
 	ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendPulseaudio}, duplexContext(riff), nil)
 	if err != nil {
 		return nil, fmt.Errorf("PulseAudio: %w", err)

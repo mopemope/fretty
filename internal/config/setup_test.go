@@ -27,6 +27,7 @@ func setupFile(t *testing.T, body string) string {
 func TestSetupEditsOnlyDeviceFields(t *testing.T) {
 	const header = "schema_version = 1\nmodel_dir = '../amps'\nir_dir = 'irs'\npreset_dir = 'tones'\nrig_dir = 'rigs'\nmodel_file = 'input_device.nam'\n"
 	for _, body := range []string{
+		"[audio]\ninput_device = 'before'\noutput_device = 'old'\ninput_channel = 32 # repair an unsupported live index\n",
 		"[audio]\n'input_device' = 'before' # source\noutput_device = \"\"\"old\"\"\"\ninput_channel = 0x0\nblock_frames = 512\nauto_nam_dbu = -2.50\nroom_percent = 24",
 		"[\"audio\"]\ninput_device = 'before'\noutput_device = 'old'\n# input_channel = 0",
 		"audio.input_device = 'before'\naudio . 'output_device' = 'old'\n",
@@ -106,6 +107,66 @@ func TestSetupRejectsChangedOrUnsafeFiles(t *testing.T) {
 				t.Fatal(files, err)
 			}
 		})
+	}
+}
+
+func TestSetupKeepCurrent(t *testing.T) {
+	path := setupFile(t, "schema_version=1\n[audio]\ninput_device='in'\noutput_device='out'\n")
+	setup, err := PrepareSetup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := setup.Current.Audio
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := setup.Save(t.Context(), audio); changed || err != nil {
+		t.Fatal(changed, err)
+	}
+	if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+		t.Fatal("replaced unchanged file", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if changed, err := setup.Save(ctx, audio); changed || !errors.Is(err, context.Canceled) {
+		t.Error("canceled", changed, err)
+	}
+
+	other := audio
+	other.OutputDevice = "other"
+	if changed, err := setup.Save(t.Context(), other); !changed || err != nil {
+		t.Fatal(changed, err)
+	}
+	if changed, err := setup.Save(t.Context(), audio); changed || err == nil || !strings.Contains(err.Error(), "Configuration changed") {
+		t.Error("stale selection", changed, err)
+	}
+	if got, err := Load(path); err != nil || got.Audio.OutputDevice != "other" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestSetupRejectsInvalidChannels(t *testing.T) {
+	path := setupFile(t, string(example))
+	setup, err := PrepareSetup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, channel := range []int{-1, 32} {
+		audio := Audio{InputDevice: "in", OutputDevice: "out", InputChannel: channel}
+		newPath := filepath.Join(t.TempDir(), "config.toml")
+		if err := SaveSetup(newPath, audio); err == nil || !strings.Contains(err.Error(), "audio.input_channel") {
+			t.Error(channel, err)
+		}
+		if _, err := os.Stat(newPath); !errors.Is(err, os.ErrNotExist) {
+			t.Error("unexpected configuration", err)
+		}
+		if changed, err := setup.Save(t.Context(), audio); changed || err == nil || !strings.Contains(err.Error(), "audio.input_channel") {
+			t.Error(channel, changed, err)
+		}
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, example) {
+			t.Fatal("changed existing configuration", err)
+		}
 	}
 }
 

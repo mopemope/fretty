@@ -25,7 +25,7 @@ Use `fretty help COMMAND` or `fretty help COMMAND SUBCOMMAND` even for `tone` an
 | Choose devices | `fretty config setup` | Interactive [device selection](../README.md#set-up-or-change-audio-devices) on Linux with cgo. Review before saving. |
 | Configure by hand | `fretty config init` | Creates a [user template](configuration.md#minimal-setup) if absent. |
 | Find the active file | `fretty config paths` | Shows resolved directories. Add `--file PATH` to inspect another configuration. |
-| Validate names and format | `fretty config validate --playback` | Omit `--playback` for format and ranges only. Neither mode opens audio. |
+| Validate format, device names and input channel | `fretty config validate --playback` | Omit `--playback` for offline configuration validation. Neither mode queries devices. |
 | Test a NAM | `fretty model check --file ./clean.nam` | [Check compatibility and model size](models.md#check-a-capture-offline). |
 | Search the catalog | `fretty library list --dir ./tones --filter 'kind:nam name:clean'` | [Filters and history](rig.md#search-and-history). |
 | Edit silently | `fretty tui --library ./tones` | [Build a Rig](rig.md#make-a-saved-tone), [compare a folder](rig.md#compare-folder-variants) or [find similar NAMs](rig.md#find-similar-nams). Save the draft with **s**. |

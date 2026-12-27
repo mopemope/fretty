@@ -100,7 +100,7 @@ pactl list sinks
 
 `init` が表示する設定ファイルを編集します。[TOML の例](internal/config/example.toml)の `YOUR_INPUT` をギター入力の source の **Name**、`YOUR_OUTPUT` をステレオ出力の sink の **Name** に置き換えます。入力には monitor ではなく物理入力を使ってください。チャンネル番号は 0 始まりです。BYPASS から始める場合は `model_file` を空にします。
 
-`fretty config validate --playback` でファイル形式と入力・出力名が明示されていることを確認できます。機器との接続、ストリーム形式、モデル、音の確認は行いません。`--playback` を省くと、オフライン用の未設定テンプレートも形式チェックできます。
+`fretty config validate --playback` でファイル形式、入出力機器名の指定、入力チャンネル番号の範囲を確認できます。機器の接続や実際のチャンネル数、ストリーム形式、モデル、音の確認は行いません。`--playback` を省くと、オフライン用の未設定テンプレートも形式チェックできます。
 
 ### 設定ファイルと音色の置き場所
 

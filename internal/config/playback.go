@@ -30,8 +30,24 @@ func ValidatePulseName(name string) error {
 	return nil
 }
 
-// ValidatePlayback checks fields that need explicit names for real playback.
+// MaxInputChannels is the capture channel limit for a live route.
+const MaxInputChannels = 32
+
+// ValidateInputChannel checks the index without querying the source.
+func (a Audio) ValidateInputChannel() error {
+	if a.InputChannel < 0 || a.InputChannel >= MaxInputChannels {
+		return fmt.Errorf("audio.input_channel: choose a zero-based index from 0 to %d", MaxInputChannels-1)
+	}
+	return nil
+}
+
+// ValidatePlayback checks the offline requirements for live device selection.
 func (a Audio) ValidatePlayback() error {
+	return errors.Join(a.ValidateDeviceNames(), a.ValidateInputChannel())
+}
+
+// ValidateDeviceNames reports problems with both PulseAudio names together.
+func (a Audio) ValidateDeviceNames() error {
 	var problems []error
 	if err := ValidatePulseName(a.InputDevice); err != nil {
 		problems = append(problems, fmt.Errorf("audio.input_device: %w (pactl list sources)", err))
