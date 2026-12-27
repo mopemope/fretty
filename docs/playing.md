@@ -4,7 +4,7 @@
 
 ## Levels and Play view
 
-Check for silence and pluck softly while **Muted**. PRE shows the input before software gain. If PRE clips, lower the gain on the interface. Once the level is safe, press `u` to play. Watch POST for clipping at the final output. Press `m` to mute. This discards pending Cab and Room IR tails. Models and filters can still ring briefly after unmuting.
+Check for silence and pluck softly while **Muted**. PRE shows the input before software gain. If PRE clips, lower the gain on the interface. Once the level is safe, press `u` to play. Watch POST for clipping at the final output. Press `m` to mute. This clears pending Cab and Room IR tails, delay repeats and any [Practice](practice.md) backing fade, even if you unmute quickly. NAM processing continues with silence while muted.
 
 The wide display shows the current PRE level as **NO SIGNAL**, **Low**, **OK** or **Hot**. See [meter ranges](amp.md#navigation). If NOW has fallen but CLIP remains, check the held MAX before clearing it. [Simple meters](amp.md#display-and-shortcut-preferences) keep the bar and warnings while hiding the extra NOW number and scale.
 

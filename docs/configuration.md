@@ -74,12 +74,28 @@ block_frames = 256
 room_percent = 8
 ```
 
-To reuse those folders with saved sounds, set `model_file = ""` or remove the key. A nonempty value conflicts with `--preset`, `--rig`, `--compare` and the `bypass` command.
+To reuse those folders with saved sounds, set `model_file = ""` or remove the key. A nonempty value conflicts with `--preset`, `--rig`, `--reamp`, both `--riff` comparison modes and the `bypass` command. The [line player](commands.md#line-controls) `fretty nam` requires a configured model. The [one-off capture](models.md#start-directly-with-a-capture) option `--model` overrides it for one session.
 
 - A Preset supplies one NAM and initial input and output gains. With the folders above, `--preset clean.json` selects `presets/clean.json`.
 - A [Rig](rig.md#files-and-playback) defines a signal chain, including stages such as NAM and cabinet IR. With the same folders, `--rig clean.toml` selects `rigs/clean.toml`.
 
 For either flag, a leading `./` or `../` or an unset directory makes the path relative to the working directory. Inside a Preset or Rig, relative asset names use `model_dir` or `ir_dir`. A leading `./` or `../` or an unset asset directory makes them relative to the containing Preset or Rig. There is no fallback search on a miss.
+
+## Write a Preset
+
+Use a Preset for one capture and two starting gains. Use a [Rig](rig.md) to keep several stages, FX or Gain A/B. With the directories above, put your capture in `models/clean.nam` and save the following as `presets/clean-preset.toml`. Both directories are relative to the configuration file.
+
+```toml
+schema_version = 1
+name = "Clean"
+model_file = "clean.nam"
+input_db = 0
+output_db = -12
+```
+
+All five fields are required. Use integers from −60 to +12 for both gains. [JSON](../presets/demo.json) uses the same keys. Clear the **device configuration's** `model_file` and keep the Preset's `model_file`. Use `fretty model check --file PATH.nam` with the actual capture path to [test it offline](models.md#check-a-capture-offline).
+
+After the [hardware checks](../README.md#every-time-you-play), choose `fretty tui --preset clean-preset.toml` for guitar input or `fretty tui --preset clean-preset.toml --riff` to hear a generated phrase through the Preset. Both open real audio muted. While playing guitar, use [Save Rig](amp.md#save-the-current-amp-sound-as-a-rig) to keep further edits.
 
 ## Validate without opening audio
 
