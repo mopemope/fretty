@@ -883,3 +883,48 @@ func TestAINextRechecksReceiptBeforeLiveChange(t *testing.T) {
 		t.Fatal(p.View().Content)
 	}
 }
+
+func TestAINextFXReloadsMuted(t *testing.T) {
+	p := aiPanel(t)
+	p.mute(false)
+	delay := dsp.Delay{Enabled: true, TimeMS: 380, Feedback: .25, Mix: .18}
+	p.amp.AI.Presets[1].Rig.FX.Delay = delay
+	deliverAmp(t, &p, sendLibrary(&p, 'w'))
+	if !p.muted || p.amp.Next == nil || !p.amp.Next.Mono.Muted() || p.amp.Next.Mono.Settings().FX.Delay != delay {
+		t.Fatal(p.View().Content)
+	}
+	room := dsp.Block{Kind: "ir", Role: "room", Mix: .1}
+	a, b := config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{room}}}, config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{room}}}
+	b.Rig.Blocks[0].Mix = .2
+	if liveRiseOK(a, b) {
+		t.Fatal("room mix skipped muted reload")
+	}
+}
+
+func TestTonesAIWithEffects(t *testing.T) {
+	dir := stageAI(t)
+	cfg := config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}}
+	c, err := library.ScanConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := toneplan.Search(c, toneplan.Query{}).Assets[0].Ref
+	ref.Role = "amp_cab"
+	f := dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: 380, Feedback: .25, Mix: .18}}
+	plan := toneplan.PlanSpec{Version: 4, Amp: ref, FX: &toneplan.Effects{FX: f}}
+	if r := toneplan.Evaluate(c, []toneplan.PlanSpec{plan}, true); r.Batch == "" {
+		t.Fatal(r)
+	}
+	p := ampPanel(dir)
+	p.width, p.height = 80, 24
+	openAI(t, &p)
+	panelView(t, p, "DLY 380ms", "Amp+Cab", "FB25.0%")
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	if p.amp.Next == nil || !p.muted || p.amp.Next.Mono.Settings().FX.Delay != f.Delay {
+		t.Fatal(p.View().Content)
+	}
+	desc := strings.Join(describePreset(p.amp.Next.Preset), " ")
+	if !strings.Contains(desc, "Digital Delay") || !strings.Contains(desc, "380ms") {
+		t.Fatal(desc)
+	}
+}

@@ -10,15 +10,16 @@ import (
 // ToneSettings are the resolved controls after all edits, before any
 // audition trim. Zero is the off value for Gate in the plan format.
 type ToneSettings struct {
-	Gain   int `json:"amp_gain_db"`
-	Bass   int `json:"bass_db"`
-	Middle int `json:"middle_db"`
-	Treble int `json:"treble_db"`
-	Gate   int `json:"gate_threshold_db"`
+	FX     Effects `json:"fx,omitzero"`
+	Gain   int     `json:"amp_gain_db"`
+	Bass   int     `json:"bass_db"`
+	Middle int     `json:"middle_db"`
+	Treble int     `json:"treble_db"`
+	Gate   int     `json:"gate_threshold_db"`
 }
 
-func toneSettings(eq dsp.Master, gain int, gate dsp.Gate) ToneSettings {
-	t := ToneSettings{Gain: gain, Bass: eq.Bass, Middle: eq.Middle, Treble: eq.Treble}
+func toneSettings(eq dsp.Master, gain int, gate dsp.Gate, fx Effects) ToneSettings {
+	t := ToneSettings{FX: fx, Gain: gain, Bass: eq.Bass, Middle: eq.Middle, Treble: eq.Treble}
 	if gate.Enabled {
 		t.Gate = gate.Threshold
 	}
@@ -27,7 +28,7 @@ func toneSettings(eq dsp.Master, gain int, gate dsp.Gate) ToneSettings {
 
 func (p PlanSpec) controls() (ToneSettings, error) {
 	eq, gain, gate, _, err := p.Settings()
-	return toneSettings(eq, gain, gate), err
+	return toneSettings(eq, gain, gate, p.effects()), err
 }
 
 type ToneDelta struct {

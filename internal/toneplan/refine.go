@@ -54,7 +54,7 @@ func (r Refinement) variants(ctx context.Context, c *library.Catalog, coordinate
 	specs := []PlanSpec{base}
 	for _, d := range r.Deltas {
 		next := base
-		if base.Version != 3 {
+		if base.Version < 3 {
 			next.Version = 2
 		}
 		next.Steps = append(slices.Clip(base.Steps), Adjustment{r.Field, d})
@@ -71,6 +71,9 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	m := dsp.Master{Bass: s.Bass, Middle: s.Middle, Treble: s.Treble}
 	gate := dsp.DefaultGate()
 	gain := s.Gain
+	if !s.validEffects() {
+		return m, gain, gate, "", Invalid
+	}
 	switch s.Version {
 	case 1:
 		if s.Steps != nil {
@@ -80,7 +83,7 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 		if len(s.Steps) == 0 || len(s.Steps) > MaxSteps {
 			return m, gain, gate, "", Invalid
 		}
-	case 3:
+	case 3, 4:
 		if !s.validVoice() || len(s.Steps) > MaxSteps {
 			return m, gain, gate, "", Invalid
 		}
@@ -91,7 +94,7 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	default:
 		return m, gain, gate, "", Invalid
 	}
-	if s.Version != 3 && (s.Middle != 0 || s.GateDB != 0 || s.Style != "" || s.Variant != "" ||
+	if s.Version < 3 && (s.Middle != 0 || s.GateDB != 0 || s.Style != "" || s.Variant != "" ||
 		s.Bass != 0 && s.Treble != 0 || gain != 0 && (s.Bass != 0 || s.Treble != 0)) {
 		return m, gain, gate, "", Invalid
 	}
@@ -99,6 +102,8 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	switch {
 	case s.Style != "":
 		reason = s.Style + " / " + s.Variant
+	case s.Version == 4:
+		reason = "Gain・EQ・Gate・FX の組み合わせ"
 	case s.Version == 3:
 		reason = "Gain・EQ・Gate の組み合わせ"
 	case s.Bass != 0:
@@ -178,7 +183,7 @@ func validComparison(plans []PlanSpec) bool {
 	var first Adjustment
 	for i, p := range plans[1:] {
 		if p.Version != version || !p.sameAssets(base) ||
-			p.Style != base.Style || p.Variant != base.Variant || p.GateDB != base.GateDB || p.Middle != base.Middle ||
+			p.effects() != base.effects() || p.Style != base.Style || p.Variant != base.Variant || p.GateDB != base.GateDB || p.Middle != base.Middle ||
 			p.Bass != base.Bass || p.Treble != base.Treble || p.Gain != base.Gain ||
 			len(p.Steps) != n+1 || !slices.Equal(p.Steps[:n], base.Steps) {
 			return false
