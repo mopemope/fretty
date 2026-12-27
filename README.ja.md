@@ -25,6 +25,7 @@ make demo
 | デモ用の音色を選ぶ | `o` → ↑/↓ → Enter |
 | [ディレイ・コンプレッサー・コーラスを試す](#fx-を試す) | F5 で切り替え、先頭行で → がオン、← がオフ |
 | アンプごとに[高域の輪郭と低域の厚み](docs/amp.md#presence-and-resonance)を調整する | Shift+P で Presence、Shift+R で Resonance を選び、←/→ で 1 dB ずつ調整 |
+| [アンプの GAIN](docs/amp.md#amp-gain) を調整する | `2` で選択し、←/→ で調整。Enter で音量補正を切り替え、`a` で [Gain A/B](docs/amp.md#gain-ab) を比較 |
 | 入力ゲインを −3 dB にする | `m` でミュート → ↑ で INPUT を選択 → `=` → `-3` を入力 → Enter |
 | Amp と[演奏画面（Play）](docs/playing.md#levels-and-play-view)を切り替える | F12 |
 | 操作方法を調べる | Ctrl+K でコマンド検索、`?` でヘルプ、F1 または `:` で移動先の一覧 |
@@ -122,7 +123,8 @@ pactl list sinks
 | クリックやドラムに合わせて弾く | **F10** の **Rhythm** で **← / →** は12種類のパターン、**j / l** は生ドラムの録音を使った5種類の音色を選択。18行以上の画面で4/4を選ぶと楽器ごとの打点と再生位置を表示。[クリックとドラム](docs/playing.md#click) |
 | 手元の WAV に合わせて練習する | 実機入力の Amp／Play で **Ctrl+P** を押し、**o** で WAV を開きます。**u** でミュート解除、**Space** で再生・一時停止。**a / b** で区間指定、**− / +** で速度変更、**g** で周回ごとに加速します。[練習モード](docs/practice.md) |
 | 練習区間を保存する | ループを設定して **m** でミュートし、**1〜3** の空き枠で名前を入力して Enter、**s** で保存。**t** で目標速度、**h** でカウントインの拍子を変更。[練習ガイド](docs/practice.md) |
-| Show を移す | `fretty show backup --out show.json` で書き出し、移行先で `fretty show restore --file show.json --check` で差分を確認。[復元手順とスロットの移行](docs/performance.md#transfer-a-show) |
+| 演奏中に音色や曲を切り替える | [実機入力の Rig と Library](docs/rig.md#files-and-playback) で **F6** を押すと [Show](docs/performance.md) が開きます。Amp／Play で **F7〜F9** はシーン A〜C、**Ctrl+←/→** は前後の曲を呼び出します。 |
+| Show を点検・移行する | `fretty show check --all` で未使用のシーンや Rig スロットも点検。移行先では [Show とスロットを別々に復元](docs/performance.md#transfer-a-show)します。 |
 | 練習を録音・再生する | 対応する実機入力の Amp でミュート解除後に **v** で録音、もう一度 **v** で停止。通常録音はリズム込みのステレオ出力で最長10分です。**Alt+V** で開始すると、ステレオ出力と加工前のモノラル入力（DI）を別々のファイルに最長30秒間同時録音できます。`fretty recording list` で一覧表示。[録音と再生](docs/playing.md#recording) |
 | ゲインや EQ を調整して保存する | [Amp の操作](docs/amp.md)・[今の音を Rig として保存](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
 | 音色の好みを記録する | [Personal Tone Profile](docs/opencode-ja.md#音色の好みを活かす)・音量を合わせた Blind A/B で **f** → **y**。`fretty profile show` で傾向を確認 |
@@ -136,9 +138,21 @@ pactl list sinks
 
 `fretty doctor` で音声機器を開かずにビルド、設定、素材の場所、録音先を確認できます。機器の接続や実際の書き込みは確認しません。
 
-`--library` で起動した場合も、Library 画面を閉じれば MIDI なしで録音できます。**Alt+V** で加工前の DI とステレオ出力を同時に最大30秒録音し、**v** で停止します。保存先は `$XDG_DATA_HOME/fretty/recordings`（既定は `~/.local/share/fretty/recordings`）です。保存先が起動時の作業ディレクトリや素材フォルダーの中にあると録音できないため、既定の保存先を使う場合はホームディレクトリから起動せず、別のフォルダーから起動してください。
-
 AI 連携は任意です。既定の MCP ツールは読み取り専用で、音を出したり、モデルをダウンロードしたりしません。MCP ホストにはモデルのメタデータが渡ることがあります。演奏・保存とは区別して使ってください。
+
+### シーンとゲインの保存
+
+`fretty tui --library` はオフライン編集用です。[実機の確認](#演奏を始める)を済ませて `fretty tui --rig NAME.json --library` で起動すると、Library 画面を閉じた状態で Show と録音が使えます。MIDI は任意です。
+
+- **シーンを保存する**には、スキャン済みの Rig で **m** を押してミュートし、**F6** → ↑/↓ → **s** で名前を入力して Enter を押します。Esc で Show を閉じます。シーンのゲインは呼び出し時に選んでいる側に反映され、EQ やエフェクトは両側で共有します。例えば Gain B を選んで **F7** でシーン A を呼び出しても、Gain A の値は残ります。同じ Rig でシーンを切り替えると、曲送りでも確認なしで現在の音が変わるので、残したい音は先に保存してください。
+- **両方のゲインを残す**には、**i** で Library を開き、**s** で別名保存します。保存した Rig を選んで Enter で読み込み、**p** で適用します。適用だけではファイルに保存されません。[曲を切り替えられないとき](docs/performance.md#when-a-song-switch-stops)も参照してください。
+- **別のマシンへ移す**ときは、`fretty show backup --out show.json` で書き出します。移行先には [Rig と素材](docs/rig.md#move-rigs-to-another-machine)を用意し、スキャン対象フォルダーからの Rig の相対パスを揃えます。`fretty show restore --file show.json --check` で差分を確認してから[復元](docs/performance.md#on-the-destination-machine)してください。
+
+新しい Show／スロットのバックアップは v2 です。旧版の v1 も復元できますが、選択していない側のアンプ GAIN と音量補正は照合できません。
+
+### 録音の保存先
+
+**Alt+V** で加工前の DI とステレオ出力を同時に最大30秒録音し、**v** で停止します。保存先は `$XDG_DATA_HOME/fretty/recordings`（既定は `~/.local/share/fretty/recordings`）です。保存先が起動時の作業ディレクトリや素材フォルダーの中にあると録音できないため、既定の保存先を使う場合はホームディレクトリから起動せず、別のフォルダーから起動してください。
 
 ## 困ったとき
 

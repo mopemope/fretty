@@ -48,7 +48,7 @@ Call `tone_target` with a [style](#choose-a-sound-or-genre) and any known traits
 {"artist":"Example Band","song":"Sky Clock","section":"solo","style":"lead","amp_terms":["JCM800","JCM 800"],"treble":"smooth","effects":["delay"]}
 ```
 
-The CLI accepts the same input with `fretty tone target --json` and `fretty tone recommend --json` on stdin. Pass only the returned `target` under the key `target` to `tone_recommend`. Explicit traits override style defaults. Names, era, section and pickup are context for the host. Review [automatic FX suggestions](#suggest-effects-from-a-target) before comparing settings. Pickup selection stays manual. Use up to four alternative amp phrases and four effect labels.
+For the CLI, send the example above to `fretty tone target --json` on stdin. For a NAM shortlist, send the returned `target` object under the key `target` to `tone_recommend` or `fretty tone recommend --json`. For [Head and cabinet pairs](#recommend-head-and-cabinet-combinations), include `heads` and `cabs` alongside `target`. Explicit traits override style defaults. Names, era, section and pickup are context for the host. Review [automatic FX suggestions](#suggest-effects-from-a-target) before comparing settings. Pickup selection stays manual. Use up to four alternative amp phrases and four effect labels.
 
 The fast guide uses metadata only. Recommendations first rank local names, makes, gear, models and tags. A matching amp phrase adds 6 points, style 4, gain 2 and a verified preferred cabinet role 2. Each category counts once. A preference never establishes a role. The server measures up to 16 distinct NAM hashes on the same synthetic DI. It excludes unusable and clipped captures and reports both counts. Check `examined` against `total` and refine amp terms if needed.
 
@@ -332,7 +332,7 @@ Ask “For the solo, try a smooth lead with long sustain. Suggest delay and chor
 
 Use `tone_target` to preview `fx_suggestion.reason`, `subtle` and `stronger` without loading a model. The host interprets the reference. The suggestions are local starting points based on the target traits. They make no claim about the original recording.
 
-After choosing a plan, send its `base` and the returned `target` to `tone_fx` or `fretty tone fx --json`. The preview is for display only. For example, replace the placeholders with a confirmed local capture.
+Send one complete plan as `base` and the returned `target` to `tone_fx` or `fretty tone fx --json`. The preview is for display only. For example, replace the placeholders with a confirmed local capture.
 
 ```json
 {

@@ -20,7 +20,7 @@ Each amp stage can store [GAIN](amp.md#amp-gain) in `amp_gain`. The active slot 
 
 An amp stage saves [Presence and Resonance](amp.md#presence-and-resonance) in `amp_tone` as `presence_db` and `resonance_db`. Both are integers from −6 to +6. A missing value means 0 dB. Saving omits the table when both are zero. Changing to a non-amp role clears both. Older versions may reject files containing `amp_tone`.
 
-Overwriting changes the Rig file’s hash. Reassign Library slots that report **Changed** after a rescan. Save As leaves the original file and its slots intact.
+Overwriting changes the Rig file’s hash. Reassign Library slots that report **Changed** after a rescan. Save As leaves the original file and its slots intact. [Scenes, songs and learned Program Changes](performance.md#local-storage) also refer to a specific Rig revision. Register them for the new Rig if you want to use the copy.
 
 ## Build a Rig
 
@@ -122,6 +122,8 @@ fretty rig restore --file my-rigs.fretty.json --out-dir restored-rigs
 Use `--config PATH` to select a different FretTTY config. On the destination machine, place the NAM and IR files under the configured asset folders. Restore first checks the saved relative path and SHA256. A missing path can match a single file with the same SHA256 under the same kind of asset root. If there are several matches, put the intended file at the saved path. A changed file at that path needs the original bytes. The check reports issues by Rig and stage and shows a public source URL when one was recorded.
 
 The versioned FretTTY reference format carries the signal chain, provenance and asset hashes. Transfer the assets separately. Set up device calibration for the destination machine. Restore validates the complete set offline, then publishes it together in a new directory. It can be checked without writing files or opening an audio device.
+
+To move a setlist, scene banks, MIDI assignments or F11 slots, [transfer the Show and slots](performance.md#transfer-a-show) separately. Preserve the path of each Rig relative to its closest scanned folder. See the [destination setup example](performance.md#on-the-destination-machine).
 
 ## Files and playback
 

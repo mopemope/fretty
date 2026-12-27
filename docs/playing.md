@@ -24,6 +24,9 @@ Show, Rig slots and the live Library list keep a short warning in the header. **
 | `a` | Alternate between two settings for INPUT, OUTPUT, amp GAIN and level trim. Save a Rig to keep both. |
 | `j` | [Tone Down](pitch-shift.md) on Amp or Play. Cycle through −1 semitone, −2 semitones and off. |
 | `r` | Clear held peaks and clip indicators. |
+| F6 | Open [Show](performance.md) with a live Rig and Library. Mute before editing. |
+| F7 / F8 / F9 | Recall Scene A / B / C on the current Rig in a live Library session. These shortcuts also work during recording. |
+| Ctrl+← / Ctrl+→ | Load the previous / next [setlist song](performance.md#arrange-songs) in a live Library session. Wait for recording and saving to finish. |
 | F12 | Switch to Play view for the model, beat, recording status and meters. Amp shortcuts still work. At 100×28 the performance view shows MIDI status and effect switches. With Show, A/B/C cards mark the matching scene and the next song includes its Rig when available. Use F12 again to return to Amp. After selecting a knob, Chain or Mix, F12 returns directly to Play. |
 | Esc | Release a selected knob, then leave Play view. |
 | `q` | Quit outside text entry. |

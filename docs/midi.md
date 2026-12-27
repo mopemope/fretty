@@ -37,6 +37,8 @@ Press **t** to change switch mode. A high value is 64 or greater.
 | Stage, Delay, Compressor, Chorus, Tuner | On while held, off on release | Flip on each high edge |
 | Scene, song, Rig, Play footswitch | Trigger on a high edge | Trigger on alternating high and low edges from a latching pedal |
 
+Assign **Scene A**, **Scene B** or **Scene C** to recall a [scene](performance.md#build-three-sounds-for-one-rig) on the current Rig, just like F7–F9. The selected Gain A/B side stays selected. **Next song** and **Previous song** follow the [setlist](performance.md#arrange-songs). An in-place scene change can replace unsaved edits immediately. The [checks for unsaved Rig changes](performance.md#when-a-song-switch-stops) apply when a song reloads or replaces the Rig. A failed load leaves the song position, tempo and tuner guide unchanged.
+
 The six Play actions below still require Play. Learning a pedal never grants permission to unmute. Mappings and channel are saved with the local show.
 
 ## Play footswitches

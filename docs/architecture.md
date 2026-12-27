@@ -64,6 +64,14 @@ When either measured Rig uses Tone Down, the last of three budget trials replace
 
 For a 2× to 2× overlap, the Linux preflight samples CPU counters for 100 ms before timing. The worker excludes cores with a fully busy hardware thread, even if that thread lies outside the allowed mask. It prefers CPUs that were at least half idle when those span two or more physical cores. Otherwise it keeps all remaining allowed CPUs available for migration. If placement is unavailable or no CPU qualifies, the probe keeps its original affinity. The worker restores its mask or exits with its OS thread. Only the isolated probe yields between callbacks once per fade duration of audio. Playback scheduling and priority stay unchanged. Each callback still counts wall time including interruptions, and a rejected measurement is final.
 
+### Scenes and setlists
+
+[Scene recall](../internal/tui/scenes.go) validates the saved chain, stage count and amp roles before applying controls. On the current Rig, `Scene.EditFor` copies the live inactive GAIN and trim into the edit, ignoring stale values in legacy scenes. `UpdateEffectsAndGains` publishes the edit with the active INPUT and OUTPUT. A prepared song switch takes inactive settings from the destination Rig. [SceneBank.ApplyTo](../internal/library/show.go) resolves implicit B gains before overlaying the scene. The offline [setlist check](../internal/library/show_check.go) uses the same overlay.
+
+Before replacing the Rig, compare both the selected slot and the inactive values with the scanned Rig. Library Apply can reset the edit baseline without saving a file. A matching scene covers only the active sound. Commit the song position, tempo and tuning guide after successful recall or handoff.
+
+[Portable references](../internal/library/show_transfer.go) bind the saved Rig controls and asset hashes independently of absolute paths. Version 2 adds the inactive amp gains and trim to the reference. Version 1 keeps its original comparison for [legacy restores](performance.md#transfer-a-show). Local Show storage still uses version 1.
+
 ## WaveNet inference
 
 The [NAM loader](../internal/dsp/nam.go) validates the whole file with vst3go before selecting a processor. Optional A2 dispatch takes precedence. On amd64 with AVX2, the [WaveNet backend](../internal/wavenet/plan.go) accepts a bounded subset of fixed-width mono models with dense convolutions of 3, 6 or 15 taps per stack (including mixed 6/15-tap xSTD layouts), channel counts divisible by four, Tanh or Fasttanh, no gating and no post-stack head. Other models, unsupported CPUs and `-tags=purego` use the existing Go path for these convolutions.
