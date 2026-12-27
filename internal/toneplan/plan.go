@@ -29,8 +29,9 @@ var (
 )
 
 type Result struct {
-	Reference      *ReferenceInfo `json:"reference_wav,omitempty"`
-	WAVMatches     []WAVMatch     `json:"wav_matches,omitempty"`
+	Feedback       []FeedbackChange `json:"feedback,omitempty"`
+	Reference      *ReferenceInfo   `json:"reference_wav,omitempty"`
+	WAVMatches     []WAVMatch       `json:"wav_matches,omitempty"`
 	selection      *referenceSelection
 	Songs          []SongEntry          `json:"songs,omitempty"`
 	NextOffset     *int                 `json:"next_offset,omitempty"`
@@ -42,7 +43,7 @@ type Result struct {
 	DI             *DIReport            `json:"di,omitempty"`
 	Similarity     *Similarity          `json:"similarity,omitempty"`
 	*GuideResult   `json:",inline"`
-	// Pass only PlanResult from guide, compare or match to evaluate or stage.
+	// Pass only PlanResult from guide, compare, feedback or match to evaluate or stage.
 	PlanResult   *Result        `json:"plan_result,omitempty"`
 	History      []HistoryBatch `json:"history,omitempty"`
 	Downloads    []Download     `json:"downloads,omitempty"`
