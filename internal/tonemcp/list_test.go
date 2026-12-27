@@ -56,7 +56,7 @@ func TestRepeatedToolsList(t *testing.T) {
 
 func TestToolListLineBudget(t *testing.T) {
 	var out bytes.Buffer
-	s := session{out: &out, list: sessionTools(Options{Stage: true, Profile: true, DI: true, Reference: new(toneplan.Reference)})}
+	s := session{out: &out, list: sessionTools(Options{Stage: true, Songs: true, Profile: true, DI: true, Reference: new(toneplan.Reference)})}
 	if err := s.replyList(strings.Repeat("x", 256)); err != nil {
 		t.Fatal(err)
 	}
