@@ -61,7 +61,7 @@ func (m *Mono) attachSession(data []byte, edit Edit) (*Mono, error) {
 		}
 		cab := stage{ir: newFIR(taps[0]), cabWait: cabWait(taps), input: 1, correction: 1}
 		if len(taps) == 2 {
-			c.right, c.stereoIR = &rightChannel{}, true
+			c.stereoIR = true
 			cab.second = &irChannel{ir: newFIR(taps[1])}
 		}
 		c.stages = append(c.stages, cab)

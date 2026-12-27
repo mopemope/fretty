@@ -32,6 +32,8 @@ func (p panel) screenName() string {
 		return "Chain"
 	case p.stageMix.active:
 		return "Mix"
+	case p.page >= delayPage && p.fxView == fxPedalboard:
+		return "Pedalboard"
 	case p.page >= delayPage:
 		return fmt.Sprintf("%s %d/3", p.pageName(), p.page-delayPage+1)
 	case p.page != 0:
@@ -139,15 +141,17 @@ func (p panel) helpHeader(w int, state string) []string {
 	if !p.tuning() {
 		lines = append(lines, p.recordingLines(w)...)
 	}
-	if hint := p.clipHint(); hint != "" {
-		lines = append(lines, "CLIP "+hint)
-	}
-	return lines
+	return p.appendWarning(lines)
 }
 
 func (p panel) helpBody(w int) []string {
 	var lines []string
 	switch {
+	case p.fxView == fxPedalboard && p.page >= delayPage && !p.tuning():
+		lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "Arrows / Tab / F5 Select pedal", "Space On/Off  Enter Edit", "f Presets (muted) → p Preview", "Ctrl+Z Undo  Ctrl+Y Redo", "u Unmute  r Clear peaks", "Esc Back  F1 Go to")
+		if p.hasEffects {
+			lines = append(lines, "b Bypass")
+		}
 	case p.comparison != nil:
 		if p.comparison.Blind && !p.comparison.Revealed {
 			lines = append(lines, "Enter Reveal A/B identities")
@@ -162,19 +166,23 @@ func (p panel) helpBody(w int) []string {
 		lines = append(lines, "Esc Quit", play, "←→ Output  0 Reset  r Clear peaks", "Live gain increase: 0 twice in 2s")
 	case p.tuning():
 		if p.helpSearch == nil {
-			lines = append(lines, p.tunerRecordingDetails()...)
+			lines = append(lines, p.recordingDetails()...)
 		}
 		lines = append(lines, "Esc Back / t Back  u Unmute dry", "F6 Guide / Next set  0 Chromatic",
-			"1–6 Lock string in current set", "d S6 D2 only · keeps current set",
+			"1–6 Lock string in current set", "Tab Next unchecked string", "a Auto step after OK and quiet", "Backspace Clear string progress", "d S6 D2 only · keeps current set",
 			"F7/F8 A4 −/+  F9 440 Hz", "r Clear peaks",
+			"z Mute on entry "+p.silentLabel(), "l Auto / compact  s Save settings",
 			"Muted still listens to input", "◆ OK after 160 ms within ±3 cents")
 	default:
 		// Describe the panel after Help closes, using the same availability
 		// checks as the key handlers. Only this view's copy changes.
 		p.help = false
+		if p.helpSearch == nil && p.take.Pair && !p.take.Busy() {
+			lines = append(lines, p.recordingDetails()...)
+		}
 		switch {
 		case p.page >= delayPage:
-			lines = append(lines, "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User")
+			lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User", "Shift+B Pedalboard  Enter Edit", "p Preview inside presets")
 			if p.page == delayPage {
 				lines = append(lines, "T Tap delay · Sync taps Rhythm BPM", "1/8. = dotted eighth")
 			}
@@ -204,7 +212,7 @@ func (p panel) helpBody(w int) []string {
 			lines = append(lines, p.hint("j Tone Down · Half → Full → Off"), "Half step: E → E♭   Full step: E → D", "All strings shift together")
 		}
 		compactBeat := p.height <= 12 && p.page == 0 && !p.stageMix.active && p.latest != nil && !p.canToneDown() && !p.controls.Bypassed()
-		beat := []string{"u Unmute then k Click / d Rock drums", "[ Slower   ] Faster  (40–240 BPM)", ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit"}
+		beat := []string{"u Unmute then k Click / d Drums", "[ Slower   ] Faster  (40–240 BPM)", ", Quieter  . Louder  (1 dB)", "Tempo and volumes auto-save on exit"}
 		if compactBeat {
 			lines = append(lines, beat...)
 		}
@@ -223,6 +231,9 @@ func (p panel) helpBody(w int) []string {
 				lines = append(lines, "─ SOUND")
 				lines = append(lines, sound...)
 			}
+		}
+		if p.canSwitchLiveFX() {
+			lines = append(lines, "Alt+1 Delay  Alt+2 Compressor", "Alt+3 Chorus  Shift+T Tap delay", "Live FX keys keep REC running")
 		}
 		if p.canCompareTone() && !p.take.Busy() && !p.controls.Bypassed() && p.ampUnsaved() {
 			lines = append(lines, "z Tone A/B · Loaded vs edited", "Switch muted · Esc returns to edits")
@@ -257,19 +268,27 @@ func (p panel) helpBody(w int) []string {
 			if p.page != 0 {
 				rhythm = "Esc → F10 Rhythm"
 			}
-			lines = append(lines, "─ RHYTHM", rhythm+" · Tab Click / Drums", "Shift+D Next drum pattern")
+			lines = append(lines, "─ RHYTHM", rhythm+" · Tab Click / Drums", "Shift+D Next drum pattern", "j/l Drum kit in Rhythm")
 			if !compactBeat {
 				if p.stageMix.chain {
 					beat = append(beat[:1], beat[2:]...)
 				}
 				lines = append(lines, beat...)
 			}
-			lines = append(lines, "{ } ±10 BPM · Space Tap in Rhythm", "4/4 · Same key stops, other swaps")
+			lines = append(lines, "{ } ±10 BPM · Space Tap in Rhythm", "b Meter in Rhythm · Drums 4/4 only")
 		}
-		lines = append(lines, "= Enter value · mute to type", "Shift+adjust ×5 · muted only", "Ctrl+adjust Fine · when available")
+		lines = append(lines, "= Enter value · mute to type")
+		if p.page >= delayPage {
+			lines = append(lines, "Alt+←/→ Fine  Shift+←/→ ×5 muted", "Delay time · Shift+←/→ 50 ms muted", "Home / End Min / Max · muted")
+		} else {
+			lines = append(lines, "Shift+adjust ×5 · muted only", "Ctrl+adjust Fine · when available")
+		}
 		lines = append(lines, "─ NAVIGATION", "F1 Go to a panel after closing Help")
 		if p.page == 0 {
 			lines = append(lines, ": Go to · same as F1", "Ctrl+K Commands · mute to type", "Ctrl+G Settings · display and keys")
+			if p.practice != nil && p.hasEffects {
+				lines = append(lines, "Ctrl+L Learn Gate · mutes")
+			}
 			if p.canSearchTones() {
 				lines = append(lines, "Ctrl+F Search Tones")
 			}
@@ -303,6 +322,12 @@ func (p panel) helpBody(w int) []string {
 			}
 		}
 	}
+	if p.page == 0 && p.canEditFX() && !p.take.Busy() {
+		lines = append(lines, "Shift+B Pedalboard")
+	}
+	if p.markGap != nil {
+		lines = append(lines, gapShortcut)
+	}
 	if f := p.helpSearch; f != nil && strings.TrimSpace(f.query) != "" {
 		var matches []string
 		for _, row := range lines {
@@ -321,6 +346,16 @@ func (p panel) helpBody(w int) []string {
 				}
 			}
 		}
+		// Keep contextual instructions first. Share the palette's field
+		// search, aliases and ordered-letter fallback without running a key.
+		if p.page == 0 && p.canNavigate() {
+			fallback := len(matches) == 0
+			for _, item := range p.matchingCommands(f.query) {
+				if fallback || item.page != 0 && helpMatches(item.label, f.query) {
+					matches = append(matches, "Ctrl+K → "+item.label)
+				}
+			}
+		}
 		lines = matches
 		if len(lines) == 0 {
 			lines = []string{"No matching shortcuts"}
@@ -331,6 +366,9 @@ func (p panel) helpBody(w int) []string {
 
 // Match prefixes of words, including multi-key aliases, before wrapping.
 func helpMatches(action, query string) bool {
+	if action == gapShortcut {
+		action += " dropout"
+	}
 	words := strings.Fields(strings.ToLower(strings.ReplaceAll(action, "A/B", "A/B AB")))
 	for _, token := range strings.Fields(strings.ToLower(query)) {
 		found := false
@@ -374,7 +412,7 @@ func (p panel) ampHelp() []string {
 	demo := p.demoTick != nil
 	if p.hasKnobs() && !p.stageMix.active {
 		if i, _ := p.gainStage(); i >= 0 {
-			lines = append(lines, "2 GAIN · ±12 dB · 2 Next amp", "Enter Level trim · a Gain A/B")
+			lines = append(lines, "2 GAIN · ±12 dB · 2 Next amp", "Enter Level trim · a Gain A/B", "Shift+P Presence · Shift+R Resonance", "±6 dB · Repeat key for next amp")
 		}
 		lines = append(lines, p.knobHint()+"  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate", "EQ · 3 Bass / 4 Middle / 5 Treble")
 	}
@@ -390,6 +428,8 @@ func (p panel) ampHelp() []string {
 	}
 	if demo {
 		lines = append(lines, p.hint("o Tones · Demo NAM or Rig"), "Demo saves last this session only")
+	} else if p.amp != nil && p.amp.Disabled != "" {
+		lines = append(lines, p.tonesLabel())
 	} else if p.amp != nil {
 		lines = append(lines, p.hint("o Tones · No Rig needed"))
 		if p.watchAI() {
@@ -399,14 +439,18 @@ func (p panel) ampHelp() []string {
 			}
 		}
 	}
-	if demo && !p.demoNoAmp || p.canChoosePedal() {
-		lines = append(lines, p.hint("p Pedal · 1 Add PRE  2 Add POST"), "Pedal picker · Tab Target  [ ] Move")
-	}
 	if p.canSwapAmp() {
 		lines = append(lines, p.hint("n Amp · Add or replace amp NAM"))
 	}
-	if demo || p.canChooseCab() {
-		lines = append(lines, p.hint("c Cab IR · Load or remove muted"))
+	for _, item := range p.ampShortcuts() {
+		switch item.key {
+		case "p":
+			lines = append(lines, item.label+" · 1 Add PRE  2 Add POST", "Pedal picker · Tab Target  [ ] Move")
+		case "c":
+			lines = append(lines, item.label+" · Load or remove muted")
+		default:
+			lines = append(lines, item.label)
+		}
 	}
 	if p.canSaveRig() && !p.take.Busy() {
 		if p.hasSavedRig() {

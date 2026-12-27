@@ -20,6 +20,14 @@ func parseBPM(value string) (int, error) {
 	return n, nil
 }
 
+func comparisonInput(file string) ([]float32, string, error) {
+	if file == "" {
+		return riff.Extended(), "extended riff", nil
+	}
+	dry, err := dsp.ReadDI(file)
+	return dry, "dry WAV", err
+}
+
 func compareRigs(args []string, w, stderr io.Writer) int {
 	flags := flag.NewFlagSet("rig compare", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -63,17 +71,10 @@ func compareRigs(args []string, w, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	var dry []float32
-	source := "extended riff"
-	if file != "" {
-		dry, err = dsp.ReadDI(file)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
-		source = "dry WAV"
-	} else {
-		dry = riff.Extended()
+	dry, source, err := comparisonInput(file)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
 	var rows []toneplan.Comparison
 	var names []string

@@ -1,10 +1,9 @@
 package library
 
 import (
+	"crypto/sha256"
 	"encoding/json/v2"
 	"errors"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -25,6 +24,7 @@ type Practice struct {
 	Hash     string
 	Frames   int
 	Settings practice.Settings
+	base     stateRevision // Only standalone WAV saves use this revision.
 }
 
 func (v Practice) valid() bool {
@@ -47,33 +47,26 @@ func practicePath(hash string) (string, error) {
 	return filepath.Join(dir, "practice", hash+".json"), nil
 }
 
+const practiceLimit = 4096
+
 func LoadPractice(track *practice.Track) (*Practice, error) {
 	path, err := practicePath(track.Hash)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
+	data, err := readState(path, practiceLimit)
+	if err == nil && data == nil {
 		return nil, nil
 	}
-	invalid := errors.New("Cannot read saved practice")
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
-		return nil, invalid
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, invalid
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, 4097))
 	var v Practice
-	if err != nil || len(data) > 4096 || json.Unmarshal(data, &v, json.RejectUnknownMembers(true)) != nil || !v.valid() || v.Hash != track.Hash || v.Frames != track.Len() {
-		return nil, invalid
+	if err != nil || json.Unmarshal(data, &v, json.RejectUnknownMembers(true)) != nil || !v.valid() || v.Hash != track.Hash || v.Frames != track.Len() {
+		return nil, errors.New("Cannot read saved practice")
 	}
+	v.base = sha256.Sum256(data)
 	return &v, nil
 }
 
-func (v Practice) Save() error {
+func (v *Practice) Save() error {
 	if !v.valid() {
 		return errors.New("Invalid practice settings")
 	}
@@ -85,5 +78,5 @@ func (v Practice) Save() error {
 	if err != nil {
 		return err
 	}
-	return writeState(path, data)
+	return v.base.save(path, data, practiceLimit)
 }

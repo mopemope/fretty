@@ -167,6 +167,7 @@ func TestConcurrentEffects(t *testing.T) {
 		for i := range 300 {
 			v := m.Settings()
 			v.Master.Middle = i % 15
+			v.Blocks[0].AmpTone = AmpTone{Presence: i%13 - 6, Resonance: 6 - i%13}
 			v.FX = v.FX.WithDefaults()
 			v.FX.Delay.Enabled, v.FX.Delay.Pre = true, i%4 == 0
 			v.FX.Delay.TimeMS = 10 + i
@@ -263,5 +264,13 @@ func TestMasterEditPreservesDC(t *testing.T) {
 	t.Logf("peak after Treble edit: %g", peak)
 	if peak > 1e-8 {
 		t.Fatal("DC returned during EQ edit")
+	}
+	m.SetMuted(true)
+	if !m.Process(x[:128], nil) {
+		t.Fatal("mute")
+	}
+	m.SetMuted(false)
+	if !m.Process(x[:4800], nil) || max(slices.Max(x[:4800]), -slices.Min(x[:4800])) > 1e-8 {
+		t.Fatal("settled bias returned after a short mute")
 	}
 }

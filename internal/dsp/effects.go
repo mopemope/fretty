@@ -40,6 +40,9 @@ type gateState struct {
 }
 
 const gateAttackStep = 0.1
+const gateHysteresis = 5
+
+var gateCloseRatio = float32(linear(gateHysteresis))
 
 // Confirm a peak with a second sample above the lower threshold.
 // Allow a zero crossing between them. No audio is buffered.
@@ -105,7 +108,14 @@ func (g *gateState) process(x []float32, p gateParams) {
 	}
 }
 
-const MaxAmpGainDB = 12
+const (
+	MaxAmpGainDB                       = 12
+	MaxAmpToneDB                       = 6
+	MinGateThresholdDB                 = -100
+	MaxGateHoldMS                      = 1000
+	MinGateReleaseMS, MaxGateReleaseMS = 1, 2000
+	MaxGateRangeDB                     = 100
+)
 
 // AmpGain keeps the active and alternate gain with its stage across Rig edits.
 // Compensation is an optional fixed slope, independent of input calibration.
@@ -131,7 +141,19 @@ func (g AmpGain) Swapped() AmpGain {
 	return AmpGain{g.OtherDB, g.OtherCompensate, g.DB, g.Compensate}
 }
 
+// AmpTone shapes only this amp's wet output. Gain A/B shares both bands.
+type AmpTone struct {
+	Presence  int `json:"presence_db"`
+	Resonance int `json:"resonance_db"`
+}
+
+func (t AmpTone) Valid() bool {
+	return t.Presence >= -MaxAmpToneDB && t.Presence <= MaxAmpToneDB &&
+		t.Resonance >= -MaxAmpToneDB && t.Resonance <= MaxAmpToneDB
+}
+
 type BlockEdit struct {
+	AmpTone     AmpTone `json:",omitzero"`
 	AmpGain     AmpGain `json:",omitzero"`
 	InDB, OutDB int
 	Mix         float32
@@ -146,6 +168,8 @@ type Edit struct {
 	Blocks [8]BlockEdit
 }
 type blockParams struct {
+	mutedMixID              uint64
+	mutedMix                float32
 	settleGains             bool
 	fadeBypass              bool
 	in, out, drive, wetTrim float32
@@ -156,6 +180,7 @@ type plan struct {
 	pair    *atomic.Uint32
 	amps    [8]bool
 	buffers fxBuffers
+	meters  fxMeters
 	comp    compressorParams
 	trim    inputTrim
 	autoDB  float64
@@ -187,11 +212,12 @@ func (e Edit) compile(n int) (*plan, error) {
 	}
 	p := &plan{Edit: e, count: n, comp: e.FX.WithDefaults().Compressor.compile()}
 	g := e.Gate
-	if g.Threshold < -100 || g.Threshold > 0 || g.Hold < 0 || g.Hold > 1000 || g.Release < 1 || g.Release > 2000 || g.Range < 0 || g.Range > 100 {
+	if g.Threshold < MinGateThresholdDB || g.Threshold > 0 || g.Hold < 0 || g.Hold > MaxGateHoldMS ||
+		g.Release < MinGateReleaseMS || g.Release > MaxGateReleaseMS || g.Range < 0 || g.Range > MaxGateRangeDB {
 		return nil, errors.New("Invalid Gate range")
 	}
 	floor := linear(-float64(g.Range))
-	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - 5), floor, 1 / float64(g.Release*48), g.Hold * 48}
+	p.gate = gateParams{linear(float64(g.Threshold)), linear(float64(g.Threshold) - gateHysteresis), floor, 1 / float64(g.Release*48), g.Hold * 48}
 	m := e.Master
 	if m.DC {
 		// First-order high-pass, 10 Hz.
@@ -207,6 +233,9 @@ func (e Edit) compile(n int) (*plan, error) {
 	for i := range n {
 		b := &p.Blocks[i]
 		s := &p.params[i]
+		if !b.AmpTone.Valid() {
+			return nil, fmt.Errorf("Invalid amp tone on stage %d", i+1)
+		}
 		if !b.AmpGain.Valid() || b.InDB < MinGainDB || b.InDB > MaxGainDB || b.OutDB < MinGainDB || b.OutDB > MaxGainDB || !finite(b.Mix) || b.Mix < 0 || b.Mix > 1 {
 			return nil, fmt.Errorf("Invalid gain or mix in block %d", i)
 		}
@@ -222,6 +251,20 @@ func (e Edit) compile(n int) (*plan, error) {
 		}
 		for _, band := range b.EQ.Bands {
 			if err := target.add(band); err != nil {
+				return nil, err
+			}
+		}
+		// Append to the wet POST bank even with PRE stage EQ. Keep the
+		// existing EQ prefix settled when editing these two bands.
+		for _, band := range [...]Band{
+			{Kind: "bell", Hz: 110, Q: 1.5, DB: float64(b.AmpTone.Resonance)},
+			{Kind: "bell", Hz: 3200, Q: 1, DB: float64(b.AmpTone.Presence)},
+		} {
+			if band.DB == 0 {
+				continue
+			}
+			band.Enabled = true
+			if err := s.post.add(band); err != nil {
 				return nil, err
 			}
 		}
@@ -280,7 +323,7 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 		p.pair = pair
 	}
 	for i, b := range e.Blocks {
-		if b.AmpGain != (AmpGain{}) && !p.amps[i] {
+		if (b.AmpGain != (AmpGain{}) || b.AmpTone != (AmpTone{})) && !p.amps[i] {
 			return fmt.Errorf("Stage %d is not an amp", i+1)
 		}
 	}
@@ -303,6 +346,13 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 		next.settleGains = prev.settleGains
 		if pair != nil || next.in != prev.in || next.out != prev.out || next.drive != prev.drive || next.wetTrim != prev.wetTrim {
 			next.settleGains = muted
+		}
+		// A live Mix edit can follow unmute before the next callback.
+		// Keep the last muted value as the starting point of that ramp.
+		next.mutedMixID, next.mutedMix = prev.mutedMixID, prev.mutedMix
+		if muted && e.Blocks[i].Mix != old.Blocks[i].Mix {
+			next.mutedMixID++
+			next.mutedMix = e.Blocks[i].Mix
 		}
 		p.params[i].fadeBypass = old.params[i].fadeBypass
 		if e.Blocks[i].Bypass != old.Blocks[i].Bypass {

@@ -38,33 +38,32 @@ func fxStatus(f dsp.FX) string {
 	return "DLY " + on(f.Delay.Enabled) + "  CMP " + on(f.Compressor.Enabled) + "  CHO " + on(f.Chorus.Enabled)
 }
 
-type fxControl struct {
-	low, high float64
-	hint      string
-}
-
-var fxControls = [...][]fxControl{
+var fxControls = [...][]string{
 	{
-		{hint: "Space switches Delay on or off"},
-		{hint: "Sync to tempo · 1/8. = dotted eighth"},
-		{1, 1500, "Time between repeats"},
-		{0, 95, "Feedback controls repeat decay"},
-		{0, 100, "Level of the repeats"},
-		{hint: "PRE before stages · POST after Chorus"},
+		"Space switches Delay on or off",
+		"Sync to tempo · 1/8. = dotted eighth",
+		"Time between repeats",
+		"Feedback controls repeat decay",
+		"Level of the repeats",
+		"Keep full dry level · check POST",
+		"Let echoes decay after Delay OFF",
+		"PRE before stages · POST after Chorus",
 	},
 	{
-		{hint: "Space switches Compressor on or off"},
-		{-60, 0, "Level where compression starts"},
-		{1, 20, "Compression above threshold"},
-		{1, 100, "How quickly compression starts"},
-		{10, 2000, "How quickly gain recovers"},
-		{-12, 12, "Gain after compression"},
+		"Space switches Compressor on or off",
+		"Level where compression starts",
+		"Compression above threshold",
+		"How quickly compression starts",
+		"How quickly gain recovers",
+		"Soften gain changes on low notes",
+		"Gain after compression",
 	},
 	{
-		{hint: "Space switches Chorus on or off"},
-		{.1, 5, "Modulation speed"},
-		{0, 100, "Pitch variation"},
-		{0, 100, "Balance of dry and modulated tone"},
+		"Space switches Chorus on or off",
+		"Modulation speed",
+		"Pitch variation",
+		"Balance of dry and modulated tone",
+		"Stereo spread of modulation",
 	},
 }
 
@@ -72,20 +71,20 @@ func (e editor) fxHint(f dsp.FX) string {
 	if e.syncedTime(f) {
 		return "Tempo locked · Sync OFF to edit"
 	}
-	c := fxControls[e.page-delayPage][e.field]
-	if c.high == c.low {
-		return c.hint
+	hint := fxControls[e.page-delayPage][e.field]
+	n := e.fxNumber(&f)
+	if n.assign == nil {
+		return hint
 	}
-	return fmt.Sprintf("%g…%g · %s", c.low, c.high, c.hint)
+	return fmt.Sprintf("%g…%g · %s", n.low, n.high, hint)
 }
 
 func (e editor) fxScale(f dsp.FX) (float64, bool) {
-	c := fxControls[e.page-delayPage][e.field]
-	if c.low == c.high || e.syncedTime(f) {
+	n := e.fxNumber(&f)
+	if n.assign == nil {
 		return 0, false
 	}
-	x := e.editNumber(&dsp.Edit{FX: f}).value
-	return max(0, min(1, (x-c.low)/(c.high-c.low))), true
+	return max(0, min(1, (n.value-n.low)/(n.high-n.low))), true
 }
 
 func (p panel) fxCards(w int, f dsp.FX) []string {
@@ -106,8 +105,18 @@ func (p panel) fxCards(w int, f dsp.FX) []string {
 		if i == p.page-delayPage {
 			title = "› " + title
 		}
-		card := stageCard(title, labels[i], !enabled[i], i)
 		width := (i+1)*(w-2)/3 - i*(w-2)/3
+		if ansi.StringWidth(title)+4 <= width-2 {
+			title += fmt.Sprintf(" [%d]", i+1)
+		}
+		card := stageCard(title, labels[i], !enabled[i], i)
+		if enabled[i] && p.showFXLevels() && !p.meterModeChanged {
+			peaks := p.insertPeaks(delayPage + i)
+			pair := peakDB(peaks.Input) + "→" + peakDB(peaks.Output)
+			if ansi.StringWidth(card.detail+" "+pair) <= width-2 {
+				card.detail += " " + pair
+			}
+		}
 		cards = append(cards, card.view(width, steel.Background(knobLights[i])))
 	}
 	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, cards[0], " ", cards[1], " ", cards[2]), "\n")
@@ -153,13 +162,30 @@ func (p panel) fxRows(w, available int) []string {
 	if meter {
 		budget--
 	}
+	level := p.fxLevelLine(f, w)
+	if available < 2 || meter && available < 3 {
+		level = ""
+	}
+	if level != "" {
+		budget--
+	}
+	needed := 2 // one field and the status row
+	if meter {
+		needed++
+	}
+	if level != "" {
+		needed++
+	}
 	if budget >= 5 && w >= 60 {
 		rows = p.fxCards(w, f)
-	} else if budget > 0 || (budget < 0 && available >= 2 && (!meter || available >= 3)) {
+	} else if budget > 0 || (budget < 0 && available >= needed) {
 		rows = []string{strong.Render(fxStatus(f))}
 	}
 	if meter {
 		rows = append(rows, accent.Render(p.reductionLine(w)))
+	}
+	if level != "" {
+		rows = append(rows, level)
 	}
 	if spare > len(rows) && !p.controls.Bypassed() {
 		if path := p.fxPath(); ansi.StringWidth(path) <= w {

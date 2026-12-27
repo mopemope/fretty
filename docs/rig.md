@@ -4,7 +4,7 @@
 
 Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](amp.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
 
-1. Run `fretty tui --library` for the silent editor. For a single file you can [play immediately](models.md#play-one-local-file).
+1. Run `fretty tui --library ./tones` with an existing folder containing your NAM or IR files. This works without a device configuration. If you already [configured folders](configuration.md#top-level-settings), run `fretty tui --library` to use them. Both open the silent editor.
 2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. On the IR step, **h** leaves the head alone. Esc cancels the selection.
 3. Check **F8 Signal flow**. Press **s** and give the Rig a new `.toml` or `.json` filename. Save As keeps relative asset references and refuses overwrites.
 
@@ -18,11 +18,17 @@ Rig files keep the selected pair in `input_db` and `output_db`. The optional `ga
 
 Each amp stage can store [GAIN](amp.md#amp-gain) in `amp_gain`. The active slot uses `db` and `compensate`. The other uses `other_db` and `other_compensate`. Both default to 0 dB with trim off. Changing the stage to a non-amp role clears these settings. Older versions that reject unknown fields cannot open files containing the new table.
 
-Overwriting changes the Rig file’s hash. Reassign Library slots that report **Changed** after a rescan. Save As leaves the original file and its slots intact.
+An amp stage saves [Presence and Resonance](amp.md#presence-and-resonance) in `amp_tone` as `presence_db` and `resonance_db`. Both are integers from −6 to +6. A missing value means 0 dB. Saving omits the table when both are zero. Changing to a non-amp role clears both. Older versions may reject files containing `amp_tone`.
+
+Overwriting changes the Rig file’s hash. Reassign Library slots that report **Changed** after a rescan. Save As leaves the original file and its slots intact. [Scenes, songs and learned Program Changes](performance.md#local-storage) also refer to a specific Rig revision. Register them for the new Rig if you want to use the copy.
 
 ## Build a Rig
 
 **Playing** identifies the current sound. **Selected** is the highlighted file. **Unsaved draft** marks changes to the editable Rig. Signal flow separates global processing from stages, shows bypassed stages and groups parallel paths by channel. For [real input](#files-and-playback), F11 opens Rigs from Amp when slot recall is available. Use `v` to preview the draft, `n` to revert and `y` to keep the preview. Use `p` to apply directly. Neither operation saves a file.
+
+When you open Library while holding a momentary MIDI switch, the new draft uses the switch's released setting. Release the pedal before previewing a Rig or a folder variant. Reverting restores the previous Amp sound and its **Unsaved** marker. If the original Amp has pending edits, choose Keep or Revert before quitting. To save those edits, revert first. Folder Variants also protects a pending Library draft.
+
+When preparing **v** or **p** from the Library list, **q** mutes and asks before discarding a draft. If a live fade is already underway, **q** mutes and waits for the switch result. Check the current Rig and press **q** again to quit. During Folder Variants preparation, use **m** to mute.
 
 Leave the device config's model_file empty for presets and Rigs. Use [configured folders](../README.md#configuration-paths) or pass a directory to limit scanning and saving.
 
@@ -32,15 +38,49 @@ bin/fretty tui --library
 bin/fretty rig check --file ./clean.toml
 ```
 
-These commands run offline. Check [configured folders](../README.md#configuration-paths) before adding files. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
+These commands run offline. Check [configured folders](../README.md#configuration-paths) before adding files. Use Tab or Shift+Tab to change category, **/** to [filter the list](#search-and-history) and ↑/↓ to pick a file. Press **a** for paths, provenance and hashes, then **[** or **]** for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
 
-Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
+### Stage roles and routing
+
+Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
+
+Use **←/→** to select the stage in the draft. The file highlighted in the catalog can be different. **F7** shows the TONE3000 site address and **Integration unavailable**. [Choose and download a capture yourself](models.md#try-a-download) before importing it.
+
+| Key | What changes in the draft |
+|---|---|
+| **n** on a NAM | Choose **1** head, **2** amp with cabinet, **3** cabinet, **4** pedal, **5** preamp, **6** power amp, **7** EQ, **8** unknown or **0** unset. Check the author's description. An amp with cabinet followed by a Cab IR can color the sound twice. |
+| **z** on a NAM | Cycle default → smallest → full → default. The editor validates the selected stage. If the NAM is fixed-size, leave it at default or full. [Check size support](models.md#check-a-capture-offline). |
+| **z** on an IR | Choose **1** Room, **2** Reverb, **3** Cab or **0** unset. See [IR length and placement](room-ir.md). |
+| **w** | Cycle unassigned → left → right → post → unassigned. Leave the initial shared stages unassigned. Assign at least one stage to each side before adding shared post stages. |
+| **c** | Open the [branch mixer](branch-mixer.md) after assigning both sides. Adjust delay, pan or balance, then Enter to commit or Esc to cancel. |
+| **j** | Edit [pitch shift](pitch-shift.md). On Amp, the same default key cycles Tone Down. |
+
+Use **F8** to inspect the order. Save with **s**, then run `fretty rig check --file ./clean.toml` with the actual saved path to check the assembled Rig offline.
+
+### Draft recovery
 
 The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`).
 
-In the `/` search field, type or paste a single line, browse matching history with ↑/↓ and press Enter to apply. Delete removes a selected query. Ctrl+Z and Ctrl+Y undo and redo deletions. Repeating a search protects that term from earlier deletions in the same tab.
+If F5 finds a different set of library folders, the new library has its own Show. Release any held MIDI effect and retry F5 if prompted. For unsaved [Practice](practice.md) changes linked to a song, press **s** to save to the original Show before switching, **d** to discard on switching or **Esc** to stay in the original library.
 
-In the file list, Shift+H opens the recent selection shortcuts. Press ← for the search history shortcuts. Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
+Each library has one recovery draft. If another session changes it, **No draft backup** means your edits are still in memory. Use **s** to save a valid Rig under a new name before leaving. Undo and discard preserve the other session's draft. If the draft changes while the recovery prompt is open, deleting it requires confirmation of the new draft.
+
+With **No draft backup**, applying the Rig or choosing Keep or Revert after a preview brings you back to the Library editor with your draft and undo history. Resolve the preview before quitting. Folder Variants keeps the same warning when you return to the list after a muted restart.
+
+### Search and history
+
+In Library, press **/** and enter `kind:nam name:clean`. Press Enter to apply the filter. Use the same query on the configured folders from the shell with `fretty library list --filter 'kind:nam name:clean'`. For one folder, put `--dir ./tones` before `--filter`. Every space-separated term must match. Searches ignore case. Use `kind:` and `bytes:` for exact values or `name:`, `path:`, `author:`, `make:`, `model:`, `gear:` and `tag:` for partial text. Plain words search across fields.
+
+In the file list, **f** toggles a favorite, **g** limits results to favorites and **o** puts recent selections first. Press **Shift+H** for recent selection shortcuts, then ← for search history shortcuts. These histories are separate from [My Tones](models.md#find-a-sound).
+
+| Action | In the search field | In the file list |
+|---|---|---|
+| Delete | Remove the search selected with ↑/↓ | Remove the highlighted file from recent selections |
+| Ctrl+D / Ctrl+X | Clear search history for this tab / all tabs | Clear recent selections for this type / all types |
+| Undo / redo deletions | Ctrl+Z / Ctrl+Y | Ctrl+U / Ctrl+R |
+| Ctrl+P then **y** | Purge active searches, history and undo/redo across tabs | Purge recent selections and their undo/redo across tabs |
+
+For Ctrl+D or Ctrl+X, check the scope and press **y** to confirm or Esc to cancel. In the file list, clearing includes filtered-out entries. Ctrl+D on **ALL** covers all types. **Ctrl+P followed by y cannot be undone.** Deleting history leaves files and favorites intact. Repeating a search protects it from earlier deletions in the same tab. **Ctrl+P opens Practice only from Amp or Play.** Check the current screen before confirming a purge.
 
 ## Compare Rigs and NAM oversampling
 
@@ -111,6 +151,8 @@ Use `--config PATH` to select a different FretTTY config. On the destination mac
 
 The versioned FretTTY reference format carries the signal chain, provenance and asset hashes. Transfer the assets separately. Set up device calibration for the destination machine. Restore validates the complete set offline, then publishes it together in a new directory. It can be checked without writing files or opening an audio device.
 
+To move a setlist, scene banks, MIDI assignments or F11 slots, [transfer the Show and slots](performance.md#transfer-a-show) separately. Preserve the path of each Rig relative to its closest scanned folder. See the [destination setup example](performance.md#on-the-destination-machine).
+
 ## Files and playback
 
 For command-line preset and Rig paths, bare names use preset_dir or rig_dir. Explicit ./ and ../ use the working directory, as do relative paths without a configured folder. Inside presets and Rigs, NAM and IR references use model_dir and ir_dir. Explicit ./ and ../ or absent folder settings use the containing file's directory. There is no second search on a miss.
@@ -131,6 +173,8 @@ sync = "1/8."
 feedback = 0.30
 mix = 0.25
 pre = false
+keep_dry = false
+trails = false
 
 [fx.compressor]
 enabled = true
@@ -138,12 +182,14 @@ threshold_db = -18
 ratio = 4
 attack_ms = 10
 release_ms = 120
+smooth = false # optional extra smoothing of gain reduction
 makeup_db = 0
 
 [fx.chorus]
 enabled = true
 rate_hz = 0.8
 depth_percent = 40
+width_percent = 0
 mix = 0.30
 ```
 

@@ -1,8 +1,40 @@
 package tui
 
-import "github.com/mopemope/fretty/internal/config"
+import (
+	"errors"
+
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
+)
+
+func (b *browser) draftState() library.DraftState {
+	return library.DraftState{Draft: b.draft, Saved: b.savedPreset, BackupFailed: b.backupFailed}
+}
+
+func (b *browser) resumeDraft(state library.DraftState) {
+	b.visible = true
+	b.draft, b.savedPreset, b.backupFailed = state.Draft, state.Saved, state.BackupFailed
+}
+
+// A successful backup can be replaced while the candidate is playing.
+func (b *browser) unbackedDraft() bool {
+	d := b.session.SwitchDraft
+	return d != nil && (d.BackupFailed || b.session.BackupChanged())
+}
+
+func (b *browser) resumeUnbackedDraft() {
+	s := b.session
+	if s.Return == nil {
+		if b.unbackedDraft() {
+			b.resumeDraft(*s.SwitchDraft)
+			b.backupFailed = true
+		}
+		s.SwitchDraft = nil
+	}
+}
 
 func (b *browser) offerRecovery() {
+	b.backupFailed = false
 	q, index, err := b.session.ReadBackup()
 	if err != nil {
 		b.status = "Draft load failed " + err.Error()
@@ -26,7 +58,12 @@ func (b *browser) recoverKey(key string) {
 		return
 	}
 	if key == "d" || !b.unsaved() {
-		if err := b.session.ClearBackup(); err != nil {
+		if err := b.session.ClearBackup(); errors.Is(err, library.ErrStateChanged) {
+			b.prompt, b.status = "", "Draft changed on disk"
+			b.recovery = config.Preset{}
+			b.offerRecovery()
+			return
+		} else if err != nil {
 			b.status = "Cannot delete draft " + err.Error()
 			return
 		}
@@ -41,12 +78,20 @@ func (b *browser) trackDraft(before, saved config.Preset) {
 		return
 	}
 	var err error
-	if b.unsaved() {
+	dirty := b.unsaved()
+	if dirty {
 		err = b.session.BackupDraft(&b.draft)
 	} else {
 		err = b.session.ClearBackup()
 	}
-	if err != nil {
+	b.backupFailed = dirty && err != nil
+	if errors.Is(err, library.ErrStateChanged) {
+		if dirty {
+			b.status = "Draft changed · no backup · s Save As"
+		} else if b.status == "" {
+			b.status = "Draft changed · disk copy untouched"
+		}
+	} else if err != nil {
 		b.status = "Draft update failed " + err.Error()
 	}
 }

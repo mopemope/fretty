@@ -131,6 +131,16 @@ func (r *fftTail) push(input float32) float64 {
 	return y
 }
 
+// All three slices contain the same number of complex bins, including
+// DC and Nyquist. Each bin accumulates partitions in the original order.
+var addSpectrum = addSpectrumGo
+
+func addSpectrumGo(sum, a, b []complex128) {
+	for i := range sum {
+		sum[i] += a[i] * b[i]
+	}
+}
+
 // Partition k uses the input k hops before the pending write.
 func (r *fftTail) accumulate(start, end int) {
 	bins := len(r.partial)
@@ -140,9 +150,7 @@ func (r *fftTail) accumulate(start, end int) {
 	}
 	for k := start; k < end; k++ {
 		a, b := r.history[slot*bins:(slot+1)*bins], r.kernels[k*bins:(k+1)*bins]
-		for j := range a {
-			r.partial[j] += a[j] * b[j]
-		}
+		addSpectrum(r.partial, a, b)
 		if slot == 0 {
 			slot = r.count
 		}

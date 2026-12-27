@@ -20,6 +20,8 @@ Wide stage cards show their position first and the switch key in brackets. With 
 
 Press **Ctrl+K** on Amp or Play to find a command. Use ↑/↓ and Enter to open a result or Esc to cancel. Type `delay feed` to select Feedback directly when FX is available. Search also accepts ordered letters such as `chn` for Chain. Recently used commands come first on an empty query. FX fields show their current values. Search requires mute. Pressing **m** at the prompt stops recording. Once typing, **m**, **u** and **q** enter text.
 
+Press **?** then **/** to look up a shortcut without running it. Both searches use the current key assignments. Try `pedal`, `cab`, `preset`, `help` and `F5` in the demo. Choosing **F5 → f Presets** in Ctrl+K opens the FX preset list. Help shows the keys to press after closing it.
+
 - **Ctrl+F** opens My Tones search where available, like **o** then **/**. **Ctrl+S** opens the same Rig save dialog as **s**. Use **s** if the terminal intercepts Ctrl+S. Shift+S still opens Save As for a saved Rig.
 - Search for `theme` or `density` and press Enter to cycle the current panel setting. For startup defaults set `FRETTY_THEME` to `default`, `contrast` (bright white on black) or `mono` (no colors). A nonempty `NO_COLOR` starts in mono. Set `FRETTY_DENSITY` to `auto`, `compact` (one column on Amp and Play) or `roomy` (use up to 135 content columns on larger terminals). These settings do not change Rig files.
 - At 32 lines or taller, the two-column Amp view can show **CHANGES** for an edited Rig. It counts differences from the last load or save and lists up to three. A ● in a stage title marks an edited stage. The signal path shows Delay before or after the stages. With dry input, **GET STARTED** lists setup and sound selection steps.
@@ -33,7 +35,8 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 
 - **Help** outside search allows `m` to mute and `q` to quit. Close Help before pressing `u` to unmute. Ctrl+C exits immediately.
 - **Rig edit** cycles through Rig → Gate → EQ → Master → Amp with `e`. Select a field with ↑/↓ or Tab, change it with ←/→ and select stages with `j` or `l`. When the list fits, the arrow marks the active field. Smaller views show its position and the total field count. Wide Rig and FX editors show **CURRENT** beside **BASELINE** when the loaded or saved settings still match the chain. Synced delay times use the current tempo in both columns.
-- **Library** opens muted with `i`. Use `g` to stay live when already unmuted with live switching available. Press `m` before typing. Esc cancels search. At the discard prompt, `y` discards and `n` or Esc cancels. Preview uses `y` to keep or `n` to revert.
+- **Library** opens muted with `i`. Use `g` to stay live when already unmuted with live switching available. Press `m` before typing. Esc cancels search. At the discard prompt, `y` discards and `n` or Esc cancels.
+- **Library Preview** reserves `y` to keep and `n` to revert. If either key normally controls Bypass, use `b` during Preview. Esc releases a selected Amp knob. Without a selection, Esc requests quit. Keep or revert before using F10 Rhythm or F12 Play.
 - See [Playing and recording](playing.md) for level resets, Tuner, Rhythm, recording and Compare. See [My Tones](models.md) for loading sounds and comparing AI candidates.
 
 ### Display and shortcut preferences
@@ -46,8 +49,8 @@ Press **s** to save the current display and bindings, **Esc** to cancel, or **0*
 
 ## Precision and My Tones
 
-- Select a numeric field on Amp, Chain, Mix, Rig edit or FX. Press `=`, mute before typing, enter a number without the unit and press Enter. Esc cancels. Percentages use 0–100. Integer fields reject fractions. Synced Delay time follows the beat.
-- Hold Shift with the adjustment arrows for five steps while muted. Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
+- Select a numeric field on Amp, Chain, Mix, Rig edit or FX. Press `=` to see its range and current value. Mute before typing, enter a number without the unit and press Enter. Esc cancels. If the value is outside the range, use Backspace to correct it. Delay feedback accepts 0–95%. Integer fields reject fractions. Turn Sync off to edit Delay time directly.
+- Hold Shift with the adjustment arrows for five steps while muted (50 ms on manual Delay Time). Ctrl with the same arrows uses the smallest step (for example 0.1 percentage points on Mix). Chain adjusts vertically. Ctrl+←/→ keeps its song navigation role whenever available.
 - In [My Tones](models.md#find-a-sound), use `f` for favorites and `s` to cycle views.
 
 ## Amp GAIN
@@ -58,25 +61,50 @@ GAIN changes the signal entering the selected amp NAM. It leaves upstream pedals
 
 **Enter** toggles level trim while GAIN is selected. It starts off. When enabled, the ↕ marker appears and the wet signal gets half the opposite adjustment after the NAM. For example, +4 dB of GAIN applies −2 dB of trim. This can reduce volume changes, but loudness still depends on the model. Check POST and lower OUTPUT if needed.
 
+## Presence and Resonance
+
+On Amp, press **Shift+P** for Presence (PRES) or **Shift+R** for Resonance (RES). Small displays show the controls when selected. Use ←/→ to adjust in 1 dB steps from −6 to +6 dB. Press `0` to return to the original sound of that band. When live, press twice within two seconds to reset a negative value.
+
+- **Presence** adjusts pick definition around 3.2 kHz. Try −2 dB to soften a sharp attack.
+- **Resonance** adjusts low-end weight around 110 Hz. Try +2 dB for more punch or −2 dB for tighter palm mutes.
+
+Both controls start at 0 dB. They apply bell EQ to the selected amp's wet output before Mix and any following Cab IR. They leave the capture itself unchanged. Check POST after a boost. With multiple amps, repeat the selected shortcut to cycle through them. GAIN, Presence and Resonance target the same stage. Gain A/B shares these tone settings. [Save a Rig](#save-the-current-amp-sound-as-a-rig) to keep them.
+
 ## Gain A/B
 
-Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp first. **Gain A/B** works with a NAM, a Rig or the silent demo. A saved Rig restores both INPUT/OUTPUT pairs and selects the one active at save time. Older Rigs without A/B data start on A with identical values in B. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
+Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp first. **Gain A/B** works with a NAM, a Rig or the silent demo. A saved Rig restores both INPUT/OUTPUT pairs and selects the one active at save time. Without a `gain_memory` entry, A starts selected and B copies the Rig’s INPUT and OUTPUT. Each amp’s [GAIN and trim](rig.md#edit-a-saved-rig-on-amp) are stored separately and default to 0 dB with trim off on each side. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
 
 1. On Amp, press `a` if needed to select B. Press ↓ for OUTPUT and tap ← six times to lower B by 6 dB.
 2. Press `2` and adjust GAIN for B. Press `a` again to compare with A. Each slot stores INPUT, OUTPUT and each amp's GAIN and level trim. Gate, EQ and Mix stay the same.
 3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Demo saves last for the session.
 
+In a live Library session, [Scene A, B and C](performance.md#build-three-sounds-for-one-rig) are independent of Gain A/B. For example, with Gain B selected, **F7** applies Scene A to B. Press `a` to hear the gains you left in A. Both sides share the scene’s EQ, Presence, Resonance and effects.
+
 ## Digital Delay, Compressor and Chorus
 
-With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Shift+F5 goes back one effect. Press **Space** on any row to toggle the selected effect without leaving the parameter. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The three switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
+On Amp or Play with a Rig or standalone NAM, use **Alt+1** for Delay, **Alt+2** for Compressor and **Alt+3** for Chorus. Each key switches one effect on or off without interrupting recording. If a Compressor change raises effective Makeup by more than 1 dB while live, repeat Alt+2 within two seconds to confirm. **Shift+T** taps Delay time or the shared Rhythm tempo when synced. These shortcuts are inactive in full bypass or while editing a knob, stage or chain. Ctrl+Z undoes a switch or manual time change.
+
+With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus and back to Delay. Shift+F5 goes back one effect.
+
+Press **Shift+B** from Amp, Play or an FX page to see the pedalboard. Use **1–3** or the arrow keys to pick a pedal, **Space** to switch it, **f** for presets while muted, **Enter** to edit or Esc to return to Amp or Play. Repeat Space within two seconds to confirm a live Makeup increase above 1 dB. The board is unavailable during recording or while saving a take.
+
+In the FX editor, press **1** for Delay, **2** for Compressor or **3** for Chorus. Each effect remembers its selected row until you leave the editor. For example, switch from Delay Trails to Chorus Width and press **1** to return to Trails. The number keys still enter values and select preset slots in those dialogs.
+
+Press **Space** on any row to toggle the selected effect without leaving the parameter. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The three switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
 
 Amp shows DLY (Delay), CMP (Compressor) and CHO (Chorus) when space allows. A filled circle means on. The FX cards follow F5 order. The signal path below them shows processing order and follows Delay Position. Short screens use a status row. Numeric fields show sliders and larger screens add dials. While muted, press **0** to reset the selected numeric field to its default. Synced Time is read-only in the editor and shows the same tempo-derived value in Ctrl+K.
+
+For faster FX edits, hold **Shift** with ←/→ while muted. Delay Time moves by 50 ms, so nine presses take it from 350 to 800 ms. Other numeric fields move by five regular steps. **Home** and **End** go to the minimum and maximum while muted. Modified arrows stop at the limits. Use **Alt+←/→** for the smallest step even while playing, such as 0.1 percentage points of Mix or 0.01 Hz of Chorus Rate. Integer fields move by one unit. Synced Delay Time stays locked.
 
 | Effect | Controls | Try this |
 |---|---|---|
 | Digital Delay | Time 1–1500 ms, Feedback 0–95%, Mix 0–100%, Sync and Position | Start at 350 ms with 30% feedback and 25% mix. POST repeats the processed sound. PRE sends repeats through the stages together with the next note. |
-| Compressor | Threshold −60 to 0 dB, Ratio 1:1 to 20:1, Attack 1–100 ms, Release 10–2000 ms, Makeup ±12 dB | Start at −18 dB and 4:1. Increase Attack to let more of the pick through. Check levels before raising Makeup, which drives the following stages harder. |
-| Chorus | Rate 0.1–5 Hz, Depth 0–100%, Mix 0–100% | Start at 0.8 Hz, 40% depth and 30% mix. At 100% mix only the modulated signal remains. |
+| Compressor | Threshold −60 to 0 dB, Ratio 1:1 to 20:1, Attack 1–100 ms, Release 10–2000 ms, Smooth on/off, Makeup ±12 dB | Start at −18 dB and 4:1. Increase Attack to let more of the pick through. Check levels before raising Makeup, which drives the following stages harder. |
+| Chorus | Rate 0.1–5 Hz, Depth, Mix and Width 0–100% | Start at 0.8 Hz, 40% depth and 30% mix. At 100% mix only the modulated signal remains. |
+
+**Keep Dry** leaves the direct signal at full level and adds repeats at the selected Mix. Use it to keep playing through the first repeat, even at 100% Mix. The sum can be louder, so leave headroom and check POST. With Keep Dry off, raising Mix reduces the direct level as before.
+
+**Trails** lets existing repeats decay when switching Delay off. New notes pass through without entering the delay. The outgoing setting controls the tail, including on A/B. Changing PRE/POST while enabled fades the old position out. Muting, full bypass and Tuner clear the tail. Both switches default to off.
 
 Delay Sync offers quarter, dotted eighth (`1/8.`), eighth and sixteenth notes. Set the tempo in **F10 Rhythm** from Amp. The Time row shows the resulting delay even with the click stopped. At 120 BPM a dotted eighth lasts 375 ms. Turn Sync off to edit the stored millisecond value again. Rigs store the subdivision. DI reamp uses the saved Rhythm tempo for both tracks, defaulting to 120 BPM. Offline `rig compare` defaults to 120 BPM. Override both with 40–240 BPM, for example `fretty rig compare --bpm 90 --dry take.di.wav clean.toml` and `fretty tui --reamp take.di.wav clean.toml --bpm 90`. Put the reamp option last. Both show the tempo used. At 90 BPM a dotted eighth lasts 500 ms. Follow the [hardware checks](../README.md#play-through-your-own-hardware) before reamping. Loop playback keeps the DI length and cuts tails at the loop boundary.
 
@@ -100,27 +128,36 @@ The graphs preview the settings even when the effect is off. They use no audio s
 
 - **Compressor** plots steady output against input in dB. The dotted line marks Threshold. Ratio changes the slope above it and Makeup shifts the curve. Watch [Gain reduction](#gain-reduction) for the actual response to playing, including Attack and Release.
 - **Delay** shows up to eight echoes. Mix sets the first level and Feedback scales each successive echo. Levels below −60 dB disappear. The time axis follows Time or the synced subdivision at the current Rhythm tempo.
-- **Chorus** shows how Rate and Depth vary the delay around 12 ms. The graph spans two seconds or one full cycle, whichever is longer.
+- **Chorus** shows how Rate and Depth vary the delay around 12 ms. The graph spans two seconds or one full cycle, whichever is longer. At Width 0% both channels use the original modulation. Raise Width to blend the second curve into the right channel. At 100% the delay times move in opposite directions. Try **Wide Chorus** for full width from a mono Rig. Set Depth and Mix above zero to hear the spread.
 
 **FX A → B** lists only changed fields for this effect, including stored manual Delay time during Sync. The order stays A to B even when **a** switches the active side. Press **x** to copy the active settings to the other side and clear the differences.
 
 ### Tap Tempo
 
-On Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
+On Amp, Play or Digital Delay, tap **Shift+T** at least twice in quarter notes (40–240 BPM). The last four intervals are averaged. Pause for two seconds to start over. With Sync off, the interval sets Time in milliseconds and Ctrl+Z can undo the edit. With Sync on, tapping sets the shared [Rhythm tempo](playing.md#set-tempo-and-count-in), including any running click or drums. The subdivision and manual time stay intact. Tempo is outside Rig undo history. Tapping leaves stopped playback and disabled Delay off.
+
+### Effect levels
+
+While playing, an enabled effect shows **IN** and **OUT** peaks in dBFS in its editor. On the cards, read the two figures from left to right. Press **1**, **2** or **3** inside FX for the detailed meters. At narrow sizes the numbers take priority over the bars. **r** clears peaks.
+
+The values cover the last meter interval (about 100 ms). Each is the largest absolute sample across both channels. They can come from different samples. Compressor OUT includes Makeup. Delay follows its selected PRE or POST position. Disabled effects and the outgoing Delay tail have no separate reading. Muting, dry bypass, tuning and the silent demo hide these meters. An internal peak above 0 dBFS can be attenuated later. Check POST for output clipping.
 
 ### Gain reduction
+
+For a cleaner sustained bass note, select **Smooth** above Makeup and press →. It adds 2 ms smoothing to the gain reduction and may let more of a sharp attack through. Check POST and compare with ←. Smooth defaults to off and is saved with the Rig and Compressor presets.
 
 On Compressor, **GAIN REDUCTION** shows the strongest attenuation before Makeup since the previous meter update. The bar fills at 24 dB and the number can go higher. A reading of 10 dB means the compressor removed 10 dB. Watch POST separately for the final level. The silent demo has dry meters only.
 
 ### FX presets
 
-Each effect has six independent slots shared across Rigs. Mute with **m**, press **f** on its FX page, then select a slot with **1–6** or ↑/↓.
+Each effect has six independent slots shared across Rigs. Delay rows show **Keep Dry** and **Trails** when enabled. Compressor rows show **Smooth** even when only the preset name fits. On narrow screens these labels take priority over feedback and mix. Use **d** to inspect all differences. Mute with **m**, press **f** on its FX page, then select a slot with **1–6** or ↑/↓.
 
 - **n** saves the current effect with a name in an empty slot. On an occupied slot it edits only the name. Press Enter to save or Esc to cancel. Names accept up to 96 bytes of printable text. A blank name leaves the sound in the slot.
 - **s** saves that effect, including its switch. For an occupied slot press **y** to replace the sound and keep its name or **Esc** to cancel.
 - **Delete** then **y** removes just that effect and its name. Esc cancels. The current sound and other effects in the same slot stay intact.
 - **Ctrl+Z** in the User list restores the latest deletion or overwrite for this effect, including its name. After overwriting, reopen the list with **f** first. The hint shows the target slot even when another row is selected. Restoring a preset leaves the current sound and its edit history alone.
 - **d** shows changed values from **current → selected**. The list shows the same comparison when there is room. For synced Delay, Manual time is the value used when Sync is turned off. Use ↑/↓ to compare other slots or Esc to return to the list.
+- **p** previews a User or Factory preset without writing a slot. Check the displayed settings, then press **u** to listen at low volume. **a** switches between the original and candidate and mutes each time. Press **u** again to listen. **Esc** restores the original and returns to the list. **Enter** keeps the preset as one undo step. Both leave output muted. Loss of focus or a window smaller than 38×10 cancels the trial. Demo shows the changes with dry meters only.
 - **Enter** recalls that effect and stays muted. Delay presets use the current tempo for Sync. Check Makeup and levels before unmuting. Use Ctrl+Z to undo a recall, or save the Rig to keep the change with the sound.
 - **Esc** closes the list. If another session saved a change, reopen it before trying again.
 
@@ -140,7 +177,7 @@ User presets live in `$XDG_STATE_HOME/fretty/fx-presets.json` (default `~/.local
 
 Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model and the three EQ bands follow it. These settings last for the current sound. Loading a new capture resets them.
 
-**Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for [GAIN](#amp-gain) when an amp is loaded, `3` for Bass, `4` for Middle or `5` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
+**Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for [GAIN](#amp-gain) when an amp is loaded, `3` for Bass, `4` for Middle or `5` for Treble. Use Shift+P and Shift+R for [Presence and Resonance](#presence-and-resonance). The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
 
 ### Adjust the noise gate
 
@@ -148,7 +185,7 @@ On a Rig, press `e` until you reach Gate. Set Threshold just above the idle nois
 
 A closed gate ignores isolated one-sample spikes. Within three samples, one must reach Threshold and a second must reach the closing level. This can delay opening by up to two samples (42 µs at 48 kHz) for a qualifying pick. Very short isolated sounds may stay attenuated. The gate cannot remove hum while you play.
 
-- Increase Hold if low notes break up. Changing Hold uses the time already spent below the closing level.
+- If low notes break up with a short Hold, try 3–5 ms first. Increase it further if necessary. Changing Hold uses the time already spent below the closing level.
 - Increase Release for a longer fade after Hold. Shorten it for tighter stops.
 - Range sets the final attenuation. Try a smaller value if complete silence sounds abrupt. At 0 dB the signal passes unchanged while detection continues. Live Range changes blend over 5 ms.
 
@@ -194,7 +231,7 @@ Topology changes restart muted. Stop recording first. Replacing a standalone amp
 
 ## Edit and save a loaded Rig
 
-These controls apply to ordinary Amp sessions. In `--library`, use the [Library draft editor](rig.md#build-a-rig).
+For direct Rig saves, use a live input Amp session without `--library`, `--diagnostics` or `--oversample`. In a live `--library` session, press **i** to open the [Library draft editor](rig.md#build-a-rig) muted and **s** to save under a new name.
 
 On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate, GAIN and EQ with `1`–`5` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
 
@@ -229,7 +266,7 @@ Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096
 From a standalone NAM on Amp, press **s Save Rig**. This mutes the session. Check the chain, knobs and destination, type a new name and press Enter. Esc cancels before confirmation. Finish recording and wait for any recording save first.
 
 - FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Save As refuses existing filenames.
-- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, FX, master EQ and both gain memories with the active selection. Global bypass and mute are temporary. The app stores rhythm settings separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
+- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each amp’s Presence and Resonance, each stage’s IN, OUT, MIX and bypass state, Gate, FX, master EQ and both gain memories with the active selection. Global bypass and mute are temporary. The app stores rhythm settings separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
 - Keep the original assets in place. The Rig stores relative references and SHA256 hashes. Saving fails if a loaded file changed. Saving leaves the current session muted and does not switch models.
 
 Check the file offline with `fretty rig check --file /path/to/name.json`. See [Rigs and the library](rig.md) for editing and recall.
@@ -238,7 +275,7 @@ When saving an edited Rig, **CHANGES** compares the current sound with the last 
 
 ## Undo and redo
 
-On **Amp**, **FX** and **Rig edit**, use **Ctrl+Z** to undo and **Ctrl+Y** to redo up to 64 edits to gains, A/B selection, Gate, FX, EQ, stage levels, mix and stage bypass. A held arrow counts as one edit when the terminal reports repeats. If restoring an input, output, compressor makeup or stage gain would raise it by more than 1 dB while unmuted, press the same shortcut again within two seconds to confirm.
+On **Amp**, **FX** and **Rig edit**, use **Ctrl+Z** to undo and **Ctrl+Y** to redo up to 64 edits to gains, A/B selection, Gate, FX, EQ, stage levels, mix and stage bypass. A held arrow counts as one edit when the terminal reports repeats. If restoring an input, output, compressor makeup, stage gain, Presence or Resonance would raise it by more than 1 dB while unmuted, press the same shortcut again within two seconds to confirm.
 
 Saving keeps the history. A new edit clears redo. Loading another sound, changing the chain, switching AI candidates or changing gain or stage bypass via MIDI clears the history. Library drafts have separate undo and redo.
 
@@ -253,6 +290,8 @@ On **Amp**, press **z** with unsaved edits to compare the whole tone. **A** is t
 ## Unsaved edits
 
 **Unsaved** in the Amp or Rig edit header means the sound differs from the last load or successful save. This includes both gain pairs, the A/B selection, Gate, FX, EQ, stage settings and the signal chain. Restoring those values clears the marker. Mute, global bypass and peak reset leave it unchanged. The silent demo tracks changes for the current session only.
+
+If you release a momentary MIDI effect during a save, the file keeps the settings you confirmed. **Rig saved · newer edits unsaved** means the live sound has changed since then. Any pending quit or load stops so you can review the change and save again.
 
 With **Unsaved** edits, quitting, loading a full tone, removing the last stage or switching to an AI candidate that replaces edits opens a muted confirmation. Individual stage replacements keep the edit session. Library drafts have their own confirmation.
 

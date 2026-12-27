@@ -12,6 +12,8 @@ import (
 )
 
 type fxPresetMenu struct {
+	preview         *ampState
+	original        bool
 	bank            library.FXBank
 	row             int
 	factory, detail bool
@@ -61,7 +63,24 @@ func (e editor) hasPreset(f dsp.FX) bool {
 	return selected != (dsp.FX{})
 }
 
-func (e editor) presetSummary(f dsp.FX) string {
+func (e editor) presetModes(f dsp.FX) string {
+	if e.page == compressorPage && f.Compressor.Smooth {
+		return " Smooth"
+	}
+	if e.page != delayPage {
+		return ""
+	}
+	modes := ""
+	if f.Delay.KeepDry {
+		modes += " Keep Dry"
+	}
+	if f.Delay.Trails {
+		modes += " Trails"
+	}
+	return modes
+}
+
+func (e editor) presetSummary(f dsp.FX, width int) string {
 	if !e.hasPreset(f) {
 		return ""
 	}
@@ -76,12 +95,26 @@ func (e editor) presetSummary(f dsp.FX) string {
 		if d.Pre {
 			pos = "PRE"
 		}
-		return fmt.Sprintf("%s %s %s FB%.1f%% M%.1f%%", on(d.Enabled), length, pos, 100*d.Feedback, 100*d.Mix)
+		base := on(d.Enabled) + " " + length + " " + pos
+		modes := e.presetModes(f)
+		levels := fmt.Sprintf(" FB%.1f%% M%.1f%%", 100*d.Feedback, 100*d.Mix)
+		if len(base+levels+modes) > width {
+			return base + modes
+		}
+		return base + levels + modes
 	case compressorPage:
 		c := f.Compressor
-		return fmt.Sprintf("%s %ddB %d:1 %d/%dms %+ddB", on(c.Enabled), c.Threshold, c.Ratio, c.Attack, c.Release, c.Makeup)
+		mode := on(c.Enabled) + e.presetModes(f)
+		full := fmt.Sprintf("%s %ddB %d:1 %d/%dms %+ddB", mode, c.Threshold, c.Ratio, c.Attack, c.Release, c.Makeup)
+		if c.Smooth && len(full) > width {
+			return fmt.Sprintf("%s %ddB %d:1 %+ddB", mode, c.Threshold, c.Ratio, c.Makeup)
+		}
+		return full
 	default:
 		h := f.Chorus
+		if h.Width > 0 {
+			return fmt.Sprintf("%s %.2fHz D%d%% M%.1f%% W%d%%", on(h.Enabled), h.Rate, h.Depth, h.Mix*100, h.Width)
+		}
 		return fmt.Sprintf("%s %.2fHz Depth%d%% Mix%.1f%%", on(h.Enabled), h.Rate, h.Depth, 100*h.Mix)
 	}
 }
@@ -120,6 +153,10 @@ func (m *fxPresetMenu) count() int {
 
 func (p *panel) fxPresetKey(msg tea.KeyPressMsg) {
 	m, key := p.fxMenu, shortcut(msg)
+	if m.preview != nil {
+		p.previewKey(key)
+		return
+	}
 	if !p.muted || !p.canEditFX() {
 		p.fxMenu = nil
 		return
@@ -185,9 +222,13 @@ func (p *panel) fxPresetKey(msg tea.KeyPressMsg) {
 		if i := int(key[0] - '1'); i < n {
 			m.row = i
 		}
-	case "enter":
+	case "p", "enter":
 		if !p.hasPreset(selected.fx) {
 			m.hint = "Empty slot · s Save"
+			return
+		}
+		if key == "p" {
+			p.beginFXPreview()
 			return
 		}
 		v := p.stageSettings()
@@ -272,6 +313,9 @@ func (p *panel) commitPresets(bank library.FXBank) bool {
 
 func (p panel) fxPresetLines(w int) []string {
 	m := p.fxMenu
+	if m.preview != nil {
+		return p.previewRows(w)
+	}
 	current := p.stageSettings().FX.WithDefaults()
 	selected := p.presetAt(m.row)
 	title := p.pageName() + " · User"
@@ -295,7 +339,7 @@ func (p panel) fxPresetLines(w int) []string {
 			hint = accent.Render(m.hint)
 		}
 		return append(lines, section(fmt.Sprintf("%s  ·  Slot %d", prompt, m.row+1), w),
-			p.presetSummary(fx), focus.Render(m.input.view(m.text, w)), hint, "Enter Save   Esc Cancel")
+			p.presetSummary(fx, w), focus.Render(m.input.view(m.text, w)), hint, "Enter Save   Esc Cancel")
 	}
 	var diff saveChanges
 	if p.hasPreset(selected.fx) {
@@ -312,25 +356,31 @@ func (p panel) fxPresetLines(w int) []string {
 			lines = append(lines, diff...)
 		}
 	} else {
-		summary := p.presetSummary(current)
+		summary := p.presetSummary(current, w-5)
 		if len(summary)+12 <= w {
 			lines = append(lines, section("CURRENT  "+summary, w))
 		} else {
 			lines = append(lines, accent.Render("Now")+"  "+summary)
 		}
 		// Leave room for the longest summary, including units and the slot number.
-		nameWidth := min(24, w-40)
 		for i := range m.count() {
 			item := p.presetAt(i)
-			label := p.presetSummary(item.fx)
+			const minName = 15
+			available := w - 5
+			if item.name != "" {
+				available -= minName + 2
+			}
+			label := p.presetSummary(item.fx, available)
+			nameWidth := min(24, w-7-ansi.StringWidth(label))
 			if label == "" {
 				label = "Empty"
 			} else if item.name != "" {
-				if nameWidth >= 15 {
+				if nameWidth >= minName {
 					name := ansi.Truncate(item.name, nameWidth, "…")
 					label = name + strings.Repeat(" ", nameWidth-ansi.StringWidth(name)+2) + label
 				} else {
-					label = item.name
+					modes := p.presetModes(item.fx)
+					label = ansi.Truncate(item.name, w-5-len(modes), "…") + modes
 				}
 			}
 			row := ansi.Truncate(fmt.Sprintf("%d  %s", i+1, label), w-2, "…")
@@ -360,6 +410,15 @@ func (p panel) fxPresetLines(w int) []string {
 	}
 	if m.detail {
 		hint, keys = "Current → Selected", "↑↓ Select   Enter Recall   Esc Back"
+	}
+	if p.hasPreset(selected.fx) {
+		if ansi.StringWidth(hint+"  p Preview") <= w {
+			hint += "  p Preview"
+		} else if m.factory {
+			hint = "←→ User  Read only  p Preview"
+		} else {
+			hint = "←→ Factory  n Name  Del  p Preview"
+		}
 	}
 	if m.hint != "" {
 		hint = m.hint

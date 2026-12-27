@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -131,4 +132,99 @@ func TestEscapeAfterFocusRecovery(t *testing.T) {
 			t.Fatal(p.View().Content)
 		}
 	}
+}
+
+func previewPanel(t *testing.T) (panel, *library.Session) {
+	t.Helper()
+	p, s := testLibrary(t)
+	showKeys(&p, 'i', 'd')
+	applyPackMessage(&p, sendLibrary(&p, 'v')())
+	if s.Next == nil || s.Return == nil {
+		t.Fatal("no preview")
+	}
+	p = sessionPanel(s.Next, s)
+	s.Next = nil
+	p.width, p.height = 100, 32
+	return p, s
+}
+
+func TestPreviewAmpKeys(t *testing.T) {
+	p, s := previewPanel(t)
+	p.latest = func() tuner.Reading { return tuner.Reading{} }
+	p.display.keys = "opnchjx"
+	view := panelView(t, p, "h Bypass", "y Keep / n Revert")
+	if strings.Contains(view, "F12") || strings.Contains(view, "F10") {
+		t.Error("advertised unavailable navigation", view)
+	}
+	showKeys(&p, tea.KeyF12, tea.KeyF10, 'h')
+	if p.playingView() || p.rhythm != nil || !p.controls.Bypassed() {
+		t.Fatal(p.View().Content)
+	}
+	panelView(t, p, "h Resume Rig")
+	showKeys(&p, 'b')
+	if !p.controls.Bypassed() {
+		t.Fatal("default bypass key still active")
+	}
+	showKeys(&p, 'h', '1')
+	panelView(t, p, "Esc Done")
+	showKeys(&p, tea.KeyEsc)
+	if p.quitting || p.knob != 0 || s.Return == nil || p.confirm != nil {
+		t.Fatal("Esc should release the knob only")
+	}
+	showKeys(&p, tea.KeyEsc)
+	if !p.quitting || s.Return == nil {
+		t.Fatal("Esc without focus should still quit")
+	}
+}
+
+func TestPreviewBypassReservations(t *testing.T) {
+	for _, key := range []rune{'y', 'n'} {
+		p, s := previewPanel(t)
+		p.display.keys = "ophc" + string(key) + "jx"
+		panelView(t, p, "b Bypass")
+		showKeys(&p, 'b')
+		if !p.controls.Bypassed() || s.Return == nil {
+			t.Fatal("fallback bypass key")
+		}
+		showKeys(&p, key)
+		if s.Return != nil || (s.Next != nil) != (key == 'n') {
+			t.Fatal("reserved preview key", key)
+		}
+	}
+}
+
+func TestPreviewEditorGainHint(t *testing.T) {
+	p, s := previewPanel(t)
+	showKeys(&p, 'e', 'a')
+	panelView(t, p, "Gain A/B on Amp", "y Keep / n Revert")
+	if strings.Contains(p.View().Content, "Esc Back") {
+		t.Fatal("advertised Back during preview")
+	}
+	sendLibrary(&p, 'y')
+	if s.Return != nil || strings.Contains(p.View().Content, "Revert") {
+		t.Fatal("stale preview controls after Keep")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if p.quitting || p.page != 0 {
+		t.Fatal("Esc did not return to Amp after Keep")
+	}
+}
+
+func TestPlayPreviewFooter(t *testing.T) {
+	p, s := testLibrary(t)
+	showKeys(&p, tea.KeyF12, 'i', 'd')
+	applyPackMessage(&p, sendLibrary(&p, 'v')())
+	if s.Next == nil || s.Return == nil || !s.PlayView {
+		t.Fatal("no Play preview")
+	}
+	p = sessionPanel(s.Next, s)
+	s.Next = nil
+	for _, w := range []int{38, 100} {
+		p.width = w
+		if strings.Contains(p.View().Content, "Esc Back") {
+			t.Fatal(p.View().Content)
+		}
+	}
+	sendLibrary(&p, 'y')
+	panelView(t, p, "Esc Back")
 }

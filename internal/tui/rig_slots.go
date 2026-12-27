@@ -227,7 +227,7 @@ func (p panel) rigSlotLines(state string) []string {
 	if menu.candidate.Path != "" {
 		title = "Assign to 1–3"
 	}
-	lines := []string{title + "  " + state}
+	lines := []string{p.warningTitle(title+"  "+state, p.contentWidth())}
 	for i, status := range menu.status {
 		cursor := " "
 		if i == menu.index {

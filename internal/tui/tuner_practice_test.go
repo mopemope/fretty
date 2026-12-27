@@ -47,7 +47,7 @@ func TestTunerRecordingFailures(t *testing.T) {
 	}
 }
 
-func TestTunerMidpointPoll(t *testing.T) {
+func TestTunerPitchPoll(t *testing.T) {
 	s := newTuningScreen()
 	count := 0
 	rec := &testRecorder{}
@@ -63,12 +63,12 @@ func TestTunerMidpointPoll(t *testing.T) {
 		return cmds[1]()
 	}
 	tick := next()
-	s.now = s.now.Add(50 * time.Millisecond)
+	s.now = s.now.Add(pitchInterval)
 	s.sample.At, s.sample.Generation, s.sample.Hz = s.now, s.generation, 110
 	s.controls.PublishPeaks(dsp.Peaks{Input: 1})
 	rec.event = recording.Status{Generation: 1, Saving: true}
-	if applyPackMessage(&s.panel, tick) != nil || count != 2 || s.held.Input != 0 || s.take.Saving {
-		t.Fatal("extra meter work or repeating timer", count)
+	if applyPackMessage(&s.panel, tick) == nil || count != 2 || s.held.Input != 0 || s.take.Saving {
+		t.Fatal("extra meter work or missing second poll", count)
 	}
 	panelView(t, s.panel, "110.00 Hz", "In range")
 	applyPackMessage(&s.panel, tick)
@@ -180,19 +180,19 @@ func TestTunerLargeAccidentals(t *testing.T) {
 func TestTunerPollAfterResize(t *testing.T) {
 	s := newTuningScreen()
 	s.read(0)
-	old := s.midpoint
+	old := s.pendingPitch
 	applyPackMessage(&s.panel, tea.WindowSizeMsg{Width: 37, Height: 10})
 	applyPackMessage(&s.panel, meterTick{})
-	if s.midpoint != nil || !s.muted {
+	if s.pendingPitch != nil || !s.muted {
 		t.Fatal("scheduled while too small")
 	}
 	applyPackMessage(&s.panel, tea.WindowSizeMsg{Width: 80, Height: 22})
 	s.read(0)
-	current := s.midpoint
+	current := s.pendingPitch
 	if current == nil || current == old {
 		t.Fatal("missing fresh tick")
 	}
-	s.now = s.now.Add(50 * time.Millisecond)
+	s.now = s.now.Add(pitchInterval)
 	s.sample.At, s.sample.Hz = s.now, 110
 	applyPackMessage(&s.panel, old)
 	panelView(t, s.panel, "82.41 Hz", "Muted")
@@ -200,7 +200,49 @@ func TestTunerPollAfterResize(t *testing.T) {
 	panelView(t, s.panel, "110.00 Hz", "Muted")
 	sendLibrary(&s.panel, '?')
 	applyPackMessage(&s.panel, meterTick{})
-	if s.midpoint != nil {
+	if s.pendingPitch != nil {
 		t.Fatal("scheduled while reading help")
+	}
+}
+
+func TestTunerSecondPollBeforeMeters(t *testing.T) {
+	s := newTuningScreen()
+	s.read(0)
+	if pitchInterval > 40*time.Millisecond || 2*pitchInterval >= meterInterval {
+		t.Fatal("pitch polling too slow")
+	}
+	first := s.pendingPitch
+	s.now = s.now.Add(pitchInterval)
+	next := applyPackMessage(&s.panel, first)
+	if next == nil || s.pendingPitch == nil || s.pendingPitch == first {
+		t.Fatal("no second pitch poll")
+	}
+	s.controls.PublishPeaks(dsp.Peaks{Input: 1})
+	s.now = s.now.Add(pitchInterval)
+	s.sample.At, s.sample.Hz = s.now, 110
+	if cmd := applyPackMessage(&s.panel, next()); cmd != nil || s.pendingPitch != nil || s.held.Input != 0 {
+		t.Fatal("pitch polling must stop before meters")
+	}
+	panelView(t, s.panel, "110.00 Hz")
+}
+
+func TestTunerSecondPollCancelled(t *testing.T) {
+	s := newTuningScreen()
+	s.read(0)
+	applyPackMessage(&s.panel, s.pendingPitch)
+	delayed := s.pendingPitch
+	if delayed == nil || !delayed.last {
+		t.Fatal("expected final pitch poll")
+	}
+	s.read(0)
+	pending := s.pendingPitch
+	s.now = s.now.Add(pitchInterval)
+	s.sample.Hz, s.sample.At = 110, s.now
+	if applyPackMessage(&s.panel, delayed) != nil || s.pendingPitch != pending {
+		t.Fatal("old pitch poll displaced the current poll")
+	}
+	sendLibrary(&s.panel, '?')
+	if applyPackMessage(&s.panel, pending) != nil || s.pendingPitch != nil || s.history[0].Hz == 110 {
+		t.Fatal("hidden tuner kept polling")
 	}
 }

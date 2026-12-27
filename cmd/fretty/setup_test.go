@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/mopemope/fretty/internal/config"
 )
@@ -264,6 +265,28 @@ func TestPactlJSON(t *testing.T) {
 			if devices, err := parseSetupDevices(missing, kind); err == nil {
 				t.Fatal(kind, field, devices)
 			}
+		}
+	}
+}
+
+func TestSetupArrows(t *testing.T) {
+	devices := []setupDevice{{Name: "one", Channels: 2}, {Name: "two", Channels: 2}}
+	setup := config.Setup{Current: &config.Config{Audio: config.Audio{InputDevice: "one", InputChannel: 1, OutputDevice: "two"}}}
+	for _, tc := range []struct{ keys, input, output string }{
+		{"\x1b[B\r\n\x1bOA\r\n\x1b[A\r\n\r\n", "two", "one"},
+		{"\x1bOB1\n2\x1b[A\n\x1b[D\x1bOC\n\n", "one", "two"},
+	} {
+		var out bytes.Buffer
+		in := iotest.OneByteReader(strings.NewReader(tc.keys))
+		got, err := setupWizard(in, &out, setup, devices, devices)
+		if err != nil || got.InputDevice != tc.input || got.InputChannel != 0 || got.OutputDevice != tc.output || !strings.Contains(out.String(), "↑↓") {
+			t.Fatal(got, err, out.String())
+		}
+	}
+	for _, tail := range []string{"\x1b", "\x1b[", "\x1bO", "\x1b[A", "\x1b[D\r\n", "\x1bOB\n", "\x1b[\x03\n", "\x04"} {
+		in := iotest.OneByteReader(strings.NewReader("1\n1\n2\n" + tail))
+		if _, err := setupWizard(in, io.Discard, setup, devices, devices); !errors.Is(err, errSetupCanceled) {
+			t.Fatalf("unexpected save after %q: %v", tail, err)
 		}
 	}
 }

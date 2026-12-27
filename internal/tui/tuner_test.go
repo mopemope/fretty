@@ -275,6 +275,10 @@ func TestTunerGuide(t *testing.T) {
 		key('6')
 		check(true, "Half down Fixed  S6  D#2")
 		key(tea.KeyF6)
+		for _, set := range []string{"Full down", "Drop C", "Open G", "DADGAD"} {
+			key(tea.KeyF6)
+			check(false, set+" Guide")
+		}
 		key(tea.KeyF6)
 		key('k')
 		key('b')
@@ -523,14 +527,14 @@ func TestTunerReference(t *testing.T) {
 func TestTunerReferenceSession(t *testing.T) {
 	p, session := testLibrary(t)
 	p.latest = func() tuner.Reading { return tuner.Reading{} }
-	for _, key := range []rune{'t', tea.KeyF8, 't'} {
+	for _, key := range []rune{'t', tea.KeyF8, 'z', 'l', tea.KeyF6, '5', 't'} {
 		next, _ := p.Update(tea.KeyPressMsg{Code: key})
 		p = next.(panel)
 	}
 	var m dsp.Mono
 	next := newPanel(&m.Controls, "Amp", config.Preset{})
 	next.attachLibrary(session, p.browser.original)
-	if next.tunerA4 != 441 {
+	if next.tunerA4 != 441 || !next.silentTuner || !next.compactTuner || next.target != 5 {
 		t.Fatal("lost tuning reference on panel replacement")
 	}
 	fresh, _ := testLibrary(t)

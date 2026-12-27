@@ -3,7 +3,41 @@ package library
 import (
 	"strings"
 	"testing"
+
+	"github.com/mopemope/fretty/internal/dsp"
 )
+
+func TestAmpToneRoleChange(t *testing.T) {
+	_, p := fixture(t)
+	d := Draft{Preset: Clone(p)}
+	tone := dsp.AmpTone{Presence: 3, Resonance: -2}
+	d.Preset.Rig.Blocks[0].AmpTone = tone
+	if soundKey(d.Preset.Rig) == soundKey(p.Rig) {
+		t.Fatal("ignored amp tone")
+	}
+	if err := d.SetNAMRole("amp_head"); err != nil {
+		t.Fatal(err)
+	}
+	if d.Preset.Rig.Blocks[0].AmpTone != tone {
+		t.Fatal("lost amp settings")
+	}
+	if err := d.SetNAMRole("pedal"); err != nil {
+		t.Fatal(err)
+	}
+	if d.Preset.Rig.Blocks[0].AmpTone != (dsp.AmpTone{}) {
+		t.Fatal("retained tone on a pedal")
+	}
+	d.Undo(false)
+	if d.Preset.Rig.Blocks[0].AmpTone != tone {
+		t.Fatal("undo lost amp tone")
+	}
+	if err := d.Apply("enter", Entry{Kind: "nam", Path: "other.nam"}); err != nil {
+		t.Fatal(err)
+	}
+	if d.Preset.Rig.Blocks[0].AmpTone != tone {
+		t.Fatal("replacement lost amp tone")
+	}
+}
 
 func TestNAMRole(t *testing.T) {
 	_, p := fixture(t)

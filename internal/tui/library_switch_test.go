@@ -59,6 +59,137 @@ func TestSwitchFeedbackRequest(t *testing.T) {
 	checkLibraryView(t, m.(panel), "Revert done", "original")
 }
 
+func TestPreviewRevertPreservesAmpEdits(t *testing.T) {
+	for _, mode := range []string{"live", "restart", "fallback"} {
+		t.Run(mode, func(t *testing.T) {
+			p, s := livePanel(t, mode != "fallback")
+			showKeys(&p, tea.KeyEsc, 'm', tea.KeyLeft, 'a', '3', tea.KeyRight, tea.KeyUp)
+			want := p.ampState()
+			changes := p.saveChanges()
+			if !p.ampUnsaved() || !p.memoryB || want.edit.Master.Bass != 1 {
+				t.Fatal("missing initial changes", changes)
+			}
+			if mode == "restart" {
+				sendLibrary(&p, 'i')
+			} else {
+				showKeys(&p, 'u', 'g')
+			}
+			sendLibrary(&p, 'd')
+			for _, key := range []rune{'v', 'n'} {
+				cmd := sendLibrary(&p, key)
+				if cmd != nil && !p.quitting {
+					applyPackMessage(&p, cmd())
+				}
+				if p.browser.poll != nil {
+					applyPackMessage(&p, meterTick{})
+				}
+				if mode != "live" {
+					if !p.quitting || s.Next == nil || !s.Next.Mono.Muted() {
+						t.Fatal("missing muted restart", p.View().Content)
+					}
+					p = sessionPanel(s.Next, s)
+					s.Next = nil
+				}
+				if key == 'v' && (s.Return == nil || len(p.rig.Blocks) != 2 || p.ampUnsaved()) {
+					t.Fatal("preview inherited original edits")
+				}
+			}
+			if p.ampState() != want || s.BeforePreview != nil || s.Return != nil || !reflect.DeepEqual(p.saveChanges(), changes) {
+				t.Fatalf("lost pre-preview changes: got %v, want %v", p.saveChanges(), changes)
+			}
+			sendLibrary(&p, 'q')
+			panelView(t, p, "Unsaved changes", "Gain A/B", "Gate / EQ")
+			showKeys(&p, tea.KeyEsc, 'a', tea.KeyRight, '3', tea.KeyLeft)
+			if p.ampUnsaved() {
+				t.Fatal("returning to the original values did not clear the marker", p.saveChanges())
+			}
+		})
+	}
+}
+
+func TestQuitDuringDirtyPreview(t *testing.T) {
+	p, s := testLibrary(t)
+	showKeys(&p, tea.KeyRight, 'i', 'd')
+	applyPackMessage(&p, sendLibrary(&p, 'v')())
+	p = sessionPanel(s.Next, s)
+	showKeys(&p, 'u', 'q')
+	if p.quitting || !p.controls.Muted() || s.Return == nil {
+		t.Fatal("quit discarded the original Amp changes")
+	}
+	panelView(t, p, "Unsaved Amp", "Revert")
+	sendLibrary(&p, 'n')
+	p = sessionPanel(s.Next, s)
+	sendLibrary(&p, 'q')
+	panelView(t, p, "Unsaved changes", "Input")
+}
+
+func TestPreviewKeepClearsBaseline(t *testing.T) {
+	p, s := testLibrary(t)
+	showKeys(&p, tea.KeyRight, 'i', 'd')
+	applyPackMessage(&p, sendLibrary(&p, 'v')())
+	p = sessionPanel(s.Next, s)
+	sendLibrary(&p, 'y')
+	if s.Return != nil || s.BeforePreview != nil || p.ampUnsaved() || len(p.rig.Blocks) != 2 {
+		t.Fatal("kept preview inherited old comparison point")
+	}
+}
+
+func TestLibraryPreviewPedal(t *testing.T) {
+	for _, pack := range []bool{false, true} {
+		p, s := showPanel(t)
+		s.Show.Bindings = []library.Binding{{Action: "Delay", CC: 30}}
+		applyPackMessage(&p, midiEvent{number: 30, value: 127})
+		sendLibrary(&p, 'i')
+		key := 'v'
+		if pack {
+			sendLibrary(&p, tea.KeyF6)
+			key = tea.KeyEnter
+		}
+		if cmd := sendLibrary(&p, key); cmd != nil || p.browser.busy {
+			t.Fatal("started a preview with a held effect")
+		}
+		panelView(t, p, "Release MIDI pedal")
+		applyPackMessage(&p, midiEvent{number: 30})
+		cmd := sendLibrary(&p, key)
+		if cmd == nil {
+			t.Fatal("preview after release", p.View().Content)
+		}
+		applyPackMessage(&p, cmd())
+		if s.Return == nil || s.Return.Mono.Settings().FX.Delay.Enabled {
+			t.Fatal("revert would reactivate a released pedal")
+		}
+		if s.Next.Mono.Settings().FX.Delay.Enabled {
+			t.Fatal("preview reactivated a released pedal")
+		}
+		p = sessionPanel(s.Next, s)
+		sendLibrary(&p, 'y')
+		if p.browser.draft.Preset.Rig.FX.Delay.Enabled {
+			t.Fatal("kept a held pedal in the draft")
+		}
+	}
+}
+
+func TestPackQuitWithDraft(t *testing.T) {
+	p, s := packPanel(t, true)
+	sendLibrary(&p, tea.KeyPgDown)
+	applyPackMessage(&p, sendLibrary(&p, tea.KeyEnter)())
+	applyPackMessage(&p, meterTick{})
+	sendLibrary(&p, 'q')
+	if p.quitting || !p.controls.Muted() || !p.browser.unsaved() {
+		t.Fatal("quit discarded the Library draft")
+	}
+	panelView(t, p, "Unsaved edits", "Revert")
+	applyPackMessage(&p, sendLibrary(&p, 'n')())
+	p = sessionPanel(s.Next, s)
+	sendLibrary(&p, 'q')
+	panelView(t, p, "Discard unsaved Rig", "Quit?")
+	sendLibrary(&p, tea.KeyEsc)
+	panelView(t, p, "Folder Variants")
+	if !p.browser.unsaved() || p.quitting {
+		t.Fatal("cancel discarded the Library draft")
+	}
+}
+
 func TestSwitchFeedbackLateMute(t *testing.T) {
 	for _, event := range []tea.Msg{tea.KeyPressMsg{Code: 'm'}, tea.KeyPressMsg{Code: tea.KeyEsc}, tea.BlurMsg{}, tea.WindowSizeMsg{Width: 30, Height: 9}} {
 		p, s := livePanel(t, true)

@@ -87,6 +87,8 @@ func TestFXVisualComparison(t *testing.T) {
 	p.demoFX.Delay = dsp.Delay{Enabled: true, TimeMS: 401, Sync: "1/8.", Feedback: .5, Mix: .4, Pre: true}
 	showKeys(&p, 'w', 'w')
 	panelView(t, p, "FX A → B", "w Edit", "Delay", "Sync", "Manual time", "Feedback", "Mix", "Position", "q Quit")
+	p.demoFX.Delay.KeepDry, p.demoFX.Delay.Trails = true, true
+	panelView(t, p, "Delay 0→1", "Keep Dry 0→1", "Trails 0→1", "Position", "Feedback", "Mix", "Sync", "Manual time", "q Quit")
 	p.muteReason = "Window too small"
 	panelView(t, p, "Window too small", "Position")
 	p.muteReason = ""

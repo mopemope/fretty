@@ -206,9 +206,7 @@ func (p panel) settingsLines(w int, state string) []string {
 	}
 	lines := []string{"SETTINGS   " + state + "   Ctrl+G"}
 	lines = append(lines, p.recordingLines(w)...)
-	if clip := p.clipHint(); clip != "" {
-		lines = append(lines, "CLIP "+clip)
-	}
+	lines = p.appendWarning(lines)
 	rows := []string{"Theme             " + d.themeName(), "Density           " + d.densityName(), "Meters            " + meter, "Sound shortcuts   " + on(!d.hideKeys), "Changes           " + on(!d.hideChanges)}
 	for i, name := range bindingNames {
 		rows = append(rows, fmt.Sprintf("%-17s [%c]", name, d.bindings()[i]))

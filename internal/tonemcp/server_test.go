@@ -82,7 +82,7 @@ func TestBoundary(t *testing.T) {
 					t.Fatal(line)
 				}
 			case 3:
-				want := []string{"tone_search", "tone_plan", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape", "tone_history", "tone_compare", "tone_similar", "tone_match"}
+				want := []string{"tone_search", "tone_plan", "tone_fx", "tone_refine", "tone_evaluate", "tone_discover", "tone_downloads", "tone_guide", "tone_shape", "tone_history", "tone_compare", "tone_similar", "tone_match", "tone_target", "tone_recommend", "tone_feedback"}
 				if stage {
 					want = append(want, "tone_stage", "tone_prepare")
 				}
@@ -103,7 +103,7 @@ func TestBoundary(t *testing.T) {
 							t.Fatal(tool)
 						}
 					}
-					if tool.Name == "tone_refine" || tool.Name == "tone_shape" || tool.Name == "tone_compare" {
+					if tool.Name == "tone_feedback" || tool.Name == "tone_fx" || tool.Name == "tone_refine" || tool.Name == "tone_shape" || tool.Name == "tone_compare" {
 						selector := tool.Input
 						if tool.Name == "tone_compare" {
 							selector = tool.Input["properties"].(object)["picks"].(object)["items"].(object)
@@ -168,11 +168,12 @@ func TestShutdown(t *testing.T) {
 	testShutdown(t, "tone_stage", "evaluate")
 }
 
-func TestShutdownPrepare(t *testing.T) { testShutdown(t, "tone_prepare", "prepare") }
-func TestShutdownGuide(t *testing.T)   { testShutdown(t, "tone_guide", "guide") }
-func TestShutdownShape(t *testing.T)   { testShutdown(t, "tone_shape", "shape") }
-func TestShutdownSimilar(t *testing.T) { testShutdown(t, "tone_similar", "similar") }
-func TestShutdownCompare(t *testing.T) { testShutdown(t, "tone_compare", "compare") }
+func TestShutdownPrepare(t *testing.T)  { testShutdown(t, "tone_prepare", "prepare") }
+func TestShutdownGuide(t *testing.T)    { testShutdown(t, "tone_guide", "guide") }
+func TestShutdownShape(t *testing.T)    { testShutdown(t, "tone_shape", "shape") }
+func TestShutdownSimilar(t *testing.T)  { testShutdown(t, "tone_similar", "similar") }
+func TestShutdownFeedback(t *testing.T) { testShutdown(t, "tone_feedback", "feedback") }
+func TestShutdownCompare(t *testing.T)  { testShutdown(t, "tone_compare", "compare") }
 
 func TestShutdownRefine(t *testing.T) {
 	testShutdown(t, "tone_refine", "refine")
@@ -338,6 +339,9 @@ func TestPromptDiscovery(t *testing.T) {
 			`{"jsonrpc":"2.0","id":5,"method":"prompts/get","params":{"name":"compare-tones"}}`,
 			`{"jsonrpc":"2.0","id":8,"method":"prompts/get","params":{"name":"similar-tones"}}`,
 			`{"jsonrpc":"2.0","id":9,"method":"prompts/get","params":{"name":"match-tone"}}`,
+			`{"jsonrpc":"2.0","id":10,"method":"prompts/get","params":{"name":"artist-tone"}}`,
+			`{"jsonrpc":"2.0","id":11,"method":"prompts/get","params":{"name":"song-tone"}}`,
+			`{"jsonrpc":"2.0","id":12,"method":"prompts/get","params":{"name":"after-playing"}}`,
 			`{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"first-tone","arguments":{"query":"secret"}}}`,
 			`{"jsonrpc":"2.0","id":7,"method":"prompts/get","params":{"name":"secret"}}`}
 		var out bytes.Buffer
@@ -348,7 +352,7 @@ func TestPromptDiscovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-		if len(lines) != len(input)-1 || !strings.Contains(lines[0], version) || !strings.Contains(lines[0], `"prompts":{}`) || strings.Contains(out.String(), "secret") {
+		if len(lines) != len(input)-1 || !strings.Contains(lines[0], version) || !strings.Contains(lines[0], `"prompts":{}`) || !strings.Contains(lines[0], `"instructions":"`+instructions+`"`) || strings.Contains(out.String(), "secret") {
 			t.Fatal(out.String())
 		}
 		for i, p := range prompts {
@@ -526,5 +530,31 @@ func TestDownloadTools(t *testing.T) {
 				t.Fatal(r)
 			}
 		})
+	}
+}
+
+func TestReferencePromptArguments(t *testing.T) {
+	for _, tc := range []struct{ name, args, want string }{
+		{"artist-tone", `{"artist":"Example Band","era":"1990s"}`, "Example Band"},
+		{"song-tone", `{"song":"空色時計","artist":"架空楽団","section":"ソロ"}`, "空色時計"},
+		{"artist-tone", `{"song":"unknown"}`, ""},
+		{"song-tone", `{"song":"/private"}`, ""},
+		{"song-tone", `{"song":null}`, ""},
+		{"song-tone", `{"song":123}`, ""},
+		{"song-tone", `{"song":"title","stage":"yes"}`, ""},
+	} {
+		var out bytes.Buffer
+		input := fmt.Sprintf("%s\n%s\n"+`{"jsonrpc":"2.0","id":3,"method":"prompts/get","params":{"name":%q,"arguments":%s}}`, initLine, readyLine, tc.name, tc.args)
+		if err := Serve(io.NopCloser(strings.NewReader(input)), &out, false); err != nil {
+			t.Fatal(err)
+		}
+		line := strings.Split(out.String(), "\n")[1]
+		if tc.want == "" {
+			if !strings.Contains(line, "-32602") || strings.Contains(line, "private") {
+				t.Fatal(line)
+			}
+		} else if !strings.Contains(line, tc.want) || !strings.Contains(line, "tone_recommend") || !strings.Contains(line, "heads and cabs") || !strings.Contains(line, "match.guide") || !strings.Contains(line, "fx_suggestion") || !strings.Contains(line, "tone_fx") || !strings.Contains(line, "--allow-stage") {
+			t.Fatal(line)
+		}
 	}
 }

@@ -3,8 +3,10 @@ package library
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/mopemope/fretty/internal/assetcredit"
+	"github.com/mopemope/fretty/internal/assetpath"
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 )
@@ -34,16 +37,19 @@ const (
 	MaxBytes   = 512 << 20
 )
 
-// SavedStage contains only the reference and provenance stored in the Rig.
+// SavedStage records the stage reference, provenance and gain memories.
 // Path is resolved at scan time, even if the asset is absent.
 type SavedStage struct {
+	ampGain                         dsp.AmpGain
 	Path, Kind, Branch, Role        string
 	Author, Source, License, SHA256 string
 }
 
 type Entry struct {
+	SampleRate                                                               float64 `json:"-"` // Declared header only. Zero means unavailable.
 	soundKey                                                                 [32]byte
 	layoutKey                                                                string
+	gainMemory                                                               config.GainMemory
 	InputDB, OutputDB                                                        int // Saved gains for the Rig preview.
 	CreditState                                                              assetcredit.State
 	dirs                                                                     config.AssetDirs // Reopen a Rig with the same bases used during inspection.
@@ -222,6 +228,10 @@ func ScanCabIR(ctx context.Context, dir string) (*Catalog, error) {
 			return err
 		}
 		e.Hash = hash
+		e.SampleRate = float64(dsp.WaveSampleRate(data))
+		if e.SampleRate > 0 && e.SampleRate != 48000 {
+			return fmt.Errorf("IR %g Hz · need 48000 Hz", e.SampleRate)
+		}
 		return block.ValidateIR(data)
 	}})
 }
@@ -251,7 +261,7 @@ type scanOptions struct {
 func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, editor bool, opts scanOptions) (*Catalog, error) {
 	for _, base := range []*string{&dirs.ModelDir, &dirs.IRDir} {
 		if *base != "" {
-			abs, err := filepath.Abs(*base)
+			abs, err := assetpath.Directory(*base)
 			if err != nil {
 				return nil, err
 			}
@@ -264,7 +274,7 @@ func scanKind(ctx context.Context, folders []string, dirs config.AssetDirs, edit
 		if folder == "" {
 			continue
 		}
-		root, err := filepath.Abs(folder)
+		root, err := assetpath.Directory(folder)
 		if err != nil {
 			return nil, err
 		}
@@ -453,10 +463,12 @@ func (e *Entry) inspect() error {
 		}
 		e.layoutKey = chainKey(p.Rig, false)
 		e.soundKey = soundKey(p.Rig)
+		e.gainMemory = p.GainMemory
 		e.Stages = make([]SavedStage, 0, len(p.Rig.Blocks))
 		for _, b := range p.Rig.Blocks {
 			e.Stages = append(e.Stages, SavedStage{
-				Path: b.File, Kind: b.Kind, Branch: b.Branch, Role: b.Role,
+				ampGain: b.AmpGain,
+				Path:    b.File, Kind: b.Kind, Branch: b.Branch, Role: b.Role,
 				Author: b.Author, Source: b.Source, License: b.License, SHA256: b.SHA256,
 			})
 			if b.Author != "" {
@@ -471,6 +483,9 @@ func (e *Entry) inspect() error {
 		return err
 	}
 	e.Hash = hash
+	if e.Kind == "ir" {
+		e.SampleRate = float64(dsp.WaveSampleRate(data))
+	}
 	if e.Kind == "nam" {
 		if err := e.metadata(data); err != nil {
 			return err
@@ -525,6 +540,7 @@ func CheckMetadata(data []byte) error {
 
 func (e *Entry) metadata(data []byte) error {
 	var doc struct {
+		Rate     jsontext.Value `json:"sample_rate"`
 		Metadata struct {
 			Name    string   `json:"name"`
 			Author  string   `json:"modeled_by"`
@@ -539,6 +555,11 @@ func (e *Entry) metadata(data []byte) error {
 	}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return err
+	}
+	e.SampleRate = 0
+	var rate float64
+	if len(doc.Rate) > 0 && json.Unmarshal(doc.Rate, &rate) == nil && rate > 0 {
+		e.SampleRate = rate
 	}
 	m := doc.Metadata
 	if m.Name != "" {
@@ -638,7 +659,11 @@ func (e Entry) Block(id string) dsp.Block {
 
 // IncludeSaved refreshes just the published file without rescanning model files.
 func (c *Catalog) IncludeSaved(filename string) error {
-	path := filepath.Join(c.Dir, filename)
+	dir, err := assetpath.Clean(c.Dir)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, filename)
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err

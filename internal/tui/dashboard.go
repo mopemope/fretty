@@ -52,7 +52,10 @@ func (p panel) toneDownLabel(space int) string {
 func (p panel) playingFrame(w int, state string) (header, footer, reset, reason string) {
 	title := "FRETTY  Amp"
 	if p.page != 0 {
-		title = p.screenName() + " e Next"
+		title = p.screenName()
+		if p.fxView != fxPedalboard {
+			title += " e Next"
+		}
 	}
 	mode := ""
 	if p.hasEffects {
@@ -67,7 +70,9 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 	footer = "m Mute q Quit"
 	if p.playingView() {
 		title = "PLAY"
-		footer += " Esc Back"
+		if p.canHelp() {
+			footer += " Esc Back"
+		}
 		if p.canRecord() && !p.take.Busy() && !p.muted && p.height <= 12 {
 			footer += " v Record"
 		}
@@ -112,7 +117,7 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 	if p.muted {
 		if ansi.StringWidth(footer+" u Unmute") <= w {
 			footer = strings.Replace(footer, "m Mute", "m Mute u Unmute", 1)
-		} else if p.page != 0 || p.playingView() && p.ampUnsaved() {
+		} else if p.canHelp() && (p.page != 0 || p.playingView() && p.ampUnsaved()) {
 			footer = "m Mute u Unmute q Quit Esc Back ?"
 			if p.playingView() {
 				footer = "m Mute u Unmute q Quit Esc ? Help"
@@ -205,7 +210,11 @@ func (p panel) bypassKey() string {
 	if p.page != 0 {
 		return "b"
 	}
-	return p.display.bound("b")
+	key := p.display.bound("b")
+	if p.browser != nil && p.browser.session.Return != nil && (key == "y" || key == "n") {
+		return "b" // Keep and Revert take priority during Library preview.
+	}
+	return key
 }
 func (p panel) bypassAction() string {
 	if !p.controls.Bypassed() {
@@ -242,6 +251,21 @@ func (p panel) soundStatus() (trim, cab string) {
 	return trim, cab
 }
 
+// Use the held peak so silence between notes doesn't reset the guide.
+func (p panel) dryGuide() string {
+	if !p.muted || p.latest == nil || p.hasEffects || p.demoTick != nil || p.clipHint() != "" {
+		return ""
+	}
+	switch inputLevel(p.held.Input) {
+	case "Hot":
+		return "PRE hot · check interface gain"
+	case "OK":
+		return "PRE detected · u Unmute"
+	default:
+		return "Check PRE while muted"
+	}
+}
+
 func (p panel) ampControls(w int, reset string) (model, summary string, loads, keys []string) {
 	var load string
 	label := "MODEL   "
@@ -254,6 +278,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 	model = label + p.name
 	if p.amp != nil && !p.hasEffects {
 		model = "Dry · BYPASS"
+		if guide := p.dryGuide(); guide != "" && !p.playingView() && !p.wideDashboard() {
+			model = "Dry · " + guide
+		}
 	}
 	if p.hasTones() && p.canNavigate() {
 		load = shortHelp(binding("o", "Tones"))
@@ -337,6 +364,9 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			}
 		}
 	}
+	if p.amp != nil && p.amp.Disabled != "" {
+		load = p.tonesLabel()
+	}
 	if load != "" && w >= 52 && ansi.StringWidth(load)+8 <= w {
 		load = "LOAD    " + load
 	}
@@ -399,7 +429,7 @@ func (p panel) ampControls(w int, reset string) (model, summary string, loads, k
 			keys = append(keys, "1→Enter Gate on/off")
 		}
 	}
-	if !p.stageMix.active && p.knob == 0 {
+	if p.canNavigate() && !p.stageMix.active && p.knob == 0 {
 		keys = append(keys, "F12 Play")
 	}
 	keys = packKeys(w, p.hints(keys)...)
@@ -469,6 +499,13 @@ func (p panel) playingLines(w int, state string) []string {
 	output := p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gainFocus, w)
 	clip := p.clipHint()
 	required := p.recordingLines(w)
+	if p.take.Pair && p.take.Err != nil && p.canHelp() && len(required) == 1 {
+		if ansi.StringWidth(required[0]+"  ? Details") <= w {
+			required[0] += "  ? Details"
+		} else {
+			required[0] += "  ?"
+		}
+	}
 	if p.demoTick != nil && p.page >= delayPage {
 		required = append(required, "Demo meters ignore FX")
 	}
@@ -836,6 +873,16 @@ func (p panel) playingLines(w int, state string) []string {
 				}
 				strip = []string{focus.Render(fmt.Sprintf("%s %+d dB · Trim %s", label, g.DB, on(g.Compensate)))}
 			}
+		case toneKnob(p.knob):
+			if i, multi := p.gainStage(); i >= 0 {
+				b := p.stageSettings().Blocks[i]
+				field, _ := ampField(&b, p.knob)
+				label := knobKeys[p.knob-1] + " " + knobNames[p.knob-1]
+				if multi {
+					label += fmt.Sprintf(" %d", i+1)
+				}
+				strip = []string{focus.Render(fmt.Sprintf("› %s  %+d dB  ←→ 1 dB", label, *field))}
+			}
 		case focused:
 			i := p.knob - 1
 			strip = []string{focus.Render(fmt.Sprintf("› %d %s  %s  ←→ 1 dB", p.knob, knobNames[i], p.knobs().value(knobIndex(p.knob))))}
@@ -865,6 +912,11 @@ func (p panel) playingLines(w int, state string) []string {
 		label := p.knobHeading()
 		if p.stageMix.active {
 			label = "STAGES"
+		} else if i, _ := p.gainStage(); i >= 0 && w < toneStripWidth {
+			const hint = "   Shift+P PRES  Shift+R RES"
+			if ansi.StringWidth(label+hint)+5 <= w {
+				label += hint
+			}
 		}
 		lines = append(lines, panelSection(label, w, focused))
 	}
@@ -874,7 +926,9 @@ func (p panel) playingLines(w int, state string) []string {
 		if p.outputSelected {
 			hint = "←→ Adjust guitar output level"
 		}
-		if p.amp != nil && !p.hasEffects && p.canNavigate() && p.amp.Disabled == "" {
+		if p.dryGuide() != "" && p.held.Input == 0 {
+			hint = "Play softly with the output muted"
+		} else if p.amp != nil && !p.hasEffects && p.canNavigate() && p.amp.Disabled == "" {
 			hint = p.hint("o Tones → Choose a NAM → Enter")
 		}
 		levels = append(levels, hint)
@@ -893,6 +947,12 @@ func (p panel) playingLines(w int, state string) []string {
 	if p.page != 0 {
 		if p.page >= delayPage {
 			fields = p.fxRows(w, room+1)
+			// On very short screens use the hint row. Never displace an edit warning.
+			if (room < 1 || p.page == compressorPage && room < 2) && p.editNotice == "" {
+				if line := p.fxLevelLine(p.stageSettings().FX, w); line != "" {
+					output = line
+				}
+			}
 		} else {
 			fields = p.editRows(w, room+1)
 		}

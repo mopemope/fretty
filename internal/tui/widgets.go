@@ -129,6 +129,26 @@ func shortHelp(bindings ...key.Binding) string {
 // during normal edits and keep the byte limit independent of rune width.
 type fieldInput struct{ model textinput.Model }
 
+// Scene, song and Practice section names share a byte limit. Reject a
+// paste as a unit and explain why the field didn't change.
+func (f *fieldInput) editName(value string, msg tea.Msg) (string, string) {
+	const limit = 96
+	var text string
+	switch e := msg.(type) {
+	case tea.PasteMsg:
+		text = e.Content
+	case tea.KeyPressMsg:
+		text = e.Text
+	}
+	if len(value)+len(text) > limit {
+		return value, "Name too long · max 96 bytes"
+	}
+	if strings.IndexFunc(text, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return value, "Use a single printable line"
+	}
+	return f.edit(value, msg, limit), ""
+}
+
 func (f *fieldInput) edit(value string, msg tea.Msg, limit int) string {
 	if !f.model.Focused() {
 		f.model = textinput.New()

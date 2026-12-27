@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/toneplan"
 )
@@ -27,11 +28,15 @@ func describePreset(p config.Preset) []string {
 	lines := []string{fmt.Sprintf("%q  IN %+d / OUT %+d dB", p.Name, p.InputDB, p.OutputDB),
 		fmt.Sprintf("Final EQ %+d / %+d / %+d dB  DC %t", r.Master.Bass, r.Master.Middle, r.Master.Treble, r.Master.DC),
 		fmt.Sprintf("Gate %t  Pitch %+d  Mixer %t", r.Gate.Enabled, r.Pitch.Semitones, r.Mixer != nil)}
+	lines = append(lines, proposalFXDetails(r, 80)...)
 	for _, b := range r.Blocks {
 		lines = append(lines, fmt.Sprintf("%s %q %q  IN %+d OUT %+d Mix %.2f bypass %t", b.Kind, b.Role, filepath.Base(b.File), b.InDB, b.OutDB, b.Mix, b.Bypass),
 			fmt.Sprintf("Author %q Source %q Terms %q", b.Author, b.Source, b.License), "SHA256 "+b.SHA256)
 		if b.Calibrate || b.SendCalibrated || b.Normalize {
 			lines = append(lines, fmt.Sprintf("Input cal %t Send cal %t Normalize %t", b.Calibrate, b.SendCalibrated, b.Normalize))
+		}
+		if b.AmpTone != (dsp.AmpTone{}) {
+			lines = append(lines, fmt.Sprintf("Presence %+d dB  Resonance %+d dB", b.AmpTone.Presence, b.AmpTone.Resonance))
 		}
 		for _, band := range b.EQ.Bands {
 			if band.Enabled {
@@ -142,6 +147,8 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 			reason = fmt.Sprintf("%s %+d dB (now %+d dB)", label, step.Delta, value)
 		case s.Style != "":
 			reason = s.Style + " / " + s.Variant
+		case s.Version == 4:
+			reason = "Custom gain, EQ, Gate and FX"
 		case s.Version == 3:
 			reason = "Custom gain, EQ and Gate"
 		case s.Bass != 0:
@@ -187,8 +194,9 @@ func proposalLosses(base, next config.Preset) []string {
 	}
 	// The first input gain is already compared in the summary. All other
 	// stage gains, mix, bypass, normalization and band settings are reset.
-	var eq, normalize, bypass, mix, gain bool
+	var eq, normalize, bypass, mix, gain, tone bool
 	for i, block := range old.Blocks {
+		tone = tone || block.AmpTone != (dsp.AmpTone{})
 		normalize = normalize || block.Normalize
 		bypass = bypass || block.Bypass
 		mix = mix || block.Mix != 1
@@ -196,6 +204,9 @@ func proposalLosses(base, next config.Preset) []string {
 		for _, band := range block.EQ.Bands {
 			eq = eq || band.Enabled
 		}
+	}
+	if tone {
+		lost = append(lost, "Presence / Resonance")
 	}
 	if eq {
 		lost = append(lost, "Stage EQ")

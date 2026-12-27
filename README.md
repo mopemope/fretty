@@ -4,7 +4,7 @@ English · [日本語](README.ja.md)
 
 **Experimental guitar amp for Linux.** Play through a local Neural Amp Modeler (NAM) capture, build a Rig in the terminal and watch input and output peaks. Supply your own NAM files and any impulse responses (IRs) you want to use. The silent demo and dry input need neither.
 
-[Silent demo](#try-without-audio) · [Install](#install-on-linux) · [Connect your guitar](#play-through-your-own-hardware) · [Guides](#guides) · [Troubleshooting](#troubleshooting)
+[Silent demo](#try-without-audio) · [Install](#install-on-linux) · [Connect your guitar](#play-through-your-own-hardware) · [Commands by task](docs/commands.md) · [Guides](#guides) · [Troubleshooting](#troubleshooting)
 
 ![FretTTY silent demo showing the Sunset Crunch pedal, amp and cab, Gate, GAIN and EQ, level meters and shortcuts](docs/images/amp-demo.png)
 
@@ -23,6 +23,7 @@ The demo uses synthetic input and never opens an audio device. It starts muted. 
 | Try it in the demo | Default keys |
 |---|---|
 | Choose a fictional tone | `o`, then ↑/↓ and Enter |
+| Shape [Presence and Resonance](docs/amp.md#presence-and-resonance) | Shift+P or Shift+R, then ←/→ for 1 dB steps |
 | Adjust [amp GAIN](docs/amp.md#amp-gain) | `2`, then ←/→ for less or more drive. Enter toggles level trim. |
 | [Try delay, compression and chorus](docs/demo.md#try-fx) | F5 cycles effects. Space toggles the selected effect from any row. |
 | Set the input gain to −3 dB | `m` to mute, ↑ to select INPUT, `=`, type `-3`, then Enter |
@@ -61,7 +62,7 @@ Run `fretty doctor` or `fretty doctor --file PATH` to inspect the build, config,
 
 Run `fretty config setup` for first use or to change devices. It lists devices without changing system defaults or starting playback.
 
-1. Choose **Audio input**, **Input channel** and **Stereo output**. Press Enter to keep the **[current]** choice. To change it, or if there is no current choice, type a number and press Enter. **Channel 1** saves `input_channel = 0`.
+1. Choose **Audio input**, **Input channel** and **Stereo output**. Use ↑/↓ to change the number or type it directly, then press Enter. Enter alone keeps the **[current]** choice when available. **Channel 1** saves `input_channel = 0`.
 2. In **Review & save**, verify the devices and file path. Press Enter to save, `b` then Enter to choose again, or Esc or Ctrl+C to cancel.
 
 First use creates a private BYPASS configuration at 48 kHz with 128-frame blocks. Subsequent runs update only the device names and input channel in your user `config.toml`, preserving models, calibration, comments and all other settings. After changing inputs, check that any saved `auto_nam_dbu` still matches the input and gain. Setup leaves system files and symlinks untouched.
@@ -96,7 +97,7 @@ In `[audio]`, set `room_percent = 8` for a short stereo room without an IR file.
 
 For automatic NAM input trim, set `auto_nam_dbu` in the same section to the measured analog level in dBu that reaches digital full scale at your current interface gain (−40 to +40). Omit it if unknown. A guitar peak in dBFS cannot supply this value. Check the startup trim while muted. A nonzero first-stage IN overrides auto trim. Returning IN to 0 dB restores it, which can change volume substantially. Mute before switching between manual and automatic IN. See [calibration rules](docs/architecture.md#live-guitar-processing).
 
-Both options apply to live input only. They leave Rig files, riff comparisons and offline renders unchanged.
+The room effect is for live input only. The [offline Rig comparison and sound check](docs/rig.md#compare-rigs-and-nam-oversampling) also use `auto_nam_dbu`. Neither setting changes saved Rig files.
 
 After the [hardware checks](#every-time-you-play), the standalone `fretty nam` player now tries **2×** before opening the stream. Use `fretty nam --oversample 1` to keep the original processing and skip this timing probe. The TUI still starts at 1× so you can edit tones.
 
@@ -112,20 +113,27 @@ Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative 
 
 ## Guides
 
+Start with the [command guide](docs/commands.md) to choose between silent editing, live input and playback. Run `fretty help tui` for the exact option order or `fretty help rig compare` for one subcommand.
+
 | I want to… | Guide |
 |---|---|
 | Practice without hardware | [Silent demo exercises](docs/demo.md) |
+| Set up a startup sound | [Configuration and Presets](docs/configuration.md#write-a-preset) · [Line controls for bypass and NAM](docs/commands.md#line-controls) |
+| Check model size and sample rate | [Offline NAM checks](docs/models.md#check-a-capture-offline) |
 | Try or keep a capture | [My Tones](docs/models.md) |
 | Learn from blind A/B choices | [Personal Tone Profile](docs/playing.md#personal-tone-profile) · `fretty profile show` |
-| Compare saved Rigs on your playing | [Shift+V for dry recording, reamp loops, loudness matching and blind A/B](docs/playing.md#reamp-a-di) |
+| Compare saved Rigs on your playing | [`fretty recording compare` for offline measurements, reamp loops and blind A/B](docs/playing.md#reamp-a-di) |
 | Add delay, compression or chorus | **F5** from Amp with a Rig or NAM · [FX controls](docs/amp.md#digital-delay-compressor-and-chorus) |
 | Practice with a local backing track | **Ctrl+P** in Amp or Play · [A–B loops, speed and count-in](docs/practice.md) |
 | Tune while muted | **t** opens the [tuner](docs/playing.md#tuner). Pluck one string and wait for **◆ OK**. |
 | Set tempo or record | [Click and drums](docs/playing.md#click) · [Recording](docs/playing.md#recording) with **v** for stereo or **Alt+V** for stereo and DI together |
 | Change the signal chain or save a sound | [Amp controls](docs/amp.md) · [Save a Rig](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
+| Route parallel stages or change pitch | [Library stage keys](docs/rig.md#stage-roles-and-routing) · [Branch mixer](docs/branch-mixer.md) · [Room IR](docs/room-ir.md) · [Pitch shift](docs/pitch-shift.md) |
 | Match gain and EQ to a target | [Tone matching](docs/tone.md#tone-matching) · [Reference WAV](docs/tone.md#match-a-reference-wav) |
 | Find similar local NAMs | [Library F9](docs/rig.md#find-similar-nams) · [CLI and MCP](docs/tone.md#find-similar-local-nams) |
-| Manage Rigs or use footswitches | [Rig Library](docs/rig.md) · [Scenes and setlists](docs/performance.md) · [MIDI](docs/midi.md) |
+| Manage Rigs or use footswitches | [Rig Library](docs/rig.md) · [MIDI Learn](docs/midi.md#midi-learn) |
+| Switch sounds during a set | With a [live Rig and Library](docs/rig.md#files-and-playback), use **F6** for [Show](docs/performance.md), **F7–F9** for scenes and **Ctrl+←/→** for songs. |
+| Check or move a Show offline | [`fretty show check --all`](docs/performance.md#check-every-saved-reference) · [Transfer a Show and Rig slots](docs/performance.md#transfer-a-show) |
 | Compare amps on your own playing | [Select a private DI for MCP](docs/tone.md#compare-on-my-playing) |
 | Plan a tone with AI | [AI and MCP](docs/tone.md) · [OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | Investigate performance or contribute | [Diagnostics and benchmarks](docs/bench.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) |

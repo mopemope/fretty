@@ -7,26 +7,29 @@ import (
 	"time"
 
 	"github.com/mopemope/fretty/internal/config"
+	logdata "github.com/mopemope/fretty/internal/diagnostics"
 )
 
 // All timestamps use one monotonic origin across device restarts.
 // No model, preset or device identifiers are retained.
 type libraryReport struct {
-	Version         int             `json:"version"`
-	Mode            string          `json:"mode"`
-	Started         time.Time       `json:"started_at"`
-	Requested       int             `json:"requested_frames"`
-	Streams         []*streamReport `json:"streams"`
-	Dropped         uint64          `json:"streams_dropped"`
-	SwitchesDropped uint64          `json:"switches_dropped"`
-	SetupError      string          `json:"setup_error,omitempty"`
-	Quality         string          `json:"quality,omitempty"`
-	Oversample      bool            `json:"requested_2x"`
+	Timeline        *logdata.Timeline `json:"timeline"`
+	Version         int               `json:"version"`
+	Mode            string            `json:"mode"`
+	Started         time.Time         `json:"started_at"`
+	Requested       int               `json:"requested_frames"`
+	Streams         []*streamReport   `json:"streams"`
+	Dropped         uint64            `json:"streams_dropped"`
+	SwitchesDropped uint64            `json:"switches_dropped"`
+	SetupError      string            `json:"setup_error,omitempty"`
+	Quality         string            `json:"quality,omitempty"`
+	Oversample      bool              `json:"requested_2x"`
 	remaining       int
 	awaitingRestart *streamReport
 }
 
 type streamReport struct {
+	States    stateReport     `json:"states"`
 	Factor    int             `json:"nam_factor,omitempty"`
 	Delay     int             `json:"nam_delay_samples"`
 	Closing   time.Duration   `json:"closing_at_ns,omitempty"`
@@ -49,12 +52,12 @@ func newLibraryReport(cfg config.Config) *libraryReport {
 	if quality == "2" {
 		quality = ""
 	}
-	return &libraryReport{Version: 4, Mode: "library", Quality: quality, Oversample: cfg.Oversample == "2", Started: time.Now(), Requested: cfg.Audio.BlockFrames,
+	return &libraryReport{Version: 6, Timeline: logdata.NewTimeline(), Mode: "library", Quality: quality, Oversample: cfg.Oversample == "2", Started: time.Now(), Requested: cfg.Audio.BlockFrames,
 		Streams: make([]*streamReport, 0, 64), remaining: 128}
 }
 
 func (l *libraryReport) stream(cfg config.Config) *diagnostics {
-	d := newDiagnostics(cfg, true)
+	d := newStreamDiagnostics(cfg, true, l.Timeline, uint64(len(l.Streams))+l.Dropped+1)
 	d.now = func() time.Duration { return time.Since(l.Started) }
 	s := &streamReport{Switches: []*switchRecord{}}
 	d.live = s
@@ -86,14 +89,14 @@ func (l *libraryReport) request(d *diagnostics) func(context.Context, bool) cont
 
 // Data owns the counters until stream.close joins it. An untracked fade
 // after the detail cap must not contaminate the steady-path sample.
-func (d *diagnostics) recordLibrary(obs fadeObservation, start, end time.Duration, n uint32, cpuStart, cpuEnd time.Duration) {
+func (d *diagnostics) recordLibrary(obs fadeObservation, start, end time.Duration, n uint32, sample *threadSample) {
 	s := d.live
 	if !obs.pending {
-		s.Regular.Thread.observe(cpuStart, cpuEnd, end-start, s.Regular.Max, budget(n))
+		s.Regular.Thread.observe(sample, s.Regular.Max)
 		s.Regular.add(start, end, n, d.previous, d.previousFrames)
 	} else if obs.trace != nil {
 		r := &obs.trace.record
-		r.Load.Thread.observe(cpuStart, cpuEnd, end-start, r.Load.Max, budget(n))
+		r.Load.Thread.observe(sample, r.Load.Max)
 		r.Load.add(start, end, n, d.previous, d.previousFrames)
 		if obs.fading && r.FadeStart == 0 {
 			r.FadeStart = start
@@ -105,8 +108,6 @@ func (d *diagnostics) recordLibrary(obs fadeObservation, start, end time.Duratio
 			r.Abort = obs.abort
 		}
 	}
-	d.Count++
-	d.previous, d.previousFrames = start, n
 }
 
 func (l *blockLoad) finish() {
@@ -124,13 +125,19 @@ func (l *libraryReport) finishStream(d *diagnostics, restart bool) {
 	if restart && s.Closing != 0 && l.Dropped == 0 {
 		l.awaitingRestart = s
 	}
-	s.Closed = d.now()
+	s.Closed = max(d.closedAt, d.fault.At)
+	if d.closedAt == 0 {
+		// Startup can fail before there is a device to tear down.
+		s.Closed = d.now()
+	}
+	l.Timeline.End = s.Closed
 	s.Input, s.Output = d.InputPeriod, d.OutputPeriod
 	if d.fault.Kind != "" {
 		s.Fault = &d.fault
 	}
 	s.Restart = restart
 	s.Regular.finish()
+	s.States = d.stateSummary()
 	for _, t := range s.traces {
 		r := &t.record
 		r.Load.finish()

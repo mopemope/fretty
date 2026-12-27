@@ -31,7 +31,15 @@ func (p *panel) goPage(page int) {
 		p.stopRecording()
 	}
 	p.stageMix = stageMixFocus{}
+	if p.page >= delayPage {
+		p.fxFields[p.page-delayPage] = p.field
+	}
 	p.page, p.field = page, 0
+	if page >= delayPage {
+		p.field = p.fxFields[page-delayPage]
+	} else {
+		p.fxFields = [len(fxNames)]int{}
+	}
 	p.fxView = fxNormal
 	p.editNotice = ""
 }
@@ -47,7 +55,10 @@ func (p *panel) editKey(key string) bool {
 	}
 	switch key {
 	case "a":
-		e.editNotice = "Gain A/B on Amp · Esc Back"
+		e.editNotice = "Gain A/B on Amp"
+		if p.canGoBack() {
+			e.editNotice += " · Esc Back"
+		}
 		return true
 	case "0":
 		if e.page >= delayPage {
@@ -290,21 +301,28 @@ func (p panel) renderEdit(w int) (stage, summary, detail, keys string) {
 		}
 	} else if e.page < delayPage {
 		stage = page + " All"
+		if e.page == 2 && e.field == 2 && v.Gate.Hold < 3 {
+			detail = "Low notes break up? Try Hold 3–5 ms"
+		}
 	} else {
 		stage = p.fxComparisonLine(w, v.FX)
-		keys = "F5 Next  Space On/Off  ↑↓ Select"
-		if w < 44 {
-			keys = "F5 Next  Space On/Off  ↑↓"
-		}
+		const switches = "F5 Next  1–3 FX  Space On/Off  "
+		short, full := "↑↓", "↑↓ Select"
+		numbers := ""
 		if !e.syncedTime(v.FX) {
-			if w < 44 {
-				keys += "  ←→"
-			} else {
-				keys += "  ←→ Change"
+			short += " ←→"
+			full += "  ←→ Change"
+			const hint = "  = Value  0 Default"
+			if _, ok := e.fxScale(v.FX); ok && ansi.StringWidth(switches+short+hint) <= w {
+				numbers = hint
 			}
-			if _, ok := e.fxScale(v.FX); ok && w >= 63 {
-				keys += "  = Value  0 Default"
-			}
+		}
+		keys = switches + full + numbers
+		if ansi.StringWidth(keys) > w {
+			keys = switches + short + numbers
+		}
+		if ansi.StringWidth(keys+"  Shift+B Board") <= w {
+			keys += "  Shift+B Board"
 		}
 		detail = e.fxHint(v.FX)
 	}

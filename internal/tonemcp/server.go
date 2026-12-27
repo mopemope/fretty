@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/mopemope/fretty/internal/toneplan"
 )
@@ -33,6 +34,7 @@ type executeFunc func(context.Context, string, []byte) toneplan.Result
 type event struct {
 	line   []byte
 	result *toneplan.Result
+	commit func() toneplan.Result
 	err    error
 }
 
@@ -58,8 +60,9 @@ func serve(in io.ReadCloser, out io.Writer, allowStage bool, execute executeFunc
 }
 
 type Options struct {
-	Stage, DI, Profile bool
-	Reference          *toneplan.Reference
+	Stage, DI, Profile, Songs bool
+	SelectedReference         bool
+	Reference                 *toneplan.Reference
 }
 
 func ServeWithOptions(in io.ReadCloser, out io.Writer, opts Options) error {
@@ -78,6 +81,9 @@ func serveOptions(in io.ReadCloser, out io.Writer, opts Options, execute execute
 			return e.err
 		}
 		if e.result != nil {
+			if e.commit != nil {
+				*e.result = e.commit()
+			}
 			if s.stage {
 				e.result.Stage()
 			}
@@ -116,7 +122,7 @@ func (s *session) read(ctx context.Context, in io.Reader) {
 }
 
 func (s *session) toolReply(id any, r toneplan.Result) error {
-	r = r.CheckDI()
+	r = r.CheckReference().CheckDI()
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -232,7 +238,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			version = init.Version
 		}
 		s.initialized = true
-		return s.reply(id, "result", object{"protocolVersion": version, "capabilities": object{"tools": object{}, "prompts": object{}}, "serverInfo": object{"name": "fretty", "version": "1"}})
+		return s.reply(id, "result", object{"protocolVersion": version, "instructions": sessionInstructions(s.options), "capabilities": object{"tools": object{}, "prompts": object{}}, "serverInfo": object{"name": "fretty", "version": "1"}})
 	}
 	if !s.ready {
 		return s.fail(id, -32002, "Not initialized")
@@ -247,13 +253,16 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			Meta      jsontext.Value `json:"_meta"`
 		}
 		if json.Unmarshal(req.Params, &p, json.RejectUnknownMembers(true)) != nil ||
-			p.Meta != nil && p.Meta.Kind() != '{' ||
-			p.Arguments != nil && (p.Arguments.Kind() != '{' || json.Unmarshal(p.Arguments, &struct{}{}, json.RejectUnknownMembers(true)) != nil) {
+			p.Meta != nil && p.Meta.Kind() != '{' {
 			return s.fail(id, -32602, "Invalid params")
 		}
 		for _, prompt := range sessionPrompts(s.options) {
 			if prompt.Name == p.Name {
-				message := object{"role": "user", "content": object{"type": "text", "text": prompt.text}}
+				text, ok := prompt.message(p.Arguments)
+				if !ok {
+					return s.fail(id, -32602, "Invalid params")
+				}
+				message := object{"role": "user", "content": object{"type": "text", "text": text}}
 				return s.reply(id, "result", object{"description": prompt.Description, "messages": []object{message}})
 			}
 		}
@@ -284,8 +293,13 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			s.active, s.stage = id, t.stage
 			go func() {
 				var r toneplan.Result
-				if s.options.Reference != nil && t.operation == "match_wav" {
-					r = s.options.Reference.Match(ctx, p.Args)
+				var commit func() toneplan.Result
+				if s.options.Songs && strings.HasPrefix(t.operation, "song_") {
+					r, commit = toneplan.PrepareSong(ctx, t.operation, p.Args)
+				} else if s.options.SelectedReference && t.operation == "reference" {
+					r = toneplan.ReferenceStatus(p.Args)
+				} else if (s.options.Reference != nil || s.options.SelectedReference) && t.operation == "match_wav" {
+					r = s.options.Reference.MatchWAV(ctx, p.Args, s.options.DI)
 				} else if s.options.Profile && t.operation == "profile" {
 					r = toneplan.ProfileResult(p.Args)
 				} else if s.options.DI && (t.operation == "di_analyze" || t.operation == "di_evaluate" || t.operation == "di_match") {
@@ -294,7 +308,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 					r = s.execute(ctx, t.operation, p.Args)
 				}
 				select {
-				case s.events <- event{result: &r}:
+				case s.events <- event{result: &r, commit: commit}:
 				case <-ctx.Done():
 				}
 			}()

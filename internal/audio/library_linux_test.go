@@ -222,6 +222,9 @@ func nullLibrary(t *testing.T, mode string) {
 			if live && key == "q" && !bytes.Contains([]byte(frame), []byte("y Keep / n Revert")) {
 				t.Fatalf("not preview %q", frame)
 			}
+			if mode == "restart" {
+				key = "\x0f" + key // Ctrl+O on every stream
+			}
 			if _, err := keys.WriteString(key); err != nil {
 				t.Fatal(err)
 			}
@@ -284,10 +287,13 @@ func nullLibrary(t *testing.T, mode string) {
 		t.Fatal(summary.String())
 	}
 	var log libraryReport
-	if err := json.Unmarshal(raw, &log); err != nil || log.Version != 4 || log.Mode != "library" || len(log.Streams) != starts {
+	if err := json.Unmarshal(raw, &log); err != nil || log.Version != 6 || log.Mode != "library" || len(log.Streams) != starts {
 		t.Fatal(err, string(raw))
 	}
 	for i, s := range log.Streams {
+		if mode == "restart" && (len(log.Timeline.Markers) != starts || log.Timeline.Markers[i].Stream != uint64(i+1)) {
+			t.Fatal("missing marker after restart", log.Timeline.Markers)
+		}
 		if s.Started == 0 || s.Closed < s.Started || s.Restart != (i < starts-1) || i > 0 && s.Open < log.Streams[i-1].Closed || s.Fault != nil {
 			t.Fatal(string(raw))
 		}

@@ -15,6 +15,7 @@ import (
 
 type ampSaved struct {
 	saved config.Preset
+	edit  dsp.Edit
 	owner *chooser
 	file  string
 	err   error
@@ -203,6 +204,7 @@ func (p panel) saveRigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	preset := p.ampSnapshot()
+	edit := p.controls.Settings()
 	preset.Name = name
 	dir, overwrite := p.rigDestination(), c.overwrite
 	if dir == "" && !overwrite {
@@ -212,7 +214,7 @@ func (p panel) saveRigKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	c.loading, c.editing = true, ""
 	return p, func() tea.Msg {
 		saved, err := library.SaveAmpRig(dir, file, preset, overwrite)
-		return ampSaved{owner: c, file: file, saved: saved, err: err}
+		return ampSaved{owner: c, file: file, saved: saved, edit: edit, err: err}
 	}
 }
 
@@ -223,6 +225,7 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 	}
 	if msg.err != nil {
 		c.loading, c.status = false, "Save failed · "+msg.err.Error()
+		c.changes = p.saveChanges()
 		if !c.overwrite {
 			c.editing = "Name"
 		}
@@ -238,15 +241,25 @@ func (p panel) finishAmpSave(msg ampSaved) (tea.Model, tea.Cmd) {
 			p.browser.original = msg.saved
 		}
 	}
-	p.markAmpClean()
+	// A momentary MIDI control can be released while the write is in
+	// flight. Only the snapshot submitted to the worker was saved.
+	p.chainChanged = false
+	p.baseline = &ampBaseline{
+		input: msg.saved.InputDB, output: msg.saved.OutputDB, memory: msg.saved.GainMemory,
+		edit: msg.edit, rig: msg.saved.Rig,
+	}
 	p.saveNotice = "Saved " + cleanLabel(msg.file)
 	if c.overwrite {
 		p.saveNotice += " · Updated"
 	} else {
 		p.saveNotice += " · New Rig"
 	}
-	p.successNotice(p.saveNotice)
 	p.closeChooser()
+	if p.ampUnsaved() {
+		p.successNotice("Rig saved · newer edits unsaved")
+		return p, nil
+	}
+	p.successNotice(p.saveNotice)
 	return p.resumeAfterSave(c.afterSave)
 }
 

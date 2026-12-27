@@ -43,23 +43,39 @@ func threadPolicy() (string, int32) {
 	return "unknown", 0
 }
 
-func (l *threadLoad) observe(start, end, elapsed, peak, period time.Duration) {
-	if elapsed > peak {
+// A block can set both a state peak and a session or transition peak.
+// Validate its CPU pair once and query the scheduler at most once.
+type threadSample struct {
+	elapsed, period time.Duration
+	peak            peakThread
+}
+
+func sampleThread(start, end, elapsed, period time.Duration) threadSample {
+	cpu := time.Duration(-1)
+	if start >= 0 && end >= start && end-start <= elapsed {
+		cpu = end - start
+	}
+	return threadSample{elapsed, period, peakThread{CPU: cpu}}
+}
+
+func (l *threadLoad) observe(sample *threadSample, peak time.Duration) {
+	if sample.elapsed > peak {
 		l.Peak = peakThread{}
 	}
-	if start < 0 || end < start || end-start > elapsed {
+	if sample.peak.CPU < 0 {
 		return
 	}
-	cpu := end - start
 	l.Samples++
-	if elapsed > period/2 {
+	if sample.elapsed > sample.period/2 {
 		l.OverHalf++
 	}
-	if elapsed > period && cpu < period/2 {
+	if sample.elapsed > sample.period && sample.peak.CPU < sample.period/2 {
 		l.LowCPUOver++
 	}
-	if elapsed > peak {
-		l.Peak.CPU = cpu
-		l.Peak.Policy, l.Peak.Priority = threadPolicy()
+	if sample.elapsed > peak {
+		if sample.peak.Policy == "" {
+			sample.peak.Policy, sample.peak.Priority = threadPolicy()
+		}
+		l.Peak = sample.peak
 	}
 }

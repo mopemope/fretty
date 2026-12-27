@@ -18,6 +18,25 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
+func TestSetupEscapeTimeout(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	// A lone Escape cancels while the other end is still connected.
+	if _, err := w.WriteString("\x1b"); err != nil {
+		t.Fatal(err)
+	}
+	timer := time.AfterFunc(3*time.Second, func() { r.Close() })
+	defer timer.Stop()
+	devices := []setupDevice{{Name: "one", Channels: 2}}
+	if _, err := setupWizard(r, io.Discard, config.Setup{}, devices, devices); !errors.Is(err, errSetupCanceled) {
+		t.Fatal(err)
+	}
+}
+
 func TestSetupTerminalWithoutPlayback(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_DIRS", t.TempDir())
@@ -69,7 +88,7 @@ func TestSetupTerminalWithoutPlayback(t *testing.T) {
 	*) exit 2 ;;
 esac`)
 	// Blank input cannot select the sole source or sink. Channel 3 is invalid.
-	for i, keys := range []string{"\n1\n3\n2\n\n1\n\x1b\n", "1\n1\n1\nb\n1\n2\n1\n\n"} {
+	for i, keys := range []string{"\n1\n3\n2\n\n1\n\x1b\n", "1\n1\n1\nb\n\x1b[B\n\x1bOA\n1\n\n"} {
 		if _, err := master.WriteString(keys); err != nil {
 			t.Fatal(err)
 		}

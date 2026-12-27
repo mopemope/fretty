@@ -126,6 +126,8 @@ func (d *saveChanges) stage(n int, a, b dsp.BlockEdit) {
 	}
 	prefix := fmt.Sprintf("S%d ", n)
 	d.add(prefix+"Bypass", on(a.Bypass), on(b.Bypass))
+	d.db(prefix+"Presence", a.AmpTone.Presence, b.AmpTone.Presence)
+	d.db(prefix+"Resonance", a.AmpTone.Resonance, b.AmpTone.Resonance)
 	d.db(prefix+"In", a.InDB, b.InDB)
 	d.db(prefix+"Out", a.OutDB, b.OutDB)
 	mix := func(v float32) string { return fmt.Sprintf("%.2f%%", v*100) }

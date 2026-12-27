@@ -1,9 +1,12 @@
 package dsp
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 )
 
@@ -33,49 +36,114 @@ func decodeWave(w []byte, limit int) ([][]float32, error) {
 }
 
 func decodeSamples(w []byte, limit int, di bool) ([][]float32, error) {
-	return readWave(w, limit, di, nil)
+	return readWave(bytes.NewReader(w), len(w), limit, di, nil)
 }
 
 // DecodeBacking accepts CD-rate tracks as well as native-rate WAVs.
 // Keep the exact sample rate and channel constraints of IRs and DI.
 func DecodeBacking(w []byte, seconds int) ([][]float32, int, error) {
+	return DecodeBackingReader(bytes.NewReader(w), len(w), seconds)
+}
+
+// DecodeBackingReader decodes a bounded, known-size WAV in blocks. Consume
+// metadata and padding too so a caller can hash the original byte stream.
+func DecodeBackingReader(r io.Reader, size, seconds int) ([][]float32, int, error) {
 	var rate int
-	planes, err := readWave(w, seconds, false, &rate)
+	planes, err := readWave(r, size, seconds, false, &rate)
 	if err != nil {
 		return nil, 0, fmt.Errorf("Use 44.1/48 kHz WAV up to %ds", seconds)
 	}
 	return planes, rate, nil
 }
 
-func readWave(w []byte, limit int, di bool, backingRate *int) ([][]float32, error) {
+func readWave(r io.Reader, size, limit int, di bool, backingRate *int) ([][]float32, error) {
+	var planes [][]float32
+	err := walkWave(r, size, func(format []byte, n int) error {
+		var err error
+		planes, err = readWaveData(r, format, n, limit, di, backingRate)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return planes, nil
+}
+
+// WaveSampleRate inspects the container only. A matching rate does not
+// replace format, sample and length validation on load.
+func WaveSampleRate(data []byte) uint32 {
+	r := bytes.NewReader(data)
+	var rate uint32
+	err := walkWave(r, len(data), func(format []byte, n int) error {
+		if len(format) < 16 {
+			return errWave
+		}
+		rate = binary.LittleEndian.Uint32(format[4:])
+		_, err := r.Seek(int64(n), io.SeekCurrent)
+		return err
+	})
+	if err != nil {
+		return 0
+	}
+	return rate
+}
+
+// visit consumes exactly the data chunk, excluding its padding.
+func walkWave(r io.Reader, size int, visit func([]byte, int) error) error {
 	le := binary.LittleEndian
-	if len(w) < 12 || string(w[:4]) != "RIFF" || string(w[8:12]) != "WAVE" || uint64(le.Uint32(w[4:])) != uint64(len(w)-8) {
-		return nil, errWave
+	var h [12]byte
+	if _, err := io.ReadFull(r, h[:]); err != nil || size < 12 || string(h[:4]) != "RIFF" || string(h[8:]) != "WAVE" || uint64(le.Uint32(h[4:])) != uint64(size-8) {
+		return errWave
 	}
-	var format, data []byte
-	for rest := w[12:]; len(rest) > 0; {
-		if len(rest) < 8 {
-			return nil, errWave
+	var format []byte
+	var found bool
+	for left := size - 12; left > 0; {
+		if left < 8 {
+			return errWave
 		}
-		n := uint64(le.Uint32(rest[4:]))
-		end := 8 + n + n%2
-		if end > uint64(len(rest)) {
-			return nil, errWave
+		if _, err := io.ReadFull(r, h[:8]); err != nil {
+			return errWave
 		}
-		switch string(rest[:4]) {
+		n := int64(le.Uint32(h[4:]))
+		if n+n%2 > int64(left-8) {
+			return errWave
+		}
+		left -= 8 + int(n+n%2)
+		skip := n % 2
+		switch string(h[:4]) {
 		case "fmt ":
-			if format != nil {
-				return nil, errWave
+			if format != nil || n > 40 {
+				return errWave
 			}
-			format = rest[8 : 8+n]
+			format = make([]byte, n)
+			if _, err := io.ReadFull(r, format); err != nil {
+				return errWave
+			}
 		case "data":
-			if data != nil || format == nil {
-				return nil, errWave
+			if found || format == nil {
+				return errWave
 			}
-			data = rest[8 : 8+n]
+			found = true
+			if err := visit(format, int(n)); err != nil {
+				return err
+			}
+		default:
+			skip += n
 		}
-		rest = rest[end:]
+		if skip > 0 {
+			if _, err := io.CopyN(io.Discard, r, skip); err != nil {
+				return errWave
+			}
+		}
 	}
+	if !found {
+		return errWave
+	}
+	return nil
+}
+
+func readWaveData(r io.Reader, format []byte, size, limit int, di bool, backingRate *int) ([][]float32, error) {
+	le := binary.LittleEndian
 	// Some recorders wrap even mono PCM24 in WAVE_FORMAT_EXTENSIBLE.
 	// Only accept full-width PCM/float subtypes for explicitly selected recordings.
 	var kind uint16
@@ -105,32 +173,41 @@ func readWave(w []byte, limit int, di bool, backingRate *int) ([][]float32, erro
 		*backingRate = int(rate)
 		limit *= int(rate)
 	}
-	if (channels != 1 && (di || channels != 2)) || (backingRate == nil && rate != 48000) || le.Uint32(format[8:]) != rate*uint32(stride) || int(le.Uint16(format[12:])) != stride || len(data) == 0 || len(data)%stride != 0 {
+	if (channels != 1 && (di || channels != 2)) || (backingRate == nil && rate != 48000) || le.Uint32(format[8:]) != rate*uint32(stride) || int(le.Uint16(format[12:])) != stride || size == 0 || size%stride != 0 {
 		return nil, errWave
 	}
-	if len(data)/stride > limit {
+	if size/stride > limit {
 		return nil, fmt.Errorf("IR exceeds %d samples per channel", limit)
 	}
-	frames := len(data) / stride
+	frames := size / stride
 	planes := make([][]float32, channels)
 	for c := range planes {
 		planes[c] = make([]float32, frames)
 	}
-	for i := range frames {
-		for _, taps := range planes {
-			switch width {
-			case 2:
-				taps[i] = float32(int16(le.Uint16(data))) / 32768
-			case 3:
-				taps[i] = float32(int32(data[0])|int32(data[1])<<8|int32(int8(data[2]))<<16) / 8388608
-			case 4:
-				taps[i] = math.Float32frombits(le.Uint32(data))
-				if !finite(taps[i]) {
-					return nil, errWave
-				}
-			}
-			data = data[width:]
+	raw := make([]byte, min(8192, frames)*stride)
+	for base := 0; base < frames; {
+		n := min(8192, frames-base)
+		data := raw[:n*stride]
+		if _, err := io.ReadFull(r, data); err != nil {
+			return nil, errWave
 		}
+		for i := base; i < base+n; i++ {
+			for _, taps := range planes {
+				switch width {
+				case 2:
+					taps[i] = float32(int16(le.Uint16(data))) / 32768
+				case 3:
+					taps[i] = float32(int32(data[0])|int32(data[1])<<8|int32(int8(data[2]))<<16) / 8388608
+				case 4:
+					taps[i] = math.Float32frombits(le.Uint32(data))
+					if !finite(taps[i]) {
+						return nil, errWave
+					}
+				}
+				data = data[width:]
+			}
+		}
+		base += n
 	}
 	return planes, nil
 }
@@ -256,17 +333,23 @@ func (f *fir) scalar(x []float32) {
 // ReadReference accepts a bounded native-rate clip for offline tone analysis.
 // Keep stereo channels separate so opposed signals cannot cancel.
 func ReadReference(path string) ([][]float32, error) {
+	planes, _, err := ReadReferenceWithDigest(path)
+	return planes, err
+}
+
+// ReadReferenceWithDigest pins exactly the bytes decoded for a local selection.
+func ReadReferenceWithDigest(path string) ([][]float32, [32]byte, error) {
 	const seconds = 30
 	invalid := errors.New("Use a 48 kHz mono or stereo WAV from 250 ms to 30 seconds (PCM16, PCM24 or float32)")
 	data, err := readAsset(path, 8*seconds*48000+65536, invalid)
 	if err != nil {
-		return nil, invalid
+		return nil, [32]byte{}, invalid
 	}
 	channels, rate, err := DecodeBacking(data, seconds)
 	if err != nil || rate != 48000 || len(channels[0]) < rate/4 {
-		return nil, invalid
+		return nil, [32]byte{}, invalid
 	}
-	return channels, nil
+	return channels, sha256.Sum256(data), nil
 }
 
 // ReadDI accepts an explicitly selected dry guitar take. Reject stereo

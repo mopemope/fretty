@@ -107,7 +107,7 @@ func TestLibrarySaveShowConflict(t *testing.T) {
 	second := b.Show
 	second.Bindings = append(second.Bindings, Binding{Action: "Delay", CC: 23})
 	for range 2 {
-		if err := b.SaveShow(second); !errors.Is(err, errStateChanged) || len(b.Show.Bindings) != 0 {
+		if err := b.SaveShow(second); !errors.Is(err, ErrStateChanged) || len(b.Show.Bindings) != 0 {
 			t.Fatal("stale save must fail without publishing the binding", err)
 		}
 	}
@@ -138,7 +138,7 @@ func TestLibrarySaveSlotConflict(t *testing.T) {
 	}
 	b.ToggleFavorite(saveTestIndex(t, b, "nam"))
 	for range 2 {
-		if err := saveTestFlush(b); !errors.Is(err, errStateChanged) || !b.selection.dirty {
+		if err := saveTestFlush(b); !errors.Is(err, ErrStateChanged) || !b.selection.dirty {
 			t.Fatal("stale selection must remain unsaved", err)
 		}
 	}
@@ -181,7 +181,7 @@ func TestLibrarySaveRevision(t *testing.T) {
 	if err := s.SaveShow(Show{Channel: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if err := stale.SaveShow(Show{Channel: 4}); !errors.Is(err, errStateChanged) {
+	if err := stale.SaveShow(Show{Channel: 4}); !errors.Is(err, ErrStateChanged) {
 		t.Fatal("stale update", err)
 	}
 	if got := saveTestOpen(t, cfg, false).Show.Channel; got != 3 {
@@ -190,7 +190,7 @@ func TestLibrarySaveRevision(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveShow(Show{Channel: 4}); !errors.Is(err, errStateChanged) {
+	if err := s.SaveShow(Show{Channel: 4}); !errors.Is(err, ErrStateChanged) {
 		t.Fatal("recreated deleted show", err)
 	}
 }

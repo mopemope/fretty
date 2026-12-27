@@ -18,9 +18,25 @@ import (
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/recording"
+	"github.com/mopemope/fretty/internal/toneplan"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 const setupCGO = true
+
+func waitSetupByte(in *os.File) error {
+	fds := []unix.PollFd{{Fd: int32(in.Fd()), Events: unix.POLLIN}}
+	for {
+		n, err := unix.Poll(fds, 150)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err == nil && n == 0 {
+			return errSetupCanceled
+		}
+		return err
+	}
+}
 
 // A terminal hangup must run the same shutdown as Ctrl+C so that a take is
 // published and diagnostics and settings are written before exit. Notify
@@ -120,4 +136,18 @@ func takeControls(ctx context.Context, fd int, w io.Writer, sink string, p *reco
 		}
 	}
 	return nil
+}
+
+func compareTakes(cfg config.Config, out io.Writer) error {
+	ctx, cancel := signal.NotifyContext(context.Background(), stopSignals()...)
+	defer cancel()
+	return tui.RunTakes(ctx, os.Stdin, out, cfg, func(s toneplan.Reamp, blind, match bool) error {
+		if cfg.SourcePath == "" {
+			return errors.New("Configure audio before playback")
+		}
+		if cfg.ModelFile != "" {
+			return errors.New("Clear model_file before playback")
+		}
+		return audio.RunReamp(ctx, cfg.Audio, os.Stdin, out, s, blind, match)
+	})
 }

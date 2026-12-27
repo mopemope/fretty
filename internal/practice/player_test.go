@@ -190,3 +190,197 @@ func TestPracticeLoopEdges(t *testing.T) {
 		}
 	}
 }
+
+func TestPracticeTransportFade(t *testing.T) {
+	tr := testTrack()
+	for i := range tr.left {
+		tr.left[i], tr.right[i] = .5, -.25
+	}
+	s := Default(tr.Len(), 120)
+	s.Volume = 0
+	plan, err := tr.Prepare(t.Context(), s, 240)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Player
+	p.Start(plan)
+	mix := func(n, start, step int) {
+		t.Helper()
+		l, r := make([]float32, n), make([]float32, n)
+		for i := range l {
+			l[i] = .125
+		}
+		p.Mix(l, r)
+		for i := range l {
+			w := float32(max(0, min(fadeFrames, start+i*step))) / fadeFrames
+			if l[i] != .125+.5*w || r[i] != -.25*w {
+				t.Fatal("gain", i, l[i], r[i], w)
+			}
+		}
+	}
+	mix(128, 0, 1)
+	p.TogglePause()
+	before := p.Status()
+	mix(37, 95, -1)
+	if before != p.Status() {
+		t.Fatal("cursor moved")
+	}
+	p.TogglePause()
+	mix(64, 60, 1)
+	p.TogglePause()
+	mix(128, 95, -1)
+	p.TogglePause()
+	mix(128, 1, 1)
+	if pos := p.Stop(); pos.Frame != 240+128+64+128 || p.Status().Playing {
+		t.Fatal(pos)
+	}
+	mix(37, 95, -1)
+	mix(128, 58, -1)
+	mix(37, 0, 0)
+}
+
+// An edit after the delay reads the tempo takes effect in the next
+// block, never halfway through the current backing mix.
+func TestPracticePauseSnapshot(t *testing.T) {
+	tr := testTrack()
+	s := Default(tr.Len(), 120)
+	s.FollowDelay = true
+	plan, err := tr.Prepare(t.Context(), s, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Player
+	p.Start(plan)
+	var l, r [128]float32
+	b := p.Block()
+	p.TogglePause()
+	b.Mix(l[:], r[:])
+	if b.Tempo().BPM100 == 0 || p.Status().Frame != len(l) {
+		t.Fatal("pause interrupted the active block")
+	}
+	paused := p.Block()
+	p.TogglePause()
+	clear(l[:])
+	clear(r[:])
+	paused.Mix(l[:], r[:])
+	if paused.Tempo().BPM100 != 0 || p.Status().Frame != len(l) || l[0] == 0 || l[fadeFrames-1] != 0 {
+		t.Fatal("resume interrupted the paused block")
+	}
+}
+
+func TestPracticeInterruptCountIn(t *testing.T) {
+	tr := testTrack()
+	s := Default(tr.Len(), 120)
+	s.CountIn = true
+	plan, err := tr.Prepare(t.Context(), s, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Player
+	p.Start(plan)
+	var l, r [128]float32
+	p.Mix(l[:1], r[:1])
+	p.TogglePause()
+	p.Mix(l[1:32], r[1:32])
+	if plan.count != 1 || l[1] == 0 || !p.Status().Counting {
+		t.Fatal("count-in advanced or cut")
+	}
+	p.Silence()
+	p.Mix(l[32:], r[32:])
+	if plan.count != 1 || slices.ContainsFunc(l[32:], func(v float32) bool { return v != 0 }) {
+		t.Fatal("release after mute")
+	}
+}
+
+// A fast seek can replace the plan before the callback has completed
+// the stop ramp, including before it has seen an empty block at all.
+func TestPracticeFastRestart(t *testing.T) {
+	tr := testTrack()
+	for i := range tr.left {
+		tr.left[i], tr.right[i] = .5, -.25
+	}
+	s := Default(tr.Len(), 120)
+	s.Volume = 0
+	for _, gap := range []int{0, 37, fadeFrames} {
+		var p Player
+		start := func(frame int) {
+			plan, err := tr.Prepare(t.Context(), s, frame)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Start(plan)
+		}
+		start(0)
+		p.Mix(make([]float32, 128), make([]float32, 128))
+		p.Stop()
+		p.Mix(make([]float32, gap), make([]float32, gap))
+		start(1200)
+		var l, r [128]float32
+		p.Mix(l[:31], r[:31])
+		p.Mix(l[31:], r[31:])
+		for i := range l {
+			old := float32(max(0, fadeFrames-gap-i-1)) / fadeFrames
+			fresh := float32(min(i, fadeFrames)) / fadeFrames
+			if l[i] != .5*(old+fresh) || r[i] != -.25*(old+fresh) {
+				t.Fatalf("gap=%d i=%d got %g %g", gap, i, l[i], r[i])
+			}
+		}
+		if p.Status().Frame != 1200+len(l) {
+			t.Fatal("seek changed timing")
+		}
+	}
+}
+
+func TestPracticeSeekOverlap(t *testing.T) {
+	tr := testTrack()
+	for i := range tr.left {
+		tr.left[i], tr.right[i] = .5, -.25
+	}
+	s := Default(tr.Len(), 120)
+	s.Volume = 0
+	var p Player
+	start := func(frame int) *Plan {
+		plan, err := tr.Prepare(t.Context(), s, frame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Start(plan)
+		return plan
+	}
+	mix := func(n int) []float32 {
+		l := make([]float32, n)
+		p.Mix(l, make([]float32, n))
+		return l
+	}
+	start(0)
+	mix(128)
+	start(400)
+	before := mix(31)[30]
+	start(tr.Len() - 1)
+	last := append(mix(17), mix(96)...)
+	for i, x := range last {
+		if x != before*(float32(max(0, fadeFrames-1-i))/fadeFrames) {
+			t.Fatalf("seek at EOF sample %d=%g", i, x)
+		}
+	}
+	if p.Status().Playing {
+		t.Fatal("still playing")
+	}
+	start(0)
+	mix(128)
+	s.CountIn = true
+	plan := start(0)
+	if len(plan.lead) == 0 {
+		t.Fatal("missing count-in")
+	}
+	if x := mix(1)[0]; x != .5*(float32(fadeFrames-1)/fadeFrames)+plan.lead[0]/fadeFrames {
+		t.Fatal("count-in did not crossfade", x)
+	}
+	p.Stop()
+	p.Silence()
+	for _, x := range mix(128) {
+		if x != 0 {
+			t.Fatal("release after mute")
+		}
+	}
+}

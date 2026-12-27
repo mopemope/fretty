@@ -70,6 +70,10 @@ func probeWith(p config.Preset, builder *dsp.RigBuilder) error {
 type Performance struct {
 	OtherInput, OtherOutput int
 	MemoryB, OutputSelected bool
+	// A revert restores the edited sound. Keep the previous comparison
+	// point separately so those edits still need saving.
+	Baseline       *Scene
+	BaselineMemory config.GainMemory
 }
 
 // Evaluate runs on a preparation worker. Only a measured pair returns a
@@ -99,6 +103,7 @@ type Session struct {
 	LatchedCC   [128]bool // accepted one-shot pedals across a Rig change, never persisted
 	backupPath  string
 	backupErr   error
+	backupBase  stateRevision
 	selection   selection
 	queries     deletionHistory[queryDeletion]
 	files       deletionHistory[recentDeletion]
@@ -114,11 +119,12 @@ type Session struct {
 	SwitchID      uint64
 	RestartNotice *SwitchRequest
 	PackRestart   *PackRestart
+	SwitchDraft   *DraftState
 	BeforePreview *Performance
 	Clock         int
-	PlayView      bool           `json:"-"` // Keep the performance view across stream restarts.
-	TunerA4       int            `json:"-"` // UI only, carried across Rig switches
-	Click         *ClickSettings `json:"-"` // UI only, carried across Rig switches
+	PlayView      bool             `json:"-"` // Keep the performance view across stream restarts.
+	Tuner         TunerPreferences `json:"-"` // UI only, carried across Rig switches
+	Click         *ClickSettings   `json:"-"` // UI only, carried across Rig switches
 	writer        *selectionWriter
 	showBase      stateRevision
 	selectionBase *stateRevision
@@ -175,11 +181,18 @@ func (s *Session) ResolveRig(slot RigRef) (Entry, RigSlotStatus) {
 	return Entry{}, RigSlotMissing
 }
 
+// DraftState transfers the editor and its comparison point together.
+type DraftState struct {
+	Draft        Draft
+	Saved        config.Preset
+	BackupFailed bool
+}
+
 // PackRestart transfers editor ownership only after the old stream has joined.
 type PackRestart struct {
+	DraftState
 	Fixture                   *Entry
-	Draft                     Draft
-	Saved, Base               config.Preset
+	Base                      config.Preset
 	Candidate                 *config.Preset
 	Kind                      string
 	Folder, Row, Stage        int
@@ -270,7 +283,7 @@ func (d *Draft) setRole(kind, role string) error {
 	b := r.Blocks[i]
 	b.Role, b.SHA256 = role, hash
 	if !b.IsAmp() {
-		b.AmpGain = dsp.AmpGain{}
+		b.AmpGain, b.AmpTone = dsp.AmpGain{}, dsp.AmpTone{}
 	}
 	if kind == "ir" {
 		if err := b.ValidateIR(data); err != nil {
@@ -341,7 +354,7 @@ func (d *Draft) Apply(key string, e Entry) error {
 			}
 			b.Branch = blocks[i].Branch
 			if b.IsAmp() {
-				b.AmpGain = old.AmpGain
+				b.AmpGain, b.AmpTone = old.AmpGain, old.AmpTone
 			}
 			b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = blocks[i].InDB, blocks[i].OutDB, blocks[i].Mix, blocks[i].Bypass, blocks[i].EQ
 			blocks[i] = b

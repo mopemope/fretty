@@ -56,11 +56,15 @@ func tone(args []string, in io.Reader) toneplan.Result {
 		return toneplan.InvalidRequest(args[0])
 	}
 	if reference != "" {
-		ref, err := toneplan.LoadReference(reference, dry)
-		if err != nil {
-			return toneplan.Result{Version: 1, Code: "invalid_reference_audio", Hints: []string{err.Error()}}
+		return toneplan.MatchFiles(context.Background(), reference, dry, data)
+	}
+	switch args[0] {
+	case "song_find", "song_load", "song_save", "song_delete":
+		r, commit := toneplan.PrepareSong(context.Background(), args[0], data)
+		if commit != nil {
+			return commit()
 		}
-		return ref.Match(context.Background(), data)
+		return r
 	}
 	r := toneplan.Execute(context.Background(), args[0], data)
 	if stage {

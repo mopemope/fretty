@@ -23,6 +23,7 @@ const recordingBlocked = "Stop recording and wait for save"
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
+	tuner                 library.TunerPreferences
 	tones                 toneHistory
 	resume, rollback      *ampBaseline
 	toneNext              *toneCompare
@@ -40,7 +41,7 @@ type AmpPort struct {
 	// AI is the staged proposal set of the last AI load. Every other load clears it.
 	AI                        *AIProposal
 	IRDir, ModelFile, CabFile string
-	RigDir                    string
+	RigDir, PresetDir         string
 	Blocks                    []dsp.Block
 	FullScale                 *float64
 	PrepareCab                func(string, string) (*dsp.Mono, error)
@@ -276,6 +277,14 @@ func (p panel) scanChoices() tea.Cmd {
 			}
 			if len(result.entries) == 0 {
 				result.folder = empty
+				if cab {
+					for _, skip := range catalog.Exclusions {
+						if strings.HasPrefix(skip.Reason, "IR ") {
+							result.folder = skip.Reason
+							break
+						}
+					}
+				}
 			}
 		}
 		if includeRigs {
@@ -480,8 +489,8 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if msg.err != nil {
-		if msg.err == errExpired {
-			c.ai, c.aiErr, c.status = nil, errExpired.Error(), ""
+		if msg.err == errExpired || msg.err == errAIChanged {
+			c.ai, c.aiErr, c.status = nil, msg.err.Error(), ""
 			return p, nil
 		}
 		c.status = cleanLabel(msg.err.Error())
@@ -494,6 +503,14 @@ func (p panel) finishCapture(msg captureResult) (tea.Model, tea.Cmd) {
 		}
 		return p, nil
 	}
+	c.status = ""
+	return p.guardPractice("Load tone", func(p panel) (tea.Model, tea.Cmd) {
+		return p.acceptCapture(msg)
+	})
+}
+
+func (p panel) acceptCapture(msg captureResult) (tea.Model, tea.Cmd) {
+	c := p.chooser
 	if p.rig != nil {
 		msg.next.PreviousRig = p.rigSource
 	}
@@ -1027,6 +1044,10 @@ func (c *chooser) toneLabel(choice namChoice, w int) string {
 			prefix = "▶ " + prefix
 		}
 	}
+	badge := strings.TrimSpace(rateBadge(c.info[choice]))
+	if badge != "" && ansi.StringWidth(badge)+12 < w {
+		return rankedLabel(prefix, name, " · "+parent, c.rank[choice], w-1-ansi.StringWidth(badge)) + " " + badge
+	}
 	return rankedLabel(prefix, name, " · "+parent, c.rank[choice], w)
 }
 
@@ -1255,6 +1276,8 @@ func (p panel) chooserLines(w int, state string) []string {
 		status = c.status
 	case c.folder != "":
 		status = c.folder
+	case c.query == "" && c.info[c.selected].Kind == "nam" && c.info[c.selected].SampleRate != 48000:
+		status = rateHint(c.info[c.selected])
 	case c.query != "":
 		status = "Search " + count + "  " + cleanLabel(c.query)
 		if c.matches == 0 {
@@ -1296,6 +1319,8 @@ func (p panel) chooserLines(w int, state string) []string {
 			} else if c.cab {
 				right[0] = "Selected Cab IR"
 				right[2] = "48 kHz WAV · mono or stereo"
+			} else if e.Kind == "nam" {
+				right[2] = rateHint(e) + " · " + right[2]
 			}
 			if p.amp != nil && w >= wideBody && p.height >= 20 {
 				current := p.amp.ModelFile

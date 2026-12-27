@@ -16,6 +16,12 @@ import (
 func InvalidRequest(operation string) Result {
 	r := Failure(Invalid)
 	switch operation {
+	case "feedback":
+		r.Hints = []string{"Choose one base or batch and stage_slot. Use 1–3 distinct issues on different controls. Clarify conflicting or ambiguous feedback."}
+	case "target", "recommend":
+		r.Hints = []string{"Choose a supported style and short, path-free labels. For tone_recommend send target, optionally with both heads and cabs containing 1–4 distinct confirmed local references each."}
+	case "fx":
+		r.Hints = []string{"Select a base or batch and stage_slot, then supply a tone_target target or 1–2 complete variants. Only include a confirmed room reference for the requested room or reverb role. Use {} in variants for dry."}
 	case "similar":
 		r.Hints = []string{"Use reference with only id and sha256 from a local NAM search, a supported goal and limit 1–5."}
 	case "guide", "prepare":
@@ -33,8 +39,10 @@ func InvalidRequest(operation string) Result {
 // Configuration always comes from the user's local settings.
 func Execute(ctx context.Context, operation string, data []byte) Result {
 	var q Query
+	var fx fxRequest
 	var refinement Refinement
 	var comparison compareRequest
+	var feedback feedbackRequest
 	var req struct {
 		Plans []PlanSpec `json:"plans"`
 	}
@@ -45,6 +53,12 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
+	case "target", "recommend":
+		return targetRequest(ctx, operation, data)
+	case "fx":
+		if Decode(data, &fx) != nil || !fx.valid() {
+			return InvalidRequest("fx")
+		}
 	case "match":
 		var req matchRequest
 		if Decode(data, &req) != nil || req.Base.Version == 0 || req.Target.Version == 0 {
@@ -55,6 +69,10 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return similar(ctx, data)
 	case "history":
 		return history(ctx, data)
+	case "feedback":
+		if Decode(data, &feedback) != nil || !feedback.valid() {
+			return InvalidRequest(operation)
+		}
 	case "compare":
 		if Decode(data, &comparison) != nil || !comparison.valid() {
 			return InvalidRequest(operation)
@@ -74,7 +92,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 			return Failure(Invalid)
 		}
 		for _, s := range req.Plans {
-			if (s.Version != 1 && s.Version != 3) || s.Steps != nil || s.Style != "" || s.Variant != "" {
+			if (s.Version != 1 && s.Version != 3 && s.Version != 4) || s.Steps != nil || s.Style != "" || s.Variant != "" {
 				return Failure(Invalid)
 			}
 		}
@@ -106,6 +124,10 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return Failure(err)
 	}
 	switch operation {
+	case "fx":
+		return fx.plans(ctx, c)
+	case "feedback":
+		return feedback.compare(ctx, &Resolver{Catalog: c})
 	case "compare":
 		return comparison.compare(ctx, &Resolver{Catalog: c})
 	case "search":

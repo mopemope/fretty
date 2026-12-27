@@ -60,6 +60,34 @@ func assetLabels(c *library.Catalog) map[string]string {
 	return labels
 }
 
+func rateHint(e library.Entry) string {
+	if e.Kind != "nam" && e.Kind != "ir" {
+		return ""
+	}
+	switch e.SampleRate {
+	case 0:
+		return "Rate unknown · need 48000 Hz"
+	case 48000:
+		return "Rate 48000 Hz"
+	default:
+		return fmt.Sprintf("%g Hz · need 48000 Hz", e.SampleRate)
+	}
+}
+
+func rateBadge(e library.Entry) string {
+	if e.Kind != "nam" && e.Kind != "ir" {
+		return ""
+	}
+	switch e.SampleRate {
+	case 48000:
+		return "48k "
+	case 0:
+		return "Rate? "
+	default:
+		return fmt.Sprintf("%gk≠48k ", e.SampleRate/1000)
+	}
+}
+
 func (b *browser) fileRows(rows, width int) []string {
 	return b.list.lines(b.cursor, width, rows, func(id, width int) string {
 		e := b.session.Entries[id]
@@ -72,6 +100,7 @@ func (b *browser) fileRows(rows, width int) []string {
 			name, extra = b.session.RelativePath(e.Path), e.Name
 		}
 		prefix := fmt.Sprintf("%s %-6s %s", fav, e.Kind, b.labels[e.Path])
+		prefix += rateBadge(e)
 		body := fmt.Sprintf("%q  %q", name, extra)
 		if e.Kind == "nam" && strings.TrimSpace(e.Model) != "" {
 			space := width - ansi.StringWidth(prefix)
@@ -126,6 +155,7 @@ func (b *browser) filePreview(e library.Entry, height int) []string {
 	rows = append(rows, warnings...)
 	if e.Kind == "nam" || e.Kind == "ir" {
 		rows[0] += " · " + assetRole(e)
+		rows[0] += " · " + rateHint(e)
 	}
 	if blocks := b.draft.Preset.Rig.Blocks; len(blocks) > 0 && height >= 12 && (e.Kind == "nam" || e.Kind == "ir") {
 		current := blocks[b.draft.Index]
@@ -333,7 +363,7 @@ func (b *browser) listLines(title, selection, status, warning string, controls [
 		}
 	}
 	space := bodyHeight - len(left) - len(alerts) - 3 // route and two primary actions
-	important := b.status != "" || b.busy
+	important := b.status != "" || b.backupFailed || b.busy
 	if len(right) == 0 {
 		rig := b.rigRows(true)
 		if len(rig) > space && split && (muted || b.session.Offline) {

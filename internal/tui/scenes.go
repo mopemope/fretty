@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 )
 
@@ -25,10 +26,6 @@ func (p panel) rigRef() library.RigRef {
 func (p panel) savedChain() bool {
 	e, status := p.browser.session.ResolveRig(p.rigRef())
 	return status == library.RigSlotReady && e.MatchesChain(p.rig)
-}
-
-func (p panel) currentScene(name string) library.Scene {
-	return library.Scene{Name: name, Input: p.input, Output: p.output, Edit: p.controls.Settings()}
 }
 
 func (p panel) playShow(w int) []string {
@@ -72,11 +69,13 @@ func (p panel) songStatus() string {
 
 func (p panel) sceneIndex() int {
 	b, _ := p.browser.session.Show.Bank(p.rigRef())
-	if b.Count == 0 || b.Chain != library.SceneChain(p.rig) {
+	if b.Count == 0 || b.Count != len(p.rig.Blocks) || b.Chain != library.SceneChain(p.rig) {
 		return 0
 	}
+	current := p.controls.Settings()
 	for i, v := range b.Slots {
-		if v != nil && *v == p.currentScene(v.Name) {
+		if v != nil && v.Input == p.input && v.Output == p.output &&
+			b.CheckSlot(i, p.rig.Blocks) == nil && current == v.EditFor(current) {
 			return i + 1
 		}
 	}
@@ -84,29 +83,38 @@ func (p panel) sceneIndex() int {
 }
 
 func (p panel) recallScene(index int) panel {
+	p.applyScene(index)
+	return p
+}
+
+func (p *panel) applyScene(index int) bool {
 	bank, _ := p.browser.session.Show.Bank(p.rigRef())
 	v := bank.Slots[index]
 	if v == nil {
 		p.saveNotice = fmt.Sprintf("Scene %c empty · F6", 'A'+index)
-		return p
+		return false
 	}
-	if bank.Chain != library.SceneChain(p.rig) || bank.Count != len(p.rig.Blocks) {
+	if bank.Chain != library.SceneChain(p.rig) {
 		p.saveNotice = "Scene chain changed"
-		return p
+		return false
+	}
+	if err := bank.CheckSlot(index, p.rig.Blocks); err != nil {
+		p.saveNotice = err.Error()
+		return false
 	}
 	// Publish the stage snapshot and both gains together. The automatic
 	// trim guard can reject a switch while live.
 	before := p.ampState()
-	if err := p.controls.UpdateEffectsAndGains(v.Edit, v.Input, v.Output); err != nil {
+	if err := p.controls.UpdateEffectsAndGains(v.EditFor(before.edit), v.Input, v.Output); err != nil {
 		p.failureNotice(err.Error())
-		return p
+		return false
 	}
 	p.input, p.output = v.Input, v.Output
 	p.edits.interrupt()
 	p.remember(before)
 	p.edits.held = false
 	p.saveNotice = fmt.Sprintf("Scene %c · %s", 'A'+index, v.Name)
-	return p
+	return true
 }
 
 func (p *panel) captureScene(index int, name string) {
@@ -124,7 +132,9 @@ func (p *panel) captureScene(index int, name string) {
 		return
 	}
 	bank.Count, bank.Chain = len(p.rig.Blocks), chain
-	bank.Slots[index] = new(p.currentScene(name))
+	scene := &library.Scene{Name: name, Input: p.input, Output: p.output, Edit: p.controls.Settings()}
+	scene.Edit = scene.EditFor(dsp.Edit{})
+	bank.Slots[index] = scene
 	show.Banks = slices.Clone(show.Banks)
 	if i < 0 {
 		show.Banks = append(show.Banks, bank)
@@ -161,21 +171,27 @@ func (p panel) stepSong(delta int) (tea.Model, tea.Cmd) {
 	return p.recallSong((i + delta + len(s.Show.Songs)) % len(s.Show.Songs))
 }
 
-// A scene captures the active gain pair only.
-func (p panel) canLeaveSound() bool {
-	if !p.ampUnsaved() {
-		return true
+func (p panel) leaveSoundWarning() string {
+	e, status := p.browser.session.ResolveRig(p.rigRef())
+	if status != library.RigSlotReady {
+		if p.ampUnsaved() {
+			return "Save edits before loading a song"
+		}
+		return ""
 	}
-	if p.chainChanged || p.sceneIndex() == 0 {
-		return false
+	if !e.MatchesChain(p.rig) {
+		return "Chain changed · save a new Rig"
 	}
-	b := p.baseline
-	_, initial := gainPairs(b.input, b.output, b.memory)
-	i := 2
-	if p.memoryB {
-		i = 0
+	current := p.currentPreset()
+	sameSlot, sameInactive := e.CompareGainMemory(current)
+	if !sameInactive {
+		return "Gain A/B changed · save Rig first"
 	}
-	return p.otherInput == initial[i] && p.otherOutput == initial[i+1]
+	// Without a scene, matching A's sound does not save an edit to B.
+	if p.sceneIndex() == 0 && (!sameSlot || !e.MatchesSound(current.Rig, p.input, p.output)) {
+		return "Save edits or store a scene first"
+	}
+	return ""
 }
 
 func (p panel) recallSong(index int) (tea.Model, tea.Cmd) {
@@ -196,15 +212,16 @@ func (p panel) recallSong(index int) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if song.Scene > 0 && p.rigRef() == song.Rig && bank.Chain == library.SceneChain(p.rig) {
-		p = p.recallScene(song.Scene - 1)
-		if *bank.Slots[song.Scene-1] == p.currentScene(bank.Slots[song.Scene-1].Name) {
-			p.startSong(index)
-		}
-		return p, nil
+		return p.guardPractice("Load song", func(p panel) (tea.Model, tea.Cmd) {
+			if p.applyScene(song.Scene - 1) {
+				p.startSong(index)
+			}
+			return p, nil
+		})
 	}
 	// Only leave edits behind if the exact sound was captured as a scene.
-	if !p.canLeaveSound() {
-		p.saveNotice = "Save edits or store a scene first"
+	if warning := p.leaveSoundWarning(); warning != "" {
+		p.saveNotice = warning
 		return p, nil
 	}
 	if p.clicking && s.Evaluate == nil {
@@ -221,12 +238,12 @@ func (p panel) recallSong(index int) (tea.Model, tea.Cmd) {
 		}
 		q := d.Preset
 		if song.Scene > 0 {
-			if bank.Count != len(q.Rig.Blocks) || bank.Chain != library.SceneChain(q.Rig) {
+			if bank.Chain != library.SceneChain(q.Rig) {
 				return config.Preset{}, fmt.Errorf("Song scene chain changed")
 			}
-			scene := bank.Slots[song.Scene-1]
-			applyRigSettings(q.Rig, scene.Edit)
-			q.InputDB, q.OutputDB = scene.Input, scene.Output
+			if err := bank.ApplyTo(song.Scene-1, &q); err != nil {
+				return config.Preset{}, err
+			}
 		}
 		result.song = index + 1
 		return q, nil

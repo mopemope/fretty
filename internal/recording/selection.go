@@ -70,7 +70,11 @@ func privateFile(root *os.Root, name string) (*os.File, os.FileInfo, error) {
 
 // Validate the native DI header on the same descriptor as the payload.
 func readTake(root *os.Root, name string) ([]byte, error) {
-	if !takeName.MatchString(name) || !strings.HasSuffix(name, ".di.wav") {
+	return readNative(root, name, true)
+}
+
+func readNative(root *os.Root, name string, di bool) ([]byte, error) {
+	if !takeName.MatchString(name) || strings.HasSuffix(name, ".di.wav") != di {
 		return nil, DIChanged
 	}
 	f, info, err := privateFile(root, name)
@@ -78,15 +82,15 @@ func readTake(root *os.Root, name string) ([]byte, error) {
 		return nil, DIChanged
 	}
 	defer f.Close()
-	n, err := recordingBytes(f, info, true)
-	if err != nil {
+	n, err := recordingBytes(f, info, di)
+	if err != nil || n > MaxDIFrames*4 {
 		return nil, DIChanged
 	}
 	raw := make([]byte, n)
 	if _, err := io.ReadFull(f, raw); err != nil {
 		return nil, DIChanged
 	}
-	if st, err := f.Stat(); err != nil || st.Size() != info.Size() {
+	if st, err := f.Stat(); err != nil || st.Size() != info.Size() || !st.ModTime().Equal(info.ModTime()) {
 		return nil, DIChanged
 	}
 	return raw, nil
@@ -171,13 +175,9 @@ func SelectedDI(expected string) (string, []float32, error) {
 	if err != nil || sha256.Sum256(raw) != s.Digest {
 		return "", nil, DIChanged
 	}
-	dry := make([]float32, len(raw)/4)
-	for i := range dry {
-		bits := binary.LittleEndian.Uint32(raw[i*4:])
-		if bits&0x7fffffff > math.Float32bits(math.MaxFloat32) {
-			return "", nil, DIChanged
-		}
-		dry[i] = math.Float32frombits(bits)
+	dry, err := decodeDry(raw)
+	if err != nil {
+		return "", nil, err
 	}
 	current, err := root.Lstat(selectionFile)
 	if err != nil || !os.SameFile(info, current) {
@@ -187,4 +187,16 @@ func SelectedDI(expected string) (string, []float32, error) {
 		return "", nil, DIExpired
 	}
 	return s.ID, dry, nil
+}
+
+func decodeDry(raw []byte) ([]float32, error) {
+	dry := make([]float32, len(raw)/4)
+	for i := range dry {
+		bits := binary.LittleEndian.Uint32(raw[i*4:])
+		if bits&0x7fffffff > math.Float32bits(math.MaxFloat32) {
+			return nil, DIChanged
+		}
+		dry[i] = math.Float32frombits(bits)
+	}
+	return dry, nil
 }

@@ -80,6 +80,16 @@ func TestShowCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(1, "1 Scene B missing", `2 OK "Lead"`)
+	out := checkShowCLI(t, dir, 1, "--all", "--sound")
+	if !strings.Contains(out, "Show references: FAILED") || !strings.Contains(out, "Scene B missing") ||
+		!strings.Contains(out, `2 OK "Lead"`) || !strings.Contains(out, "Δ prev n/a LU") {
+		t.Fatal(out)
+	}
+	// Even a bad DI should leave the reference error visible.
+	out = checkShowCLI(t, dir, 1, "--all", "--sound", "--dry", files[0])
+	if !strings.Contains(out, "1 Scene B missing") || !strings.Contains(out, "48 kHz mono dry WAV") {
+		t.Fatal(out)
+	}
 	other := library.Session{Catalog: c}
 	other.RestoreSelection()
 	if other.ShowError == nil {
@@ -196,6 +206,25 @@ func TestShowTransfer(t *testing.T) {
 			t.Fatal(err)
 		}
 		restore := []string{"show", "restore", "--dir", dst, "--file", file}
+		// The active sound is identical, but pressing A/B on the
+		// destination would recall a different drive or level trim.
+		rig := filepath.Join(dst, "lead.json")
+		original, err := os.ReadFile(rig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, gain := range []string{`"other_db":3`, `"other_compensate":true`} {
+			changed := bytes.Replace(original, []byte(`"id":"amp"`), []byte(`"id":"amp","amp_gain":{`+gain+`}`), 1)
+			if err := os.WriteFile(rig, changed, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := call(1, append(restore, "--check")...); !strings.Contains(got, `Rig "Lead" changed`) {
+				t.Fatal(got)
+			}
+		}
+		if err := os.WriteFile(rig, original, 0600); err != nil {
+			t.Fatal(err)
+		}
 		if part == "slots" {
 			local := open(dst)
 			local.ToggleFavorite(0)

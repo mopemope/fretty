@@ -220,6 +220,9 @@ func rigRoute(q config.Preset) []string {
 					break
 				}
 			}
+			if x.AmpTone != (dsp.AmpTone{}) {
+				chain += fmt.Sprintf(" → PRES %+d RES %+d", x.AmpTone.Presence, x.AmpTone.Resonance)
+			}
 			rows = append(rows, fmt.Sprintf(" In %+d → %s → Mix %g → Out %+d", x.InDB, chain, x.Mix, x.OutDB))
 		}
 	}

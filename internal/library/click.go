@@ -13,9 +13,11 @@ import (
 
 // ClickSettings is shared by the UI across stream restarts. Playback always starts off.
 type ClickSettings struct {
+	Meter      string          `json:"meter,omitempty"`
 	BPM        int             `json:"bpm"`
 	GainDB     int             `json:"gain_db"` // Standalone click, formerly shared.
 	DrumGainDB int             `json:"drum_gain_db"`
+	Kit        dsp.DrumKit     `json:"kit,omitzero"`
 	Pattern    dsp.DrumPattern `json:"pattern,omitzero"`
 	CountIn    bool            `json:"count_in,omitzero"`
 }
@@ -25,7 +27,8 @@ func DefaultClick(outputDB int) ClickSettings {
 }
 
 func (c ClickSettings) valid() bool {
-	return c.Pattern < dsp.PatternCount && c.BPM >= dsp.MinBPM && c.BPM <= dsp.MaxBPM &&
+	return dsp.MeterBeats(c.Meter) > 0 && c.Pattern < dsp.PatternCount && c.Kit < dsp.KitCount &&
+		c.BPM >= dsp.MinBPM && c.BPM <= dsp.MaxBPM &&
 		c.GainDB >= dsp.MinGainDB && c.GainDB <= dsp.MaxGainDB &&
 		c.DrumGainDB >= dsp.MinGainDB && c.DrumGainDB <= dsp.MaxGainDB
 }
@@ -58,14 +61,16 @@ func LoadClick(outputDB int) (ClickSettings, error) {
 		return fallback, err
 	}
 	var raw struct {
+		Meter      string          `json:"meter"`
 		BPM        int             `json:"bpm"`
 		GainDB     *int            `json:"gain_db"`
 		DrumGainDB jsontext.Value  `json:"drum_gain_db"`
+		Kit        dsp.DrumKit     `json:"kit"`
 		Pattern    dsp.DrumPattern `json:"pattern"`
 		CountIn    bool            `json:"count_in"`
 	}
 	if len(data) <= limit && json.Unmarshal(data, &raw, json.RejectUnknownMembers(true)) == nil && raw.GainDB != nil {
-		c := ClickSettings{BPM: raw.BPM, GainDB: *raw.GainDB, DrumGainDB: *raw.GainDB, Pattern: raw.Pattern, CountIn: raw.CountIn}
+		c := ClickSettings{Meter: raw.Meter, BPM: raw.BPM, GainDB: *raw.GainDB, DrumGainDB: *raw.GainDB, Pattern: raw.Pattern, Kit: raw.Kit, CountIn: raw.CountIn}
 		// Only an absent drum level inherits the old shared setting.
 		if len(raw.DrumGainDB) > 0 && (raw.DrumGainDB.Kind() != '0' || json.Unmarshal(raw.DrumGainDB, &c.DrumGainDB) != nil) {
 			return fallback, errors.New("invalid drum gain")

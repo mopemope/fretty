@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mopemope/fretty/internal/assetpath"
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
@@ -184,12 +185,6 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	if ctx.Err() != nil {
 		return nil
 	}
-	// Only the replacement stream may deliver the previous UI's notice.
-	// Discard it on any startup failure, including a failed device open.
-	var notice *library.SwitchRequest
-	if session != nil {
-		notice, session.RestartNotice = session.RestartNotice, nil
-	}
 	var source riffSource
 	var comparison *tui.Comparison
 	if cfg.Compare != [2]string{} {
@@ -207,11 +202,23 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		if err != nil {
 			return err
 		}
+	} else if cfg.Riff {
+		source = riffCallback
+	}
+	return serveStream(ctx, cfg, in, w, interactive, d, session, mono, start, amp, click, source, comparison)
+}
+
+func serveStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, interactive bool, d *diagnostics, session *library.Session, mono *dsp.Mono, start openStream, amp *ampSession, click *library.ClickSettings, source riffSource, comparison *tui.Comparison) (err error) {
+	// Only the replacement stream may deliver the previous UI's notice.
+	// Discard it on any startup failure, including a failed device open.
+	var notice *library.SwitchRequest
+	if session != nil {
+		notice, session.RestartNotice = session.RestartNotice, nil
+	}
+	if comparison != nil {
 		cfg.InputDB, cfg.OutputDB = 0, -18
 		mono = &dsp.Mono{}
 		mono.SetGains(cfg.InputDB, cfg.OutputDB)
-	} else if cfg.Riff {
-		source = riffCallback
 	}
 	if mono == nil {
 		mono, err = prepareFixed(ctx, cfg, d, checkSingle)
@@ -269,15 +276,15 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 	if interactive && !cfg.Riff && (fixed || liveLibrary) && comparison == nil {
 		dirs := []string{cfg.ModelDir, cfg.IRDir, cfg.PresetDir, cfg.RigDir, cfg.LibraryDir}
 		if cab := mono.SessionCabFile(); cab != "" {
-			dirs = append(dirs, filepath.Dir(cab))
+			dirs = append(dirs, assetpath.Parent(cab))
 		}
 		if cfg.ModelFile != "" {
-			dirs = append(dirs, filepath.Dir(cfg.ModelFile))
+			dirs = append(dirs, assetpath.Parent(cfg.ModelFile))
 		}
 		if cfg.Rig != nil {
 			for _, block := range cfg.Rig.Blocks {
 				if block.File != "" {
-					dirs = append(dirs, filepath.Dir(block.File))
+					dirs = append(dirs, assetpath.Parent(block.File))
 				}
 			}
 		}
@@ -314,6 +321,14 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		err = s.route.finalError(err, closeErr)
 		rec.report(w, 2*time.Second)
 	}()
+	if d != nil {
+		s.route.mark = d.mark
+		if interactive {
+			report.WriteString("Diagnostics enabled. Press Ctrl+O to mark an audible gap.\n")
+		} else {
+			report.WriteString("Diagnostics enabled. Type mark to flag an audible gap.\n")
+		}
+	}
 	if interactive {
 		if session != nil {
 			session.RestartNotice = notice
@@ -402,6 +417,13 @@ func control(ctx context.Context, r *route, in io.Reader, w io.Writer, report st
 			switch line {
 			case "quit":
 				return nil
+			case "mark":
+				if r.mark != nil {
+					r.mark()
+				} else {
+					// Unrecognized commands must still fail closed.
+					r.active.Load().SetMuted(true)
+				}
 			case "unmute":
 				if ctx.Err() != nil {
 					return nil

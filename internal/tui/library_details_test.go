@@ -178,9 +178,13 @@ func TestLibraryDetailsResize(t *testing.T) {
 		}
 	}
 	sendLibrary(&p, tea.KeyLeft)
-	if !strings.Contains(p.View().Content, "2/8 Author") {
+	if !strings.Contains(p.View().Content, "2/9 Author") {
 		t.Fatal(p.View().Content)
 	}
+	for range 7 {
+		sendLibrary(&p, tea.KeyRight)
+	}
+	panelView(t, p, "9/9 Sample rate", "48000 Hz")
 	if cmd := sendLibrary(&p, 'q'); cmd == nil || !p.quitting {
 		t.Fatal("quit")
 	}

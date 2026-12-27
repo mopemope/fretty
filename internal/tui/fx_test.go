@@ -224,3 +224,157 @@ func TestFXControls(t *testing.T) {
 		panelView(t, p, "Stages → Chorus ON → Delay OFF")
 	}
 }
+
+func TestDelayOutputSwitches(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 100, 28
+	showKeys(&p, tea.KeyF5, 'a', tea.KeyUp, tea.KeyUp, tea.KeyRight, tea.KeyUp, tea.KeyRight)
+	panelView(t, p, "Keep Dry  ON", "Trails  ON")
+	if d := p.demoFX.Delay; d.Enabled || !d.KeepDry || !d.Trails {
+		t.Fatal(d)
+	}
+	showKeys(&p, 'w', 'w')
+	panelView(t, p, "Keep Dry", "Trails")
+	showKeys(&p, 'a')
+	if d := p.demoFX.Delay; d.KeepDry || d.Trails {
+		t.Fatal(d)
+	}
+}
+
+func TestFXDirectSelectionAndFocus(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF5, tea.KeyUp, tea.KeyUp)
+	panelView(t, p, "Trails", "1–3")
+	showKeys(&p, '3', tea.KeyUp)
+	panelView(t, p, "Width")
+	showKeys(&p, '2', tea.KeyDown, '1')
+	panelView(t, p, "Trails")
+	sendLibrary(&p, tea.KeyF5)
+	panelView(t, p, "Threshold")
+	applyPackMessage(&p, tea.KeyPressMsg{Code: '1', IsRepeat: true})
+	if p.page != compressorPage || p.ampUnsaved() {
+		t.Fatal("navigation repeated or changed sound")
+	}
+	p.width, p.height = 66, 16
+	panelView(t, p, "1–3 FX", "= Value", "0 Default")
+	p.width, p.height = 80, 24
+	showKeys(&p, '3', '3')
+	panelView(t, p, "› Width", "DIGITAL DELAY [1]", "COMPRESSOR [2]", "CHORUS [3]")
+	showKeys(&p, '1', tea.KeyUp, tea.KeyUp, '=', '2', '3', tea.KeyEnter)
+	if p.page != delayPage || p.demoFX.Delay.Mix != .23 {
+		t.Fatal("number entry lost focus", p.demoFX)
+	}
+	showKeys(&p, tea.KeyEsc, tea.KeyF5, '3')
+	if p.field != 0 {
+		t.Fatal("new editor session should start on the switch")
+	}
+}
+
+func TestCompressorSmooth(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF5, '2', tea.KeyUp, tea.KeyUp, tea.KeyRight)
+	panelView(t, p, "Smooth  ON")
+	if !p.demoFX.Compressor.Smooth || p.demoFX.Compressor.Makeup != 0 {
+		t.Fatal(p.demoFX)
+	}
+	if !strings.Contains(p.presetSummary(p.demoFX, p.contentWidth()-5), "Smooth") {
+		t.Fatal("preset missing mode")
+	}
+	sendHistoryKey(&p, 'z')
+	if p.demoFX.Compressor.Smooth {
+		t.Fatal("undo")
+	}
+	var d saveChanges
+	f := dsp.FX{Compressor: dsp.Compressor{Enabled: true, Threshold: -10, Ratio: 8, Attack: 3, Release: 30, Makeup: 4, Smooth: true}}
+	d.fxPage(p.editor, "", dsp.FX{}, f)
+	if len(d) != 6 || !strings.Contains(d[4], "Smooth") || !strings.Contains(d[5], "Makeup") {
+		t.Fatal(d)
+	}
+}
+
+func TestFXStepKeys(t *testing.T) {
+	for _, p := range []panel{newDemo(), dirtyAmp(t)} {
+		p.width, p.height = 80, 24
+		key := func(code rune, mod tea.KeyMod) { applyPackMessage(&p, tea.KeyPressMsg{Code: code, Mod: mod}) }
+		showKeys(&p, tea.KeyF5, tea.KeyDown, tea.KeyDown)
+		key(tea.KeyRight, tea.ModShift)
+		if p.stageSettings().FX.Delay.TimeMS != 400 {
+			t.Fatal("expected 50 ms step", p.stageSettings().FX)
+		}
+		showKeys(&p, tea.KeyHome)
+		panelView(t, p, "Time  1 ms")
+		key(tea.KeyRight, tea.ModAlt)
+		key(tea.KeyLeft, tea.ModShift)
+		panelView(t, p, "Time  1 ms")
+		showKeys(&p, tea.KeyEnd)
+		panelView(t, p, "Time  1500 ms")
+		sendHistoryKey(&p, 'z')
+		panelView(t, p, "Time  1 ms")
+		showKeys(&p, tea.KeyDown, tea.KeyEnd)
+		panelView(t, p, "Feedback  95.0%")
+		showKeys(&p, 'u', tea.KeyHome)
+		panelView(t, p, "Mute first", "Feedback  95.0%")
+		key(tea.KeyLeft, tea.ModShift)
+		panelView(t, p, "Mute first", "Feedback  95.0%")
+		key(tea.KeyLeft, tea.ModAlt)
+		panelView(t, p, "Feedback  94.9%")
+		showKeys(&p, 'm', '3', tea.KeyDown, tea.KeyHome)
+		key(tea.KeyRight, tea.ModAlt)
+		panelView(t, p, "Rate  0.11 Hz")
+		showKeys(&p, '2', tea.KeyUp, tea.KeyEnd)
+		panelView(t, p, "Makeup  12 dB")
+		showKeys(&p, '1', tea.KeyUp, tea.KeyUp, tea.KeyRight, tea.KeyDown)
+		before := p.ampState()
+		showKeys(&p, tea.KeyHome, tea.KeyEnd)
+		key(tea.KeyRight, tea.ModAlt)
+		key(tea.KeyRight, tea.ModShift)
+		if p.ampState() != before {
+			t.Fatal("overwrote synced time")
+		}
+		panelView(t, p, "Sync OFF to edit")
+	}
+}
+
+func TestFXDelayPresetModes(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 80, 24
+	p.demoFX = dsp.FX{}.WithDefaults()
+	d := &p.demoFX.Delay
+	d.KeepDry, d.Trails, d.TimeMS, d.Feedback, d.Mix = true, true, 1500, .95, 1
+	showKeys(&p, tea.KeyF5, 'f', 'n', 'E', 'c', 'h', 'o', tea.KeyEnter)
+	d.KeepDry, d.Trails, d.Feedback, d.Mix = false, false, .25, .5
+	panelView(t, p, "Echo", "Keep Dry", "Trails", "FB95.0%", "M100.0%")
+	p.width, p.height = 60, 16
+	panelView(t, p, "Echo", "OFF 1500ms POST Keep Dry Trails")
+	p.width, p.height = 38, 10
+	panelView(t, p, "Echo Keep Dry Trails")
+	p.fxMenu.bank.Names[0].Delay = strings.Repeat("夕", 30)
+	panelView(t, p, "… Keep Dry Trails")
+}
+
+func TestFXLimitPreservesRedo(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyHome}, {Code: tea.KeyLeft, Mod: tea.ModAlt}, {Code: tea.KeyLeft, Mod: tea.ModShift}} {
+		p := newDemo()
+		p.width, p.height = 80, 24
+		showKeys(&p, tea.KeyF5, '3', tea.KeyUp, tea.KeyRight)
+		sendHistoryKey(&p, 'z')
+		applyPackMessage(&p, key)
+		sendHistoryKey(&p, 'y')
+		if p.demoFX.Chorus.Width != 1 {
+			t.Fatal("no-op lost redo", key, p.demoFX)
+		}
+	}
+}
+
+func TestSmoothNamedPreset(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	p.demoFX.Compressor = dsp.Compressor{Enabled: true, Threshold: -60, Ratio: 20, Attack: 100, Release: 2000, Makeup: 12, Smooth: true}
+	showKeys(&p, tea.KeyF5, '2', 'f', 'n', 'B', 'a', 's', 's', tea.KeyEnter)
+	p.demoFX.Compressor.Smooth = false
+	panelView(t, p, "Bass Smooth")
+	p.fxMenu.bank.Names[0].Compressor = strings.Repeat("夕", 30)
+	panelView(t, p, "… Smooth")
+}

@@ -29,6 +29,7 @@ const (
 	syntheticHash = "0ce6d9fa40ee63a53aff48a14161397cc3eb8346405ba2bbd7b468ac622af1ff"
 	rigHash       = "742a534b42607c24f389c92b41c86013e6123079f22f665124ff4141fc481964"
 	inputPath     = "testdata/input.wav"
+	inputHash     = "e12d2a37ce4cc51f4bf1121fb8f01956c3fc13d30ae043fb990eb51c28a9736c"
 	modelPath     = "testdata/synthetic.nam"
 	frames        = 9233
 )
@@ -108,9 +109,14 @@ func compare(t *testing.T, got, want []float32, limit limits) {
 
 func checkModel(t *testing.T, data []byte, input, ref []float32, limit limits) {
 	t.Helper()
+	checkSizedModel(t, data, "default", input, ref, limit)
+}
+
+func checkSizedModel(t *testing.T, data []byte, size string, input, ref []float32, limit limits) {
+	t.Helper()
 	var baseline []float32
 	for _, block := range []int{64, 1, 17, 128, 256, 512} {
-		m, err := dsp.NewNAM(data)
+		m, err := dsp.NewSizedNAM(data, size)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,10 +132,16 @@ func checkModel(t *testing.T, data []byte, input, ref []float32, limit limits) {
 			}
 		}
 		if baseline == nil {
+			t.Logf("size=%s backend=%s block=%d", size, m.NAMBackend(), block)
 			compare(t, out, ref, limit)
 			baseline = out
-		} else if !slices.Equal(out, baseline) {
-			t.Errorf("output changed for block %d", block)
+		} else {
+			for i, x := range out {
+				if x != baseline[i] {
+					t.Errorf("size=%s block=%d frame=%d got %g, want %g at block 64", size, block, i, x, baseline[i])
+					break
+				}
+			}
 		}
 		if block == 256 {
 			// Measure steady-state inference after the waveform comparison.
@@ -148,11 +160,22 @@ func checkModel(t *testing.T, data []byte, input, ref []float32, limit limits) {
 	}
 }
 
-func coreOutput(t *testing.T, model string, options ...string) []float32 {
+func coreOutput(t *testing.T, model []byte, options ...string) []float32 {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "output.wav")
-	args := append(options, model, inputPath, path)
-	if log, err := exec.Command(*render, args...).CombinedOutput(); err != nil {
+	// Render the verified bytes, even if the original files are replaced
+	// between the Go load and either external invocation.
+	dir := t.TempDir()
+	snapshot := func(name string, data []byte) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	path := filepath.Join(dir, "output.wav")
+	args := append(options, snapshot("model.nam", model), snapshot("input.wav", pinned(t, inputPath, inputHash)), path)
+	if log, err := exec.CommandContext(t.Context(), *render, args...).CombinedOutput(); err != nil {
 		t.Fatalf("render: %v\n%s", err, log)
 	}
 	data, err := os.ReadFile(path)
@@ -164,7 +187,12 @@ func coreOutput(t *testing.T, model string, options ...string) []float32 {
 
 func oracleInput(t testing.TB) []float32 {
 	t.Helper()
-	return samples(t, pinned(t, inputPath, "e12d2a37ce4cc51f4bf1121fb8f01956c3fc13d30ae043fb990eb51c28a9736c"))
+	return samples(t, pinned(t, inputPath, inputHash))
+}
+
+func syntheticReference(t testing.TB) []float32 {
+	t.Helper()
+	return samples(t, pinned(t, "testdata/core.wav", "a054bed032d71b5db2a71ab22782303d21b0eac72670256c3a3a4e8290d9bc8e"))
 }
 
 func TestOracle(t *testing.T) {
@@ -174,10 +202,10 @@ func TestOracle(t *testing.T) {
 	}
 	t.Run("Fasttanh", func(t *testing.T) {
 		data := pinned(t, modelPath, syntheticHash)
-		ref := samples(t, pinned(t, "testdata/core.wav", "a054bed032d71b5db2a71ab22782303d21b0eac72670256c3a3a4e8290d9bc8e"))
+		ref := syntheticReference(t)
 		limit := limits{1e-5, 1e-6}
 		if *render != "" {
-			fresh := coreOutput(t, modelPath)
+			fresh := coreOutput(t, data)
 			compare(t, fresh, ref, limit)
 			ref = fresh
 		}
@@ -186,7 +214,7 @@ func TestOracle(t *testing.T) {
 	if *example != "" {
 		t.Run("CoreExampleTanh", func(t *testing.T) {
 			data := pinned(t, *example, "66bda2b379289eff079c0755588bc9a92760654d9cc9af1b97cf30d0e92b167d")
-			checkModel(t, data, input, coreOutput(t, *example), limits{1e-3, 3e-4})
+			checkModel(t, data, input, coreOutput(t, data), limits{1e-3, 3e-4})
 		})
 	}
 }
@@ -226,10 +254,51 @@ func TestFullRig(t *testing.T) {
 	if *render == "" {
 		t.Fatal("supply -render with -rig")
 	}
-	input := oracleInput(t)
-	// File.New selects size 1. Match it explicitly in Core.
-	ref := coreOutput(t, *rig, "--slim", "1")
-	checkModel(t, data, input, ref, limits{1e-4, 1e-5})
+	checkRigSizes(t, data, oracleInput(t), func(t *testing.T, options ...string) []float32 {
+		return coreOutput(t, data, options...)
+	})
+}
+
+func checkRigSizes(t *testing.T, data []byte, input []float32, reference func(*testing.T, ...string) []float32) {
+	t.Helper()
+	var previous []float32
+	for _, tc := range []struct{ size, slim string }{{"smallest", "0"}, {"full", "1"}} {
+		t.Run(tc.size, func(t *testing.T) {
+			ref := reference(t, "--slim", tc.slim)
+			if previous != nil && slices.Equal(previous, ref) {
+				t.Fatal("identical references for both sizes of the pinned rig")
+			}
+			previous = ref
+			checkSizedModel(t, data, tc.size, input, ref, limits{1e-4, 1e-5})
+		})
+	}
+}
+
+// Exercise the size/argument pairing on every build without running Core.
+// The small network is an identity, so its output is the original DI.
+// The full network has a stored independent Core render. Neither path
+// generates expected samples with the implementation under test.
+func TestRigSizeSelection(t *testing.T) {
+	full := pinned(t, modelPath, syntheticHash)
+	data := fmt.Appendf(nil, `{
+		"version":"0.7.0","architecture":"SlimmableContainer","sample_rate":48000,
+		"config":{"submodels":[
+			{"max_value":0.5,"model":{"version":"0.5.4","architecture":"Linear","sample_rate":48000,
+				"config":{"receptive_field":1,"bias":false},"weights":[1]}},
+			{"max_value":1,"model":%s}
+		]}
+	}`, full)
+	checkRigSizes(t, data, oracleInput(t), func(t *testing.T, options ...string) []float32 {
+		switch {
+		case slices.Equal(options, []string{"--slim", "0"}):
+			return oracleInput(t)
+		case slices.Equal(options, []string{"--slim", "1"}):
+			return syntheticReference(t)
+		default:
+			t.Fatalf("unexpected render options %q", options)
+			return nil
+		}
+	})
 }
 
 func TestRejectUnsupportedModel(t *testing.T) {
@@ -250,7 +319,7 @@ func TestRejectUnsupportedModel(t *testing.T) {
 // Checked loading must leave no probe history in the first audible sample.
 func TestPreparedWaveform(t *testing.T) {
 	input := oracleInput(t)
-	ref := samples(t, pinned(t, "testdata/core.wav", "a054bed032d71b5db2a71ab22782303d21b0eac72670256c3a3a4e8290d9bc8e"))
+	ref := syntheticReference(t)
 	r := dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: modelPath, Mix: 1}}}
 	var baseline []float32
 	run := func(name string, m *dsp.Mono, err error) {

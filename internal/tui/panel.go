@@ -22,7 +22,9 @@ import (
 )
 
 type panel struct {
+	markGap   func()
 	practice  *practicePanel
+	gateLearn *dsp.GateLearn
 	knobCache *knobCache
 	rackCache *rackCache
 	setTuning func(bool)
@@ -35,9 +37,11 @@ type panel struct {
 
 	delayTaps   tempoTaps
 	reductionDB float64
+	fxPeaks     dsp.FXReading
 	fxMenu      *fxPresetMenu
 	pairs       fxPairs
 	fxView      fxView
+	fxFields    [len(fxNames)]int
 	fxPresetState
 
 	number            *numberEntry
@@ -86,6 +90,10 @@ type panel struct {
 	generation               uint64
 	tunerNow                 func() time.Time
 	tunerA4                  int
+	silentTuner              bool
+	compactTuner             bool
+	tunerNotice              string
+	tunerNoticeUntil         time.Time
 	controls                 *dsp.Controls
 	demoTick                 func()
 	demoIndex                int
@@ -108,6 +116,7 @@ type panel struct {
 	errorNotice              string
 	expiringNotice           string
 	noticeDeadline           time.Time
+	gapDeadline              time.Time
 	tones                    *toneHistory
 	pendingAI                string
 	aiTicks                  int
@@ -178,11 +187,16 @@ type Tuner struct {
 	SetActive func(bool)
 }
 
-func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, pitch Tuner, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings, backing *practice.Player) error {
+func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Controls, name string, preset config.Preset, pitch Tuner, session *library.Session, comparison *Comparison, rec Recorder, amp *AmpPort, click *library.ClickSettings, backing *practice.Player, markGap func()) error {
 	model := newPanel(controls, name, preset)
+	model.markGap = markGap
 	model.display = displayDefaults()
 	model.latest, model.setTuning = pitch.Latest, pitch.SetActive
+	if pitch.Latest != nil {
+		model.loadTunerSettings()
+	}
 	if amp != nil {
+		model.restoreTunerSettings(amp.tuner)
 		amp.tones.restore()
 	} else if session != nil {
 		model.tones.restore()
@@ -193,6 +207,7 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	}
 	if comparison == nil && pitch.Latest != nil && backing != nil && (session == nil || !session.Offline) {
 		model.practice = &practicePanel{player: backing}
+		defer backing.Stop()
 	}
 	if click != nil {
 		model.click = click
@@ -220,6 +235,9 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	defer cancel()
 	final, err := p.Run()
 	if last, ok := final.(panel); ok {
+		if amp != nil {
+			amp.tuner = last.tunerSettings()
+		}
 		last.closeChooser()
 		last.browser.interruptSwitch()
 		if last.browser != nil {
@@ -232,7 +250,10 @@ func Run(ctx context.Context, in io.Reader, out io.Writer, controls *dsp.Control
 	return err
 }
 
+const meterInterval = 100 * time.Millisecond
+
 type meterTick struct{}
+type rhythmTick struct{}
 
 func (p panel) Init() tea.Cmd {
 	if p.browser != nil {
@@ -245,12 +266,13 @@ func (p panel) Init() tea.Cmd {
 }
 
 func nextMeterTick() tea.Cmd {
-	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return meterTick{} })
+	return tea.Tick(meterInterval, func(time.Time) tea.Msg { return meterTick{} })
 }
 
 func (p panel) small() bool { return p.width < 38 || p.height < 10 }
 
 func (p *panel) mute(on bool) {
+	p.closeGateLearn()
 	if on {
 		if p.practicing() {
 			p.practice.stop()
@@ -269,6 +291,7 @@ func (p *panel) mute(on bool) {
 	if on {
 		p.reductionDB = 0
 		p.controls.TakeGainReductionDB()
+		p.clearFXPeaks()
 	}
 }
 
@@ -276,6 +299,7 @@ func (p *panel) clearPeaks() {
 	p.controls.TakePeaks()
 	p.reductionDB = 0
 	p.controls.TakeGainReductionDB()
+	p.clearFXPeaks()
 	p.current, p.held = dsp.Peaks{}, dsp.Peaks{}
 	p.heldOutputWithEffects, p.meterModeChanged = false, false
 }
@@ -340,13 +364,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.practicing() {
 			if m := p.practice; m.typing {
-				m.path = m.input.edit(m.path, msg, 4096)
+				m.editText(msg)
 			}
 			return p, nil
 		}
 		if p.show != nil {
 			if p.show.naming != "" {
-				p.show.text = p.show.input.edit(p.show.text, msg, 96)
+				p.show.text, p.show.hint = p.show.input.editName(p.show.text, msg)
 			}
 			return p, nil
 		}
@@ -399,7 +423,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.midiUnavailable = true
 		if p.browser != nil {
 			for _, b := range p.browser.session.Show.Bindings {
-				if p.ccAccepted[b.CC] && !b.Toggle && heldControl(b.Action) {
+				if p.holding(b) {
 					p.setSwitch(b, false)
 				}
 			}
@@ -419,7 +443,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, p.browser.finishSimilar(msg)
 	case rescanResult:
 		if b := p.browser; b != nil && b == msg.owner && b.rescanning && b.scanID == msg.id {
-			b.finishRescan(msg)
+			return p.finishRescan(msg)
 		}
 		return p, nil
 	case packInfo:
@@ -433,12 +457,24 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case libraryResult:
 		return p.finishLibrary(msg)
 	case *tunerTick:
-		if msg != nil && msg == p.midpoint && p.tuning() && msg.generation == p.generation {
-			p.midpoint = nil
-			p.updatePitch(p.latest())
+		if msg != nil && msg == p.pendingPitch && msg.generation == p.generation {
+			p.pendingPitch = nil
+			if p.pollTuner() {
+				p.updatePitch(p.latest())
+				if !msg.last {
+					next := p.nextTunerTick(true)
+					return p, next
+				}
+			}
 		}
 		return p, nil
+	case rhythmTick:
+		// View reads the audio clock directly. Never advance it on a UI timer.
+		return p, nil
 	case meterTick:
+		if !p.gapDeadline.IsZero() && time.Now().After(p.gapDeadline) {
+			p.gapDeadline = time.Time{}
+		}
 		if p.expiringNotice != "" && time.Now().After(p.noticeDeadline) {
 			if p.saveNotice == p.expiringNotice {
 				p.saveNotice = ""
@@ -480,22 +516,34 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					return p.restart(result)
 				}
+			} else if f := b.pending.fade; f != nil && f.Mono != nil {
+				// The next Rig may be filling its delay for several meter ticks.
+				f.Mono.TakeFXPeaks()
 			}
 		}
 		if p.demoTick != nil {
 			p.demoTick()
 		}
-		var pitchTick tea.Cmd
+		var refresh tea.Cmd
 		if p.tuning() {
 			p.updatePitch(p.latest())
-			if !p.help && !p.small() && !p.blurred {
-				pitchTick = p.nextTunerTick()
+			if p.pollTuner() {
+				refresh = p.nextTunerTick(false)
 			} else {
-				p.midpoint = nil
+				p.pendingPitch = nil
 			}
+		} else if p.clicking {
+			// Refresh between meter samples, even at 240 BPM (62.5 ms per
+			// sixteenth). Do not drain meters or change polling intervals.
+			refresh = tea.Tick(meterInterval/2, func(time.Time) tea.Msg { return rhythmTick{} })
 		}
 		p.current = p.controls.TakePeaks()
 		p.reductionDB = p.controls.TakeGainReductionDB()
+		if !p.showFXLevels() {
+			p.clearFXPeaks()
+		} else {
+			p.fxPeaks = p.controls.TakeFXPeaks()
+		}
 		p.held.Input = max(p.held.Input, p.current.Input)
 		p.held.RhythmLimited = p.held.RhythmLimited || p.current.RhythmLimited
 		// Keep the hint with the peak, even after a bypass or tuner switch.
@@ -511,11 +559,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.aiTicks++
 			if p.aiTicks == 30 {
 				p.aiTicks = -1
-				return p, tea.Batch(nextMeterTick(), pitchTick, p.pollAI())
+				return p, tea.Batch(nextMeterTick(), refresh, p.pollAI())
 			}
 		}
-		if pitchTick != nil {
-			return p, tea.Batch(nextMeterTick(), pitchTick)
+		if refresh != nil {
+			return p, tea.Batch(nextMeterTick(), refresh)
 		}
 		return p, nextMeterTick()
 	case tea.WindowSizeMsg:
@@ -529,7 +577,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.interruptInput()
 			p.closeShow()
 			p.rhythm = nil
-			p.fxMenu = nil
+			p.closeFXMenu()
 			p.delayTaps.taps = nil
 			p.settings = nil
 			p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
@@ -546,6 +594,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		p.blurred = false
 	case tea.BlurMsg:
+		p.closeGateLearn()
 		p.outputPedal = outputPedal{}
 		p.interruptInput()
 		p.edits.interrupt()
@@ -563,7 +612,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.closePractice()
 		}
 		p.rhythm = nil
-		p.fxMenu = nil
+		p.closeFXMenu()
 		p.delayTaps.taps = nil
 		p.settings = nil
 		p.help, p.menuOpen, p.helpSearch, p.palette, p.number = false, false, nil, nil, nil
@@ -575,9 +624,18 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.browser.closeTone3000()
 		p.blurred = true
 	case tea.KeyPressMsg:
+		// Enhanced terminals report the modifier before the actual chord.
+		// It must not interrupt a second Alt+2 or a sequence of Shift+T taps.
+		switch msg.Code {
+		case tea.KeyLeftAlt, tea.KeyRightAlt, tea.KeyLeftShift, tea.KeyRightShift:
+			return p, nil
+		}
 		p.clickHint, p.patternHint = false, false
 		key := shortcut(msg)
 		p.edits.onKey(key, msg.IsRepeat)
+		if p.gateLearn != nil {
+			return p.gateKey(msg)
+		}
 		if key != "T" && key != "shift+t" {
 			p.delayTaps.taps = nil
 		}
@@ -611,6 +669,18 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		if (p.small() || p.blurred) && key != "q" && key != "esc" && key != "ctrl+c" {
+			return p, nil
+		}
+		if key == "ctrl+o" && p.markGap != nil {
+			if !msg.IsRepeat {
+				p.markGap()
+				if p.saveNotice == "" || p.saveNotice == gapMarked {
+					p.successNotice(gapMarked)
+				} else {
+					// Keep the existing error or save result and its expiry.
+					p.gapDeadline = time.Now().Add(noticeDuration)
+				}
+			}
 			return p, nil
 		}
 		// A held Esc must not quit after closing Help or leaving a child.
@@ -670,9 +740,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p.settingsKey(msg)
 		}
 		if p.fxMenu != nil {
-			if key == "ctrl+c" {
-				p.fxMenu = nil
-				return p.requestQuit(true)
+			if key == "ctrl+c" || p.fxMenu.preview != nil && key == "q" {
+				p.closeFXMenu()
+				return p.requestQuit(key == "ctrl+c")
 			}
 			if !msg.IsRepeat || p.fxMenu.input != nil {
 				p.fxPresetKey(msg)
@@ -687,18 +757,69 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.chooser == nil && p.rhythm == nil && p.rigSlots == nil && !p.menuOpen && p.canNavigate() {
 			if p.page == 0 {
+				if key == "ctrl+l" && !msg.IsRepeat && p.canPractice() && p.hasEffects && p.demoTick == nil {
+					p.refreshRecording()
+					if p.take.Busy() {
+						p.saveNotice = recordingBlocked
+						return p, nil
+					}
+					if p.controls.Bypassed() {
+						p.saveNotice = "Turn off bypass for Gate learn"
+						return p, nil
+					}
+					p.muteFor("Gate learn")
+					p.gateLearn = p.controls.LearnGate()
+					return p, nil
+				}
 				if key == "ctrl+g" && !msg.IsRepeat {
 					p.openSettings()
 					return p, nil
 				}
 				key = p.display.resolve(key)
 			}
+			if (key == "B" || key == "shift+b") && (p.page == 0 || p.page >= delayPage) && p.canEditFX() {
+				if !msg.IsRepeat && !p.take.Busy() {
+					if p.page == 0 {
+						p.nextFX(1)
+					}
+					if p.fxView == fxPedalboard {
+						p.fxView = fxNormal
+					} else {
+						p.fxView = fxPedalboard
+					}
+					p.editNotice = ""
+				} else if p.take.Busy() {
+					p.saveNotice = recordingBlocked
+				}
+				return p, nil
+			}
+			if p.fxView == fxPedalboard && p.page >= delayPage && p.pedalboardKey(key, msg.IsRepeat) {
+				return p, nil
+			}
 			if key == "=" && !msg.IsRepeat {
 				a := p.ampState()
 				if p.numberTarget(&a).assign != nil {
 					p.number = &numberEntry{}
+				} else if p.syncedTime(a.edit.FX) {
+					p.editNotice = "Tempo locked · Sync OFF to edit"
 				}
 				return p, nil
+			}
+			if p.page >= delayPage {
+				switch key {
+				case "home", "end":
+					if !msg.IsRepeat {
+						p.editNotice = p.fxLimit(key == "end")
+					}
+					return p, nil
+				case "alt+left", "alt+right":
+					delta := 1.0
+					if key == "alt+left" {
+						delta = -1
+					}
+					p.editNotice = p.applyNumber("", delta)
+					return p, nil
+				}
 			}
 			left, right := "left", "right"
 			if p.stageMix.chain {
@@ -708,6 +829,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				delta := 1.0
 				if strings.HasPrefix(key, "shift+") {
 					delta = 5
+					if p.page == delayPage && p.field == 2 {
+						delta = 50
+					}
 				}
 				if strings.HasSuffix(key, left) {
 					delta = -delta
@@ -784,13 +908,13 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			p.muteFor("Practice")
-			if p.practice.song != p.practiceSong() {
+			if p.practice.song != p.practiceSong() && !p.practiceUnsaved() {
 				p.practice = &practicePanel{player: p.practice.player}
 			}
 			p.practice.open = true
 			return p, nil
 		}
-		if key == "f10" && !msg.IsRepeat && p.latest != nil && p.page == 0 && !p.menuOpen && p.rigSlots == nil && p.canNavigate() {
+		if key == "f10" && !msg.IsRepeat && p.canOpenRhythm() {
 			p.rhythm = &rhythmPanel{editDrums: p.drums, entryBPM: p.click.BPM}
 			return p, nil
 		}
@@ -977,11 +1101,32 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if p.tuning() {
 			switch key {
+			case "s", "z", "l":
+				if !msg.IsRepeat {
+					p.tunerSettingKey(key)
+				}
+				return p, nil
 			case "0", "1", "2", "3", "4", "5", "6":
 				p.selectTarget(int(key[0] - '0'))
 				return p, nil
 			case "d":
 				p.selectTarget(dropD)
+				return p, nil
+			case "a":
+				if !msg.IsRepeat {
+					p.toggleStep()
+				}
+				return p, nil
+			case "tab":
+				if next := p.nextUnchecked(); !msg.IsRepeat && next != 0 {
+					p.selectTarget(next)
+				}
+				return p, nil
+			case "backspace":
+				if !msg.IsRepeat {
+					p.confirmed = 0
+					p.resetTunerHistory()
+				}
 				return p, nil
 			case "f7", "f8", "f9":
 				if !msg.IsRepeat {
@@ -1008,12 +1153,38 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if p.browser.visible || key == "i" || key == "g" || p.browser.session.Return != nil && (key == "y" || key == "n") {
 					return p.libraryKey(msg)
 				}
+				// Preview keeps Amp's knob and bypass controls, but blocks navigation.
+				if p.browser.session.Return != nil && p.page == 0 && !p.blurred && !p.small() {
+					switch {
+					case key == "esc" && p.knob != 0:
+						p.knob = 0
+						return p, nil
+					case key == p.bypassKey():
+						key = "b"
+					case key == "b":
+						return p, nil
+					}
+				}
 			}
 			if (key == "ctrl+z" || key == "ctrl+y") && p.canNavigate() {
 				if !msg.IsRepeat {
 					p.applyHistory(key)
 				}
 				return p, nil
+			}
+			if p.canSwitchLiveFX() {
+				switch key {
+				case "alt+1", "alt+2", "alt+3":
+					if !msg.IsRepeat {
+						p.switchLiveFX(key)
+					}
+					return p, nil
+				case "T", "shift+t":
+					if !msg.IsRepeat {
+						p.tapDelay(time.Now())
+					}
+					return p, nil
+				}
 			}
 			if key == "j" && p.page == 0 && p.canNavigate() && p.canToneDown() {
 				if !msg.IsRepeat && !p.controls.Bypassed() {
@@ -1045,6 +1216,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if p.page >= delayPage && p.canEditFX() {
 				switch key {
+				case "1", "2", "3":
+					if !msg.IsRepeat {
+						p.goPage(delayPage + int(key[0]-'1'))
+					}
+					return p, nil
 				case "w":
 					if !msg.IsRepeat {
 						p.fxView = (p.fxView + 1) % 3
@@ -1152,6 +1328,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.knob = 0
 				p.stageMix = stageMixFocus{}
 				p.controls.SetBypass(!p.controls.Bypassed())
+				p.clearFXPeaks()
 				p.meterModeChanged = true
 			}
 		case "m":
@@ -1333,7 +1510,7 @@ func (p panel) renderView() tea.View {
 	}
 	if p.small() {
 		hint := "Muted • Resize to 38×10  q Quit"
-		if p.tone != nil || p.ampUnsaved() {
+		if p.tone != nil || p.ampUnsaved() || p.practiceUnsaved() {
 			hint = "Muted • Unsaved • Resize to 38×10"
 		}
 		v.SetContent(ansi.Truncate(hint, max(0, p.width), ""))
@@ -1350,9 +1527,7 @@ func (p panel) renderView() tea.View {
 	if p.inputNotice != "" {
 		lines := []string{p.inputNotice + "  " + state}
 		lines = append(lines, p.recordingLines(w)...)
-		if hint := p.clipHint(); hint != "" {
-			lines = append(lines, "CLIP "+hint)
-		}
+		lines = p.appendWarning(lines)
 		v.SetContent(p.layout(append(lines, "m Mute  Esc Back")))
 		return v
 	}
@@ -1365,11 +1540,15 @@ func (p panel) renderView() tea.View {
 		return v
 	}
 	if p.pendingInput != nil && p.chooser == nil {
-		v.SetContent(p.layout([]string{"Library  " + state, "m Mute before typing", "Enter / Esc Cancel"}))
+		v.SetContent(p.layout([]string{p.warningTitle("Library  "+state, w), "m Mute before typing", "Enter / Esc Cancel"}))
 		return v
 	}
 	if p.chooser != nil {
 		v.SetContent(p.layout(p.chooserLines(w, state)))
+		return v
+	}
+	if p.gateLearn != nil {
+		v.SetContent(p.layout(p.gateLines()))
 		return v
 	}
 	if p.practicing() {
@@ -1427,18 +1606,25 @@ func (p panel) muteKey() string {
 	return "m Mute"
 }
 
+func (p panel) libraryWarnings(lines []string, w int) []string {
+	if !p.muted {
+		lines[0] = p.warningTitle(lines[0], w)
+	}
+	return lines
+}
+
 func (p panel) ampLines(w int, state string) []string {
 	if b := p.browser; b != nil && b.similar != nil {
 		return b.similarLines(p.height)
 	}
 	if b := p.browser; b != nil && b.tone3000 != nil {
-		return b.tone3000.lines()
+		return p.libraryWarnings(b.tone3000.lines(), w)
 	}
-	if b := p.browser; b != nil && b.visible && b.pack != nil && b.details == nil {
-		return p.packLines()
+	if b := p.browser; b != nil && b.visible && b.pack != nil && b.details == nil && b.exitAction == "" {
+		return p.libraryWarnings(p.packLines(), w)
 	}
-	if b := p.browser; b != nil && (b.visible || b.recallingRigSlot()) && b.switching && !p.quitting {
-		return p.switchLines(w)
+	if b := p.browser; b != nil && (b.visible || b.recallingRigSlot()) && b.switching && b.exitAction == "" && !p.quitting {
+		return p.libraryWarnings(p.switchLines(w), w)
 	}
 	if p.comparison != nil {
 		return p.comparisonLines(w, state)
@@ -1459,9 +1645,13 @@ func (p panel) ampLines(w int, state string) []string {
 				notice = "  WAV saved"
 			}
 			if notice != "" {
+				if !p.muted && p.levelWarning().short() != "" && w < 48 {
+					lines[0] = "Live m Mute"
+				}
 				lines[0] = ansi.Truncate(lines[0], w-len(notice)-2, "…") + notice
 			}
 		}
+		lines = p.libraryWarnings(lines, w)
 		if b.showList() && !b.busy {
 			hint := "  ? Keys"
 			if len(b.ids) > 0 {

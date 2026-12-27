@@ -13,7 +13,7 @@
 
 | 計画 | develop で確認できたこと | 制約と残作業 |
 |---|---|---|
-| PR 1　NAM | [サイズ指定・メタデータ](../internal/dsp/nam.go)、合成可変サイズの試験、[保存参照波形との比較](../internal/nam/oracle_test.go) | 固定の外部キャプチャを使う TestFullRig はフルサイズ。実 A2 の smallest と full を独立した公式 Core 出力に照合する試験が残る。 |
+| PR 1　NAM | [サイズ指定・メタデータ](../internal/dsp/nam.go)、合成可変サイズの試験、[保存参照波形との比較](../internal/nam/oracle_test.go) | #75 時点では外部キャプチャのフルサイズのみを比較。現在のサイズ別試験は[任意の比較手順](bench.md#optional-comparisons)を参照。 |
 | PR 2　Rig・IR | [最大 8 段の Rig](../internal/dsp/chain.go)、[WAV 検証](../internal/dsp/ir.go)、[同じ経路の二重キャビネット警告](../internal/config/rig.go)、固定 Rig の診断 v3 | [比較表示](../internal/diagnostics/compare.go)は v1〜v3 に対応。単一 NAM と NAM + IR の機材上の比較が残る。 |
 | PR 3　音量と音作り | [Gate・EQ・Master・補正](../internal/dsp/effects.go)、[段別の編集](../internal/tui/editor.go)、[合成入力の試験](../internal/dsp/effects_test.go) | 固定入力ゲインで Gate の開閉、音量差、クリップ、操作時の聴感を確認する。 |
 | PR 4　ライブラリ | [ローカル検索](../internal/library/catalog.go)、[段編集と履歴](../internal/library/session.go)、[別名保存](../internal/library/save.go)、試聴・復帰、[候補詳細](../internal/tui/library_details.go) | 別モデルはファイルを選び直し、同一モデル内のサイズは別操作。[お気に入りと最近の選択](../internal/library/selection.go)はライブラリごとに保存。同一 Tone の自動集約は未対応。公式 `.t3kpreset` 互換は別課題。 |
@@ -41,7 +41,7 @@
 | 対象 | 準備と実施順 | 完了の判断 |
 |---|---|---|
 | 固定機材での演奏 | [実機手順](../README.md#play-through-your-own-hardware)に沿って、試験ごとの再生許可と接続・小音量・消音を確認する。256 フレームで入力ゲイン・経路・時間をそろえ、バイパス → 単一 NAM → NAM + IR → 複数 NAM の順で比較する。 | [過去の実機記録](tui-meter-device-test.md)では音切れとプツプツ音を聴取済み。原因とアンダーランとの対応は未確認。再現の有無と発生時刻を記録し、音量差や操作時のノイズも確認する。128 と 512 は別条件で比較し、128 の安定性が確認できるまで通常設定は 256 を維持する。 |
-| 実 A2 と公式 Core | 使用許可のある可変サイズモデルの出典・利用条件・SHA256 と対応する Core を用意する。現行の [TestFullRig](../internal/nam/oracle_test.go) は `--slim 1` のみ。サイズを明示して参照出力と Go 側の推論を対応させる試験を追加する。 | smallest と full ごとに同じ入力・初期状態で 1・17・64・128・256・512 フレームと端数を比較する。有限性、最大絶対誤差、RMSE を既存の許容値で確認。合成重みの SIMD 比較とは分ける。 |
+| 実 A2 と公式 Core | 使用許可のある[固定モデル](history-architecture.md#キャビネット込みの実モデル)と指定の Core で [make check-nam-rig](bench.md#optional-comparisons) を実行する。 | `TestFullRig/smallest` と `TestFullRig/full` の両方で[参照条件](architecture.md#reference-waveforms)を満たし、各サイズの実測値を記録する。合成重みの SIMD 比較とは分ける。 |
 | 実 MIDI | [実入力 TUI の MIDI 操作](midi.md)はミュート起動でも音声機材を開く。指定 MIDI 機器の利用許可と今回の再生許可を得て、実機手順に沿って PC・CC、連打、切断を確認する。 | 準備中は最後の有効な Rig 選択が反映され、消音操作で取り消せる。フェード開始後の MIDI 操作は無視される。切断後もキーボードで操作でき、意図しないミュート解除が起きない。 |
 
 ### 演奏試験で使う診断

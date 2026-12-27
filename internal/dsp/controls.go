@@ -18,13 +18,14 @@ type Controls struct {
 	request         string
 	oversampleDelay int // immutable after preparation
 	effects         atomic.Pointer[plan]
+	learn           atomic.Pointer[GateLearn]
 	corrections     [8]Correction
 	peaks           atomic.Uint64
 	reductionPeak   atomic.Uint64
 	generation      atomic.Uint64
 	delayBPM        atomic.Uint32
 	playback        atomic.Uint32
-	clickBeat       atomic.Uint64 // rendered bar above the session and beat
+	clickBeat       atomic.Uint64 // rendered bar above the session, kit, pattern, step and beat
 	rhythmGains     atomic.Uint32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
@@ -67,23 +68,29 @@ var coefficients = func() [MaxGainDB - MinGainDB + 1]float32 {
 // SetMuted may run concurrently with Process. Each block uses one setting.
 func (c *Controls) SetMuted(muted bool) {
 	if muted {
-		c.playback.And(^(audible | tempoMask))
+		// Invalidate history in the same operation that closes the gate.
+		// A later unmute cannot erase the pending reset.
+		c.playback.And(^(audible | tempoMask | historyOK))
 	} else {
+		c.learn.Store(nil)
 		c.playback.Or(audible)
 	}
 }
 
-// Playback packs BPM (zero means off), audible, drums, two pattern bits,
-// count-in and a session number. Publish them together at block boundaries.
+// Playback packs BPM (zero means off), audible, drums, four pattern bits,
+// three kit bits, count-in, history validity and a session number at block boundaries.
 // Increment the upper bits on start so even a rapid off/on resets the beat.
 const (
 	tempoMask   uint32 = 255
 	audible     uint32 = 256
 	rockMode    uint32 = 512
 	patternUnit uint32 = 1024
-	patternMask uint32 = 3 * patternUnit
-	countIn     uint32 = 4096
-	newBeat     uint32 = 8192
+	patternMask uint32 = 15 * patternUnit
+	kitUnit     uint32 = 16 * patternUnit
+	kitMask     uint32 = 7 * kitUnit
+	countIn     uint32 = 8 * kitUnit
+	historyOK   uint32 = 2 * countIn
+	newBeat     uint32 = 2 * historyOK
 	MinBPM             = 40
 	MaxBPM             = 240
 )
@@ -97,10 +104,15 @@ func (c *Controls) SetRockDrums(bpm int) { c.SetDrums(bpm, Rock8, false) }
 // SetDrums keeps the beat clock across pattern changes. The count-in
 // setting is sampled only at the start of a new drum session.
 func (c *Controls) SetDrums(bpm int, pattern DrumPattern, count bool) {
-	if pattern >= PatternCount {
+	c.SetDrumKit(bpm, pattern, KitRock, count)
+}
+
+// SetDrumKit publishes the pattern and kit together without restarting playback.
+func (c *Controls) SetDrumKit(bpm int, pattern DrumPattern, kit DrumKit, count bool) {
+	if pattern >= PatternCount || kit >= KitCount {
 		return
 	}
-	mode := rockMode | uint32(pattern)*patternUnit
+	mode := rockMode | uint32(pattern)*patternUnit | uint32(kit)*kitUnit
 	if count {
 		mode |= countIn
 	}
@@ -117,8 +129,8 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 		if old&audible == 0 || c.Generation()%2 != 0 {
 			return
 		}
-		next := old&^(tempoMask|rockMode|patternMask|countIn) | uint32(bpm) | mode
-		if old&tempoMask == 0 || old&rockMode != mode&rockMode {
+		next := old&^(tempoMask|rockMode|patternMask|kitMask|countIn) | uint32(bpm) | mode
+		if old&tempoMask == 0 || old&rockMode != mode&rockMode || mode&rockMode == 0 && old&patternMask != mode&patternMask {
 			next += newBeat
 		}
 		if c.playback.CompareAndSwap(old, next) {
@@ -133,7 +145,7 @@ func (c *Controls) setRhythm(bpm int, mode uint32) {
 func (c *Controls) ProbeRhythm(source *Controls) {
 	c.SetDelayTempo(source.DelayTempo())
 	play := source.playback.Load()
-	c.playback.Store(play &^ (audible | countIn))
+	c.playback.Store(play &^ (audible | countIn | historyOK))
 	c.rhythmGains.Store(source.rhythmGains.Load())
 }
 
@@ -142,7 +154,7 @@ func (c *Controls) SetRhythmGains(clickDB, drumDB int) {
 	c.rhythmGains.Store(gainPair(clickDB, drumDB))
 }
 
-// ClickBeat returns the last rendered beat (1–4), or zero while stopped
+// ClickBeat returns the last rendered beat (1–6), or zero while stopped
 // or waiting for the first audio block of this start.
 func (c *Controls) ClickBeat() int {
 	_, beat := c.ClickPosition()
@@ -151,29 +163,50 @@ func (c *Controls) ClickBeat() int {
 
 // ClickPosition reports the rendered bar and beat together. Count-in uses bar zero.
 func (c *Controls) ClickPosition() (int, int) {
+	pos := c.RhythmPosition()
+	return pos.Bar, pos.Beat
+}
+
+// RhythmPosition identifies the rendered beat (one-based) and drum
+// subdivision within it (zero-based). Beat zero means no active playhead.
+type RhythmPosition struct {
+	Bar, Beat, Step int
+	Pattern         DrumPattern
+	Kit             DrumKit
+}
+
+// RhythmPosition returns a single snapshot, including the pattern and kit
+// actually heard while an edit is waiting for the next quarter note.
+func (c *Controls) RhythmPosition() RhythmPosition {
 	play := c.playback.Load()
 	pos := c.clickBeat.Load()
-	beat := uint32(pos)
-	if play&tempoMask == 0 || beat/newBeat != play/newBeat {
-		return 0, 0
+	v := uint32(pos)
+	if play&tempoMask == 0 || v/newBeat != play/newBeat {
+		return RhythmPosition{}
 	}
-	return int(pos >> 32), int(beat & tempoMask)
+	return RhythmPosition{
+		Bar: int(pos >> 32), Beat: int(v & 7), Step: int(v >> 3 & 3),
+		Pattern: DrumPattern((v & patternMask) / patternUnit),
+		Kit:     DrumKit((v & kitMask) / kitUnit),
+	}
 }
 
 // CountingIn reports the audible lead-in, independent of the next start setting.
 func (c *Controls) CountingIn() bool {
-	play, beat := c.playback.Load(), uint32(c.clickBeat.Load())
-	return play&tempoMask != 0 && beat/newBeat == play/newBeat && beat&countIn != 0
+	pos := c.RhythmPosition()
+	return pos.Bar == 0 && pos.Beat != 0
 }
 
 // SetGains applies both gains immediately on the next block.
 func (c *Controls) SetGains(inputDB, outputDB int) {
+	c.learn.Store(nil)
 	c.gainControl(c.effects.Load()).Store(gainPair(inputDB, outputDB))
 }
 
 // SetGainTarget publishes one pair. Edits made while muted take effect
 // immediately even if unmuted before the next audio block.
 func (c *Controls) SetGainTarget(inputDB, outputDB int) {
+	c.learn.Store(nil)
 	c.gainControl(c.effects.Load()).Store(c.targetPair(inputDB, outputDB))
 }
 
@@ -195,7 +228,12 @@ func (c *Controls) targetPair(inputDB, outputDB int) uint32 {
 }
 
 // SetBypass selects the dry signal without changing either gain or mute.
-func (c *Controls) SetBypass(on bool) { c.bypass.Store(on) }
+func (c *Controls) SetBypass(on bool) {
+	if on {
+		c.learn.Store(nil)
+	}
+	c.bypass.Store(on)
+}
 
 // Bypassed reports the requested switch position.
 func (c *Controls) Bypassed() bool { return c.bypass.Load() }

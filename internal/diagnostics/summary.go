@@ -5,14 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
-	"text/tabwriter"
 	"time"
 	"unicode/utf8"
 )
 
 // The audio writer is Linux+cgo only. Keep the reader usable without a backend.
 type session struct {
+	version                   int
+	timeline                  *Timeline
 	frames                    uint32
 	quality                   string
 	double                    bool
@@ -22,14 +22,15 @@ type session struct {
 }
 
 func (s *session) parse(data []byte) error {
-	var version int
 	var mode string
 	var started time.Time
 	if !utf8.Valid(data) || !json.Valid(data) || object(data, map[string]any{
-		"version": &version, "mode": &mode, "started_at": &started, "requested_frames": &s.frames,
+		"version": &s.version, "timeline": &s.timeline, "mode": &mode, "started_at": &started, "requested_frames": &s.frames,
 		"quality": &s.quality, "requested_2x": &s.double, "setup_error": &s.setup, "streams": &s.streams,
 		"streams_dropped": &s.lostStreams, "switches_dropped": &s.lostSwitches,
-	}, "setup_error", "quality") != nil || s.quality != "" && (s.double || s.quality != "4" && s.quality != "auto") || version != 4 || mode != "library" || len(s.streams) > 64 ||
+	}, "setup_error", "quality", "timeline") != nil || mode != "library" || len(s.streams) > 64 ||
+		(s.version != 4 && s.version != 6) || (s.timeline != nil) != (s.version == 6) ||
+		s.quality != "" && (s.double || s.quality != "4" && s.quality != "auto") ||
 		s.setup != "" && (s.setup != "model" || len(s.streams) != 0) {
 		return invalid
 	}
@@ -40,6 +41,10 @@ func (s *session) parse(data []byte) error {
 	}
 	requests := 0
 	for i, st := range s.streams {
+		if (st.states != nil) != (s.version == 6) || st.states != nil &&
+			(!st.states.valid(st, s.frames, true) || !st.states.matchesStream(st, s.lostSwitches)) {
+			return invalid
+		}
 		if s.quality == "" {
 			if st.factor != 0 {
 				return invalid
@@ -66,10 +71,14 @@ func (s *session) parse(data []byte) error {
 			last = x.request
 		}
 	}
+	if s.timeline != nil && !s.timeline.valid(s.frames, s.streams, s.lostStreams, false) {
+		return invalid
+	}
 	return nil
 }
 
 type stream struct {
+	states                                  *states
 	open, started, closing, closed, elapsed time.Duration
 	in, out                                 *uint32
 	factor, delay                           uint32
@@ -81,11 +90,11 @@ type stream struct {
 
 func (s *stream) UnmarshalJSON(data []byte) error {
 	if object(data, map[string]any{
-		"open_at_ns": &s.open, "started_at_ns": &s.started, "closing_at_ns": &s.closing, "closed_at_ns": &s.closed,
+		"states": &s.states, "open_at_ns": &s.open, "started_at_ns": &s.started, "closing_at_ns": &s.closing, "closed_at_ns": &s.closed,
 		"input_period_frames": &s.in, "output_period_frames": &s.out, "nam_factor": &s.factor, "nam_delay_samples": &s.delay,
 		"first_audio_error": &s.fault, "non_transition": &s.normal, "switches": &s.switches,
 		"restart_requested": &s.restart, "restart_ns": &s.elapsed,
-	}, "started_at_ns", "closing_at_ns", "restart_ns", "nam_factor") != nil ||
+	}, "started_at_ns", "closing_at_ns", "restart_ns", "nam_factor", "states") != nil ||
 		s.open < 0 || s.closed < s.open || s.started != 0 && (s.started < s.open || s.started > s.closed) ||
 		s.closing != 0 && (s.closing < max(s.open, s.started) || s.closing > s.closed) ||
 		s.elapsed < 0 || s.elapsed != 0 && (!s.restart || s.closing == 0) {
@@ -183,33 +192,23 @@ func (l load) valid(s stream, frames uint32) bool {
 		(l.gaps == 0 || l.gap > 0) && (l.over == 0 || l.peak > 0)
 }
 
-// Summary displays one recorded v4 library session, in acquisition order.
-func Summary(w io.Writer, path string) error {
-	data, err := readData(path)
-	var s session
-	if err == nil {
-		err = s.parse(data)
-	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", strconv.QuoteToASCII(path), err)
-	}
+func (s *session) render(b *bytes.Buffer) error {
 	counts := map[string]int{}
 	for _, st := range s.streams {
 		for _, x := range st.switches {
 			counts[x.outcome]++
 		}
 	}
-	var b bytes.Buffer
 	request := fmt.Sprintf("requested_2x=%t", s.double)
 	if s.quality != "" {
 		request = "quality=" + s.quality
 	}
-	fmt.Fprintf(&b, "v4 library requested_frames=%d %s streams=%d streams_dropped=%d switches_dropped=%d\n", s.frames, request, len(s.streams), s.lostStreams, s.lostSwitches)
+	fmt.Fprintf(b, "v%d library requested_frames=%d %s streams=%d streams_dropped=%d switches_dropped=%d\n", s.version, s.frames, request, len(s.streams), s.lostStreams, s.lostSwitches)
 	if s.setup != "" {
-		fmt.Fprintf(&b, "setup_error=%s\n", s.setup)
+		fmt.Fprintf(b, "setup_error=%s\n", s.setup)
 	}
-	fmt.Fprintf(&b, "gapless=%d fallback=%d stopped=%d incomplete=%d\n", counts["gapless"], counts["fallback"], counts["stopped"], counts["incomplete"])
-	fmt.Fprintln(&b, "Switch times from request (block estimates)")
+	fmt.Fprintf(b, "gapless=%d fallback=%d stopped=%d incomplete=%d\n", counts["gapless"], counts["fallback"], counts["stopped"], counts["incomplete"])
+	fmt.Fprintln(b, "Switch times from request (block estimates)")
 	for i, st := range s.streams {
 		restart, fault, result := "—", "—", "—"
 		if st.elapsed != 0 {
@@ -228,16 +227,20 @@ func Summary(w io.Writer, path string) error {
 		if st.fault != nil {
 			fault = st.fault.kind + "@" + ms(time.Duration(st.fault.at))
 		}
-		fmt.Fprintf(&b, "\nstream %d IN=%s OUT=%s nam_delay_samples=%d first_error@ms=%s\n", i+1, period(st.in), period(st.out), st.delay, fault)
+		fmt.Fprintf(b, "\nstream %d IN=%s OUT=%s nam_delay_samples=%d first_error@ms=%s\n", i+1, period(st.in), period(st.out), st.delay, fault)
 		if st.factor != 0 {
-			fmt.Fprintf(&b, "NAM %dx\n", st.factor)
+			fmt.Fprintf(b, "NAM %dx\n", st.factor)
 		}
-		fmt.Fprintf(&b, "restart_requested=%t restart_ms=%s result=%s\n", st.restart, restart, result)
-		t := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(t, "group\tcallbacks\tframes\tGo_avg_ms\tGo_p99_ms\tGo_max_ms\tGo_over\tgap_max_ms\tgap_over\t"+threadColumns)
+		fmt.Fprintf(b, "restart_requested=%t restart_ms=%s result=%s\n", st.restart, restart, result)
+		t := loadTable(b)
 		st.normal.row(t, "non_transition")
 		for j, x := range st.switches {
 			x.load.row(t, fmt.Sprintf("transition#%d", j+1))
+		}
+		if st.states != nil {
+			st.states.rows(t, true)
+		} else {
+			fmt.Fprintln(t, "mute_split=—")
 		}
 		if err := t.Flush(); err != nil {
 			return err
@@ -253,11 +256,10 @@ func Summary(w io.Writer, path string) error {
 				}
 				return ms(at - x.request)
 			}
-			fmt.Fprintf(&b, "#%d request_ms=%s live=%t outcome=%s preflight=%s abort=%s to_fade_ms=%s to_applied_ms=%s\n", j+1, ms(x.request), x.live, x.outcome, x.preflight, abort, since(x.fade), since(x.applied))
+			fmt.Fprintf(b, "#%d request_ms=%s live=%t outcome=%s preflight=%s abort=%s to_fade_ms=%s to_applied_ms=%s\n", j+1, ms(x.request), x.live, x.outcome, x.preflight, abort, since(x.fade), since(x.applied))
 		}
 	}
-	_, err = b.WriteTo(w)
-	return err
+	return nil
 }
 
 func (l load) row(w io.Writer, name string) {

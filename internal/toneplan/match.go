@@ -114,8 +114,8 @@ func (q matchRequest) fit(ctx context.Context, c *library.Catalog, dry []float32
 		return r
 	}
 	report.Before, report.After = before, before
-	v := toneSettings(base.Rig.Master, base.Rig.Blocks[0].InDB, base.Rig.Gate)
-	control := PlanSpec{Version: 3, Amp: q.Base.Amp, Cab: q.Base.Cab, Gain: v.Gain, Bass: v.Bass, Middle: v.Middle, Treble: v.Treble, GateDB: v.Gate}
+	v := toneSettings(base.Rig.Master, base.Rig.Blocks[0].InDB, base.Rig.Gate, q.Base.effects())
+	control := v.snapshot(q.Base)
 	best := control
 	// Compare both directions from the same origin. Only accept measurable
 	// improvements. Each render prepares a fresh chain with verified assets.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/mopemope/fretty/internal/assetpath"
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 )
@@ -130,7 +131,7 @@ func writeRig(dir, filename string, p config.Preset, importMetadata bool, saved 
 	if isTemporaryRig(filename) || !filepath.IsLocal(filename) || filename != filepath.Base(filename) || (ext != ".json" && ext != ".toml" && !(overwrite && ext == ".rig")) {
 		return errors.New("Save a .json or .toml file directly in the destination directory")
 	}
-	dir, err := filepath.Abs(dir)
+	dir, err := assetpath.Clean(dir)
 	if err != nil {
 		return err
 	}
@@ -140,6 +141,12 @@ func writeRig(dir, filename string, p config.Preset, importMetadata bool, saved 
 	}
 	if !info.IsDir() {
 		return errors.New("Choose a regular Rig directory (F2 Paths)")
+	}
+	// Relative asset references start from the directory the OS opened.
+	// A symlink higher in its path may change how many ".." steps it takes.
+	assetBase, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err
 	}
 	if importMetadata {
 		p, err = Pin(p)
@@ -159,11 +166,15 @@ func writeRig(dir, filename string, p config.Preset, importMetadata bool, saved 
 		if !savableSource(b.Source) {
 			return errors.New("Remove credentials and query parameters from source")
 		}
-		abs, err := filepath.Abs(b.File)
+		abs, err := assetpath.Clean(b.File)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(dir, abs)
+		assetDir, err := filepath.EvalSymlinks(filepath.Dir(abs))
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(assetBase, filepath.Join(assetDir, filepath.Base(abs)))
 		if err != nil {
 			return err
 		}

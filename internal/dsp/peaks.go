@@ -1,8 +1,11 @@
 package dsp
 
-import "math"
+import (
+	"math"
+	"sync/atomic"
+)
 
-// Peaks contains absolute sample maxima before input gain and after output mute.
+// Peaks contains absolute sample maxima at two points in the signal path.
 type Peaks struct {
 	Input, Output float32
 	RhythmLimited bool
@@ -30,13 +33,17 @@ func (p Peaks) pack() uint64 {
 
 // PublishPeaks merges one block's finite, nonnegative peaks on the audio thread.
 func (c *Controls) PublishPeaks(block Peaks) {
-	old := c.peaks.Load()
+	publishPeaks(&c.peaks, block)
+}
+
+func publishPeaks(dst *atomic.Uint64, block Peaks) {
+	old := dst.Load()
 	prev := unpackPeaks(old)
 	merged := Peaks{max(prev.Input, block.Input), max(prev.Output, block.Output), prev.RhythmLimited || block.RhythmLimited}
-	if !c.peaks.CompareAndSwap(old, merged.pack()) {
-		// Only TakePeaks can have intervened. The previous interval was
+	if !dst.CompareAndSwap(old, merged.pack()) {
+		// Only the reader can have intervened. The previous interval was
 		// consumed, so publish just this block without retrying.
-		c.peaks.Store(block.pack())
+		dst.Store(block.pack())
 	}
 }
 
@@ -61,4 +68,122 @@ func (c *Controls) TakeGainReductionDB() float64 {
 		return 0
 	}
 	return -20 * math.Log10(max(1e-6, 1-peak))
+}
+
+// FXPeaks measures each enabled insert immediately before and after it.
+// Stereo channels contribute to the same maxima. Delay follows its selected
+// position, excluding the outgoing tap during position changes and trails.
+type FXPeaks struct {
+	Compressor, Delay, Chorus Peaks
+}
+
+type fxMeters struct {
+	compressor, delay, chorus *atomic.Uint64
+}
+
+// Keep the same receiver across unrelated edits. A callback still finishing
+// the old route can only publish to the old receiver after a switch.
+func (p *plan) prepareMeters(old *plan) {
+	if old != nil {
+		p.meters = old.meters
+	}
+	p.meters.compressor = meterFor(p.meters.compressor, p.FX.Compressor.Enabled)
+	p.meters.chorus = meterFor(p.meters.chorus, p.FX.Chorus.Enabled)
+	if old != nil && old.FX.Delay.Pre != p.FX.Delay.Pre {
+		p.meters.delay = nil
+	}
+	p.meters.delay = meterFor(p.meters.delay, p.FX.Delay.Enabled)
+}
+
+func meterFor(prev *atomic.Uint64, enabled bool) *atomic.Uint64 {
+	if !enabled {
+		return nil
+	}
+	if prev == nil {
+		return new(atomic.Uint64)
+	}
+	return prev
+}
+
+func (m *fxMeters) publish(v FXPeaks) {
+	if v.Compressor != (Peaks{}) {
+		publishPeaks(m.compressor, v.Compressor)
+	}
+	if v.Delay != (Peaks{}) {
+		publishPeaks(m.delay, v.Delay)
+	}
+	if v.Chorus != (Peaks{}) {
+		publishPeaks(m.chorus, v.Chorus)
+	}
+}
+
+// FXReading retains the meter identities, never the Rig or its audio buffers.
+type FXReading struct {
+	FXPeaks
+	source fxMeters
+}
+
+func (c *Controls) currentMeters() fxMeters {
+	if p := c.effects.Load(); p != nil {
+		return p.meters
+	}
+	return fxMeters{}
+}
+
+// Current hides stale readings immediately, even between UI ticks.
+func (r FXReading) Current(c *Controls) FXPeaks {
+	m := c.currentMeters()
+	if r.source.delay != m.delay {
+		r.Delay = Peaks{}
+	}
+	if r.source.compressor != m.compressor {
+		r.Compressor = Peaks{}
+	}
+	if r.source.chorus != m.chorus {
+		r.Chorus = Peaks{}
+	}
+	return r.FXPeaks
+}
+
+func drainMeter(m *atomic.Uint64) Peaks {
+	if m == nil {
+		return Peaks{}
+	}
+	return unpackPeaks(m.Swap(0))
+}
+
+// TakeFXPeaks starts a fresh interval for each input/output pair.
+// Each pair is atomic. Independent inserts may straddle a UI tick.
+func (c *Controls) TakeFXPeaks() FXReading {
+	m := c.currentMeters()
+	return FXReading{
+		source: m,
+		FXPeaks: FXPeaks{
+			Compressor: drainMeter(m.compressor),
+			Delay:      drainMeter(m.delay),
+			Chorus:     drainMeter(m.chorus),
+		},
+	}
+}
+
+func blockPeak(peak float32, x []float32) float32 {
+	for _, s := range x {
+		if a := float32(math.Abs(float64(s))); a > peak && a <= math.MaxFloat32 {
+			peak = a
+		}
+	}
+	return peak
+}
+
+func (t delayTaps) metered(s *delayState, x, buf []float32, d Delay, enabled, live bool, levels *Peaks) bool {
+	if enabled {
+		levels.Input = blockPeak(levels.Input, x)
+	}
+	if !t.process(s, x, buf, d, enabled, live) {
+		return false
+	}
+	if enabled {
+		levels.Output = blockPeak(levels.Output, x)
+	}
+	return true
 }

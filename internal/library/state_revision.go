@@ -10,10 +10,11 @@ import (
 )
 
 // The zero revision denotes a missing file. Hash the exact bytes read,
-// including the trailing newline, without changing either file format.
+// including the trailing newline, without changing the file format.
 type stateRevision [sha256.Size]byte
 
-var errStateChanged = errors.New("State changed on disk · restart before editing")
+// ErrStateChanged means a newer edit or deletion prevented publication.
+var ErrStateChanged = errors.New("State changed on disk · restart before editing")
 
 func readState(path string, limit int64) ([]byte, error) {
 	info, err := os.Lstat(path)
@@ -42,8 +43,7 @@ func readState(path string, limit int64) ([]byte, error) {
 }
 
 // Lock the directory because writeState replaces the file by rename.
-// A failed save must never advance the base revision, even on retry.
-func (base *stateRevision) save(path string, data []byte, limit int64) error {
+func withStateLock(path string, update func() error) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -56,24 +56,44 @@ func (base *stateRevision) save(path string, data []byte, limit int64) error {
 	if err := syscall.Flock(int(folder.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return err
 	}
-	current, err := readState(path, limit)
-	if err != nil {
-		return err
-	}
-	var revision stateRevision
-	if current != nil {
-		revision = sha256.Sum256(current)
-	}
-	if revision != *base {
-		return errStateChanged
-	}
+	return update()
+}
+
+func (base *stateRevision) save(path string, data []byte, limit int64) error {
 	data = append(data, '\n')
 	if int64(len(data)) > limit {
 		return errors.New("State file too large")
 	}
-	if err := writeStateBytes(path, data); err != nil {
-		return err
-	}
-	*base = sha256.Sum256(data)
-	return nil
+	return base.replace(path, data, limit)
+}
+
+// A nil replacement deletes the file. Advance the revision only on success.
+func (base *stateRevision) replace(path string, data []byte, limit int64) error {
+	return withStateLock(path, func() error {
+		current, err := readState(path, limit)
+		if err != nil {
+			return err
+		}
+		var revision stateRevision
+		if current != nil {
+			revision = sha256.Sum256(current)
+		}
+		if revision != *base {
+			return ErrStateChanged
+		}
+		if data == nil {
+			if current != nil {
+				if err := os.Remove(path); err != nil {
+					return err
+				}
+			}
+			*base = stateRevision{}
+			return nil
+		}
+		if err := writeStateBytes(path, data); err != nil {
+			return err
+		}
+		*base = sha256.Sum256(data)
+		return nil
+	})
 }

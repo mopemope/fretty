@@ -421,9 +421,12 @@ func TestTOMLRigRoundTrip(t *testing.T) {
 	p.Rig.Pitch = dsp.Pitch{Semitones: -3, Mix: 0.75}
 	p.Rig.FX = p.Rig.FX.WithDefaults()
 	p.Rig.FX.Delay.Enabled = true
+	p.Rig.FX.Delay.KeepDry, p.Rig.FX.Delay.Trails = true, true
 	p.Rig.FX.Delay.Sync = "1/8."
 	p.Rig.FX.Compressor.Enabled = true
+	p.Rig.FX.Compressor.Smooth = true
 	p.Rig.FX.Chorus.Enabled = true
+	p.Rig.FX.Chorus.Width = 70
 	p.Rig.Master.Bass = 2
 	p.Rig.Gate.Enabled = true
 	p.Rig.Mixer = new(dsp.DefaultMixer())
@@ -571,5 +574,52 @@ func TestDraftUnchangedEditKeepsRedo(t *testing.T) {
 				t.Fatal("a real edit must clear redo")
 			}
 		})
+	}
+}
+
+func TestScanSkipsUnresolvedOptionalDirectory(t *testing.T) {
+	dir, _ := fixture(t)
+	base := t.TempDir()
+	if err := os.Mkdir(base+"/presets", 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{PresetDir: base + "/missing/../presets", AssetDirs: config.AssetDirs{ModelDir: dir}}
+	c, err := ScanConfig(cfg)
+	if err != nil || len(c.Entries) != 1 || c.Skipped != 1 {
+		t.Fatal(c, err)
+	}
+}
+
+func TestUnresolvedDirectoriesDoNotAliasOtherRoots(t *testing.T) {
+	a, p := fixture(t)
+	b := t.TempDir()
+	cfg := config.Config{RigDir: b + "/jump/../rigs", PresetDir: a, AssetDirs: config.AssetDirs{ModelDir: a + "/missing/.."}}
+	c, err := ScanEditor(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Entries) != 1 || len(c.TonePacks("nam")) != 0 {
+		t.Fatal(c.Entries, c.TonePacks("nam"))
+	}
+
+	// A previously unavailable save folder becomes reachable via a link.
+	dest := t.TempDir()
+	if err := os.Mkdir(dest+"/sub", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dest+"/rigs", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dest+"/sub", b+"/jump"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveAs(c.Dir, "saved.json", p); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.IncludeSaved("saved.json"); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Entries[len(c.Entries)-1].Path; got != dest+"/rigs/saved.json" {
+		t.Fatal(got)
 	}
 }

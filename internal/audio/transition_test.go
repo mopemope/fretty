@@ -251,7 +251,7 @@ func TestTransitionMixerDelay(t *testing.T) {
 // Compare both output channels to an uninterrupted stream, including the
 // crossfade, fractional beat boundaries and voices still ringing at handoff.
 func TestTransitionRhythm(t *testing.T) {
-	for _, mode := range []string{"click", "drums", "count-in"} {
+	for _, mode := range []string{"click", "drums", "count-in", "deep-train"} {
 		t.Run(mode, func(t *testing.T) {
 			const n = 128
 			// Equal one-tap stereo Rigs isolate any change in the accompaniment
@@ -270,6 +270,8 @@ func TestTransitionRhythm(t *testing.T) {
 				m.SetRhythmGains(-11, -19)
 				if mode == "click" {
 					m.SetMetronome(173)
+				} else if mode == "deep-train" {
+					m.SetDrumKit(173, dsp.Train, dsp.KitDeep, false)
 				} else {
 					m.SetDrums(173, dsp.Rock16, mode == "count-in")
 				}
@@ -288,7 +290,7 @@ func TestTransitionRhythm(t *testing.T) {
 				r.data(out, in, n)
 				ref.data(want, in, n)
 				a, b := r.active.Load(), ref.active.Load()
-				if !bytes.Equal(out, want) || a.ClickBeat() != b.ClickBeat() || a.CountingIn() != b.CountingIn() {
+				if !bytes.Equal(out, want) || a.RhythmPosition() != b.RhythmPosition() {
 					t.Fatalf("block %d beat %d/%d count-in %t/%t", block, a.ClickBeat(), b.ClickBeat(), a.CountingIn(), b.CountingIn())
 				}
 			}
@@ -377,6 +379,44 @@ func checkTransitionTempo(t *testing.T, oldBPM, songBPM int) {
 		}
 		if done, applied := poll(); done != (i+128 >= delay+overlapSamples) || applied != done {
 			t.Fatal("ack", i, done, applied)
+		}
+	}
+}
+
+func TestBudgetStrum(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	for _, tc := range []struct {
+		pitch dsp.Pitch
+		want  bool
+	}{
+		{dsp.Pitch{Semitones: -1, Mix: 1}, true},
+		{dsp.Pitch{Semitones: -2, Mix: .5}, true},
+		{dsp.Pitch{Semitones: -2}, false},
+		{dsp.Pitch{Semitones: 1, Mix: 1}, false},
+	} {
+		spec.Pitch = tc.pitch
+		if probeToneDown(prepared(t, spec)) != tc.want || probeToneDown(nil) {
+			t.Fatal(tc.pitch)
+		}
+	}
+	r := route{channels: 3, channel: 1}
+	signal := budgetStrum()
+	if len(signal) != 24000 || signal[1] == 0 || signal[12000] == 0 {
+		t.Fatal("missing strum")
+	}
+	for _, n := range []int{64, 128, 256, 512} {
+		in := make([]byte, n*12)
+		pos := 0
+		for start := 0; start < 2*len(signal); start += n {
+			pos = r.fillStrum(in, signal, pos)
+			for i := range n {
+				at := (start + i) % len(signal)
+				block := in[12*i:]
+				x := binary.NativeEndian.Uint32(block[4:])
+				if binary.NativeEndian.Uint32(block) != 0 || binary.NativeEndian.Uint32(block[8:]) != 0 || x != signal[at] || at >= 21600 && x != 0 {
+					t.Fatal("strum position or channel", n, at)
+				}
+			}
 		}
 	}
 }

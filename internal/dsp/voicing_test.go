@@ -11,6 +11,8 @@ var voicings = []struct {
 	notes []int
 }{
 	{"E", []int{40, 44, 47}},
+	{"E7", []int{40, 47, 50, 56, 59, 64}},
+	{"Dmaj7", []int{50, 57, 61, 66}},
 	{"G", []int{43, 47, 50}},
 	{"Am", []int{45, 48, 52}},
 	{"open-G", []int{43, 47, 50, 55, 59, 67}},
@@ -227,7 +229,7 @@ func TestToneDownShortChords(t *testing.T) {
 	const window = 12000 // 250 ms
 	for _, ch := range voicings {
 		for _, stagger := range []int{0, 480} {
-			if stagger != 0 && len(ch.notes) < 5 {
+			if stagger != 0 && len(ch.notes) < 4 {
 				continue
 			}
 			for _, shift := range []int{-1, -2} {
@@ -246,6 +248,33 @@ func TestToneDownShortChords(t *testing.T) {
 				}
 				if !(attack <= limit && next <= 4 && sustain <= 6) {
 					t.Error("unstable attack or handoff")
+				}
+			}
+		}
+	}
+}
+
+// A wide strum has a substantial residual even when synthesized directly
+// at the target pitch. Check the excess separately from the handoff.
+func TestToneDownWideStrum(t *testing.T) {
+	for _, notes := range [][]int{{40, 47, 50, 56, 59, 64}, {50, 57, 61, 66}} {
+		for _, shift := range []int{-1, -2} {
+			target := slices.Clone(notes)
+			for i := range target {
+				target[i] += shift
+			}
+			for _, stagger := range []int{240, 720, 960} {
+				x := voicingSignal(notes, 48000, stagger)
+				ref := voicingSignal(target, 12000, stagger)
+				s := (Pitch{shift, 1}).prepare()
+				if !s.process(x) {
+					t.Fatal("nonfinite")
+				}
+				extra := voicingResidual(x[:12000], notes, shift) - voicingResidual(ref, target, 0)
+				next := voicingResidual(x[12000:24000], notes, shift)
+				t.Logf("%v %d stagger %d excess %.2f next %.2f", notes, shift, stagger, extra, next)
+				if !(extra <= 12 && next <= 4) {
+					t.Error("lost strum")
 				}
 			}
 		}

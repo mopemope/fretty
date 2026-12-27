@@ -29,7 +29,7 @@ func AmpTargets(blocks []dsp.Block) []int {
 func replaceNAM(old dsp.Block, e Entry, role string) dsp.Block {
 	b := e.Block(old.ID)
 	b.Role, b.Branch = role, old.Branch
-	b.AmpGain = old.AmpGain
+	b.AmpGain, b.AmpTone = old.AmpGain, old.AmpTone
 	b.Mix, b.Bypass, b.EQ, b.InDB, b.OutDB = old.Mix, old.Bypass, old.EQ, old.InDB, old.OutDB
 	b.Normalize, b.Calibrate, b.SendCalibrated = old.Normalize, old.Calibrate, old.SendCalibrated
 	return b

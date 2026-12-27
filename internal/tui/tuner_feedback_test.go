@@ -2,6 +2,7 @@ package tui
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -322,4 +323,337 @@ func TestTunerHistoryAfterTargetChange(t *testing.T) {
 	if !s.inRangeSince.Equal(h[1].At) || strings.Contains(s.View().Content, "OK") {
 		t.Fatalf("expected confirmation to start at first post-change reading, got %v", s.inRangeSince)
 	}
+}
+
+func TestTunerLockedHarmonics(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		target, multiple int
+		strength, cents  float64
+		recover          bool
+	}{
+		{"second", 5, 2, .05, 0, true},
+		{"third flat", 5, 3, .15, -4, true},
+		{"drop D", dropD, 3, .15, 4, true},
+		{"pure octave", 5, 2, 0, 0, false},
+		{"pure third harmonic", 5, 3, 0, 0, false},
+		{"chromatic", chromatic, 2, .05, 0, false},
+		{"guide", guide, 3, .15, 0, false},
+		{"wrong string", 6, 2, .05, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTuningScreen()
+			s.selectTarget(tc.target)
+			f := 110.0
+			if tc.target == dropD {
+				f = 440 * math.Exp2(-31.0/12)
+			}
+			f *= math.Exp2(tc.cents / 1200)
+			for step := range 5 {
+				var x [tuner.Window]float32
+				for i := range x {
+					a := 2 * math.Pi * f * float64(i+step*tuner.Hop) / 48000
+					x[i] = float32(.1 * (tc.strength*math.Sin(a) + math.Sin(float64(tc.multiple)*a)))
+				}
+				s.sample = tuner.Analyze(&x)
+				s.now = s.now.Add(40 * time.Millisecond)
+				s.sample.At, s.sample.Generation = s.now, s.generation
+				applyPackMessage(&s.panel, meterTick{})
+				if !(math.Abs(s.sample.Hz/f-float64(tc.multiple)) < .02) {
+					t.Fatalf("original estimate changed: %+v", s.sample)
+				}
+				want := s.sample.Hz
+				if tc.recover {
+					want = f
+				}
+				if got := s.displayedPitch(); !(math.Abs(1200*math.Log2(got.Hz/want)) < 3) {
+					t.Fatalf("got %+v want %.3f Hz", got, want)
+				}
+			}
+			if tc.target > 0 && strings.Contains(s.View().Content, "OK") != (tc.recover && tc.cents == 0) {
+				t.Fatal(s.View().Content)
+			}
+		})
+	}
+}
+
+func TestTunerLockedHistory(t *testing.T) {
+	s := newTuningScreen()
+	s.selectTarget(5)
+	h := new(tuner.History)
+	s.now = s.now.Add(200 * time.Millisecond)
+	for i := range 4 {
+		h[i].At = s.now.Add(-time.Duration(i+1) * 40 * time.Millisecond)
+		h[i].Hz, h[i].Candidate = 220, 110
+	}
+	s.sample = tuner.Reading{Generation: s.generation, At: s.now, Pitch: tuner.Pitch{Hz: 220}, Candidate: 110, Previous: h}
+	applyPackMessage(&s.panel, meterTick{})
+	panelView(t, s.panel, "110.00 Hz", "OK")
+}
+
+func TestTunerLowStringDecay(t *testing.T) {
+	// Decay time 50 ms: just five usable windows before the RMS gate.
+	// Test all start phases at the target and either side of confirmation.
+	for _, offset := range []float64{0, -4, 4} {
+		hz := 440 * math.Exp2(-31.0/12+offset/1200)
+		for j := range 12 {
+			s := newTuningScreen()
+			s.selectTarget(dropD)
+			for k := range 5 {
+				var x [tuner.Window]float32
+				for i := range x {
+					sec := float64(k*tuner.Hop+i) / 48000
+					a := float64(j)*math.Pi/6 + 2*math.Pi*hz*sec
+					x[i] = float32(.075 * (math.Sin(a) + .45*math.Sin(2*a) + .23*math.Sin(3*a) + .15*math.Sin(5*a)) * math.Exp(-20*sec))
+				}
+				r := tuner.Analyze(&x)
+				s.now = s.now.Add(time.Second * tuner.Hop / 48000)
+				r.At, r.Generation = s.now, s.generation
+				s.updatePitch(r)
+				if r.Hz == 0 || math.Abs(s.history[0].Cents-offset) > .5 {
+					t.Fatalf("phase %d window %d: got %.3f want %.1f ±0.5 cents", j, k, s.history[0].Cents, offset)
+				}
+			}
+			if strings.Contains(s.View().Content, "OK  In tune") != (offset == 0) {
+				t.Fatalf("offset %g phase %d\n%s", offset, j, s.View().Content)
+			}
+		}
+	}
+}
+
+func TestTunerProgress(t *testing.T) {
+	s := newTuningScreen()
+	s.width, s.height = 80, 24
+	// Chromatic never marks a string.
+	for range 3 {
+		s.read(0)
+	}
+	s.selectTarget(guide)
+	panelView(t, s.panel, "0/6")
+	for i := 6; i >= 1; i-- {
+		c := float64(tunings[0].strings[i-1]-40) * 100
+		for range 4 {
+			s.read(c)
+		}
+		view := ansi.Strip(s.View().Content)
+		if strings.Count(view, "✓") != 7-i {
+			t.Fatal(view)
+		}
+	}
+	panelView(t, s.panel, "6/6")
+	s.selectTarget(6)
+	s.width, s.height = 38, 10
+	panelView(t, s.panel, "6/6")
+	s.selectTarget(dropD)
+	for range 3 {
+		s.read(-200)
+	}
+	s.selectTarget(6)
+	panelView(t, s.panel, "5/6")
+	s.adjustReference("f8")
+	panelView(t, s.panel, "0/6")
+	s.adjustReference("f9")
+	for range 3 {
+		s.read(0)
+	}
+	panelView(t, s.panel, "1/6")
+	s.selectTarget(guide)
+	s.selectTarget(guide)
+	panelView(t, s.panel, "0/6")
+	for range 3 {
+		s.read(-200)
+	}
+	panelView(t, s.panel, "1/6")
+	s.toggleTuner()
+	s.toggleTuner()
+	panelView(t, s.panel, "0/6")
+}
+
+func TestTunerFineDirection(t *testing.T) {
+	for _, c := range []float64{3.1, 3.5, 4} {
+		if !strings.Contains(tunerHint(c), "↓") || !strings.Contains(tunerHint(-c), "↑") || tunerDirection(c) != "↓" || tunerDirection(-c) != "↑" {
+			t.Fatal(c, tunerHint(c), tunerHint(-c))
+		}
+	}
+}
+
+func TestTunerNextUncheckedString(t *testing.T) {
+	s := newTuningScreen()
+	panelView(t, s.panel, "F6 Guide", "Tab S6")
+	sendLibrary(&s.panel, tea.KeyTab)
+	panelView(t, s.panel, "Fixed  S6  E2", "Tab S5")
+	applyPackMessage(&s.panel, tea.KeyPressMsg{Code: tea.KeyTab, IsRepeat: true})
+	for range 3 {
+		s.read(0)
+	}
+	panelView(t, s.panel, "OK  In tune", "1/6", "Tab S5")
+	showKeys(&s.panel, '1', tea.KeyTab)
+	panelView(t, s.panel, "Fixed  S5  A2", "1/6", "Waiting for input")
+	for range 3 {
+		s.read(500)
+	}
+	showKeys(&s.panel, tea.KeyF6, tea.KeyTab)
+	panelView(t, s.panel, "Fixed  S4  D3", "2/6")
+	for _, cents := range []float64{1000, 1500, 1900, 2400} {
+		for range 3 {
+			s.read(cents)
+		}
+		sendLibrary(&s.panel, tea.KeyTab)
+	}
+	panelView(t, s.panel, "Fixed  S1  E4", "6/6", "Backspace")
+	sendLibrary(&s.panel, tea.KeyBackspace)
+	applyPackMessage(&s.panel, meterTick{})
+	panelView(t, s.panel, "Fixed  S1  E4", "0/6", "Waiting for input", "Tab S6")
+	if s.stablePitch() || !s.muted {
+		t.Fatal("reset reused pitch or unmuted")
+	}
+}
+
+func TestTunerTabUsesSelectedSet(t *testing.T) {
+	s := newTuningScreen()
+	showKeys(&s.panel, tea.KeyF6, tea.KeyF6, tea.KeyF6, 'd', tea.KeyTab)
+	panelView(t, s.panel, "Half down Fixed  S6  D#2")
+	s.confirmed = 0b011111
+	sendLibrary(&s.panel, tea.KeyTab)
+	panelView(t, s.panel, "Last S6", "5/6")
+	if s.target != 6 || s.confirmed != 0b011111 {
+		t.Fatal("last unchecked string was skipped")
+	}
+}
+
+func TestTunerAutoStep(t *testing.T) {
+	s := newTuningScreen()
+	quiet := func(level tuner.InputLevel) {
+		s.now = s.now.Add(80 * time.Millisecond)
+		s.sample = tuner.Reading{Level: level, Generation: s.generation, At: s.now}
+		applyPackMessage(&s.panel, meterTick{})
+	}
+	sendLibrary(&s.panel, 'a')
+	panelView(t, s.panel, "Step  S6")
+	for range 6 {
+		s.read(0)
+	}
+	quiet(tuner.Weak)
+	for range 4 {
+		applyPackMessage(&s.panel, meterTick{})
+	}
+	panelView(t, s.panel, "Step  S6", "1/6")
+	quiet(tuner.Present)
+	for range 4 {
+		quiet(tuner.Silent)
+	}
+	panelView(t, s.panel, "Step  S6")
+	for range 3 {
+		s.read(0)
+	}
+	for range 3 {
+		quiet(tuner.Weak)
+	}
+	panelView(t, s.panel, "Step  S5", "1/6")
+	sendLibrary(&s.panel, 'a')
+	for range 3 {
+		s.read(500)
+	}
+	for range 4 {
+		quiet(tuner.Silent)
+	}
+	panelView(t, s.panel, "Fixed  S5", "2/6")
+	if !s.muted || !s.controls.Muted() {
+		t.Fatal("automatic step changed mute")
+	}
+}
+
+func TestTunerRecheckAndZoom(t *testing.T) {
+	s := newTuningScreen()
+	showKeys(&s.panel, '6')
+	for range 3 {
+		s.read(0)
+	}
+	s.read(6)
+	panelView(t, s.panel, "1/6")
+	for range 3 {
+		s.read(6)
+	}
+	panelView(t, s.panel, "Recheck", "±10", "0/6")
+	s.width, s.height = 80, 24
+	panelView(t, s.panel, "-10", "+10")
+	for range 3 {
+		s.read(30)
+	}
+	panelView(t, s.panel, "-50", "+50")
+	for range 3 {
+		s.read(0)
+	}
+	panelView(t, s.panel, "1/6", "OK")
+	for range 4 {
+		s.read(500)
+	}
+	panelView(t, s.panel, "1/6")
+}
+
+func TestTunerStepHistory(t *testing.T) {
+	for _, level := range []tuner.InputLevel{tuner.Weak, tuner.Present} {
+		s := newTuningScreen()
+		sendLibrary(&s.panel, 'a')
+		for range 3 {
+			s.read(0)
+		}
+		var h tuner.History
+		h[2].At, h[2].Hz = s.now, s.sample.Hz
+		h[1].At, h[1].Level = s.now.Add(40*time.Millisecond), tuner.Weak
+		h[0].At, h[0].Level = s.now.Add(120*time.Millisecond), level
+		s.now = s.now.Add(200 * time.Millisecond)
+		s.updatePitch(tuner.Reading{Generation: s.generation, At: s.now, Previous: &h, Level: tuner.Silent})
+		if (s.target == 5) != (level == tuner.Weak) {
+			t.Fatal("missed input between redraws", level, s.target)
+		}
+	}
+}
+
+func TestTunerStepDampedString(t *testing.T) {
+	for offset := 0; offset < tuner.Hop; offset += tuner.Hop / 8 {
+		t.Run(strconv.Itoa(offset), func(t *testing.T) {
+			s := newTuningScreen()
+			sendLibrary(&s.panel, 'a')
+			for k := range 14 {
+				var x [tuner.Window]float32
+				for i := range x {
+					n := i + k*tuner.Hop
+					if n < 5*tuner.Hop+tuner.Window+offset {
+						x[i] = float32(.1 * math.Sin(2*math.Pi*82.407*float64(n)/48000))
+					}
+				}
+				r := tuner.Analyze(&x)
+				s.now = s.now.Add(40 * time.Millisecond)
+				r.At, r.Generation = s.now, s.generation
+				s.updatePitch(r)
+			}
+			panelView(t, s.panel, "Step  S5", "1/6")
+		})
+	}
+}
+
+func TestTunerStepBetweenPolls(t *testing.T) {
+	s := newTuningScreen()
+	sendLibrary(&s.panel, 'a')
+	for range 3 {
+		s.read(0)
+	}
+	var h tuner.History
+	h[5].At = s.now
+	for i := range 5 {
+		h[i].At, h[i].Level = s.now.Add(time.Duration(5-i)*40*time.Millisecond), tuner.Silent
+	}
+	s.now = s.now.Add(240 * time.Millisecond)
+	s.updatePitch(tuner.Reading{Generation: s.generation, At: s.now, Previous: &h, Pitch: tuner.Pitch{Hz: 110}})
+	panelView(t, s.panel, "Step  S5", "Waiting for input")
+}
+
+func TestTunerDriftAcrossSemitone(t *testing.T) {
+	s := newTuningScreen()
+	sendLibrary(&s.panel, '6')
+	for _, c := range []float64{0, 0, 0, 49, 51, 49} {
+		s.read(c)
+	}
+	panelView(t, s.panel, "Recheck", "0/6")
 }

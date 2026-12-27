@@ -9,6 +9,16 @@ import (
 	"github.com/mopemope/fretty/internal/library"
 )
 
+func libraryConfig(path, dir string) (config.Config, error) {
+	var cfg config.Config
+	var err error
+	if path != "" || dir == "" {
+		cfg, err = config.LoadResolved(path)
+	}
+	cfg.LibraryDir = dir
+	return cfg, err
+}
+
 func showTransfer(command string, args []string, w, stderr io.Writer) int {
 	flags := flag.NewFlagSet("show "+command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -28,16 +38,11 @@ func showTransfer(command string, args []string, w, stderr io.Writer) int {
 		flags.Usage()
 		return 2
 	}
-	var cfg config.Config
-	var err error
-	if *path != "" || *dir == "" {
-		cfg, err = config.LoadResolved(*path)
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return 1
-		}
+	cfg, err := libraryConfig(*path, *dir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
-	cfg.LibraryDir = *dir
 	c, err := library.ScanEditor(cfg)
 	if err == nil {
 		if command == "backup" {

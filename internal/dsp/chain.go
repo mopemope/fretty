@@ -18,6 +18,7 @@ type Block struct {
 	License   string   `json:"license,omitempty"`
 	Tags      []string `json:"tags,omitempty"`
 
+	AmpTone        AmpTone `json:"amp_tone,omitzero"`
 	AmpGain        AmpGain `json:"amp_gain,omitzero"`
 	EQ             EQ      `json:"eq,omitzero"`
 	Normalize      bool    `json:"normalize"`
@@ -46,8 +47,11 @@ func (b Block) IsAmp() bool {
 	return false
 }
 
-func (b Block) ValidAmpGain() bool {
-	return b.AmpGain == (AmpGain{}) || b.IsAmp() && b.AmpGain.Valid()
+func (b Block) ValidAmpControls() bool {
+	if !b.IsAmp() {
+		return b.AmpGain == (AmpGain{}) && b.AmpTone == (AmpTone{})
+	}
+	return b.AmpGain.Valid() && b.AmpTone.Valid()
 }
 
 type Rig struct {
@@ -149,14 +153,16 @@ type rightChannel struct {
 type chain struct {
 	fx                   fxState
 	tempo                int
+	practice             PracticeTempo
 	dryFX                bool
 	bypassDelay          laneState
-	muted                bool
+	muted, deferLiveMix  bool
 	pitch                *shifter
 	pitchStarted         bool
 	pitchFade, pitchWait int
 	mixer                *branchMixer
-	right                *rightChannel
+	right                rightChannel
+	stereoPost           bool
 	stereoIR             bool
 	splitAt              int
 	gate                 gateSwitch
@@ -253,10 +259,7 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	c := &chain{splitAt: split}
 	var probe *chain
 	if r.Mixer != nil && r.Mixer.ShouldAlign() {
-		probe = &chain{right: &rightChannel{}}
-	}
-	if split < len(r.Blocks) {
-		c.right = &rightChannel{}
+		probe = &chain{}
 	}
 	remaining := partitionBudget
 	seen := map[string]bool{}
@@ -274,10 +277,10 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 		if b.EQ == (EQ{}) {
 			b.EQ = DefaultEQ()
 		}
-		if !b.ValidAmpGain() {
-			return nil, fmt.Errorf("Invalid amp gain on stage %d", index+1)
+		if !b.ValidAmpControls() {
+			return nil, fmt.Errorf("Invalid amp gain or tone on stage %d", index+1)
 		}
-		e.Blocks[index] = BlockEdit{b.AmpGain, b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
+		e.Blocks[index] = BlockEdit{AmpTone: b.AmpTone, AmpGain: b.AmpGain, InDB: b.InDB, OutDB: b.OutDB, Mix: b.Mix, Bypass: b.Bypass, EQ: b.EQ}
 		s := stage{right: b.Branch == "right", merged: b.Branch == "post"}
 		var info NAMInfo
 		data, hash, err := r.ReadBlockAsset(index)
@@ -350,7 +353,6 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 				if index != len(r.Blocks)-1 {
 					return nil, fmt.Errorf("%q: move the stereo IR to the final stage", b.ID)
 				}
-				c.right = &rightChannel{}
 				s.second = &irChannel{ir: build(taps[1])}
 			}
 			if len(taps) == 2 {
@@ -457,11 +459,33 @@ func (m *Mono) wet(x, right []float32, p *plan) bool {
 			return false
 		}
 		x = x[n:]
+		if t := &m.chain.practice; len(x) > 0 && t.ChangeAt > 0 {
+			t.ChangeAt -= n
+			if t.ChangeAt <= 0 {
+				*t = PracticeTempo{BPM100: t.Next100}
+			}
+		}
 	}
 	if peak := m.chain.fx.peak; peak > 0 {
 		m.publishReduction(peak)
 	}
 	return true
+}
+
+// Drop queued audio once per mute, even if the next block is audible.
+// NAM continues to advance normally, with silence for actual muted frames.
+func (c *chain) resetHistory(p *plan) {
+	if b := c.mixer; b != nil {
+		b.left.filled, b.right.filled = 0, 0
+	}
+	for i := range c.stages {
+		c.stages[i].resetFilters()
+	}
+	c.master.muteMaster(p)
+	c.right.master.muteMaster(p)
+	c.resetOversampling()
+	c.resetPitch()
+	c.fx = fxState{}
 }
 
 func (c *chain) process(left, right []float32, p *plan) bool {
@@ -470,12 +494,22 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		return false
 	}
 	d := p.FX.Delay
-	frames := d.Frames(c.tempo)
+	taps := c.practice.taps(d, c.tempo)
+	liveTaps := c.fx.live || c.fx.refill
 	if c.muted || c.dryFX {
-		c.fx = fxState{}
+		// Full dry bypass discards echoes. On return, refill taps like
+		// a live activation without changing compressor startup.
+		c.fx = fxState{refill: c.dryFX && !c.muted}
 	} else {
+		levels := &c.fx.levels
+		if p.FX.Compressor.Enabled {
+			levels.Compressor.Input = blockPeak(levels.Compressor.Input, left)
+		}
 		c.fx.compress(left, p.FX.Compressor.Enabled, p.comp)
-		if !c.fx.pre.process(left, p.buffers.pre, d, frames, d.Enabled && d.Pre, c.fx.live) {
+		if p.FX.Compressor.Enabled {
+			levels.Compressor.Output = blockPeak(levels.Compressor.Output, left)
+		}
+		if !taps.metered(&c.fx.pre, left, p.buffers.pre, d, d.Enabled && d.Pre, liveTaps, &levels.Delay) {
 			return false
 		}
 	}
@@ -504,7 +538,9 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 			if r != nil {
 				r = r[:n]
 			}
-			if !s.processWet(x[:n], r, c.dry[:n], b, a, c.muted) {
+			s.ramp.set(a, b.Mix, s.active && !c.muted, s.active && c.deferLiveMix)
+			s.active = true
+			if !s.processWet(x[:n], r, c.dry[:n], a) {
 				return false
 			}
 		}
@@ -521,25 +557,48 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	if mixer != nil && !mixer.process(left, right) {
 		return false
 	}
+	// Serial rigs stay mono through the final stage. Once either post
+	// effect is prepared, maintain both histories even at Width zero so
+	// live edits cannot lose an existing repeat or restart master EQ.
+	if c.splitAt == len(c.stages) && !c.stereoIR && right != nil {
+		if !c.stereoPost {
+			if p.buffers.chorus[0] == nil && p.buffers.post[0] == nil {
+				c.fx.live = !c.muted && !c.dryFX
+				if !c.master.process(left, &p.master) {
+					return false
+				}
+				copy(right, left)
+				return true
+			}
+			c.right.master = c.master
+			c.stereoPost = true
+		}
+		copy(right, left)
+	}
 	if !c.muted && !c.dryFX {
 		for i, x := range [2][]float32{left, right} {
 			if x == nil {
 				break
 			}
-			c.fx.chorus[i].process(x, p.buffers.chorus[i], p.FX.Chorus, c.fx.live)
-			if !c.fx.post[i].process(x, p.buffers.post[i], d, frames, d.Enabled && !d.Pre, c.fx.live) {
+			levels := &c.fx.levels
+			if p.FX.Chorus.Enabled {
+				levels.Chorus.Input = blockPeak(levels.Chorus.Input, x)
+			}
+			c.fx.chorus[i].process(x, p.buffers.chorus[i], p.FX.Chorus, liveTaps, i == 1)
+			if p.FX.Chorus.Enabled {
+				levels.Chorus.Output = blockPeak(levels.Chorus.Output, x)
+			}
+			if !taps.metered(&c.fx.post[i], x, p.buffers.post[i], d, d.Enabled && !d.Pre, liveTaps, &levels.Delay) {
 				return false
 			}
 		}
 		c.fx.live = true
 	}
-	return c.master.process(left, &p.master) && (c.right == nil || c.right.master.process(right, &p.master))
+	return c.master.process(left, &p.master) && (right == nil || c.right.master.process(right, &p.master))
 }
 
-func (s *stage) processWet(x, right, dry []float32, b *BlockEdit, a *blockParams, muted bool) bool {
+func (s *stage) processWet(x, right, dry []float32, a *blockParams) bool {
 	ramp := &s.ramp
-	ramp.set(a, b.Mix, s.active && !muted)
-	s.active = true
 	if s.merged && s.second != nil {
 		// Finish R before reusing the dry scratch for L.
 		if ramp.needsDry() {
@@ -650,11 +709,14 @@ func (c *Controls) Correction(i int) Correction {
 	return adj
 }
 
-func (s *stage) resetIR() {
+// Clearing only the IR would let the upstream EQ ring back into it.
+func (s *stage) resetFilters() {
+	s.pre, s.post = equalizer{}, equalizer{}
 	if s.ir != nil {
 		s.ir.reset()
 	}
 	if s.second != nil {
+		s.second.pre, s.second.post = equalizer{}, equalizer{}
 		s.second.ir.reset()
 	}
 }
@@ -665,15 +727,11 @@ func (s *stage) resetIR() {
 func (s *stage) bypass(scratch []float32) bool {
 	if s.active {
 		s.active = false
-		s.pre, s.post = equalizer{}, equalizer{}
 		if d := s.resampler; d != nil {
 			// Bypass still needs the continuously delayed dry signal.
 			d.resetFilters()
 		}
-		s.resetIR()
-		if s.second != nil {
-			s.second.pre, s.second.post = equalizer{}, equalizer{}
-		}
+		s.resetFilters()
 	}
 	if s.model != nil && len(scratch) > 0 {
 		clear(scratch)

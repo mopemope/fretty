@@ -90,7 +90,7 @@ func TestDiagnosticsCapacity(t *testing.T) {
 		if i == 99 {
 			duration = time.Second
 		}
-		d.record(start, start+duration, 48, true)
+		d.record(start, start+duration, 48, true, fadeObservation{}, -1, -1)
 	}
 	if d.summary().GoP99 != 20000 || d.GoMax != time.Second {
 		t.Fatal(d.summary())
@@ -98,7 +98,7 @@ func TestDiagnosticsCapacity(t *testing.T) {
 	d = newDiagnostics(config.Config{}, false)
 	for i := range 1100 {
 		start := time.Duration(i) * time.Millisecond
-		d.record(start, start+time.Millisecond, 1, i%2 == 0)
+		d.record(start, start+time.Millisecond, 1, i%2 == 0, fadeObservation{}, -1, -1)
 	}
 	if d.Count != 1100 || d.Dropped != 2199-1024 || d.MuteDropped != 1100-256 || len(d.Mute) != 256 || len(d.Events) != 1024 {
 		t.Fatal(d.Count, d.Dropped, d.MuteDropped)
@@ -243,16 +243,16 @@ func TestTunerDiagnostics(t *testing.T) {
 	}
 }
 
-// Exercise the production v1 writer, including failures outside Data.
-func TestDiagnosticsCompareV1(t *testing.T) {
+// Exercise the production fixed writer, including failures outside Data.
+func TestDiagnosticsCompareFixed(t *testing.T) {
 	dir := t.TempDir()
 	var paths []string
 	kinds := []string{"model", "open", "buffer", "inference", "stopped", "close"}
 	for _, kind := range kinds {
 		d := newDiagnostics(config.Config{Audio: config.Audio{BlockFrames: 256}}, true)
 		if kind != "model" && kind != "open" {
-			d.record(0, 0, 17, true)
-			d.record(time.Millisecond, 2*time.Millisecond, 17, false)
+			d.record(0, 0, 17, true, fadeObservation{}, -1, -1)
+			d.record(time.Millisecond, 2*time.Millisecond, 17, false, fadeObservation{}, -1, -1)
 		}
 		d.fail(kind, 3*time.Millisecond)
 		f, err := os.CreateTemp(dir, "report")
@@ -290,7 +290,7 @@ func TestDiagnosticsCompareRig(t *testing.T) {
 		if _, err := prepareFixed(t.Context(), cfg, d, nil); err != nil {
 			t.Fatal(err)
 		}
-		d.record(0, time.Microsecond, 128, false)
+		d.record(0, time.Microsecond, 128, false, fadeObservation{}, -1, -1)
 		f, err := os.CreateTemp(dir, "report")
 		if err != nil {
 			t.Fatal(err)
@@ -461,12 +461,15 @@ func TestDiagnosticsCompareThread(t *testing.T) {
 		t.Fatal(err, buf.String())
 	}
 	var load threadLoad
-	load.observe(1, 51, 101, 0, 100)
+	sample := sampleThread(1, 51, 101, 100)
+	load.observe(&sample, 0)
 	if load.LowCPUOver != 0 {
 		t.Fatal("half period counted")
 	}
-	load.observe(1, 2, 102, 101, 100)
-	load.observe(2, 1, 103, 102, 100)
+	sample = sampleThread(1, 2, 102, 100)
+	load.observe(&sample, 101)
+	sample = sampleThread(2, 1, 103, 100)
+	load.observe(&sample, 102)
 	if load.Peak != (peakThread{}) || load.Samples != 2 || load.LowCPUOver != 1 {
 		t.Fatal(load)
 	}

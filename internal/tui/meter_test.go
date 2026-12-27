@@ -4,7 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 func TestMeterZones(t *testing.T) {
@@ -43,5 +46,57 @@ func TestMeterPeakMarker(t *testing.T) {
 				t.Fatal(w, row)
 			}
 		}
+	}
+}
+
+func TestLiveWarnings(t *testing.T) {
+	screens := []struct {
+		key    rune
+		header string
+	}{
+		{0, "FRETTY  Amp"}, {tea.KeyF12, "PLAY RIG"}, {tea.KeyF1, "Go to"}, {'?', "Help / Amp"},
+		{tea.KeyF10, "RHYTHM"}, {tea.KeyF6, "Scenes"}, {tea.KeyF11, "Rig slots"}, {'g', "Library Live"},
+		{'k', "COMMANDS"}, {'G', "SETTINGS"}, {'t', "TUNER / DRY"}, {'o', "Tones"},
+		{'=', "VALUE"}, {'p', "Practice"}, {tea.KeyF5, "Digital Delay"},
+	}
+	for _, screen := range screens {
+		t.Run(screen.header, func(t *testing.T) {
+			key := screen.key
+			p, _ := practiceScreen(t)
+			p.latest = func() tuner.Reading { return tuner.Reading{} }
+			p.width, p.height = 80, 24
+			if key == 'p' {
+				openPracticeWAV(t, &p, practiceWAV(t, 48000))
+			}
+			sendLibrary(&p, 'u')
+			switch key {
+			case 0, 'p':
+			case 'k':
+				sendHistoryKey(&p, 'k')
+			case 'G':
+				sendHistoryKey(&p, 'g')
+			case 'g':
+				showKeys(&p, 'k', 'g')
+			default:
+				sendLibrary(&p, key)
+			}
+			panelView(t, p, screen.header, "Live")
+			for _, size := range [][2]int{{38, 10}, {48, 14}, {80, 24}, {99, 28}, {100, 28}, {112, 28}, {140, 36}} {
+				p.width, p.height = size[0], size[1]
+				p.held = dsp.Peaks{Output: .99999994, RhythmLimited: true}
+				view := panelView(t, p, "Mix limited")
+				if strings.Contains(view, "CLIP") {
+					t.Fatalf("limiter mislabeled as clip, key %d\n%s", key, view)
+				}
+				p.held.Input = 1
+				panelView(t, p, "CLIP", "PRE")
+				p.held.Input, p.held.Output = 0, 1
+				panelView(t, p, "CLIP", "POST")
+				p.clearPeaks()
+				if view = panelView(t, p); strings.Contains(view, "CLIP") || strings.Contains(view, "Mix limited") {
+					t.Fatal("warning survived reset", view)
+				}
+			}
+		})
 	}
 }

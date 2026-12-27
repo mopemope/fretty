@@ -123,8 +123,11 @@ func (p panel) packKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		case "q":
 			p.mute(true)
-			p.quitting = true
-			return p, tea.Quit
+			if b.unsaved() || b.previewHasAmpEdits() {
+				v.status = "Unsaved edits · resolve preview first"
+				return p, nil
+			}
+			return p.requestQuit(false)
 		}
 		return p, nil
 	}
@@ -244,6 +247,13 @@ func (p panel) returnPack() (tea.Model, tea.Cmd) {
 
 func (p panel) tryPack(add, kindChange, withoutCorrection bool) (tea.Model, tea.Cmd) {
 	b, v := p.browser, p.browser.pack
+	if !b.session.Offline {
+		if p.holdsSwitch() {
+			v.status = "Release MIDI pedal first"
+			return p, nil
+		}
+		v.base = p.currentPreset()
+	}
 	entry := v.entry()
 	target, _ := v.target()
 	edit := library.PackEdit{Entry: entry, StageID: target.ID, Add: add, AllowKindChange: kindChange, WithoutCorrection: withoutCorrection}
@@ -314,7 +324,7 @@ func (b *browser) completePack(msg libraryResult, restart bool) {
 	}
 	if restart {
 		b.session.PackRestart = &library.PackRestart{
-			Draft: b.draft, Saved: b.savedPreset, Base: v.base, Candidate: v.candidate, Fixture: v.fixture,
+			DraftState: b.draftState(), Base: v.base, Candidate: v.candidate, Fixture: v.fixture,
 			Kind: v.kind, Folder: v.folder, Row: v.row, Stage: v.stage, Active: v.active, Returning: returning,
 		}
 	}
@@ -329,7 +339,7 @@ func (p *panel) resumePack() {
 	}
 	s.PackRestart = nil
 	p.page, p.block, p.field, p.band = h.Page, h.Block, h.Field, h.Band
-	b.visible, b.draft, b.savedPreset = true, h.Draft, h.Saved
+	b.resumeDraft(h.DraftState)
 	b.pack = &tonePackView{
 		base: h.Base, candidate: h.Candidate, kind: h.Kind, packs: s.TonePacks(h.Kind),
 		folder: h.Folder, row: h.Row, stage: h.Stage, active: h.Active, restarted: true,

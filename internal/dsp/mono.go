@@ -19,6 +19,8 @@ type Mono struct {
 	dryMix                int
 	dryGain               float32
 	failed                bool // owned by the processing thread
+	wasAudible            bool
+	historyReset          bool
 }
 
 // SetBypassGainDB trims only the dry side of the NAM crossfade.
@@ -31,9 +33,7 @@ func (m *Mono) SetBypassGainDB(db float64) {
 func (m *Mono) ModelName() string { return m.info.Name }
 
 // HasStereoIR reports the prepared topology, including a bypassed stereo IR.
-func (m *Mono) HasStereoIR() bool { return m.stereo() && m.chain.stereoIR }
-
-func (m *Mono) stereo() bool { return m.chain != nil && m.chain.right != nil }
+func (m *Mono) HasStereoIR() bool { return m.chain != nil && m.chain.stereoIR }
 
 // Process borrows caller-owned buffers for one block on the audio thread.
 // Buffers may be identical for in-place use, but must not partially overlap.
@@ -51,16 +51,16 @@ func (m *Mono) ProcessBlock(dst, src []float32) (ok, muted bool) {
 
 // ProcessGeneration shares the block’s tuner snapshot with the PRE tap.
 func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, muted bool) {
-	if !m.stereo() {
-		return m.process(dst, nil, src, generation, m.playback.Load())
+	plan, play := m.blockPlan(m.blockPlayback())
+	if m.chain == nil {
+		return m.process(dst, nil, src, generation, play, plan)
 	}
 	// Mono-only consumers (including the offline probe) still exercise both
 	// channels. Average in float64 to avoid overflowing on two finite peaks.
-	play := m.playback.Load()
 	for start := 0; ; start += 512 {
 		end := min(start+512, len(dst))
 		l, r := dst[start:end], m.chain.right.scratch[:end-start]
-		ok, muted = m.process(l, r, src[min(start, len(src)):], generation, play)
+		ok, muted = m.process(l, r, src[min(start, len(src)):], generation, play, plan)
 		if !ok {
 			clear(dst)
 			return false, muted
@@ -77,7 +77,23 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 // ProcessStereoGeneration renders one mono source to disjoint L/R buffers.
 // The source may alias left. A fault on either side silences the whole block.
 func (m *Mono) ProcessStereoGeneration(left, right, src []float32, generation uint64) (ok, muted bool) {
-	return m.processStereo(left, right, src, generation, m.playback.Load())
+	return m.BeginPlayback().ProcessStereoGeneration(left, right, src, generation)
+}
+
+// Playback pins transport state for one stereo render on the audio thread.
+type Playback struct {
+	source *Mono
+	play   uint32
+}
+
+// BeginPlayback must precede the backing snapshot so blockPlan can catch
+// a mute that invalidates the selected backing and its delay tempo.
+func (m *Mono) BeginPlayback() Playback {
+	return Playback{m, m.blockPlayback()}
+}
+
+func (b Playback) ProcessStereoGeneration(left, right, src []float32, generation uint64) (ok, muted bool) {
+	return b.source.processStereo(left, right, src, generation, b.play)
 }
 
 // RhythmBlock holds the playback snapshot for one callback. Mix it once
@@ -88,8 +104,8 @@ type RhythmBlock struct {
 }
 
 // ProcessStereoGuitar defers the rhythm until the callback has mixed both Rigs.
-func (m *Mono) ProcessStereoGuitar(left, right, src []float32, generation uint64) (bool, bool, RhythmBlock) {
-	play := m.playback.Load()
+func (b Playback) ProcessStereoGuitar(left, right, src []float32, generation uint64) (bool, bool, RhythmBlock) {
+	m, play := b.source, b.play
 	ok, muted := m.processStereo(left, right, src, generation, play&^tempoMask)
 	if !ok || muted || generation%2 != 0 || play&tempoMask == 0 {
 		return ok, muted, RhythmBlock{}
@@ -110,19 +126,57 @@ func (m *Mono) processStereo(left, right, src []float32, generation uint64, play
 		m.failed = true
 		return false, true
 	}
-	if !m.stereo() {
-		ok, muted = m.process(left, nil, src, generation, play)
+	plan, play := m.blockPlan(play)
+	if m.chain == nil {
+		ok, muted = m.process(left, nil, src, generation, play, plan)
 		copy(right, left)
 		return ok, muted
 	}
-	ok, muted = m.process(left, right, src, generation, play)
+	ok, muted = m.process(left, right, src, generation, play, plan)
 	if !ok {
 		clear(right)
 	}
 	return ok, muted
 }
 
-func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32) (ok, muted bool) {
+// Take the transport snapshot and re-arm mute detection before loading
+// the plan. Or returns the snapshot with the previous reset still visible.
+// A second mute will clear the bit again, even if immediately undone.
+func (m *Mono) blockPlayback() uint32 {
+	play := m.playback.Load()
+	if play&audible != 0 && play&historyOK == 0 {
+		return m.playback.Or(historyOK)
+	}
+	return play
+}
+
+// The UI mutes before publishing a preview. If this block sees that new
+// plan, it must not use a stale audible flag. Never adopt an unmute mid-block.
+// Share this snapshot across all chunks of a mono render.
+func (m *Mono) blockPlan(play uint32) (*plan, uint32) {
+	p := m.effects.Load()
+	current := m.playback.Load()
+	if current&audible == 0 || current&historyOK == 0 {
+		play &^= audible | tempoMask
+	}
+	m.historyReset = m.wasAudible && (play&historyOK == 0 || current&historyOK == 0)
+	m.wasAudible = play&audible != 0
+	if m.chain != nil {
+		// A silent block that overlaps unmute can see a subsequent live
+		// Mix edit in p. Leave that ramp for the first audible block.
+		m.chain.deferLiveMix = !m.wasAudible && current&audible != 0
+		if m.historyReset {
+			m.chain.resetHistory(p)
+		}
+	}
+	return p, play
+}
+
+// HistoryReset reports a mute boundary for downstream effects in this
+// block. Only the processing thread may read it.
+func (m *Mono) HistoryReset() bool { return m.historyReset }
+
+func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32, plan *plan) (ok, muted bool) {
 	if m.failed {
 		clear(dst)
 		return false, true
@@ -130,7 +184,9 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 	m.click.limited = false
 	enabled := play&audible != 0
 	dry := generation%2 != 0 || m.Bypassed()
-	plan := m.effects.Load()
+	if probe := m.learn.Load(); probe != nil && !enabled && !dry && plan == probe.plan && generation == probe.generation {
+		probe.feed(src[:min(len(dst), len(src))])
+	}
 	m.applyGains(m.gainControl(plan).Load(), enabled)
 	if enabled {
 		for i := range dst {
@@ -155,28 +211,13 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		if dry {
 			target = fadeSamples
 		}
-		if !enabled {
+		if !enabled || m.historyReset {
 			m.dryMix = target
 		}
-		if m.chain != nil && m.chain.mixer != nil {
-			b := m.chain.mixer
-			// Invalidate queued samples once on mute, independently of block size.
-			if !enabled && !b.muted {
-				b.left.filled, b.right.filled = 0, 0
-			}
-			b.muted = !enabled
-		}
 		if m.chain != nil {
-			if !enabled && !m.chain.muted {
-				for i := range m.chain.stages {
-					m.chain.stages[i].resetIR()
-				}
-				if m.OversampleDelay() > 0 {
-					m.chain.resetOversampling()
-				}
-			}
 			m.chain.muted = !enabled
 			m.chain.dryFX = false
+			m.chain.fx.levels = FXPeaks{}
 		}
 		if !enabled || (target == 0 && m.dryMix == 0 && m.OversampleDelay() == 0) {
 			// Muted blocks advance history with silence.
@@ -206,6 +247,8 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		if !enabled {
 			clear(dst)
 			clear(right)
+		} else if m.chain != nil && !dry {
+			plan.meters.publish(m.chain.fx.levels)
 		}
 	}
 	if enabled && generation%2 == 0 && play&tempoMask != 0 {
@@ -219,16 +262,16 @@ func (m *Mono) RhythmLimited() bool { return m.click.limited }
 
 func (m *Mono) mixRhythm(dst, right []float32, play uint32) {
 	if len(dst) > 0 {
-		session, beat, bar := m.click.session, m.click.beat, m.click.bar
+		session, beat, bar, step := m.click.session, m.click.beat, m.click.bar, m.click.rock.step
 		pair := m.rhythmGains.Load()
 		if play&rockMode != 0 { // Includes the drum count-in.
 			pair >>= 8
 		}
 		m.click.mix(dst, right, play, coefficients[int(int8(pair))-MinGainDB])
-		if session != m.click.session || beat != m.click.beat || bar != m.click.bar {
+		if session != m.click.session || beat != m.click.beat || bar != m.click.bar || step != m.click.rock.step {
 			value := m.click.session*newBeat | uint32(m.click.beat+1)
-			if m.click.rock.counting {
-				value |= countIn
+			if r := &m.click.rock; r.kit != nil {
+				value |= uint32(r.step)<<3 | uint32(r.pattern)*patternUnit | uint32(r.kit.id)*kitUnit
 			}
 			m.clickBeat.Store(uint64(m.click.bar)<<32 | uint64(value))
 		}
@@ -239,7 +282,9 @@ func (m *Mono) mixRhythm(dst, right []float32, play uint32) {
 // Voices reference immutable samples. Never overwrite a concurrent mute.
 func (m *Mono) ContinueRhythm(old *Mono) {
 	play := old.playback.Load()
-	if play&tempoMask == 0 || !m.playback.CompareAndSwap(audible, play) {
+	current := m.playback.Load()
+	if play&tempoMask == 0 || current&^historyOK != audible ||
+		!m.playback.CompareAndSwap(current, play&^historyOK|current&historyOK) {
 		return
 	}
 	m.click = old.click

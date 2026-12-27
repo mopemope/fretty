@@ -86,9 +86,7 @@ func guide(ctx context.Context, data []byte, prepare bool) Result {
 		_, available = c.NAMFolder()
 	}
 	if q.Amp != nil {
-		if !available && !q.Amp.downloaded() {
-			return reselect()
-		}
+		// Explicit selection can come from any configured search root.
 		return selectedGuide(ctx, c, q, cfg.Audio, prepare)
 	}
 	if cfg.ModelDir == "" {
@@ -96,6 +94,21 @@ func guide(ctx context.Context, data []byte, prepare bool) Result {
 	}
 	if !available {
 		return guidance("model_dir_missing", "check_folder", "Create or correct the configured NAM folder and refresh with F5.")
+	}
+	if q.Style != "" {
+		// Reorder this call's private snapshot before query relevance is
+		// applied. Keep exact-name selection and ambiguity checks intact.
+		t := Target{Style: q.Style}
+		t.defaults()
+		order := t.shortlist(ctx, c, cfg.Audio)
+		if ctx.Err() != nil {
+			return guideError(cancelled, "retry", "Request cancelled.")
+		}
+		entries := make([]library.Entry, 0, len(order))
+		for _, p := range order {
+			entries = append(entries, c.Entries[p.row])
+		}
+		c.Entries = entries
 	}
 	r := rankedGuide(ctx, c, q.Query, cfg.Audio)
 	if !prepare || len(r.Candidates) != 1 || r.Status != "candidates" {
@@ -140,7 +153,7 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 		}
 		amp.Role = e.Role
 	}
-	if (prepare || amp.downloaded()) && e.Role != "" && amp.Role != e.Role {
+	if e.Role != "" && amp.Role != e.Role {
 		return guidance("role_conflict", "check_import", "The selected role conflicts with the verified import. Check the capture and its receipt.")
 	}
 	if amp.Role == "amp_head" && q.Cab == nil {
@@ -261,7 +274,7 @@ func rankedGuide(ctx context.Context, c *library.Catalog, query string, audio co
 		}
 		fields := filter.fields(e)
 		score, matched := q.relevance(fields)
-		// Path order settles ties. Keep looking for higher ranks.
+		// Input order settles ties. Keep looking for higher ranks.
 		if score > 0 && len(ranks[score]) == limit {
 			continue
 		}

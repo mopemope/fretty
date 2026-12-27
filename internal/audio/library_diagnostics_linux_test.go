@@ -57,6 +57,11 @@ func TestDiagnosticsTransition(t *testing.T) {
 			block(512)
 			l.finishStream(d, tc.restart)
 			x := d.live.Switches[0]
+			states := d.live.States
+			if states.Muted.Count+states.Unmuted.Count != 2 || states.SwitchMuted.Count+states.SwitchUnmuted.Count != x.Load.Count ||
+				tc.name == "complete" && states.SwitchUnmuted.Count != 2 || tc.name != "complete" && states.SwitchUnmuted.Count != 0 {
+				t.Fatalf("unexpected output gate for %s: %+v", tc.name, states)
+			}
 			if d.live.Regular.Thread.Samples != 2 || x.Load.Thread.Samples != x.Load.Count {
 				t.Fatal("misattributed CPU samples")
 			}
@@ -92,9 +97,9 @@ func TestDiagnosticsSwitchLimits(t *testing.T) {
 	if traceFrom(request(t.Context(), true)) != nil {
 		t.Fatal("unbounded requests")
 	}
-	d.recordLibrary(fadeObservation{pending: true}, 1, 2, 128, 0, 1)
+	d.record(1, 2, 128, false, fadeObservation{pending: true}, 0, 1)
 	l.finishStream(d, true)
-	if d.live.Switches[0].Decision != "unassessed" || d.live.Regular.Count != 0 || len(d.live.Switches) != 128 || d.live.Switches[127].Outcome != "incomplete" || l.SwitchesDropped != 1 {
+	if d.live.States.SwitchUnmuted.Count != 1 || d.live.Switches[0].Decision != "unassessed" || d.live.Regular.Count != 0 || len(d.live.Switches) != 128 || d.live.Switches[127].Outcome != "incomplete" || l.SwitchesDropped != 1 {
 		t.Fatal("misattributed a dropped request")
 	}
 	for range 64 {

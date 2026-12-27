@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/tuner"
 )
 
 func TestRhythmControls(t *testing.T) {
@@ -19,7 +21,7 @@ func TestRhythmControls(t *testing.T) {
 	if !p.muted || p.clicking {
 		t.Fatal("started muted")
 	}
-	panelView(t, p, "Shuffle", "1 bar")
+	panelView(t, p, "Jazz Swing", "1 bar")
 	for _, k := range "250" {
 		key(k)
 	}
@@ -208,5 +210,109 @@ func TestRhythmPracticeTempo(t *testing.T) {
 	key('r')
 	if p.click.BPM != 61 {
 		t.Fatal(p.click)
+	}
+}
+
+func TestRhythmMeterHintsInEditor(t *testing.T) {
+	for _, edit := range []rune{'e', tea.KeyF5} {
+		p, _ := testLibrary(t)
+		p.latest = func() tuner.Reading { return tuner.Reading{} }
+		p.width, p.height = 90, 28
+		showKeys(&p, tea.KeyF10, 'b', tea.KeyEsc, edit, 'u', 'd')
+		view := panelView(t, p, "Drums need 4/4", "Drums 4/4 only")
+		if strings.Contains(view, "F10") || p.page == 0 {
+			t.Fatal("editor advertised unavailable Rhythm controls", view)
+		}
+		showKeys(&p, tea.KeyEsc, 'd')
+		panelView(t, p, "F10 b Meter")
+	}
+}
+
+func TestRhythmMeter(t *testing.T) {
+	p := ampPanel("")
+	for _, k := range []rune{tea.KeyF10, 'u', 'd', 'b', 'd'} {
+		sendLibrary(&p, k)
+	}
+	if p.drums || p.clicking || p.click.Meter != "3/4" {
+		t.Fatal(p.click)
+	}
+	sendLibrary(&p, 'k')
+	sendLibrary(&p, 'b')
+	if !p.clicking || p.click.Meter != "6/8" {
+		t.Fatal(p.click)
+	}
+	panelView(t, p, "6/8", " 1  2  3  │  4  5  6 ", "Drums 4/4 only")
+	sendLibrary(&p, 'b')
+	sendLibrary(&p, 'd')
+	if !p.drums || !p.clicking {
+		t.Fatal("drums unavailable in 4/4")
+	}
+}
+
+func TestPlaySixEighths(t *testing.T) {
+	p := ampPanel("")
+	p.width, p.height = 100, 32
+	var m dsp.Mono
+	p.controls = &m.Controls
+	showKeys(&p, tea.KeyF10, 'b', 'b', 'u', 'k', tea.KeyEsc, tea.KeyF12)
+	x := make([]float32, 60001)
+	m.Process(x, x)
+	panelView(t, p, "PLAY", "6/8", "BAR 001", "·5·", "[●6●]", "○○○○○●")
+}
+
+func TestRhythmDrumKitAndPlayhead(t *testing.T) {
+	p := ampPanel("")
+	p.width, p.height = 80, 24
+	p.display.theme = 2
+	var m dsp.Mono
+	p.controls = &m.Controls
+	showKeys(&p, tea.KeyF10, 'j')
+	p.rhythmPanelKey(tea.KeyPressMsg{Code: 'j', Text: "j", IsRepeat: true})
+	panelView(t, p, "[Bright]", "01/12", "Kick", "Snare", "Hat", "Jazz Swing")
+	showKeys(&p, '1', 'l', tea.KeyEsc)
+	if p.click.Kit != dsp.KitBright || !p.muted || p.clicking {
+		t.Fatal(p.click)
+	}
+	showKeys(&p, 'l', 'l', 'c', 'u', 'd')
+	buf := make([]float32, 96000)
+	m.Process(buf[:1], nil)
+	if view := panelView(t, p, "[Dry]", "COUNT IN", "[1]"); strings.Contains(view, "▼") {
+		t.Fatal(view)
+	}
+	m.Process(buf[1:], nil)
+	panelView(t, p, "COUNT IN", "[4]")
+	m.Process(buf[:6001], nil)
+	panelView(t, p, "BAR 001", "[1]", "[1  ▼  +  a]", "[X  ·  ·  ·]")
+	showKeys(&p, tea.KeyLeft, 'l')
+	panelView(t, p, "NEXT BEAT", "[Warm]", "12/12", "[1  ▼  +  a]")
+	m.Process(buf[:26000], nil)
+	view := panelView(t, p, "[2]", "BAR 001", "[2  ▼  a]", "[X  ·  x]")
+	if strings.Contains(view, "NEXT BEAT") {
+		t.Fatal(view)
+	}
+	t.Log("\n" + view)
+	showKeys(&p, tea.KeyEsc)
+	panelView(t, p, "Jazz Swing", "○●○○ 2/4", "BAR 001", "Warm")
+	showKeys(&p, tea.KeyF10, 'm')
+	if view := panelView(t, p, "Muted", "[Warm]"); strings.Contains(view, "▼") || strings.Contains(view, "BAR 001") {
+		t.Fatal(view)
+	}
+}
+
+func TestRhythmGridSizes(t *testing.T) {
+	p := ampPanel("")
+	p.display.theme = 2
+	p.held.Input = 1
+	p.recorder = &testRecorder{}
+	p.take.Active = true
+	showKeys(&p, tea.KeyF10, tea.KeyLeft, 'j')
+	for _, w := range []int{38, 47, 50, 67, 68, 80} {
+		for h := 10; h <= 26; h++ {
+			p.width, p.height = w, h
+			view := panelView(t, p, "Jazz Swing", "Bright", "CLIP PRE", "v Stop", "Esc Back", "q Quit")
+			if h >= 18 && (!strings.Contains(view, "Snare") || !strings.Contains(view, "Kick")) {
+				t.Fatal(view)
+			}
+		}
 	}
 }

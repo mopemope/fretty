@@ -15,6 +15,7 @@ const (
 	fxNormal fxView = iota
 	fxGraph
 	fxDiff
+	fxPedalboard
 )
 
 // Static settings previews. No audio samples, envelope state or LFO clock
@@ -93,6 +94,10 @@ func (p panel) fxGraphRows(f dsp.FX, w, h int) []string {
 		title = fmt.Sprintf("LFO  %.2f Hz  12 ±%.2f ms", c.Rate, depth)
 		top, bottom, left, right = "20ms", "4ms", "0", fmt.Sprintf("%.2f s", span)
 		g.curve(func(x float64) float64 { return .5 + depth/16*math.Sin(2*math.Pi*c.Rate*span*x) })
+		if c.Width > 0 {
+			title = fmt.Sprintf("LFO  %.2f Hz  Width %d%%", c.Rate, c.Width)
+			g.curve(func(x float64) float64 { return .5 - depth/16*math.Sin(2*math.Pi*c.Rate*span*x) })
+		}
 	}
 	rows := []string{section(title, w)}
 	for i := range g.height {
@@ -140,6 +145,9 @@ func (p panel) fxDiffRows(f dsp.FX, w int) []string {
 // At the minimum 38×10 size reserve six lines for the complete comparison.
 // The editor stays active, including confirmation prompts and mute.
 func (p panel) fxFocusRows(w int, header, footer, reason string) []string {
+	if p.fxView == fxPedalboard {
+		return p.pedalboardRows(w, header, footer, reason)
+	}
 	f := p.stageSettings().FX
 	rows := []string{header}
 	if p.fxView == fxGraph {
@@ -172,7 +180,7 @@ func (p panel) fxFocusRows(w int, header, footer, reason string) []string {
 	keys := next + "   a Switch   x Copy"
 	if reason != "" {
 		keys = reason
-	} else if clip := p.clipHint(); clip != "" {
+	} else if clip := p.warningLine(); clip != "" {
 		keys = accent.Render(clip)
 	}
 	if len(rows)+2 <= p.height {

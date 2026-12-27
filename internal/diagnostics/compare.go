@@ -1,4 +1,4 @@
-// Package diagnostics reads completed v1–v4 reports without an audio backend.
+// Package diagnostics reads completed v1–v6 reports without an audio backend.
 package diagnostics
 
 import (
@@ -125,6 +125,10 @@ func (n oversampling) String() string {
 }
 
 type report struct {
+	version                          int
+	source                           string
+	states                           *states
+	timeline                         *Timeline
 	thread                           threadLoad
 	nam                              oversampling
 	ui, mode                         string
@@ -138,7 +142,8 @@ type report struct {
 
 func (r *report) parse(data []byte) error {
 	var header struct {
-		Version int `json:"version"`
+		Version int    `json:"version"`
+		Mode    string `json:"mode"`
 	}
 	var start time.Time
 	var peakAt, gapAt time.Duration
@@ -148,7 +153,7 @@ func (r *report) parse(data []byte) error {
 	}
 	// Check the version before the field set so a v4 library report gets
 	// this message instead of an unknown-field error.
-	if header.Version > 3 {
+	if header.Version > 3 && header.Version != 5 {
 		return errors.New("Unsupported diagnostics version")
 	}
 	fields := map[string]any{
@@ -160,12 +165,18 @@ func (r *report) parse(data []byte) error {
 		"mute_changes": &r.changes, "mute_changes_dropped": &r.lost, "last_block_end_ns": &r.end,
 		"events": &events, "events_dropped": &r.dropped, "first_audio_error": &r.fault,
 	}
-	if header.Version == 3 {
+	if header.Version == 5 {
+		fields["source"] = &r.source
+		fields["states"] = &r.states
+		fields["timeline"] = &r.timeline
+	}
+	if header.Version == 3 || header.Version == 5 && header.Mode != "bypass" {
 		fields["nam_oversampling"] = &r.nam
 	}
 	if err := object(data, fields, "thread"); err != nil {
 		return err
 	}
+	r.version = header.Version
 	switch header.Version {
 	case 1:
 		if r.mode == "rig" {
@@ -175,6 +186,17 @@ func (r *report) parse(data []byte) error {
 		if r.mode != "rig" {
 			return invalid
 		}
+	case 5:
+		st := stream{closed: r.end, states: r.states}
+		if r.source != "input" && (r.source != "riff" || r.ui != "tui") ||
+			!r.states.valid(st, r.request, false) || !r.states.matchesFixed(r) ||
+			!r.timeline.valid(r.request, []stream{st}, 0, true) {
+			return invalid
+		}
+		if r.mode == "bypass" {
+			break
+		}
+		fallthrough
 	case 3:
 		if r.mode == "bypass" || !r.nam.valid(r, len(events) != 0) {
 			return invalid
@@ -283,7 +305,7 @@ func (r report) unmuted() string {
 func Compare(w io.Writer, paths []string) error {
 	var buf bytes.Buffer
 	t := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(t, "UI/mode\treq\tIN\tOUT\tcallbacks\tframes\tGo_p99_ms\tGo_max_ms\tGo_over\tGo_%\tgap_max_ms\tgap_over\tunmute_~ms\tevents_lost\tmute_lost\tfirst_error@ms\t"+threadColumns+"\tNAM_req→applied\tfile")
+	fmt.Fprintln(t, "UI/mode\treq\tIN\tOUT\tcallbacks\tframes\tGo_p99_ms\tGo_max_ms\tGo_over\tGo_%\tgap_max_ms\tgap_over\tunmute_~ms\tevents_lost\tmute_lost\tfirst_error@ms\t"+threadColumns+"\tsource\tmuted_n\tunmuted_n\tunmuted_p99_ms\tunmuted_max_ms\tunmuted_over\tunmuted_gap_over\tNAM_req→applied\tfile")
 	for _, path := range paths {
 		name := strconv.QuoteToASCII(path)
 		r, err := read(path)
@@ -302,7 +324,13 @@ func Compare(w io.Writer, paths []string) error {
 		if r.fault != nil {
 			fault = r.fault.kind + "@" + ms(time.Duration(r.fault.at))
 		}
-		fmt.Fprintf(t, "%s/%s\t%d\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%s\t%s\t%s\t%s\n", r.ui, r.mode, r.request, period(r.in), period(r.out), r.count, stats, gap, r.unmuted(), r.dropped, r.lost, fault, r.thread.columns(r.peak), r.nam, name)
+		source := r.source
+		if source == "" {
+			source = "—"
+		}
+		fmt.Fprintf(t, "%s/%s\t%d\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			r.ui, r.mode, r.request, period(r.in), period(r.out), r.count, stats, gap, r.unmuted(), r.dropped, r.lost,
+			fault, r.thread.columns(r.peak), source, r.states.columns(), r.nam, name)
 	}
 	if err := t.Flush(); err != nil {
 		return err

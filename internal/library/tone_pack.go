@@ -23,7 +23,9 @@ func (c *Catalog) TonePacks(kind string) []TonePack {
 	if kind == "nam" {
 		root, _ = c.NAMFolder()
 	}
-	if root == "" {
+	// An unresolved optional root can contain "..". Rel would classify
+	// files from another scan root under its lexical replacement.
+	if root == "" || root != filepath.Clean(root) {
 		return nil
 	}
 	ext := ".nam"
@@ -115,7 +117,7 @@ func (d Draft) PackCandidate(edit PackEdit) (config.Preset, error) {
 			}
 		}
 		if b.IsAmp() {
-			b.AmpGain = old.AmpGain
+			b.AmpGain, b.AmpTone = old.AmpGain, old.AmpTone
 		}
 		if !edit.WithoutCorrection {
 			b.Normalize, b.Calibrate, b.SendCalibrated = old.Normalize, old.Calibrate, old.SendCalibrated

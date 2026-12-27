@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mopemope/fretty/internal/assetcredit"
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
@@ -23,6 +25,7 @@ import (
 type AIProposal struct {
 	Batch         string
 	plans         []toneplan.PlanSpec
+	receipts      [][]assetcredit.Receipt
 	Presets       []config.Preset
 	Labels        []string
 	Slot          int
@@ -31,12 +34,31 @@ type AIProposal struct {
 }
 
 var errExpired = errors.New("Expired · F5 Refresh")
+var errAIChanged = errors.New("Assets changed · F5 Refresh")
 var errQueue = errors.New("Queue unavailable · F5 Retry")
 
-// Immutable for one refresh. Only the requested batch is resolved.
+// Resolve each requested batch once per refresh. Revisiting a set must
+// keep the original receipts for the load-time check, including Downloads.
 type aiSets struct {
-	batches []toneplan.Batch
-	catalog *library.Catalog
+	batches  []toneplan.Batch
+	catalog  *library.Catalog
+	resolved []*AIProposal
+	receipts map[string]assetcredit.Receipt
+}
+
+// A download can be inspected anew in another batch. Keep the first
+// receipt per path, including missing receipts and same-hash copies.
+func (sets aiSets) rememberReceipts(rig *dsp.Rig, receipts []assetcredit.Receipt) bool {
+	if rig == nil || len(receipts) == 0 || len(receipts) != len(rig.Blocks) {
+		return false
+	}
+	for i, b := range rig.Blocks {
+		if first, ok := sets.receipts[b.File]; ok && first != receipts[i] {
+			return false
+		}
+		sets.receipts[b.File] = receipts[i]
+	}
+	return true
 }
 
 func (sets aiSets) index(id string) int {
@@ -52,7 +74,7 @@ type aiResult struct {
 	err   error
 }
 
-func (r *aiResult) read(ctx context.Context, modelDir, irDir string, fullScale *float64) {
+func (r *aiResult) read(ctx context.Context, cfg config.Config, fullScale *float64) {
 	if r.sets.batches == nil {
 		batches, err := toneplan.QueueBatches()
 		if err != nil {
@@ -72,8 +94,14 @@ func (r *aiResult) read(ctx context.Context, modelDir, irDir string, fullScale *
 		r.err = errExpired
 		return
 	}
+	for _, ai := range r.sets.resolved {
+		if ai.Batch == r.batch {
+			r.ai = ai
+			return
+		}
+	}
 	if r.sets.catalog == nil {
-		catalog, err := library.ScanEditor(config.Config{AssetDirs: config.AssetDirs{ModelDir: modelDir, IRDir: irDir}})
+		catalog, err := library.ScanEditor(cfg)
 		if err != nil {
 			r.err = errors.New("Assets unavailable · F5 Retry")
 			return
@@ -81,26 +109,34 @@ func (r *aiResult) read(ctx context.Context, modelDir, irDir string, fullScale *
 		r.sets.catalog = catalog
 	}
 	batch := r.sets.batches[i]
+	// Only an accepted scan may publish new receipts to the chooser.
+	seen := make(map[string]assetcredit.Receipt)
+	maps.Copy(seen, r.sets.receipts)
+	r.sets.receipts = seen
 	resolver := toneplan.Resolver{Catalog: r.sets.catalog}
-	ai := &AIProposal{Batch: batch.ID, plans: batch.Plans, Slot: -1}
+	ai := &AIProposal{Batch: batch.ID, plans: batch.Plans, Slot: -1, receipts: make([][]assetcredit.Receipt, len(batch.Plans))}
 	for i, spec := range batch.Plans {
-		preset, err := resolver.Resolve(ctx, spec, config.Preset{})
-		if err != nil || preset.Rig == nil || len(preset.Rig.Blocks) == 0 {
+		preset, receipts, err := resolver.ResolveWithReceipts(ctx, spec)
+		if err != nil || !r.sets.rememberReceipts(preset.Rig, receipts) {
 			ai.Presets = append(ai.Presets, config.Preset{})
 			ai.Labels = append(ai.Labels, fmt.Sprintf("%d unavailable", i+1))
 			continue
 		}
+		ai.receipts[i] = receipts
 		preset.Rig.FullScale = fullScale
 		preset.Name = cleanLabel(filepath.Base(preset.Rig.Blocks[0].File))
 		m, amp := preset.Rig.Master, preset.Rig.Blocks[0]
 		ai.Presets = append(ai.Presets, preset)
 		label := fmt.Sprintf("%d %s EQ %+d/%+d/%+d IN %+d", i+1, filepath.Base(amp.File), m.Bass, m.Middle, m.Treble, amp.InDB)
-		if variant := spec.ShapeLabel(); spec.Version == 3 || variant != "" {
+		if variant := spec.ShapeLabel(); spec.Version >= 3 || variant != "" {
 			if variant == "" {
 				variant = spec.Variant
 			}
 			if variant == "" {
 				variant = "Custom"
+				if spec.Version == 4 {
+					variant = proposalFXLabel(preset.Rig)
+				}
 			}
 			gate := "off"
 			if preset.Rig.Gate.Enabled {
@@ -111,6 +147,22 @@ func (r *aiResult) read(ctx context.Context, modelDir, irDir string, fullScale *
 		ai.Labels = append(ai.Labels, label)
 	}
 	r.ai = ai
+	r.sets.resolved = append(slices.Clip(r.sets.resolved), ai)
+}
+
+// Keep the receipt itself, since the block alone cannot distinguish an
+// imported credit from identical metadata embedded in the NAM.
+func (ai *AIProposal) receiptsMatch(slot int, rig *dsp.Rig) bool {
+	if rig == nil || slot >= len(ai.receipts) || len(ai.receipts[slot]) != len(rig.Blocks) {
+		return false
+	}
+	for i, b := range rig.Blocks {
+		r, state := assetcredit.ReadReceipt(b.File, b.SHA256)
+		if state == assetcredit.Invalid || r != ai.receipts[slot][i] {
+			return false
+		}
+	}
+	return true
 }
 
 type aiNotice struct {
@@ -174,12 +226,16 @@ func (p panel) scanAIOnce() tea.Cmd {
 	c.aiScanning = true
 	c.aiID++
 	result := aiResult{owner: c, id: c.aiID, batch: c.aiBatch, sets: c.aiSets}
-	dir, irDir, fullScale := p.amp.Dir, p.amp.IRDir, p.amp.FullScale
+	cfg := config.Config{
+		AssetDirs: config.AssetDirs{ModelDir: p.amp.Dir, IRDir: p.amp.IRDir},
+		RigDir:    p.amp.RigDir, PresetDir: p.amp.PresetDir,
+	}
+	fullScale := p.amp.FullScale
 	return func() tea.Msg {
 		if parent.Err() != nil {
 			return nil
 		}
-		result.read(parent, dir, irDir, fullScale)
+		result.read(parent, cfg, fullScale)
 		return result
 	}
 }
@@ -271,10 +327,7 @@ func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	result := p.beginCapture()
-	preset := ai.Presets[slot]
-	rig := *preset.Rig
-	rig.Blocks = append(rig.Blocks[:0:0], rig.Blocks...)
-	preset.Rig = &rig
+	preset := library.Clone(ai.Presets[slot])
 	preset.InputDB, preset.OutputDB = result.next.Preset.InputDB, result.next.Preset.OutputDB
 	loaded := *ai
 	loaded.Slot = slot
@@ -293,6 +346,10 @@ func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 		ready, err := library.Prepare(preset)
 		if err != nil {
 			result.err = err
+			return result
+		}
+		if !loaded.receiptsMatch(slot, ready.Preset.Rig) {
+			result.err = errAIChanged
 			return result
 		}
 		loaded.baseline = ready.Mono.Settings()
@@ -335,12 +392,21 @@ func (p panel) aiLines(lines []string, w int) []string {
 	}
 	if r := c.ai.Presets[c.aiSlot-1].Rig; r != nil && len(lines)+len(footer)+2 <= p.height {
 		role := "Amp+Cab"
-		if len(r.Blocks) > 1 {
+		if r.Blocks[0].Role == "amp_head" {
 			role = "Head+IR"
 		}
 		gate := "off"
 		if r.Gate.Enabled {
 			gate = fmt.Sprint(r.Gate.Threshold)
+		}
+		fx := proposalFXDetails(r, w)
+		for _, b := range r.Blocks {
+			if b.Role == "room" || b.Role == "reverb" {
+				fx = append(fx, fmt.Sprintf("%s %.1f%% %s", b.Role, 100*b.Mix, cleanLabel(filepath.Base(b.File))))
+			}
+		}
+		if len(lines)+len(footer)+len(c.ai.Labels)+len(fx)+2 <= p.height {
+			footer = append(fx, footer...)
 		}
 		detail := fmt.Sprintf("%s IN%+d dB Gate %s", role, r.Blocks[0].InDB, gate)
 		if len(lines)+len(footer)+3 <= p.height {
@@ -390,14 +456,63 @@ func sameAssets(a, b config.Preset) bool {
 	}
 	for i, x := range a.Rig.Blocks {
 		y := b.Rig.Blocks[i]
-		if x.Kind != y.Kind || x.SHA256 == "" || !strings.EqualFold(x.SHA256, y.SHA256) {
+		// Save may rebase a verified direct path through ../. Compare the
+		// same file and credits because live EQ changes retain both.
+		if x.Kind != y.Kind || x.Role != y.Role || filepath.Clean(x.File) != filepath.Clean(y.File) ||
+			x.SHA256 == "" || !strings.EqualFold(x.SHA256, y.SHA256) ||
+			x.Author != y.Author || x.Source != y.Source || x.License != y.License {
 			return false
 		}
 	}
 	return true
 }
 
+func proposalFXDetails(r *dsp.Rig, width int) []string {
+	var lines []string
+	for _, page := range []int{delayPage, compressorPage, chorusPage} {
+		e := editor{page: page}
+		name := e.pageName()
+		if summary := e.presetSummary(r.FX, width-len(name)-1); summary != "" {
+			lines = append(lines, name+" "+summary)
+		}
+	}
+	return lines
+}
+
+func proposalFXLabel(r *dsp.Rig) string {
+	var labels []string
+	if d := r.FX.Delay; d.Enabled {
+		length := d.Sync
+		if length == "" {
+			length = fmt.Sprintf("%dms", d.TimeMS)
+		}
+		labels = append(labels, fmt.Sprintf("DLY %s %.0f%%", length, 100*d.Mix))
+	}
+	if c := r.FX.Compressor; c.Enabled {
+		labels = append(labels, fmt.Sprintf("CMP %ddB", c.Threshold))
+	}
+	if h := r.FX.Chorus; h.Enabled {
+		labels = append(labels, fmt.Sprintf("CHO %.0f%%", 100*h.Mix))
+	}
+	for _, b := range r.Blocks {
+		if b.Role == "room" || b.Role == "reverb" {
+			labels = append(labels, fmt.Sprintf("%s %.0f%%", b.Role, 100*b.Mix))
+		}
+	}
+	return strings.Join(labels, " ")
+}
+
 func liveRiseOK(current, target config.Preset) bool {
+	// The live shortcut changes only input and EQ. Reload muted for a
+	// different FX chain or room blend, even on the very same assets.
+	if current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
+		return false
+	}
+	for i, b := range target.Rig.Blocks {
+		if (b.Role == "room" || b.Role == "reverb") && current.Rig.Blocks[i].Mix != b.Mix {
+			return false
+		}
+	}
 	a, b := current.Rig.Master, target.Rig.Master
 	// Never open a closed gate live. Count simultaneous boosts together
 	// without assuming that cuts elsewhere will cancel them out.
@@ -439,6 +554,12 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 		}
 	}
 	if live {
+		// The in-place switch skips loadAI. Recheck the small receipts on
+		// the UI side before applying any edits to the current processor.
+		if !ai.receiptsMatch(next, target.Rig) {
+			p.saveNotice = p.hint("Assets changed · Shift+A Refresh")
+			return p, nil
+		}
 		v := p.controls.Settings()
 		m := target.Rig.Master
 		v.Master.Bass, v.Master.Middle, v.Master.Treble = m.Bass, m.Middle, m.Treble

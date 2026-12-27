@@ -95,7 +95,7 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate))
+		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, resolved.Plans[i].effects()))
 		if i == 0 {
 			refBands = bands
 		} else if ref := r.Measurements[0]; ref.Code == "ok" && m.Code == "ok" {

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,36 @@ func (r *testRecorder) Stop() {
 	if r.event.Busy() {
 		r.event = recording.Status{Generation: r.event.Generation, Saving: true}
 	}
+}
+
+func TestRecordingPairDetails(t *testing.T) {
+	for _, tc := range []struct{ mix, di, notice string }{
+		{"/mix.wav", "", "Mix saved DI failed"},
+		{"", "/dry.wav", "DI saved Mix failed"},
+		{"", "", "Mix+DI WAV error"},
+	} {
+		for _, play := range []bool{false, true} {
+			p := ampPanel("")
+			p.playView, p.recLostFocus = play, true
+			p.take = recording.Status{Pair: true, Path: tc.mix, DIPath: tc.di, Err: errors.New("no space")}
+			p.recorder = &testRecorder{event: p.take}
+			p.held.Output = 1
+			panelView(t, p, "Focus lost", tc.notice+"  ?", "POST: lower output", "CLIP")
+			sendLibrary(&p, '?')
+			panelView(t, p, tc.notice, tc.mix, tc.di, "no space", "CLIP POST")
+		}
+	}
+	p := ampPanel("")
+	p.take = recording.Status{Pair: true, Path: "/mix.wav", DIPath: "/dry.wav", Frames: recording.MaxDIFrames}
+	p.recorder = &testRecorder{event: p.take}
+	sendLibrary(&p, '?')
+	panelView(t, p, "DI 30s max", "Mix saved /mix.wav", "DI saved /dry.wav")
+
+	p.take = recording.Status{Pair: true, Path: "/録音/" + strings.Repeat("長い", 60) + ".wav", Err: errors.New("disk full")}
+	p.recorder = &testRecorder{event: p.take}
+	panelView(t, p, "Mix saved DI failed", "/録音/")
+	showKeys(&p, tea.KeyPgDown)
+	panelView(t, p, ".wav", "disk full")
 }
 
 func TestRecordingKeys(t *testing.T) {
@@ -333,5 +364,25 @@ func TestLibraryKeyboardPair(t *testing.T) {
 	sendLibrary(&p, 'v')
 	if !p.take.Saving {
 		t.Fatal("pair did not stop")
+	}
+}
+
+type rigRecorder struct {
+	testRecorder
+	dirs []string
+}
+
+func (r *rigRecorder) Start(dirs ...string) { r.dirs = dirs }
+
+func TestLiveRecordingPreservesParentSteps(t *testing.T) {
+	p, _ := testLibrary(t)
+	rec := &rigRecorder{}
+	p.recorder = rec
+	p.browser.original.RigPath = "library/link/../amp.json"
+	p.rig.Blocks[0].File = "models/link/../amp.nam"
+	sendLibrary(&p, 'u')
+	sendLibrary(&p, 'v')
+	if !slices.Contains(rec.dirs, "library/link/../") || !slices.Contains(rec.dirs, "models/link/../") {
+		t.Fatal(rec.dirs)
 	}
 }

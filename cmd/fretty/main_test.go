@@ -254,16 +254,27 @@ func TestWarnRigLocations(t *testing.T) {
 
 func TestDiagnosticsSummary(t *testing.T) {
 	const file = "../../internal/diagnostics/testdata/v4.json"
+	nodes := filepath.Join(t.TempDir(), "nodes.json")
+	if err := os.WriteFile(nodes, []byte(`[{"at_ms":0,"node":1,"err":5},{"at_ms":8,"node":1,"err":7}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		args []string
 		code int
 	}{
+		{[]string{"summary", file, "--nodes", nodes}, 0},
+		{[]string{"summary", file, "--nodes"}, 2},
+		{[]string{"summary", file, "--nodes", ""}, 2},
+		{[]string{"summary", file, "--nodes", file}, 1},
 		{[]string{"summary", file}, 0}, {[]string{"summary"}, 2}, {[]string{"summary", file, file}, 2},
 		{[]string{"summary", "../../internal/diagnostics/testdata/v1.json"}, 1},
 		{[]string{"compare", file, file}, 1},
 	} {
 		var out, stderr bytes.Buffer
 		code := run(append([]string{"diagnostics"}, tc.args...), &out, &stderr)
+		if code == 0 && len(tc.args) == 4 && (!strings.Contains(strings.Join(strings.Fields(out.String()), " "), "1 0.000 8.000 2 — —") || !strings.Contains(out.String(), "mute_split=—")) {
+			t.Fatal("invented legacy measurements", out.String())
+		}
 		if code != tc.code || (code == 0) != strings.Contains(out.String(), "gapless=1 fallback=2") || (code == 0) != (stderr.Len() == 0) {
 			t.Fatal(code, out.String(), stderr.String())
 		}
@@ -826,6 +837,93 @@ func TestDoctorOffline(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "relative")
 	out.Reset()
 	if doctor(path, &out) != 1 || !strings.Contains(out.String(), "Invalid recording path") {
+		t.Fatal(out.String())
+	}
+}
+
+func TestRecordingCompareCLI(t *testing.T) {
+	for _, tail := range []string{"", "--config config.json", "--config", "--blind", "--config --blind", "--file x", "--config x extra"} {
+		args := append([]string{"recording", "compare"}, strings.Fields(tail)...)
+		var stderr bytes.Buffer
+		code := runCLI(args, io.Discard, &stderr, nil)
+		if tail == "" || tail == "--config config.json" {
+			if code != 1 || !strings.Contains(stderr.String(), "terminal") {
+				t.Fatal(tail, code, stderr.String())
+			}
+		} else if code != 2 {
+			t.Fatal(tail, code)
+		}
+	}
+}
+
+func TestPlaybackOptionsNeedPaths(t *testing.T) {
+	for _, flag := range []string{"--diagnostics", "--file", "--rig", "--preset", "--library", "--model"} {
+		for _, path := range []string{"--demo", "--library", "--riff", "--compare", "--compare-factors", "--unknown", "  "} {
+			args := []string{"tui", flag, path}
+			if flag != "--file" {
+				args = []string{"tui", "--file", "../../examples/config.json", flag, path}
+			}
+			called := false
+			code := runCLI(args, io.Discard, io.Discard, func(config.Config, io.Writer, bool, string, *dsp.Mono) error { called = true; return nil })
+			if code != 2 || called {
+				t.Errorf("%v: exit %d playback=%v", args, code, called)
+			}
+		}
+	}
+}
+
+func TestToneSubcommandHelp(t *testing.T) {
+	for _, name := range []string{"evaluate", "import", "match", "search", "guide", "history", "compare", "similar", "shape", "refine", "plan"} {
+		var out, errs bytes.Buffer
+		if run([]string{"help", "tone", name}, &out, &errs) != 0 || errs.Len() != 0 || !strings.Contains(out.String(), "fretty tone "+name+" ") {
+			t.Fatalf("%s: %s %s", name, out.String(), errs.String())
+		}
+	}
+	if printCommandHelp([]string{"help", "tone", "unknown"}, io.Discard) {
+		t.Fatal("unknown tone command")
+	}
+}
+
+func TestUnusedMissingParentDoesNotBlockConfigOrBypass(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/config.toml"
+	const body = "schema_version=1\npreset_dir='missing/../presets'\n[audio]\ninput_device='a'\noutput_device='b'\n"
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"config", "validate", "--file", path}, {"bypass", "--file", path}} {
+		var stderr bytes.Buffer
+		called := false
+		code := runCLI(args, io.Discard, &stderr, func(cfg config.Config, _ io.Writer, _ bool, _ string, _ *dsp.Mono) error {
+			called = true
+			if cfg.PresetDir != dir+"/missing/../presets" {
+				t.Errorf("changed unresolved path to %q", cfg.PresetDir)
+			}
+			return nil
+		})
+		if code != 0 || called != (args[0] == "bypass") {
+			t.Errorf("%v: code %d, called %t, %s", args, code, called, stderr.String())
+		}
+	}
+}
+
+func TestDoctorExcludesPhysicalModelParent(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(b+"/sub", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(b+"/sub", a+"/link"); err != nil {
+		t.Fatal(err)
+	}
+	path := a + "/config.toml"
+	const body = "schema_version=1\nmodel_file='link/../amp.nam'\n[audio]\ninput_device='a'\noutput_device='b'\n"
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_DATA_HOME", b)
+	var out bytes.Buffer
+	doctor(path, &out)
+	if !strings.Contains(out.String(), "outside the workspace and asset folders") {
 		t.Fatal(out.String())
 	}
 }

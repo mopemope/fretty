@@ -6,7 +6,36 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
-const gainKnob = 2
+const (
+	gainKnob      = 2
+	presenceKnob  = 6
+	resonanceKnob = 7
+)
+
+func toneKnob(knob int) bool { return knob == presenceKnob || knob == resonanceKnob }
+
+func ampKnob(key string) int {
+	switch key {
+	case "2":
+		return gainKnob
+	case "P", "shift+p":
+		return presenceKnob
+	case "R", "shift+r":
+		return resonanceKnob
+	}
+	return 0
+}
+
+func ampField(b *dsp.BlockEdit, knob int) (*int, int) {
+	switch knob {
+	case presenceKnob:
+		return &b.AmpTone.Presence, dsp.MaxAmpToneDB
+	case resonanceKnob:
+		return &b.AmpTone.Resonance, dsp.MaxAmpToneDB
+	default:
+		return &b.AmpGain.DB, dsp.MaxAmpGainDB
+	}
+}
 
 // The default target follows the first amp, even when there are pedals
 // upstream. Repeated presses cycle the amp stages in processing order.
@@ -58,14 +87,14 @@ func (p panel) gainHint() string {
 	return "Enter Level trim ON"
 }
 
-func (p *panel) ampGainKey(key string, repeat bool) bool {
+func (p *panel) ampKnobKey(key string, repeat bool) bool {
 	i, multi := p.gainStage()
 	if i < 0 {
 		return false
 	}
-	if key == "2" {
+	if knob := ampKnob(key); knob != 0 {
 		if !repeat {
-			if multi && p.knob == gainKnob {
+			if multi && p.knob == knob {
 				n := len(p.rig.Blocks)
 				for {
 					i = (i + 1) % n
@@ -74,7 +103,7 @@ func (p *panel) ampGainKey(key string, repeat bool) bool {
 					}
 				}
 			}
-			p.gainIndex, p.knob, p.editNotice = i, gainKnob, ""
+			p.gainIndex, p.knob, p.editNotice = i, knob, ""
 		}
 		return true
 	}
@@ -82,34 +111,38 @@ func (p *panel) ampGainKey(key string, repeat bool) bool {
 		return true
 	}
 	v := p.stageSettings()
-	g := &v.Blocks[i].AmpGain
-	before := *g
+	b := &v.Blocks[i]
+	db, limit := ampField(b, p.knob)
+	before := *b
 	switch key {
 	case "0":
-		if !p.confirmGainReset("GAIN", g.DB) {
+		if !p.confirmGainReset(knobNames[p.knob-1], *db) {
 			return true
 		}
-		g.DB = 0
+		*db = 0
 	case "enter":
-		g.Compensate = !g.Compensate
+		if p.knob != gainKnob {
+			return true
+		}
+		b.AmpGain.Compensate = !b.AmpGain.Compensate
 	case "left", "right":
 		delta := 1
 		if key == "left" {
 			delta = -1
 		}
-		g.DB = max(-dsp.MaxAmpGainDB, min(dsp.MaxAmpGainDB, g.DB+delta))
+		*db = max(-limit, min(limit, *db+delta))
 	default:
 		return false
 	}
 	p.editNotice = ""
-	if before == *g {
+	if before == *b {
 		return true
 	}
 	defer p.remember(p.ampState())
 	if p.demoTick != nil {
 		p.demoStages = v.Blocks
 	} else if err := p.controls.UpdateEffects(v); err != nil {
-		p.editNotice = effectNotice(err, "Gain unchanged")
+		p.editNotice = effectNotice(err, "Amp unchanged")
 	}
 	return true
 }

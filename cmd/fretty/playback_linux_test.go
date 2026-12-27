@@ -108,7 +108,7 @@ func TestDiagnosticsCLI(t *testing.T) {
 		return b
 	}
 	before := read()
-	for _, key := range []string{`"version":1`, `"ui":"line"`, `"mode":"bypass"`, `"requested_frames":128`, `"input_period_frames":null`, `"output_period_frames":null`, `"kind":"open"`, `"callbacks":0`} {
+	for _, key := range []string{`"version":5`, `"ui":"line"`, `"mode":"bypass"`, `"requested_frames":128`, `"input_period_frames":null`, `"output_period_frames":null`, `"kind":"open"`, `"callbacks":0`} {
 		if !bytes.Contains(before, []byte(key)) {
 			t.Fatal(key, string(before))
 		}

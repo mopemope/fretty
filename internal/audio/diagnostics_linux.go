@@ -12,6 +12,7 @@ import (
 
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty/internal/config"
+	logdata "github.com/mopemope/fretty/internal/diagnostics"
 )
 
 type event struct {
@@ -42,8 +43,11 @@ func (n *namOversampling) prepared(cfg config.Config, factor int, result admissi
 }
 
 type diagnosticReport struct {
-	Thread threadLoad       `json:"thread,omitzero"`
-	NAM    *namOversampling `json:"nam_oversampling,omitempty"`
+	Source   string            `json:"source"`
+	States   stateReport       `json:"states"`
+	Timeline *logdata.Timeline `json:"timeline"`
+	Thread   threadLoad        `json:"thread,omitzero"`
+	NAM      *namOversampling  `json:"nam_oversampling,omitempty"`
 
 	Version       int           `json:"version"`
 	Started       time.Time     `json:"started_at"`
@@ -78,6 +82,10 @@ type diagnostics struct {
 	now            func() time.Duration
 	cpu            func() time.Duration
 	histogram      [2048]uint64
+	byState        [4]blockLoad
+	streamNumber   uint64
+	closedAt       time.Duration
+	previousEnd    time.Duration
 	previous       time.Duration
 	previousFrames uint32
 	muted          bool
@@ -87,11 +95,18 @@ type diagnostics struct {
 }
 
 func newDiagnostics(cfg config.Config, interactive bool) *diagnostics {
+	return newStreamDiagnostics(cfg, interactive, logdata.NewTimeline(), 1)
+}
+
+func newStreamDiagnostics(cfg config.Config, interactive bool, timeline *logdata.Timeline, number uint64) *diagnostics {
 	start := time.Now()
-	d := &diagnostics{diagnosticReport: diagnosticReport{
-		Version: 1, Started: start, UI: "line", Mode: "bypass", Requested: cfg.Audio.BlockFrames,
+	d := &diagnostics{streamNumber: number, diagnosticReport: diagnosticReport{
+		Version: 5, Timeline: timeline, Source: "input", Started: start, UI: "line", Mode: "bypass", Requested: cfg.Audio.BlockFrames,
 		Mute: make([]event, 0, 256), Events: make([]event, 0, 1024),
 	}, cpu: threadCPU, now: func() time.Duration { return time.Since(start) }}
+	if cfg.Riff {
+		d.Source = "riff"
+	}
 	if interactive {
 		d.UI = "tui"
 	}
@@ -101,7 +116,6 @@ func newDiagnostics(cfg config.Config, interactive bool) *diagnostics {
 		d.Mode = "nam"
 	}
 	if d.Mode != "bypass" {
-		d.Version = 3
 		d.NAM = &namOversampling{Requested: 1, Reason: "none"}
 		switch cfg.Oversample {
 		case "4", "auto":
@@ -131,12 +145,7 @@ func (d *diagnostics) wrap(r *route) malgo.DataProc {
 		cpuEnd := d.cpu()
 		end := d.now()
 		if ok && frames != 0 {
-			if d.live != nil {
-				d.recordLibrary(obs, start, end, frames, cpuStart, cpuEnd)
-			} else {
-				d.Thread.observe(cpuStart, cpuEnd, end-start, d.GoMax, budget(frames))
-				d.record(start, end, frames, muted)
-			}
+			d.record(start, end, frames, muted, obs, cpuStart, cpuEnd)
 		} else {
 			d.previousFrames = 0
 			if d.live != nil && obs.trace != nil && obs.abort != "" {
@@ -167,7 +176,20 @@ func (d *diagnostics) note(at time.Duration, kind string) {
 	d.Events = append(d.Events, event{at, kind})
 }
 
-func (d *diagnostics) record(start, end time.Duration, n uint32, muted bool) {
+func (d *diagnostics) record(start, end time.Duration, n uint32, muted bool, obs fadeObservation, cpuStart, cpuEnd time.Duration) {
+	sample := sampleThread(cpuStart, cpuEnd, end-start, budget(n))
+	d.recordState(start, end, n, muted, obs.pending, &sample)
+	if d.live != nil {
+		d.recordLibrary(obs, start, end, n, &sample)
+	} else {
+		d.Thread.observe(&sample, d.GoMax)
+		d.recordFixed(start, end, n, muted)
+	}
+	d.Count++
+	d.previous, d.previousEnd, d.previousFrames = start, end, n
+}
+
+func (d *diagnostics) recordFixed(start, end time.Duration, n uint32, muted bool) {
 	if d.previousFrames != 0 {
 		gap := start - d.previous
 		if gap > d.IntervalMax {
@@ -178,7 +200,6 @@ func (d *diagnostics) record(start, end time.Duration, n uint32, muted bool) {
 			d.note(start, "interval_over_budget")
 		}
 	}
-	d.previous, d.previousFrames = start, n
 	if d.Count == 0 || muted != d.muted {
 		d.muted = muted
 		if len(d.Mute) == cap(d.Mute) {
@@ -195,7 +216,6 @@ func (d *diagnostics) record(start, end time.Duration, n uint32, muted bool) {
 		d.Min = n
 	}
 	d.Max = max(d.Max, n)
-	d.Count++
 	d.End = end
 	elapsed := end - start
 	if elapsed > d.GoMax {
@@ -218,6 +238,8 @@ func (d *diagnostics) fail(kind string, at time.Duration) {
 func (d *diagnostics) afterStop() {
 	// Pair with the last Go callback across the native thread join.
 	d.published.Load()
+	// Recording and settings can take time to save after the stream closes.
+	d.closedAt = d.now()
 	if at := d.stopAt.Load(); at != 0 {
 		d.fail("stopped", time.Duration(at-1))
 	}
@@ -228,6 +250,7 @@ func (d *diagnostics) summary() diagnosticReport {
 	if d.fault.Kind != "" {
 		report.FirstError = &d.fault
 	}
+	report.States = d.stateSummary()
 	report.GoP99 = percentile99(&d.histogram, d.Count, d.GoMax)
 	return report
 }
@@ -235,7 +258,13 @@ func (d *diagnostics) summary() diagnosticReport {
 // Transfer only the finished report and file to the writer. Even Close can
 // block on a stalled filesystem.
 func (d *diagnostics) finish(f io.WriteCloser, limit time.Duration) error {
-	return writeDiagnostics(f, limit, d.summary())
+	// A previous writer may still be encoding after a timeout. Share only
+	// the frozen samples, never mutate the timestamp of an earlier export.
+	report := d.summary()
+	timeline := *report.Timeline
+	timeline.End = max(d.End, d.closedAt)
+	report.Timeline = &timeline
+	return writeDiagnostics(f, limit, report)
 }
 
 func writeDiagnostics(f io.WriteCloser, limit time.Duration, report any) error {

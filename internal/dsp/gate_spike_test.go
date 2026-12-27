@@ -109,3 +109,28 @@ func TestGatePickConfirmation(t *testing.T) {
 		}
 	}
 }
+
+// A low note only 1 dB above threshold must survive the gaps between
+// its peaks with the suggested Hold. Keep a zero Hold available for cuts.
+func TestGateBassHold(t *testing.T) {
+	for _, hz := range []int{62, 82, 110} {
+		x := make([]float32, 9600)
+		for i := range x {
+			x[i] = float32(linear(-54) * math.Sin(2*math.Pi*float64(i*hz)/48000))
+		}
+		for _, hold := range []int{0, 5} {
+			p, err := (Edit{Gate: Gate{Enabled: true, Threshold: -55, Range: 80, Release: 10, Hold: hold}}).compile(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var g gateState
+			y := slices.Clone(x)
+			for part := range slices.Chunk(y, 83) {
+				g.process(part, p.gate)
+			}
+			if slices.Equal(x[1000:], y[1000:]) != (hold == 5) {
+				t.Fatal(hz, hold)
+			}
+		}
+	}
+}

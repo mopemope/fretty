@@ -14,6 +14,7 @@ type Comparison struct {
 	Measurement
 	Factor, Delay int
 	DifferenceDB  *float64
+	bands         [3]float64
 }
 
 type stereo [2][]float32
@@ -135,6 +136,14 @@ func RenderLoop(ctx context.Context, p config.Preset, dry []float32, device *flo
 	if err != nil {
 		return stereo{}, row, err
 	}
+	return renderPinnedLoop(ctx, p, dry, device, bpm, nil)
+}
+
+func renderPinnedLoop(ctx context.Context, p config.Preset, dry []float32, device *float64, bpm int, windows *diWindows) ([2][]float32, Comparison, error) {
+	var row Comparison
+	if err := ctx.Err(); err != nil {
+		return stereo{}, row, err
+	}
 	m, err := p.Rig.Prepare()
 	if err != nil {
 		return stereo{}, row, err
@@ -153,9 +162,13 @@ func RenderLoop(ctx context.Context, p config.Preset, dry []float32, device *flo
 			track[i] *= float32(min(i, len(track)-1-i, edge)) / edge
 		}
 	}
-	var meter levelMeter
-	meter.add(out[0], out[1])
-	row.LUFS, row.TruePeak = meter.finish()
+	if windows == nil {
+		var meter levelMeter
+		meter.add(out[0], out[1])
+		row.LUFS, row.TruePeak = meter.finish()
+	} else {
+		row.Measurement, row.bands = measureTake(out, *windows)
+	}
 	if !(row.TruePeak > 0 && row.TruePeak <= math.MaxFloat64) {
 		return stereo{}, row, fmt.Errorf("Silent or invalid Rig output")
 	}
