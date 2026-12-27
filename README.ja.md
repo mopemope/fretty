@@ -24,6 +24,7 @@ make demo
 |---|---|
 | デモ用の音色を選ぶ | `o` → ↑/↓ → Enter |
 | [ディレイ・コンプレッサー・コーラスを試す](#fx-を試す) | F5 で切り替え、先頭行で → がオン、← がオフ |
+| アンプごとに[高域の輪郭と低域の厚み](docs/amp.md#presence-and-resonance)を調整する | Shift+P で Presence、Shift+R で Resonance を選び、←/→ で 1 dB ずつ調整 |
 | 入力ゲインを −3 dB にする | `m` でミュート → ↑ で INPUT を選択 → `=` → `-3` を入力 → Enter |
 | Amp と[演奏画面（Play）](docs/playing.md#levels-and-play-view)を切り替える | F12 |
 | 操作方法を調べる | Ctrl+K でコマンド検索、`?` でヘルプ、F1 または `:` で移動先の一覧 |

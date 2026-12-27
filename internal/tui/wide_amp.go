@@ -209,6 +209,9 @@ func (p panel) wideKeys(w, height int) []string {
 			sound = append(sound, "x Mix")
 		}
 		sound = append(sound, p.knobHint())
+		if i, _ := p.gainStage(); i >= 0 {
+			sound = append(sound, "Shift+P PRES   Shift+R RES")
+		}
 		if p.knob != 1 {
 			sound = append(sound, "1→Enter Gate on/off")
 		}

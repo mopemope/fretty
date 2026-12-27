@@ -51,9 +51,10 @@ func (p panel) numberTarget(a *ampState) numberField {
 		switch {
 		case p.stageMix.active:
 			e.page, e.block, e.field = 1, p.mixStages()[p.stageMix.row].index, p.stageMix.field+1
-		case p.knob == gainKnob:
+		case p.knob == gainKnob || toneKnob(p.knob):
 			if i, _ := p.gainStage(); i >= 0 {
-				return integer("GAIN dB", &v.Blocks[i].AmpGain.DB, -dsp.MaxAmpGainDB, dsp.MaxAmpGainDB)
+				field, limit := ampField(&v.Blocks[i], p.knob)
+				return integer(knobNames[p.knob-1]+" dB", field, -float64(limit), float64(limit))
 			}
 			return numberField{}
 		case p.knob == 1:
@@ -234,7 +235,7 @@ func (p *panel) applyNumber(text string, delta float64) string {
 				return "Out of range"
 			}
 			for _, b := range v.Blocks {
-				if !b.AmpGain.Valid() || b.Mix < 0 || b.Mix > 1 || b.InDB < dsp.MinGainDB || b.InDB > dsp.MaxGainDB || b.OutDB < dsp.MinGainDB || b.OutDB > dsp.MaxGainDB {
+				if !b.AmpGain.Valid() || !b.AmpTone.Valid() || b.Mix < 0 || b.Mix > 1 || b.InDB < dsp.MinGainDB || b.InDB > dsp.MaxGainDB || b.OutDB < dsp.MinGainDB || b.OutDB > dsp.MaxGainDB {
 					return "Out of range"
 				}
 			}

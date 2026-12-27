@@ -117,7 +117,7 @@ func (d Draft) PackCandidate(edit PackEdit) (config.Preset, error) {
 			}
 		}
 		if b.IsAmp() {
-			b.AmpGain = old.AmpGain
+			b.AmpGain, b.AmpTone = old.AmpGain, old.AmpTone
 		}
 		if !edit.WithoutCorrection {
 			b.Normalize, b.Calibrate, b.SendCalibrated = old.Normalize, old.Calibrate, old.SendCalibrated

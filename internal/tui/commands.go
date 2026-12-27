@@ -136,13 +136,15 @@ func (p panel) matchingCommands(query string) []commandItem {
 		k := p.knobs()
 		for _, key := range p.knobOrder() {
 			var db int
-			if key == gainKnob {
+			if key == gainKnob || toneKnob(key) {
 				i, _ := p.gainStage()
-				db = p.stageSettings().Blocks[i].AmpGain.DB
+				b := p.stageSettings().Blocks[i]
+				field, _ := ampField(&b, key)
+				db = *field
 			} else {
 				db = k.db[knobIndex(key)]
 			}
-			add(commandItem{label: fmt.Sprintf("%s · %d", knobNames[key-1], key), key: fmt.Sprint(key), value: fmt.Sprintf("%+d dB", db)})
+			add(commandItem{label: knobNames[key-1] + " · " + knobKeys[key-1], key: knobKeys[key-1], value: fmt.Sprintf("%+d dB", db)})
 		}
 	}
 	if p.canEditFX() {

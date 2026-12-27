@@ -61,6 +61,15 @@ GAIN changes the signal entering the selected amp NAM. It leaves upstream pedals
 
 **Enter** toggles level trim while GAIN is selected. It starts off. When enabled, the ↕ marker appears and the wet signal gets half the opposite adjustment after the NAM. For example, +4 dB of GAIN applies −2 dB of trim. This can reduce volume changes, but loudness still depends on the model. Check POST and lower OUTPUT if needed.
 
+## Presence and Resonance
+
+On Amp, press **Shift+P** for Presence (PRES) or **Shift+R** for Resonance (RES). Small displays show the controls when selected. Use ←/→ to adjust in 1 dB steps from −6 to +6 dB. Press `0` to return to the original sound of that band. When live, press twice within two seconds to reset a negative value.
+
+- **Presence** adjusts pick definition around 3.2 kHz. Try −2 dB to soften a sharp attack.
+- **Resonance** adjusts low-end weight around 110 Hz. Try +2 dB for more punch or −2 dB for tighter palm mutes.
+
+Both controls start at 0 dB. They apply bell EQ to the selected amp's wet output before Mix and any following Cab IR. They leave the capture itself unchanged. Check POST after a boost. With multiple amps, repeat the selected shortcut to cycle through them. GAIN, Presence and Resonance target the same stage. Gain A/B shares these tone settings. [Save a Rig](#save-the-current-amp-sound-as-a-rig) to keep them.
+
 ## Gain A/B
 
 Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp first. **Gain A/B** works with a NAM, a Rig or the silent demo. A saved Rig restores both INPUT/OUTPUT pairs and selects the one active at save time. Older Rigs without A/B data start on A with identical values in B. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
@@ -166,7 +175,7 @@ User presets live in `$XDG_STATE_HOME/fretty/fx-presets.json` (default `~/.local
 
 Each standalone NAM loads with Gate off and flat EQ. Gate acts before the model and the three EQ bands follow it. These settings last for the current sound. Loading a new capture resets them.
 
-**Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for [GAIN](#amp-gain) when an amp is loaded, `3` for Bass, `4` for Middle or `5` for Treble. The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
+**Amp knobs** work with a standalone NAM, an active Rig and the silent demo. Press `1` for Gate threshold, `2` for [GAIN](#amp-gain) when an amp is loaded, `3` for Bass, `4` for Middle or `5` for Treble. Use Shift+P and Shift+R for [Presence and Resonance](#presence-and-resonance). The arrow marks the selected knob. Use ←/→ for 1 dB steps. Press Enter with Gate selected to toggle it. Adjusting the threshold while Gate is off leaves it off. Press `0` to reset the threshold to −55 dB or the selected EQ band to 0 dB. Press ↑ for INPUT or ↓ for OUTPUT to resume gain adjustment. Changes take effect immediately. Global bypass hides the knobs and preserves their settings.
 
 ### Adjust the noise gate
 
@@ -255,7 +264,7 @@ Cab IRs must be 48 kHz mono or stereo WAVs (PCM16, PCM24 or float32), up to 4096
 From a standalone NAM on Amp, press **s Save Rig**. This mutes the session. Check the chain, knobs and destination, type a new name and press Enter. Esc cancels before confirmation. Finish recording and wait for any recording save first.
 
 - FretTTY writes a new file in `rig_dir` or the working directory if unset. The directory must exist. Choose `.toml` or `.json` (default). Save As refuses existing filenames.
-- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each stage’s IN, OUT, MIX and bypass state, Gate, FX, master EQ and both gain memories with the active selection. Global bypass and mute are temporary. The app stores rhythm settings separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
+- The Rig keeps the amp NAM, ordered pedal NAMs and optional Cab IR, each amp’s Presence and Resonance, each stage’s IN, OUT, MIX and bypass state, Gate, FX, master EQ and both gain memories with the active selection. Global bypass and mute are temporary. The app stores rhythm settings separately from Rigs. The NAM role stays unknown because a standalone capture may already include a cabinet.
 - Keep the original assets in place. The Rig stores relative references and SHA256 hashes. Saving fails if a loaded file changed. Saving leaves the current session muted and does not switch models.
 
 Check the file offline with `fretty rig check --file /path/to/name.json`. See [Rigs and the library](rig.md) for editing and recall.
@@ -264,7 +273,7 @@ When saving an edited Rig, **CHANGES** compares the current sound with the last 
 
 ## Undo and redo
 
-On **Amp**, **FX** and **Rig edit**, use **Ctrl+Z** to undo and **Ctrl+Y** to redo up to 64 edits to gains, A/B selection, Gate, FX, EQ, stage levels, mix and stage bypass. A held arrow counts as one edit when the terminal reports repeats. If restoring an input, output, compressor makeup or stage gain would raise it by more than 1 dB while unmuted, press the same shortcut again within two seconds to confirm.
+On **Amp**, **FX** and **Rig edit**, use **Ctrl+Z** to undo and **Ctrl+Y** to redo up to 64 edits to gains, A/B selection, Gate, FX, EQ, stage levels, mix and stage bypass. A held arrow counts as one edit when the terminal reports repeats. If restoring an input, output, compressor makeup, stage gain, Presence or Resonance would raise it by more than 1 dB while unmuted, press the same shortcut again within two seconds to confirm.
 
 Saving keeps the history. A new edit clears redo. Loading another sound, changing the chain, switching AI candidates or changing gain or stage bypass via MIDI clears the history. Library drafts have separate undo and redo.
 

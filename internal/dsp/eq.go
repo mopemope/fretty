@@ -34,9 +34,13 @@ func DefaultEQ() EQ {
 }
 
 type biquad struct{ b0, b1, b2, a1, a2 float64 }
+
+// Six editable bands plus two fixed-frequency amp bands.
+const maxEQSections = len(EQ{}.Bands) + 2
+
 type filters struct {
 	count    int
-	sections [6]biquad
+	sections [maxEQSections]biquad
 	// Only the first active section sees the raw bank input.
 	low Band
 }
@@ -85,7 +89,7 @@ func (f *filters) add(b Band) error {
 
 type bank struct {
 	filters
-	z      [6][2]float64
+	z      [maxEQSections][2]float64
 	silent bool
 }
 

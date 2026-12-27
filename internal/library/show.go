@@ -36,7 +36,7 @@ func ApplyRigSettings(r *dsp.Rig, edit dsp.Edit) {
 	r.Pitch, r.Gate, r.Master = edit.Pitch, edit.Gate, edit.Master
 	for i := range r.Blocks {
 		b, x := &r.Blocks[i], edit.Blocks[i]
-		b.AmpGain = x.AmpGain
+		b.AmpGain, b.AmpTone = x.AmpGain, x.AmpTone
 		b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = x.InDB, x.OutDB, x.Mix, x.Bypass, x.EQ
 	}
 }
@@ -98,6 +98,10 @@ func soundKey(r *dsp.Rig) [32]byte {
 			eq = dsp.DefaultEQ()
 		}
 		fmt.Fprintf(h, "%d %t %d %d %v %t %v\n", b.AmpGain.DB, b.AmpGain.Compensate, b.InDB, b.OutDB, b.Mix, b.Bypass, eq)
+		// Preserve portable Show and slot references for pre-tone Rigs.
+		if b.AmpTone != (dsp.AmpTone{}) {
+			fmt.Fprintf(h, "amp_tone %d %d\n", b.AmpTone.Presence, b.AmpTone.Resonance)
+		}
 	}
 	return [32]byte(h.Sum(nil))
 }

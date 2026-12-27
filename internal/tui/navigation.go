@@ -412,7 +412,7 @@ func (p panel) ampHelp() []string {
 	demo := p.demoTick != nil
 	if p.hasKnobs() && !p.stageMix.active {
 		if i, _ := p.gainStage(); i >= 0 {
-			lines = append(lines, "2 GAIN · ±12 dB · 2 Next amp", "Enter Level trim · a Gain A/B")
+			lines = append(lines, "2 GAIN · ±12 dB · 2 Next amp", "Enter Level trim · a Gain A/B", "Shift+P Presence · Shift+R Resonance", "±6 dB · Repeat key for next amp")
 		}
 		lines = append(lines, p.knobHint()+"  ←→ 1 dB  0 Reset", "1 then Enter toggles Gate", "EQ · 3 Bass / 4 Middle / 5 Treble")
 	}

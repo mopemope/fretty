@@ -110,6 +110,7 @@ func (g *gateState) process(x []float32, p gateParams) {
 
 const (
 	MaxAmpGainDB                       = 12
+	MaxAmpToneDB                       = 6
 	MinGateThresholdDB                 = -100
 	MaxGateHoldMS                      = 1000
 	MinGateReleaseMS, MaxGateReleaseMS = 1, 2000
@@ -140,7 +141,19 @@ func (g AmpGain) Swapped() AmpGain {
 	return AmpGain{g.OtherDB, g.OtherCompensate, g.DB, g.Compensate}
 }
 
+// AmpTone shapes only this amp's wet output. Gain A/B shares both bands.
+type AmpTone struct {
+	Presence  int `json:"presence_db"`
+	Resonance int `json:"resonance_db"`
+}
+
+func (t AmpTone) Valid() bool {
+	return t.Presence >= -MaxAmpToneDB && t.Presence <= MaxAmpToneDB &&
+		t.Resonance >= -MaxAmpToneDB && t.Resonance <= MaxAmpToneDB
+}
+
 type BlockEdit struct {
+	AmpTone     AmpTone `json:",omitzero"`
 	AmpGain     AmpGain `json:",omitzero"`
 	InDB, OutDB int
 	Mix         float32
@@ -220,6 +233,9 @@ func (e Edit) compile(n int) (*plan, error) {
 	for i := range n {
 		b := &p.Blocks[i]
 		s := &p.params[i]
+		if !b.AmpTone.Valid() {
+			return nil, fmt.Errorf("Invalid amp tone on stage %d", i+1)
+		}
 		if !b.AmpGain.Valid() || b.InDB < MinGainDB || b.InDB > MaxGainDB || b.OutDB < MinGainDB || b.OutDB > MaxGainDB || !finite(b.Mix) || b.Mix < 0 || b.Mix > 1 {
 			return nil, fmt.Errorf("Invalid gain or mix in block %d", i)
 		}
@@ -235,6 +251,20 @@ func (e Edit) compile(n int) (*plan, error) {
 		}
 		for _, band := range b.EQ.Bands {
 			if err := target.add(band); err != nil {
+				return nil, err
+			}
+		}
+		// Append to the wet POST bank even with PRE stage EQ. Keep the
+		// existing EQ prefix settled when editing these two bands.
+		for _, band := range [...]Band{
+			{Kind: "bell", Hz: 110, Q: 1.5, DB: float64(b.AmpTone.Resonance)},
+			{Kind: "bell", Hz: 3200, Q: 1, DB: float64(b.AmpTone.Presence)},
+		} {
+			if band.DB == 0 {
+				continue
+			}
+			band.Enabled = true
+			if err := s.post.add(band); err != nil {
 				return nil, err
 			}
 		}
@@ -293,7 +323,7 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 		p.pair = pair
 	}
 	for i, b := range e.Blocks {
-		if b.AmpGain != (AmpGain{}) && !p.amps[i] {
+		if (b.AmpGain != (AmpGain{}) || b.AmpTone != (AmpTone{})) && !p.amps[i] {
 			return fmt.Errorf("Stage %d is not an amp", i+1)
 		}
 	}

@@ -167,6 +167,7 @@ func TestConcurrentEffects(t *testing.T) {
 		for i := range 300 {
 			v := m.Settings()
 			v.Master.Middle = i % 15
+			v.Blocks[0].AmpTone = AmpTone{Presence: i%13 - 6, Resonance: 6 - i%13}
 			v.FX = v.FX.WithDefaults()
 			v.FX.Delay.Enabled, v.FX.Delay.Pre = true, i%4 == 0
 			v.FX.Delay.TimeMS = 10 + i

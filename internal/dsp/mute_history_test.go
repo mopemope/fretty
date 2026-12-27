@@ -10,13 +10,15 @@ func TestMuteDiscardsEQAndRoom(t *testing.T) {
 	taps[0], taps[9600] = 1, .1
 	room := cabWave(t, "room", "room", taps)
 	room.Branch = "post"
-	for _, where := range []string{"pre", "post", "upstream", "master"} {
+	for _, where := range []string{"pre", "post", "upstream", "amp tone", "master"} {
 		t.Run(where, func(t *testing.T) {
 			rig := identityRig(t, "left", "right")
 			rig.Blocks = append(rig.Blocks, room)
 			eq := DefaultEQ()
 			eq.Bands[0].Enabled = true
 			switch where {
+			case "amp tone":
+				rig.Blocks[1].AmpTone = AmpTone{Resonance: 6, Presence: 3}
 			case "upstream":
 				rig.Blocks[1].EQ = eq
 			case "master":
@@ -75,7 +77,7 @@ func TestEQSilenceSettles(t *testing.T) {
 	for range 120000 {
 		b.tick(0)
 	}
-	if !b.silent || b.z != [6][2]float64{} {
+	if !b.silent || b.z != [maxEQSections][2]float64{} {
 		t.Fatal("remaining filter history", b.z)
 	}
 	if b.tick(1) != first || b.silent {
