@@ -11,6 +11,12 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), run `f
 3. Stop recording with `v` on Amp or Tones and wait for saving to finish. **Enter** on a capture or completed path mutes playback, stops the click and checks the file. Esc during preparation leaves the old sound muted. A successful load restarts Amp muted with the same devices, block size, gain targets and tempo. Verify silence and PRE at low volume before pressing **u**. Levels can change substantially.
 4. Press `b` for temporary dry monitoring or choose **Use dry input** to unload the model. Choose again at any time. The choice leaves `model_file`, Rigs and slots untouched. Loading a standalone NAM starts A and B at the same gains. A failed replacement open can return to the previous sound muted.
 
+### Check a capture offline
+
+Run `fretty model check --file ./clean.nam` with a path to a local capture. This probes a short synthetic signal without opening audio. Check the backend, model size, switch points, format and rate. A finite result confirms that the probe ran. It cannot tell you whether the model meets a real-time deadline or sounds right.
+
+The default checks full size. For a model with selectable sizes, compare `fretty model check --file ./clean.nam --size smallest` with `--size full`. For a fixed-size capture use `--size default` or `--size full`. A size check leaves playback unchanged. Use [Library stage controls](rig.md#stage-roles-and-routing) to save a size in a Rig.
+
 ### Check sample rates
 
 Tones and Library show the declared rate of scanned NAM and IR files. **48k** matches the required 48 kHz. **44.1k≠48k** indicates a mismatch. **Rate?** means the scan could not read a valid rate. Press **a** and use the right arrow to reach **Sample rate**. The Cab picker filters out unsupported IRs. Use Library to inspect individual rates.
@@ -70,7 +76,9 @@ To keep a chain and its settings, [save a Rig](amp.md#save-the-current-amp-sound
 
 ## Try AI proposals
 
-Follow the [AI handoff](tone.md#optional-f4-handoff) to stage candidates. On Amp, press Shift+A to browse them. Enter loads muted. Press `w` to switch candidates. Switching stays live when assets and Gate settings match and increases in EQ and amp input gain total at most 3 dB. Otherwise Amp reloads muted. Press `s` to save a Rig. Library F4 only changes the draft.
+Follow the [AI handoff](tone.md#optional-f4-handoff) to stage candidates. On Amp, press Shift+A to browse them. Enter loads muted. Press `w` to switch candidates and `s` to save a Rig. Library F4 only changes the draft.
+
+A switch can stay live when the files, roles, hashes, credits, Gate, FX and room or reverb Mix match. The increases in Bass, Middle, Treble and first-stage IN must total at most 3 dB. Cuts do not offset boosts. Otherwise expect a muted reload. If the assets changed, refresh with Shift+A then F5 and check the selection again. Finish recording and wait for saving before switching.
 
 ## Start directly with a capture
 

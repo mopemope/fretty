@@ -231,7 +231,7 @@ Topology changes restart muted. Stop recording first. Replacing a standalone amp
 
 ## Edit and save a loaded Rig
 
-These controls apply to ordinary Amp sessions. In `--library`, use the [Library draft editor](rig.md#build-a-rig).
+For direct Rig saves, use a live input Amp session without `--library`, `--diagnostics` or `--oversample`. In a live `--library` session, press **i** to open the [Library draft editor](rig.md#build-a-rig) muted and **s** to save under a new name.
 
 On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate, GAIN and EQ with `1`–`5` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
 

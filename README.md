@@ -4,7 +4,7 @@ English · [日本語](README.ja.md)
 
 **Experimental guitar amp for Linux.** Play through a local Neural Amp Modeler (NAM) capture, build a Rig in the terminal and watch input and output peaks. Supply your own NAM files and any impulse responses (IRs) you want to use. The silent demo and dry input need neither.
 
-[Silent demo](#try-without-audio) · [Install](#install-on-linux) · [Connect your guitar](#play-through-your-own-hardware) · [Guides](#guides) · [Troubleshooting](#troubleshooting)
+[Silent demo](#try-without-audio) · [Install](#install-on-linux) · [Connect your guitar](#play-through-your-own-hardware) · [Commands by task](docs/commands.md) · [Guides](#guides) · [Troubleshooting](#troubleshooting)
 
 ![FretTTY silent demo showing the Sunset Crunch pedal, amp and cab, Gate, GAIN and EQ, level meters and shortcuts](docs/images/amp-demo.png)
 
@@ -113,9 +113,13 @@ Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative 
 
 ## Guides
 
+Start with the [command guide](docs/commands.md) to choose between silent editing, live input and playback. Run `fretty help tui` for the exact option order or `fretty help rig compare` for one subcommand.
+
 | I want to… | Guide |
 |---|---|
 | Practice without hardware | [Silent demo exercises](docs/demo.md) |
+| Set up a startup sound | [Configuration and Presets](docs/configuration.md#write-a-preset) · [Line controls for bypass and NAM](docs/commands.md#line-controls) |
+| Check model size and sample rate | [Offline NAM checks](docs/models.md#check-a-capture-offline) |
 | Try or keep a capture | [My Tones](docs/models.md) |
 | Learn from blind A/B choices | [Personal Tone Profile](docs/playing.md#personal-tone-profile) · `fretty profile show` |
 | Compare saved Rigs on your playing | [`fretty recording compare` for offline measurements, reamp loops and blind A/B](docs/playing.md#reamp-a-di) |
@@ -124,6 +128,7 @@ Set `model_dir`, `ir_dir`, `preset_dir` and `rig_dir` above `[audio]`. Relative 
 | Tune while muted | **t** opens the [tuner](docs/playing.md#tuner). Pluck one string and wait for **◆ OK**. |
 | Set tempo or record | [Click and drums](docs/playing.md#click) · [Recording](docs/playing.md#recording) with **v** for stereo or **Alt+V** for stereo and DI together |
 | Change the signal chain or save a sound | [Amp controls](docs/amp.md) · [Save a Rig](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
+| Route parallel stages or change pitch | [Library stage keys](docs/rig.md#stage-roles-and-routing) · [Branch mixer](docs/branch-mixer.md) · [Room IR](docs/room-ir.md) · [Pitch shift](docs/pitch-shift.md) |
 | Match gain and EQ to a target | [Tone matching](docs/tone.md#tone-matching) · [Reference WAV](docs/tone.md#match-a-reference-wav) |
 | Find similar local NAMs | [Library F9](docs/rig.md#find-similar-nams) · [CLI and MCP](docs/tone.md#find-similar-local-nams) |
 | Manage Rigs or use footswitches | [Rig Library](docs/rig.md) · [MIDI Learn](docs/midi.md#midi-learn) |

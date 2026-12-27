@@ -4,7 +4,7 @@
 
 Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](amp.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
 
-1. Run `fretty tui --library` for the silent editor. For a single file you can [play immediately](models.md#play-one-local-file).
+1. Run `fretty tui --library ./tones` with an existing folder containing your NAM or IR files. This works without a device configuration. If you already [configured folders](configuration.md#top-level-settings), run `fretty tui --library` to use them. Both open the silent editor.
 2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. On the IR step, **h** leaves the head alone. Esc cancels the selection.
 3. Check **F8 Signal flow**. Press **s** and give the Rig a new `.toml` or `.json` filename. Save As keeps relative asset references and refuses overwrites.
 
@@ -38,9 +38,26 @@ bin/fretty tui --library
 bin/fretty rig check --file ./clean.toml
 ```
 
-These commands run offline. Check [configured folders](../README.md#configuration-paths) before adding files. In the library use Tab, / and ↑/↓ to find a candidate. Try author: or tag: filters. Press a for paths, provenance and hashes, then [ or ] for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
+These commands run offline. Check [configured folders](../README.md#configuration-paths) before adding files. Use Tab or Shift+Tab to change category, **/** to [filter the list](#search-and-history) and ↑/↓ to pick a file. Press **a** for paths, provenance and hashes, then **[** or **]** for individual saved stages. F2 shows paths, F3 exclusions, F4 [proposals for the draft](tone.md#optional-f4-handoff) and F5 refreshes settings and files.
 
-Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Select a stage with ←/→. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
+### Stage roles and routing
+
+Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
+
+Use **←/→** to select the stage in the draft. The file highlighted in the catalog can be different. **F7** shows the TONE3000 site address and **Integration unavailable**. [Choose and download a capture yourself](models.md#try-a-download) before importing it.
+
+| Key | What changes in the draft |
+|---|---|
+| **n** on a NAM | Choose **1** head, **2** amp with cabinet, **3** cabinet, **4** pedal, **5** preamp, **6** power amp, **7** EQ, **8** unknown or **0** unset. Check the author's description. An amp with cabinet followed by a Cab IR can color the sound twice. |
+| **z** on a NAM | Cycle default → smallest → full → default. The editor validates the selected stage. If the NAM is fixed-size, leave it at default or full. [Check size support](models.md#check-a-capture-offline). |
+| **z** on an IR | Choose **1** Room, **2** Reverb, **3** Cab or **0** unset. See [IR length and placement](room-ir.md). |
+| **w** | Cycle unassigned → left → right → post → unassigned. Leave the initial shared stages unassigned. Assign at least one stage to each side before adding shared post stages. |
+| **c** | Open the [branch mixer](branch-mixer.md) after assigning both sides. Adjust delay, pan or balance, then Enter to commit or Esc to cancel. |
+| **j** | Edit [pitch shift](pitch-shift.md). On Amp, the same default key cycles Tone Down. |
+
+Use **F8** to inspect the order. Save with **s**, then run `fretty rig check --file ./clean.toml` with the actual saved path to check the assembled Rig offline.
+
+### Draft recovery
 
 The library stores search text, history, path hashes and a separate recoverable draft under `$XDG_STATE_HOME/fretty/library` (fallback `~/.local/state/fretty/library`).
 
@@ -50,9 +67,20 @@ Each library has one recovery draft. If another session changes it, **No draft b
 
 With **No draft backup**, applying the Rig or choosing Keep or Revert after a preview brings you back to the Library editor with your draft and undo history. Resolve the preview before quitting. Folder Variants keeps the same warning when you return to the list after a muted restart.
 
-In the `/` search field, type or paste a single line, browse matching history with ↑/↓ and press Enter to apply. Delete removes a selected query. Ctrl+Z and Ctrl+Y undo and redo deletions. Repeating a search protects that term from earlier deletions in the same tab.
+### Search and history
 
-In the file list, Shift+H opens the recent selection shortcuts. Press ← for the search history shortcuts. Deleted entries can remain while undoable. In the search field, Ctrl+P then y clears active searches, search history and the corresponding undo/redo history across all tabs. In the file list, Ctrl+P then y clears recent file selections and their undo/redo history. Check unsaved changes before quitting.
+In Library, press **/** and enter `kind:nam name:clean`. Press Enter to apply the filter. Use the same query on the configured folders from the shell with `fretty library list --filter 'kind:nam name:clean'`. For one folder, put `--dir ./tones` before `--filter`. Every space-separated term must match. Searches ignore case. Use `kind:` and `bytes:` for exact values or `name:`, `path:`, `author:`, `make:`, `model:`, `gear:` and `tag:` for partial text. Plain words search across fields.
+
+In the file list, **f** toggles a favorite, **g** limits results to favorites and **o** puts recent selections first. Press **Shift+H** for recent selection shortcuts, then ← for search history shortcuts. These histories are separate from [My Tones](models.md#find-a-sound).
+
+| Action | In the search field | In the file list |
+|---|---|---|
+| Delete | Remove the search selected with ↑/↓ | Remove the highlighted file from recent selections |
+| Ctrl+D / Ctrl+X | Clear search history for this tab / all tabs | Clear recent selections for this type / all types |
+| Undo / redo deletions | Ctrl+Z / Ctrl+Y | Ctrl+U / Ctrl+R |
+| Ctrl+P then **y** | Purge active searches, history and undo/redo across tabs | Purge recent selections and their undo/redo across tabs |
+
+For Ctrl+D or Ctrl+X, check the scope and press **y** to confirm or Esc to cancel. In the file list, clearing includes filtered-out entries. Ctrl+D on **ALL** covers all types. **Ctrl+P followed by y cannot be undone.** Deleting history leaves files and favorites intact. Repeating a search protects it from earlier deletions in the same tab. **Ctrl+P opens Practice only from Amp or Play.** Check the current screen before confirming a purge.
 
 ## Compare Rigs and NAM oversampling
 

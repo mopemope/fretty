@@ -18,6 +18,21 @@ Use the same account and [XDG configuration](../README.md#configuration-paths) a
 
 The default server offers `tone_target`, `tone_recommend`, `tone_discover`, `tone_downloads`, `tone_guide`, `tone_search`, `tone_plan`, `tone_fx`, `tone_evaluate`, `tone_refine`, `tone_shape`, `tone_history`, `tone_feedback`, `tone_compare`, `tone_similar` and `tone_match`. These read-only tools never open devices, download or import files, stage proposals or save changes.
 
+### Optional MCP access
+
+Start with `fretty mcp --stdio` in the host. Add just the arguments you need and reconnect. The host can receive metadata and analysis results. Keep personal labels and recordings private unless you choose to share the relevant information.
+
+| Argument | What the host can do |
+|---|---|
+| `--allow-stage` | [Prepare or stage candidates](#optional-f4-handoff) for review. Loading and saving a Rig remain manual. |
+| `--allow-songs` | [Find, load, save and delete song parts](#save-and-recall-song-parts). This exposes song labels and enables writes. Confirm each change separately. |
+| `--allow-profile` | Read [aggregate listening preferences](#personal-tone-profile). |
+| `--allow-di` | Analyze, evaluate or match on the [DI selected locally](#compare-on-my-playing) with `fretty recording select-di`. Revoke with `fretty recording clear-di`. |
+| `--reference WAV` | [Match a fixed reference](#match-a-reference-wav) supplied at startup. |
+| `--allow-reference` | Inspect and match the [locally selected WAV](#switch-references-without-restarting-mcp). In a separate terminal, select it with `fretty tone select-reference WAV` or revoke with `fretty tone clear-reference`. |
+
+Choose at most one reference mode. Combining either with DI access allows comparison with an aligned dry performance.
+
 ### Prepare a local NAM in one request
 
 To allow handoff, change the MCP arguments to `["mcp","--stdio","--allow-stage"]` and restart the host connection. Ask “Prepare my Sunset Clean.nam for the AI tab. I approve staging these options.” The host can call `tone_prepare` with `{"query":"Sunset Clean.nam"}`. The shortcut requires one matching candidate, an exact display name and a verified Amp+Cab role. Case and the .nam extension are optional. Without approval use `tone_guide`.
@@ -321,6 +336,8 @@ printf '%s\n' '{"song":"Sky","section":"solo"}' | fretty tone song_find --json
 printf '%s\n' '{"revision":"REVISION"}' | fretty tone song_load --json
 ```
 
+For an approved deletion only, send the same single-field revision object to `fretty tone song_delete --json`. Recheck the current revision first. Deletion leaves the original assets and saved Rigs intact.
+
 The private file `$XDG_DATA_HOME/fretty/songs/tones.json` (default `~/.local/share/fretty/songs/tones.json`) keeps up to 256 parts without expiry or automatic eviction. Each entry stores labels, a revision, local asset identifiers and hashes, and final controls including FX. The snapshot excludes edit history, live changes, paths and audio. Moving or changing an asset can prevent recall. Find and delete still work without the asset. To use a recalled plan in Scenes or a Setlist, [hand it off](#optional-f4-handoff) and save a Rig in the TUI.
 
 ## CLI reference
@@ -418,7 +435,7 @@ Each `sections` entry reports RMS for the whole section and its first and last 5
 
 ## Make shortcuts
 
-After `make install` or `make install-offline`, run these commands from the checkout.
+After `make install-go`, `make install` or `make install-offline`, run these commands from the checkout.
 
 ```sh
 printf '%s\n' '{"kind":"nam"}' | make tone-search
@@ -448,7 +465,7 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), open `
 
 The AI tab searches the same configured model, IR, Rig and preset folders as local tone search. If a receipt changes after the scan, use F5 and review the candidate again. A role recorded in a verified receipt takes precedence. Both `tone_guide` and `tone_prepare` reject conflicting roles, and a conflicting plan cannot be evaluated for staging.
 
-On Amp, `w` compares candidates in the loaded set and `s` saves the current sound as a Rig. Switching to different FX, room mix, file or credit requires a muted reload even if the files have identical contents.
+On Amp, `w` compares candidates in the loaded set and `s` saves the current sound as a Rig. Check the [conditions for switching live](models.md#try-ai-proposals) before auditioning.
 
 In a Library session, use F4 instead. In [Library](rig.md), press **F4** and use Tab to find the batch. Press the number from the selected measurement's **stage_slot** (1–3). Candidate numbers can differ. If no slot was returned, that candidate is unavailable. Confirm any requested replacement.
 
