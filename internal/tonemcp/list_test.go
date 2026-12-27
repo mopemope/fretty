@@ -55,13 +55,19 @@ func TestRepeatedToolsList(t *testing.T) {
 }
 
 func TestToolListLineBudget(t *testing.T) {
-	var out bytes.Buffer
-	s := session{out: &out, list: sessionTools(Options{Stage: true, Songs: true, Profile: true, DI: true, Reference: new(toneplan.Reference)})}
-	if err := s.replyList(strings.Repeat("x", 256)); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("full tools/list line %d bytes", out.Len())
-	if out.Len() >= bufio.MaxScanTokenSize {
-		t.Fatal("stdio tool list exceeds scanner capacity")
+	for _, dynamic := range []bool{false, true} {
+		opts := Options{Stage: true, Songs: true, Profile: true, DI: true, SelectedReference: dynamic}
+		if !dynamic {
+			opts.Reference = new(toneplan.Reference)
+		}
+		var out bytes.Buffer
+		s := session{out: &out, list: sessionTools(opts)}
+		if err := s.replyList(strings.Repeat("x", 256)); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("dynamic=%t full tools/list line %d bytes", dynamic, out.Len())
+		if out.Len() >= bufio.MaxScanTokenSize {
+			t.Fatal("stdio tool list exceeds scanner capacity")
+		}
 	}
 }

@@ -10,14 +10,19 @@ import (
 )
 
 type ReferenceInfo struct {
-	Input    string  `json:"input"`
+	ID       string  `json:"reference_id,omitempty"`
+	StartMS  int     `json:"start_ms,omitzero"`
+	Source   string  `json:"source,omitempty"`
+	Input    string  `json:"input,omitempty"`
 	Channels int     `json:"channels"`
 	Seconds  float64 `json:"seconds"`
 }
 
-// Reference retains measurements only for the target. No path or target
-// samples are needed after startup. An optional paired DI is local only.
+// Whole-file matches use the startup statistics. For new windows or a
+// selected DI, reopen the pinned WAV locally without retaining target PCM.
 type Reference struct {
+	path    string
+	digest  [32]byte
 	info    ReferenceInfo
 	target  matchSignal
 	dry     []float32
@@ -33,7 +38,7 @@ func (a *matchSignal) scaleDuration(inputFrames, targetFrames int) {
 }
 
 func LoadReference(path, dryPath string) (*Reference, error) {
-	planes, err := dsp.ReadReference(path)
+	planes, digest, err := dsp.ReadReferenceWithDigest(path)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +49,12 @@ func LoadReference(path, dryPath string) (*Reference, error) {
 			return nil, errors.New("Use a 48 kHz mono dry WAV up to 30 seconds.")
 		}
 	}
-	return newReference(stereo{planes[0], planes[len(planes)-1]}, len(planes), dry)
+	ref, err := newReference(stereo{planes[0], planes[len(planes)-1]}, len(planes), dry)
+	if err != nil {
+		return nil, err
+	}
+	ref.path, ref.digest = path, digest
+	return ref, nil
 }
 
 func newReference(out stereo, channels int, dry []float32) (*Reference, error) {
@@ -76,25 +86,29 @@ func newReference(out stereo, channels int, dry []float32) (*Reference, error) {
 	return ref, nil
 }
 
-// Match accepts one base plan. File selection never comes from JSON.
+// Match uses only a fixed reference and cannot access local selections.
 func (ref *Reference) Match(ctx context.Context, data []byte) Result {
-	var req struct {
-		Base PlanSpec `json:"base"`
-	}
-	if Decode(data, &req) != nil || req.Base.Version == 0 {
+	if ref == nil {
 		return Failure(Invalid)
 	}
-	_, c, err := catalog(ctx, "")
-	if err != nil {
-		return Failure(err)
+	return ref.MatchWAV(ctx, data, false)
+}
+
+func (ref *Reference) hints() []string {
+	var hints []string
+	if ref.info.Input == "synthetic" {
+		hints = []string{"The synthetic phrase may differ from the reference performance. Treat gain and EQ as approximate."}
 	}
-	return ref.search(ctx, c, req.Base)
+	switch ref.info.Source {
+	case "full_mix":
+		hints = append(hints, "Low confidence. Other instruments and mastering affect every measurement. Prefer an isolated guitar track.")
+	case "unknown":
+		hints = append(hints, "Source unspecified. Confirm isolated guitar before interpreting distances.")
+	}
+	return hints
 }
 
 func (ref *Reference) search(ctx context.Context, c *library.Catalog, base PlanSpec) Result {
-	r := Result{Version: 1, Code: "ok"}
-	if ref.info.Input == "synthetic" {
-		r.Hints = []string{"The synthetic phrase may differ from the reference performance. Treat gain and EQ as approximate."}
-	}
+	r := Result{Version: 1, Code: "ok", Hints: ref.hints()}
 	return (matchRequest{Base: base}).fit(ctx, c, ref.dry, ref.windows, r, ref)
 }

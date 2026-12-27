@@ -149,24 +149,56 @@ Both plans use the same synthetic phrase. For your own playing, use `tone_di_mat
 
 ## Match a reference WAV
 
-Use a 250 ms to 30 s excerpt of an isolated guitar track that you have permission to use. Choose 48 kHz mono or stereo PCM16, PCM24 or float32 WAV. The whole file is measured offline, including silence and effects. Trim long pauses first. Both channels contribute power even if they have opposite polarity. Avoid full mixes because the analysis also hears the other instruments.
+Use a guitar recording you have permission to analyze. The reference file must be 250 ms to 30 s long, 48 kHz mono or stereo PCM16, PCM24 or float32 WAV. Both channels contribute power even with opposite polarity. Prefer isolated guitar. Set `source` to `isolated_guitar` or `full_mix` when known. A mix gives low-confidence results because drums, bass and mastering affect the measurement. FretTTY does not separate instruments or infer the source.
 
-Save just `base` in `base.json`, replacing both placeholders with a confirmed local Amp + Cab from `tone_search`. For a Head, use `amp_head` with a confirmed `cab` as for `tone_plan`.
+### Switch references without restarting MCP
+
+Start the server once with `["mcp","--stdio","--allow-reference"]`. In a separate terminal run the first command, then the second whenever you want to switch. Run the last command to revoke access.
+
+```sh
+fretty tone select-reference first.wav
+fretty tone select-reference second.wav
+fretty tone clear-reference
+```
+
+Use regular files without symbolic links. Only a successful selection replaces the previous one. The selection lasts 30 minutes across sessions using the same private XDG data folder. The local record contains an absolute path, digest, expiry and random ID. It stays in `$XDG_DATA_HOME/fretty/reference/selected.json` (default under `~/.local/share`) until cleared or replaced. No WAV is copied. A changed, revoked or expired selection invalidates results, including those waiting for delivery.
+
+Choose **match-wav** or ask “Compare the three shortlisted amps against seconds 1 through 4 of my selected isolated guitar reference. Show the closest settings and the original candidate numbers.” The host calls `tone_reference` with `{}` for duration, channel count and `reference_wav.reference_id`. Include that ID as `reference_id` in `tone_match_wav`. Confirm the choice again after a change. Tool arguments and replies carry no WAV paths or samples. The host may forward measurements to an external AI.
+
+For a fixed file, keep `["mcp","--stdio","--reference","/absolute/path/target.wav"]` instead. Omit `reference_id`. This mode checks the whole WAV at startup and reuses its statistics for whole-file synthetic matches. A new interval or selected DI requires the original unchanged file. The host sees the startup path. The two modes are mutually exclusive.
+
+### Compare one or more plans
+
+For `tone_match_wav`, use a single `base` or supply two or three complete local plans with distinct NAM hashes as `bases`. Use confirmed roles and include a confirmed cab for each Head. Replace the placeholders below with local references. For the switchable mode add `reference_id`.
 
 ```json
-{"base":{"version":1,"amp":{"id":"BASE_ID","sha256":"BASE_SHA","role":"amp_cab"}}}
+{
+  "bases": [
+    {"version":1,"amp":{"id":"FIRST_ID","sha256":"FIRST_SHA","role":"amp_cab"}},
+    {"version":1,"amp":{"id":"SECOND_ID","sha256":"SECOND_SHA","role":"amp_cab"}}
+  ],
+  "start_ms": 1000,
+  "end_ms": 4000,
+  "source": "isolated_guitar"
+}
 ```
+
+Times are integer milliseconds. The interval includes the start and excludes the end. Omitted boundaries default to the beginning and end of the file. Choose at least 250 ms. Silence and effects within this interval count toward the measurements.
+
+With `base` the original format still works, including `{"base":{"version":1,"amp":{"id":"BASE_ID","sha256":"BASE_SHA","role":"amp_cab"}}}`. Inspect `match.reference_wav`, `match.before`, `match.after` and `plan_result`. With `bases`, read `wav_matches` in ascending order of `match.after.distance_db`. Each `candidate` is the original one-based input position. Ties keep input order. Failed candidates come last with a code and no proposal. The top-level `count` counts successful fits. Each plan gets the same target and input and up to 17 renders. The score measures [band balance and crest differences](#tone-matching). It is not a percentage of similarity to a recording. Send only the chosen `plan_result` to evaluation or approved staging.
+
+### Use an aligned DI
+
+Synthetic input is the default. Different notes, picking and pauses affect the result even with duration normalization. For the corresponding dry performance, add `--allow-di` to either MCP mode, [select your DI locally](#compare-on-my-playing) and pass `di.selection_id` from `tone_di_analyze` as `selection_id`. The two IDs serve different purposes. The DI report describes the selected take. The match uses only the requested interval. Input modes are `synthetic`, `selected_di` for MCP and `paired_di` for a CLI dry file.
+
+For CLI matching save either example as `base.json`, without selection IDs.
 
 ```sh
 fretty tone match --json --reference target.wav < base.json
 fretty tone match --json --reference target.wav --dry dry.wav < base.json
 ```
 
-The first command feeds the synthetic phrase to the base. The reference can differ in duration. Band energy is normalized for length, but different notes, picking and pauses affect the result. For a closer comparison, the second command takes the corresponding 48 kHz mono dry performance. Align the starts yourself. The frame counts must match. There is no automatic alignment, time stretching or resampling. Both files must be audible with true peaks below full scale. Silent, clipped or malformed audio cannot yield a proposal.
-
-Read `match.reference_wav` for the reference duration, channel count and input mode (`synthetic` or `paired_di`). The [score and plan handoff](#tone-matching) are the same as for two plans. Only the base is rendered, up to 17 times. No playback or saving occurs.
-
-For MCP, start `fretty mcp --stdio --reference /absolute/path/target.wav`. This adds the read-only `tone_match_wav` tool with the same base-only JSON. It uses synthetic input even with `--allow-di`. Paired DI matching to a WAV is CLI-only. The server measures one reference at startup, retains the target statistics and accepts no path from tools. Restart to change the reference or remove the flag to stop sharing. The host sees the startup argument and may forward measurements and model information to external AI. Tool responses contain no audio or file paths.
+Use an aligned 48 kHz mono DI matching the frame count of the whole reference or just the selected interval. A full-length DI is cropped at the same boundaries. Align starts yourself. There is no automatic alignment, stretching or resampling. Use audible audio with true peaks below full scale. Matching never plays, saves or stages audio.
 
 ## Find similar local NAMs
 

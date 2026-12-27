@@ -29,6 +29,9 @@ var (
 )
 
 type Result struct {
+	Reference      *ReferenceInfo `json:"reference_wav,omitempty"`
+	WAVMatches     []WAVMatch     `json:"wav_matches,omitempty"`
+	selection      *referenceSelection
 	Songs          []SongEntry          `json:"songs,omitempty"`
 	NextOffset     *int                 `json:"next_offset,omitempty"`
 	Target         *Target              `json:"target,omitempty"`

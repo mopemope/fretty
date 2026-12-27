@@ -48,9 +48,11 @@ func sessionTools(opts Options) []tool {
 	delta := object{"type": "integer", "enum": []int{-3, -2, -1, 1, 2, 3}}
 	goal := object{"type": "string", "enum": toneplan.ShapeGoals()}
 	amount := object{"type": "integer", "minimum": 1, "maximum": 3}
-	step := object{"oneOf": []object{
-		schema(object{"field": field, "delta_db": delta}, "field", "delta_db"),
-		schema(object{"field": goal, "delta_db": amount}, "field", "delta_db"),
+	// Both step variants have the same required keys. The enum values
+	// constrain their own types in the repeated plan schema.
+	step := object{"type": "object", "required": []string{"field", "delta_db"}, "oneOf": []object{
+		{"additionalProperties": false, "properties": object{"field": object{"enum": field["enum"]}, "delta_db": object{"enum": delta["enum"]}}},
+		{"additionalProperties": false, "properties": object{"field": object{"enum": goal["enum"]}, "delta_db": amount}},
 	}}
 	// Share the fields across versions. Repeating whole plans for each
 	// version overflows the 64 KiB line limit of common stdio readers.
@@ -181,8 +183,30 @@ func sessionTools(opts Options) []tool {
 			tool{"tone_song_save", "Only with explicit approval. Save one base or batch and stage_slot by song and section, optionally artist. No Downloads. Only for approved replacement pass replace_revision from find.", save, write, "song_save", false},
 			tool{"tone_song_delete", "Delete only the exact revision from find with explicit approval. Leaves Rigs and assets intact.", selected, write, "song_delete", false})
 	}
-	if opts.Reference != nil {
-		list = append(list, tool{"tone_match_wav", "Fit gain and EQ for one confirmed local base plan to the reference WAV measured at startup. Synthetic input only. Performance differences affect the score. Never request a path. Show before and after differences and pass only plan_result to evaluation or approved staging.", schema(object{"base": spec}, "base"), read, "match_wav", false})
+	if opts.Reference != nil || opts.SelectedReference {
+		id := object{"type": "string", "pattern": "^[A-Z2-7]{26,64}$"}
+		plan := object{"$ref": "#/$defs/plan"}
+		props := object{
+			"base": plan, "bases": object{"type": "array", "items": plan, "minItems": 2, "maxItems": 3},
+			"start_ms": object{"type": "integer", "minimum": 0, "maximum": 29750},
+			"end_ms":   object{"type": "integer", "minimum": 250, "maximum": 30000},
+			"source":   object{"type": "string", "enum": []string{"isolated_guitar", "full_mix"}},
+		}
+		wav := schema(props)
+		wav["$defs"] = object{"plan": spec}
+		wav["oneOf"] = []object{{"required": []string{"base"}}, {"required": []string{"bases"}}}
+		help := "Fit gain and EQ on one local base or rank 2–3 distinct NAM bases by final distance. Use a 250 ms or longer interval, end exclusive. Flag full mixes and performance differences. Pass only the chosen plan_result to evaluation or approved staging. Never request paths."
+		if opts.SelectedReference {
+			list = append(list, tool{"tone_reference", "Get the current locally selected WAV ID, duration and channel count. No audio or paths.", schema(object{}), read, "reference", false})
+			props["reference_id"] = id
+			wav["required"] = []string{"reference_id"}
+			help += " Use reference_id from tone_reference."
+		}
+		if opts.DI {
+			props["selection_id"] = id
+			help += " For an aligned take use selection_id from tone_di_analyze. Otherwise synthetic."
+		}
+		list = append(list, tool{"tone_match_wav", help, wav, read, "match_wav", false})
 	}
 	if opts.Profile {
 		list = append(list, tool{"tone_profile", "Read aggregate trends from local loudness-matched blind choices. No vote history, paths or playback. Use hints as small experiments only. Never infer preferences from mixed or insufficient evidence.", schema(object{}), read, "profile", false})

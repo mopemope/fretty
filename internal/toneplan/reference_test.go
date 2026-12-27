@@ -2,7 +2,12 @@ package toneplan
 
 import (
 	"encoding/binary"
+	"encoding/json/v2"
+	"fmt"
 	"math"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mopemope/fretty/internal/library"
@@ -101,5 +106,202 @@ func TestReferenceDuration(t *testing.T) {
 	d, ok := a.delta(b)
 	if !ok || d.Distance > 1e-9 {
 		t.Fatal(d)
+	}
+}
+
+func TestReferenceSections(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	dir, _, base := fixture(t)
+	guideModelDir(t, dir)
+	// Integer milliseconds at 48 kHz select exact frames. Identical samples
+	// and a fresh renderer must agree bit for bit with a pre-cut file.
+	x := evaluationRiff()[:48000]
+	path := referenceFile(t, x)
+	dry := referenceFile(t, x)
+	for _, paired := range []bool{false, true} {
+		var fullDry, cutDry string
+		if paired {
+			fullDry = dry
+			cutDry = referenceFile(t, x[12000:36000])
+		}
+		full, err := LoadReference(path, fullDry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cut, err := LoadReference(referenceFile(t, x[12000:36000]), cutDry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(base)
+		r := full.Match(t.Context(), fmt.Appendf(nil, `{"base":%s,"start_ms":250,"end_ms":750}`, b))
+		want := cut.Match(t.Context(), fmt.Appendf(nil, `{"base":%s}`, b))
+		if r.Match == nil || want.Match == nil || r.Match.Before != want.Match.Before || r.Match.After != want.Match.After || r.Match.Reference.Seconds != .5 {
+			t.Fatal(r, want)
+		}
+		for _, fields := range []string{`"start_ms":-1`, `"end_ms":249`, `"end_ms":1001`, `"start_ms":99999999999999999`, `"start_ms":300,"end_ms":200`, `"path":"secret"`, `"selection_id":"ABCDEFGHIJKLMNOPQRSTUVWXYZ"`, `"source":"bad"`} {
+			r := full.Match(t.Context(), fmt.Appendf(nil, `{"base":%s,%s}`, b, fields))
+			if r.Code != "invalid_request" || r.PlanResult != nil {
+				t.Fatal(fields, r)
+			}
+		}
+	}
+}
+
+func TestReferenceSelection(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	dir, _, base := fixture(t)
+	guideModelDir(t, dir)
+	x := evaluationRiff()[:48000]
+	path := referenceFile(t, x)
+	dry := referenceFile(t, x[12000:36000])
+	current := func() Result { return ReferenceStatus([]byte("{}")) }
+	if current().Code != "reference_not_selected" {
+		t.Fatal(current())
+	}
+	if err := SelectReference(path); err != nil {
+		t.Fatal(err)
+	}
+	a := current()
+	if a.Reference == nil || a.Reference.Seconds != 1 || a.Reference.Channels != 1 {
+		t.Fatal(a)
+	}
+	if raw, err := json.Marshal(a); err != nil || strings.Contains(string(raw), filepath.Base(path)) || strings.Contains(string(raw), "Digest") {
+		t.Fatal(string(raw), err)
+	}
+	if err := SelectReference(path + ".missing"); err == nil || current().Reference.ID != a.Reference.ID {
+		t.Fatal("lost previous choice")
+	}
+	link := filepath.Join(filepath.Dir(path), "indirect")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := SelectReference(link + "/../" + filepath.Base(path)); err == nil || current().Reference.ID != a.Reference.ID {
+		t.Fatal("selected a different file after cleaning an indirect path")
+	}
+	if err := recording.SelectDI(dry); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := recording.SelectedDI("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"base": base, "start_ms": 250, "end_ms": 750, "selection_id": id, "reference_id": a.Reference.ID, "source": "full_mix"}
+	b, _ := json.Marshal(args)
+	var ref *Reference
+	if r := ref.MatchWAV(t.Context(), b, false); r.Code != "invalid_request" {
+		t.Fatal(r)
+	}
+	r := ref.MatchWAV(t.Context(), b, true)
+	if r.Code != "ok" || r.DI == nil || r.Match == nil || r.Match.Reference.ID != a.Reference.ID || r.Match.Reference.Input != "selected_di" || r.Match.Reference.Seconds != .5 || !strings.Contains(strings.Join(r.Hints, " "), "Low confidence") {
+		t.Fatal(r)
+	}
+	if err := recording.ClearDI(); err != nil {
+		t.Fatal(err)
+	}
+	if result := r.CheckReference().CheckDI(); result.Code != "di_not_selected" || result.Match != nil || result.PlanResult != nil {
+		t.Fatal(result)
+	}
+	if err := SelectReference(dry); err != nil {
+		t.Fatal(err)
+	}
+	if v := current(); v.Reference == nil || v.Reference.Seconds != .5 || v.Reference.ID == a.Reference.ID {
+		t.Fatal(v)
+	}
+	if v := r.CheckReference(); v.Code != "reference_changed" || v.Match != nil || v.DI != nil {
+		t.Fatal(v)
+	}
+	if v := ref.MatchWAV(t.Context(), b, true); v.Code != "reference_changed" {
+		t.Fatal(v)
+	}
+	p := current()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dry, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if p.CheckReference().Code != "reference_changed" {
+		t.Fatal("accepted replaced bytes")
+	}
+	if err := SelectReference(path); err != nil {
+		t.Fatal(err)
+	}
+	p = current()
+	file := filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "reference", selectedWAV)
+	expired := *p.selection
+	expired.Until = 1
+	data, _ := json.Marshal(expired)
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if current().Code != "reference_expired" {
+		t.Fatal("accepted expired reference")
+	}
+	if err := ClearReference(); err != nil || p.CheckReference().Code != "reference_not_selected" {
+		t.Fatal(err)
+	}
+}
+
+func TestReferenceRank(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	dir, c, base := fixture(t)
+	guideModelDir(t, dir)
+	raw, err := os.ReadFile(c.Entries[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := strings.Replace(string(raw), "-0.5, 1, 3", "-0.5, 1, 0.5", 1)
+	if err := os.WriteFile(filepath.Join(dir, "other.nam"), []byte(other), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err = c.Rescan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	alt := base
+	alt.Amp = Search(c, Query{Query: "other", Kind: "nam"}).Assets[0].Ref
+	alt.Amp.Role = "amp_cab"
+	stale := base
+	stale.Amp.SHA = strings.Repeat("0", 64)
+	// One input plan already produces the target. Its best possible distance
+	// is exactly zero, regardless of how close the other model can get.
+	_, presets := (&Resolver{Catalog: c}).resolvePlans(t.Context(), []PlanSpec{base})
+	ready, err := library.Prepare(presets[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready.Mono.SetMuted(false)
+	dry := evaluationRiff()[:24000]
+	wet, err := alignedRender(t.Context(), ready.Mono, dry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := LoadReference(referenceFile(t, wet[0]), referenceFile(t, dry))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(plans ...PlanSpec) Result {
+		data, _ := json.Marshal(map[string]any{"bases": plans, "source": "isolated_guitar"})
+		return ref.Match(t.Context(), data)
+	}
+	r := run(alt, stale, base)
+	if r.Count != 2 || r.Code != "ok" || r.Match != nil || r.PlanResult != nil || len(r.WAVMatches) != 3 {
+		t.Fatal(r)
+	}
+	a, b, bad := r.WAVMatches[0], r.WAVMatches[1], r.WAVMatches[2]
+	if a.Candidate != 3 || a.Match.After.Distance != 0 || b.Candidate != 1 || b.Match.After.Distance <= 0 || b.Match.Renders > 17 || bad.Code != Changed.Error() || bad.PlanResult != nil {
+		t.Fatal(r.WAVMatches)
+	}
+	for _, v := range []WAVMatch{a, b} {
+		payload, _ := json.Marshal(v.PlanResult)
+		if x := Execute(t.Context(), "evaluate", payload); x.Code != "ok" {
+			t.Fatal(x)
+		}
+	}
+	for _, plans := range [][]PlanSpec{{base}, {base, base}, {alt, base, stale, base}} {
+		if x := run(plans...); x.Code != "invalid_request" {
+			t.Fatal(x)
+		}
 	}
 }
