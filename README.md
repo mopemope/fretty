@@ -23,6 +23,7 @@ The demo uses synthetic input and never opens an audio device. It starts muted. 
 | Try it in the demo | Default keys |
 |---|---|
 | Choose a fictional tone | `o`, then ↑/↓ and Enter |
+| Shape [Presence and Resonance](docs/amp.md#presence-and-resonance) | Shift+P or Shift+R, then ←/→ for 1 dB steps |
 | Adjust [amp GAIN](docs/amp.md#amp-gain) | `2`, then ←/→ for less or more drive. Enter toggles level trim. |
 | [Try delay, compression and chorus](docs/demo.md#try-fx) | F5 cycles effects. Space toggles the selected effect from any row. |
 | Set the input gain to −3 dB | `m` to mute, ↑ to select INPUT, `=`, type `-3`, then Enter |

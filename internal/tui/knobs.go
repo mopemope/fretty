@@ -12,9 +12,10 @@ import (
 
 var knobLights = [...]color.Color{mint, brass, coral, violet}
 
-var knobNames = [...]string{"GATE", "GAIN", "BASS", "MIDDLE", "TREBLE"}
+var knobNames = [...]string{"GATE", "GAIN", "BASS", "MIDDLE", "TREBLE", "PRESENCE", "RESONANCE"}
+var knobKeys = [...]string{"1", "2", "3", "4", "5", "P", "R"}
 
-// GAIN belongs to the selected amp stage. Gate and master EQ share
+// GAIN and tone belong to the selected amp. Gate and master EQ share
 // the four positions in knobSettings, independent of the shortcut keys.
 func knobIndex(key int) int {
 	if key > gainKnob {
@@ -25,7 +26,7 @@ func knobIndex(key int) int {
 
 func (p panel) knobOrder() []int {
 	if i, _ := p.gainStage(); i >= 0 {
-		return []int{1, 2, 3, 4, 5}
+		return []int{1, 2, 3, 4, 5, presenceKnob, resonanceKnob}
 	}
 	return []int{1, 3, 4, 5}
 }
@@ -51,8 +52,8 @@ func (p *panel) knobKey(key string, repeat bool) bool {
 	if !p.hasKnobs() {
 		return false
 	}
-	if key == "2" || p.knob == gainKnob && (key == "left" || key == "right" || key == "0" || key == "enter") {
-		return p.ampGainKey(key, repeat)
+	if ampKnob(key) != 0 || (p.knob == gainKnob || toneKnob(p.knob)) && (key == "left" || key == "right" || key == "0" || key == "enter") {
+		return p.ampKnobKey(key, repeat)
 	}
 	switch key {
 	case "1", "3", "4", "5":
@@ -162,6 +163,7 @@ type knobCache = atomic.Pointer[knobRendering]
 type knobRendering struct {
 	settings        knobSettings
 	gain            dsp.AmpGain
+	tone            dsp.AmpTone
 	stage           int
 	multi           bool
 	width, selected int
@@ -169,15 +171,19 @@ type knobRendering struct {
 	rows            []string
 }
 
+const toneStripWidth = 73
+
 func (p panel) knobStrip(w int, full bool) []string {
 	k := p.knobs()
 	stage, multi := p.gainStage()
 	var gain dsp.AmpGain
+	var tone dsp.AmpTone
 	if stage >= 0 {
-		gain = p.stageSettings().Blocks[stage].AmpGain
+		b := p.stageSettings().Blocks[stage]
+		gain, tone = b.AmpGain, b.AmpTone
 	}
 	if p.knobCache != nil {
-		if c := p.knobCache.Load(); c != nil && c.settings == k && c.gain == gain && c.stage == stage && c.multi == multi && c.width == w && c.selected == p.knob && c.full == full {
+		if c := p.knobCache.Load(); c != nil && c.settings == k && c.gain == gain && c.tone == tone && c.stage == stage && c.multi == multi && c.width == w && c.selected == p.knob && c.full == full {
 			return c.rows
 		}
 	}
@@ -186,8 +192,22 @@ func (p panel) knobStrip(w int, full bool) []string {
 		rows = make([]string, 5)
 	}
 	order := p.knobOrder()
+	// On a small strip keep the selected amp and both tone controls together.
+	if stage >= 0 {
+		if toneKnob(p.knob) && w < 98 {
+			order = []int{gainKnob, presenceKnob, resonanceKnob}
+		} else if w < toneStripWidth {
+			order = order[:5]
+		}
+	}
 	for col, key := range order {
 		width := (col+1)*w/len(order) - col*w/len(order)
+		if len(order) == len(knobNames) {
+			// At minimum width, reserve room for the stage number, focus
+			// marker and rails. Distribute spare columns across the strip.
+			extra := w - toneStripWidth
+			width = [...]int{10, 11, 10, 11, 11, 10, 10}[col] + (col+1)*extra/len(order) - col*extra/len(order)
+		}
 		if w >= 54 && col > 0 {
 			width--
 			edge := rail
@@ -199,7 +219,7 @@ func (p panel) knobStrip(w int, full bool) []string {
 			}
 		}
 		cell := steel.Width(width).Align(lipgloss.Center)
-		title := fmt.Sprintf("%d %s", key, knobNames[key-1])
+		title := knobKeys[key-1] + " " + knobNames[key-1]
 		var value string
 		var light color.Color
 		var position float64
@@ -212,6 +232,26 @@ func (p panel) knobStrip(w int, full bool) []string {
 			if gain.Compensate {
 				value += " ↕"
 			}
+		} else if toneKnob(key) {
+			db := tone.Presence
+			light = coral
+			if key == resonanceKnob {
+				db = tone.Resonance
+				light = brass
+			}
+			suffix := ""
+			if multi && p.knob == key {
+				suffix = fmt.Sprintf(" %d", stage+1)
+			}
+			if len(title)+len(suffix)+2 > width {
+				title = "P PRES"
+				if key == resonanceKnob {
+					title = "R RES"
+				}
+			}
+			title += suffix
+			position = float64(db+dsp.MaxAmpToneDB) / (2 * dsp.MaxAmpToneDB)
+			value = fmt.Sprintf("%+d dB", db)
 		} else {
 			i := knobIndex(key)
 			value, light = k.value(i), knobLights[i]
@@ -220,7 +260,7 @@ func (p panel) knobStrip(w int, full bool) []string {
 				position = float64(k.db[i]+100) / 100
 				if !k.enabled {
 					light = lipgloss.Color("#aeb7c3")
-					if width < 11 {
+					if width < len(value) {
 						value = fmt.Sprintf("OFF %d", k.db[i])
 					}
 				}
@@ -241,7 +281,7 @@ func (p panel) knobStrip(w int, full bool) []string {
 		rows[len(rows)-1] += cell.Render(value)
 	}
 	if p.knobCache != nil {
-		p.knobCache.Store(&knobRendering{k, gain, stage, multi, w, p.knob, full, rows})
+		p.knobCache.Store(&knobRendering{k, gain, tone, stage, multi, w, p.knob, full, rows})
 	}
 	return rows
 }

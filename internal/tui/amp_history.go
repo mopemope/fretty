@@ -85,7 +85,8 @@ func (a *ampState) raisesGain(b *ampState) bool {
 	}
 	for i := range a.edit.Blocks {
 		x, y := &a.edit.Blocks[i], &b.edit.Blocks[i]
-		if y.InDB > x.InDB+1 || y.OutDB > x.OutDB+1 || y.AmpGain.DB > x.AmpGain.DB+1 || y.AmpGain.TrimDB() > x.AmpGain.TrimDB()+1 {
+		if y.AmpTone.Presence > x.AmpTone.Presence+1 || y.AmpTone.Resonance > x.AmpTone.Resonance+1 ||
+			y.InDB > x.InDB+1 || y.OutDB > x.OutDB+1 || y.AmpGain.DB > x.AmpGain.DB+1 || y.AmpGain.TrimDB() > x.AmpGain.TrimDB()+1 {
 			return true
 		}
 	}
@@ -223,6 +224,10 @@ func (a *ampState) changeLabel(b *ampState) string {
 			return db(name+" GAIN", u.AmpGain.DB, v.AmpGain.DB)
 		case u.AmpGain.Compensate != v.AmpGain.Compensate:
 			return name + " Level trim " + on(v.AmpGain.Compensate)
+		case u.AmpTone.Presence != v.AmpTone.Presence:
+			return db(name+" Presence", u.AmpTone.Presence, v.AmpTone.Presence)
+		case u.AmpTone.Resonance != v.AmpTone.Resonance:
+			return db(name+" Resonance", u.AmpTone.Resonance, v.AmpTone.Resonance)
 		case u.InDB != v.InDB:
 			return db(name+" IN", u.InDB, v.InDB)
 		case u.OutDB != v.OutDB:

@@ -18,6 +18,8 @@ Rig files keep the selected pair in `input_db` and `output_db`. The optional `ga
 
 Each amp stage can store [GAIN](amp.md#amp-gain) in `amp_gain`. The active slot uses `db` and `compensate`. The other uses `other_db` and `other_compensate`. Both default to 0 dB with trim off. Changing the stage to a non-amp role clears these settings. Older versions that reject unknown fields cannot open files containing the new table.
 
+An amp stage saves [Presence and Resonance](amp.md#presence-and-resonance) in `amp_tone` as `presence_db` and `resonance_db`. Both are integers from −6 to +6. A missing value means 0 dB. Saving omits the table when both are zero. Changing to a non-amp role clears both. Older versions may reject files containing `amp_tone`.
+
 Overwriting changes the Rig file’s hash. Reassign Library slots that report **Changed** after a rescan. Save As leaves the original file and its slots intact.
 
 ## Build a Rig

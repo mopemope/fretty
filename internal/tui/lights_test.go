@@ -13,7 +13,7 @@ func TestAmpLights(t *testing.T) {
 	for i, label := range knobNames {
 		p.knob = i + 1
 		rows := p.knobStrip(68, true)
-		if !strings.Contains(ansi.Strip(rows[0]), "› "+string(rune('1'+i))+" "+label) {
+		if !strings.Contains(ansi.Strip(rows[0]), "› "+knobKeys[i]+" "+label) {
 			t.Fatal(rows[0])
 		}
 		for _, row := range rows {

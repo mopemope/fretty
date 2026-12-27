@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/toneplan"
 )
@@ -32,6 +33,9 @@ func describePreset(p config.Preset) []string {
 			fmt.Sprintf("Author %q Source %q Terms %q", b.Author, b.Source, b.License), "SHA256 "+b.SHA256)
 		if b.Calibrate || b.SendCalibrated || b.Normalize {
 			lines = append(lines, fmt.Sprintf("Input cal %t Send cal %t Normalize %t", b.Calibrate, b.SendCalibrated, b.Normalize))
+		}
+		if b.AmpTone != (dsp.AmpTone{}) {
+			lines = append(lines, fmt.Sprintf("Presence %+d dB  Resonance %+d dB", b.AmpTone.Presence, b.AmpTone.Resonance))
 		}
 		for _, band := range b.EQ.Bands {
 			if band.Enabled {
@@ -187,8 +191,9 @@ func proposalLosses(base, next config.Preset) []string {
 	}
 	// The first input gain is already compared in the summary. All other
 	// stage gains, mix, bypass, normalization and band settings are reset.
-	var eq, normalize, bypass, mix, gain bool
+	var eq, normalize, bypass, mix, gain, tone bool
 	for i, block := range old.Blocks {
+		tone = tone || block.AmpTone != (dsp.AmpTone{})
 		normalize = normalize || block.Normalize
 		bypass = bypass || block.Bypass
 		mix = mix || block.Mix != 1
@@ -196,6 +201,9 @@ func proposalLosses(base, next config.Preset) []string {
 		for _, band := range block.EQ.Bands {
 			eq = eq || band.Enabled
 		}
+	}
+	if tone {
+		lost = append(lost, "Presence / Resonance")
 	}
 	if eq {
 		lost = append(lost, "Stage EQ")

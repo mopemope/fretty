@@ -18,6 +18,7 @@ type Block struct {
 	License   string   `json:"license,omitempty"`
 	Tags      []string `json:"tags,omitempty"`
 
+	AmpTone        AmpTone `json:"amp_tone,omitzero"`
 	AmpGain        AmpGain `json:"amp_gain,omitzero"`
 	EQ             EQ      `json:"eq,omitzero"`
 	Normalize      bool    `json:"normalize"`
@@ -46,8 +47,11 @@ func (b Block) IsAmp() bool {
 	return false
 }
 
-func (b Block) ValidAmpGain() bool {
-	return b.AmpGain == (AmpGain{}) || b.IsAmp() && b.AmpGain.Valid()
+func (b Block) ValidAmpControls() bool {
+	if !b.IsAmp() {
+		return b.AmpGain == (AmpGain{}) && b.AmpTone == (AmpTone{})
+	}
+	return b.AmpGain.Valid() && b.AmpTone.Valid()
 }
 
 type Rig struct {
@@ -273,10 +277,10 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 		if b.EQ == (EQ{}) {
 			b.EQ = DefaultEQ()
 		}
-		if !b.ValidAmpGain() {
-			return nil, fmt.Errorf("Invalid amp gain on stage %d", index+1)
+		if !b.ValidAmpControls() {
+			return nil, fmt.Errorf("Invalid amp gain or tone on stage %d", index+1)
 		}
-		e.Blocks[index] = BlockEdit{b.AmpGain, b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ}
+		e.Blocks[index] = BlockEdit{AmpTone: b.AmpTone, AmpGain: b.AmpGain, InDB: b.InDB, OutDB: b.OutDB, Mix: b.Mix, Bypass: b.Bypass, EQ: b.EQ}
 		s := stage{right: b.Branch == "right", merged: b.Branch == "post"}
 		var info NAMInfo
 		data, hash, err := r.ReadBlockAsset(index)

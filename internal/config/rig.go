@@ -155,8 +155,8 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 		if !validNonemptyString(b.File) || strings.TrimSpace(b.ID) == "" {
 			return Preset{}, errors.New("Each block needs file and id")
 		}
-		if !b.ValidAmpGain() {
-			return Preset{}, fmt.Errorf("Invalid amp gain on stage %d", i+1)
+		if !b.ValidAmpControls() {
+			return Preset{}, fmt.Errorf("Invalid amp gain or tone on stage %d", i+1)
 		}
 		if err := ValidateBlockRole(b.Kind, b.Role); err != nil {
 			return Preset{}, err

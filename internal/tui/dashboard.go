@@ -873,6 +873,16 @@ func (p panel) playingLines(w int, state string) []string {
 				}
 				strip = []string{focus.Render(fmt.Sprintf("%s %+d dB · Trim %s", label, g.DB, on(g.Compensate)))}
 			}
+		case toneKnob(p.knob):
+			if i, multi := p.gainStage(); i >= 0 {
+				b := p.stageSettings().Blocks[i]
+				field, _ := ampField(&b, p.knob)
+				label := knobKeys[p.knob-1] + " " + knobNames[p.knob-1]
+				if multi {
+					label += fmt.Sprintf(" %d", i+1)
+				}
+				strip = []string{focus.Render(fmt.Sprintf("› %s  %+d dB  ←→ 1 dB", label, *field))}
+			}
 		case focused:
 			i := p.knob - 1
 			strip = []string{focus.Render(fmt.Sprintf("› %d %s  %s  ←→ 1 dB", p.knob, knobNames[i], p.knobs().value(knobIndex(p.knob))))}
@@ -902,6 +912,11 @@ func (p panel) playingLines(w int, state string) []string {
 		label := p.knobHeading()
 		if p.stageMix.active {
 			label = "STAGES"
+		} else if i, _ := p.gainStage(); i >= 0 && w < toneStripWidth {
+			const hint = "   Shift+P PRES  Shift+R RES"
+			if ansi.StringWidth(label+hint)+5 <= w {
+				label += hint
+			}
 		}
 		lines = append(lines, panelSection(label, w, focused))
 	}
