@@ -97,7 +97,11 @@ func soundKey(r *dsp.Rig) [32]byte {
 		if eq == (dsp.EQ{}) {
 			eq = dsp.DefaultEQ()
 		}
-		fmt.Fprintf(h, "%d %t %v %d %d %v %t %v\n", b.AmpGain.DB, b.AmpGain.Compensate, b.AmpTone, b.InDB, b.OutDB, b.Mix, b.Bypass, eq)
+		fmt.Fprintf(h, "%d %t %d %d %v %t %v\n", b.AmpGain.DB, b.AmpGain.Compensate, b.InDB, b.OutDB, b.Mix, b.Bypass, eq)
+		// Preserve portable Show and slot references for pre-tone Rigs.
+		if b.AmpTone != (dsp.AmpTone{}) {
+			fmt.Fprintf(h, "amp_tone %d %d\n", b.AmpTone.Presence, b.AmpTone.Resonance)
+		}
 	}
 	return [32]byte(h.Sum(nil))
 }
