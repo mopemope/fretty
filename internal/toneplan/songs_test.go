@@ -36,6 +36,30 @@ func songFixture(t *testing.T) (string, PlanSpec) {
 	return filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "songs", songFile), p
 }
 
+func TestSongDirectorySyncFailure(t *testing.T) {
+	path, _ := songFixture(t)
+	store, err := openSongs(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	if err := store.lockWriter(); err != nil {
+		t.Fatal(err)
+	}
+	// In this private fixture only the directory sync needs this handle.
+	// The separate root can still publish the new file.
+	if err := store.lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := store.publish([]savedSong{}, SongEntry{})
+	if r.Code != "songs_unavailable" || len(r.Hints) != 1 || !strings.Contains(r.Hints[0], "Find the song part again") {
+		t.Fatal(r)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "[]" {
+		t.Fatalf("published file = %q, err = %v", data, err)
+	}
+}
+
 func TestSongRecall(t *testing.T) {
 	path, p := songFixture(t)
 	if r := songCall(t, "find", struct{}{}); r.Code != "ok" || r.Count != 0 {

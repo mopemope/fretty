@@ -74,6 +74,24 @@ func TestPracticeRoute(t *testing.T) {
 	if !bytes.Equal(out, bytes.Repeat(pcm(.125, .125), 128)) {
 		t.Fatal("release leaked into unmute")
 	}
+
+	// A fast mute/unmute can stop the backing between callbacks.
+	plan, err = track.Prepare(t.Context(), s, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.backing.Start(plan)
+	r.data(out, in, 128)
+	if !bytes.Equal(out[96*8:], bytes.Repeat(pcm(.375, 0), 32)) {
+		t.Fatal("backing did not restart")
+	}
+	r.backing.Stop()
+	mono.SetMuted(true)
+	mono.SetMuted(false)
+	r.data(out, in, 128)
+	if !bytes.Equal(out, bytes.Repeat(pcm(.125, .125), 128)) {
+		t.Fatal("backing survived a mute between callbacks")
+	}
 }
 
 func TestPracticeRouteDelay(t *testing.T) {
@@ -114,15 +132,42 @@ func TestPracticeRouteDelay(t *testing.T) {
 	if n := testing.AllocsPerRun(1000, func() { r.data(out, in, 128) }); n != 0 {
 		t.Fatal("allocs", n)
 	}
+	sessionEcho := func() {
+		t.Helper()
+		copy(in, pcm(.125))
+		for i := 0; i < 24000; i += 128 {
+			r.data(out, in, 128)
+			clear(in)
+			if i+128 > 24000 && !bytes.Equal(out[(24000-i)*8:][:8], pcm(.125, .125)) {
+				t.Fatal("missing session echo")
+			}
+		}
+	}
 	r.backing.Stop()
 	r.data(out, in, 128)
 	r.data(out, in, 128)
-	copy(in, pcm(.125))
-	for i := 0; i < 24000; i += 128 {
-		r.data(out, in, 128)
-		clear(in)
-		if i+128 > 24000 && !bytes.Equal(out[(24000-i)*8:][:8], pcm(.125, .125)) {
-			t.Fatal("missing session echo")
-		}
+	sessionEcho()
+
+	plan, err = track.Prepare(t.Context(), s, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
+	r.backing.Start(plan)
+	r.data(out, in, 128)
+	// Stop and mute after the backing tempo was captured, before the
+	// guitar reads its plan. Discard the interrupted block and its tempo.
+	play := m.BeginPlayback()
+	tempo := r.backing.Block().Tempo()
+	if tempo.BPM100 != 9000 {
+		t.Fatal("missing practice tempo", tempo)
+	}
+	r.backing.Stop()
+	m.SetMuted(true)
+	m.SetMuted(false)
+	var left, right [128]float32
+	left[0] = .25
+	if ok, muted, _ := play.ProcessPracticeGuitar(left[:], right[:], m.Generation(), tempo); !ok || !muted || left != [128]float32{} || right != [128]float32{} {
+		t.Fatal("stopped practice tempo survived mute")
+	}
+	sessionEcho()
 }

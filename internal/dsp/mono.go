@@ -77,7 +77,23 @@ func (m *Mono) ProcessGeneration(dst, src []float32, generation uint64) (ok, mut
 // ProcessStereoGeneration renders one mono source to disjoint L/R buffers.
 // The source may alias left. A fault on either side silences the whole block.
 func (m *Mono) ProcessStereoGeneration(left, right, src []float32, generation uint64) (ok, muted bool) {
-	return m.processStereo(left, right, src, generation, m.blockPlayback())
+	return m.BeginPlayback().ProcessStereoGeneration(left, right, src, generation)
+}
+
+// Playback pins transport state for one stereo render on the audio thread.
+type Playback struct {
+	source *Mono
+	play   uint32
+}
+
+// BeginPlayback must precede the backing snapshot so blockPlan can catch
+// a mute that invalidates the selected backing and its delay tempo.
+func (m *Mono) BeginPlayback() Playback {
+	return Playback{m, m.blockPlayback()}
+}
+
+func (b Playback) ProcessStereoGeneration(left, right, src []float32, generation uint64) (ok, muted bool) {
+	return b.source.processStereo(left, right, src, generation, b.play)
 }
 
 // RhythmBlock holds the playback snapshot for one callback. Mix it once
@@ -88,8 +104,8 @@ type RhythmBlock struct {
 }
 
 // ProcessStereoGuitar defers the rhythm until the callback has mixed both Rigs.
-func (m *Mono) ProcessStereoGuitar(left, right, src []float32, generation uint64) (bool, bool, RhythmBlock) {
-	play := m.blockPlayback()
+func (b Playback) ProcessStereoGuitar(left, right, src []float32, generation uint64) (bool, bool, RhythmBlock) {
+	m, play := b.source, b.play
 	ok, muted := m.processStereo(left, right, src, generation, play&^tempoMask)
 	if !ok || muted || generation%2 != 0 || play&tempoMask == 0 {
 		return ok, muted, RhythmBlock{}

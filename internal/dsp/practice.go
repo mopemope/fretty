@@ -8,11 +8,12 @@ type PracticeTempo struct {
 
 // ProcessPracticeGuitar uses the same playback snapshot as ProcessStereoGuitar.
 // Only the callback owns the override. It never reaches the saved Rig or click.
-func (m *Mono) ProcessPracticeGuitar(left, right []float32, generation uint64, tempo PracticeTempo) (bool, bool, RhythmBlock) {
+func (b Playback) ProcessPracticeGuitar(left, right []float32, generation uint64, tempo PracticeTempo) (bool, bool, RhythmBlock) {
+	m := b.source
 	if m.chain != nil {
 		m.chain.practice = tempo
 	}
-	ok, muted, rhythm := m.ProcessStereoGuitar(left, right, left, generation)
+	ok, muted, rhythm := b.ProcessStereoGuitar(left, right, left, generation)
 	if m.chain != nil {
 		m.chain.practice = PracticeTempo{}
 	}

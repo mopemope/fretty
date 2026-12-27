@@ -20,7 +20,7 @@ func TestPracticeDelayRepeat(t *testing.T) {
 			left[0] = 1
 			for i := 0; i < len(left); i += 127 {
 				j := min(i+127, len(left))
-				ok, muted, _ := m.ProcessPracticeGuitar(left[i:j], right[i:j], 0, PracticeTempo{BPM100: tc.bpm100})
+				ok, muted, _ := m.BeginPlayback().ProcessPracticeGuitar(left[i:j], right[i:j], 0, PracticeTempo{BPM100: tc.bpm100})
 				if !ok || muted {
 					t.Fatal(tc)
 				}
@@ -56,7 +56,7 @@ func TestPracticeDelayBoundary(t *testing.T) {
 				if i >= 37001 {
 					tempo = PracticeTempo{BPM100: 9600, ChangeAt: 74003 - i}
 				}
-				if ok, _, _ := m.ProcessPracticeGuitar(x[i:j], right[:j-i], 0, tempo); !ok {
+				if ok, _, _ := m.BeginPlayback().ProcessPracticeGuitar(x[i:j], right[:j-i], 0, tempo); !ok {
 					t.Fatal("practice")
 				}
 			}
@@ -81,7 +81,7 @@ func TestPracticeStereoChorusDelay(t *testing.T) {
 		l[12000-960], l[12000-192] = .25, .75
 		for i := 0; i < len(l); i += block {
 			end := min(i+block, len(l))
-			if ok, muted, _ := m.ProcessPracticeGuitar(l[i:end], r[i:end], 0, PracticeTempo{BPM100: 9000}); !ok || muted {
+			if ok, muted, _ := m.BeginPlayback().ProcessPracticeGuitar(l[i:end], r[i:end], 0, PracticeTempo{BPM100: 9000}); !ok || muted {
 				t.Fatal("render")
 			}
 		}
