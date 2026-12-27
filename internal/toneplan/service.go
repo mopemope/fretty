@@ -16,6 +16,8 @@ import (
 func InvalidRequest(operation string) Result {
 	r := Failure(Invalid)
 	switch operation {
+	case "target", "recommend":
+		r.Hints = []string{"Choose a supported style and short, path-free labels. For tone_recommend put only the tone_target target object under target."}
 	case "similar":
 		r.Hints = []string{"Use reference with only id and sha256 from a local NAM search, a supported goal and limit 1–5."}
 	case "guide", "prepare":
@@ -45,6 +47,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
+	case "target", "recommend":
+		return targetRequest(ctx, operation, data)
 	case "match":
 		var req matchRequest
 		if Decode(data, &req) != nil || req.Base.Version == 0 || req.Target.Version == 0 {

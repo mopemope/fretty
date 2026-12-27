@@ -29,11 +29,13 @@ var (
 )
 
 type Result struct {
-	Match        *MatchReport         `json:"match,omitempty"`
-	Profile      *library.ToneProfile `json:"profile,omitempty"`
-	DI           *DIReport            `json:"di,omitempty"`
-	Similarity   *Similarity          `json:"similarity,omitempty"`
-	*GuideResult `json:",inline"`
+	Target         *Target              `json:"target,omitempty"`
+	Recommendation *Recommendation      `json:"recommendation,omitempty"`
+	Match          *MatchReport         `json:"match,omitempty"`
+	Profile        *library.ToneProfile `json:"profile,omitempty"`
+	DI             *DIReport            `json:"di,omitempty"`
+	Similarity     *Similarity          `json:"similarity,omitempty"`
+	*GuideResult   `json:",inline"`
 	// Pass only PlanResult from guide, compare or match to evaluate or stage.
 	PlanResult   *Result        `json:"plan_result,omitempty"`
 	History      []HistoryBatch `json:"history,omitempty"`

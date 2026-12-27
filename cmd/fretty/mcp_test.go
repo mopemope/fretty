@@ -135,6 +135,18 @@ func TestMCPParity(t *testing.T) {
 	if a.Count != 1 || a.Assets[0].Role != "要確認" {
 		t.Fatal(a)
 	}
+	target := compare("target", `{"artist":"架空楽団","song":"空色時計","style":"lead"}`)
+	if target.Target == nil || target.Target.Sustain != "long" || target.NextAction != "tone_recommend" {
+		t.Fatal(target)
+	}
+	args, err := json.Marshal(map[string]*toneplan.Target{"target": target.Target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranked := compare("recommend", string(args))
+	if ranked.Count != 1 || ranked.Recommendation == nil || ranked.Recommendation.Matches[0].Asset != a.Assets[0] || ranked.Batch != "" {
+		t.Fatal(ranked)
+	}
 	ref := a.Assets[0].Ref
 	ref.Role = "amp_cab"
 	b := toneplan.PlanSpec{Version: 1, Amp: ref}

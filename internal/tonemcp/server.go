@@ -232,7 +232,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			version = init.Version
 		}
 		s.initialized = true
-		return s.reply(id, "result", object{"protocolVersion": version, "capabilities": object{"tools": object{}, "prompts": object{}}, "serverInfo": object{"name": "fretty", "version": "1"}})
+		return s.reply(id, "result", object{"protocolVersion": version, "instructions": instructions, "capabilities": object{"tools": object{}, "prompts": object{}}, "serverInfo": object{"name": "fretty", "version": "1"}})
 	}
 	if !s.ready {
 		return s.fail(id, -32002, "Not initialized")
@@ -247,13 +247,16 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 			Meta      jsontext.Value `json:"_meta"`
 		}
 		if json.Unmarshal(req.Params, &p, json.RejectUnknownMembers(true)) != nil ||
-			p.Meta != nil && p.Meta.Kind() != '{' ||
-			p.Arguments != nil && (p.Arguments.Kind() != '{' || json.Unmarshal(p.Arguments, &struct{}{}, json.RejectUnknownMembers(true)) != nil) {
+			p.Meta != nil && p.Meta.Kind() != '{' {
 			return s.fail(id, -32602, "Invalid params")
 		}
 		for _, prompt := range sessionPrompts(s.options) {
 			if prompt.Name == p.Name {
-				message := object{"role": "user", "content": object{"type": "text", "text": prompt.text}}
+				text, ok := prompt.message(p.Arguments)
+				if !ok {
+					return s.fail(id, -32602, "Invalid params")
+				}
+				message := object{"role": "user", "content": object{"type": "text", "text": text}}
 				return s.reply(id, "result", object{"description": prompt.Description, "messages": []object{message}})
 			}
 		}
