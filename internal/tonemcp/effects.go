@@ -5,7 +5,7 @@ import "github.com/mopemope/fretty/internal/dsp"
 // Keep numeric limits in sync with the Rig editor and DSP validation.
 func effectsSchema(digest object) object {
 	integer := func(low, high int) object { return object{"type": "integer", "minimum": low, "maximum": high} }
-	on := object{"type": "boolean", "const": true}
+	on := object{"const": true}
 	flag := object{"type": "boolean"}
 	mix := object{"type": "number", "exclusiveMinimum": 0, "maximum": 1}
 	percent := integer(0, 100)
@@ -22,10 +22,10 @@ func effectsSchema(digest object) object {
 		"delay": schema(object{
 			"enabled": on, "time_ms": integer(dsp.MinDelayMS, dsp.MaxDelayMS),
 			"feedback": object{"type": "number", "minimum": 0, "maximum": dsp.MaxDelayFeedback}, "mix": mix,
-			"pre": flag, "keep_dry": flag, "trails": flag, "sync": object{"type": "string", "enum": []string{"1/4", "1/8.", "1/8", "1/16"}},
+			"pre": flag, "keep_dry": flag, "trails": flag, "sync": object{"enum": []string{"1/4", "1/8.", "1/8", "1/16"}},
 		}, "enabled", "time_ms", "mix"),
 		"room": schema(object{
-			"id": digest, "sha256": digest, "role": object{"type": "string", "enum": []string{"room", "reverb"}}, "mix": mix,
+			"id": digest, "sha256": digest, "role": object{"enum": []string{"room", "reverb"}}, "mix": mix,
 		}, "id", "sha256", "role", "mix"),
 	})
 }

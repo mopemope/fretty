@@ -132,8 +132,18 @@ func targetRequest(ctx context.Context, operation string, data []byte) Result {
 	}
 	t.defaults()
 	if operation == "target" {
-		r := guidance("ready", "tone_recommend", "Pass target unchanged under target to tone_recommend. These are starting assumptions. Pickup stays manual. Use tone_fx for effect settings after choosing an amp.")
+		r := guidance("ready", "tone_recommend", "Pass target unchanged under target to tone_recommend. Pickup stays manual.")
 		r.Target = &t
+		suggestion, hint := t.suggestFX()
+		r.FXSuggestion = suggestion
+		if suggestion == nil {
+			r.Hints = []string{hint}
+			return r
+		}
+		r.Message += " FX suggestions are starting points. After choosing a base, pass target to tone_fx to compare them."
+		if suggestion.RoomRole != "" {
+			r.Hints = []string{"Confirm a separate local " + suggestion.RoomRole + " IR from tone_search before using tone_fx."}
+		}
 		return r
 	}
 	kind := "nam"

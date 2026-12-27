@@ -34,6 +34,7 @@ type Result struct {
 	selection      *referenceSelection
 	Songs          []SongEntry          `json:"songs,omitempty"`
 	NextOffset     *int                 `json:"next_offset,omitempty"`
+	FXSuggestion   *FXSuggestion        `json:"fx_suggestion,omitempty"`
 	Target         *Target              `json:"target,omitempty"`
 	Recommendation *Recommendation      `json:"recommendation,omitempty"`
 	Match          *MatchReport         `json:"match,omitempty"`
