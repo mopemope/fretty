@@ -17,7 +17,7 @@ func InvalidRequest(operation string) Result {
 	r := Failure(Invalid)
 	switch operation {
 	case "target", "recommend":
-		r.Hints = []string{"Choose a supported style and short, path-free labels. For tone_recommend put only the tone_target target object under target."}
+		r.Hints = []string{"Choose a supported style and short, path-free labels. For tone_recommend send target, optionally with both heads and cabs containing 1–4 distinct confirmed local references each."}
 	case "fx":
 		r.Hints = []string{"Select a base or batch and stage_slot, then supply one or two distinct complete FX replacements. Use {} for dry."}
 	case "similar":

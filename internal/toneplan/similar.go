@@ -149,7 +149,9 @@ func centered(x []float32) (mean, rms, peak float64) {
 	return mean, math.Sqrt(rms / float64(len(x))), peak
 }
 
-func features(samples []float32) (Features, error) {
+// Pool energy across channels, with independent DC and filter histories.
+// A polarity-inverted cab channel must still contribute its full power.
+func features(channels ...[]float32) (Features, error) {
 	var v Features
 	var power [3]float64
 	var soft, hard, energy float64
@@ -160,21 +162,32 @@ func features(samples []float32) (Features, error) {
 		if section.Name == "silence" {
 			continue
 		}
-		x := samples[section.Start:section.End]
-		mean, rms, peak := centered(x)
+		var rms, peak, attack, tail float64
+		var bands [3]float64
+		frames := section.End - section.Start
+		for _, samples := range channels {
+			x := samples[section.Start:section.End]
+			mean, level, p := centered(x)
+			rms = math.Hypot(rms, level)
+			peak = max(peak, p)
+			if section.Name == "hard" {
+				_, first, _ := centered(x[:edgeFrames])
+				_, last, _ := centered(x[len(x)-edgeFrames:])
+				attack = math.Hypot(attack, first)
+				tail = math.Hypot(tail, last)
+			}
+			var state bandState
+			for _, s := range x {
+				low, mid, high := state.split(float64(s) - mean)
+				bands[0] += low * low
+				bands[1] += mid * mid
+				bands[2] += high * high
+			}
+		}
 		if rms <= 0 || math.IsNaN(rms) || math.IsInf(rms, 0) {
 			return Features{}, noSignal
 		}
-		var state bandState
-		var bands [3]float64
-		for _, s := range x {
-			y := float64(s) - mean
-			low, mid, high := state.split(y)
-			bands[0] += low * low
-			bands[1] += mid * mid
-			bands[2] += high * high
-		}
-		energy += rms * rms * float64(len(x))
+		energy += rms * rms * float64(frames)
 		for i := range bands {
 			power[i] += bands[i]
 		}
@@ -183,12 +196,10 @@ func features(samples []float32) (Features, error) {
 			soft = rms
 		case "hard":
 			hard = rms
-			_, attack, _ := centered(x[:edgeFrames])
-			_, tail, _ := centered(x[len(x)-edgeFrames:])
 			v.Sustain = db(tail, max(attack, rms*.001))
-			v.Crest = db(peak, rms)
+			v.Crest = db(peak, rms/math.Sqrt(float64(len(channels))))
 		case "palm":
-			v.PalmLow = db(math.Sqrt(bands[0]/float64(len(x))), rms)
+			v.PalmLow = db(math.Sqrt(bands[0]/float64(frames)), rms)
 		}
 	}
 	v.Low = db(math.Sqrt(power[0]), math.Sqrt(energy))
