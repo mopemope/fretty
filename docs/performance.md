@@ -102,7 +102,7 @@ fretty show restore --file show.json --check
 fretty show restore --file show.json --apply TOKEN
 ```
 
-Read the destination and changed rows (`-` old, `+` new) before replacing the entire Show. Substitute the token printed by `--check`. Repeat the preview if the inputs or saved state change.
+Read the destination and changed rows (`-` old, `+` new) before replacing the entire Show. Substitute the token printed by `--check`. Repeat the preview if the backup file, resolved Rig references or saved state change. Even reformatting the backup invalidates the token.
 
 To replace the Rig slots, repeat both commands with `slots.json` and its own token. This replaces all three slots, including empty ones. Run [`fretty show check --all`](#check-every-saved-reference) after restoring the parts you use. Reopen the same backing WAV to use a song's exercises.
 

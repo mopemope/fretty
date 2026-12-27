@@ -94,6 +94,9 @@ func BackupRigs(cfg config.Config, name, out string) error {
 			if _, err := readRigBackup(excluded.Path); err == nil {
 				continue
 			}
+			if _, _, err := readShowBackup(excluded.Path); err == nil {
+				continue
+			}
 			return fmt.Errorf("Cannot inspect Rig %q: %s", catalog.RelativePath(excluded.Path), excluded.Reason)
 		}
 		for _, entry := range catalog.Entries {
@@ -363,6 +366,11 @@ func (b rigBackup) validate() error {
 		if ref.InputDB == nil || *ref.InputDB < dsp.MinGainDB || *ref.InputDB > dsp.MaxGainDB ||
 			ref.OutputDB == nil || *ref.OutputDB < dsp.MinGainDB || *ref.OutputDB > dsp.MaxGainDB {
 			return fmt.Errorf("Missing or invalid input_db or output_db in Rig %q", ref.Path)
+		}
+		// The DSP probe defaults a zero Gate, but the restored file would
+		// explicitly serialize release_ms as zero and fail to load.
+		if ref.Rig.Gate.Release < dsp.MinGateReleaseMS || ref.Rig.Gate.Release > dsp.MaxGateReleaseMS {
+			return fmt.Errorf("Missing or invalid gate release_ms in Rig %q", ref.Path)
 		}
 		seen[name] = true
 		for _, b := range ref.Rig.Blocks {
