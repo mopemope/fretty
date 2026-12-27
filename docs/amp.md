@@ -72,11 +72,13 @@ Both controls start at 0 dB. They apply bell EQ to the selected amp's wet output
 
 ## Gain A/B
 
-Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp first. **Gain A/B** works with a NAM, a Rig or the silent demo. A saved Rig restores both INPUT/OUTPUT pairs and selects the one active at save time. Older Rigs without A/B data start on A with identical values in B. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
+Press `a` on Amp to switch gain pairs. In Rig edit, press Esc to return to Amp first. **Gain A/B** works with a NAM, a Rig or the silent demo. A saved Rig restores both INPUT/OUTPUT pairs and selects the one active at save time. Without a `gain_memory` entry, A starts selected and B copies the Rig’s INPUT and OUTPUT. Each amp’s [GAIN and trim](rig.md#edit-a-saved-rig-on-amp) are stored separately and default to 0 dB with trim off on each side. Brackets mark the active pair, for example `[A  +0 dB]  B  -6 dB`. The arrow marks the row you edit.
 
 1. On Amp, press `a` if needed to select B. Press ↓ for OUTPUT and tap ← six times to lower B by 6 dB.
 2. Press `2` and adjust GAIN for B. Press `a` again to compare with A. Each slot stores INPUT, OUTPUT and each amp's GAIN and level trim. Gate, EQ and Mix stay the same.
 3. In `make demo`, press `u` to animate the silent meters. Compare POST while switching. Demo saves last for the session.
+
+In a live Library session, [Scene A, B and C](performance.md#build-three-sounds-for-one-rig) are independent of Gain A/B. For example, with Gain B selected, **F7** applies Scene A to B. Press `a` to hear the gains you left in A. Both sides share the scene’s EQ, Presence, Resonance and effects.
 
 ## Digital Delay, Compressor and Chorus
 
