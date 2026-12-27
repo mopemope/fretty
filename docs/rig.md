@@ -44,7 +44,9 @@ These commands run offline. Check [configured folders](../README.md#configuratio
 
 Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
 
-Use **←/→** to select the stage in the draft. The file highlighted in the catalog can be different. **F7** shows the TONE3000 site address and **Integration unavailable**. [Choose and download a capture yourself](models.md#try-a-download) before importing it.
+Use **←/→** to select the stage in the draft. The file highlighted in the catalog can be different. Selecting the same scanned NAM or IR again keeps the stage’s role, size and credits when the file path and SHA256 match. A copy at a different path is a replacement.
+
+**F7** shows the TONE3000 site address and **Integration unavailable**. [Choose and download a capture yourself](models.md#try-a-download) before importing it.
 
 | Key | What changes in the draft |
 |---|---|
