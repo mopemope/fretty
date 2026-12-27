@@ -551,7 +551,7 @@ func TestReferencePromptArguments(t *testing.T) {
 			if !strings.Contains(line, "-32602") || strings.Contains(line, "private") {
 				t.Fatal(line)
 			}
-		} else if !strings.Contains(line, tc.want) || !strings.Contains(line, "tone_recommend") || !strings.Contains(line, "heads and cabs") || !strings.Contains(line, "match.guide") || !strings.Contains(line, "--allow-stage") {
+		} else if !strings.Contains(line, tc.want) || !strings.Contains(line, "tone_recommend") || !strings.Contains(line, "heads and cabs") || !strings.Contains(line, "match.guide") || !strings.Contains(line, "fx_suggestion") || !strings.Contains(line, "tone_fx") || !strings.Contains(line, "--allow-stage") {
 			t.Fatal(line)
 		}
 	}

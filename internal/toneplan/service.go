@@ -19,7 +19,7 @@ func InvalidRequest(operation string) Result {
 	case "target", "recommend":
 		r.Hints = []string{"Choose a supported style and short, path-free labels. For tone_recommend send target, optionally with both heads and cabs containing 1–4 distinct confirmed local references each."}
 	case "fx":
-		r.Hints = []string{"Select a base or batch and stage_slot, then supply one or two distinct complete FX replacements. Use {} for dry."}
+		r.Hints = []string{"Select a base or batch and stage_slot, then supply a tone_target target or 1–2 complete variants. Only include a confirmed room reference for the requested room or reverb role. Use {} in variants for dry."}
 	case "similar":
 		r.Hints = []string{"Use reference with only id and sha256 from a local NAM search, a supported goal and limit 1–5."}
 	case "guide", "prepare":
@@ -53,7 +53,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	case "target", "recommend":
 		return targetRequest(ctx, operation, data)
 	case "fx":
-		if Decode(data, &fx) != nil || !fx.valid() || len(fx.Variants) < 1 || len(fx.Variants) > 2 {
+		if Decode(data, &fx) != nil || !fx.valid() {
 			return InvalidRequest("fx")
 		}
 	case "match":

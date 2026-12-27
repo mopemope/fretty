@@ -82,11 +82,29 @@ func (v ToneSettings) snapshot(p PlanSpec) PlanSpec {
 	return s
 }
 
-// Compare complete replacements against a snapshot of the original. Only
-// the FX vary. Empty replacement removes all effects, including a room IR.
+// Explicit variants replace all FX. A target changes only the suggested
+// groups. Both modes compare against a snapshot of the original.
 type fxRequest struct {
 	pick
 	Variants []Effects `json:"variants"`
+	Target   *Target   `json:"target"`
+	Room     *Ref      `json:"room"`
+}
+
+func (q fxRequest) valid() bool {
+	if !q.pick.valid() {
+		return false
+	}
+	if q.Target == nil {
+		return q.Room == nil && len(q.Variants) >= 1 && len(q.Variants) <= 2
+	}
+	if q.Variants != nil || !q.Target.valid() {
+		return false
+	}
+	if r := q.Room; r != nil {
+		return digestPattern.MatchString(r.ID) && digestPattern.MatchString(r.SHA) && (r.Role == "room" || r.Role == "reverb")
+	}
+	return true
 }
 
 func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
@@ -102,10 +120,28 @@ func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
 	if err != nil {
 		return Failure(err)
 	}
+	if q.Target != nil {
+		t := *q.Target
+		t.defaults()
+		s, hint := t.suggestFX()
+		if s == nil {
+			return Result{Version: 1, Code: "no_fx_suggestion", Hints: []string{hint}}
+		}
+		if s.RoomRole != "" && q.Room == nil {
+			return Result{Version: 1, Code: "room_required", Hints: []string{"Confirm a local " + s.RoomRole + " IR and pass its id, sha256 and role as room."}}
+		}
+		if q.Room != nil && q.Room.Role != s.RoomRole {
+			return InvalidRequest("fx")
+		}
+		q.Variants = []Effects{s.Subtle.apply(v.FX, q.Room), s.Stronger.apply(v.FX, q.Room)}
+	}
 	specs := []PlanSpec{v.snapshot(base)}
 	seen := map[Effects]bool{v.FX: true}
 	for _, f := range q.Variants {
 		if seen[f] {
+			if q.Target != nil {
+				continue
+			}
 			return InvalidRequest("fx")
 		}
 		seen[f] = true
