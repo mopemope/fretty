@@ -13,6 +13,7 @@ import (
 )
 
 type Recommendation struct {
+	Rejected []RejectedPair   `json:"rejected,omitempty"`
 	Total    int              `json:"total"`
 	Examined int              `json:"examined"`
 	Skipped  int              `json:"skipped"`
@@ -22,10 +23,12 @@ type Recommendation struct {
 
 type RecommendedNAM struct {
 	Profile
-	MetadataMatches []string `json:"metadata_matches"`
-	MetadataScore   int      `json:"metadata_score"`
-	ResponseScore   float64  `json:"response_score"`
-	Score           float64  `json:"score"`
+	Cab             *Asset        `json:"cab,omitempty"`
+	Guide           *guideRequest `json:"guide,omitempty"`
+	MetadataMatches []string      `json:"metadata_matches"`
+	MetadataScore   int           `json:"metadata_score"`
+	ResponseScore   float64       `json:"response_score"`
+	Score           float64       `json:"score"`
 }
 
 type preference struct {
@@ -163,6 +166,10 @@ func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.
 		p := order[index]
 		report.Matches = append(report.Matches, RecommendedNAM{Profile: profile, MetadataScore: p.points, MetadataMatches: p.matches})
 	}
+	return t.rank(report)
+}
+
+func (t Target) rank(report *Recommendation) Result {
 	for i := range report.Matches {
 		m := &report.Matches[i]
 		m.ResponseScore = t.response(m.Features, report.Matches, m.Asset.Role)

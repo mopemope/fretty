@@ -115,11 +115,9 @@ func (t Target) valid() bool {
 
 func targetRequest(ctx context.Context, operation string, data []byte) Result {
 	var t Target
+	var req recommendRequest
 	if operation == "recommend" {
-		var req struct {
-			Target Target `json:"target"`
-		}
-		if Decode(data, &req) != nil {
+		if Decode(data, &req) != nil || !req.validPairs() {
 			return InvalidRequest(operation)
 		}
 		t = req.Target
@@ -138,9 +136,16 @@ func targetRequest(ctx context.Context, operation string, data []byte) Result {
 		r.Target = &t
 		return r
 	}
-	cfg, c, err := catalog(ctx, "nam")
+	kind := "nam"
+	if req.Heads != nil {
+		kind = ""
+	}
+	cfg, c, err := catalog(ctx, kind)
 	if err != nil {
 		return Failure(err)
+	}
+	if req.Heads != nil {
+		return t.recommendPairs(ctx, c, cfg.Audio, req.Heads, req.Cabs)
 	}
 	return t.recommend(ctx, c, cfg.Audio)
 }

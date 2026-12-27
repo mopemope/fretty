@@ -64,6 +64,16 @@ AI が機材の根拠と推測を分け、`tone_target` で音の方向を整理
 
 候補の点数は今回の比較での目安です。原曲との一致率は分かりません。気に入った候補を選び、Cab の有無を確認してください。Head の場合は IR も指定します。設定の比較には `tone_guide` と `tone_evaluate` を使います。エフェクトの希望はアンプを選んだ後に `tone_fx` で具体的な設定にします。ピックアップは手動で切り替えます。[推薦方法の詳細](tone.md#start-with-an-artist-or-song)も参照してください。
 
+### Head とキャビネット IR の組み合わせを選ぶ
+
+> ソロ用に、候補の Head 2台と手元のキャビネット IR を組み合わせて比較して。高域が滑らかで中域が前に出る順に3案を見せて。まだ AI タブには送らないで。
+
+AI が `tone_search` で IR を探します。Head かどうかの記録がない場合はアンプの種類を確認し、どの WAV がキャビネット用かを伝えます。キャビネット込みの Full Rig、部屋の響き用の IR、Downloads の素材は対象外です。
+
+`tone_recommend` に同じ `target` と確認済みの `heads`、`cabs` を各1〜4件渡すと、最大16通りを同じ合成 DI とフラットな設定で測定します。上位3件には同じ Head と異なる IR が入ることもあります。機材名などは Head、音の特徴は IR を通した後の出力で評価します。得点は今回の候補内で比較してください。
+
+選んだ候補の `guide` を `tone_guide` に渡し、設定違いを `tone_evaluate` で確認できます。クリップやファイル変更などで除外された組み合わせは `rejected` の候補番号と理由で確認できます。[JSON 入力例と採点方法](tone.md#recommend-head-and-cabinet-combinations)も参照してください。
+
 ### 曲名とパートで音色を保存して呼び出す
 
 OpenCode の起動引数に `--allow-songs` を追加して MCP を再接続します。例えば `["mcp","--stdio","--allow-songs","--allow-stage"]` です。AI タブへの一時送信を使わない場合は `--allow-stage` を外せます。
