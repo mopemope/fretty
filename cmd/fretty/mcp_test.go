@@ -425,7 +425,7 @@ func TestMCPParity(t *testing.T) {
 }
 
 func TestMCPFlags(t *testing.T) {
-	for _, args := range [][]string{{"mcp"}, {"mcp", "--http"}, {"mcp", "--stdio", "--file", "/private_key"}, {"mcp", "--stdio", "--import"}} {
+	for _, args := range [][]string{{"mcp"}, {"mcp", "--http"}, {"mcp", "--stdio", "--allow-songs", "--allow-songs"}, {"mcp", "--stdio", "--file", "/private_key"}, {"mcp", "--stdio", "--import"}} {
 		var out, err bytes.Buffer
 		if run(args, &out, &err) != 2 || out.Len() != 0 || strings.Contains(err.String(), "private_key") {
 			t.Fatal(args, out.String(), err.String())
@@ -477,5 +477,110 @@ func TestMCPReportsInputError(t *testing.T) {
 	var out, stderr bytes.Buffer
 	if code := run([]string{"mcp", "--stdio"}, &out, &stderr); code != 1 || out.Len() != 0 || !strings.HasPrefix(stderr.String(), "mcp: ") {
 		t.Fatalf("code=%d out=%q stderr=%q", code, out.String(), stderr.String())
+	}
+}
+
+func TestSongMCP(t *testing.T) {
+	toneFixture(t)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	for _, enabled := range []bool{false, true} {
+		in, w := io.Pipe()
+		out, write := io.Pipe()
+		defer w.Close()
+		defer out.Close()
+		go func() { write.CloseWithError(tonemcp.ServeWithOptions(in, write, tonemcp.Options{Songs: enabled})) }()
+		scan := bufio.NewScanner(out)
+		send := func(line string) string {
+			t.Helper()
+			if _, err := fmt.Fprintln(w, line); err != nil || !scan.Scan() {
+				t.Fatal(err, scan.Err())
+			}
+			return scan.Text()
+		}
+		init := send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"test","version":"1"},"capabilities":{}}}`)
+		if strings.Contains(init, "tone_song_find") != enabled {
+			t.Fatal(init)
+		}
+		fmt.Fprintln(w, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		var list struct {
+			Result struct {
+				Tools []struct {
+					Name        string          `json:"name"`
+					Annotations map[string]bool `json:"annotations"`
+				} `json:"tools"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(send(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)), &list); err != nil {
+			t.Fatal(err)
+		}
+		names := map[string]bool{}
+		for _, tool := range list.Result.Tools {
+			if strings.HasPrefix(tool.Name, "tone_song_") {
+				names[tool.Name] = tool.Annotations["readOnlyHint"]
+				if tool.Annotations["destructiveHint"] == tool.Annotations["readOnlyHint"] {
+					t.Fatal(tool)
+				}
+			}
+		}
+		call := func(op string, args any) toneplan.Result {
+			t.Helper()
+			b, err := json.Marshal(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw := send(fmt.Sprintf(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"tone_%s","arguments":%s}}`, op, b))
+			if !enabled {
+				if !strings.Contains(raw, "Unknown tool") {
+					t.Fatal(raw)
+				}
+				return toneplan.Result{}
+			}
+			var reply struct {
+				Result struct {
+					Data toneplan.Result `json:"structuredContent"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal([]byte(raw), &reply); err != nil || reply.Result.Data.Code != "ok" {
+				t.Fatal(raw, err)
+			}
+			return reply.Result.Data
+		}
+		if !enabled {
+			if len(names) != 0 {
+				t.Fatal(names)
+			}
+			for _, op := range []string{"song_save", "song_find", "song_load", "song_delete"} {
+				call(op, struct{}{})
+			}
+			continue
+		}
+		if !reflect.DeepEqual(names, map[string]bool{"tone_song_find": true, "tone_song_load": true, "tone_song_save": false, "tone_song_delete": false}) {
+			t.Fatal(names)
+		}
+		amp := call("search", struct{}{}).Assets[0].Ref
+		amp.Role = "amp_cab"
+		saved := call("song_save", map[string]any{"song": "空色時計", "section": "solo", "base": toneplan.PlanSpec{Version: 3, Amp: amp, Middle: 2}})
+		found := call("song_find", map[string]string{"song": "時計"})
+		if saved.Count != 1 || !reflect.DeepEqual(saved, found) {
+			t.Fatal(saved, found)
+		}
+		id := map[string]string{"revision": saved.Songs[0].Revision}
+		loaded := call("song_load", id)
+		if loaded.PlanResult == nil || call("evaluate", loaded.PlanResult).Measurements[0].Settings.Middle != 2 {
+			t.Fatal(loaded)
+		}
+		var cli bytes.Buffer
+		b, _ := json.Marshal(id)
+		if runTone([]string{"song_load", "--json"}, bytes.NewReader(b), &cli) != 0 {
+			t.Fatal(cli.String())
+		}
+		want, _ := json.Marshal(loaded)
+		if !bytes.Equal(cli.Bytes(), want) {
+			t.Fatal(cli.String())
+		}
+		call("song_delete", id)
+		if r := call("song_find", struct{}{}); r.Count != 0 {
+			t.Fatal(r)
+		}
 	}
 }

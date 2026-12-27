@@ -214,6 +214,27 @@ Choose two or three different settings. Each pick can also be an object with jus
 - When every pick has integrated loudness, `loudness_trim_db` suggests attenuation to match whole-phrase loudness while respecting true peaks. This replaces the RMS-based `audition_db` in this report. The suggestions never change the settings or playback.
 - If a pick fails or the entire phrase is silent for a pick, check its code and choose again. Only a successful comparison returns `plan_result`. With explicit approval, pass just that object to `tone_stage` to create a new set of custom settings. The snapshots retain the final controls without style labels or edit history. To continue a previous edit history, select the original batch and slot.
 
+## Save and recall song parts
+
+Add `--allow-songs` to the MCP startup arguments and reconnect only when you trust the host to read and change your saved entries. Labels may reach the AI provider. This option is independent of `--allow-stage`. Neither staging nor `tone_target` saves a song. Regular `tone_history` never returns song labels.
+
+Ask “Save the second proposal as the solo in Sky Clock by Example Band.” Later, try “Recall the solo, keep the delay and compare a 1 dB mid boost. Leave the saved version alone.”
+
+1. With explicit approval for the selected part, call `tone_song_save`. Supply `song`, `section`, optional `artist` and either a single complete plan as `base` or a `batch` and `stage_slot` from history. Use plain labels of up to 96 characters. Use local library assets. Downloads must first be imported and selected again.
+2. Use `tone_song_find` with any combination of those labels as case-insensitive substrings. Use `{}` for all parts. Results are newest first, eight per page. Repeat the filters with `next_offset` as `offset` for the next page. Confirm ambiguous matches.
+3. Send the chosen `revision` to `tone_song_load`. It rechecks the NAM and IR files and returns `plan_result`. Pass only that object to `tone_evaluate` or approved `tone_stage`. For `tone_refine`, `tone_shape` or `tone_fx`, use its first plan as `base`.
+4. Only after approval to replace that exact part, repeat the save with the same labels and the current revision as `replace_revision`. For an approved deletion send only `revision` to `tone_song_delete`. On `song_changed`, find the entry again and confirm the new choice.
+
+CLI commands take the same JSON on stdin. Substitute the actual batch and revision from your results.
+
+```sh
+printf '%s\n' '{"artist":"Example Band","song":"Sky Clock","section":"solo","batch":"BATCH_ID","stage_slot":2}' | fretty tone song_save --json
+printf '%s\n' '{"song":"Sky","section":"solo"}' | fretty tone song_find --json
+printf '%s\n' '{"revision":"REVISION"}' | fretty tone song_load --json
+```
+
+The private file `$XDG_DATA_HOME/fretty/songs/tones.json` (default `~/.local/share/fretty/songs/tones.json`) keeps up to 256 parts without expiry or automatic eviction. Each entry stores labels, a revision, local asset identifiers and hashes, and final controls including FX. The snapshot excludes edit history, live changes, paths and audio. Moving or changing an asset can prevent recall. Find and delete still work without the asset. To use a recalled plan in Scenes or a Setlist, [hand it off](#optional-f4-handoff) and save a Rig in the TUI.
+
 ## CLI reference
 
 Check your setup and search without a host. These examples use the installed command. The older examples below use a checkout build.

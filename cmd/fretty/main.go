@@ -43,8 +43,9 @@ const usage = `Usage:
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
   fretty config validate --playback [--file PATH]  (also check explicit device names)
   fretty config paths [--file PATH]  (show config and resolved paths)
-  fretty mcp --stdio [--allow-stage] [--allow-di] [--allow-profile] [--reference WAV]
+  fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV]
   fretty tone target|recommend|guide|search|similar|match|plan|fx|refine|shape|history|compare --json  (read JSON from stdin)
+  fretty tone song_find|song_load|song_save|song_delete --json
   fretty tone match --json --reference WAV [--dry WAV]  (read {"base": PLAN} from stdin)
   fretty tone evaluate --json [--stage]
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
@@ -226,6 +227,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				opts.DI = true
 			case flag == "--allow-profile" && !opts.Profile:
 				opts.Profile = true
+			case flag == "--allow-songs" && !opts.Songs:
+				opts.Songs = true
 			case flag == "--allow-stage" && !opts.Stage:
 				opts.Stage = true
 			default:
@@ -233,7 +236,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			}
 		}
 		if !valid {
-			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-di] [--allow-profile] [--reference WAV]")
+			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV]")
 			return 2
 		}
 		if reference != "" {

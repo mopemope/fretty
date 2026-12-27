@@ -62,6 +62,14 @@ func tone(args []string, in io.Reader) toneplan.Result {
 		}
 		return ref.Match(context.Background(), data)
 	}
+	switch args[0] {
+	case "song_find", "song_load", "song_save", "song_delete":
+		r, commit := toneplan.PrepareSong(context.Background(), args[0], data)
+		if commit != nil {
+			return commit()
+		}
+		return r
+	}
 	r := toneplan.Execute(context.Background(), args[0], data)
 	if stage {
 		r.Stage()
