@@ -9,6 +9,19 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func TestPaneCellWidths(t *testing.T) {
+	for _, s := range []string{"", "Gain", "A音色", "\x1b[31m音e\u0301🎸\x1b[0m", "👩‍💻音"} {
+		for width := 0; width <= ansi.StringWidth(s)+1; width++ {
+			clipped := ansi.Truncate(s, width, "…")
+			want := clipped + strings.Repeat(" ", width-ansi.StringWidth(clipped)) + " │ R"
+			got := joinPanes([]string{s}, []string{"R"}, width, 1)[0]
+			if got != want {
+				t.Fatalf("width %d: got %q want %q", width, got, want)
+			}
+		}
+	}
+}
+
 func TestPanelFrames(t *testing.T) {
 	for _, key := range []rune{0, tea.KeyEnter, 'x', 'o', 's', '?', tea.KeyF1} {
 		p := newDemo()
