@@ -24,6 +24,40 @@ func TestFIR(t *testing.T) {
 	}
 }
 
+// Compare against direct convolution independent of the mirrored ring.
+// Exercise wraps after partial blocks and the entire tail after silence.
+func TestFIRHistoryWrap(t *testing.T) {
+	for _, n := range []int{4, 5, 7, 15, 16, 17, 31, 33, 127, 129, 257, 383} {
+		taps := make([]float32, n)
+		for i := range taps {
+			taps[i] = float32(math.Cos(.19*float64(i)) * .02)
+		}
+		src := make([]float32, 5*n+256)
+		for i := range len(src) - n {
+			src[i] = float32(math.Sin(.01 * float64(i*i+1)))
+		}
+		f := newFIR(taps)
+		f.process([]float32{1, 2, 3})
+		f.reset()
+		got := slices.Clone(src)
+		sizes := [...]int{128, 1, 64, 7, 16, 3}
+		for i, j := 0, 0; i < len(got); j++ {
+			end := min(len(got), i+sizes[j%len(sizes)])
+			f.process(got[i:end])
+			i = end
+		}
+		for i, v := range got {
+			var sum float64
+			for j, tap := range taps[:min(i+1, n)] {
+				sum += float64(tap) * float64(src[i-j])
+			}
+			if math.Float32bits(v) != math.Float32bits(float32(sum)) {
+				t.Fatalf("taps %d sample %d: got %g want %g", n, i, v, float32(sum))
+			}
+		}
+	}
+}
+
 // Single-sample calls exercise the scalar path. Grouping must preserve
 // every product and the addition order, even across ring and FFT hops.
 func TestFIRGrouped(t *testing.T) {
