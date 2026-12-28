@@ -18,7 +18,7 @@ Wide stage cards show their position first and the switch key in brackets. With 
 
 ## Navigation
 
-Press **Ctrl+K** on Amp or Play to find a command. Use ↑/↓ and Enter to open a result or Esc to cancel. Type `delay feed` to select Feedback directly when FX is available. Search also accepts ordered letters such as `chn` for Chain. Recently used commands come first on an empty query. FX fields show their current values. Search requires mute. Pressing **m** at the prompt stops recording. Once typing, **m**, **u** and **q** enter text.
+Press **Ctrl+K** on Amp or Play to find a command. Use ↑/↓ and Enter to open a result or Esc to cancel. Type `delay feed` to select Feedback directly when FX is available. Try `signal path` for Chain, `blend` for Stage Mix or `transpose` for Tone Down. If there are no direct matches, search also accepts ordered letters such as `chn` for Chain. Recently used commands come first on an empty query. FX fields show their current values. Search requires mute. Pressing **m** at the prompt stops recording. Once typing, **m**, **u** and **q** enter text.
 
 Press **?** then **/** to look up a shortcut without running it. Both searches use the current key assignments. Try `pedal`, `cab`, `preset`, `help` and `F5` in the demo. Choosing **F5 → f Presets** in Ctrl+K opens the FX preset list. Help shows the keys to press after closing it.
 
@@ -41,7 +41,7 @@ Esc returns one level from Tuner to the previous panel or from Rig edit to Amp. 
 
 ### Display and shortcut preferences
 
-Open **Ctrl+G** from Amp or Play, or search for Settings in **Ctrl+K**. Select with ↑/↓ and change with ←/→. Simple meters keep the peak, live bar and CLIP warning while omitting the extra current value and scale on wide screens. Sound shortcuts and Changes control the SOUND and CHANGES sections of the two-column Amp view. Recording and transport information stay visible.
+Open **Ctrl+G** from Amp or Play, or search for Settings in **Ctrl+K**. Move with ↑/↓ or Tab. Home and End jump to the first and last rows. Change display options with ←/→ or cycle forward with Enter. Simple meters keep the peak, live bar and CLIP warning while omitting the extra current value and scale on wide screens. Sound shortcuts and Changes control the SOUND and CHANGES sections of the two-column Amp view. Recording and transport information stay visible.
 
 To change a binding, mute first (**m** stops recording), select the action and press **Enter**. Tones, Pedal, Amp, Cab, Bypass, Tone Down and Mix default to **o p n c b j x**. Choose an unused key from that set or **f h l y ;**. To swap two bindings, move one to a free key first. Reserved keys and collisions are rejected. Mute, unmute and recording keys stay fixed. These mappings apply on Amp and Play. Text entry, other pages and confirmation prompts keep their own keys.
 
