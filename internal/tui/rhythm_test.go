@@ -61,6 +61,37 @@ func TestRhythmControls(t *testing.T) {
 	}
 }
 
+func TestRhythmInterruptedTempo(t *testing.T) {
+	for _, tc := range []struct {
+		interrupt tea.Msg
+		wantMuted bool
+	}{
+		{tea.BlurMsg{}, false},
+		{tea.WindowSizeMsg{Width: 37, Height: 10}, true},
+	} {
+		p := ampPanel("")
+		p.output, p.outputSelected = -18, true
+		p.publishGains()
+		showKeys(&p, 'u', tea.KeyF10, '1')
+		applyPackMessage(&p, tc.interrupt)
+		applyPackMessage(&p, tea.FocusMsg{})
+		applyPackMessage(&p, tea.WindowSizeMsg{Width: 38, Height: 10})
+		// The rest of "100" must not confirm a gain reset on Amp.
+		showKeys(&p, '0', '0', tea.KeyEnter)
+		if _, out := p.controls.GainTargets(); p.output != -18 || out != -18 || p.rhythm != nil {
+			t.Fatalf("%T: tempo input reached Amp, output %d/%d", tc.interrupt, p.output, out)
+		}
+		panelView(t, p, "Text entry interrupted")
+		if p.muted != tc.wantMuted || p.controls.Muted() != tc.wantMuted {
+			t.Fatalf("%T: unexpected mute state", tc.interrupt)
+		}
+		sendLibrary(&p, tea.KeyEsc)
+		if p.inputNotice != "" || p.quitting {
+			t.Fatal("could not dismiss interrupted input")
+		}
+	}
+}
+
 func TestTempoTaps(t *testing.T) {
 	var r rhythmPanel
 	start := time.Now()
