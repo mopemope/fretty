@@ -567,6 +567,40 @@ func TestRigReferenceCommandsAreOffline(t *testing.T) {
 	if _, err := config.LoadRig(filepath.Join(dst, "rig.json")); err != nil {
 		t.Fatal(err)
 	}
+	// A missing value must not turn a preview into a write or a single
+	// Rig backup into a backup of every Rig in the configured directory.
+	scratch := t.TempDir()
+	t.Chdir(scratch)
+	for _, check := range []string{"--check", "--check=true"} {
+		if code := run([]string{"rig", "restore", "--file=" + backup, check}, io.Discard, io.Discard); code != 0 {
+			t.Fatal("valid preview failed", check, code)
+		}
+	}
+	for _, args := range [][]string{
+		{"rig", "restore", "--file", backup, "--out-dir", "--check"},
+		{"rig", "restore", "--file", backup, "--out-dir", "-check"},
+		{"rig", "restore", "--file", backup, "--check=false", "--out-dir", "disabled"},
+		{"rig", "restore", "--file", backup, "--check", "--check=false", "--out-dir", "unexpected"},
+		{"rig", "backup", "--rig", "", "--out", "all.json"},
+		{"rig", "backup", "--config=", "--out", "default.json"},
+		{"rig", "backup", "--out", "  "},
+		{"rig", "backup", "--out", "--rig"},
+		{"rig", "backup", "--rig", "missing.json", "--rig=rig.json", "--out", "other.json"},
+	} {
+		var out, stderr bytes.Buffer
+		if code := run(args, &out, &stderr); code != 2 || out.Len() != 0 || stderr.Len() == 0 {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, out.String(), stderr.String())
+		}
+	}
+	if files, err := os.ReadDir(scratch); err != nil || len(files) != 0 {
+		t.Fatal("unexpected transfer output", files, err)
+	}
+	if code := run([]string{"rig", "backup", "-rig", "rig.json", "--out=--check"}, io.Discard, io.Discard); code != 0 {
+		t.Fatal("explicit dash-prefixed filename rejected", code)
+	}
+	if code := run([]string{"rig", "restore", "--file=--check", "--check"}, io.Discard, io.Discard); code != 0 {
+		t.Fatal("cannot preview backup with dash-prefixed filename", code)
+	}
 }
 
 func TestAmpCLISelection(t *testing.T) {
@@ -707,6 +741,12 @@ func TestCompareFactorsCLI(t *testing.T) {
 }
 
 func TestSubcommandHelp(t *testing.T) {
+	for _, command := range []string{"rig backup", "rig restore", "show backup", "show restore"} {
+		var out bytes.Buffer
+		if code := run(strings.Fields(command+" -help"), &out, io.Discard); code != 0 || !strings.Contains(out.String(), "fretty "+command) {
+			t.Fatal(command, code, out.String())
+		}
+	}
 	for _, arg := range []string{"help tui extra", "help config unknown", "help config paths extra"} {
 		if printCommandHelp(strings.Fields(arg), io.Discard) {
 			t.Fatal(arg)
