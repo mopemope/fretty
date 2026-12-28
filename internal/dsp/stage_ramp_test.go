@@ -6,6 +6,35 @@ import (
 	"testing"
 )
 
+func TestFinishStageUnity(t *testing.T) {
+	var params blockParams
+	var eq equalizer
+	r := stageRamp{mix: 1, target: 1}
+	r.out.set(1, false)
+	for _, bad := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
+		if finishStage([]float32{.25, bad}, []float32{0, 0}, nil, &eq, &params, &r, 1) {
+			t.Fatal("accepted nonfinite wet signal")
+		}
+	}
+	// Unity gain must still write the other channel after mono merging.
+	x, dry, right := []float32{.25}, []float32{0}, []float32{-.5}
+	if !finishStage(x, dry, right, &eq, &params, &r, 1) || right[0] != .25 {
+		t.Fatal("missing merged output", right)
+	}
+	// Returning to unity must finish the OUT ramp before skipping the mix.
+	r.out.set(.5, false)
+	r.out.set(1, true)
+	for i := range fadeSamples + 1 {
+		x[0] = .25
+		if !finishStage(x, dry, nil, &eq, &params, &r, 1) {
+			t.Fatal("fault", i)
+		}
+		if i < fadeSamples-1 && !(x[0] > .125 && x[0] < .25) || i >= fadeSamples-1 && x[0] != .25 {
+			t.Fatal("unity ramp", i, x[0])
+		}
+	}
+}
+
 func TestStageRamp(t *testing.T) {
 	// A 0.5 tap makes input, output and dry blend independently observable.
 	rig := Rig{Blocks: []Block{cabWave(t, "cab", "cab", []float32{.5})}}

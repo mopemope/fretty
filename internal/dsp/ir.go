@@ -266,18 +266,25 @@ type fir struct {
 }
 
 func newFIR(taps []float32) *fir {
-	return &fir{length: len(taps), taps: taps, history: make([]float32, 2*len(taps))}
+	// Round only the mirrored ring so full groups can cross a tap-count
+	// boundary without a scalar remainder. Never pad the filter itself.
+	n := len(taps)
+	if n >= 4 {
+		group := firGroup(16)
+		n = (n + group - 1) / group * group
+	}
+	return &fir{length: len(taps), taps: taps, history: make([]float32, 2*n)}
 }
 
 // Compute adjacent outputs in groups of 16 (AVX2) or four. Each sum
 // keeps the original tap order. Mirror the newest inputs only after
 // the group has consumed all the samples it needs from the old mirror.
 func (f *fir) process(x []float32) {
-	n := len(f.taps)
-	if n < 4 {
+	if len(f.taps) < 4 {
 		f.scalar(x)
 		return
 	}
+	n := len(f.history) / 2
 	for len(x) >= 4 {
 		if f.pos == 0 {
 			f.pos = n
@@ -311,7 +318,7 @@ func (f *fir) process(x []float32) {
 }
 
 func (f *fir) scalar(x []float32) {
-	n := len(f.taps)
+	n := len(f.history) / 2
 	for i, v := range x {
 		if f.pos == 0 {
 			f.pos = n

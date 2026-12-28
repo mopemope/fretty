@@ -657,6 +657,17 @@ func finishStage(x, dry, monoRight []float32, post *equalizer, a *blockParams, r
 	if !scale(x, correction) || !post.process(x, &a.post) {
 		return false
 	}
+	// At full wet and unity OUT there is no mix or gain work. Still
+	// reject nonfinite samples, and never skip a ramp or a merged R write.
+	if monoRight == nil && !ramp.needsDry() && ramp.hold == 0 && ramp.mix == 1 &&
+		ramp.out.remaining == 0 && ramp.out.target == 1 {
+		for _, v := range x {
+			if !finite(v) {
+				return false
+			}
+		}
+		return true
+	}
 	for j, v := range x {
 		if !finite(v) {
 			return false

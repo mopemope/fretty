@@ -181,6 +181,7 @@ func (r *fftTail) advance() {
 
 func (f *fir) reset() {
 	clear(f.history)
+	f.pos = 0
 	for r := f.tail; r != nil; r = r.late {
 		// Invalidate the large ring in constant time. Both work and partial
 		// are overwritten before use, even after an incomplete hop.

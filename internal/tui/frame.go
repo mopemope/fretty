@@ -31,8 +31,21 @@ func panelSection(label string, w int, active bool) string {
 			label = "› " + label
 		}
 	}
-	label = ansi.Truncate(label, max(0, w-3), "…")
-	return divider + " " + style.Render(label) + border.Render(" "+strings.Repeat("─", max(0, w-ansi.StringWidth(label)-3)))
+	label, cells := fitCells(label, max(0, w-3))
+	return divider + " " + style.Render(label) + border.Render(" "+strings.Repeat("─", max(0, w-cells-3)))
+}
+
+// Most rows already fit. Bound the speculative width scan to four bytes
+// per cell so long labels go straight to Truncate's own width check.
+func fitCells(s string, width int) (string, int) {
+	if len(s) <= 4*width {
+		if cells := ansi.StringWidth(s); cells <= width {
+			return s, cells
+		}
+	}
+	// Clipping before a wide grapheme can leave a spare cell.
+	s = ansi.Truncate(s, width, "…")
+	return s, ansi.StringWidth(s)
 }
 
 const gapMarked = "Audible gap marked"
@@ -86,7 +99,12 @@ func (p panel) layout(lines []string) string {
 			out.WriteByte('\n')
 			out.WriteString(pad)
 		}
-		line = ansi.Truncate(line, w, "…")
+		var cells int
+		if right {
+			line, cells = fitCells(line, w)
+		} else {
+			line = ansi.Truncate(line, w, "…")
+		}
 		left, end := rail, rail
 		leftGap, rightGap := " ", " "
 		switch {
@@ -109,7 +127,7 @@ func (p panel) layout(lines []string) string {
 			out.WriteString(leftGap)
 		}
 		out.WriteString(line)
-		fill := max(0, w-ansi.StringWidth(line))
+		fill := max(0, w-cells)
 		if !separate && (i == 0 || i == len(lines)-1) && fill > 2 {
 			out.WriteString(border.Render(" " + strings.Repeat("─", fill-1)))
 			rightGap = divider
@@ -132,12 +150,12 @@ func (p panel) layout(lines []string) string {
 // Join cell-aligned columns in place, using the left pane as the row budget.
 func joinPanes(left, right []string, lw, rw int) []string {
 	for i, row := range left {
-		row = ansi.Truncate(row, lw, "…")
-		line := row + strings.Repeat(" ", max(0, lw-ansi.StringWidth(row))) + " │ "
+		row, cells := fitCells(row, lw)
+		other := ""
 		if i < len(right) {
-			line += ansi.Truncate(right[i], rw, "…")
+			other = ansi.Truncate(right[i], rw, "…")
 		}
-		left[i] = line
+		left[i] = row + strings.Repeat(" ", max(0, lw-cells)) + " │ " + other
 	}
 	return left
 }
