@@ -340,6 +340,7 @@ func TestLibraryDetailsRigPaths(t *testing.T) {
 	c := &library.Catalog{Dir: dir, Entries: []library.Entry{{Path: asset, Kind: "nam", Hash: hash}}}
 	for _, tc := range []struct{ path, want, status string }{
 		{asset, "../amp.nam", "SHA OK"},
+		{filepath.Dir(rig) + "/../amp.nam", "../amp.nam", "SHA OK"},
 		{asset + "/", "../amp.nam/", "Unchecked"},
 		{asset + "/.", "../amp.nam/.", "Unchecked"},
 		{dir + "/absent/../amp.nam", "../absent/../amp.nam", "Unchecked"},
@@ -350,6 +351,12 @@ func TestLibraryDetailsRigPaths(t *testing.T) {
 		if got := d.pages[1]; got.fields[0].value != tc.want || !strings.Contains(got.heading, tc.status) {
 			t.Fatal(got)
 		}
+		if sameStageFile(rig, tc.path, strings.ToUpper(hash), c.Entries[0]) != (tc.status == "SHA OK") {
+			t.Errorf("inconsistent current file label for %q", tc.path)
+		}
+	}
+	if sameStageFile(rig, asset, strings.Repeat("a", 64), c.Entries[0]) {
+		t.Fatal("changed asset labeled as the current file")
 	}
 }
 

@@ -103,7 +103,7 @@ Outside Rhythm, the volume keys adjust the playing sound or the last sound selec
 
 ### Set tempo and count-in
 
-- **Type a tempo** in Rhythm (40–240 BPM) and press Enter. Esc cancels a pending number or returns to Amp.
+- **Type a tempo** in Rhythm (40–240 BPM) and press Enter. Esc cancels a pending number or returns to Amp. If focus loss or a small window interrupts a number, press Esc to dismiss the notice before using Amp shortcuts.
 - **Practice a passage** with `h` to halve the current tempo or `x` to double it. Odd halves round up and results stay within 40–240 BPM. Press `r` to restore the tempo from when you opened Rhythm, even after several changes.
 - **Tap Space** at least twice. FretTTY averages up to four intervals. Pause for two seconds to start a fresh estimate.
 - **Press `c`** to toggle a one-bar count-in for the next drum start. The four clicks use the drum level. The guitar stays live and recording starts immediately, including the count-in. At equal gain settings the standalone click peaks about 1 dB above the count-in, whose downbeat peaks with the kick.
@@ -144,8 +144,10 @@ Older settings without a kit select Rock. Without saved settings, the pattern is
 ## Recording
 
 1. On Amp with real input, unmute and press `v`. Wait for **REC**. Recording works with dry input, a NAM or a Rig. In a live `--library` session, close the Library browser first. MIDI is optional.
-2. Press `v` again to stop. You can also stop from Tones, Go to, Help or Rhythm outside text entry. In Library, `v` previews a Rig. With MIDI, use [CC 87 in Play](midi.md#play-footswitches).
+2. Press `v` again to stop. Outside text entry, **v** also stops recording in Tones, Go to, Help, Rhythm and Settings. In the **Ctrl+K** command search or **=** number prompt, **v** still stops recording while unmuted. In Library, `v` previews a Rig. With MIDI, use [CC 87 in Play](midi.md#play-footswitches).
 3. Check the save result. The WAV contains the final stereo output, including rhythm, at 48 kHz and 16 bits per sample.
+
+The Record result in **Ctrl+K** shows the shortcut. To start recording, close the search with **Esc**, return to Amp and unmute first.
 
 On Amp, `e`, F5 and `t` stop recording when they open an editor or Tuner. Go to shows the warning before you confirm. Wait until saving finishes before saving a Rig or opening Practice, Show or Rig slots.
 
@@ -163,17 +165,26 @@ On Amp, **Shift+V** starts a separate dry take wherever normal recording is avai
 
 Run `fretty recording compare` in a terminal, optionally with `--config PATH`. The picker and measurements work offline, even without cgo. The picker never records, uploads, writes rendered WAVs, edits a Rig or changes the DI selected for external tools.
 
-1. Use ↑/↓ to select a recording. Files with the same stem appear together. **Mix only** has no dry signal. **DI only** and **Length mismatch** allow reamping the DI but cannot supply an aligned Mix reference. Set the tempo for synced delay with **[** and **]** before pressing **Enter**. It starts at the saved rhythm tempo or 120 BPM.
-2. Choose a saved Rig with ↑/↓ and **Enter**. The picker scans `rig_dir`, or just the current directory if unset. It renders A at 1× with the saved gains. Select another Rig to render B. Further selections replace only B. **Esc** cancels pending work or returns to the take list. **r** rescans and clears the selection. If a selected recording, Rig or asset changes, rescan and select again.
+1. Use ↑/↓ to select a recording. Files with the same stem appear together. **Mix only** has no dry signal. **DI only** and **Length mismatch** allow reamping the DI but cannot supply an aligned Mix reference. Set the tempo for synced delay with **[** and **]** before pressing **Enter**. The range is 40–240 BPM, starting at the saved rhythm tempo or 120 BPM.
+2. Choose a saved Rig with ↑/↓ and **Enter**. The picker scans `rig_dir`, or just the current directory if unset. It renders A at 1× with the saved gains. Select another Rig to render B. Further selections replace only B. To change A, press **r** to rescan and select the take again.
 3. Compare integrated LUFS, estimated true peak and the count of full-scale samples across both channels before playback trim. A dash means a measurement is unavailable. Low, mid and high differences remove overall RMS gain. They compare B against A on the same performance.
-4. For **Mix + DI**, **m** toggles the paired Mix as the [reference WAV](tone.md#match-a-reference-wav). Each Rig is scored against that target using band balance and crest factor. Smaller distances indicate closer measurements. Use at least 250 ms of audible, unclipped guitar. Drums, click, room effects, clipping and loop-edge fades can affect the result. A difference in performance or recording conditions can change these values even with identical EQ. The picker leaves all settings unchanged.
-5. With two Rigs, **l** toggles loudness matching and **b** toggles blind comparison. Turn blind off to see the candidates or replace B. Follow the [hardware checks](../README.md#play-through-your-own-hardware) before pressing **p**. This opens real stereo output only on Linux with cgo and a device config with an empty `model_file`. Playback starts muted at −18 dB. Use **u** to listen, **c** to switch and **q** to return to the offline picker. Press **q** in the picker to quit.
+4. For **Mix + DI**, **m** in the picker toggles the paired Mix as the [reference WAV](tone.md#match-a-reference-wav). Each Rig is scored against that target using band balance and crest factor. Smaller distances indicate closer measurements. Use at least 250 ms of audible, unclipped guitar. Drums, click, room effects, clipping and loop-edge fades can affect the result. A difference in performance or recording conditions can change these values even with identical EQ. The Mix affects measurements only. Playback still uses the rendered Rigs.
 
-On short screens the picker keeps the A/B names, selection and controls visible down to 40×10. With a DI selected and Blind off, press **Tab** to see the measurements and the highlighted Rig path. Scroll with ↑/↓ or Page Up/Down. **Tab** or **Esc** returns to the same selection.
+On short screens the picker keeps the A/B names, selection and controls visible down to 40×10. With a DI selected and Blind off, press **Tab** or **Shift+Tab** to see the measurements and the highlighted Rig path. Scroll with ↑/↓ or Page Up/Down. **Tab** or **Esc** returns to the same selection.
+
+**Esc** cancels pending work or returns from Rig selection to the take list. Reported focus loss also cancels pending work. If a selected recording, Rig or asset changes, press **r** and select again. Press **q** to quit without opening audio.
+
+### Listen from the picker
+
+Follow the [hardware checks](../README.md#play-through-your-own-hardware) before pressing **p**. Playback requires Linux with cgo and a device configuration with an empty `model_file`.
+
+1. You can listen to A alone. With two Rigs, **l** toggles loudness matching and **b** toggles blind comparison. Enable both to [record a preference](#personal-tone-profile).
+2. Press **p** to open real stereo output. Playback starts muted at −18 dB. Press **u** to loop, **c** to switch between two Rigs, or **m** to mute. The next **u** restarts the loop.
+3. Press **q** to return to the picker with the same DI and Rigs. Turn Blind off with **b** if needed, then choose another Rig to replace B. Press **p** to listen again or **q** to quit.
 
 ### Choose paths on the command line
 
-Find the absolute path with `fretty recording list`. You can use the DI for [offline measurement](rig.md#compare-rigs-and-nam-oversampling) or listen through one or two saved Rigs. Replace the example paths below. For listening, follow the [startup checks](../README.md#play-through-your-own-hardware), turn the volume down and leave `model_file` empty. Each TUI command opens **real stereo output only** and starts muted at −18 dB.
+Find the absolute path with `fretty recording list`. You can use the DI for [offline measurement](rig.md#compare-rigs-and-nam-oversampling) or listen through one or two saved Rigs. Replace the example paths below. To specify the device configuration, put `--file PATH` before `--reamp`. For listening, follow the [startup checks](../README.md#play-through-your-own-hardware), turn the volume down and leave `model_file` empty. Each TUI command opens **real stereo output only** and starts muted at −18 dB.
 
 ~~~sh
 fretty tui --reamp /path/take.di.wav clean.toml
@@ -188,9 +199,14 @@ fretty tui --reamp /path/take.di.wav clean.toml lead.toml --match-loudness --bli
 
 ## Personal Tone Profile
 
-Use the [two-Rig reamp command above](#reamp-a-di) with both `--match-loudness` and `--blind`. Follow the hardware checks first. Listen at the same output setting. Use **c** to switch. The profile needs at least 400 ms of non-silent playback blocks on each side, excluding crossfades.
+After the [hardware checks](../README.md#play-through-your-own-hardware), start a two-Rig comparison in either of these ways.
 
-Before revealing names, select the side you prefer and press **f**. Playback mutes and the screen asks you to confirm the selected side. **y** records that choice and reveals both Rigs. **n** or **Esc** cancels and stays muted. **Enter** outside confirmation reveals without saving. A launch contributes at most one choice. If saving fails, you can retry while still blind.
+- In [`fretty recording compare`](#listen-from-the-picker), turn on **l** (Match LUFS) and **b** (Blind), then press **p**.
+- With [`fretty tui --reamp`](#choose-paths-on-the-command-line), include both `--match-loudness` and `--blind`.
+
+Each playback session randomizes the order. Press **u** to start. Listen at the same output setting. Use **c** to switch. The profile needs at least 400 ms of non-silent playback blocks on each side, excluding crossfades.
+
+Before revealing names, select the side you prefer and press **f**. Playback mutes and the screen asks you to confirm the selected side. **y** records that choice and reveals both Rigs. **n** or **Esc** cancels and stays muted. **Enter** outside confirmation reveals without saving. You can save one choice per playback session. In the picker workflow, **q** returns to the picker and **p** starts a new session. If saving fails, you can retry while still blind.
 
 ~~~sh
 fretty profile show
@@ -206,7 +222,7 @@ A trend needs at least three counted comparisons for that metric and at least tw
 
 ## Listen to a saved take
 
-Run `fretty recording list` offline to see durations and absolute paths for the ten newest takes by UTC filename. Use `--limit 3` for just three (1–100). The list checks headers of private, single-link files with their original filename format and scans up to 4096 directory entries. It never starts playback.
+Run `fretty recording list` offline to see durations and absolute paths for the ten newest files by UTC filename. A Mix + DI pair counts as two files. Use `--limit 3` for just three (1–100). The list checks headers of private, single-link files with their original filename format and scans up to 4096 directory entries. It never starts playback.
 
 Turn down the physical output volume. In a Linux terminal with the audio build, replace `TAKE.wav` with the saved filename.
 
@@ -214,9 +230,9 @@ Turn down the physical output volume. In a Linux terminal with the audio build, 
 fretty recording play --file "${XDG_DATA_HOME:-$HOME/.local/share}/fretty/recordings/TAKE.wav"
 ```
 
-Append `--config PATH` for a specific device configuration. Playback opens only the stereo output and starts muted. Check the displayed sink before pressing `u` to play once at −18 dB. Only FretTTY mix WAV files (48 kHz stereo PCM16, up to ten minutes) are supported.
+Append `--config PATH` for a specific device configuration. Playback opens only the stereo output and starts muted. Wait for the **Muted** prompt and check the displayed output. Press lowercase **u** alone, without Enter, to play once at −18 dB. Only FretTTY mix WAV files (48 kHz stereo PCM16, up to ten minutes) are supported.
 
-Press `m` to stop or `q` to quit. Reported focus loss, input loss or a buffer underrun ends playback. Run the command again to start over.
+**m**, **q**, Enter or another unrelated key ends the command. Reported focus loss, input loss or a buffer underrun ends playback. Run the command again to start over.
 
 ## Compare
 

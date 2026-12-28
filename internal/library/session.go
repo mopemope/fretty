@@ -342,12 +342,11 @@ func (d *Draft) Apply(key string, e Entry) error {
 		}
 		if key == "enter" && len(blocks) > 0 {
 			old := blocks[i]
-			b := e.Block(old.ID)
 			// Keep the existing credit, role and size on a pinned stage.
-			if old.Kind == b.Kind && old.File == b.File &&
-				old.SHA256 != "" && strings.EqualFold(old.SHA256, b.SHA256) {
+			if e.samePinnedAsset(old) {
 				return nil
 			}
+			b := e.Block(old.ID)
 			// Keep the chosen IR use when replacing its WAV.
 			if b.Kind == "ir" && old.Kind == "ir" && (old.Role == "room" || old.Role == "reverb" || old.Role == "cab") {
 				b.Role = old.Role

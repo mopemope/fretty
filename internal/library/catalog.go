@@ -649,6 +649,23 @@ func (e *Entry) matches(words []string) bool {
 	return true
 }
 
+// A saved Rig can reach the scanned path through ../ components. Resolve
+// their actual parents before comparing: separate files with identical
+// contents can have different credits. Keep the Rig's path spelling intact.
+func (e Entry) samePinnedAsset(b dsp.Block) bool {
+	if e.Kind != b.Kind || e.Hash == "" || !strings.EqualFold(e.Hash, b.SHA256) {
+		return false
+	}
+	if e.Path == b.File {
+		return true
+	}
+	if _, leaf := filepath.Split(b.File); leaf == "" || leaf == "." || leaf == ".." {
+		return false
+	}
+	path, err := assetpath.Clean(b.File)
+	return err == nil && path == e.Path
+}
+
 func (e Entry) Block(id string) dsp.Block {
 	b := dsp.Block{ID: id, File: e.Path, Kind: e.Kind, Mix: 1, EQ: dsp.DefaultEQ(), SHA256: e.Hash, Author: e.Author, License: e.License, Tags: e.Tags}
 	if savableSource(e.Source) {

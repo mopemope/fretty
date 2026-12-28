@@ -69,4 +69,24 @@ func TestRecordingPairs(t *testing.T) {
 	if _, _, err := SelectedDI(""); err != DINone {
 		t.Fatal("analysis selected a shared DI", err)
 	}
+	// Replacing a take while the picker is open must require a rescan,
+	// even if the replacement has the same length and modification time.
+	info, err := os.Stat(p.Mix.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := filepath.Join(dir, "replacement")
+	hdr := header(8 * 4)
+	if err := os.WriteFile(replacement, append(hdr[:], make([]byte, 8*4)...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(replacement, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, p.Mix.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.ReadMix(); err != DIChanged {
+		t.Fatal("loaded replacement Mix", err)
+	}
 }

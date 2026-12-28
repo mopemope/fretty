@@ -12,6 +12,8 @@ After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately
 
 During Program Change preparation the last valid PC or next/previous selection wins. Press m to cancel. Fades, manual library editing, preview, focus loss and undersized terminals suppress MIDI. Device and mappings stay outside Rig files.
 
+While searching Help, new MIDI commands are ignored. Releasing a learned momentary switch still ends the held effect. If the device disconnects during MIDI Learn, the pending assignment is canceled. Reconnect and restart before learning again.
+
 ## Output pedal
 
 By default the pedal sets the output directly. Add either or both options immediately after `--midi DEVICE`, in the order shown. They apply to CC 7 or the learned Output control for this session.

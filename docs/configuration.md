@@ -45,7 +45,7 @@ The `[audio]` table is required. In **JSON**, also supply `input_channel`, `samp
 | --- | --- | --- | --- |
 | `input_device` | String | Required | Nonempty PulseAudio source name. |
 | `output_device` | String | Required | Nonempty PulseAudio sink name. |
-| `input_channel` | Integer | `0` | One mono input channel, numbered from zero. Channel 1 in setup is `0`. Choose a channel the source provides. |
+| `input_channel` | Integer | `0` | Nonnegative mono input index. Live input supports `0` through `31`, limited by the source channel count. Channel 1 in setup is `0`. |
 | `sample_rate_hz` | Integer | `48000` | Only 48 kHz is supported. |
 | `block_frames` | Integer | `128` | Frames per block. Choose `64`, `128`, `256` or `512`. |
 | `room_percent` | Integer | `0` | Stereo room mix from 0 (dry) to 100. Also affects live guitar without a model. |
@@ -105,11 +105,11 @@ fretty config validate --playback
 fretty config paths
 ```
 
-Append `--file ./practice.toml` to any line to check a specific file. Plain validation checks syntax, keys, types and ranges and accepts template placeholders. The playback check also validates device name syntax. Neither check opens a stream, verifies device availability or channel count, or loads models and IRs.
+Append `--file ./practice.toml` to any line to check a specific file. Plain validation checks syntax, keys, types and ranges and accepts template placeholders. The playback check also validates device name syntax and the upper limit for the live input index. Neither check opens a stream, verifies device availability or channel count, or loads models and IRs.
 
 | Symptom | What to check |
 | --- | --- |
 | A directory or `model_file` is reported under `audio` | Move the key above `[audio]`. |
 | Invalid type or value | Use unquoted numbers. Integer settings reject decimals such as `128.0`. |
-| Plain validation passes but playback validation fails | Use exact device names under 256 bytes. Avoid placeholders, `default`, `@` aliases, monitor sources, whitespace and control characters. |
+| Plain validation passes but playback validation fails | Check the `input_channel` range above and use exact device names under 256 bytes. Avoid placeholders, `default`, `@` aliases, monitor sources, whitespace and control characters. |
 | A model or Rig cannot be found | Check `fretty config paths`, then check the filename and the base directory used for that reference. |

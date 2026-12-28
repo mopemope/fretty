@@ -25,7 +25,7 @@ Use `fretty help COMMAND` or `fretty help COMMAND SUBCOMMAND` even for `tone` an
 | Choose devices | `fretty config setup` | Interactive [device selection](../README.md#set-up-or-change-audio-devices) on Linux with cgo. Review before saving. |
 | Configure by hand | `fretty config init` | Creates a [user template](configuration.md#minimal-setup) if absent. |
 | Find the active file | `fretty config paths` | Shows resolved directories. Add `--file PATH` to inspect another configuration. |
-| Validate names and format | `fretty config validate --playback` | Omit `--playback` for format and ranges only. Neither mode opens audio. |
+| Validate format, device names and input channel | `fretty config validate --playback` | Omit `--playback` for offline configuration validation. Neither mode queries devices. |
 | Test a NAM | `fretty model check --file ./clean.nam` | [Check compatibility and model size](models.md#check-a-capture-offline). |
 | Search the catalog | `fretty library list --dir ./tones --filter 'kind:nam name:clean'` | [Filters and history](rig.md#search-and-history). |
 | Edit silently | `fretty tui --library ./tones` | [Build a Rig](rig.md#make-a-saved-tone), [compare a folder](rig.md#compare-folder-variants) or [find similar NAMs](rig.md#find-similar-nams). Save the draft with **s**. |
@@ -58,8 +58,8 @@ For playback or recording, repeat the [hardware checks](../README.md#every-time-
 | Goal | Entry point | Audio |
 |---|---|---|
 | Record a take | [**v** for stereo, **Shift+V** for dry DI, **Alt+V** for both](playing.md#recording) | Live input. Press **v** to stop and wait for saving. |
-| Find a take | `fretty recording list --limit 5` | Offline. [Play a saved mix](playing.md#listen-to-a-saved-take) with `fretty recording play --file TAKE.wav` only after the output checks. |
-| Compare saved Rigs on a DI | `fretty recording compare` | [Offline picker](playing.md#choose-takes-and-rigs-in-one-session) until **p** requests playback. |
+| Find a take | `fretty recording list --limit 5` | The limit counts files, including each half of a Mix + DI pair. [Play a saved mix](playing.md#listen-to-a-saved-take) with `fretty recording play --file TAKE.wav` only after the output checks. |
+| Compare saved Rigs on a DI | `fretty recording compare` | [Offline picker](playing.md#choose-takes-and-rigs-in-one-session) until **p** requests playback. For a WAV by path, use [`rig compare --dry`](rig.md#compare-rigs-and-nam-oversampling) offline. |
 | Loop a dry take through a Rig | `fretty tui --reamp DI.wav RIG` | [Real output](playing.md#choose-paths-on-the-command-line). For a loudness-matched blind comparison, use `fretty tui --reamp DI.wav A.toml B.toml --match-loudness --blind`. |
 | Compare captures or oversampling | `fretty tui --riff --compare A.nam B.nam` or `fretty tui --riff --compare-factors A.nam 1 2` | [Real output](playing.md#compare) with a synthetic phrase. `fretty tui --preset clean-preset.toml --riff` plays one Preset. |
 | Review blind choices | `fretty profile show` | Offline. [Profile](playing.md#personal-tone-profile) covers `fretty profile show --json`, `fretty profile undo` and permanent removal with `fretty profile clear --yes`. |

@@ -44,7 +44,9 @@ These commands run offline. Check [configured folders](../README.md#configuratio
 
 Use the **Advanced** editor for pedals, room responses and branches. Press + to add a NAM or IR. Enter replaces that stage in the draft only. Loading a preset or Rig replaces all stages. Use x to remove, d to duplicate, h/l to move, u to undo and Ctrl+Y to redo. Press r to rename. For the stage shortcuts, press **?** then **4**. To find a shortcut by name, press **?**, then **/** and type `role` or `size`. Mute before typing during live playback.
 
-Use **←/→** to select the stage in the draft. The file highlighted in the catalog can be different. **F7** shows the TONE3000 site address and **Integration unavailable**. [Choose and download a capture yourself](models.md#try-a-download) before importing it.
+Use **←/→** to select the stage in the draft. The file highlighted in the catalog can be different. Selecting the same scanned NAM or IR again keeps the stage’s role, size and credits when the file path and SHA256 match. A copy at a different path is a replacement.
+
+**F7** shows the TONE3000 site address and **Integration unavailable**. [Choose and download a capture yourself](models.md#try-a-download) before importing it.
 
 | Key | What changes in the draft |
 |---|---|
@@ -139,7 +141,7 @@ The preview starts from the current playing Rig. Esc or n restores it. Press y t
 
 ## Move Rigs to another machine
 
-Set `rig_dir`, `model_dir` and `ir_dir` in your FretTTY config. Back up the Rigs in `rig_dir` or add `--rig FILE` with a path relative to that directory to select one. A full backup stops at an unreadable folder, a folder past the scan depth or a symbolic link to a folder or Rig file instead of omitting the Rigs it could contain.
+Set `rig_dir`, `model_dir` and `ir_dir` in your FretTTY config. To select one Rig, pass `--rig FILE` with a path relative to `rig_dir`. Omit `--rig` to back up all Rigs. A full backup skips valid Rig, Show and slot backups stored in that folder. It stops at an unreadable folder, a folder past the scan depth or a symbolic link to a folder or Rig file instead of omitting the Rigs it could contain.
 
 ```sh
 fretty rig backup --out my-rigs.fretty.json
@@ -147,7 +149,9 @@ fretty rig restore --file my-rigs.fretty.json --check
 fretty rig restore --file my-rigs.fretty.json --out-dir restored-rigs
 ```
 
-Use `--config PATH` to select a different FretTTY config. On the destination machine, place the NAM and IR files under the configured asset folders. Restore first checks the saved relative path and SHA256. A missing path can match a single file with the same SHA256 under the same kind of asset root. If there are several matches, put the intended file at the saved path. A changed file at that path needs the original bytes. The check reports issues by Rig and stage and shows a public source URL when one was recorded.
+Use `--config PATH` to select a different FretTTY config. Specify each option once and supply nonempty values. For names starting with a dash, use the equals form, such as `--rig=-lead.json`. To restore files, omit `--check`. The command rejects `--check=false`.
+
+On the destination machine, place the NAM and IR files under the configured asset folders. Restore first checks the saved relative path and SHA256. A missing path can match a single file with the same SHA256 under the same kind of asset root. If there are several matches, put the intended file at the saved path. A changed file at that path needs the original bytes. The check reports issues by Rig and stage and shows a public source URL when one was recorded.
 
 The versioned FretTTY reference format carries the signal chain, provenance and asset hashes. Transfer the assets separately. Set up device calibration for the destination machine. Restore validates the complete set offline, then publishes it together in a new directory. It can be checked without writing files or opening an audio device.
 

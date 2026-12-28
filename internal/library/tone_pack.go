@@ -107,20 +107,23 @@ func (d Draft) PackCandidate(edit PackEdit) (config.Preset, error) {
 		if old.Kind != b.Kind && !edit.AllowKindChange {
 			return config.Preset{}, errors.New("Confirm replacement with a different stage kind")
 		}
-		b.ID, b.Branch = old.ID, old.Branch
-		b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = old.InDB, old.OutDB, old.Mix, old.Bypass, old.EQ
-		if old.Kind == b.Kind && old.File == b.File && strings.EqualFold(old.SHA256, b.SHA256) {
-			b.Size, b.Role = old.Size, old.Role
-			b.ToneAsset = old.ToneAsset
-			if old.Author != "" || old.Source != "" || old.License != "" {
-				b.Author, b.Source, b.License = old.Author, old.Source, old.License
+		if entry.samePinnedAsset(old) {
+			// Keep filling in missing credits on older Rigs, without
+			// replacing a saved credit or importing proposal metadata.
+			if !old.ToneAsset && old.Author == "" && old.Source == "" && old.License == "" {
+				old.Author, old.Source, old.License = b.Author, b.Source, b.License
 			}
-		}
-		if b.IsAmp() {
-			b.AmpGain, b.AmpTone = old.AmpGain, old.AmpTone
-		}
-		if !edit.WithoutCorrection {
+			b = old
+		} else {
+			b.ID, b.Branch = old.ID, old.Branch
+			b.InDB, b.OutDB, b.Mix, b.Bypass, b.EQ = old.InDB, old.OutDB, old.Mix, old.Bypass, old.EQ
+			if b.IsAmp() {
+				b.AmpGain, b.AmpTone = old.AmpGain, old.AmpTone
+			}
 			b.Normalize, b.Calibrate, b.SendCalibrated = old.Normalize, old.Calibrate, old.SendCalibrated
+		}
+		if edit.WithoutCorrection {
+			b.Normalize, b.Calibrate, b.SendCalibrated = false, false, false
 		}
 		p.Rig.Blocks[i] = b
 	}

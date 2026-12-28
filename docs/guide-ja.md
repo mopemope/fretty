@@ -11,7 +11,7 @@
 | やりたいこと | 操作 |
 |---|---|
 | 画面に慣れる | `fretty tui --demo` を起動して **u**。メーターが動きます。[デモの音色](demo.md)は終了時に消えます。 |
-| 設定と機器名を点検する | `fretty doctor` でビルドや保存先、`fretty config paths` で設定ファイルと探索先を確認。`fretty config validate --playback` は機器名の書式まで検査します。接続確認は別途必要です。 |
+| 設定と機器名を点検する | `fretty doctor` でビルドや保存先、`fretty config paths` で設定ファイルと探索先を確認。`fretty config validate --playback` は機器名の書式と入力チャンネル番号の範囲も検査します。接続と実際のチャンネル数は別途確認してください。 |
 | NAM ファイルを検査する | `fretty model check --file ./clean.nam` で形式、周波数、処理方式を確認。サイズ可変モデルでは末尾に `--size smallest` または `--size full` を付けて[読み込みを比較](models.md#check-a-capture-offline)できます。 |
 | 素材を探す | `fretty library list --dir ./tones --filter 'kind:nam name:clean'` で名前に clean を含む NAM を一覧表示。[条件の指定方法](rig.md#search-and-history) |
 | 自分の素材で音色を組む | `fretty tui --library ./tones` で[オフライン編集](rig.md#make-a-saved-tone)。空の Rig で **1** はキャビネット込みの NAM、**2** はヘッドの NAM とキャビネットの IR を組み合わせます。**F8** で経路を確認し、**s** で別名保存します。 |
@@ -66,11 +66,28 @@
 | リズムに合わせる | **F10** で [Rhythm](playing.md#click)。音量を確認して **u** でミュートを解除し、**k** でクリック、4/4 では **d** でドラムを開始・停止します。 |
 | WAV の一部を繰り返す | 実機入力の Amp／Play で **Ctrl+P** → **o** → ファイル指定。**u** → Space で再生し、**a** で開始点を決めると停止します。Space で再開し、250 ms 以上先で **b** を押して終点を決め、Space で反復します。**− / +** は速度、**z / x** は30秒以内のループの音程、**d** はディレイのテンポ追従です。[加速・カウントイン・区間保存](practice.md) |
 | 演奏を録る | Amp でミュートを解除してから[録音](playing.md#recording)します。**v** でステレオ、**Shift+V** で加工前の入力（DI）、**Alt+V** で両方。**v** で停止し、保存完了を待ちます。 |
-| 保存した音を聴く | `fretty recording list` で保存先を確認。出力の安全確認後、`fretty recording play --file TAKE.wav` で[ステレオ録音を再生](playing.md#listen-to-a-saved-take)します。 |
-| 同じ演奏で Rig を比較する | `fretty recording compare` で DI と Rig を選択。測定はオフラインです。**p** で実機を開く前に出力を確認してください。[リアンプ・音量合わせ・ブラインド比較](playing.md#reamp-a-di) |
-| 好みを記録する | 音量を合わせたブラインド比較で両方を各400 ms 以上聴き、名前を表示する前に **f** → **y**。`fretty profile show` で[好みの傾向](playing.md#personal-tone-profile)を確認できます。 |
+| 保存した音を聴く | `fretty recording list` で保存先を確認。`TAKE.wav` をステレオ録音のパスに置き換え、[出力を確認](../README.ja.md#ギターを鳴らす)してから `fretty recording play --file TAKE.wav` を実行します。出力先の表示を確認し、Enter を押さずに **u** で[一度だけ再生](playing.md#listen-to-a-saved-take)。**m** または **q** で終了します。 |
+| 同じ演奏で Rig を比較する | [録音した DI に別の Rig を適用](#同じ演奏で音色を比べる)します。ステレオ録音だけでは比較できません。 |
+| 好みを振り返る | [ブラインド試聴](#同じ演奏で音色を比べる)で好みを記録したら、`fretty profile show` で[好みの傾向](playing.md#personal-tone-profile)を確認できます。 |
 
 **Ctrl+P は画面で意味が変わります。** Library では検索履歴や最近の選択を消去する確認が開きます。**y** で確定すると元に戻せません。Esc でキャンセルできます。練習するときは実機入力の Amp／Play で押してください。
+
+### 同じ演奏で音色を比べる
+
+**測定だけなら音声デバイスは開きません。** 端末で `fretty recording compare` を実行します。設定ファイルを指定する場合は `--config PATH` を付けます。
+
+1. ↑/↓ で DI を含む録音を選びます。テンポ同期のディレイを使う場合は、録音を選ぶ画面で `[` / `]` を使って BPM を調整してから **Enter** を押します。
+2. ↑/↓ と **Enter** で基準の Rig（A）、次に比較する Rig（B）を選びます。一覧には設定の `rig_dir`、未設定なら現在のディレクトリの Rig が表示されます。次の選択では B だけが入れ替わります。
+3. **Tab** で測定値とパスを確認し、もう一度 **Tab** で戻ります。**Mix + DI** の場合は **m** で録音時のステレオ音を測定の基準にできます。試聴の対象は A と B のままです。測定だけで終えるには **q** を押します。
+
+**試聴するときは、先に[接続と音量を確認](../README.ja.md#ギターを鳴らす)してください。** Linux の cgo 対応ビルドと、`model_file` が空のデバイス設定が必要です。
+
+1. 音量を合わせるには **l**（小文字の L）で Match LUFS を、名前を隠して順番をランダムにするには **b** で Blind をオンにします。好みを記録するときは両方をオンにします。
+2. **p** で実機のステレオ出力を開きます。開始時はミュート、出力は −18 dB です。**u** でループ再生し、**c** で切り替えます。試聴中の **m** はミュートです。次の **u** で先頭から再生します。
+3. 好みを記録する場合は、切り替え中と無音部分を除いて両方を各400 ms 以上聴きます。名前を表示する前に、好きな方を再生した状態で **f** を押し、**y** で確定します。記録は試聴1回につき1件までです。
+4. **q** で選択画面に戻ります。別の B を試すには Blind をオフにして次の Rig を選びます。A や録音を変えるには **r** で一覧を読み直します。
+
+パスを直接指定する場合は、[オフライン測定の `rig compare --dry`](rig.md#compare-rigs-and-nam-oversampling) と[試聴用の `tui --reamp`](playing.md#choose-paths-on-the-command-line) を使い分けます。
 
 ## ライブと機材の移行
 

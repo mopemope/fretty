@@ -32,7 +32,8 @@ func doctor(path string, w io.Writer) int {
 	issue("Config", err)
 	var exclude []string
 	if err == nil {
-		issue("Device names", cfg.Audio.ValidatePlayback())
+		issue("Device names", cfg.Audio.ValidateDeviceNames())
+		issue("Input channel", cfg.Audio.ValidateInputChannel())
 		if cfg.ModelFile != "" {
 			_, _, err := (dsp.Block{Kind: "nam", File: cfg.ModelFile}).ReadAsset()
 			issue("Model", err)

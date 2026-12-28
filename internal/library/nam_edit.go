@@ -3,7 +3,6 @@ package library
 import (
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
@@ -63,7 +62,7 @@ func PrepareAmpEdit(p config.Preset, index int, e Entry) (*Ready, error) {
 		return Prepare(p)
 	}
 	old := p.Rig.Blocks[index]
-	if old.File != e.Path || !strings.EqualFold(old.SHA256, e.Hash) {
+	if !e.samePinnedAsset(old) {
 		// The previous capture's head/cab classification may no longer apply.
 		p.Rig.Blocks[index] = replaceNAM(old, e, "unknown")
 	}
@@ -136,7 +135,7 @@ func PreparePedalEdit(p config.Preset, index int, e Entry, after bool) (*Ready, 
 				}
 			}
 			p.Rig.Blocks = slices.Insert(blocks, pos, b)
-		} else {
+		} else if !e.samePinnedAsset(blocks[index]) {
 			blocks[index] = replaceNAM(blocks[index], e, "pedal")
 		}
 	}

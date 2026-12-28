@@ -76,6 +76,8 @@ Read the integrated loudness (LUFS), true peak (dBTP) and clipped sample counts 
 
 These commands run offline. Use `fretty help show` to see the options. Select the same library you use for playing on each machine. For a custom config, use **`--file PATH`** with `show check` and **`--config PATH`** with `show backup` or `show restore`. On restore, `--file` names the backup. All three commands accept `--dir DIR` for a library override.
 
+For backup and restore, specify each option once and supply nonempty values. Use the equals form for names starting with a dash, such as `--out=-show.json`. When applying a restore, omit `--check`. The command rejects `--check=false`.
+
 ### On the source machine
 
 Check the saved references and export each part you use to a new file. Skip the Show backup if you have no saved Show. Skip the slots backup if you have no assigned slots.
@@ -102,7 +104,7 @@ fretty show restore --file show.json --check
 fretty show restore --file show.json --apply TOKEN
 ```
 
-Read the destination and changed rows (`-` old, `+` new) before replacing the entire Show. Substitute the token printed by `--check`. Repeat the preview if the inputs or saved state change.
+Read the destination and changed rows (`-` old, `+` new) before replacing the entire Show. Substitute the token printed by `--check`. Repeat the preview if the backup file, resolved Rig references or saved state change. Even reformatting the backup invalidates the token.
 
 To replace the Rig slots, repeat both commands with `slots.json` and its own token. This replaces all three slots, including empty ones. Run [`fretty show check --all`](#check-every-saved-reference) after restoring the parts you use. Reopen the same backing WAV to use a song's exercises.
 

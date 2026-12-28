@@ -3,6 +3,7 @@ package library
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -191,7 +192,12 @@ func TestRigReferenceBackupRejectsUnsafeDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	gate, err := json.Marshal(dsp.DefaultGate())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ name, data string }{
+		{"empty gate", strings.Replace(string(data), string(gate), "{}", 1)},
 		{"unknown role", strings.Replace(string(data), `"role":"preamp"`, `"role":"invalid"`, 1)},
 		{"room on NAM", strings.Replace(string(data), `"role":"preamp"`, `"role":"room"`, 1)},
 		{"missing input", strings.Replace(string(data), `"input_db":0,`, "", 1)},
@@ -225,6 +231,30 @@ func TestRigReferenceBackupRejectsUnsafeDocument(t *testing.T) {
 	}
 	if _, err := RestoreRigs(cfg.AssetDirs, out, ""); err == nil {
 		t.Fatal("accepted a linked backup")
+	}
+}
+
+func TestRigBackupAlongsideShowAndSlots(t *testing.T) {
+	cfg := saveTestCatalog(t)
+	c := saveShowAndSlots(t, cfg.RigDir)
+	for _, part := range []string{"show", "slots"} {
+		if err := c.BackupShow(filepath.Join(cfg.RigDir, part+".json"), part == "slots"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(t.TempDir(), "backup.json")
+	if err := BackupRigs(cfg, "", out); err != nil {
+		t.Fatal(err)
+	}
+	b, err := readRigBackup(out)
+	if err != nil || len(b.Rigs) != 1 || b.Rigs[0].Path != "intro.json" {
+		t.Fatal(b, err)
+	}
+	// Recognizing just the format name would hide a damaged document.
+	bad := `{"format":"fretty-show-references","version":2,"slots":[{},{},{}]}`
+	writeBackupFixture(t, filepath.Join(cfg.RigDir, "slots.json"), []byte(bad))
+	if err := BackupRigs(cfg, "", out+".new"); err == nil || !strings.Contains(err.Error(), `"slots.json"`) {
+		t.Fatal("expected damaged slot backup to stop export", err)
 	}
 }
 

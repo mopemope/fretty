@@ -67,14 +67,13 @@ func (s Setup) Save(ctx context.Context, audio Audio) (bool, error) {
 	want.Audio.OutputDevice = audio.OutputDevice
 	want.Audio.InputChannel = audio.InputChannel
 	if want.Audio == s.Current.Audio {
-		return false, nil
+		return s.commit(ctx, "")
 	}
 	data, err := editSetupDevices(s.source, s.Current.Audio, audio)
 	if err != nil {
 		return false, err
 	}
-	dir := filepath.Dir(s.Path)
-	temp, err := writeSetupTemp(dir, data)
+	temp, err := writeSetupTemp(filepath.Dir(s.Path), data)
 	if err != nil {
 		return false, err
 	}
@@ -86,10 +85,14 @@ func (s Setup) Save(ctx context.Context, audio Audio) (bool, error) {
 	if !reflect.DeepEqual(got, want) {
 		return false, errors.New("Could not preserve existing settings")
 	}
+	return s.commit(ctx, temp)
+}
 
+// An unchanged selection has no staged file but still needs a current snapshot.
+func (s Setup) commit(ctx context.Context, temp string) (bool, error) {
 	// Serialize the version check and rename across setup processes. Lock the
 	// directory since replacing the configuration changes its inode.
-	folder, err := os.Open(dir)
+	folder, err := os.Open(filepath.Dir(s.Path))
 	if err != nil {
 		return false, err
 	}
@@ -103,6 +106,9 @@ func (s Setup) Save(ctx context.Context, audio Audio) (bool, error) {
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
+	}
+	if temp == "" {
+		return false, nil
 	}
 	err = os.Rename(temp, s.Path)
 	return err == nil, err

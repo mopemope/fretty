@@ -149,7 +149,7 @@ AI と共有する場合は起動引数を `["mcp","--stdio","--allow-profile"]`
 ### 自分の演奏でアンプと設定を相談する
 
 1. OpenCode の fretty 起動引数を `["mcp","--stdio","--allow-di"]` に変更して再起動します。AI タブへの送信も使う場合だけ `--allow-stage` を追加します。
-2. 手元の端末で `fretty recording select-di` を実行し、[Shift+V で録音した DI](playing.md#reamp-a-di) を UTC 日時と長さで選びます。番号を入力すると30分間有効です。空のまま Enter を押すと前の選択を維持します。
+2. 標準入力と標準出力を端末につないで `fretty recording select-di` を実行し、[Shift+V または Alt+V で録音した DI](playing.md#reamp-a-di) を UTC 日時と長さで選びます。選択は30分間有効です。空のまま Enter を押した場合や、一覧表示後のファイル変更・無効なサンプルが検出された場合は、前の選択を維持します。
 3. `my-playing-tone` プロンプトを選ぶか、次のように依頼します。
 
 > 選択した DI を tone_di_analyze で確認して。「Sunset Clean」を基準に、低域が少し締まって弱音も残るアンプを探したい。tone_di_evaluate で同じ演奏を使い、アンプを比べてから設定を詰めて。数値と試聴のポイントを教えて。まだ送らないで。
