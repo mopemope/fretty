@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"io"
 
@@ -20,25 +19,13 @@ func libraryConfig(path, dir string) (config.Config, error) {
 }
 
 func showTransfer(command string, args []string, w, stderr io.Writer) int {
-	flags := flag.NewFlagSet("show "+command, flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	path := flags.String("config", "", "Config path")
-	dir := flags.String("dir", "", "Library override")
-	var file, part, apply string
-	var check bool
-	if command == "backup" {
-		flags.StringVar(&file, "out", "", "New backup file")
-		flags.StringVar(&part, "part", "show", "show or slots")
-	} else {
-		flags.StringVar(&file, "file", "", "Backup file")
-		flags.BoolVar(&check, "check", false, "Preview replacement")
-		flags.StringVar(&apply, "apply", "", "Token from --check")
-	}
-	if flags.Parse(args) != nil || flags.NArg() != 0 || file == "" || command == "backup" && part != "slots" && part != "show" || command == "restore" && check == (apply != "") {
-		flags.Usage()
+	opts, err := parseTransfer("show", command, args)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		printCommandHelp([]string{"help", "show", command}, stderr)
 		return 2
 	}
-	cfg, err := libraryConfig(*path, *dir)
+	cfg, err := libraryConfig(opts.config, opts.dir)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -46,17 +33,17 @@ func showTransfer(command string, args []string, w, stderr io.Writer) int {
 	c, err := library.ScanEditor(cfg)
 	if err == nil {
 		if command == "backup" {
-			err = c.BackupShow(file, part == "slots")
+			err = c.BackupShow(opts.file, opts.part == "slots")
 		} else {
-			err = c.RestoreShow(file, apply, w)
+			err = c.RestoreShow(opts.file, opts.apply, w)
 		}
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	if !check {
-		fmt.Fprintf(w, "Show %s complete %q\n", command, file)
+	if !opts.check {
+		fmt.Fprintf(w, "Show %s complete %q\n", command, opts.file)
 	}
 	return 0
 }

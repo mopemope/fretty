@@ -142,6 +142,7 @@ func TestMIDIOutputFlags(t *testing.T) {
 }
 
 func TestShowTransfer(t *testing.T) {
+	t.Chdir(t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	src, dst := t.TempDir(), t.TempDir()
 	for _, dir := range []string{src, dst} {
@@ -199,6 +200,9 @@ func TestShowTransfer(t *testing.T) {
 	for _, part := range []string{"show", "slots"} {
 		file := filepath.Join(t.TempDir(), "show.backup")
 		backup := []string{"show", "backup", "--dir", src, "--part", part, "--out", file}
+		call(2, append(backup, "--dir", src)...)
+		call(2, append(backup, "--config=")...)
+		call(2, append(backup, "--out", "  ")...)
 		call(0, backup...)
 		call(1, backup...)
 		data, err := os.ReadFile(file)
@@ -233,11 +237,15 @@ func TestShowTransfer(t *testing.T) {
 			}
 		}
 		preview := call(0, append(restore, "--check")...)
+		call(2, append(restore, "--check", "--apply=")...)
 		if part == "show" && (!strings.Contains(preview, "+ Song 1") || !strings.Contains(preview, "Solo")) {
 			t.Fatal("missing song diff")
 		}
 		token := strings.Fields(preview)
 		apply := append(restore, "--apply", token[len(token)-1])
+		call(2, append(apply, "--check=false")...)
+		call(2, append(apply, "--check")...)
+		call(2, append(apply, "--check", "--check=false")...)
 		if part == "show" {
 			if len(open(dst).Show.Songs) != 0 {
 				t.Fatal("check wrote Show")

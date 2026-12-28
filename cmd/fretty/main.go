@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -88,9 +87,13 @@ func printCommandHelp(args []string, out io.Writer) bool {
 		return false
 	}
 	explicit := args[0] == "help"
+	// The transfer commands also accepted -help through Go's flag package.
+	transfer := (args[0] == "rig" || args[0] == "show") && (args[1] == "backup" || args[1] == "restore")
 	if explicit {
 		args = args[1:]
-	} else if i := slices.IndexFunc(args, func(arg string) bool { return arg == "-h" || arg == "--help" }); i > 0 {
+	} else if i := slices.IndexFunc(args, func(arg string) bool {
+		return arg == "-h" || arg == "--help" || transfer && arg == "-help"
+	}); i > 0 {
 		args = args[:i]
 	} else {
 		return false
@@ -809,45 +812,27 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 	return 0
 }
 
-// Show the same bases used by the library without printing audio identifiers.
 func runRigReferences(command string, args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("fretty rig "+command, flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	path := flags.String("config", "", "FretTTY config path")
-	var file, rig, outDir string
-	var check bool
-	if command == "backup" {
-		flags.StringVar(&file, "out", "", "New reference backup file")
-		flags.StringVar(&rig, "rig", "", "Select one Rig relative to rig_dir")
-	} else {
-		flags.StringVar(&file, "file", "", "Reference backup file")
-		flags.StringVar(&outDir, "out-dir", "", "New restored Rig directory")
-		flags.BoolVar(&check, "check", false, "Report references offline")
-	}
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
+	opts, err := parseTransfer("rig", command, args)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		printCommandHelp([]string{"help", "rig", command}, stderr)
 		return 2
 	}
-	if flags.NArg() != 0 || file == "" || command == "restore" && check == (outDir != "") {
-		flags.Usage()
-		return 2
-	}
-	cfg, err := config.LoadResolved(*path)
+	cfg, err := config.LoadResolved(opts.config)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
 	if command == "backup" {
-		if err := library.BackupRigs(cfg, rig, file); err != nil {
+		if err := library.BackupRigs(cfg, opts.rig, opts.file); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "Saved Rig reference backup %q\n", file)
+		fmt.Fprintf(stdout, "Saved Rig reference backup %q\n", opts.file)
 		return 0
 	}
-	results, err := library.RestoreRigs(cfg.AssetDirs, file, outDir)
+	results, err := library.RestoreRigs(cfg.AssetDirs, opts.file, opts.outDir)
 	for _, r := range results {
 		fmt.Fprintf(stdout, "%s  %q stage %q  %q\n", r.Status, r.Rig, r.Stage, r.Path)
 		if r.Status != "OK" && r.Source != "" {
@@ -858,12 +843,13 @@ func runRigReferences(command string, args []string, stdout, stderr io.Writer) i
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	if outDir != "" {
-		fmt.Fprintf(stdout, "Saved restored Rigs in %q\n", outDir)
+	if opts.outDir != "" {
+		fmt.Fprintf(stdout, "Saved restored Rigs in %q\n", opts.outDir)
 	}
 	return 0
 }
 
+// Show the same bases used by the library without printing audio identifiers.
 func printConfigPaths(out io.Writer, path string) error {
 	cfg, err := config.LoadResolved(path)
 	if err != nil {
