@@ -39,6 +39,16 @@ func (p panel) holding(b library.Binding) bool {
 	return p.ccAccepted[b.CC] && !b.Toggle && heldControl(b.Action)
 }
 
+func (p panel) learnBlocked() string {
+	if p.midiUnavailable {
+		return "MIDI unavailable · restart to learn"
+	}
+	if p.browser.session.MIDIDevice == "" {
+		return "Start with --midi to learn"
+	}
+	return ""
+}
+
 func (p panel) learnLines() []string {
 	s, m := p.browser.session, p.show
 	v := s.Show
@@ -75,8 +85,8 @@ func (p panel) learnLines() []string {
 			lines = append(lines, fmt.Sprintf("CC %d  %s   t Mode", b.CC, mode))
 		}
 	}
-	if s.MIDIDevice == "" {
-		return append(lines, "Start with --midi to learn")
+	if reason := p.learnBlocked(); reason != "" {
+		return append(lines, reason)
 	}
 	return append(lines, "Enter Learn    Del Reset")
 }
@@ -100,8 +110,7 @@ func (p *panel) learnKey(k string) {
 	}
 	a := learnActions[m.row]
 	if k == "enter" {
-		if s.MIDIDevice == "" {
-			m.hint = "Start with --midi to learn"
+		if p.learnBlocked() != "" {
 			return
 		}
 		if a == learnProgram {
@@ -197,7 +206,7 @@ func (p *panel) bindMIDI(e midiEvent) {
 // Match physical edges before checking modal state. An event used to learn a
 // switch, or a press while focus is lost, cannot become a second live press.
 func (p panel) dispatchMIDI(e midiEvent) (tea.Model, tea.Cmd) {
-	if p.browser == nil || p.browser.session.ShowError != nil {
+	if p.browser == nil || p.midiUnavailable || p.browser.session.ShowError != nil {
 		return p, nil
 	}
 	v := p.browser.session.Show
@@ -225,7 +234,8 @@ func (p panel) dispatchMIDI(e midiEvent) (tea.Model, tea.Cmd) {
 		}
 	}
 	blocked := p.gateLearn != nil || p.practicing() || p.show != nil || p.settings != nil || p.fxMenu != nil ||
-		p.number != nil || p.palette != nil || p.inputNotice != "" || p.confirm != nil || p.chooser != nil || p.tone != nil
+		p.number != nil || p.palette != nil || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil ||
+		p.confirm != nil || p.chooser != nil || p.tone != nil
 	// A pedal moved while its events were suppressed has no reliable prior
 	// position. Never use that gap as a crossing on return to Play.
 	if !e.program && p.outputPedal.seen && e.number == p.outputPedal.cc && (blocked || !p.canPerform()) {

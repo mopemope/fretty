@@ -86,6 +86,34 @@ func TestMIDIUnavailableNotice(t *testing.T) {
 		t.Fatal(p.View().Content)
 	}
 }
+
+func TestMIDIHelpSearch(t *testing.T) {
+	p, s := midiPresets(t)
+	s.Show.Bindings = []library.Binding{{Action: "Delay", CC: 30}}
+	applyPackMessage(&p, midiEvent{number: 30, value: 127})
+	if !p.controls.Settings().FX.Delay.Enabled {
+		t.Fatal("expected held delay")
+	}
+	output := p.output
+	showKeys(&p, '?', '/', 'g')
+	applyPackMessage(&p, midiEvent{number: 30})
+	if p.controls.Settings().FX.Delay.Enabled {
+		t.Fatal("lost pedal release during search")
+	}
+	applyPackMessage(&p, midiEvent{number: 7, value: 127})
+	cmd := applyPackMessage(&p, midiEvent{program: true})
+	showKeys(&p, 'u', 'q')
+	if cmd != nil || !p.help || p.helpSearch == nil || p.helpSearch.query != "guq" ||
+		p.browser.switching || p.quitting || !p.muted || p.output != output {
+		t.Fatal("MIDI interrupted Help search", p.View().Content)
+	}
+	showKeys(&p, tea.KeyEsc, tea.KeyEsc)
+	applyPackMessage(&p, midiEvent{number: 7, value: 127})
+	if p.output != dsp.MaxGainDB {
+		t.Fatal("MIDI still blocked after closing Help")
+	}
+}
+
 func TestMIDIControls(t *testing.T) {
 	p, _ := testLibrary(t)
 	p.latest = func() tuner.Reading { return tuner.Reading{} }

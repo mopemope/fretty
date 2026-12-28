@@ -398,6 +398,34 @@ func TestMIDILearn(t *testing.T) {
 	}
 }
 
+func TestMIDILearnDisconnected(t *testing.T) {
+	p, s := showPanel(t)
+	showKeys(&p, tea.KeyF6, tea.KeyTab, tea.KeyTab, tea.KeyEnter)
+	applyPackMessage(&p, midiEvent{number: 33, value: 127})
+	if p.show.learned == nil {
+		t.Fatal("missing Learn candidate")
+	}
+	applyPackMessage(&p, midiLost{})
+	showKeys(&p, 'y', tea.KeyEsc)
+	output := p.output
+	applyPackMessage(&p, midiEvent{number: 7, value: 127})
+	if len(s.Show.Bindings) != 0 || p.output != output {
+		t.Fatal("applied a pending assignment or gain after disconnect")
+	}
+	showKeys(&p, tea.KeyF6, tea.KeyTab, tea.KeyTab, tea.KeyEnter)
+	if p.show.learning || p.show.learned != nil || p.show.confirm != "" {
+		t.Fatal("waiting for a disconnected MIDI device")
+	}
+	panelView(t, p, "MIDI unavailable")
+}
+
+func TestMIDILossDuringSceneConfirmation(t *testing.T) {
+	p, _ := showPanel(t)
+	showKeys(&p, tea.KeyF6, 's', 'A', tea.KeyEnter, tea.KeyDelete)
+	applyPackMessage(&p, midiLost{})
+	panelView(t, p, "Delete?")
+}
+
 func TestShowInterruption(t *testing.T) {
 	p, s := showPanel(t)
 	showKeys(&p, tea.KeyF6, 's', 'x')

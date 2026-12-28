@@ -103,7 +103,7 @@ Outside Rhythm, the volume keys adjust the playing sound or the last sound selec
 
 ### Set tempo and count-in
 
-- **Type a tempo** in Rhythm (40–240 BPM) and press Enter. Esc cancels a pending number or returns to Amp.
+- **Type a tempo** in Rhythm (40–240 BPM) and press Enter. Esc cancels a pending number or returns to Amp. If focus loss or a small window interrupts a number, press Esc to dismiss the notice before using Amp shortcuts.
 - **Practice a passage** with `h` to halve the current tempo or `x` to double it. Odd halves round up and results stay within 40–240 BPM. Press `r` to restore the tempo from when you opened Rhythm, even after several changes.
 - **Tap Space** at least twice. FretTTY averages up to four intervals. Pause for two seconds to start a fresh estimate.
 - **Press `c`** to toggle a one-bar count-in for the next drum start. The four clicks use the drum level. The guitar stays live and recording starts immediately, including the count-in. At equal gain settings the standalone click peaks about 1 dB above the count-in, whose downbeat peaks with the kick.

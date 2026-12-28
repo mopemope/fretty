@@ -323,7 +323,10 @@ func (p *panel) interruptInput() {
 	if p.comparison != nil {
 		p.comparison.confirmVote = false
 	}
-	if p.fxMenu != nil && p.fxMenu.input != nil || p.settings != nil && p.settings.capture || p.number != nil || p.palette != nil || p.practicing() && p.practice.typing || p.show != nil && p.show.naming != "" || p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
+	if p.fxMenu != nil && p.fxMenu.input != nil || p.settings != nil && p.settings.capture ||
+		p.number != nil || p.palette != nil || p.practicing() && p.practice.typing ||
+		p.show != nil && p.show.naming != "" || p.rhythm != nil && p.rhythm.digits != "" ||
+		p.inputNotice != "" || p.pendingInput != nil || p.helpSearch != nil || p.chooser != nil && p.chooser.editing != "" {
 		p.inputNotice = "Text entry interrupted"
 	}
 }
@@ -429,11 +432,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			p.ccDown, p.ccAccepted = [128]bool{}, [128]bool{}
 		}
-		if p.show != nil {
+		if p.show != nil && p.show.learning {
 			p.show.learning = false
 			p.show.learned = nil
 			p.show.confirm = ""
-			p.show.hint = "MIDI unavailable"
+			p.show.hint = ""
 		}
 		if p.browser != nil {
 			p.browser.notice = "MIDI unavailable. Check --midi and restart"
