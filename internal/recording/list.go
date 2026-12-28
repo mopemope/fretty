@@ -14,6 +14,7 @@ import (
 type Take struct {
 	Path   string
 	Frames int
+	info   os.FileInfo // snapshot from the list shown to the user
 }
 
 var takeName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}(\.di)?\.wav$`)
@@ -84,7 +85,7 @@ func recent(limit, maxEntries int) ([]Take, error) {
 		n, err := recordingBytes(f, info, di)
 		f.Close()
 		if err == nil {
-			takes = append(takes, Take{Path: filepath.Join(path, name), Frames: n / 4})
+			takes = append(takes, Take{Path: filepath.Join(path, name), Frames: n / 4, info: info})
 		}
 	}
 	return takes, nil

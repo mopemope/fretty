@@ -185,7 +185,7 @@ Use `tone_refine` on a confirmed plan to test one suggested EQ change. Compare t
 
 ## Compare on my playing
 
-Start the MCP server with `["mcp","--stdio","--allow-di"]`. In a local terminal run `fretty recording select-di` and choose one [native Shift+V take](playing.md#reamp-a-di) by number. All DI-enabled sessions sharing that user and data directory can analyze the selection for 30 minutes. Run `fretty recording clear-di` to revoke early. Expiry blocks access. Clearing removes the private selection record, leaving the WAV untouched. Hosts can forward metrics and model information to external AI. These tools return no recording name, path or audio.
+Start the MCP server with `["mcp","--stdio","--allow-di"]`. Run `fretty recording select-di` with both input and output connected to a terminal. Choose the [dry take](playing.md#reamp-a-di) from a DI or Mix + DI recording by number. Press Enter to keep the previous selection. If a take changes while listed or contains invalid samples, the command keeps the previous selection. Check the take and run the command again. All DI-enabled sessions sharing that user and data directory can analyze the selection for 30 minutes. Run `fretty recording clear-di` to revoke early. Expiry blocks access. Clearing removes the private selection record, leaving the WAV untouched. Hosts can forward metrics and model information to external AI. These tools return no recording name, path or audio.
 
 Choose **my-playing-tone**. Ask for a slightly tighter low end without losing dynamics. Name a reference and confirm cabinet roles. For a fixed model, ask for settings alone.
 

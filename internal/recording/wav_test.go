@@ -330,7 +330,7 @@ func TestRecentSkipsInvalidTakesBeforeLimiting(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := Recent(1)
-	if err != nil || len(got) != 1 || got[0] != (Take{newest, 1}) {
+	if err != nil || len(got) != 1 || got[0].Path != newest || got[0].Frames != 1 {
 		t.Fatal(got, err)
 	}
 	got, err = Recent(10)

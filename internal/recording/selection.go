@@ -68,12 +68,15 @@ func privateFile(root *os.Root, name string) (*os.File, os.FileInfo, error) {
 	return f, info, nil
 }
 
-// Validate the native DI header on the same descriptor as the payload.
-func readTake(root *os.Root, name string) ([]byte, error) {
-	return readNative(root, name, true)
+func sameTake(a, b os.FileInfo) bool {
+	// An in-place edit can preserve the length and restore the original mtime.
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) &&
+		a.Sys().(*syscall.Stat_t).Ctim == b.Sys().(*syscall.Stat_t).Ctim
 }
 
-func readNative(root *os.Root, name string, di bool) ([]byte, error) {
+// Match an interactive choice to its listing, then read the header and
+// samples from the same file. Persisted selections use their digest instead.
+func readNative(root *os.Root, name string, di bool, listed os.FileInfo) ([]byte, error) {
 	if !takeName.MatchString(name) || strings.HasSuffix(name, ".di.wav") != di {
 		return nil, DIChanged
 	}
@@ -82,6 +85,9 @@ func readNative(root *os.Root, name string, di bool) ([]byte, error) {
 		return nil, DIChanged
 	}
 	defer f.Close()
+	if listed != nil && !sameTake(listed, info) {
+		return nil, DIChanged
+	}
 	n, err := recordingBytes(f, info, di)
 	if err != nil || n > MaxDIFrames*4 {
 		return nil, DIChanged
@@ -90,13 +96,25 @@ func readNative(root *os.Root, name string, di bool) ([]byte, error) {
 	if _, err := io.ReadFull(f, raw); err != nil {
 		return nil, DIChanged
 	}
-	if st, err := f.Stat(); err != nil || st.Size() != info.Size() || !st.ModTime().Equal(info.ModTime()) {
+	if st, err := root.Lstat(name); err != nil || !sameTake(info, st) {
 		return nil, DIChanged
 	}
 	return raw, nil
 }
 
 func SelectDI(path string) error {
+	return selectDI(path, nil)
+}
+
+// SelectDI requires the take seen in the interactive list to still be current.
+func (t Take) SelectDI() error {
+	if t.info == nil {
+		return DIChanged
+	}
+	return selectDI(t.Path, t.info)
+}
+
+func selectDI(path string, listed os.FileInfo) error {
 	dir, err := recordingsDir()
 	if err != nil || filepath.Dir(path) != dir {
 		return DIChanged
@@ -107,11 +125,24 @@ func SelectDI(path string) error {
 	}
 	defer root.Close()
 	name := filepath.Base(path)
-	raw, err := readTake(root, name)
+	if listed == nil {
+		listed, err = root.Lstat(name)
+		if err != nil {
+			return DIChanged
+		}
+	}
+	raw, err := readNative(root, name, true, listed)
 	if err != nil {
 		return err
 	}
+	if _, err := decodeDry(raw); err != nil {
+		return err
+	}
 	s := selection{name, rand.Text(), time.Now().Add(30 * time.Minute).Unix(), sha256.Sum256(raw)}
+	return publishSelection(root, s, listed)
+}
+
+func publishSelection(root *os.Root, s selection, listed os.FileInfo) error {
 	data, err := json.Marshal(s)
 	if err != nil {
 		return DIChanged
@@ -124,6 +155,9 @@ func SelectDI(path string) error {
 	defer root.Remove(tmp)
 	_, err = f.Write(data)
 	if closeErr := f.Close(); err != nil || closeErr != nil {
+		return DIChanged
+	}
+	if st, err := root.Lstat(s.Name); err != nil || !sameTake(listed, st) {
 		return DIChanged
 	}
 	if root.Rename(tmp, selectionFile) != nil {
@@ -171,7 +205,7 @@ func SelectedDI(expected string) (string, []float32, error) {
 	if left := s.Until - time.Now().Unix(); left <= 0 || left > 1800 {
 		return "", nil, DIExpired
 	}
-	raw, err := readTake(root, s.Name)
+	raw, err := readNative(root, s.Name, true, nil)
 	if err != nil || sha256.Sum256(raw) != s.Digest {
 		return "", nil, DIChanged
 	}
