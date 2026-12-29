@@ -42,7 +42,41 @@ func RenderRig(ctx context.Context, p config.Preset, dry []float32, device *floa
 	if m.OversampleFactor() != factor {
 		return Render{}, fmt.Errorf("Cannot use %dx without a NAM", factor)
 	}
-	return measureRender(ctx, m, p, dry, device, bpm, tailMS)
+	return renderWithProbe(ctx, m, p, dry, device, bpm, tailMS)
+}
+
+// Probe one further delay interval on the same aligned processor. The
+// comparison, exported samples and full-program meters end before this.
+func renderWithProbe(ctx context.Context, m *dsp.Mono, p config.Preset, dry []float32, device *float64, bpm, tailMS int) (Render, error) {
+	result, err := measureRender(ctx, m, p, dry, device, bpm, tailMS)
+	if err != nil {
+		return Render{}, err
+	}
+	d := p.Rig.FX.Delay
+	if !d.Enabled || d.Mix == 0 {
+		return result, nil
+	}
+	result.ProbeFrames = d.Frames(bpm)
+	var left, right [128]float32
+	var stats channelStats
+	for offset := 0; offset < result.ProbeFrames; offset += len(left) {
+		if err := ctx.Err(); err != nil {
+			return Render{}, err
+		}
+		n := min(len(left), result.ProbeFrames-offset)
+		if ok, muted := m.ProcessStereoGeneration(left[:n], right[:n], nil, 0); !ok || muted {
+			return Render{}, fmt.Errorf("Rig processing failed beyond render end")
+		}
+		for i := range n {
+			stats.add(left[i])
+			stats.add(right[i])
+		}
+	}
+	if stats.nonFinite != 0 {
+		return Render{}, fmt.Errorf("Non-finite output beyond render end")
+	}
+	result.BeyondPeak = stats.peak
+	return result, ctx.Err()
 }
 
 func measureRender(ctx context.Context, m *dsp.Mono, p config.Preset, dry []float32, device *float64, bpm, tailMS int) (Render, error) {
@@ -108,6 +142,7 @@ func (m Measurement) MonoDB() *float64 {
 }
 
 type MixerCheck struct {
+	MonoBands dsp.MonoBands
 	Measurement
 	Mix   dsp.Mixer
 	Added [2]int
@@ -149,7 +184,15 @@ func CheckMixer(ctx context.Context, p config.Preset, mix dsp.Mixer, right bool,
 		if err != nil {
 			return rows, err
 		}
-		rows[i] = MixerCheck{Measurement: render.Measurement, Mix: candidate, Added: render.Added}
+		var meter dsp.MonoMeter
+		for j := 0; j < len(dry); j += 2048 {
+			if err := ctx.Err(); err != nil {
+				return rows, err
+			}
+			end := min(j+2048, len(dry))
+			meter.Add(render.Audio[0][j:end], render.Audio[1][j:end])
+		}
+		rows[i] = MixerCheck{MonoBands: meter.Finish(), Measurement: render.Measurement, Mix: candidate, Added: render.Added}
 	}
 	return rows, nil
 }

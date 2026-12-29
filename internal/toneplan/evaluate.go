@@ -153,7 +153,7 @@ func render(ctx context.Context, p config.Preset, capture stereo) Measurement {
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
 	}
-	return measureRig(ctx, ready.Mono, capture)
+	return measureRig(ctx, ready.Mono, capture, nil)
 }
 
 // Keep the synthetic phrase private and read-only. Each render writes
@@ -162,10 +162,17 @@ var evaluationRiff = sync.OnceValue(riff.Extended)
 
 // MeasureRig consumes a fresh offline instance and never touches live controls.
 func MeasureRig(ctx context.Context, m *dsp.Mono) Measurement {
-	return measureRig(ctx, m, stereo{})
+	return measureRig(ctx, m, stereo{}, nil)
 }
 
-func measureRig(ctx context.Context, m *dsp.Mono, capture stereo) Measurement {
+// MeasureRigBands adds a mono compatibility check without rendering twice.
+func MeasureRigBands(ctx context.Context, m *dsp.Mono) (Measurement, dsp.MonoBands) {
+	var meter dsp.MonoMeter
+	v := measureRig(ctx, m, stereo{}, &meter)
+	return v, meter.Finish()
+}
+
+func measureRig(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.MonoMeter) Measurement {
 	dry := evaluationRiff()
 	m.SetMuted(false)
 	var l, r [128]float32
@@ -186,6 +193,9 @@ func measureRig(ctx context.Context, m *dsp.Mono, capture stereo) Measurement {
 			if capture[0] != nil {
 				copy(capture[0][i:], l[:n])
 				copy(capture[1][i:], r[:n])
+			}
+			if mono != nil {
+				mono.Add(l[:n], r[:n])
 			}
 			stats.add(l[:n], r[:n])
 			meter.add(l[:n], r[:n])

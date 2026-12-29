@@ -457,3 +457,17 @@ func TestStageRejectsConstantOutput(t *testing.T) {
 		t.Fatal(r.Code, r.Measurements, r.Batch)
 	}
 }
+
+func TestMeasureRigCaptureAndBands(t *testing.T) {
+	dry := evaluationRiff()
+	capture := stereo{make([]float32, len(dry)), make([]float32, len(dry))}
+	var meter dsp.MonoMeter
+	got := measureRig(t.Context(), new(dsp.Mono), capture, &meter)
+	want := MeasureRig(t.Context(), new(dsp.Mono))
+	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(capture[0], dry) || !reflect.DeepEqual(capture[1], dry) {
+		t.Fatal("capture or bands changed the original measurement")
+	}
+	if b := meter.Finish(); b.Deepest() < 0 || *b[b.Deepest()].DB != 0 {
+		t.Fatal("mono reference")
+	}
+}
