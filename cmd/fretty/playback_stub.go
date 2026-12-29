@@ -30,7 +30,7 @@ func playRecording(string, string, io.Writer) error {
 func compareTakes(cfg config.Config, out io.Writer) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	return tui.RunTakes(ctx, os.Stdin, out, cfg, func(toneplan.Reamp, bool, bool) error {
+	return tui.RunTakes(ctx, os.Stdin, out, cfg, func(toneplan.Reamp, tui.TakeOptions) error {
 		return errors.New("Playback needs Linux + cgo. Run make build-audio")
 	})
 }

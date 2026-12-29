@@ -175,3 +175,33 @@ func renderPinnedLoop(ctx context.Context, p config.Preset, dry []float32, devic
 	row.Factor = 1
 	return out, row, nil
 }
+
+// TrimLoops attenuates one or two private stereo renders in place.
+// With matching disabled both sides use the same true-peak attenuation.
+func TrimLoops(tracks [2][2][]float32, rows [2]Comparison, match bool) (common float64, trims [2]float64, err error) {
+	count := 2
+	if len(tracks[1][0]) == 0 {
+		count = 1
+	}
+	peak := max(1, rows[0].TruePeak, rows[1].TruePeak)
+	common = 20 * math.Log10(1/peak)
+	if match {
+		MatchLoudness(rows[:])
+	}
+	for i, row := range rows[:count] {
+		gain := 1 / peak
+		if match {
+			if row.Trim == nil {
+				return 0, trims, fmt.Errorf("Cannot match LUFS: use at least 400 ms of audible input")
+			}
+			trims[i] = *row.Trim
+			gain = math.Pow(10, *row.Trim/20)
+		}
+		for _, channel := range tracks[i] {
+			for j, x := range channel {
+				channel[j] = float32(float64(x) * gain)
+			}
+		}
+	}
+	return common, trims, nil
+}

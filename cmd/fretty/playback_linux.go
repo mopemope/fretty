@@ -141,13 +141,16 @@ func takeControls(ctx context.Context, fd int, w io.Writer, sink string, p *reco
 func compareTakes(cfg config.Config, out io.Writer) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer cancel()
-	return tui.RunTakes(ctx, os.Stdin, out, cfg, func(s toneplan.Reamp, blind, match bool) error {
+	return tui.RunTakes(ctx, os.Stdin, out, cfg, func(s toneplan.Reamp, opts tui.TakeOptions) error {
 		if cfg.SourcePath == "" {
 			return errors.New("Configure audio before playback")
 		}
 		if cfg.ModelFile != "" {
 			return errors.New("Clear model_file before playback")
 		}
-		return audio.RunReamp(ctx, cfg.Audio, os.Stdin, out, s, blind, match)
+		if opts.Edit {
+			return audio.RunDIEditor(ctx, cfg, os.Stdin, out, s)
+		}
+		return audio.RunReamp(ctx, cfg.Audio, os.Stdin, out, s, opts.Blind, opts.Match)
 	})
 }

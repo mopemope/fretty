@@ -289,6 +289,10 @@ func (p *panel) mute(on bool) {
 	p.muted = on
 	p.controls.SetMuted(on)
 	if on {
+		if di := p.diLoop(); di != nil {
+			di.Generation.Add(1)
+			di.Frame.Store(0)
+		}
 		p.reductionDB = 0
 		p.controls.TakeGainReductionDB()
 		p.clearFXPeaks()
@@ -344,6 +348,8 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case practiceResult:
 		p.finishPractice(msg)
 		return p, nil
+	case diReady:
+		return p.finishDI(msg)
 	case toneReady:
 		return p.finishTone(msg)
 	case ampSaved:
@@ -607,7 +613,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// Keep steady Amp playback running, but never record unattended.
 		p.cancelToneLoad()
-		if !p.practicing() && p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
+		if p.diLoop() == nil && !p.practicing() && p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
 			p.show == nil && p.chooser == nil && !p.menuOpen && p.settings == nil && p.palette == nil && p.number == nil && p.rigSlots == nil && p.browser.inactive() {
 			p.stopRecording()
 		} else {

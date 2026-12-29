@@ -285,9 +285,9 @@ func testPickerReturn(t *testing.T, playbackErr error) {
 	done := make(chan error, 1)
 	calls := 0
 	go func() {
-		done <- RunTakes(ctx, in, out, m.cfg, func(s toneplan.Reamp, blind, match bool) error {
+		done <- RunTakes(ctx, in, out, m.cfg, func(s toneplan.Reamp, opts TakeOptions) error {
 			calls++
-			if s.Rigs[0] == nil || s.Rigs[1] != nil || blind || match {
+			if s.Rigs[0] == nil || s.Rigs[1] != nil || opts != (TakeOptions{}) {
 				return errors.New("wrong playback selection")
 			}
 			return playbackErr
@@ -387,5 +387,33 @@ func TestReampPickerInputEOF(t *testing.T) {
 	err = RunTakes(ctx, in, io.Discard, config.Config{}, nil)
 	if ctx.Err() != nil || !errors.Is(err, io.EOF) {
 		t.Fatalf("expected prompt disconnect, got %v", err)
+	}
+}
+
+func TestDIEditorPicker(t *testing.T) {
+	m := pickerFixture(t)
+	if pickerKey(&m, 'e') != nil || m.listen {
+		t.Fatal("unselected edit")
+	}
+	pickerRun(t, &m, tea.KeyEnter)
+	pickerRun(t, &m, tea.KeyEnter)
+	if !strings.Contains(m.View().Content, "e Edit A") || pickerKey(&m, 'e') == nil || !m.edit || !m.listen {
+		t.Fatal(m.View().Content)
+	}
+	rig, dry, err := m.session.EditSource()
+	if err != nil || len(dry) != 24000 || rig.Rig == nil {
+		t.Fatal(err)
+	}
+	rig.Rig.Blocks[0].ID = "changed"
+	original, _, _ := m.session.EditSource()
+	if original.Rig.Blocks[0].ID == "changed" {
+		t.Fatal("mutated A")
+	}
+	m.edit, m.listen = false, false
+	pickerKey(&m, tea.KeyDown)
+	pickerRun(t, &m, tea.KeyEnter)
+	pickerKey(&m, 'b')
+	if pickerKey(&m, 'e') != nil || m.listen || strings.Contains(m.View().Content, "Edit A") {
+		t.Fatal("blind edit")
 	}
 }

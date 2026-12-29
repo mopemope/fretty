@@ -176,11 +176,28 @@ On short screens the picker keeps the A/B names, selection and controls visible 
 
 ### Listen from the picker
 
-Follow the [hardware checks](../README.md#play-through-your-own-hardware) before pressing **p**. Playback requires Linux with cgo and a device configuration with an empty `model_file`.
+Follow the [hardware checks](../README.md#play-through-your-own-hardware) before pressing **p** or **e**. Playback requires Linux with cgo and a device configuration with an empty `model_file`.
 
 1. You can listen to A alone. With two Rigs, **l** toggles loudness matching and **b** toggles blind comparison. Enable both to [record a preference](#personal-tone-profile).
 2. Press **p** to open real stereo output. Playback starts muted at −18 dB. Press **u** to loop, **c** to switch between two Rigs, or **m** to mute. The next **u** restarts the loop.
 3. Press **q** to return to the picker with the same DI and Rigs. Turn Blind off with **b** if needed, then choose another Rig to replace B. Press **p** to listen again or **q** to quit.
+
+### Edit a Rig over a DI loop
+
+After the [hardware checks](../README.md#play-through-your-own-hardware), turn down the volume. In `fretty recording compare`, select a DI and Rig A, then press **e** before selecting B. Or start the editor directly with a local mono 48 kHz WAV (PCM16, PCM24 or float32, 10 ms to 30 seconds).
+
+~~~sh
+fretty tui --reamp /path/take.di.wav clean.toml --edit --bpm 90
+~~~
+
+The editor opens **real stereo output only**, muted. Use Linux with cgo and leave `model_file` empty. The optional final `--bpm` overrides the saved rhythm tempo for synced delay.
+
+1. Press **u** and adjust [Amp controls and FX](amp.md). The DI loops through the live Rig at 1×. **m** or reported focus loss mutes and rewinds. POST shows the level before the fixed −18 dB monitor attenuation. Watch POST when boosting gain.
+2. With unsaved changes, press **z** on Amp to mute and render A (last load or save) and B (edits). On screens at least 54×14, check pre-trim LUFS, estimated true peaks, clip counts and the RMS-normalized low/mid/high difference when available. Both sides use the same DI and tempo.
+3. Press **u**, then **z** to crossfade at the same position. Matching only attenuates. If LUFS is unavailable the screen shows the common peak trim. A silent or invalid render leaves the editor muted with edits intact.
+4. **Esc** returns muted to the edits. Use normal Undo, **s** to save or **Shift+S** for Save As. Neither the comparison trims nor monitor attenuation are saved. Quit the editor to rescan the picker.
+
+During editing the dry take fades over 5 ms at each edge and the effects continue across loops. The A/B renders use the same output edge fades and fixed length as saved-Rig comparisons, so delay and reverb tails can differ. No device room, recording, rhythm playback or live input runs in this mode.
 
 ### Choose paths on the command line
 

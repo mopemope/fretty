@@ -35,7 +35,7 @@ const usage = `Usage:
   fretty recording select-di
   fretty recording clear-di
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
-  fretty diagnostics summary FILE [--nodes FILE]
+  fretty diagnostics summary FILE [--nodes FILE] [--before-ms N]
   fretty diagnostics compare FILE FILE [FILE...]
   fretty config init
   fretty config setup  (choose or change audio devices, Linux + cgo, interactive terminal)
@@ -63,6 +63,7 @@ const usage = `Usage:
   fretty tui --demo     (interactive terminal, silent, no audio device)
   fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
+  fretty tui [--file PATH] --reamp DI.wav RIG --edit [--bpm N]  (Amp editor, stereo loop, starts muted)
   fretty tui [--file PATH] --reamp DI.wav RIG [RIG [--match-loudness] [--blind]] [--bpm N]  (stereo loop, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam [--extended] [--match-rms]  (Linux + cgo, compare models, starts muted)
   fretty tui [--file PATH] --riff --compare-factors PATH.nam A B [--extended]  (two distinct factors from 1, 2, 4, RMS matched, starts muted)
@@ -288,13 +289,22 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		fmt.Fprint(stdout, usage)
 	case len(args) >= 3 && args[0] == "diagnostics" && args[1] == "summary":
 		var nodes string
-		if len(args) == 5 && args[3] == "--nodes" && args[4] != "" {
-			nodes = args[4]
-		} else if len(args) != 3 {
+		before := diagnostics.DefaultBeforeMS
+		opts := args[3:]
+		if len(opts) >= 2 && opts[0] == "--nodes" && opts[1] != "" && !strings.HasPrefix(opts[1], "--") {
+			nodes, opts = opts[1], opts[2:]
+		}
+		if len(opts) == 2 && opts[0] == "--before-ms" {
+			before, _ = strconv.Atoi(opts[1])
+			if !diagnostics.ValidBeforeMS(before) {
+				fmt.Fprintln(stderr, "Set --before-ms from 1 to 60000")
+				return 2
+			}
+		} else if len(opts) != 0 {
 			fmt.Fprint(stderr, usage)
 			return 2
 		}
-		if err := diagnostics.SummaryWithNodes(stdout, args[2], nodes); err != nil {
+		if err := diagnostics.SummaryWindow(stdout, args[2], nodes, before); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -371,7 +381,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		}
 		// Never consume playback-only options as paths in a live-input command.
 		isReampFlag := func(s string) bool {
-			return s == "--reamp" || s == "--match-loudness" || s == "--blind"
+			return s == "--reamp" || s == "--edit" || s == "--match-loudness" || s == "--blind"
 		}
 		if slices.ContainsFunc(opts, isReampFlag) && (args[0] != "tui" || opts[0] != "--reamp") {
 			fmt.Fprint(stderr, usage)
@@ -441,6 +451,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		var factors [2]int
 		var extended, matchRMS, matchLoudness, blind bool
 		var di string
+		var editDI bool
 		var reampBPM int
 		if args[0] == "tui" && rig == "" && preset == "" && model == "" && len(opts) > 0 && opts[0] == "--reamp" {
 			if len(opts) < 3 || !validPath(opts[1]) || !validPath(opts[2]) {
@@ -455,6 +466,10 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 					return 2
 				}
 				reampBPM, opts = bpm, opts[:n-2]
+			}
+			if len(opts) == 1 && opts[0] == "--edit" {
+				editDI = true
+				rig, compare[0], opts = compare[0], "", nil
 			}
 			if len(opts) > 0 {
 				if !validPath(opts[0]) {
@@ -514,7 +529,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				}
 			}
 		}
-		riff := compare[0] != "" || preset != "" && len(opts) == 1 && opts[0] == "--riff"
+		riff := editDI || compare[0] != "" || preset != "" && len(opts) == 1 && opts[0] == "--riff"
 		if riff {
 			opts = nil
 		}
@@ -643,7 +658,9 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		cfg.LibraryDir = dir
 		cfg.MIDIDevice, cfg.MIDIOutput = midi, midiOutput
 		cfg.Riff = riff
-		if riff {
+		if editDI {
+			cfg.ReampDI, cfg.ReampBPM = di, reampBPM
+		} else if riff {
 			cfg.Name = "RIFF / " + cfg.Name
 		}
 		var prepared *dsp.Mono
