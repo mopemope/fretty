@@ -809,7 +809,7 @@ func TestReampCLI(t *testing.T) {
 }
 
 func TestMisplacedReampFlags(t *testing.T) {
-	for _, flag := range []string{"--reamp", "--blind", "--match-loudness"} {
+	for _, flag := range []string{"--reamp", "--blind", "--match-loudness", "--edit"} {
 		for _, prefix := range []string{"--diagnostics", "--rig", "--preset"} {
 			args := []string{"tui", "--file", "../../examples/config.json", prefix, flag}
 			called := false
@@ -965,5 +965,44 @@ func TestDoctorExcludesPhysicalModelParent(t *testing.T) {
 	doctor(path, &out)
 	if !strings.Contains(out.String(), "outside the workspace and asset folders") {
 		t.Fatal(out.String())
+	}
+}
+
+func TestDIEditCLI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "amp.json")
+	if err := os.WriteFile(path, []byte(`{"schema_version":1,"name":"Clean","input_db":2,"output_db":-8,"blocks":[{"kind":"nam","id":"amp","file":"test.nam","mix":1}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := []string{"tui", "--file", "../../examples/config.json", "--reamp", "take.wav", path}
+	calls := 0
+	play := func(c config.Config, _ io.Writer, interactive bool, d string, m *dsp.Mono) error {
+		calls++
+		if !interactive || !c.Riff || c.ReampDI != "take.wav" || c.ReampBPM != 90 || c.Compare != [2]string{} || c.Rig == nil || c.Name != "Clean" || c.InputDB != 2 || c.OutputDB != -8 || d != "" || m != nil {
+			t.Fatal(c)
+		}
+		return nil
+	}
+	if runCLI(append(base, "--edit", "--bpm", "90"), io.Discard, os.Stderr, play) != 0 || calls != 1 {
+		t.Fatal(calls)
+	}
+	for _, tail := range []string{"--edit --blind", "b --edit", "--edit --match-loudness", "--edit --bpm 10", "--edit --diagnostics path", "--edit --edit"} {
+		if runCLI(append(base, strings.Fields(tail)...), io.Discard, io.Discard, play) != 2 || calls != 1 {
+			t.Fatal(tail)
+		}
+	}
+}
+
+func TestMarkerWindowCLI(t *testing.T) {
+	base := []string{"diagnostics", "summary", "../../internal/diagnostics/testdata/v4.json", "--before-ms"}
+	for _, v := range []string{"0", "-1", "60001", "x", "1", "60000"} {
+		var b bytes.Buffer
+		code := runCLI(append(base, v), &b, io.Discard, nil)
+		if v == "1" || v == "60000" {
+			if code != 0 || !strings.Contains(b.String(), "not recorded") {
+				t.Fatal(v, code, b.String())
+			}
+		} else if code != 2 || b.Len() != 0 {
+			t.Fatal(v, code)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -18,7 +19,9 @@ type toneCompare struct {
 	top                 int
 	onA, loading, leave bool
 	// With different assets this is an unopened, muted B, never the old stream.
-	back *AmpRestart
+	back   *AmpRestart
+	cancel context.CancelFunc
+	levels []string
 }
 
 type toneReady struct {
@@ -51,11 +54,18 @@ func (p panel) startTone() (tea.Model, tea.Cmd) {
 
 func (p panel) beginTone() (tea.Model, tea.Cmd) {
 	p.tone = &toneCompare{edited: p.ampState(), history: p.edits, presets: p.fxPresetState, changes: p.saveChanges()}
+	if di := p.diLoop(); di != nil {
+		p.muteFor("DI A/B")
+		return p.prepareDI(di)
+	}
 	return p.switchTone(false)
 }
 
 func (p *panel) cancelToneLoad() {
 	if p.tone != nil && p.tone.loading {
+		if p.tone.cancel != nil {
+			p.tone.cancel()
+		}
 		p.tone = nil
 		p.saveNotice = "Tone A/B canceled"
 	}
@@ -78,7 +88,7 @@ func (p panel) toneKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch key {
 	case "up", "down", "pgup", "pgdown":
-		_, t.top = t.changes.page(p.contentWidth(), p.height-8, t.top, key)
+		_, t.top = p.tonePage(p.contentWidth(), key)
 	case "r":
 		p.clearPeaks()
 	case "u":
@@ -88,6 +98,18 @@ func (p panel) toneKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 	case "z", "esc", "q":
 		if !msg.IsRepeat && !p.blurred && !p.small() {
+			if di := p.diLoop(); di != nil {
+				if key == "z" {
+					t.onA = !t.onA
+					di.Preview.Load().Second.Store(!t.onA)
+				} else {
+					p.muteFor("DI edit")
+					di.Preview.Store(nil)
+					p.tone = nil
+				}
+				p.clearPeaks()
+				return p, nil
+			}
 			return p.switchTone(key != "z")
 		}
 	}
@@ -132,12 +154,17 @@ func (p panel) switchTone(leave bool) (tea.Model, tea.Cmd) {
 	return p, nil
 }
 
-// Prepare both sides before leaving B. Missing or changed files must
-// never strand the user in A with no way to recover unsaved edits.
-func (p panel) prepareTone() (tea.Model, tea.Cmd) {
+func (p panel) savedTone() config.Preset {
 	b := p.baseline
 	saved := library.Clone(config.Preset{Name: "Tone A", Rig: b.rig, InputDB: b.input, OutputDB: b.output, GainMemory: b.memory})
 	library.ApplyRigSettings(saved.Rig, b.edit)
+	return saved
+}
+
+// Prepare both sides before leaving B. Missing or changed files must
+// never strand the user in A with no way to recover unsaved edits.
+func (p panel) prepareTone() (tea.Model, tea.Cmd) {
+	saved := p.savedTone()
 	edited := p.ampSnapshot()
 	restart := p.amp.RestartNAM
 	if p.rig == nil {
@@ -201,6 +228,18 @@ func (p panel) restartTone(next AmpRestart, back *AmpRestart, leave bool) (tea.M
 	return p, tea.Quit
 }
 
+func (p panel) toneLevels(w int) []string {
+	if w >= 54 && p.height >= 14 {
+		return p.tone.levels
+	}
+	return nil
+}
+
+func (p panel) tonePage(w int, key string) ([]string, int) {
+	t := p.tone
+	return t.changes.page(w, p.height-8-len(p.toneLevels(w)), t.top, key)
+}
+
 func (p panel) toneLines(w int, state string) []string {
 	t := p.tone
 	title := "Tone B · Edited"
@@ -215,8 +254,11 @@ func (p panel) toneLines(w int, state string) []string {
 	lines := []string{header, fmt.Sprintf("INPUT %+d dB   OUTPUT %+d dB", in, out),
 		p.meterRow("PRE", p.current.Input, p.held.Input, w),
 		p.meterRow("POST", p.current.Output, p.held.Output, w)}
-	page, _ := t.changes.page(w, p.height-8, t.top, "")
-	if w >= 54 && p.height-len(page)-7 >= 6 {
+	page, _ := p.tonePage(w, "")
+	if di := p.diLoop(); di != nil {
+		lines[1] = di.Preview.Load().label
+		lines = append(lines, p.toneLevels(w)...)
+	} else if w >= 54 && p.height-len(page)-7 >= 6 {
 		// Render the selected side without moving the editor focus.
 		p.stageMix = stageMixFocus{}
 		p.input, p.output = in, out

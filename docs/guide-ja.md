@@ -87,6 +87,12 @@
 3. 好みを記録する場合は、切り替え中と無音部分を除いて両方を各400 ms 以上聴きます。名前を表示する前に、好きな方を再生した状態で **f** を押し、**y** で確定します。記録は試聴1回につき1件までです。
 4. **q** で選択画面に戻ります。別の B を試すには Blind をオフにして次の Rig を選びます。A や録音を変えるには **r** で一覧を読み直します。
 
+**自分のDIを繰り返しながら音作り**する場合は、[再生前の確認](../README.md#play-through-your-own-hardware)を済ませ、小音量にします。`fretty recording compare` でDIとRig Aを選び、Bを選ぶ前に **e** を押します。直接開くには `fretty tui --reamp take.di.wav clean.toml --edit` を使います。ステレオ出力だけを開き、ミュートで始まります。
+
+- **u** でループを開始し、AmpやFXを調節します。**m** でミュートし、次の **u** で冒頭から再生します。
+- 変更後にAmpで **z** を押すとミュートし、最後に読み込み・保存した状態をA、編集中の状態をBとして計算します。**u** で試聴を始め、**z** で位置を保ったまま切り替えます。**Esc** でミュートして編集に戻ります。
+- **s** で保存、**Shift+S** で別名保存です。比較用の音量補正とモニターの−18 dBは保存されません。[ループ端の処理と比較の詳細](playing.md#edit-a-rig-over-a-di-loop)も確認してください。
+
 パスを直接指定する場合は、[オフライン測定の `rig compare --dry`](rig.md#compare-rigs-and-nam-oversampling) と[試聴用の `tui --reamp`](playing.md#choose-paths-on-the-command-line) を使い分けます。
 
 ## ライブと機材の移行
@@ -94,7 +100,7 @@
 - **本番中の切り替え**には、スキャン済みの Rig を `--rig … --library` で開きます。Amp の **F11** で [Rig スロット](rig.md#rig-slots)、**F12** で演奏画面、**F6** で [Show](performance.md) を開きます。Show の Tab でシーン、曲順、[MIDI Learn](midi.md#midi-learn) を切り替えます。ペダルの操作を登録するには、起動時に `--library` の後に `--midi DEVICE` を追加し、使用する ALSA RawMIDI 入力を指定します。
 - **事前点検**には `fretty show check --all` を使います。音量も調べるには末尾に `--sound` を追加します。機器は開きません。[切り替えが止まるとき](performance.md#when-a-song-switch-stops)
 - **別のマシンへの移行**では、[Rig と参照素材](rig.md#move-rigs-to-another-machine)、[Show とスロット](performance.md#transfer-a-show)を分けて準備します。復元前に `--check` で内容を確認してください。
-- **音切れを調べる**ときは、対応する起動コマンドの末尾に `--diagnostics` と新しい出力先を指定します。演奏中に **Ctrl+O** で印を付け、終了後に `fretty diagnostics summary session.json` で[保存した診断結果](bench.md#saved-diagnostics)を読みます。ファイル名は実際の保存先に合わせます。
+- **音切れを調べる**ときは、対応する起動コマンドの末尾に `--diagnostics` と新しい出力先を指定します。演奏中に **Ctrl+O** で印を付け、終了後に `fretty diagnostics summary session.json` で[保存した診断結果](bench.md#saved-diagnostics)を読みます。v5/v6では各印の直前2秒を同じストリームに絞って表示します。末尾に `--before-ms 750` を付けると750ミリ秒に変更できます。処理時間の超過と開始間隔の伸びは別々の手掛かりです。印はキーを押した時刻なので、音切れの発生時刻や原因は断定できません。
 
 ## AI と音を探す
 

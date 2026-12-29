@@ -173,6 +173,15 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 			title += " Unsaved"
 		}
 	}
+	if di := p.diLoop(); di != nil {
+		position := di.label()
+		for _, label := range []string{fmt.Sprintf("%s %dBPM z A/B", position, p.controls.DelayTempo()), position, "DI"} {
+			if ansi.StringWidth(title+" "+label+" "+state) <= w {
+				title += " " + label
+				break
+			}
+		}
+	}
 	if p.muted && p.saveNotice == "" && p.muteReason != "" {
 		if ansi.StringWidth(title+" "+state+" · "+p.muteReason) <= w {
 			state += " · " + p.muteReason

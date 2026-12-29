@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"slices"
 
@@ -98,25 +97,10 @@ func selectedReamp(s toneplan.Reamp, blind, match bool) (riffSource, *tui.Compar
 }
 
 func finishReamp(c *tui.Comparison, tracks [2][2][]float32, rows [2]toneplan.Comparison, count int) (riffSource, *tui.Comparison, error) {
-	peak := max(1, rows[0].TruePeak, rows[1].TruePeak)
-	c.TrimDB = 20 * math.Log10(1/peak)
-	if c.Loudness {
-		toneplan.MatchLoudness(rows[:])
-	}
-	for i, row := range rows[:count] {
-		gain := 1 / peak
-		if c.Loudness {
-			if row.Trim == nil {
-				return nil, nil, fmt.Errorf("Cannot match LUFS: use at least 400 ms of audible input")
-			}
-			c.MatchDB[i] = *row.Trim
-			gain = math.Pow(10, *row.Trim/20)
-		}
-		for _, channel := range tracks[i] {
-			for j, x := range channel {
-				channel[j] = float32(float64(x) * gain)
-			}
-		}
+	var err error
+	c.TrimDB, c.MatchDB, err = toneplan.TrimLoops(tracks, rows, c.Loudness)
+	if err != nil {
+		return nil, nil, err
 	}
 	if count == 1 {
 		tracks[1] = tracks[0]
@@ -136,4 +120,16 @@ func finishReamp(c *tui.Comparison, tracks [2][2][]float32, rows [2]toneplan.Com
 		c.VoteA = toneplan.BlindVote(tracks)
 	}
 	return func(r *route) malgo.DataProc { return stereoComparison(r, c, tracks) }, c, nil
+}
+
+// RunDIEditor reuses a checked picker snapshot without reopening the WAV.
+func RunDIEditor(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, s toneplan.Reamp) error {
+	preset, dry, err := s.EditSource()
+	if err != nil {
+		return err
+	}
+	cfg.Preset, cfg.Riff, cfg.ReampDI = preset, true, s.Pair.DI.Path
+	click := library.DefaultClick(cfg.OutputDB)
+	click.BPM = s.BPM
+	return runAmp(ctx, cfg, in, w, nil, nil, open, &click, dry)
 }

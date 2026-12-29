@@ -68,6 +68,25 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		return nil
 	}
 	withLibrary := cfg.ConfiguredLibrary || cfg.LibraryDir != ""
+	if cfg.ReampDI != "" && cfg.Compare == [2]string{} {
+		if !interactive || !cfg.Riff || cfg.Rig == nil || withLibrary || path != "" || cfg.MIDIDevice != "" || cfg.Oversample != "" {
+			return errors.New("DI editing requires a playback-only Amp Rig")
+		}
+		click := library.DefaultClick(cfg.OutputDB)
+		if cfg.ReampBPM != 0 {
+			if cfg.ReampBPM < dsp.MinBPM || cfg.ReampBPM > dsp.MaxBPM {
+				return errors.New("Invalid DI tempo")
+			}
+			click.BPM = cfg.ReampBPM
+		} else if click, err = library.LoadClick(cfg.OutputDB); err != nil {
+			return fmt.Errorf("Load rhythm for synced delay: %w", err)
+		}
+		dry, err := dsp.ReadDI(cfg.ReampDI)
+		if err != nil {
+			return err
+		}
+		return runAmp(ctx, cfg, in, w, nil, nil, start, &click, dry)
+	}
 	if cfg.Compare != [2]string{} && (!interactive || !cfg.Riff || withLibrary || cfg.HasEffects() || path != "") {
 		return errors.New("Model comparison requires riff playback")
 	}
@@ -119,7 +138,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		standalone := cfg.Rig == nil && (cfg.Name == "" || cfg.ModelFile != "" && d == nil && cfg.Oversample == "")
 		savedRig := cfg.Rig != nil && cfg.RigPath != "" && d == nil && cfg.Oversample == ""
 		if interactive && !cfg.Riff && (standalone || savedRig) && cfg.MIDIDevice == "" {
-			return runAmp(ctx, cfg, in, w, d, prepared, start, click)
+			return runAmp(ctx, cfg, in, w, d, prepared, start, click, nil)
 		}
 		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil, click)
 	}
@@ -202,6 +221,12 @@ func runStream(ctx context.Context, cfg config.Config, in *os.File, w io.Writer,
 		if err != nil {
 			return err
 		}
+	} else if cfg.ReampDI != "" {
+		if !cfg.Riff || amp == nil || amp.port.DI == nil || mono == nil {
+			return errors.New("Missing DI editor source")
+		}
+		mono.ApplyAutoNAM(cfg.Audio.AutoNAMDBu)
+		source = editSource(amp.port.DI)
 	} else if cfg.Riff {
 		source = riffCallback
 	}

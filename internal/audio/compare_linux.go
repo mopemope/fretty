@@ -154,20 +154,7 @@ func stereoComparison(r *route, c *tui.Comparison, tracks [2][2][]float32) malgo
 		}
 		// Count only complete blocks on one side, never a crossfade.
 		steady := mix == target
-		for i := range int(frames) {
-			if mix < target {
-				mix++
-			} else if mix > target {
-				mix--
-			}
-			t := float64(mix) / overlapSamples
-			r.scratch[i] = float32((1-t)*float64(tracks[0][0][pos]) + t*float64(tracks[1][0][pos]))
-			r.right[i] = float32((1-t)*float64(tracks[0][1][pos]) + t*float64(tracks[1][1][pos]))
-			pos++
-			if pos == len(tracks[0][0]) {
-				pos = 0
-			}
-		}
+		pos, mix = r.mixLoops(tracks, pos, mix, target, int(frames))
 		peaks := mono.ApplyPlaybackGain(r.scratch[:frames], r.right[:frames])
 		for i := range int(frames) {
 			binary.NativeEndian.PutUint32(out[i*8:], math.Float32bits(r.scratch[i]))
@@ -190,4 +177,22 @@ func stereoComparison(r *route, c *tui.Comparison, tracks [2][2][]float32) malgo
 		played = generation
 		c.Frame.Store(uint32(pos))
 	}
+}
+
+func (r *route) mixLoops(tracks [2][2][]float32, pos, mix, target, n int) (int, int) {
+	for i := range n {
+		if mix < target {
+			mix++
+		} else if mix > target {
+			mix--
+		}
+		t := float64(mix) / overlapSamples
+		r.scratch[i] = float32((1-t)*float64(tracks[0][0][pos]) + t*float64(tracks[1][0][pos]))
+		r.right[i] = float32((1-t)*float64(tracks[0][1][pos]) + t*float64(tracks[1][1][pos]))
+		pos++
+		if pos == len(tracks[0][0]) {
+			pos = 0
+		}
+	}
+	return pos, mix
 }
