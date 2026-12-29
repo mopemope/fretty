@@ -148,3 +148,36 @@ func (s Reamp) Delta(i int) (*ToneDelta, *MatchDelta) {
 	a := s.Rigs[0].Row
 	return relativeEnergy(row.level(), a.level(), row.bands, a.bands, 1), nil
 }
+
+// EditSource shares the selected immutable DI with a new Amp session.
+// The editor may change the cloned preset but never the picker snapshot.
+func (s Reamp) EditSource() (config.Preset, []float32, error) {
+	if s.Rigs[0] == nil || s.Rigs[1] != nil || len(s.dry) == 0 || s.Rigs[0].preset.Rig == nil {
+		return config.Preset{}, nil, errors.New("Choose only Rig A to edit")
+	}
+	return library.Clone(s.Rigs[0].preset), s.dry, nil
+}
+
+// RenderEdits uses the picker's pre-trim measurements for in-memory snapshots.
+// These are temporary renders, never a recording selection or a save.
+func RenderEdits(ctx context.Context, rigs [2]config.Preset, dry []float32, device *float64, bpm int) ([2]Loop, error) {
+	var loops [2]Loop
+	for i, rig := range rigs {
+		if err := ctx.Err(); err != nil {
+			return [2]Loop{}, err
+		}
+		p, err := library.Pin(rig)
+		if err != nil {
+			return [2]Loop{}, err
+		}
+		// No performance-contrast windows needed for the A/B tone balance.
+		audio, row, err := renderPinnedLoop(ctx, p, dry, device, bpm, &diWindows{})
+		if err != nil {
+			return [2]Loop{}, err
+		}
+		loops[i] = Loop{Audio: audio, Row: row}
+	}
+	a, b := loops[0].Row, loops[1].Row
+	loops[1].Row.Relative = relativeEnergy(b.level(), a.level(), b.bands, a.bands, 1)
+	return loops, ctx.Err()
+}

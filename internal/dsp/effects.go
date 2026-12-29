@@ -10,6 +10,9 @@ import (
 // ErrAutoNAMLive prevents large trim jumps at the automatic/manual boundary.
 var ErrAutoNAMLive = errors.New("Mute before switching automatic NAM trim")
 
+// ErrDriveGainLive protects level-matched scenes during the transition.
+var ErrDriveGainLive = errors.New("Mute to switch Drive and gain together")
+
 type Gate struct {
 	Enabled   bool `json:"enabled"`
 	Threshold int  `json:"threshold_db"`
@@ -167,13 +170,13 @@ type Edit struct {
 	Master Master
 	Blocks [8]BlockEdit
 }
-type blockParams struct {
-	mutedMixID              uint64
-	mutedMix                float32
-	settleGains             bool
-	fadeBypass              bool
+type stageGains struct {
 	in, out, drive, wetTrim float32
-	pre, post               filters
+}
+type blockParams struct {
+	stageGains
+	fadeBypass bool
+	pre, post  filters
 }
 type plan struct {
 	// A/B publishes a new pair with the plan. Ordinary knob edits share it.
@@ -181,6 +184,7 @@ type plan struct {
 	amps    [8]bool
 	buffers fxBuffers
 	meters  fxMeters
+	drive   driveParams
 	comp    compressorParams
 	trim    inputTrim
 	autoDB  float64
@@ -210,7 +214,7 @@ func (e Edit) compile(n int) (*plan, error) {
 	if err := e.FX.Validate(); err != nil {
 		return nil, err
 	}
-	p := &plan{Edit: e, count: n, comp: e.FX.WithDefaults().Compressor.compile()}
+	p := &plan{Edit: e, count: n, drive: e.FX.Drive.compile(), comp: e.FX.WithDefaults().Compressor.compile()}
 	g := e.Gate
 	if g.Threshold < MinGateThresholdDB || g.Threshold > 0 || g.Hold < 0 || g.Hold > MaxGateHoldMS ||
 		g.Release < MinGateReleaseMS || g.Release > MaxGateReleaseMS || g.Range < 0 || g.Range > MaxGateRangeDB {
@@ -336,24 +340,30 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 		}
 		p.setAuto(old.autoDB)
 	}
+	// Drive blends amplitudes, whereas stage and global gains ramp in
+	// dB. Their product can clip even when both endpoints are matched.
+	var kind uint64
+	if !c.Muted() {
+		if p.FX.Drive.active() != old.FX.Drive.active() {
+			kind |= driveEdit
+		}
+		if pair != nil && pair.Load()&^smooth != c.gainControl(old).Load()&^smooth ||
+			p.FX.Compressor.activeMakeup() != old.FX.Compressor.activeMakeup() {
+			kind |= gainEdit
+		}
+		for i := range p.count {
+			if p.params[i].stageGains != old.params[i].stageGains {
+				kind |= gainEdit
+				break
+			}
+		}
+		if kind != 0 && (kind|c.levelEdit.Load())&levelMask == levelMask {
+			return ErrDriveGainLive
+		}
+	}
 	// Unrelated edits must not interrupt a switch, even if both snapshots
 	// arrive before the next callback.
-	muted := c.Muted()
 	for i := range p.count {
-		// Unmute can precede the next callback. Keep the reset through
-		// subsequent edits until each stage has processed the new settings.
-		prev, next := &old.params[i], &p.params[i]
-		next.settleGains = prev.settleGains
-		if pair != nil || next.in != prev.in || next.out != prev.out || next.drive != prev.drive || next.wetTrim != prev.wetTrim {
-			next.settleGains = muted
-		}
-		// A live Mix edit can follow unmute before the next callback.
-		// Keep the last muted value as the starting point of that ramp.
-		next.mutedMixID, next.mutedMix = prev.mutedMixID, prev.mutedMix
-		if muted && e.Blocks[i].Mix != old.Blocks[i].Mix {
-			next.mutedMixID++
-			next.mutedMix = e.Blocks[i].Mix
-		}
 		p.params[i].fadeBypass = old.params[i].fadeBypass
 		if e.Blocks[i].Bypass != old.Blocks[i].Bypass {
 			p.params[i].fadeBypass = fadeBypass
@@ -365,6 +375,9 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 		p.shift = e.Pitch.prepare()
 	}
 	c.effects.Store(p)
+	if kind != 0 {
+		c.markLevelEdit(kind)
+	}
 	return nil
 }
 

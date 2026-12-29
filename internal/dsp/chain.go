@@ -156,7 +156,7 @@ type chain struct {
 	practice             PracticeTempo
 	dryFX                bool
 	bypassDelay          laneState
-	muted, deferLiveMix  bool
+	started, muted       bool
 	pitch                *shifter
 	pitchStarted         bool
 	pitchFade, pitchWait int
@@ -444,6 +444,11 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 
 func (m *Mono) wet(x, right []float32, p *plan) bool {
 	if m.chain == nil {
+		// Variable duplex callbacks can span multiple inference blocks.
+		for len(x) > 512 {
+			m.model.Process(x[:512], x[:512])
+			x = x[512:]
+		}
 		m.model.Process(x, x)
 		return true
 	}
@@ -489,6 +494,7 @@ func (c *chain) resetHistory(p *plan) {
 }
 
 func (c *chain) process(left, right []float32, p *plan) bool {
+	c.started = true
 	c.gate.apply(left, c.dry[:len(left)], p.gate, p.Gate.Enabled)
 	if !c.applyPitch(left, p.shift) {
 		return false
@@ -508,6 +514,13 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		c.fx.compress(left, p.FX.Compressor.Enabled, p.comp)
 		if p.FX.Compressor.Enabled {
 			levels.Compressor.Output = blockPeak(levels.Compressor.Output, left)
+		}
+		if p.FX.Drive.Enabled {
+			levels.Drive.Input = blockPeak(levels.Drive.Input, left)
+		}
+		c.fx.drive.process(left, p.drive, p.FX.Drive.Enabled, c.fx.live)
+		if p.FX.Drive.Enabled {
+			levels.Drive.Output = blockPeak(levels.Drive.Output, left)
 		}
 		if !taps.metered(&c.fx.pre, left, p.buffers.pre, d, d.Enabled && d.Pre, liveTaps, &levels.Delay) {
 			return false
@@ -538,7 +551,7 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 			if r != nil {
 				r = r[:n]
 			}
-			s.ramp.set(a, b.Mix, s.active && !c.muted, s.active && c.deferLiveMix)
+			s.ramp.set(a, b.Mix, s.active && !c.muted)
 			s.active = true
 			if !s.processWet(x[:n], r, c.dry[:n], a) {
 				return false
@@ -563,6 +576,9 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	if c.splitAt == len(c.stages) && !c.stereoIR && right != nil {
 		if !c.stereoPost {
 			if p.buffers.chorus[0] == nil && p.buffers.post[0] == nil {
+				if !c.muted && !c.dryFX {
+					c.fx.tremolo.process(left, nil, p.FX.Tremolo, c.fx.live, &c.fx.levels.Tremolo)
+				}
 				c.fx.live = !c.muted && !c.dryFX
 				if !c.master.process(left, &p.master) {
 					return false
@@ -592,6 +608,7 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 				return false
 			}
 		}
+		c.fx.tremolo.process(left, right, p.FX.Tremolo, c.fx.live, &c.fx.levels.Tremolo)
 		c.fx.live = true
 	}
 	return c.master.process(left, &p.master) && (right == nil || c.right.master.process(right, &p.master))

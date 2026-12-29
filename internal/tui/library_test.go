@@ -1012,7 +1012,7 @@ func openOfflineLibrary(t *testing.T, root string) panel {
 	}
 	s := &library.Session{Catalog: c, Offline: true}
 	s.RestoreSelection()
-	p := config.Preset{Name: "New Rig", Rig: &dsp.Rig{}}
+	p := newLibraryPreset()
 	m := newPanel(&dsp.Controls{}, "Offline", p)
 	m.width, m.height = 80, 24
 	m.browser = newBrowser(s, p)

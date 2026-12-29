@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/recording"
 	"github.com/mopemope/fretty/internal/toneplan"
+	"github.com/mopemope/fretty/internal/tui"
 )
 
 func TestDIReamp(t *testing.T) {
@@ -82,6 +84,15 @@ func TestDIReamp(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg.Compare[i] = path
+	}
+	extended := cfg
+	extended.ReampTailMS = 500
+	if _, loop, err := prepareComparison(t.Context(), extended); err != nil || loop.LoopFrames != n+24000 {
+		t.Fatal(loop, err)
+	}
+	extended.Compare = [2]string{}
+	if padded, err := readReampDI(extended); err != nil || len(padded) != n+24000 || !slices.Equal(padded[:n], want) || !slices.Equal(padded[n:], make([]float32, 24000)) {
+		t.Fatal(len(padded), err)
 	}
 	source, c, err := prepareComparison(t.Context(), cfg)
 	if err != nil {
@@ -233,5 +244,95 @@ func TestReampReusableBuffers(t *testing.T) {
 		if s.Rigs[0].Audio[0][512] != 2 || s.Rigs[1].Audio[1][512] != 1 || s.Rigs[0].Row.Trim != nil {
 			t.Fatal("mutated pinned A/B")
 		}
+	}
+}
+
+func TestTournamentStream(t *testing.T) {
+	di := testIRRig(t, 24000, []float32{1}).Blocks[1].File
+	data, err := os.ReadFile(di)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 24000 {
+		binary.LittleEndian.PutUint32(data[44+i*4:], math.Float32bits(float32(i%32-16)/64))
+	}
+	if err := os.WriteFile(di, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{ReampDI: di, Blind: true, MatchLoudness: true}
+	for i, gain := range []float32{.25, .5, 1} {
+		cab := stereoRig(t, gain, -gain).Blocks[0].File
+		path := filepath.Join(t.TempDir(), "cab.json")
+		body := fmt.Sprintf(`{"schema_version":1,"name":"test","input_db":0,"output_db":0,"blocks":[{"id":"cab","kind":"ir","file":%q,"mix":1,"in_db":0,"out_db":0,"bypass":false}]}`, cab)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if i < 2 {
+			cfg.Compare[i] = path
+		} else {
+			cfg.TournamentExtra[0] = path
+		}
+	}
+
+	source, c, err := prepareComparison(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := newBypassRoute(1, 0, 512)
+	cb := source(r)
+	out := bytes.Repeat([]byte{1}, 512*8)
+	cb(out, nil, 512)
+	if !bytes.Equal(out, make([]byte, len(out))) {
+		t.Fatal("unmuted startup")
+	}
+	m := c.Match.Load()
+	// Even when the quietest Rig has a bye, use its gain for every
+	// match. The impulses and DI are exact binary fractions.
+	for _, track := range m.Tracks {
+		if track[0][256] != -.0625 || track[1][256] != .0625 {
+			t.Fatal(track[0][256], track[1][256])
+		}
+	}
+	c.Generation.Add(1)
+	mono := r.active.Load()
+	mono.SetMuted(false)
+	if n := testing.AllocsPerRun(50, func() { cb(out, nil, 512) }); n != 0 {
+		t.Fatal(n)
+	}
+	if m.Heard[0].Load() < 19200 || m.Heard[1].Load() != 0 {
+		t.Fatal("wrong side credited")
+	}
+	// Race the callback with rapid muted round changes.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 200 {
+			cb(out, nil, 512)
+		}
+	}()
+	for range 100 {
+		mono.SetMuted(true)
+		c.Match.Store(&tui.Match{Tracks: m.Tracks})
+		c.Generation.Add(1)
+		mono.SetMuted(false)
+	}
+	<-done
+	mono.SetMuted(true)
+	c.Match.Store(nil)
+	cb(out, nil, 512)
+	if !bytes.Equal(out, make([]byte, len(out))) {
+		t.Fatal("audio after results")
+	}
+	alias := filepath.Join(t.TempDir(), "alias.json")
+	if err := os.Link(cfg.Compare[0], alias); err != nil {
+		t.Fatal(err)
+	}
+	cfg.TournamentExtra[0] = alias
+	if _, _, err := prepareComparison(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "same Rig") {
+		t.Fatal("duplicate entrant", err)
+	}
+	cfg.TournamentExtra[0] = "missing.json"
+	if _, _, err := prepareComparison(t.Context(), cfg); err == nil {
+		t.Fatal("partial bracket")
 	}
 }

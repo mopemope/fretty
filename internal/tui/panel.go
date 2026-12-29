@@ -275,6 +275,10 @@ func (p *panel) mute(on bool) {
 	p.closeGateLearn()
 	if on {
 		if p.practicing() {
+			// Close the live gate before detaching a take that replaces live guitar.
+			if p.practice.takes != nil {
+				p.controls.SetMuted(true)
+			}
 			p.practice.stop()
 		}
 		p.resumeBeat = p.resumeBeat || p.clicking
@@ -289,6 +293,10 @@ func (p *panel) mute(on bool) {
 	p.muted = on
 	p.controls.SetMuted(on)
 	if on {
+		if di := p.diLoop(); di != nil {
+			di.Generation.Add(1)
+			di.Frame.Store(0)
+		}
 		p.reductionDB = 0
 		p.controls.TakeGainReductionDB()
 		p.clearFXPeaks()
@@ -341,9 +349,19 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.show.check.results = msg.results
 		}
 		return p, nil
+	case practiceSaved:
+		p.practiceSaved(msg)
+		return p, nil
 	case practiceResult:
 		p.finishPractice(msg)
 		return p, nil
+	case mixerChecked:
+		if b := p.browser; b != nil && b.mixer != nil && b.mixer.check == msg.owner {
+			msg.owner.rows, msg.owner.failure, msg.owner.loading = msg.rows, msg.failure, false
+		}
+		return p, nil
+	case diReady:
+		return p.finishDI(msg)
 	case toneReady:
 		return p.finishTone(msg)
 	case ampSaved:
@@ -475,6 +493,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// View reads the audio clock directly. Never advance it on a UI timer.
 		return p, nil
 	case meterTick:
+		p.finishTakePlayback()
 		if !p.gapDeadline.IsZero() && time.Now().After(p.gapDeadline) {
 			p.gapDeadline = time.Time{}
 		}
@@ -592,7 +611,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.editNotice = ""
 			p.cancelToneLoad()
 			p.interruptMute("Window too small")
-			p.closePractice()
+			if !p.practicing() || p.practice.takes == nil {
+				p.closePractice()
+			}
 		}
 	case tea.FocusMsg:
 		p.blurred = false
@@ -607,12 +628,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// Keep steady Amp playback running, but never record unattended.
 		p.cancelToneLoad()
-		if !p.practicing() && p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
+		if p.diLoop() == nil && !p.practicing() && p.tone == nil && p.page == 0 && !p.tuning() && p.comparison == nil &&
 			p.show == nil && p.chooser == nil && !p.menuOpen && p.settings == nil && p.palette == nil && p.number == nil && p.rigSlots == nil && p.browser.inactive() {
 			p.stopRecording()
 		} else {
 			p.interruptMute("Focus lost")
-			p.closePractice()
+			if !p.practicing() || p.practice.takes == nil {
+				p.closePractice()
+			}
 		}
 		p.rhythm = nil
 		p.closeFXMenu()
@@ -697,7 +720,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			switch key {
 			case "y":
-				c.saveVote()
+				if c.bracket != nil {
+					c.advance(true)
+				} else {
+					c.saveVote()
+				}
+				return p, nil
+			case " ", "space":
+				if c.bracket != nil {
+					c.advance(false)
+				}
 				return p, nil
 			case "q", "ctrl+c", "m":
 				c.confirmVote = false
@@ -1067,6 +1099,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		if c := p.comparison; c != nil {
+			if c.bracket != nil && c.Revealed && key != "q" && key != "esc" && key != "ctrl+c" {
+				return p, nil
+			}
 			if !msg.IsRepeat && !c.Revealed {
 				c.voteNotice = ""
 			}
@@ -1082,7 +1117,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return p, nil
 			case "enter":
-				if p.comparison.Blind && !msg.IsRepeat {
+				if c.bracket == nil && p.comparison.Blind && !msg.IsRepeat {
 					p.comparison.Revealed = true
 				}
 				return p, nil
@@ -1177,7 +1212,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if p.canSwitchLiveFX() {
 				switch key {
-				case "alt+1", "alt+2", "alt+3":
+				case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5":
 					if !msg.IsRepeat {
 						p.switchLiveFX(key)
 					}
@@ -1218,8 +1253,17 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			if p.page >= delayPage && p.canEditFX() {
+				if p.page == drivePage && !p.muted {
+					enabled := p.stageSettings().FX.Drive.Enabled
+					if key == "space" || key == " " || p.field == 0 && (key == "left" && enabled || key == "right" && !enabled) {
+						if !msg.IsRepeat {
+							p.switchFX(p.page-delayPage, key, key)
+						}
+						return p, nil
+					}
+				}
 				switch key {
-				case "1", "2", "3":
+				case "1", "2", "3", "4", "5":
 					if !msg.IsRepeat {
 						p.goPage(delayPage + int(key[0]-'1'))
 					}
@@ -1397,15 +1441,22 @@ func (p panel) hasGainMemory() bool {
 	return p.hasEffects || p.demoTick != nil
 }
 
-func (p *panel) publishGains() { p.setGains(p.input, p.output) }
+func (p *panel) publishGains() bool {
+	if err := p.setGains(p.input, p.output); err != nil {
+		p.input, p.output = p.controls.GainTargets()
+		p.failureNotice(err.Error())
+		return false
+	}
+	return true
+}
 
-func (p *panel) setGains(in, out int) {
+func (p *panel) setGains(in, out int) error {
 	// The silent demo processes only one sample per meter tick.
 	if p.demoTick != nil {
 		p.controls.SetGains(in, out)
-	} else {
-		p.controls.SetGainTarget(in, out)
+		return nil
 	}
+	return p.controls.SetGainTarget(in, out)
 }
 
 func (p *panel) swapMemory() {
@@ -1426,7 +1477,10 @@ func (p *panel) swapMemory() {
 		if p.demoTick != nil {
 			p.demoStages = v.Blocks
 		}
-		p.setGains(p.otherInput, p.otherOutput)
+		if err := p.setGains(p.otherInput, p.otherOutput); err != nil {
+			p.failureNotice(err.Error())
+			return
+		}
 	}
 
 	p.input, p.otherInput = p.otherInput, p.input
@@ -1513,7 +1567,9 @@ func (p panel) renderView() tea.View {
 	}
 	if p.small() {
 		hint := "Muted • Resize to 38×10  q Quit"
-		if p.tone != nil || p.ampUnsaved() || p.practiceUnsaved() {
+		if p.practicing() && p.practice.takes != nil {
+			hint = "Muted • Takes • Resize to 38×10"
+		} else if p.tone != nil || p.ampUnsaved() || p.practiceUnsaved() {
 			hint = "Muted • Unsaved • Resize to 38×10"
 		}
 		v.SetContent(ansi.Truncate(hint, max(0, p.width), ""))

@@ -46,6 +46,17 @@ func renderReport(b *bytes.Buffer, data []byte) (*Timeline, error) {
 // SummaryWithNodes compares optional, anonymized node samples after recording.
 // Buffer both tables so an invalid second file leaves no partial output.
 func SummaryWithNodes(w io.Writer, path, nodes string) error {
+	return SummaryWindow(w, path, nodes, DefaultBeforeMS)
+}
+
+const DefaultBeforeMS = 2000
+
+func ValidBeforeMS(ms int) bool { return ms >= 1 && ms <= 60000 }
+
+func SummaryWindow(w io.Writer, path, nodes string, beforeMS int) error {
+	if !ValidBeforeMS(beforeMS) {
+		return errors.New("Invalid marker window")
+	}
 	data, err := readData(path)
 	var b bytes.Buffer
 	var timeline *Timeline
@@ -60,22 +71,32 @@ func SummaryWithNodes(w io.Writer, path, nodes string) error {
 	} else if err := timeline.render(&b); err != nil {
 		return err
 	}
+	var samples []nodeSample
 	if nodes != "" {
 		raw, err := readData(nodes)
 		if err != nil {
 			return fmt.Errorf("Node statistics: %w", err)
 		}
-		if err := renderNodes(&b, raw, timeline); err != nil {
+		if samples, err = renderNodes(&b, raw, timeline); err != nil {
 			return err
 		}
+	}
+	if timeline != nil {
+		timeline.renderMarkers(&b, time.Duration(beforeMS)*time.Millisecond, samples)
 	}
 	_, err = b.WriteTo(w)
 	return err
 }
 
 func (r report) render(b *bytes.Buffer) error {
-	fmt.Fprintf(b, "v%d %s/%s fixed source=%s requested_frames=%d IN=%s OUT=%s NAM=%s\n",
-		r.version, r.ui, r.mode, r.source, r.request, period(r.in), period(r.out), r.nam)
+	callback := "fixed"
+	if r.variable {
+		callback = "variable"
+	}
+	fmt.Fprintf(b, "v%d %s/%s %s source=%s requested_frames=%d IN=%s OUT=%s NAM=%s\n",
+		r.version, r.ui, r.mode, callback, r.source, r.request, period(r.in), period(r.out), r.nam)
+	r.capture.render(b, "IN")
+	r.playback.render(b, "OUT")
 	fmt.Fprintf(b, "unmute_~ms=%s events_lost=%d mute_lost=%d\n", r.unmuted(), r.dropped, r.lost)
 	if r.fault != nil {
 		fmt.Fprintf(b, "first_error@ms=%s@%s\n", r.fault.kind, ms(time.Duration(r.fault.at)))
@@ -101,19 +122,7 @@ func (h Timeline) render(b *bytes.Buffer) error {
 		fmt.Fprintln(t, "start_ms\tstream\tgroup\tframes\tGo_ms\tCPU_ms\toff_CPU_ms\tprev_frames\tinterval_ms\tbetween_ms")
 	}
 	for _, e := range h.Recent {
-		state := "steady"
-		if e.Transition {
-			state = "transition"
-		}
-		if e.Muted {
-			state += "_muted"
-		} else {
-			state += "_unmuted"
-		}
-		cpu, off := "—", "—"
-		if e.CPU >= 0 {
-			cpu, off = ms(e.CPU), ms(e.Go-e.CPU)
-		}
+		state, cpu, off := e.details()
 		prev, gap, between := "—", "—", "—"
 		if e.Previous != 0 {
 			prev, gap, between = fmt.Sprint(e.Previous), ms(e.Interval), ms(e.Between)
@@ -146,11 +155,11 @@ func (s *nodeSample) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func renderNodes(b *bytes.Buffer, data []byte, h *Timeline) error {
+func renderNodes(b *bytes.Buffer, data []byte, h *Timeline) ([]nodeSample, error) {
 	var rows []nodeSample
 	bad := errors.New("Invalid node statistics. Use 1–4096 numeric samples in increasing time order per node")
 	if json.Unmarshal(data, &rows) != nil || len(rows) == 0 || len(rows) > 4096 {
-		return bad
+		return nil, bad
 	}
 	previous := map[uint32]nodeSample{}
 	t := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
@@ -159,7 +168,7 @@ func renderNodes(b *bytes.Buffer, data []byte, h *Timeline) error {
 		from, delta, recent, heard := "—", "—", "—", "—"
 		if prev, ok := previous[s.node]; ok {
 			if s.at <= prev.at {
-				return bad
+				return nil, bad
 			}
 			from = ms(prev.at)
 			if s.err >= prev.err {
@@ -189,5 +198,22 @@ func renderNodes(b *bytes.Buffer, data []byte, h *Timeline) error {
 		fmt.Fprintf(t, "%d\t%s\t%s\t%s\t%s\t%s\n", s.node, from, ms(s.at), delta, recent, heard)
 		previous[s.node] = s
 	}
-	return t.Flush()
+	return rows, t.Flush()
+}
+
+func (e Incident) details() (string, string, string) {
+	state := "steady"
+	if e.Transition {
+		state = "transition"
+	}
+	if e.Muted {
+		state += "_muted"
+	} else {
+		state += "_unmuted"
+	}
+	cpu, off := "—", "—"
+	if e.CPU >= 0 {
+		cpu, off = ms(e.CPU), ms(e.Go-e.CPU)
+	}
+	return state, cpu, off
 }

@@ -29,22 +29,24 @@ type libraryReport struct {
 }
 
 type streamReport struct {
-	States    stateReport     `json:"states"`
-	Factor    int             `json:"nam_factor,omitempty"`
-	Delay     int             `json:"nam_delay_samples"`
-	Closing   time.Duration   `json:"closing_at_ns,omitempty"`
-	Open      time.Duration   `json:"open_at_ns"`
-	Started   time.Duration   `json:"started_at_ns,omitempty"`
-	Closed    time.Duration   `json:"closed_at_ns"`
-	Input     *uint32         `json:"input_period_frames"`
-	Output    *uint32         `json:"output_period_frames"`
-	Fault     *event          `json:"first_audio_error"`
-	Regular   blockLoad       `json:"non_transition"`
-	Switches  []*switchRecord `json:"switches"`
-	RestartNS time.Duration   `json:"restart_ns,omitempty"`
-	Restart   bool            `json:"restart_requested"`
-	traces    []*switchTrace
-	last      *switchTrace
+	CaptureBytes  *logdata.BufferAttributes `json:"capture_bytes,omitempty"`
+	PlaybackBytes *logdata.BufferAttributes `json:"playback_bytes,omitempty"`
+	States        stateReport               `json:"states"`
+	Factor        int                       `json:"nam_factor,omitempty"`
+	Delay         int                       `json:"nam_delay_samples"`
+	Closing       time.Duration             `json:"closing_at_ns,omitempty"`
+	Open          time.Duration             `json:"open_at_ns"`
+	Started       time.Duration             `json:"started_at_ns,omitempty"`
+	Closed        time.Duration             `json:"closed_at_ns"`
+	Input         *uint32                   `json:"input_period_frames"`
+	Output        *uint32                   `json:"output_period_frames"`
+	Fault         *event                    `json:"first_audio_error"`
+	Regular       blockLoad                 `json:"non_transition"`
+	Switches      []*switchRecord           `json:"switches"`
+	RestartNS     time.Duration             `json:"restart_ns,omitempty"`
+	Restart       bool                      `json:"restart_requested"`
+	traces        []*switchTrace
+	last          *switchTrace
 }
 
 func newLibraryReport(cfg config.Config) *libraryReport {
@@ -111,7 +113,7 @@ func (d *diagnostics) recordLibrary(obs fadeObservation, start, end time.Duratio
 }
 
 func (l *blockLoad) finish() {
-	l.P99 = percentile99(&l.histogram, l.Count, l.Max)
+	l.P99 = l.histogram.percentile99(l.Count, l.Max)
 }
 
 func (l *libraryReport) finishStream(d *diagnostics, restart bool) {
@@ -132,6 +134,7 @@ func (l *libraryReport) finishStream(d *diagnostics, restart bool) {
 	}
 	l.Timeline.End = s.Closed
 	s.Input, s.Output = d.InputPeriod, d.OutputPeriod
+	s.CaptureBytes, s.PlaybackBytes = d.CaptureBytes, d.PlaybackBytes
 	if d.fault.Kind != "" {
 		s.Fault = &d.fault
 	}

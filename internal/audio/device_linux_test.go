@@ -84,6 +84,14 @@ func TestControl(t *testing.T) {
 
 // BackendNull is the only backend allowed here. No host device is enumerated.
 func TestNullDuplex(t *testing.T) {
+	t.Run("variable", func(t *testing.T) {
+		t.Setenv("FRETTY_VARIABLE_CALLBACK", "1")
+		d := newDiagnostics(config.Config{Audio: config.Audio{BlockFrames: 256}}, false)
+		testNullDuplex(t, config.Preset{}, .25, d)
+		if !d.Variable {
+			t.Fatal("variable callbacks disabled")
+		}
+	})
 	t.Run("bypass", func(t *testing.T) {
 		testNullDuplex(t, config.Preset{}, .25, nil)
 		testNullDuplex(t, config.Preset{}, .25, newDiagnostics(config.Config{}, true))
@@ -144,6 +152,8 @@ func testNullDuplex(t *testing.T, preset config.Preset, want float32, d *diagnos
 	}()
 	s.route = r
 	cfg := duplex(config.Audio{SampleRateHz: 48000, BlockFrames: frames}, new(malgo.DeviceID), new(malgo.DeviceID), 2)
+	r.configureVariable(&cfg, d)
+	frames = len(r.scratch)
 	input := bytes.Repeat(pcm(.25, -.75), frames)
 	silence := make([]byte, frames*8)
 	stereo := bytes.Repeat(pcm(want, want), frames)

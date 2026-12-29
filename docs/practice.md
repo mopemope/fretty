@@ -11,6 +11,28 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), start 
 
 To change key, select a loop of up to 30 seconds and use **z** or **x**. The backing shifts by up to six semitones either way. The guitar, count-in and original file stay unchanged. Preparation runs before playback and caches one stereo excerpt (up to 11 MiB). The loop keeps its length at the selected speed. Listen for changes in sharp drum attacks, especially with large shifts or slow speeds. Switching looping off or extending the loop past 30 seconds resets the shift.
 
+## Compare three guitar takes
+
+1. [Set an A/B loop](#loop-a-phrase) and press **m** to mute. Choose a fixed speed with **g** set to +0% per lap. Each lap must fit in 30 seconds at that speed. Turn on the optional count-in with **c**.
+2. Press **v** to prepare three stereo takes in memory, up to 34 MiB including timing data. Check the duration and speed. **Esc** cancels. Press **u** to start recording from A. The count-in plays once before the first lap.
+3. The backing plays while you record. Each take contains the processed guitar only, before device room, rhythm and backing. After three laps the output falls silent and Practice returns to mute. Press **m** to stop earlier. Only completed laps remain. Losing focus or shrinking the window also stops recording and preserves completed laps in the take view.
+4. Press **1**, **2** or **3** to select a completed lap. **Space** plays it once with a −18 dB monitor trim and short edge fades. Live input and the backing stay out of the audition. Press **m** to stop. Select another lap while muted.
+5. While muted, **s** saves only the selected lap as a new [private stereo PCM16 recording](playing.md#recording) without the audition trim or fades. Check the path with `fretty recording list`. **Esc** returns to Practice. Confirm with **y** to discard any unsaved takes or **n** to keep comparing.
+
+Takes stay in memory until saved or discarded. Exiting the program loses unsaved takes. Boundaries follow the backing's playback cursor. Timing adjustments leave the recorded audio unchanged. Use the regular [DI recorder](playing.md#reamp-a-di) for a dry take.
+
+## Check pick timing
+
+Set the original BPM with **[** and **]** in Practice and put A on a beat before recording [takes](#compare-three-guitar-takes). While muted after recording, press **t**. The display uses the playback tempo at the selected speed.
+
+- **g** cycles quarter, eighth and sixteenth notes. Choose the grid that fits your phrase. Each lap starts at beat one. The loop boundary also counts as a downbeat.
+- **[** and **]** subtract less or more of your measured audio round-trip latency (RTT), from 0 to 200 ms. Hold Shift for 10 ms steps. The default is zero. Corrected attacks can move to a previous lap. Attacks before the first A are excluded. FretTTY does not measure latency automatically. Grid and RTT are temporary and only affect the analysis.
+- Compare the number of detected attacks, mean offset and standard deviation (SD) across completed takes. Negative means early, positive means late. A smaller SD means more consistent offsets. SD needs at least two attacks.
+- **1–3** selects a take and highlights its largest absolute offset. **←/→** steps through individual attacks. The time identifies the nearest grid point on the original track. **Esc** returns to listening and saving.
+- **r** previews a short retry loop around that grid point within the original A/B range. **n** cancels. **y** discards unsaved takes and sets the new loop while muted. Use **u** then **Space** to practice. **Ctrl+Z** restores changed markers. It cannot recover discarded audio.
+
+The detector uses 1 ms input peaks before effects, skips the count-in and ignores successive rises within 32 ms. String noise can trigger it and quiet, sustained or very fast notes can be missed. Swing, intentional syncopation, a misaligned A or an incorrect tempo can all affect offsets. Use the results alongside listening.
+
 ## Controls
 
 **Tab** switches the shortcut guide. Both sets of keys work on either page.
@@ -43,10 +65,11 @@ At 14 rows or more, **▼** marks the playback position above a timeline of the 
 | ↑ / ↓ | Raise or lower the guitar's Amp output gain |
 | , / . | Lower or raise the backing and count-in level from −60 to 0 dB |
 | m / u | Mute and stop, or unmute the guitar |
+| v | Prepare [three guitar takes](#compare-three-guitar-takes) while muted |
 | s | Save settings while muted |
 | Esc | Stop the backing and return to Amp or Play |
 
-Changing position, markers, pitch, speed, tempo, delay follow or count-in stops the backing. Press Space to start again at the configured starting speed. A start outside the active loop goes to A. With looping off, playback continues to the end. The guitar remains audible when pausing or leaving Practice unless muted. Focus loss or a too-small window mutes and closes Practice. Returning focus never restarts playback.
+Changing position, markers, pitch, speed, tempo, delay follow or count-in stops the backing. Press Space to start again at the configured starting speed. A start outside the active loop goes to A. With looping off, playback continues to the end. The guitar remains audible when pausing or leaving Practice unless muted. Focus loss or a too-small window mutes and closes Practice unless completed takes need review. Returning focus never restarts playback.
 
 Practice keeps up to 64 edits for the loaded WAV, including changes to backing volume and cleared sections. Seeking creates no history entry. Guitar output changes belong to Amp history. Saving keeps the history, so you can undo a saved edit and press **s** to save the correction. Loading a WAV starts a fresh history.
 

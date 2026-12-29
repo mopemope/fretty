@@ -13,8 +13,6 @@ const learnProgram = library.LearnProgram
 
 var learnActions = library.LearnActions()
 
-func expression(a string) bool { return a == "Input" || a == "Output" }
-
 func (p panel) midiHint() string {
 	s := p.browser.session
 	if s.ShowError != nil {
@@ -75,8 +73,12 @@ func (p panel) learnLines() []string {
 		}
 		lines = append(lines, hint)
 	} else {
-		if expression(a) {
-			lines = append(lines, fmt.Sprintf("CC %d  %+d to %+d dB", b.CC, b.Low, b.High), "←→ Low    -/+ High")
+		if b.Expression() {
+			value := fmt.Sprintf("CC %d  %+d to %+d dB", b.CC, b.Low, b.High)
+			if b.PercentPedal() {
+				value = fmt.Sprintf("CC %d  %d to %d%%", b.CC, b.Low, b.High)
+			}
+			lines = append(lines, value, "←→ Low    -/+ High")
 		} else {
 			mode := "Momentary"
 			if b.Toggle {
@@ -126,16 +128,17 @@ func (p *panel) learnKey(k string) {
 	if i < 0 {
 		return
 	}
-	if expression(a) {
+	if b.Expression() {
+		low, high := b.Limits()
 		switch k {
 		case "left":
-			b.Low = max(dsp.MinGainDB, b.Low-1)
+			b.Low = max(low, b.Low-1)
 		case "right":
 			b.Low = min(b.High, b.Low+1)
 		case "-":
 			b.High = max(b.Low, b.High-1)
 		case "+", "=":
-			b.High = min(dsp.MaxGainDB, b.High+1)
+			b.High = min(high, b.High+1)
 		default:
 			return
 		}
@@ -250,7 +253,7 @@ func (p panel) dispatchMIDI(e midiEvent) (tea.Model, tea.Cmd) {
 	if !e.program {
 		for _, b := range v.Bindings {
 			if b.CC == int(e.number) {
-				if !on && !accepted && !expression(b.Action) {
+				if !on && !accepted && !b.Expression() {
 					return p, nil
 				}
 				return p.mappedCC(e, b, edge, on)
@@ -275,14 +278,52 @@ var factoryCC = map[string]byte{
 	"Stage 1": 20, "Stage 2": 21, "Stage 3": 22, "Stage 4": 23, "Stage 5": 24, "Stage 6": 25, "Stage 7": 26, "Stage 8": 27,
 }
 
+// Never activate a bypassed effect by moving an expression pedal.
+func (p *panel) expressionPedal(e midiEvent, b library.Binding) {
+	if b.Action == "Input" || b.Action == "Output" {
+		p.expressionGain(e, b.Action == "Output", b.Low, b.High)
+		return
+	}
+	edit := p.controls.Settings()
+	span := int(e.value) * (b.High - b.Low)
+	mix := float32(b.Low*127+span) / 12700
+	step := b.Low + (span+63)/127
+	switch b.Action {
+	case "Delay Mix":
+		if !edit.FX.Delay.Enabled || edit.FX.Delay.Mix == mix {
+			return
+		}
+		edit.FX.Delay.Mix = mix
+	case "Chorus Mix":
+		if !edit.FX.Chorus.Enabled || edit.FX.Chorus.Mix == mix {
+			return
+		}
+		edit.FX.Chorus.Mix = mix
+	case "Chorus Depth":
+		if !edit.FX.Chorus.Enabled || edit.FX.Chorus.Depth == step {
+			return
+		}
+		edit.FX.Chorus.Depth = step
+	case "Amp Gain":
+		i, _ := p.gainStage()
+		if i < 0 || edit.Blocks[i].Bypass || edit.Blocks[i].AmpGain.DB == step {
+			return
+		}
+		edit.Blocks[i].AmpGain.DB = step
+	default:
+		return
+	}
+	p.publishPedalEdit(edit)
+}
+
 func (p panel) mappedCC(e midiEvent, b library.Binding, edge, on bool) (tea.Model, tea.Cmd) {
 	a := b.Action
 	replaceRig := (a == "Next Rig" || a == "Previous Rig") && p.browser.midiTarget != nil
 	if !p.canPerform() && !replaceRig && !(a == "Tuner" && p.tuning() && p.browser.inactive() && !p.blurred && !p.small() && !p.help && p.rhythm == nil && p.rigSlots == nil) {
 		return p, nil
 	}
-	if expression(a) {
-		p.expressionGain(e, a == "Output", b.Low, b.High)
+	if b.Expression() {
+		p.expressionPedal(e, b)
 		return p, nil
 	}
 	if !edge {
@@ -349,6 +390,10 @@ func (p *panel) setSwitch(b library.Binding, on bool) {
 	if !p.editSwitch(&edit, b, on) {
 		return
 	}
+	p.publishPedalEdit(edit)
+}
+
+func (p *panel) publishPedalEdit(edit dsp.Edit) {
 	if err := p.controls.UpdateLiveEffects(edit); err != nil {
 		p.failureNotice(err.Error())
 	} else {

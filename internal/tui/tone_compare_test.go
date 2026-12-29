@@ -184,3 +184,71 @@ func TestToneCompareDemo(t *testing.T) {
 	sendLibrary(&p, 's')
 	panelView(t, p, "CHANGES · 3", "1×12 Alnico.wav")
 }
+
+func TestDIEditComparison(t *testing.T) {
+	m := pickerFixture(t)
+	pickerRun(t, &m, tea.KeyEnter)
+	pickerRun(t, &m, tea.KeyEnter)
+	rig, dry, err := m.session.EditSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, err := library.Prepare(rig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	di := &DILoop{Dry: dry}
+	p := newPanel(&ready.Mono.Controls, "Rig", ready.Preset)
+	p.attachAmp(&AmpPort{DI: di, Blocks: ready.Mono.SessionBlocks(""), RigDir: m.cfg.RigDir})
+	p.width, p.height = 100, 24
+	sendLibrary(&p, tea.KeyRight)
+	sendLibrary(&p, 'u')
+	panelView(t, p, "DI", "-18dB")
+	if p.muted || !p.ampUnsaved() {
+		t.Fatal("editing unavailable")
+	}
+	applyPackMessage(&p, tea.BlurMsg{})
+	if !p.controls.Muted() {
+		t.Fatal("focus loss did not mute DI")
+	}
+	applyPackMessage(&p, tea.FocusMsg{})
+	edited := p.ampState()
+	stale := sendLibrary(&p, 'z')
+	if stale == nil || !p.muted || !p.tone.loading {
+		t.Fatal("missing DI renderer")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	worker := sendLibrary(&p, 'z')
+	applyPackMessage(&p, stale())
+	if di.Preview.Load() != nil || p.tone == nil || !p.tone.loading {
+		t.Fatal("stale result")
+	}
+	applyPackMessage(&p, worker())
+	a := di.Preview.Load()
+	if a == nil || !p.muted || a.Second.Load() || len(a.Tracks[1][1]) != len(dry) {
+		t.Fatal(p.View().Content)
+	}
+	p.width, p.height = 56, 14
+	panelView(t, p, "LUFS match", "Tone A", "BPM", "dBTP", "clips", "Low/Mid/High")
+	sendLibrary(&p, 'u')
+	gen := di.Generation.Load()
+	sendLibrary(&p, 'z')
+	if !a.Second.Load() || p.muted || di.Generation.Load() != gen || edited != p.ampState() {
+		t.Fatal("comparison moved cursor or edited B")
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if !p.controls.Muted() || di.Preview.Load() != nil || p.tone != nil || p.ampState() != edited || !p.ampUnsaved() {
+		t.Fatal("comparison changed edit state")
+	}
+	di.Dry = dry[:1000]
+	applyPackMessage(&p, sendLibrary(&p, 'z')())
+	panelView(t, p, "No LUFS")
+	sendLibrary(&p, tea.KeyEsc)
+	if err := os.WriteFile(rig.Rig.Blocks[0].File, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	applyPackMessage(&p, sendLibrary(&p, 'z')())
+	if !p.muted || p.tone != nil || di.Preview.Load() != nil || p.ampState() != edited {
+		t.Fatal("failed render lost B")
+	}
+}

@@ -19,7 +19,10 @@ import (
 	"github.com/mopemope/fretty/internal/toneplan"
 )
 
+type TakeOptions struct{ Blind, Match, Edit bool }
+
 type takePicker struct {
+	edit                          bool
 	ctx                           context.Context
 	cfg                           config.Config
 	takes                         []recording.Pair
@@ -41,9 +44,9 @@ type takeResult struct {
 }
 
 // RunTakes keeps device startup outside the offline program. Only an
-// explicit listen key can leave it with a playback request. Returning
-// from the muted loop preserves the pinned DI and A for another B.
-func RunTakes(ctx context.Context, in *os.File, out io.Writer, cfg config.Config, play func(toneplan.Reamp, bool, bool) error) error {
+// explicit listen or edit key can request playback. Listening preserves
+// the pinned DI and A for another B. Editing can change the saved Rig.
+func RunTakes(ctx context.Context, in *os.File, out io.Writer, cfg config.Config, play func(toneplan.Reamp, TakeOptions) error) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	input := TerminalInput{File: in, OnDisconnect: cancel}
@@ -67,10 +70,15 @@ func RunTakes(ctx context.Context, in *os.File, out io.Writer, cfg config.Config
 		if !m.listen || ctx.Err() != nil {
 			return nil
 		}
-		m.listen = false
+		opts := TakeOptions{Blind: m.blind, Match: m.match, Edit: m.edit}
+		m.listen, m.edit = false, false
 		err = m.session.Check(ctx, cfg)
 		if err == nil {
-			err = play(m.session, m.blind, m.match)
+			err = play(m.session, opts)
+			if err == nil && opts.Edit {
+				// A save can change the Rig list and invalidate the rendered A.
+				err = m.scan()
+			}
 		}
 		if errors.Is(err, errTerminalDisconnected) {
 			return err
@@ -211,8 +219,11 @@ func (m takePicker) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if err := m.scan(); err != nil {
 				m.fail(err)
 			}
+		case k == "e" && !m.blind && m.session.Rigs[0] != nil && m.session.Rigs[1] == nil:
+			m.listen, m.edit = true, true
+			return m, tea.Quit
 		case k == "p" && m.session.Rigs[0] != nil:
-			m.listen = true
+			m.listen, m.edit = true, false
 			return m, tea.Quit
 		case k == "b" && m.session.Rigs[1] != nil:
 			m.blind = !m.blind
@@ -347,7 +358,9 @@ func (m takePicker) compactRows() []string {
 }
 
 func (m takePicker) appendStatus(lines []string) []string {
-	if m.session.Rigs[0] != nil {
+	if m.session.Rigs[0] != nil && m.session.Rigs[1] == nil {
+		lines = append(lines, "p Open muted · e Edit A muted · q Quit")
+	} else if m.session.Rigs[0] != nil {
 		lines = append(lines, "p Open muted playback · q Quit")
 	}
 	if m.session.Rigs[1] != nil {

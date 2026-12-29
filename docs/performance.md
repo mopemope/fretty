@@ -8,7 +8,7 @@ Start [Rig playback with the Library](rig.md#files-and-playback) using a saved R
 2. Return with Esc. Adjust the sound for rhythm and lead, then store **B** and **C** the same way. To replace a scene, press **y** to confirm before typing its name. Every song using that slot will recall the replacement.
 3. From Amp or Play, press **F7**, **F8** or **F9** for A, B or C, or use Enter in Scenes. The star marks the first matching sound. The unused side of [Gain A/B](amp.md#gain-ab) does not affect the match. Immediately after a recall changes the sound, **Ctrl+Z** undoes that sound change. A live gain increase during undo can require a second press. Undo cannot recover an overwritten or deleted scene.
 
-A scene stores the active input and output gains, each amp’s active GAIN and level trim, Presence, Resonance, gate, pitch, master EQ, stage gains, bypass, EQ, Mix, Compressor, Chorus and Digital Delay. Recalling a scene keeps the other side of Gain A/B intact, even for scenes saved by older versions. When loading a different Rig, the other side comes from that Rig. Switching scenes on the same Rig reuses the running processor. Check levels before live use. If automatic input trim blocks a change, mute and retry.
+A scene stores the active input and output gains, each amp’s active GAIN and level trim, Presence, Resonance, gate, pitch, master EQ, stage gains, bypass, EQ, Mix, Compressor, Drive, Chorus, Digital Delay and Tremolo. Recalling a scene keeps the other side of Gain A/B intact, even for scenes saved by older versions. When loading a different Rig, the other side comes from that Rig. Switching scenes on the same Rig reuses the running processor. Check levels before live use. Mute before switching automatic input trim or changing Drive together with input gain, output gain, stage gain or compressor Makeup. These combinations can cause a brief volume spike during a live change.
 
 To change models, stage order or routing, save and scan a new Rig first. Use Delete and confirm to clear a scene after removing it from any songs.
 
@@ -71,6 +71,21 @@ Each song uses its saved Rig, scene gains and effects, and BPM for synced delay.
 Read the integrated loudness (LUFS), true peak (dBTP) and clipped sample counts (left/right). **Δ prev** compares loudness with the immediately preceding song. **Trim** suggests attenuation to match measurable songs while keeping their true peaks at or below full scale. A missing reading, including loudness for input shorter than 400 ms, appears as `n/a`. The check never changes gains, files or assignments.
 
 **ERROR** flags a reference or processing failure, **SILENT** means both channels stayed silent, **CLIP** means a sample reached full scale and **PEAK** means only the interpolated peak exceeded full scale. Each gives exit status 1 after checking the remaining songs. Measurements cover the input duration at 1x with fresh processor state and no device room effect. Check live switching, effect tails and actual playing levels separately.
+
+### Rehearse transitions offline
+
+```sh
+fretty show check --all --sound --transitions --wrap
+fretty show check --transitions --probe --oversample auto
+```
+
+Use `--transitions` to check each adjacent pair of songs by number. Add `--wrap` to include the last song back to the first. The check uses the saved Show and opens no device. The default is 1× without a timing probe. With `--dir` alone it assumes 128 frames at 48 kHz. Supply the same `--file` as on stage to include your block size, input reference and room setting.
+
+- **Scene in place** uses a scene on the same pinned Rig and chain. **Mute before scene** flags an automatic NAM trim switch or a combined Drive and gain change. Returning to the saved Rig sound without a scene requires a reload even for the same Rig.
+- **Reload** with matching factor and processing delay is a fade candidate. **Muted restart** means the delays or factors differ or the pair exceeded the measured budget. **Unavailable** indicates an error such as a broken reference. Check the song rows and repair the affected Rig or scene.
+- **prepare** measures the offline preparation of the destination, including single-Rig factor selection. **warmup** is input history in samples. Neither includes device restart time. The 20 ms fade is only the overlap after warmup.
+
+`--probe` runs an isolated CPU test with the live fade budget. Add `--oversample 1|2|4|auto` to match the live request. Reload and muted restart rows show the applied factors and additional delays in samples, including any fallback. The separate `--sound` level report stays at 1×. A probe may take time, varies with system load and never grants permission for a future switch. Live playback checks recording, unsaved edits, bypass and rhythm again. When rhythm must continue and a fade is unavailable the current Rig stays active.
 
 ## Transfer a Show
 

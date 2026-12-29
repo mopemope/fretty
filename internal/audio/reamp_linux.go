@@ -19,8 +19,25 @@ import (
 	"github.com/mopemope/fretty/internal/tui"
 )
 
-func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comparison, error) {
+func readReampDI(cfg config.Config) ([]float32, error) {
+	if cfg.ReampTailMS < 0 || cfg.ReampTailMS > toneplan.MaxTailMS {
+		return nil, fmt.Errorf("Invalid DI tail")
+	}
 	dry, err := dsp.ReadDI(cfg.ReampDI)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.ReampTailMS > 0 {
+		if len(dry) < 480 && cfg.Compare == [2]string{} {
+			return nil, fmt.Errorf("Use at least 10 ms of DI audio")
+		}
+		dry = append(dry, make([]float32, cfg.ReampTailMS*48)...)
+	}
+	return dry, nil
+}
+
+func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comparison, error) {
+	dry, err := readReampDI(cfg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -32,16 +49,41 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 		}
 		count = 1
 	}
-	var tracks [2][2][]float32
-	var rows [2]toneplan.Comparison
+	paths := c.Names[:count]
+	for _, extra := range cfg.TournamentExtra {
+		if extra == "" {
+			break
+		}
+		if !c.Blind || !c.Loudness {
+			return nil, nil, fmt.Errorf("Invalid blind tournament")
+		}
+		paths = append(paths, extra)
+	}
+	tracks := make([][2][]float32, len(paths))
+	rows := make([]toneplan.Comparison, len(paths))
+	var entrants []os.FileInfo
 	bpm := cfg.ReampBPM
-	for i, path := range c.Names[:count] {
+	for i, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
 		p, err := cfg.LoadRig(path)
 		if err != nil {
 			return nil, nil, err
+		}
+		if len(paths) > 2 {
+			// LoadRig resolves bare names against RigDir and explicit
+			// relative paths against the working directory.
+			info, err := os.Stat(p.RigPath)
+			if err != nil {
+				return nil, nil, err
+			}
+			for j, other := range entrants {
+				if os.SameFile(other, info) {
+					return nil, nil, fmt.Errorf("Entries %d and %d refer to the same Rig file", j+1, i+1)
+				}
+			}
+			entrants = append(entrants, info)
 		}
 		if d := p.Rig.FX.Delay; bpm == 0 && d.Enabled && d.Sync != "" {
 			click, err := library.LoadClick(cfg.OutputDB)
@@ -59,7 +101,22 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 		bpm = 120
 	}
 	c.BPM = bpm
-	return finishReamp(c, tracks, rows, count)
+	if len(paths) > 2 {
+		toneplan.MatchLoudness(rows)
+		for i, row := range rows {
+			if row.Trim == nil {
+				return nil, nil, fmt.Errorf("Cannot match LUFS for Rig %d: use at least 400 ms of audible input", i+1)
+			}
+			toneplan.ScaleLoop(tracks[i], math.Pow(10, *row.Trim/20))
+		}
+		c.StartTournament(paths, tracks)
+		return func(r *route) malgo.DataProc { return stereoComparison(r, c, [2][2][]float32{}) }, c, nil
+	}
+	var pair [2][2][]float32
+	var measurements [2]toneplan.Comparison
+	copy(pair[:], tracks)
+	copy(measurements[:], rows)
+	return finishReamp(c, pair, measurements, count)
 }
 
 // RunReamp only consumes previously measured buffers. No capture, MIDI,
@@ -98,25 +155,10 @@ func selectedReamp(s toneplan.Reamp, blind, match bool) (riffSource, *tui.Compar
 }
 
 func finishReamp(c *tui.Comparison, tracks [2][2][]float32, rows [2]toneplan.Comparison, count int) (riffSource, *tui.Comparison, error) {
-	peak := max(1, rows[0].TruePeak, rows[1].TruePeak)
-	c.TrimDB = 20 * math.Log10(1/peak)
-	if c.Loudness {
-		toneplan.MatchLoudness(rows[:])
-	}
-	for i, row := range rows[:count] {
-		gain := 1 / peak
-		if c.Loudness {
-			if row.Trim == nil {
-				return nil, nil, fmt.Errorf("Cannot match LUFS: use at least 400 ms of audible input")
-			}
-			c.MatchDB[i] = *row.Trim
-			gain = math.Pow(10, *row.Trim/20)
-		}
-		for _, channel := range tracks[i] {
-			for j, x := range channel {
-				channel[j] = float32(float64(x) * gain)
-			}
-		}
+	var err error
+	c.TrimDB, c.MatchDB, err = toneplan.TrimLoops(tracks, rows, c.Loudness)
+	if err != nil {
+		return nil, nil, err
 	}
 	if count == 1 {
 		tracks[1] = tracks[0]
@@ -136,4 +178,16 @@ func finishReamp(c *tui.Comparison, tracks [2][2][]float32, rows [2]toneplan.Com
 		c.VoteA = toneplan.BlindVote(tracks)
 	}
 	return func(r *route) malgo.DataProc { return stereoComparison(r, c, tracks) }, c, nil
+}
+
+// RunDIEditor reuses a checked picker snapshot without reopening the WAV.
+func RunDIEditor(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, s toneplan.Reamp) error {
+	preset, dry, err := s.EditSource()
+	if err != nil {
+		return err
+	}
+	cfg.Preset, cfg.Riff, cfg.ReampDI = preset, true, s.Pair.DI.Path
+	click := library.DefaultClick(cfg.OutputDB)
+	click.BPM = s.BPM
+	return runAmp(ctx, cfg, in, w, nil, nil, open, &click, dry)
 }

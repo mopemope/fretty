@@ -13,6 +13,7 @@ import (
 type Comparison struct {
 	Measurement
 	Factor, Delay int
+	Tail          *Tail
 	DifferenceDB  *float64
 	bands         [3]float64
 }
@@ -26,6 +27,12 @@ func CompareRig(p config.Preset, dry []float32, device *float64, factors []int) 
 }
 
 func CompareRigAtTempo(p config.Preset, dry []float32, device *float64, factors []int, bpm int) ([]Comparison, error) {
+	return CompareRigWithTail(p, dry, device, factors, bpm, 0)
+}
+
+// CompareRigWithTail keeps matching and factor differences on the original
+// DI interval. Later echoes are measured separately, even after a pause.
+func CompareRigWithTail(p config.Preset, dry []float32, device *float64, factors []int, bpm, tailMS int) ([]Comparison, error) {
 	if bpm < dsp.MinBPM || bpm > dsp.MaxBPM {
 		return nil, fmt.Errorf("Invalid comparison tempo")
 	}
@@ -47,23 +54,12 @@ func CompareRigAtTempo(p config.Preset, dry []float32, device *float64, factors 
 			}
 			return nil, fmt.Errorf("Cannot use %dx without a NAM", factor)
 		}
-		m.SetDelayTempo(bpm)
-		m.SetGains(p.InputDB, p.OutputDB)
-		m.ApplyAutoNAM(device)
-		m.SetMuted(false)
-		out, err := alignedRender(context.Background(), m, dry)
+		render, err := measureRender(context.Background(), m, p, dry, device, bpm, tailMS)
 		if err != nil {
 			return nil, fmt.Errorf("%dx: %w", factor, err)
 		}
-		var stats stereoStats
-		stats.add(out[0], out[1])
-		row := Comparison{Measurement: stats.result(), Factor: factor, Delay: m.OversampleDelay()}
-		if row.Code == "non_finite" {
-			return nil, fmt.Errorf("%dx: non-finite output", factor)
-		}
-		var meter levelMeter
-		meter.add(out[0], out[1])
-		row.LUFS, row.TruePeak = meter.finish()
+		row := render.Comparison
+		out := stereo{render.Audio[0][:len(dry)], render.Audio[1][:len(dry)]}
 		if len(results) > 0 {
 			row.DifferenceDB = difference(prev, out)
 		}
@@ -74,8 +70,12 @@ func CompareRigAtTempo(p config.Preset, dry []float32, device *float64, factors 
 }
 
 func alignedRender(ctx context.Context, m *dsp.Mono, dry []float32) (stereo, error) {
+	return alignedRenderTail(ctx, m, dry, 0)
+}
+
+func alignedRenderTail(ctx context.Context, m *dsp.Mono, dry []float32, tailFrames int) (stereo, error) {
 	delay := m.OversampleDelay()
-	frames := len(dry) + delay
+	frames := len(dry) + tailFrames + delay
 	l, r := make([]float32, frames), make([]float32, frames)
 	// Flush the fixed delay with silence so even the last input is compared.
 	for i := 0; i < frames; i += 128 {
@@ -174,4 +174,39 @@ func renderPinnedLoop(ctx context.Context, p config.Preset, dry []float32, devic
 	}
 	row.Factor = 1
 	return out, row, nil
+}
+
+// TrimLoops attenuates one or two private stereo renders in place.
+// With matching disabled both sides use the same true-peak attenuation.
+func TrimLoops(tracks [2][2][]float32, rows [2]Comparison, match bool) (common float64, trims [2]float64, err error) {
+	count := 2
+	if len(tracks[1][0]) == 0 {
+		count = 1
+	}
+	peak := max(1, rows[0].TruePeak, rows[1].TruePeak)
+	common = 20 * math.Log10(1/peak)
+	if match {
+		MatchLoudness(rows[:])
+	}
+	for i, row := range rows[:count] {
+		gain := 1 / peak
+		if match {
+			if row.Trim == nil {
+				return 0, trims, fmt.Errorf("Cannot match LUFS: use at least 400 ms of audible input")
+			}
+			trims[i] = *row.Trim
+			gain = math.Pow(10, *row.Trim/20)
+		}
+		ScaleLoop(tracks[i], gain)
+	}
+	return common, trims, nil
+}
+
+// ScaleLoop applies a measured linear gain to a private stereo render.
+func ScaleLoop(track [2][]float32, gain float64) {
+	for _, channel := range track {
+		for j, x := range channel {
+			channel[j] = float32(float64(x) * gain)
+		}
+	}
 }

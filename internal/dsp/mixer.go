@@ -109,9 +109,15 @@ func (m *branchMixer) process(left, right []float32) bool {
 	return true
 }
 
-// WarmupSamples is the input history to fill before fading into a fresh Rig.
+// WarmupSamples includes the first repeat for full playback preflight.
 // Count each branch together with its own delay, including auto alignment.
-func (m *Mono) WarmupSamples() int {
+func (m *Mono) WarmupSamples() int { return m.warmupSamples(false) }
+
+// SwitchWarmupSamples lets an opted-in POST echo fill during playback. Keep
+// all upstream history, including the complete dry path and chorus taps.
+func (m *Mono) SwitchWarmupSamples() int { return m.warmupSamples(true) }
+
+func (m *Mono) warmupSamples(switching bool) int {
 	if m.chain == nil {
 		return 0
 	}
@@ -121,7 +127,11 @@ func (m *Mono) WarmupSamples() int {
 		if p.shift != nil {
 			n = pitchHistory
 		}
-		n += p.FX.warmup(m.DelayTempo())
+		fx := p.FX
+		if d := fx.Delay; switching && d.quickSwitch() {
+			fx.Delay.Enabled = false
+		}
+		n += fx.warmup(m.DelayTempo())
 		for i := range m.chain.stages {
 			s := &m.chain.stages[i]
 			if s.cabWait == 0 || p.Blocks[i].Bypass || p.Blocks[i].Mix == 0 {

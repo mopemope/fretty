@@ -87,6 +87,68 @@ func TestMIDIUnavailableNotice(t *testing.T) {
 	}
 }
 
+func TestMIDIAmpAndDepth(t *testing.T) {
+	p, s := midiPresets(t)
+	s.Show.Bindings = []library.Binding{{Action: "Amp Gain", CC: 32, Low: -12, High: 6}, {Action: "Chorus Depth", CC: 33, High: 100}}
+	before := p.controls.Settings()
+	before.FX = before.FX.WithDefaults()
+	before.FX.Chorus.Enabled = true
+	if err := p.controls.UpdateLiveEffects(before); err != nil {
+		t.Fatal(err)
+	}
+	in, out := p.input, p.output
+	for _, v := range []byte{127, 64, 0} {
+		applyPackMessage(&p, midiEvent{number: 32, value: v})
+		applyPackMessage(&p, midiEvent{number: 33, value: v})
+		want := before
+		want.Blocks[0].AmpGain.DB = -12 + (int(v)*18+63)/127
+		want.FX.Chorus.Depth = (100*int(v) + 63) / 127
+		if got := p.controls.Settings(); got != want || p.input != in || p.output != out || !p.muted {
+			t.Fatal(v, got.Blocks[0].AmpGain, got.FX.Chorus)
+		}
+	}
+}
+
+func TestMIDIMixPedals(t *testing.T) {
+	p, s := midiPresets(t)
+	for _, action := range []string{"Delay Mix", "Chorus Mix"} {
+		b, _ := s.Show.Binding(action)
+		if b.Low != 0 || b.High != 50 {
+			t.Fatal(b)
+		}
+		b.Low, b.High, b.CC = 10, 80, 31
+		s.Show.Bindings = []library.Binding{b}
+		send := func(value byte) { applyPackMessage(&p, midiEvent{number: 31, value: value}) }
+		send(127)
+		before := p.controls.Settings()
+		if before.FX != (dsp.FX{}) {
+			t.Fatal("enabled bypassed effect")
+		}
+		edit := before
+		edit.FX = edit.FX.WithDefaults()
+		edit.FX.Delay.Enabled, edit.FX.Chorus.Enabled = true, true
+		if err := p.controls.UpdateLiveEffects(edit); err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range []byte{0, 1, 63, 64, 126, 127, 0} {
+			send(v)
+			want := edit.FX
+			mix := float32(1270+70*int(v)) / 12700
+			if action == "Delay Mix" {
+				want.Delay.Mix = mix
+			} else {
+				want.Chorus.Mix = mix
+			}
+			if got := p.controls.Settings().FX; got != want || !p.muted {
+				t.Fatal(action, v, got, want)
+			}
+		}
+		if err := p.controls.UpdateLiveEffects(before); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestMIDIHelpSearch(t *testing.T) {
 	p, s := midiPresets(t)
 	s.Show.Bindings = []library.Binding{{Action: "Delay", CC: 30}}
@@ -262,7 +324,7 @@ func TestMIDILatestPreset(t *testing.T) {
 func TestMIDICancelInFlight(t *testing.T) {
 	p, s := midiPresets(t)
 	started := make(chan struct{})
-	s.PreparePlayback = func(ctx context.Context, q config.Preset) (*library.Ready, error) {
+	s.PreparePlayback = func(ctx context.Context, q config.Preset, _ int) (*library.Ready, error) {
 		if q.Name == "a" {
 			close(started)
 			select {

@@ -362,14 +362,20 @@ func ReadReferenceWithDigest(path string) ([][]float32, [32]byte, error) {
 // ReadDI accepts an explicitly selected dry guitar take. Reject stereo
 // (including final mix recordings) rather than guessing a capture channel.
 func ReadDI(path string) ([]float32, error) {
+	dry, _, err := ReadDIWithDigest(path)
+	return dry, err
+}
+
+// ReadDIWithDigest hashes the exact bytes decoded for an offline render.
+func ReadDIWithDigest(path string) ([]float32, [32]byte, error) {
 	const frames = 30 * 48000
 	data, err := readAsset(path, 4*frames+65536, errors.New("Dry WAV too large (30 seconds maximum)"))
 	if err != nil {
-		return nil, err
+		return nil, [32]byte{}, err
 	}
 	channels, err := decodeSamples(data, frames, true)
 	if err != nil || len(channels) != 1 {
-		return nil, errors.New("Use a 48 kHz mono dry WAV up to 30 seconds (PCM16, PCM24 or float32)")
+		return nil, [32]byte{}, errors.New("Use a 48 kHz mono dry WAV up to 30 seconds (PCM16, PCM24 or float32)")
 	}
-	return channels[0], nil
+	return channels[0], sha256.Sum256(data), nil
 }

@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -327,6 +329,27 @@ func TestSceneInvalidBankDoesNotAdvance(t *testing.T) {
 	}
 }
 
+func TestMIDILearnShiftedPlus(t *testing.T) {
+	p, s := showPanel(t)
+	showKeys(&p, tea.KeyF6, tea.KeyTab, tea.KeyTab)
+	for _, action := range []string{"Delay Mix", "Chorus Mix", "Chorus Depth", "Amp Gain"} {
+		p.show.row = slices.Index(learnActions, action)
+		if p.show.row < 0 {
+			t.Fatal("missing action", action)
+		}
+		b, _ := s.Show.Binding(action)
+		b.CC = 30
+		s.Show.Bindings = []library.Binding{b}
+		for _, code := range []rune{';', '='} {
+			applyPackMessage(&p, tea.KeyPressMsg{Code: code, Mod: tea.ModShift, Text: "+"})
+			b.High++
+			if got, _ := s.Show.Binding(action); got != b {
+				t.Fatalf("%s Shift+%c: got %+v, want %+v", action, code, got, b)
+			}
+		}
+	}
+}
+
 func TestMIDILearn(t *testing.T) {
 	p, s := showPanel(t)
 	midi := func(n, v byte) { applyPackMessage(&p, midiEvent{number: n, value: v, channel: 1}) }
@@ -572,11 +595,36 @@ func TestSongPedalReleaseWhileNaming(t *testing.T) {
 	}
 }
 
+func TestDriveSceneBeforeGainMemory(t *testing.T) {
+	p, _ := showPanel(t)
+	p.otherInput, p.otherOutput = 1, 11
+	showKeys(&p, 'u')
+	e := p.controls.Settings()
+	e.FX.Drive = dsp.Drive{Enabled: true, GainDB: 30, ToneHz: 16000, Mix: 100}
+	if err := p.controls.UpdateLiveEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	before := p.ampState()
+	showKeys(&p, 'a')
+	if p.ampState() != before || !strings.Contains(p.saveNotice, "Mute") {
+		t.Fatal("pending Drive edit allowed Gain A/B", p.saveNotice)
+	}
+	showKeys(&p, 'm', 'a')
+	if p.input != 1 || p.output != 11 {
+		t.Fatal("muted swap")
+	}
+}
+
 func TestSongLiveHandoff(t *testing.T) {
 	p, s := showPanel(t)
 	showKeys(&p, tea.KeyF6, 's', 'a', tea.KeyEnter, tea.KeyTab, 'a', 'x', tea.KeyEnter, tea.KeyRight, tea.KeyEsc)
 	_, live := livePanel(t, true)
-	s.Evaluate = live.Evaluate
+	s.Evaluate = func(ctx context.Context, from config.Preset, next *library.Ready) (*library.Fade, error) {
+		if bpm := next.Mono.DelayTempo(); bpm != 121 {
+			t.Errorf("tempo at admission = %d, want next song's 121", bpm)
+		}
+		return live.Evaluate(ctx, from, next)
+	}
 	s.Show.Bindings = []library.Binding{{Action: "Next song", CC: 40, Toggle: true}}
 	other, _ := testLibrary(t)
 	other.attachLibrary(s, other.rigSource)

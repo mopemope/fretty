@@ -24,6 +24,10 @@ func (p panel) insertPeaks(page int) dsp.Peaks {
 		return v.Delay
 	case compressorPage:
 		return v.Compressor
+	case drivePage:
+		return v.Drive
+	case tremoloPage:
+		return v.Tremolo
 	default:
 		return v.Chorus
 	}
@@ -41,7 +45,7 @@ func peakDB(v float32) string {
 }
 
 func (p panel) fxLevelLine(f dsp.FX, w int) string {
-	enabled := [...]bool{f.Delay.Enabled, f.Compressor.Enabled, f.Chorus.Enabled}
+	enabled := fxEnabled(f)
 	if !enabled[p.page-delayPage] || !p.showFXLevels() || p.meterModeChanged {
 		return ""
 	}

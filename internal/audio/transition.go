@@ -49,7 +49,7 @@ func (r *route) candidate(next *dsp.Mono) *transition {
 	next.ApplyAutoNAM(r.autoNAMDBu)
 	next.InheritDelayTempo(&r.active.Load().Controls)
 	n := len(r.scratch)
-	return &transition{next: next, pos: -next.WarmupSamples(), work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
+	return &transition{next: next, pos: -next.SwitchWarmupSamples(), work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
 }
 
 // evaluate never processes a live Mono or the candidate that will be played.
@@ -57,14 +57,8 @@ func (r *route) candidate(next *dsp.Mono) *transition {
 func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.Ready) (*library.Fade, error) {
 	trace := traceFrom(ctx)
 	old := r.active.Load()
-	// The active path cannot acquire additional delay mid-stream.
-	if old.OversampleDelay() != next.Mono.OversampleDelay() {
-		trace.decision("delay_mismatch")
-		return nil, nil
-	}
-	// 2x and 4x add the same delay, but have different processing costs.
-	if old.OversampleFactor() != next.Mono.OversampleFactor() {
-		trace.decision("factor_mismatch")
+	if mismatch := transitionMismatch(old.OversampleDelay(), old.OversampleFactor(), next.Mono.OversampleDelay(), next.Mono.OversampleFactor()); mismatch != "" {
+		trace.decision(mismatch)
 		return nil, nil
 	}
 	if old.Bypassed() || next.Mono.Bypassed() {
@@ -76,7 +70,7 @@ func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.
 		return nil, nil
 	}
 	builder := new(dsp.RigBuilder)
-	result, err := r.withinBudget(ctx, from, next.Preset, builder)
+	result, err := r.withinBudget(ctx, from, next.Preset, next.Mono.DelayTempoOr(old.DelayTempo()), builder)
 	if err != nil || result != admitted {
 		switch {
 		case err != nil:
@@ -149,7 +143,7 @@ func (b *fadeBudget) accept(elapsed time.Duration) bool {
 	return elapsed <= b.period && b.slow <= budgetBlocks/100
 }
 
-func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builder *dsp.RigBuilder) (admission, error) {
+func (r *route) withinBudget(ctx context.Context, from, to config.Preset, nextBPM int, builder *dsp.RigBuilder) (admission, error) {
 	n := len(r.scratch)
 	active := r.active.Load()
 	if !config.ValidBlockFrames(n) {
@@ -184,10 +178,10 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 		return unassessed, nil
 	}
 	if r.room != nil {
-		probe.room = newRoom(r.room.mix)
+		probe.room = timedRoom(r.room.mix, r.room.decayMS, len(r.room.pre)/48)
 	}
 	probe.configureAutoNAM(r.autoNAMDBu)
-	a.ProbeRhythm(&r.active.Load().Controls)
+	setProbeTempos(active, a, b, nextBPM)
 	pass, err := probe.measureBudget(ctx, b, r.halted)
 	if err != nil || ctx.Err() != nil || r.halted() {
 		return unassessed, err
@@ -196,6 +190,13 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 		return overBudget, nil
 	}
 	return admitted, nil
+}
+
+// A keeps the current rhythm. B needs the destination's actual synced
+// delay taps even if Quick Switch shortens the live handoff.
+func setProbeTempos(active, a, b *dsp.Mono, nextBPM int) {
+	a.ProbeRhythm(&active.Controls)
+	b.SetDelayTempo(nextBPM)
 }
 
 // Measure an isolated route. A nil second processor measures steady playback.
@@ -260,7 +261,8 @@ func (probe *route) runBudget(ctx context.Context, b *dsp.Mono, halted func() bo
 	if b != nil {
 		b.SetMuted(false)
 		c = probe.candidate(b)
-		warmup = max(warmup, -c.pos)
+		// Always exercise the delayed taps before measuring admission.
+		warmup = max(warmup, b.WarmupSamples())
 		probe.pending.Store(c)
 	}
 	in, out := make([]byte, n*probe.channels*4), make([]byte, n*8)

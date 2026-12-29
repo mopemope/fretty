@@ -21,6 +21,7 @@ const (
 	DefaultSampleRateHz = 48000
 	DefaultBlockFrames  = 128
 	DefaultInputChannel = 0
+	MaxTournamentRigs   = 8
 )
 
 // AssetDirs holds independent bases for Rig references.
@@ -41,11 +42,14 @@ type MIDIOutput struct {
 }
 
 type Config struct {
+	TournamentExtra [MaxTournamentRigs - 2]string `json:"-"` // Additional CLI Rigs after Compare, in argument order.
+
 	MIDIOutput        MIDIOutput `json:"-"`
 	directoryValues   [4]string
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
 	Oversample        string    `json:"-"` // CLI-only request, subject to the playback budget.
 	Compare           [2]string // CLI-only NAM files or saved Rigs for playback-only comparison.
+	ReampTailMS       int       `json:"-"`
 	ReampBPM          int       `json:"-"`
 	ReampDI           string    `json:"-"`
 	MatchLoudness     bool      `json:"-"`
@@ -66,25 +70,31 @@ type Config struct {
 	Preset
 }
 
+const DefaultRoomDecayMS = 600
+
 type Audio struct {
-	InputDevice  string
-	OutputDevice string
-	InputChannel int
-	SampleRateHz int
-	BlockFrames  int
-	RoomPercent  int
-	AutoNAMDBu   *float64
+	RoomDecayMS    int
+	RoomPreDelayMS int
+	InputDevice    string
+	OutputDevice   string
+	InputChannel   int
+	SampleRateHz   int
+	BlockFrames    int
+	RoomPercent    int
+	AutoNAMDBu     *float64
 }
 
 // A nil pointer represents a missing or null required field.
 type fileAudio struct {
-	InputDevice  *string   `json:"input_device"`
-	OutputDevice *string   `json:"output_device"`
-	InputChannel *int      `json:"input_channel"`
-	SampleRateHz *int      `json:"sample_rate_hz"`
-	BlockFrames  *int      `json:"block_frames"`
-	RoomPercent  *int      `json:"room_percent"`
-	AutoNAMDBu   **float64 `json:"auto_nam_dbu"`
+	RoomDecayMS    *int      `json:"room_decay_ms"`
+	RoomPreDelayMS *int      `json:"room_pre_delay_ms"`
+	InputDevice    *string   `json:"input_device"`
+	OutputDevice   *string   `json:"output_device"`
+	InputChannel   *int      `json:"input_channel"`
+	SampleRateHz   *int      `json:"sample_rate_hz"`
+	BlockFrames    *int      `json:"block_frames"`
+	RoomPercent    *int      `json:"room_percent"`
+	AutoNAMDBu     **float64 `json:"auto_nam_dbu"`
 }
 
 type fileConfig struct {
@@ -218,7 +228,7 @@ func loadConfig(path string) (Config, []byte, error) {
 	raw := fileConfig{
 		// Omission keeps the room dry and calibration disabled. Explicit null
 		// is invalid, and 0 dBu is a valid full-scale reference.
-		Audio:     &fileAudio{RoomPercent: new(int), AutoNAMDBu: new(*float64)},
+		Audio:     &fileAudio{RoomPercent: new(int), RoomDecayMS: new(DefaultRoomDecayMS), RoomPreDelayMS: new(int), AutoNAMDBu: new(*float64)},
 		ModelFile: new(string), ModelDir: new(string), IRDir: new(string),
 		PresetDir: new(string), RigDir: new(string),
 	}
@@ -265,6 +275,12 @@ func (raw fileConfig) validate(path string) (Config, error) {
 	if a.BlockFrames == nil {
 		return Config{}, errors.New("Missing audio.block_frames")
 	}
+	if a.RoomDecayMS == nil || *a.RoomDecayMS < 100 || *a.RoomDecayMS > 4000 {
+		return Config{}, errors.New("Set audio.room_decay_ms between 100 and 4000")
+	}
+	if a.RoomPreDelayMS == nil || *a.RoomPreDelayMS < 0 || *a.RoomPreDelayMS > 150 {
+		return Config{}, errors.New("Set audio.room_pre_delay_ms between 0 and 150")
+	}
 	if a.RoomPercent == nil || *a.RoomPercent < 0 || *a.RoomPercent > 100 {
 		return Config{}, errors.New("Set audio.room_percent between 0 and 100")
 	}
@@ -297,13 +313,15 @@ func (raw fileConfig) validate(path string) (Config, error) {
 		AssetDirs:     AssetDirs{ModelDir: *raw.ModelDir, IRDir: *raw.IRDir},
 		SchemaVersion: *raw.SchemaVersion,
 		Audio: Audio{
-			InputDevice:  *a.InputDevice,
-			OutputDevice: *a.OutputDevice,
-			InputChannel: *a.InputChannel,
-			SampleRateHz: *a.SampleRateHz,
-			BlockFrames:  *a.BlockFrames,
-			RoomPercent:  *a.RoomPercent,
-			AutoNAMDBu:   *a.AutoNAMDBu,
+			InputDevice:    *a.InputDevice,
+			OutputDevice:   *a.OutputDevice,
+			InputChannel:   *a.InputChannel,
+			SampleRateHz:   *a.SampleRateHz,
+			BlockFrames:    *a.BlockFrames,
+			RoomPercent:    *a.RoomPercent,
+			RoomDecayMS:    *a.RoomDecayMS,
+			RoomPreDelayMS: *a.RoomPreDelayMS,
+			AutoNAMDBu:     *a.AutoNAMDBu,
 		},
 		Preset: Preset{ModelFile: *raw.ModelFile},
 	}, nil

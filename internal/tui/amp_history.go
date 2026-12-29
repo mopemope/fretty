@@ -80,6 +80,11 @@ func (a *ampState) raisesGain(b *ampState) bool {
 		}
 		return c.Makeup
 	}
+	xDrive, yDrive := a.edit.FX.Drive, b.edit.FX.Drive
+	// Clipping, filtering and dry blend make the peak change signal-dependent.
+	if xDrive != yDrive && (xDrive.Enabled || yDrive.Enabled) {
+		return true
+	}
 	if makeup(b.edit.FX.Compressor) > makeup(a.edit.FX.Compressor)+1 {
 		return true
 	}
@@ -149,10 +154,13 @@ func (p *panel) applyHistory(key string) {
 		}
 	}
 	if gainsChanged {
-		p.input, p.output = target.input, target.output
 		if !joint {
-			p.publishGains()
+			if err := p.setGains(target.input, target.output); err != nil {
+				h.notice = err.Error()
+				return
+			}
 		}
+		p.input, p.output = target.input, target.output
 	}
 	p.pairs = target.pairs
 	p.otherInput, p.otherOutput, p.memoryB = target.otherInput, target.otherOutput, target.memoryB
@@ -190,6 +198,10 @@ func (a *ampState) changeLabel(b *ampState) string {
 		return "Digital Delay"
 	case x.FX.Compressor != y.FX.Compressor:
 		return "Compressor"
+	case x.FX.Tremolo != y.FX.Tremolo:
+		return "Tremolo"
+	case x.FX.Drive != y.FX.Drive:
+		return "Drive"
 	case x.FX.Chorus != y.FX.Chorus:
 		return "Chorus"
 	case x.Pitch != y.Pitch:

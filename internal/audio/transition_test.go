@@ -176,7 +176,7 @@ func BenchmarkTransitionAdmission(b *testing.B) {
 			}
 			count := 0
 			for b.Loop() {
-				pass, err := r.withinBudget(b.Context(), preset, preset, new(dsp.RigBuilder))
+				pass, err := r.withinBudget(b.Context(), preset, preset, 0, new(dsp.RigBuilder))
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -344,6 +344,73 @@ func TestTransitionYieldCancellation(t *testing.T) {
 	}
 }
 
+func TestTransitionQuickSwitch(t *testing.T) {
+	spec := stereoRig(t, 1, 1)
+	spec.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Sync: "1/8.", Mix: 1, KeepDry: true, QuickSwitch: true}
+	r, _ := newBypassRoute(1, 0, 128)
+	old := r.active.Load()
+	old.SetMuted(false)
+	old.SetDelayTempo(100)
+	next := prepared(t, spec)
+	poll := r.startFade(t.Context(), old, next)
+	const delay = 21600
+	if poll == nil || next.WarmupSamples() != delay || next.SwitchWarmupSamples() != 0 {
+		t.Fatal("wrong preflight or fade warmup")
+	}
+	r.pending.Load().deadline = time.Second
+	in := bytes.Repeat(pcm(.25), 128)
+	out := make([]byte, 128*8)
+	for i := 0; i < delay+128; i += 128 {
+		r.data(out, in, 128)
+		for j := range 128 {
+			want := float32(.25)
+			if i+j >= delay {
+				want = .5
+			}
+			if !bytes.Equal(out[j*8:(j+1)*8], pcm(want, want)) {
+				t.Fatal("gap or misplaced repeat", i+j)
+			}
+		}
+		if done, applied := poll(); done != (i+128 >= overlapSamples) || applied != done {
+			t.Fatal("ack", i)
+		}
+	}
+	spec.FX.Chorus = dsp.Chorus{Enabled: true, Rate: 1, Depth: 50, Mix: .5}
+	for _, flags := range [][3]bool{{true, true, true}, {false, false, true}, {false, true, false}, {false, true, true}} {
+		d := &spec.FX.Delay
+		d.Pre, d.KeepDry, d.QuickSwitch = flags[0], flags[1], flags[2]
+		m := prepared(t, spec)
+		diff := 0
+		if !d.Pre && d.KeepDry && d.QuickSwitch {
+			diff = d.Frames(120)
+		}
+		if m.WarmupSamples()-m.SwitchWarmupSamples() != diff || m.SwitchWarmupSamples() <= 0 {
+			t.Fatal(flags)
+		}
+	}
+}
+
+func TestTransitionProbeTempos(t *testing.T) {
+	spec := stereoRig(t, 1, 1)
+	spec.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Sync: "1/8", Mix: 1}
+	var active dsp.Mono
+	active.SetDelayTempo(240)
+	for _, tc := range []struct{ bpm, frames int }{{0, 6000}, {40, 36000}, {120, 12000}} {
+		var next dsp.Mono
+		next.SetDelayTempo(tc.bpm)
+		a, b := prepared(t, spec), prepared(t, spec)
+		probe, err := newRoute(1, 0, 128, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setProbeTempos(&active, a, b, next.DelayTempoOr(active.DelayTempo()))
+		probe.candidate(b)
+		if a.WarmupSamples() != 6000 || b.WarmupSamples() != tc.frames {
+			t.Fatal(tc.bpm, a.WarmupSamples(), b.WarmupSamples())
+		}
+	}
+}
+
 func TestTransitionSyncedDelay(t *testing.T) {
 	t.Run("inherit", func(t *testing.T) { checkTransitionTempo(t, 100, 0) })
 	t.Run("song", func(t *testing.T) { checkTransitionTempo(t, 150, 100) })
@@ -417,6 +484,67 @@ func TestBudgetStrum(t *testing.T) {
 					t.Fatal("strum position or channel", n, at)
 				}
 			}
+		}
+	}
+}
+
+func TestRehearse(t *testing.T) {
+	a := config.Audio{BlockFrames: 128, SampleRateHz: 48000}
+	spec := testRig(t, 1, 1)
+	ref := library.RigRef{File: "intro", Hash: "v1"}
+	s := library.SongCheck{Song: library.Song{Rig: ref, BPM: 90}, Preset: config.Preset{Rig: &spec}}
+	next := s
+	next.Rig.Hash = "v2"
+	next.Scene = 1
+	rows := Rehearse(t.Context(), []library.SongCheck{s, next}, a, nil, "1", false, true)
+	// This is an isolated timing probe. A busy runner may reject the fade.
+	if len(rows) != 1 || rows[0].Err != nil || rows[0].Factor != 1 || rows[0].NextFactor != 1 || rows[0].Reason != "admitted" && rows[0].Reason != "over_budget" {
+		t.Fatal(rows)
+	}
+	a.BlockFrames = 96
+	rows = Rehearse(t.Context(), []library.SongCheck{s, next}, a, nil, "auto", true, true)
+	if len(rows) != 2 || rows[0].Reason != "unassessed" || rows[1].Factor != 1 || rows[1].Delay != 0 || spec.Blocks[0].SHA256 != "" {
+		t.Fatal(rows)
+	}
+}
+
+func TestRehearseDriveGain(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	a := library.SongCheck{Song: library.Song{Rig: library.RigRef{File: "amp", Hash: "v1"}, BPM: 120, Scene: 1}, Preset: config.Preset{Rig: &spec}}
+	b := a
+	b.Scene = 2
+	b.Preset = library.Clone(a.Preset)
+	b.Preset.Rig.FX.Drive = dsp.Drive{Enabled: true, GainDB: 24, ToneHz: 8000, Mix: 100}
+	b.Preset.OutputDB = -18
+	rows := Rehearse(t.Context(), []library.SongCheck{a, b, b}, config.Audio{}, nil, "1", true, false)
+	if len(rows) != 3 || rows[0].Reason != "mute_drive" || rows[1].Reason != "scene" || rows[2].Reason != "mute_drive" {
+		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		if row.Err != nil {
+			t.Fatal(row.Err)
+		}
+	}
+}
+
+func TestRehearseSceneTrim(t *testing.T) {
+	spec := dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", Mix: 1, File: t.TempDir() + "/trim.nam"}}}
+	data := []byte(`{"metadata":{"input_level_dbu":15},"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[1]}`)
+	if err := os.WriteFile(spec.Blocks[0].File, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := library.SongCheck{Song: library.Song{Rig: library.RigRef{File: "test", Hash: "v1"}, BPM: 120, Scene: 1}, Preset: config.Preset{Rig: &spec}}
+	b := a
+	b.Scene = 2
+	b.Preset = library.Clone(a.Preset)
+	b.Preset.Rig.Blocks[0].InDB = 1
+	for _, tc := range []struct {
+		ref    *float64
+		reason string
+	}{{new(11.), "mute_scene"}, {nil, "scene"}} {
+		rows := Rehearse(t.Context(), []library.SongCheck{a, b, b}, config.Audio{AutoNAMDBu: tc.ref}, nil, "1", true, false)
+		if len(rows) != 3 || rows[0].Reason != tc.reason || rows[1].Reason != "scene" || rows[2].Reason != tc.reason {
+			t.Fatal(rows)
 		}
 	}
 }

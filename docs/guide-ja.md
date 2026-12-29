@@ -45,12 +45,18 @@
 1. **素材を選ぶ。** 通常の Amp で **Ctrl+F** を押すか、**o** で [My Tones](models.md#find-a-sound) を開いてから **/** を押します。検索を Enter で確定して一覧に戻り、選んだ音色を Enter で読み込みます。音が変わったらミュート状態とレベルを再確認します。
 2. **音量と音質を調整する。** ↑/↓ で INPUT または OUTPUT、**1〜5** で Gate、GAIN、Bass、Middle、Treble を選び、←/→ で調整します。Gate は **1** → Enter でオン・オフを切り替えます。**a** は [Gain A/B](amp.md#gain-ab)、**z** は[保存前の変更と元の音の比較](amp.md#compare-the-whole-tone)、**Shift+P** と **Shift+R** は [Presence と Resonance](amp.md#presence-and-resonance) です。[Gate の自動測定](playing.md#set-gate-from-your-playing)は **Ctrl+L** です。
 3. **経路を変える。** 対応する Amp では **p** でペダル、**n** でアンプ、**c** でキャビネットを選択。INPUT／OUTPUT で Enter を押すと [Chain](amp.md#chain)、**x** で各段の [Mix](amp.md#mix) を調整できます。**6 / 7 / 8** は順にペダル・アンプ・キャビネットのオンとオフを切り替えます。**b** は一時的な全体バイパスです。
-4. **FX を加える。** **F5** で [Delay・Compressor・Chorus](amp.md#digital-delay-compressor-and-chorus) を順に編集。編集画面では **a** でそのエフェクトの A/B を比較し、ミュート中に **f** で[プリセット](amp.md#fx-presets)を選べます。**Shift+B** はペダルボード、**Shift+T** はタップテンポです。
+4. **FX を加える。** **F5** で [Delay・Compressor・Chorus・Drive・Tremolo](amp.md#digital-delay-compressor-and-chorus) を順に編集。編集画面では **a** でそのエフェクトの A/B を比較し、ミュート中に **f** で[プリセット](amp.md#fx-presets)を選べます。**4 Drive** はアンプ前の歪みです。Gain で歪み、Tone で高域、Level で音量、Mix で原音との比率を調整します。**5 Tremolo** は左右の音量を同時に揺らします。Rate で速さ、Depth で深さ、Shape で波形を調整します。**Shift+B** はペダルボード、**Shift+T** はタップテンポです。
 5. **変更を残す。** Amp では **Ctrl+Z** で取り消し、**Ctrl+Y** でやり直し。保存済み Rig は **s** → ファイル名を確認 → **y** で上書き、**Shift+S** は別名保存です。単体 NAM からは **s** で [Rig として保存](amp.md#save-the-current-amp-sound-as-a-rig)します。元の NAM と IR は引き続き必要です。
 
-**録音を続けたまま FX を切り替える**には、全体バイパスを解除した Amp／Play で INPUT または OUTPUT を選び、**Alt+1〜3** を使います。F5 で編集画面を開くと録音が止まります。録音中・保存中はペダルボードを開けません。
+**録音を続けたまま FX を切り替える**には、全体バイパスを解除した Amp／Play で INPUT または OUTPUT を選び、**Alt+1〜5** を使います。F5 で編集画面を開くと録音が止まります。録音中・保存中はペダルボードを開けません。
+
+**反復と残響を調整する**には、F5 の Delay で **Damping** を上げると、繰り返すごとに高域が減衰します。POST と Keep Dry を併用する Rig は **Quick switch** をオンにすると、ライブ切替で最初の反復を待たずに原音へフェードできます。ライブ共通の残響は [機器設定](configuration.md#audio-settings) の `room_percent` で量、`room_decay_ms` で減衰時間、`room_pre_delay_ms` で残響が始まるまでの追加時間を調整します。
+
+[MIDI Learn](midi.md#midi-learn) では **Amp Gain**、**Delay Mix**、**Chorus Mix**、**Chorus Depth** にペダルを割り当てられます。割り当てた後、←/→ で下限、−/+ で上限を設定します。
 
 ### Library で細かく編集する
+
+**2つのキャビネットを混ぜる**には、オフラインの空の Rig で **3 Dual Cab** を押し、ヘッドの NAM、左のモノ IR、右のモノ IR の順に選びます。アンプは分岐前に1回だけ処理します。途中で Esc を押すと選択を取り消せます。**c** でパンや極性を調整し、**s** で Rig を保存します。保存した Rig を Amp で開き、[**x Mix**](amp.md#mix) で各 Cab の MIX を 100% に保ったまま OUT を調整すると、2つの音の比率を変えられます。
 
 実機の `--rig … --library` では **i** でミュートして Library を開きます。**↑/↓ はファイル、←/→ は編集中の段**を選びます。NAM や IR は **+** で追加、Enter で選択中の段を置き換えます。Rig や Preset を読み込むと下書きの全段が入れ替わります。**x** は下書きから選択中の段を削除します。
 
@@ -72,6 +78,17 @@
 
 **Ctrl+P は画面で意味が変わります。** Library では検索履歴や最近の選択を消去する確認が開きます。**y** で確定すると元に戻せません。Esc でキャンセルできます。練習するときは実機入力の Amp／Play で押してください。
 
+### 練習した3周を聴き比べる
+
+[接続と音量の確認](../README.ja.md#ギターを鳴らす)を済ませてから **Ctrl+P** で Practice を開き、伴奏の A/B 区間を指定します。**m** でミュートします。加速中なら **g** を押して +0% に戻します。現在の速度で1周30秒以内にしてください。
+
+1. **v** で録音を準備します。区間と速度を確認し、**u** で録音を開始します。カウントインは最初の1回だけです。
+2. 3周で自動的にミュートします。途中で **m** を押したりフォーカスを失ったりしても、弾き終えた周は残ります。
+3. **1 / 2 / 3** で周を選び、**Space** で1回だけ聴きます。伴奏、クリック、機器用 Room を除いた処理後のギターが対象です。再生中の入力音も混ざりません。
+4. ミュート中に **s** を押すと選択した周だけをステレオ PCM16 WAV に保存します。保存先は `fretty recording list` で確認できます。**Esc** で戻り、未保存の周を破棄する場合だけ **y** で確定します。
+
+[テイク比較](practice.md#compare-three-guitar-takes)の試聴用 −18 dB と端のフェードは保存に含めません。ミュート中に **t** で[ピッキングのタイミング](practice.md#check-pick-timing)を確認できます。機器の往復遅延は自動測定しません。測定済みの値を **[** / **]** で 0〜200 ms に設定すると、分析時だけ補正します。録音波形は変わりません。アプリを終了すると未保存の周は消えます。
+
 ### 同じ演奏で音色を比べる
 
 **測定だけなら音声デバイスは開きません。** 端末で `fretty recording compare` を実行します。設定ファイルを指定する場合は `--config PATH` を付けます。
@@ -87,14 +104,40 @@
 3. 好みを記録する場合は、切り替え中と無音部分を除いて両方を各400 ms 以上聴きます。名前を表示する前に、好きな方を再生した状態で **f** を押し、**y** で確定します。記録は試聴1回につき1件までです。
 4. **q** で選択画面に戻ります。別の B を試すには Blind をオフにして次の Rig を選びます。A や録音を変えるには **r** で一覧を読み直します。
 
+**自分のDIを繰り返しながら音作り**する場合は、[再生前の確認](../README.md#play-through-your-own-hardware)を済ませ、小音量にします。`fretty recording compare` でDIとRig Aを選び、Bを選ぶ前に **e** を押します。直接開くには `fretty tui --reamp take.di.wav clean.toml --edit` を使います。ステレオ出力だけを開き、ミュートで始まります。
+
+- **u** でループを開始し、AmpやFXを調節します。**m** でミュートし、次の **u** で冒頭から再生します。
+- 変更後にAmpで **z** を押すとミュートし、最後に読み込み・保存した状態をA、編集中の状態をBとして計算します。**u** で試聴を始め、**z** で位置を保ったまま切り替えます。**Esc** でミュートして編集に戻ります。
+- **s** で保存、**Shift+S** で別名保存です。比較用の音量補正とモニターの−18 dBは保存されません。[ループ端の処理と比較の詳細](playing.md#edit-a-rig-over-a-di-loop)も確認してください。
+
 パスを直接指定する場合は、[オフライン測定の `rig compare --dry`](rig.md#compare-rigs-and-nam-oversampling) と[試聴用の `tui --reamp`](playing.md#choose-paths-on-the-command-line) を使い分けます。
+
+## Cab をモノで確認する
+
+Library で左右の分岐を作り、**c** で[ミキサー](branch-mixer.md#check-mono-compatibility)を開きます。ライブ中は先にミュートします。**Tab** で極性を試す側を選び、**c** で内蔵リフ、**d** で選択済みの DI を使います。`fretty recording select-di` の選択は30分有効で、DI の利用を許可した MCP セッションにも共有されます。`fretty recording clear-di` で解除できます。
+
+現在の設定、Auto Align 切替、片側の極性反転、両方を切り替えた場合を比較します。左右が同じ音なら Mono dB は 0、完全に打ち消し合うと −Inf です。↑↓ で候補を選び、**Enter** でミキサーに戻してから、もう一度 **Enter** で下書きに反映します。**Esc** で比較を中止できます。
+
+## 余韻を含めて WAV に書き出す
+
+```sh
+fretty rig compare --dry ./take.di.wav --tail-ms 2000 ./clean.toml ./lead.toml
+fretty rig render --dry ./take.di.wav --tail-ms 2000 ./lead.toml
+fretty rig render --dry ./take.di.wav --tail-ms 2000 --out ./lead.wav ./lead.toml
+```
+
+`--tail-ms` は演奏後に無音を入力する長さです。既定は 0 で、最大 5000 ms です。元の演奏と余韻のピークを別々に確認できます。**full** は境目を含む全体のピークです。末尾の警告がなくても、長いディレイでは次の反復が遅れて来ることがあります。ループ試聴でも `--tail-ms` を末尾に指定できます。`--bpm` も使う場合はその直前に置きます。
+
+`rig render` は機器を開きません。`--out` を付けたときだけ [48 kHz ステレオ float32 WAV](rig.md#render-a-di-to-wav) を新規作成します。Rig 内の残響は含まれます。試聴用の音量補正やループ端のフェードはかからないので、ピークを確認してください。
 
 ## ライブと機材の移行
 
 - **本番中の切り替え**には、スキャン済みの Rig を `--rig … --library` で開きます。Amp の **F11** で [Rig スロット](rig.md#rig-slots)、**F12** で演奏画面、**F6** で [Show](performance.md) を開きます。Show の Tab でシーン、曲順、[MIDI Learn](midi.md#midi-learn) を切り替えます。ペダルの操作を登録するには、起動時に `--library` の後に `--midi DEVICE` を追加し、使用する ALSA RawMIDI 入力を指定します。
 - **事前点検**には `fretty show check --all` を使います。音量も調べるには末尾に `--sound` を追加します。機器は開きません。[切り替えが止まるとき](performance.md#when-a-song-switch-stops)
+- **曲間の切替予行**は `fretty show check --all --sound --transitions --wrap` で実行できます。最終曲から先頭への移動が不要なら `--wrap` を外します。シーンの呼び出し、要ミュート、再読込の候補、参照エラーを曲番号ごとに表示します。
+- **切替時の負荷**は `fretty show check --transitions --probe --oversample auto` で調べられます。[予行の結果](performance.md#rehearse-transitions-offline)には実際に適用した倍率を表示します。20 ms はフェード部分の長さで、選曲から音が出るまでの時間は本番の状況に左右されます。
 - **別のマシンへの移行**では、[Rig と参照素材](rig.md#move-rigs-to-another-machine)、[Show とスロット](performance.md#transfer-a-show)を分けて準備します。復元前に `--check` で内容を確認してください。
-- **音切れを調べる**ときは、対応する起動コマンドの末尾に `--diagnostics` と新しい出力先を指定します。演奏中に **Ctrl+O** で印を付け、終了後に `fretty diagnostics summary session.json` で[保存した診断結果](bench.md#saved-diagnostics)を読みます。ファイル名は実際の保存先に合わせます。
+- **音切れを調べる**ときは、対応する起動コマンドの末尾に `--diagnostics` と新しい出力先を指定します。演奏中に **Ctrl+O** で印を付け、終了後に `fretty diagnostics summary session.json` で[保存した診断結果](bench.md#saved-diagnostics)を読みます。v5/v6では各印の直前2秒を同じストリームに絞って表示します。末尾に `--before-ms 750` を付けると750ミリ秒に変更できます。処理時間の超過と開始間隔の伸びは別々の手掛かりです。印はキーを押した時刻なので、音切れの発生時刻や原因は断定できません。
 
 ## AI と音を探す
 

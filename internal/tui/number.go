@@ -131,6 +131,8 @@ func (e editor) fxNumber(v *dsp.FX) numberField {
 			return percent("Feedback", &d.Feedback, 100*dsp.MaxDelayFeedback)
 		case 4:
 			return percent("Delay Mix", &d.Mix, 100)
+		case 5:
+			return integer("Damping %", &d.Damping, 0, 100)
 		}
 	case compressorPage:
 		v.Compressor = fx.Compressor
@@ -148,6 +150,32 @@ func (e editor) fxNumber(v *dsp.FX) numberField {
 			return n
 		case 6:
 			return integer("Makeup dB", &c.Makeup, -dsp.MaxMakeupDB, dsp.MaxMakeupDB)
+		}
+	case tremoloPage:
+		v.Tremolo = fx.Tremolo
+		t := &v.Tremolo
+		switch e.field {
+		case 1:
+			return decimal("Rate Hz", &t.Rate, .1, .01, .1, 15)
+		case 2:
+			return integer("Depth %", &t.Depth, 0, 100)
+		case 3:
+			return integer("Shape %", &t.Shape, 0, 100)
+		}
+	case drivePage:
+		v.Drive = fx.Drive
+		d := &v.Drive
+		switch e.field {
+		case 1:
+			return integer("Gain dB", &d.GainDB, 0, 30)
+		case 2:
+			f := integer("Tone Hz", &d.ToneHz, 500, 16000)
+			f.step = 100
+			return f
+		case 3:
+			return integer("Level dB", &d.LevelDB, -36, 0)
+		case 4:
+			return integer("Mix %", &d.Mix, 0, 100)
 		}
 	case chorusPage:
 		v.Chorus = fx.Chorus
@@ -246,8 +274,10 @@ func (p *panel) applyNumber(text string, delta float64) string {
 		}
 	}
 	if next.input != before.input || next.output != before.output {
+		if err := p.setGains(next.input, next.output); err != nil {
+			return err.Error()
+		}
 		p.input, p.output = next.input, next.output
-		p.publishGains()
 	}
 	p.remember(before)
 	return ""

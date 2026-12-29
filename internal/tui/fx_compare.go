@@ -37,7 +37,7 @@ func (p *panel) compareFX(copyOnly bool) {
 			next.source = pair.otherSource
 		}
 	}
-	if !p.muted && p.page == compressorPage {
+	if !p.muted && (p.page == compressorPage || p.page == drivePage) {
 		before := p.ampState()
 		after := before
 		after.edit = v

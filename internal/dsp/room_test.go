@@ -2,9 +2,31 @@ package dsp
 
 import (
 	"math"
+	"math/bits"
 	"slices"
 	"testing"
 )
+
+func TestFFTOrder(t *testing.T) {
+	for n := 2; n <= 2*lateHop; n *= 2 {
+		x := make([]int, n)
+		for i := range x {
+			x[i] = i
+		}
+		for _, s := range fftSwaps[bits.TrailingZeros(uint(n))] {
+			x[s.i], x[s.j] = x[s.j], x[s.i]
+		}
+		for i, got := range x {
+			want := 0
+			for k := n + i; k > 1; k >>= 1 {
+				want = want*2 + k%2
+			}
+			if got != want {
+				t.Fatal(n, i, got, want)
+			}
+		}
+	}
+}
 
 func TestRoomReference(t *testing.T) {
 	// Compare with the original time-domain FIR, including multiple ring

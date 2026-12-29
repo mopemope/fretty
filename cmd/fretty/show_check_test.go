@@ -358,3 +358,49 @@ func TestShowSoundCalibration(t *testing.T) {
 		}
 	}
 }
+
+func TestShowTransitions(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	a := checkRig(t, dir, "Intro", 48000, 0)
+	b := checkRig(t, dir, "Solo", 48000, -3)
+	ready, err := a.PrepareRig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := library.Reference(a.Path, a.Hash)
+	bank := library.SceneBank{Rig: ref, Count: 1, Chain: library.SceneChain(ready.Preset.Rig)}
+	bank.Slots[0] = &library.Scene{Name: "Clean", Edit: ready.Mono.Settings()}
+	s := &library.Session{Catalog: c}
+	if err := s.SaveShow(library.Show{Banks: []library.SceneBank{bank}, Songs: []library.Song{
+		{Name: "Intro", Rig: ref, BPM: 120}, {Name: "Scene", Rig: ref, Scene: 1, BPM: 90}, {Name: "Base", Rig: ref, BPM: 120}, {Name: "Solo", Rig: library.Reference(b.Path, b.Hash), BPM: 100},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	out := checkShowCLI(t, dir, 0, "--all", "--sound", "--transitions")
+	for _, part := range []string{"1 -> 2  Scene in place", "2 -> 3  Reload", "3 -> 4  Reload", "budget not measured", "warmup", "not switch latency"} {
+		if !strings.Contains(out, part) {
+			t.Fatal(part, out)
+		}
+	}
+	if strings.Contains(out, "4 -> 1") {
+		t.Fatal(out)
+	}
+	if out := checkShowCLI(t, dir, 0, "--transitions", "--probe", "--oversample", "1"); !strings.Contains(out, "1 -> 2  Scene in place") || strings.Contains(out, "budget not measured") {
+		t.Fatal(out)
+	}
+	if err := os.Remove(b.Path); err != nil {
+		t.Fatal(err)
+	}
+	out = checkShowCLI(t, dir, 1, "--transitions", "--wrap")
+	if !strings.Contains(out, "4 -> 1  Unavailable") || !strings.Contains(out, "3 -> 4  Unavailable") || !strings.Contains(out, "1 -> 2  Scene in place") {
+		t.Fatal(out)
+	}
+	for _, args := range [][]string{{"--wrap"}, {"--probe"}, {"--transitions", "--oversample", "2"}, {"--transitions", "--probe", "--oversample", "3"}, {"--transitions", "--transitions"}} {
+		checkShowCLI(t, dir, 2, args...)
+	}
+}

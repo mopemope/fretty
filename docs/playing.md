@@ -176,11 +176,28 @@ On short screens the picker keeps the A/B names, selection and controls visible 
 
 ### Listen from the picker
 
-Follow the [hardware checks](../README.md#play-through-your-own-hardware) before pressing **p**. Playback requires Linux with cgo and a device configuration with an empty `model_file`.
+Follow the [hardware checks](../README.md#play-through-your-own-hardware) before pressing **p** or **e**. Playback requires Linux with cgo and a device configuration with an empty `model_file`.
 
 1. You can listen to A alone. With two Rigs, **l** toggles loudness matching and **b** toggles blind comparison. Enable both to [record a preference](#personal-tone-profile).
 2. Press **p** to open real stereo output. Playback starts muted at −18 dB. Press **u** to loop, **c** to switch between two Rigs, or **m** to mute. The next **u** restarts the loop.
 3. Press **q** to return to the picker with the same DI and Rigs. Turn Blind off with **b** if needed, then choose another Rig to replace B. Press **p** to listen again or **q** to quit.
+
+### Edit a Rig over a DI loop
+
+After the [hardware checks](../README.md#play-through-your-own-hardware), turn down the volume. In `fretty recording compare`, select a DI and Rig A, then press **e** before selecting B. Or start the editor directly with a local mono 48 kHz WAV (PCM16, PCM24 or float32, 10 ms to 30 seconds).
+
+~~~sh
+fretty tui --reamp /path/take.di.wav clean.toml --edit --bpm 90
+~~~
+
+The editor opens **real stereo output only**, muted. Use Linux with cgo and leave `model_file` empty. The optional final `--bpm` overrides the saved rhythm tempo for synced delay.
+
+1. Press **u** and adjust [Amp controls and FX](amp.md). The DI loops through the live Rig at 1×. **m** or reported focus loss mutes and rewinds. POST shows the level before the fixed −18 dB monitor attenuation. Watch POST when boosting gain.
+2. With unsaved changes, press **z** on Amp to mute and render A (last load or save) and B (edits). On screens at least 56×14, check pre-trim LUFS, estimated true peaks, clip counts and the RMS-normalized low/mid/high difference when available. Both sides use the same DI and tempo.
+3. Press **u**, then **z** to crossfade at the same position. Matching only attenuates. If LUFS is unavailable the screen shows the common peak trim. A silent or invalid render leaves the editor muted with edits intact.
+4. **Esc** returns muted to the edits. Use normal Undo, **s** to save or **Shift+S** for Save As. Neither the comparison trims nor monitor attenuation are saved. Quit the editor to rescan the picker.
+
+During editing the dry take fades over 5 ms at each edge and the effects continue across loops. The A/B renders use the same output edge fades and fixed length as saved-Rig comparisons, so delay and reverb tails can differ. No device room, recording, rhythm playback or live input runs in this mode.
 
 ### Choose paths on the command line
 
@@ -194,8 +211,23 @@ fretty tui --reamp /path/take.di.wav clean.toml lead.toml --match-loudness --bli
 - Press **u** to loop the entire take. **c** crossfades between two Rigs at the same position. **m** mutes and the next **u** starts from the beginning. Use ←/→ for output and **q** to quit.
 - **--match-loudness** attenuates the rendered loops to a common integrated LUFS target, accounting for estimated true peaks. It needs measurable audio in both loops (at least 400 ms). Without it, common attenuation protects peaks and keeps the level difference. Output gain applies afterwards.
 - **--blind** randomizes A/B per launch and hides names and trim values until **Enter** reveals them. Both options are independent and require two Rigs.
+- To hear delay and reverb after the take, add `--tail-ms 2000` at the end, before any `--bpm`. This adds 0–5000 ms of silent input per loop and also works after `--edit`. Loop matching includes the extension. For separate measurements and an unfaded file, use [offline render](rig.md#render-a-di-to-wav).
 - For tempo-synced delay, put `--bpm N` last (40–240). Without it, reamp uses the saved rhythm tempo for synced delay. [Offline Rig comparison](rig.md#compare-rigs-and-nam-oversampling) defaults to 120 BPM. Set the same tempo explicitly in both commands to compare results.
-- The loops use saved Rig settings and the configured NAM input reference at 1× with a 5 ms fade at each edge. Device room and rhythm are excluded. Playback ends each loop at the end of the DI, including any silence you recorded. Restart the command to try different settings. No Rig changes or processed files are saved.
+- The loops use saved Rig settings and the configured NAM input reference at 1× with a 5 ms fade at each edge. Device room and rhythm are excluded. By default each loop ends at the end of the DI, including recorded silence. Restart the command to try different settings. No Rig changes or processed files are saved.
+
+### Blind Rig tournament
+
+Use 3–8 different saved Rigs on one local DI. Follow the [hardware checks](../README.md#play-through-your-own-hardware), leave `model_file` empty and start with low volume. This opens **real stereo output only**, muted at −18 dB.
+
+~~~sh
+fretty tui --reamp /path/take.di.wav clean.toml crunch.toml lead.toml --tournament --tail-ms 500 --bpm 90
+~~~
+
+Each Rig renders once. All entrants share one attenuation-only LUFS target that accounts for true peaks. Use at least 400 ms of audible material. If any Rig fails to render or match, the entire comparison stops before opening output. Eight 30-second takes with five seconds of tails need about 103 MiB for the stereo loops alone. The optional tail and BPM flags follow `--tournament` in that order. Blind and loudness matching are automatic.
+
+1. Press **u** to start each match. Use **c** to crossfade at the same position. Keep the output level fixed. Listen for at least 400 ms of non-silent blocks on each side, excluding crossfades.
+2. Select the winner with **c**, then press **f** to mute. **Space** advances without saving. **y** advances and records the preference in your [profile](#personal-tone-profile) when there is a measurable difference. A write failure keeps the same pair for retry. **n** cancels the decision.
+3. Only the final ranking reveals the names. Brackets are randomized, with first-round byes when needed. Rigs eliminated in the same round tie. Numbers in brackets identify the original Rig arguments. **q** exits early or closes the results. Any confirmed profile saves remain.
 
 ## Personal Tone Profile
 

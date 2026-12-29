@@ -28,6 +28,26 @@ var factoryPresets = [len(fxNames)][4]fxPreset{
 		chorusPreset("Subtle Shimmer", 1.2, 18, .18, 0),
 		chorusPreset("Deep Modulation", 2, 80, .50, 0),
 	},
+	{
+		drivePreset("Warm Edge", 9, 3000, -9, 70),
+		drivePreset("Bright Push", 12, 11000, -10, 85),
+		drivePreset("Thick Crunch", 20, 4100, -15, 100),
+		drivePreset("Parallel Dirt", 28, 5000, -16, 45),
+	},
+	{
+		tremoloPreset("Slow Swell", 1.2, 55, 0),
+		tremoloPreset("Vintage Pulse", 4.5, 45, 30),
+		tremoloPreset("Deep Chop", 6, 100, 100),
+		tremoloPreset("Fast Flutter", 10, 25, 10),
+	},
+}
+
+func tremoloPreset(name string, rate float64, depth, shape int) fxPreset {
+	return fxPreset{name, dsp.FX{Tremolo: dsp.Tremolo{Enabled: true, Rate: rate, Depth: depth, Shape: shape}}}
+}
+
+func drivePreset(name string, gain, tone, level, mix int) fxPreset {
+	return fxPreset{name, dsp.FX{Drive: dsp.Drive{Enabled: true, GainDB: gain, ToneHz: tone, LevelDB: level, Mix: mix}}}
 }
 
 func delayPreset(name string, ms int, sync string, feedback, mix float32) fxPreset {

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/riff"
@@ -28,8 +30,16 @@ func comparisonInput(file string) ([]float32, string, error) {
 	return dry, "dry WAV", err
 }
 
-func compareRigs(args []string, w, stderr io.Writer) int {
-	flags := flag.NewFlagSet("rig compare", flag.ContinueOnError)
+func parseTailMS(v string) (int, error) {
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > toneplan.MaxTailMS {
+		return 0, fmt.Errorf("Set --tail-ms from 0 to %d", toneplan.MaxTailMS)
+	}
+	return n, nil
+}
+
+func compareRigs(command string, args []string, w, stderr io.Writer) int {
+	flags := flag.NewFlagSet("rig "+command, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	var bpm int
 	flags.Func("bpm", "Delay sync tempo", func(value string) error {
@@ -48,7 +58,28 @@ func compareRigs(args []string, w, stderr io.Writer) int {
 		file = path
 		return nil
 	})
-	factor := flags.String("oversample", "all", "1, 2, 4 or all")
+	tailMS := -1
+	flags.Func("tail-ms", "Extra silence in ms", func(v string) error {
+		if tailMS >= 0 {
+			return fmt.Errorf("Specify --tail-ms once")
+		}
+		var err error
+		tailMS, err = parseTailMS(v)
+		return err
+	})
+	defaultFactor := "all"
+	var output string
+	if command == "render" {
+		defaultFactor = "1"
+		flags.Func("out", "New stereo float32 WAV", func(path string) error {
+			if path == "" || output != "" || !strings.EqualFold(filepath.Ext(path), ".wav") || strings.HasPrefix(path, "--") {
+				return fmt.Errorf("Specify one new .wav path")
+			}
+			output = path
+			return nil
+		})
+	}
+	factor := flags.String("oversample", defaultFactor, "NAM oversampling factor")
 	var scale *float64
 	flags.Func("full-scale-dbu", "input reference", func(v string) error {
 		var err error
@@ -62,7 +93,8 @@ func compareRigs(args []string, w, stderr io.Writer) int {
 		bpm = 120
 	}
 	factors := map[string][]int{"1": {1}, "2": {2}, "4": {4}, "all": {1, 2, 4}}[*factor]
-	if len(factors) == 0 || flags.NArg() == 0 {
+	tailMS = max(tailMS, 0)
+	if len(factors) == 0 || flags.NArg() == 0 || command == "render" && (file == "" || flags.NArg() != 1 || len(factors) != 1) {
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
@@ -70,6 +102,13 @@ func compareRigs(args []string, w, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
+	}
+	if command == "render" {
+		if err := renderWAV(w, cfg, file, flags.Arg(0), output, scale, factors[0], bpm, tailMS); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	}
 	dry, source, err := comparisonInput(file)
 	if err != nil {
@@ -87,7 +126,7 @@ func compareRigs(args []string, w, stderr io.Writer) int {
 		if scale != nil {
 			p.Rig.FullScale = scale
 		}
-		group, err := toneplan.CompareRigAtTempo(p, dry, cfg.Audio.AutoNAMDBu, factors, bpm)
+		group, err := toneplan.CompareRigWithTail(p, dry, cfg.Audio.AutoNAMDBu, factors, bpm, tailMS)
 		if err != nil {
 			fmt.Fprintf(stderr, "%q: %v\n", path, err)
 			return 1
@@ -102,6 +141,7 @@ func compareRigs(args []string, w, stderr io.Writer) int {
 	fmt.Fprintln(w, "NAM  delay    LUFS    dBTP    RMS L/R          clips L/R   Δ prev    trim     Rig")
 	for i, r := range rows {
 		fmt.Fprintf(w, "%dx %6d %7s %7.2f  %7.4f/%-7.4f  %4d/%-4d %8s %8s   %q\n", r.Factor, r.Delay, metric(r.LUFS), 20*math.Log10(r.TruePeak), r.Left.RMS, r.Right.RMS, r.Left.Clips, r.Right.Clips, metric(r.DifferenceDB), metric(r.Trim), names[i])
+		printTail(w, r.Tail, tailMS)
 	}
 	fmt.Fprintln(w, "Delay in samples · Δ vs previous factor (dB) · trim suggestion (dB), not applied")
 	return 0

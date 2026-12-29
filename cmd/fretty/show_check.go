@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"math"
 	"strings"
 
+	"github.com/mopemope/fretty/internal/audio"
+	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/toneplan"
 )
@@ -19,9 +22,9 @@ func showCheckOptions(args []string) map[string]string {
 			return nil
 		}
 		switch key {
-		case "--sound", "--all":
+		case "--sound", "--all", "--transitions", "--wrap", "--probe":
 			opts[key] = "yes"
-		case "--dir", "--file", "--dry", "--full-scale-dbu":
+		case "--dir", "--file", "--dry", "--full-scale-dbu", "--oversample":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 				return nil
 			}
@@ -31,6 +34,18 @@ func showCheckOptions(args []string) map[string]string {
 		}
 	}
 	if opts["--sound"] == "" && (opts["--dry"] != "" || opts["--full-scale-dbu"] != "") {
+		return nil
+	}
+	if opts["--transitions"] == "" && (opts["--wrap"] != "" || opts["--probe"] != "") {
+		return nil
+	}
+	switch opts["--oversample"] {
+	case "":
+	case "1", "2", "4", "auto":
+		if opts["--probe"] == "" {
+			return nil
+		}
+	default:
 		return nil
 	}
 	return opts
@@ -85,6 +100,15 @@ func runShowCheck(args []string, w, stderr io.Writer) int {
 			code = 1
 		}
 		if !printReferences(w, "Slot", report.SlotRefs, report.SlotsErr, false) {
+			code = 1
+		}
+	}
+	if opts["--transitions"] != "" && len(report.Songs) > 0 {
+		if cfg.Audio.BlockFrames == 0 {
+			cfg.Audio.BlockFrames = config.DefaultBlockFrames
+			cfg.Audio.SampleRateHz = 48000
+		}
+		if !showTransitions(w, report.Songs, cfg.Audio, scale, opts) {
 			code = 1
 		}
 	}
@@ -200,5 +224,50 @@ func checkSongSound(w io.Writer, songs []library.SongCheck, dry []float32, devic
 		warnRig(w, song.Preset)
 	}
 	fmt.Fprintln(w, "Clips L/R · suggested trim only · no changes applied")
+	return ok
+}
+
+func showTransitions(w io.Writer, songs []library.SongCheck, a config.Audio, scale *float64, opts map[string]string) bool {
+	mode := opts["--oversample"]
+	if mode == "" {
+		mode = "1"
+	}
+	fmt.Fprintf(w, "Transitions · offline · %d frames · requested %s · 20 ms fade is not switch latency\n", a.BlockFrames, mode)
+	rows := audio.Rehearse(context.Background(), songs, a, scale, mode, opts["--wrap"] != "", opts["--probe"] != "")
+	if len(rows) == 0 {
+		fmt.Fprintln(w, "Need at least two songs")
+		return true
+	}
+	ok := true
+	for _, r := range rows {
+		fmt.Fprintf(w, "%d -> %d  ", r.From+1, r.To+1)
+		switch {
+		case r.Err != nil:
+			fmt.Fprintln(w, "Unavailable ·", r.Err)
+			ok = false
+		case r.Reason == "mute_scene":
+			fmt.Fprintf(w, "Mute before scene · automatic NAM trim changes · %dx\n", r.Factor)
+		case r.Reason == "mute_drive":
+			fmt.Fprintf(w, "Mute before scene · Drive and gain change together · %dx\n", r.Factor)
+		case r.Reason == "scene":
+			fmt.Fprintf(w, "Scene in place · %dx · no reload\n", r.Factor)
+		default:
+			status := "Reload · fade candidate · budget not measured"
+			switch r.Reason {
+			case "delay_mismatch":
+				status = "Muted restart · delay mismatch"
+			case "factor_mismatch":
+				status = "Muted restart · factor mismatch"
+			case "over_budget":
+				status = "Muted restart · over budget"
+			case "admitted":
+				status = "Reload · fade candidate · probe passed"
+			case "unassessed":
+				status = "Reload · budget unassessed"
+			}
+			fmt.Fprintf(w, "%s · %dx/%d -> %dx/%d (factor/delay samples) · prepare %s · warmup %d samples\n", status, r.Factor, r.Delay, r.NextFactor, r.NextDelay, r.Prepare.Round(1000), r.Warmup)
+		}
+	}
+	fmt.Fprintln(w, "Live checks still apply: recording, unsaved edits, bypass and rhythm. If a fade is unavailable during rhythm, the current Rig stays active. Restart time unknown.")
 	return ok
 }

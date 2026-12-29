@@ -35,20 +35,25 @@ func sessionTools(opts Options) []tool {
 		if roles[0] == "amp_cab" || roles[0] == "amp_head" {
 			id = object{"type": "string", "pattern": "^(download:)?[0-9a-f]{64}$"}
 		}
-		return schema(object{"id": id, "sha256": digest, "role": object{"enum": roles}}, "id", "sha256", "role")
+		r := schema(object{"id": id, "sha256": digest, "role": object{"enum": roles}}, "id", "sha256", "role")
+		// With all three fields required, a property count closes the repeated
+		// reference schema. The guide also accepts an omitted role.
+		delete(r, "additionalProperties")
+		r["maxProperties"] = 3
+		return r
 	}
-	version := object{"type": "integer", "const": 1}
+	version := object{"const": 1}
 	eq := object{"type": "integer", "minimum": -15, "maximum": 15}
 	fields := object{
-		"version": object{"type": "integer"}, "amp": ref("amp_cab", "amp_head"), "cab": ref("cab"),
+		"version": object{}, "amp": ref("amp_cab", "amp_head"), "cab": ref("cab"),
 		"bass_db": eq, "treble_db": eq, "amp_gain_db": object{"type": "integer", "minimum": -60, "maximum": 12},
 		"reason":   object{"type": "string", "maxLength": 96},
 		"warnings": object{"type": "array", "maxItems": 1, "items": object{"type": "string", "maxLength": 96}},
 	}
 
-	field := object{"type": "string", "enum": []string{"bass_db", "middle_db", "treble_db", "amp_gain_db", "gate_threshold_db"}}
-	delta := object{"type": "integer", "enum": []int{-3, -2, -1, 1, 2, 3}}
-	goal := object{"type": "string", "enum": toneplan.ShapeGoals()}
+	field := object{"enum": []string{"bass_db", "middle_db", "treble_db", "amp_gain_db", "gate_threshold_db"}}
+	delta := object{"enum": []int{-3, -2, -1, 1, 2, 3}}
+	goal := object{"enum": toneplan.ShapeGoals()}
 	amount := object{"type": "integer", "minimum": 1, "maximum": 3}
 	// Both step variants have the same required keys. The enum values
 	// constrain their own types in the repeated plan schema.
@@ -112,21 +117,23 @@ func sessionTools(opts Options) []tool {
 	})
 	compare := schema(object{
 		"picks": object{"type": "array", "items": selection(object{}), "minItems": 2, "maxItems": 3},
-		"focus": object{"type": "string", "enum": toneplan.FocusSections(), "description": "Also compare this section of the synthetic riff, with its own RMS and band balance."},
+		"focus": object{"enum": toneplan.FocusSections(), "description": "Also compare this section of the synthetic riff, with its own RMS and band balance."},
 	}, "picks")
 	plans := planList(spec)
-	eval := schema(object{"plans": plans, "version": version, "count": object{"type": "integer", "minimum": 1, "maximum": 3}, "code": object{"type": "string", "const": "ok"}}, "version", "count", "code", "plans")
+	eval := schema(object{"plans": plans, "version": version, "count": object{"type": "integer", "minimum": 1, "maximum": 3}, "code": object{"const": "ok"}}, "version", "count", "code", "plans")
 	query := object{"type": "string", "maxLength": 96}
-	search := schema(object{"query": query, "kind": object{"type": "string", "enum": []string{"nam", "ir"}}})
+	search := schema(object{"query": query, "kind": object{"enum": []string{"nam", "ir"}}})
 	amp := ref("amp_cab", "amp_head", "要確認")
 	amp["required"] = []string{"id", "sha256"}
+	delete(amp, "maxProperties")
+	amp["additionalProperties"] = false
 	guide := schema(object{"style": style, "query": query, "amp": amp, "cab": ref("cab")})
 	guide["if"] = object{"required": []string{"cab"}}
 	guide["then"] = object{"required": []string{"amp"}, "properties": object{"amp": ref("amp_head")}}
 	similar := schema(object{
 		"reference": schema(object{"id": digest, "sha256": digest}, "id", "sha256"),
 		"query":     query,
-		"goal":      object{"type": "string", "enum": toneplan.SimilarGoals(), "default": "similar"},
+		"goal":      object{"enum": toneplan.SimilarGoals(), "default": "similar"},
 		"limit":     object{"type": "integer", "minimum": 1, "maximum": 5, "default": 5},
 		"offset":    object{"type": "integer", "minimum": 0, "default": 0},
 	}, "reference")
@@ -142,7 +149,7 @@ func sessionTools(opts Options) []tool {
 		s["$defs"] = object{"plan": spec}
 		return s
 	}
-	const matchHelp = "Use confirmed local base and target plans (no Downloads). Fit base NAM input gain and final EQ while keeping its NAM, cab, FX and Gate. Report before/after differences vs target and separate RMS from tone. Audition by ear. Pass only plan_result to evaluate or approved staging."
+	const matchHelp = "Confirmed local plans only (no Downloads). Fit base NAM input gain and final EQ. Report RMS and tone changes vs target separately. Listen. Send only plan_result to evaluate or approved staging."
 	read := object{"readOnlyHint": true, "openWorldHint": false}
 	targetFields := object{}
 	for field, choices := range toneplan.TargetChoices() {
@@ -167,7 +174,7 @@ func sessionTools(opts Options) []tool {
 	fxRequest["then"] = object{"properties": object{"variants": false}}
 	fxRequest["else"] = object{"required": []string{"variants"}, "properties": object{"room": false}}
 	pairList := func(role string) object {
-		item := schema(object{"id": digest, "sha256": digest, "role": object{"type": "string", "const": role}}, "id", "sha256", "role")
+		item := schema(object{"id": digest, "sha256": digest, "role": object{"const": role}}, "id", "sha256", "role")
 		return object{"type": "array", "minItems": 1, "maxItems": toneplan.MaxPairAssets, "uniqueItems": true, "items": item}
 	}
 	recommend := schema(object{"target": target, "heads": pairList("amp_head"), "cabs": pairList("cab")}, "target")
@@ -210,7 +217,7 @@ func sessionTools(opts Options) []tool {
 			"base": plan, "bases": object{"type": "array", "items": plan, "minItems": 2, "maxItems": 3},
 			"start_ms": object{"type": "integer", "minimum": 0, "maximum": 29750},
 			"end_ms":   object{"type": "integer", "minimum": 250, "maximum": 30000},
-			"source":   object{"type": "string", "enum": []string{"isolated_guitar", "full_mix"}},
+			"source":   object{"enum": []string{"isolated_guitar", "full_mix"}},
 		}
 		wav := schema(props)
 		wav["$defs"] = object{"plan": spec}
@@ -233,7 +240,7 @@ func sessionTools(opts Options) []tool {
 	}
 	if opts.DI {
 		list = append(list, tool{"tone_di_match", "Match on the selected take with selection_id from tone_di_analyze. " + matchHelp, matchSchema(true), read, "di_match", false})
-		di := schema(object{"selection_id": object{"type": "string", "pattern": "^[A-Z2-7]{26,64}$"}, "mode": object{"type": "string", "enum": []string{"amp", "settings"}}, "plans": planList(spec)}, "selection_id", "mode", "plans")
+		di := schema(object{"selection_id": object{"type": "string", "pattern": "^[A-Z2-7]{26,64}$"}, "mode": object{"enum": []string{"amp", "settings"}}, "plans": planList(spec)}, "selection_id", "mode", "plans")
 		list = append(list, tool{"tone_di_evaluate", "Compare 1–3 local plans on the selected DI. Use selection_id from tone_di_analyze. First plan is reference. amp: flat version 1, same confirmed role and cab. settings: same NAM and cab, use plans from tone_fx, tone_shape or tone_refine. Report vs_reference, contrast_db, lost signal and clips. No staging or playback.", di, read, "di_evaluate", false})
 		list = append(list, tool{"tone_di_analyze", "Analyze the one locally selected dry take. Return aggregate metrics only. Never request a file path. Stop on clips or silence.", schema(object{}), read, "di_analyze", false})
 	}

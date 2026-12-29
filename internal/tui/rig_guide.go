@@ -41,10 +41,11 @@ func (b *browser) newRig() bool {
 // Use the existing filtered tabs. Nothing touches the draft until the
 // complete selection has been validated, so Esc needs no compensating edit.
 type rigStarter struct {
-	full   bool
-	head   library.Entry
-	cursor int
-	status string
+	full, dual bool
+	left       library.Entry
+	head       library.Entry
+	cursor     int
+	status     string
 }
 
 func (s *rigStarter) tab(b *browser) *libraryTab {
@@ -62,6 +63,16 @@ func (s *rigStarter) lines(b *browser, w, h int) []string {
 	if s.head.Path != "" {
 		lines = []string{"Head + Cab · Select Cab IR (.wav)", "Head " + cleanLabel(filepath.Base(s.head.Path))}
 	}
+	if s.dual {
+		switch {
+		case s.head.Path == "":
+			lines = []string{"Dual Cab · Select Head NAM", "One Head → two mono Cab IRs"}
+		case s.left.Path == "":
+			lines[0] = "Dual Cab · Select left mono Cab IR"
+		default:
+			lines = []string{"Dual Cab · Select right mono Cab IR", "Left " + cleanLabel(filepath.Base(s.left.Path))}
+		}
+	}
 	if len(t.ids) == 0 {
 		lines = append(lines, "No matches · check filters / F2")
 	} else {
@@ -70,7 +81,9 @@ func (s *rigStarter) lines(b *browser, w, h int) []string {
 			return b.labels[e.Path] + cleanLabel(filepath.Base(e.Path))
 		})...)
 	}
-	if s.head.Path != "" {
+	if s.dual && s.head.Path != "" {
+		lines = append(lines, "c Mix after adding both cabs")
+	} else if s.head.Path != "" {
 		lines = append(lines, "h Head only · Cab IR missing")
 	} else if len(t.ids) > 0 {
 		lines = append(lines, "Role "+assetRole(b.session.Entries[t.ids[s.cursor]])+" · confirm intended use")
@@ -78,6 +91,9 @@ func (s *rigStarter) lines(b *browser, w, h int) []string {
 	action := "Enter Add to draft  Esc Back"
 	if !s.full && s.head.Path == "" {
 		action = "Enter Choose Head  Esc Back"
+	}
+	if s.dual && s.head.Path != "" && s.left.Path == "" {
+		action = "Enter Choose left  Esc Back"
 	}
 	if len(t.ids) == 0 {
 		action = "Esc Back"
@@ -105,7 +121,7 @@ func (b *browser) starterKey(msg tea.KeyPressMsg, height int) tea.Cmd {
 		b.starter = nil
 		return nil
 	case "h":
-		if s.head.Path == "" {
+		if s.dual || s.head.Path == "" {
 			return nil
 		}
 	case "enter":
@@ -126,6 +142,13 @@ func (b *browser) starterKey(msg tea.KeyPressMsg, height int) tea.Cmd {
 				return nil
 			}
 		} else {
+			if s.dual && s.left.Path == "" {
+				s.left = e
+				if len(t.ids) > 1 {
+					s.cursor = (s.cursor + 1) % len(t.ids)
+				}
+				return nil
+			}
 			ir = e
 		}
 	default:
@@ -140,6 +163,19 @@ func (b *browser) starterKey(msg tea.KeyPressMsg, height int) tea.Cmd {
 			amp.Role = "amp_cab"
 		}
 		q.Rig.Blocks = []dsp.Block{amp}
+		if s.dual {
+			left, right := s.left.Block("cab-l"), ir.Block("cab-r")
+			left.Role, left.Branch = "cab", "left"
+			right.Role, right.Branch = "cab", "right"
+			q.Rig.Blocks = append(q.Rig.Blocks, left, right)
+			q.Rig.Mixer = &dsp.Mixer{Left: dsp.Lane{Pan: -35}, Right: dsp.Lane{Pan: 35}, AutoAlign: true}
+			// Validate both hashes and the complete split, including mono placement.
+			if _, err := q.Rig.Prepare(); err != nil {
+				return err
+			}
+			d.Change(q)
+			return nil
+		}
 		if ir.Path != "" && !s.full {
 			cab := ir.Block("cab")
 			cab.Role = "cab"
@@ -176,6 +212,9 @@ func rigRoute(q config.Preset) []string {
 	rows := []string{fmt.Sprintf("Global · Input %+d dB → %s → %s", q.InputDB, gate, pitch)}
 	if r.FX.Compressor.Enabled {
 		rows = append(rows, "→ Compressor")
+	}
+	if r.FX.Drive.Enabled {
+		rows = append(rows, "→ Drive")
 	}
 	if d := r.FX.Delay; d.Enabled && d.Pre {
 		rows = append(rows, "→ Digital Delay (PRE)")
@@ -245,6 +284,9 @@ func rigRoute(q config.Preset) []string {
 	}
 	if d := r.FX.Delay; d.Enabled && !d.Pre {
 		rows = append(rows, "→ Digital Delay (POST)")
+	}
+	if r.FX.Tremolo.Enabled {
+		rows = append(rows, "→ Tremolo")
 	}
 	m := r.Master
 	dc := ""

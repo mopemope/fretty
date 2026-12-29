@@ -5,8 +5,9 @@
 Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](amp.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
 
 1. Run `fretty tui --library ./tones` with an existing folder containing your NAM or IR files. This works without a device configuration. If you already [configured folders](configuration.md#top-level-settings), run `fretty tui --library` to use them. Both open the silent editor.
-2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. On the IR step, **h** leaves the head alone. Esc cancels the selection.
+2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. In Head + Cab, **h** leaves the head alone. For **3 Dual Cab**, choose a Head NAM, then left and right mono Cab IRs. One amp feeds both cabinets. The two pans start at −35 and +35 with Auto Align on. Use **c Mix** to adjust pan, polarity and alignment. Esc cancels the selection. One undo removes the whole new chain.
 3. Check **F8 Signal flow**. Press **s** and give the Rig a new `.toml` or `.json` filename. Save As keeps relative asset references and refuses overwrites.
+4. For Dual Cab, open the saved Rig on Amp and press [**x Mix**](amp.md#mix). Leave each cabinet’s MIX at 100% and adjust its OUT gain to blend the two cabinets.
 
 A **NAM Capture** is one `.nam` model of equipment. A **Cab IR** is a cabinet response in a WAV file. A **Rig** saves stages and adjustments. A **Tone Pack** groups multiple models. A local folder can contain files from several releases.
 
@@ -97,10 +98,24 @@ The first command uses the four-second [extended riff](playing.md#compare) at 1�
 
 Use an unprocessed mono 48 kHz WAV (PCM16, PCM24 or float32, up to 30 seconds). Use [Shift+V to record a DI](playing.md#reamp-a-di). Stereo mixes from **v** are rejected. The file is read once. Each Rig uses its saved gains, pinned assets, configured automatic NAM reference and optional `--full-scale-dbu N` as in the offline sound check. No device opens, no output file is created and no settings change.
 
-- **delay** is the added resampling delay in samples. The comparison removes that delay and flushes the same number of samples with silence. The measurement spans exactly the original input length. Include silence in the take to measure tails.
+- **delay** is the added resampling delay in samples. The comparison removes that delay and flushes the same number of samples with silence. The measurement spans exactly the original input length. Use `--tail-ms` for a separate [tail measurement](#render-a-di-to-wav).
 - **Δ prev** compares each factor with the preceding factor of the same Rig. It shows the RMS of the stereo difference relative to the earlier signal in dB before matching. Identical signals give −Inf. A missing or silent reference gives n/a. This includes filter differences and cannot isolate aliasing or rank tone quality.
 - **LUFS** and **dBTP** show [integrated loudness and estimated true peak](tone.md#read-the-measurements). RMS uses linear units. Clips count samples reaching full scale per side.
 - **trim** estimates the attenuation in dB to match the quietest measurable row, reducing the target further if a matched peak would exceed full scale. Values are rounded to two decimals. Listen at a low volume when applying adjustments yourself.
+
+## Render a DI to WAV
+
+```sh
+fretty rig compare --dry ./guitar.wav --tail-ms 2000 ./clean.toml ./lead.toml
+fretty rig render --dry ./guitar.wav --tail-ms 2000 --bpm 90 ./lead.toml
+fretty rig render --dry ./guitar.wav --tail-ms 2000 --bpm 90 --out ./lead.wav ./lead.toml
+```
+
+Both commands feed the Rig silence for `--tail-ms` after the input (0–5000 ms, default 0). The main meters, factor differences and comparison trim cover the original duration. The extra row reports the tail's estimated true peak, clip count and highest sample in its last 50 ms or less. A sample at or above −60 dBFS there triggers a warning. **full** measures true peak across the whole signal, including the join. A later echo can still fall outside a quiet ending. Increase the duration to check.
+
+`rig render` takes one [mono DI and saved Rig](#compare-rigs-and-nam-oversampling). It defaults to 1×, accepts one factor and uses the same calibration, tempo and delay compensation as comparison. Without `--out` it only prints a report. With `--out` it writes a new stereo 48 kHz float32 WAV in an existing directory on a Linux filesystem supporting anonymous files and hard links. It checks the DI, Rig and assets again before publishing and never replaces an existing path.
+
+The file contains the Rig's own effects and gains, including its ambience. There is no normalization, playback trim, loop fade, backing track, click or device room. Samples can exceed full scale. Check the full peak before playback.
 
 ## Offline sound check
 
@@ -167,7 +182,7 @@ After [hardware checks](../README.md#play-through-your-own-hardware), run `bin/f
 
 ### Optional FX
 
-Add any of these tables to a schema 1 Rig. Omit unused tables. In JSON the same fields go under the top-level `fx` object. Keep `time_ms` when using Sync. Omit `sync` or set it to an empty string for manual timing. Mix and feedback use fractions. See [Amp](amp.md#digital-delay-compressor-and-chorus) for ranges and controls.
+Add any of these tables to a schema 1 Rig. Omit unused tables. In JSON the same fields go under the top-level `fx` object. Keep `time_ms` when using Sync. Omit `sync` or set it to an empty string for manual timing. Delay and Chorus use fractions for `mix` and Delay uses a fraction for `feedback`. Drive uses an integer `mix_percent` from 0 to 100. See [Amp](amp.md#digital-delay-compressor-and-chorus) for ranges and controls.
 
 ```toml
 [fx.delay]
@@ -179,6 +194,8 @@ mix = 0.25
 pre = false
 keep_dry = false
 trails = false
+damping_percent = 0
+quick_switch = false
 
 [fx.compressor]
 enabled = true
@@ -188,6 +205,19 @@ attack_ms = 10
 release_ms = 120
 smooth = false # optional extra smoothing of gain reduction
 makeup_db = 0
+
+[fx.tremolo]
+enabled = true
+rate_hz = 4.5
+depth_percent = 45
+shape_percent = 30
+
+[fx.drive]
+enabled = true
+gain_db = 12
+tone_hz = 5000
+level_db = -12
+mix_percent = 100
 
 [fx.chorus]
 enabled = true

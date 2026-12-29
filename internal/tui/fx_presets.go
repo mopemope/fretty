@@ -52,6 +52,10 @@ func (e editor) copyFX(dst *dsp.FX, src dsp.FX) {
 		dst.Delay = src.Delay
 	case compressorPage:
 		dst.Compressor = src.Compressor
+	case tremoloPage:
+		dst.Tremolo = src.Tremolo
+	case drivePage:
+		dst.Drive = src.Drive
 	case chorusPage:
 		dst.Chorus = src.Chorus
 	}
@@ -77,8 +81,16 @@ func (e editor) presetModes(f dsp.FX) string {
 	if f.Delay.Trails {
 		modes += " Trails"
 	}
+	if f.Delay.QuickSwitch {
+		modes += " Quick"
+	}
+	if f.Delay.Damping > 0 {
+		modes += fmt.Sprintf(" D%d%%", f.Delay.Damping)
+	}
 	return modes
 }
+
+var shortDelayModes = strings.NewReplacer(" Keep Dry", " Dry", " Trails", " Tr", " Quick", " Q")
 
 func (e editor) presetSummary(f dsp.FX, width int) string {
 	if !e.hasPreset(f) {
@@ -98,10 +110,19 @@ func (e editor) presetSummary(f dsp.FX, width int) string {
 		base := on(d.Enabled) + " " + length + " " + pos
 		modes := e.presetModes(f)
 		levels := fmt.Sprintf(" FB%.1f%% M%.1f%%", 100*d.Feedback, 100*d.Mix)
+		if len(base+modes) > width {
+			return base + shortDelayModes.Replace(modes)
+		}
 		if len(base+levels+modes) > width {
 			return base + modes
 		}
 		return base + levels + modes
+	case tremoloPage:
+		t := f.Tremolo
+		return fmt.Sprintf("%s %.2fHz D%d%% S%d%%", on(t.Enabled), t.Rate, t.Depth, t.Shape)
+	case drivePage:
+		d := f.Drive
+		return fmt.Sprintf("%s G%d T%dHz L%d M%d%%", on(d.Enabled), d.GainDB, d.ToneHz, d.LevelDB, d.Mix)
 	case compressorPage:
 		c := f.Compressor
 		mode := on(c.Enabled) + e.presetModes(f)
@@ -125,6 +146,10 @@ func (e editor) presetName(n *library.FXNames) *string {
 		return &n.Delay
 	case compressorPage:
 		return &n.Compressor
+	case drivePage:
+		return &n.Drive
+	case tremoloPage:
+		return &n.Tremolo
 	default:
 		return &n.Chorus
 	}
@@ -380,6 +405,9 @@ func (p panel) fxPresetLines(w int) []string {
 					label = name + strings.Repeat(" ", nameWidth-ansi.StringWidth(name)+2) + label
 				} else {
 					modes := p.presetModes(item.fx)
+					if p.page == delayPage && len(modes)+minName > w-5 {
+						modes = shortDelayModes.Replace(modes)
+					}
 					label = ansi.Truncate(item.name, w-5-len(modes), "…") + modes
 				}
 			}

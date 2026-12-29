@@ -22,7 +22,7 @@ func effectsSchema(digest object) object {
 		"delay": schema(object{
 			"enabled": on, "time_ms": integer(dsp.MinDelayMS, dsp.MaxDelayMS),
 			"feedback": object{"type": "number", "minimum": 0, "maximum": dsp.MaxDelayFeedback}, "mix": mix,
-			"pre": flag, "keep_dry": flag, "trails": flag, "sync": object{"enum": []string{"1/4", "1/8.", "1/8", "1/16"}},
+			"pre": flag, "keep_dry": flag, "quick_switch": flag, "damping_percent": percent, "trails": flag, "sync": object{"enum": []string{"1/4", "1/8.", "1/8", "1/16"}},
 		}, "enabled", "time_ms", "mix"),
 		"room": schema(object{
 			"id": digest, "sha256": digest, "role": object{"enum": []string{"room", "reverb"}}, "mix": mix,

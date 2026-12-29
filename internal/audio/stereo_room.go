@@ -1,22 +1,30 @@
 package audio
 
-import "math"
+import (
+	"math"
 
-func (r *route) configureRoom(percent int) {
+	"github.com/mopemope/fretty/internal/config"
+)
+
+func (r *route) configureAmbience(a config.Audio) {
+	percent := a.RoomPercent
 	r.room = nil
 	if percent > 0 {
-		r.room = newRoom(float32(percent) / 100)
+		r.room = timedRoom(float32(percent)/100, a.RoomDecayMS, a.RoomPreDelayMS)
 	}
 }
 
 // Four unequal delays feed an orthogonal Hadamard matrix. The first
 // reflection arrives after 15 ms at 48 kHz. Only the wet bus is filtered.
 type stereoRoom struct {
-	lines     [4]roomLine
-	diffusers [2][2]allpass
-	mix       float32
-	dryFrames int
-	low       [2]float32
+	decayMS           int
+	pre               [][2]float32
+	prePos, preFilled int
+	lines             [4]roomLine
+	diffusers         [2][2]allpass
+	mix               float32
+	dryFrames         int
+	low               [2]float32
 }
 
 type roomLine struct {
@@ -55,15 +63,18 @@ func (p *allpass) tick(x float32) float32 {
 	return y
 }
 
-func newRoom(mix float32) *stereoRoom {
-	r := &stereoRoom{mix: mix}
+func timedRoom(mix float32, decayMS, preMS int) *stereoRoom {
+	if decayMS == 0 {
+		decayMS = config.DefaultRoomDecayMS
+	}
+	r := &stereoRoom{mix: mix, decayMS: decayMS, pre: make([][2]float32, preMS*48)}
 	for ch, lengths := range [2][2]int{{113, 173}, {127, 193}} {
 		for j, n := range lengths {
 			r.diffusers[ch][j].data = make([]float32, n)
 		}
 	}
 	for i, n := range []int{727, 911, 1151, 1429} {
-		r.lines[i] = roomLine{data: make([]float32, n), gain: float32(.5 * math.Pow(.001, float64(n)/(.6*48000)))}
+		r.lines[i] = roomLine{data: make([]float32, n), gain: float32(.5 * math.Pow(.001, float64(n)/float64(decayMS*48)))}
 	}
 	return r
 }
@@ -71,6 +82,7 @@ func newRoom(mix float32) *stereoRoom {
 // Invalidate the history without clearing delay buffers in the callback.
 func (r *stereoRoom) reset() {
 	r.low = [2]float32{}
+	r.preFilled = 0
 	for ch := range r.diffusers {
 		for j := range r.diffusers[ch] {
 			r.diffusers[ch][j].filled = 0
@@ -137,6 +149,25 @@ func (r *stereoRoom) process(left, right []float32, dry bool) bool {
 		for j := range r.diffusers[0] {
 			x = r.diffusers[0][j].tick(x)
 			y = r.diffusers[1][j].tick(y)
+		}
+		// Delay the send only. A mute invalidates the ring in constant time.
+		if len(r.pre) > 0 {
+			// Diffuser overflow must fail now, before entering the delay.
+			if !(x >= -math.MaxFloat32 && x <= math.MaxFloat32 && y >= -math.MaxFloat32 && y <= math.MaxFloat32) {
+				return false
+			}
+			old := r.pre[r.prePos]
+			r.pre[r.prePos] = [2]float32{x, y}
+			r.prePos++
+			if r.prePos == len(r.pre) {
+				r.prePos = 0
+			}
+			if r.preFilled < len(r.pre) {
+				r.preFilled++
+				x, y = 0, 0
+			} else {
+				x, y = old[0], old[1]
+			}
 		}
 		send := [4]float32{x, y, -y, x}
 		for j := range r.lines {

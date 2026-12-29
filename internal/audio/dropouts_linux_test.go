@@ -111,6 +111,13 @@ func TestDiagnosticsHistory(t *testing.T) {
 		}
 	}
 	b.Reset()
+	if err := reader.SummaryWindow(&b, f.Name(), nodes, 2); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(b.String(), "processing_overrun") != 64 || strings.Count(b.String(), "long_interval") != 64 || !strings.Contains(b.String(), "node=1 (3110.000, 3299.000] ms ERR_delta=3") {
+		t.Fatal("expected one retained incident per marker and aligned node interval")
+	}
+	b.Reset()
 	if err := reader.Compare(&b, []string{"../diagnostics/testdata/v1.json", f.Name()}); err != nil ||
 		!strings.Contains(strings.Join(strings.Fields(b.String()), " "), "input 550 550 2.000 2.000 550 550") {
 		t.Fatal(err, b.String())
@@ -163,6 +170,9 @@ func TestDiagnosticsRestartTimeline(t *testing.T) {
 		d := l.stream(cfg)
 		start := time.Duration(i+1) * time.Second
 		d.now = func() time.Duration { return start + 4*time.Millisecond }
+		if i == 1 {
+			d.PlaybackBytes = &reader.BufferAttributes{TLength: 6144}
+		}
 		d.live.Open, d.live.Started, d.live.Closing = start, start+1, start+3*time.Millisecond
 		d.record(start, start+2*time.Millisecond, 48, true, fadeObservation{}, -1, -1)
 		d.mark()
@@ -183,7 +193,10 @@ func TestDiagnosticsRestartTimeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(strings.Fields(b.String()), " ")
-	for _, want := range []string{"streams=64 streams_dropped=1", "recent=64 overwritten=1 markers=64 markers_overwritten=1", "65000.000 65 steady_muted 48 2.000 — — — — —", "heard_ms=65004.000 stream=65"} {
+	if strings.Count(got, "processing_overrun") != 64 || strings.Contains(got, "1004.000 ms before") {
+		t.Fatal("marker crossed a stream restart")
+	}
+	for _, want := range []string{"Pulse OUT bytes maxlength=0 tlength=6144", "streams=64 streams_dropped=1", "recent=64 overwritten=1 markers=64 markers_overwritten=1", "65000.000 65 steady_muted 48 2.000 — — — — —", "heard_ms=65004.000 stream=65"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q", want)
 		}

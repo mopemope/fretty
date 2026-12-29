@@ -173,6 +173,15 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 			title += " Unsaved"
 		}
 	}
+	if di := p.diLoop(); di != nil {
+		position := di.label()
+		for _, label := range []string{fmt.Sprintf("%s %dBPM z A/B", position, p.controls.DelayTempo()), position, "DI"} {
+			if ansi.StringWidth(title+" "+label+" "+state) <= w {
+				title += " " + label
+				break
+			}
+		}
+	}
 	if p.muted && p.saveNotice == "" && p.muteReason != "" {
 		if ansi.StringWidth(title+" "+state+" · "+p.muteReason) <= w {
 			state += " · " + p.muteReason
@@ -769,13 +778,7 @@ func (p panel) playingLines(w int, state string) []string {
 	showFX := !play && p.page == 0 && !p.stageMix.active && p.hasFXSource() && !p.controls.Bypassed()
 	if showFX && spare < 3 && model != "" {
 		f := p.stageSettings().FX
-		led := func(active bool) string {
-			if active {
-				return "●"
-			}
-			return "○"
-		}
-		status := "  DLY" + led(f.Delay.Enabled) + " CMP" + led(f.Compressor.Enabled) + " CHO" + led(f.Chorus.Enabled)
+		status := "  " + fxLights(f)
 		if ansi.StringWidth(model+status) <= w {
 			model += status
 		} else if summary != "" && ansi.StringWidth(summary+status) <= w {
@@ -785,7 +788,11 @@ func (p panel) playingLines(w int, state string) []string {
 	if spare >= 3 && p.page < delayPage {
 		label := "SOUND"
 		if showFX {
-			label += "   " + fxStatus(p.stageSettings().FX)
+			f := p.stageSettings().FX
+			label += "   " + fxStatus(f)
+			if ansi.StringWidth(label) > w-3 {
+				label = "SOUND  " + fxLights(f)
+			}
 		}
 		lines = append(lines, section(label, w))
 		room--

@@ -220,7 +220,7 @@ func (p panel) showKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			p.editSong(k)
 		case learnTab:
-			p.learnKey(k)
+			p.learnKey(shortcut(msg))
 		}
 	}
 	return p, nil

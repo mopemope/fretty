@@ -18,6 +18,8 @@ const (
 
 // FX are global Rig controls. Absent groups are bypassed and serialize away.
 type FX struct {
+	Tremolo    Tremolo    `json:"tremolo,omitzero"`
+	Drive      Drive      `json:"drive,omitzero"`
 	Compressor Compressor `json:"compressor,omitzero"`
 	Chorus     Chorus     `json:"chorus,omitzero"`
 	Delay      Delay      `json:"delay,omitzero"`
@@ -33,6 +35,13 @@ type Compressor struct {
 	Smooth    bool `json:"smooth,omitzero"`
 }
 
+func (c Compressor) activeMakeup() int {
+	if !c.Enabled {
+		return 0
+	}
+	return c.Makeup
+}
+
 type Chorus struct {
 	Enabled bool    `json:"enabled"`
 	Rate    float64 `json:"rate_hz"`
@@ -42,18 +51,26 @@ type Chorus struct {
 }
 
 type Delay struct {
-	Enabled  bool    `json:"enabled"`
-	TimeMS   int     `json:"time_ms"`
-	Sync     string  `json:"sync,omitzero"`
-	Feedback float32 `json:"feedback"`
-	Mix      float32 `json:"mix"`
-	Pre      bool    `json:"pre"`
-	KeepDry  bool    `json:"keep_dry,omitzero"`
-	Trails   bool    `json:"trails,omitzero"`
+	QuickSwitch bool    `json:"quick_switch,omitzero"`
+	Damping     int     `json:"damping_percent,omitzero"`
+	Enabled     bool    `json:"enabled"`
+	TimeMS      int     `json:"time_ms"`
+	Sync        string  `json:"sync,omitzero"`
+	Feedback    float32 `json:"feedback"`
+	Mix         float32 `json:"mix"`
+	Pre         bool    `json:"pre"`
+	KeepDry     bool    `json:"keep_dry,omitzero"`
+	Trails      bool    `json:"trails,omitzero"`
 }
 
 // WithDefaults supplies starting points for the editor without changing a saved Rig.
 func (f FX) WithDefaults() FX {
+	if f.Tremolo == (Tremolo{}) {
+		f.Tremolo = Tremolo{Rate: 4, Depth: 40}
+	}
+	if f.Drive == (Drive{}) {
+		f.Drive = Drive{GainDB: 12, LevelDB: -12, ToneHz: 5000, Mix: 100}
+	}
 	if f.Compressor == (Compressor{}) {
 		f.Compressor = Compressor{Threshold: -18, Ratio: 4, Attack: 10, Release: 120}
 	}
@@ -68,6 +85,12 @@ func (f FX) WithDefaults() FX {
 
 func (f FX) Validate() error {
 	f = f.WithDefaults()
+	if t := f.Tremolo; !(t.Rate >= .1 && t.Rate <= 15) || t.Depth < 0 || t.Depth > 100 || t.Shape < 0 || t.Shape > 100 {
+		return errors.New("invalid tremolo rate, depth or shape")
+	}
+	if v := f.Drive; v.GainDB < 0 || v.GainDB > 30 || v.ToneHz < 500 || v.ToneHz > 16000 || v.LevelDB < -36 || v.LevelDB > 0 || v.Mix < 0 || v.Mix > 100 {
+		return errors.New("invalid drive gain, tone, level or mix")
+	}
 	c, h, d := f.Compressor, f.Chorus, f.Delay
 	if c.Threshold < MinCompressorThresholdDB || c.Threshold > 0 || c.Ratio < MinCompressorRatio || c.Ratio > MaxCompressorRatio ||
 		c.Attack < MinAttackMS || c.Attack > MaxAttackMS || c.Release < MinCompressorReleaseMS || c.Release > MaxCompressorReleaseMS ||
@@ -76,6 +99,9 @@ func (f FX) Validate() error {
 	}
 	if !(h.Rate >= MinChorusHz && h.Rate <= MaxChorusHz) || h.Depth < 0 || h.Depth > 100 || h.Width < 0 || h.Width > 100 || !finite(h.Mix) || h.Mix < 0 || h.Mix > 1 {
 		return errors.New("invalid chorus rate, depth, width or mix")
+	}
+	if d.Damping < 0 || d.Damping > 100 {
+		return errors.New("invalid delay damping")
 	}
 	if d.TimeMS < MinDelayMS || d.TimeMS > MaxDelayMS || !finite(d.Feedback) || d.Feedback < 0 || d.Feedback > MaxDelayFeedback || !finite(d.Mix) || d.Mix < 0 || d.Mix > 1 {
 		return errors.New("invalid delay time, feedback or mix")
@@ -101,13 +127,23 @@ func (c *Controls) InheritDelayTempo(source *Controls) {
 }
 
 func (c *Controls) DelayTempo() int {
+	return c.DelayTempoOr(120)
+}
+
+// DelayTempoOr lets an unassigned Rig inherit the playing tempo during
+// admission without changing the stopped processor.
+func (c *Controls) DelayTempoOr(fallback int) int {
 	if bpm := c.delayBPM.Load(); bpm != 0 {
 		return int(bpm)
 	}
-	return 120
+	return fallback
 }
 
 const maxDelayFrames = MaxDelayMS * 48
+
+func (d Delay) quickSwitch() bool {
+	return d.QuickSwitch && d.KeepDry && !d.Pre
+}
 
 func (d Delay) Frames(bpm int) int {
 	if bpm < MinBPM || bpm > MaxBPM {
@@ -226,6 +262,8 @@ func (r *fxRamp) next() float64 {
 }
 
 type fxState struct {
+	tremolo                    tremoloState
+	drive                      driveState
 	levels                     FXPeaks
 	live, refill               bool
 	activeComp                 compressorParams
@@ -329,10 +367,11 @@ func (h *tapHistory) push(buf []float32, v float32) {
 
 type delayState struct {
 	tapHistory
-	dryCut, feedback        fxRamp
-	trails, keepDry         bool
-	quiet                   int
-	tap, nextTap, remaining int
+	dryCut, feedback, damping fxRamp
+	filtered                  float64
+	trails, keepDry           bool
+	quiet                     int
+	tap, nextTap, remaining   int
 }
 
 func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, live bool) bool {
@@ -350,13 +389,17 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 	if enabled {
 		s.trails, s.keepDry, s.quiet = d.Trails, d.KeepDry, 0
 		if s.valid == 0 {
-			s.filling = live
+			// Quick switch can make this fresh processor audible before its
+			// first echo. Hold both ramps if a scene then releases Keep Dry.
+			s.filling = live || d.quickSwitch()
 		}
-		s.mix.set(float64(d.Mix), live)
+		s.mix.set(float64(d.Mix), live || s.filling)
 		if !d.KeepDry {
 			dryCut = float64(d.Mix)
 		}
 		s.feedback.set(float64(d.Feedback), s.tap != 0)
+		// A pole below unity preserves DC gain and darkens successive repeats.
+		s.damping.set(.95*float64(d.Damping)/100, s.tap != 0)
 	} else if !tail {
 		s.trails = false
 		s.mix.set(0, live)
@@ -387,6 +430,17 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 				s.tap = s.nextTap
 			}
 		}
+		// Filter only the delayed signal, including the feedback path. At zero
+		// damping the unmodified tap also primes the next live adjustment.
+		if pole := s.damping.next(); pole > 0 {
+			s.filtered = (1-pole)*float64(wet) + pole*s.filtered
+			if math.Abs(s.filtered) < 1e-20 {
+				s.filtered = 0
+			}
+			wet = float32(s.filtered)
+		} else {
+			s.filtered = float64(wet)
+		}
 		input := v
 		if tail {
 			input = 0
@@ -405,7 +459,7 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 		if tail {
 			// Once a complete tap is below -140 dBFS, nothing louder
 			// remains in the feedback loop. Finish any pending fades.
-			if s.remaining != 0 || math.Abs(float64(echo)) > 1e-7 {
+			if s.remaining != 0 || math.Abs(float64(echo)) > 1e-7 || s.damping.value > 0 && math.Abs(s.filtered) > 1e-7 {
 				s.quiet = 0
 			} else {
 				s.quiet++

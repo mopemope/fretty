@@ -21,19 +21,24 @@ import (
 	"github.com/mopemope/fretty/internal/library"
 )
 
+func newLibraryPreset() config.Preset {
+	return config.Preset{Name: "New Rig", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate()}}
+}
+
 func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 	c, err := library.ScanEditor(cfg)
 	if err != nil {
 		return err
 	}
-	p := config.Preset{Name: "New Rig", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate()}}
+	p := newLibraryPreset()
 	model := newPanel(&dsp.Controls{}, "OFFLINE", p)
 	model.display = displayDefaults()
-	session := &library.Session{Catalog: c, Offline: true}
+	session := &library.Session{Catalog: c, AutoNAMDBu: cfg.Audio.AutoNAMDBu, Offline: true}
 	session.RestoreSelection()
 	session.EnableBackup()
 	model.browser = newBrowser(session, p)
 	defer model.browser.closeSimilar()
+	defer model.browser.closeMixerCheck()
 	_, err = tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out)).Run()
 	if saveErr := session.SaveSelection(); saveErr != nil {
 		fmt.Fprintln(out, "Cannot save library state:", saveErr)
@@ -145,6 +150,7 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 
 func (b *browser) interruptSwitch() {
 	b.closeSimilar()
+	b.closeMixerCheck()
 	if b != nil && b.rescanning {
 		// The worker still reads the old catalog. Keep edits blocked until it returns.
 		b.discardRescan = true
@@ -396,6 +402,7 @@ func (p *panel) applyRescan(result rescanResult) {
 
 type libraryResult struct {
 	song             int
+	songBPM          int
 	packAction       string
 	packDraft        *config.Preset
 	packDraftVersion *dsp.Rig
@@ -523,7 +530,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	}
 	if msg.fade != nil && !p.muted {
 		if msg.song > 0 {
-			msg.fade.Mono.SetDelayTempo(b.session.Show.Songs[msg.song-1].BPM)
+			msg.fade.Mono.SetDelayTempo(msg.songBPM)
 		}
 		if poll := msg.fade.Start(); poll != nil {
 			msg.fade.Start = nil
@@ -950,6 +957,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p.leaveLibrary(true)
 	}
 	if b.mixer != nil {
+		if b.mixer.check != nil || key == "c" || key == "d" {
+			return p, p.mixerCheckKey(key, msg.IsRepeat)
+		}
 		b.mixerKey(key, msg.IsRepeat)
 		return p, nil
 	}
@@ -1135,8 +1145,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.paths = p.rigMap()
 		return p, nil
 	}
-	if b.newRig() && (key == "1" || key == "2") {
-		b.starter = &rigStarter{full: key == "1"}
+	if b.newRig() && (key == "1" || key == "2" || key == "3") {
+		b.status = ""
+		b.starter = &rigStarter{full: key == "1", dual: key == "3"}
 		return p, nil
 	}
 	if key == "f7" {
@@ -1397,7 +1408,9 @@ func (p panel) startSwitchWorker(key string, target *library.Entry, request libr
 	}
 	prepare := b.session.PreparePlayback
 	if prepare == nil {
-		prepare = func(_ context.Context, p config.Preset) (*library.Ready, error) { return library.Prepare(p) }
+		prepare = func(_ context.Context, p config.Preset, bpm int) (*library.Ready, error) {
+			return library.PrepareAtTempo(p, bpm)
+		}
 	}
 	offline := b.session.Offline
 	return p, func() tea.Msg {
@@ -1435,9 +1448,9 @@ func (p panel) startSwitchWorker(key string, target *library.Entry, request libr
 					return result
 				}
 			}
-			result.next, result.err = prepare(ctx, q)
+			result.next, result.err = prepare(ctx, q, result.songBPM)
 			if result.err == nil && key == "v" && ctx.Err() == nil {
-				result.backup, result.err = prepare(ctx, original)
+				result.backup, result.err = prepare(ctx, original, 0)
 				if result.err != nil {
 					result.err = fmt.Errorf("Revert %w", result.err)
 				}
@@ -1627,6 +1640,9 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		return b.detailLines(title, w, height)
 	}
 	if b.mixer != nil {
+		if b.mixer.check != nil {
+			return b.mixer.check.lines(title, w)
+		}
 		return b.mixer.lines(title)
 	}
 	if b.prompt == "SelectionSaveError" {

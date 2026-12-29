@@ -15,8 +15,21 @@ Read completed files offline with the updated binary.
 | `bin/fretty diagnostics compare a.json b.json` | Two or more fixed sessions, v1–v3 and v5 |
 | `bin/fretty diagnostics summary session.json` | One fixed v5 or Library v4/v6 session |
 | `bin/fretty diagnostics summary session.json --nodes nodes.json` | Same summary with separately collected node samples |
+| `bin/fretty diagnostics summary session.json --before-ms 750` | Look back 750 ms per key press. If using `--nodes FILE`, put it first. |
+
+### Duplex buffer trial
+
+When available, the summary shows PulseAudio capture and playback buffer attributes at initialization in bytes. Read `fragsize` for capture and `tlength`, `prebuf` and `minreq` for playback. A dash means unspecified. These values describe buffering and cannot establish round-trip latency.
+
+For an approved diagnostic run in line mode only, `FRETTY_VARIABLE_CALLBACK=1` lets the backend deliver variable blocks without the fixed-size adapter. Compare against an otherwise identical run with the variable unset. Look for `input/variable` in compare, and check actual frame ranges and overruns. The request stays unchanged. Each callback has one timing observation and one output gate. Blocks above 2048 frames silence output and latch a buffer fault. The default, TUI, Library and riff modes keep fixed callbacks. Use the updated reader for reports with these optional fields.
 
 ### Reading a dropout
+
+For each retained marker in v5/v6, the summary lists candidate incidents on the same stream, nearest first. The window includes both endpoints and defaults to 2000 ms (1–60000 ms). A marker timestamps the key press. Histories that overlap can show the same incident more than once. Use the session tables for totals.
+
+- `processing_overrun` flags work longer than the observed block budget. `long_interval` flags a start interval at least twice the previous block duration. Check whether the output was muted or switching. The follow-up hint considers unmuted incidents only.
+- An incomplete window may have lost earlier incidents. An empty complete window means no retained incident met those thresholds. Neither result rules out an audible gap.
+- With node samples, each marker shows the entire sampling interval containing the key press and its ERR change. The interval may extend outside the lookback. Missing coverage or a reset gives a dash.
 
 - Compare requested frames, negotiated IN/OUT periods and observed frame ranges separately. The overall p99 includes successful muted blocks. v5 and v6 split steady load by the actual output mute state. v6 also splits pending transitions, including the final fade block and muted aborts. These rows describe the same callbacks as the aggregate rows. A dash means unavailable. Legacy reports keep their original aggregates.
 - `Go_over` counts processing beyond the observed block duration at 48 kHz. `gap_over` counts starts more than the **previous** block duration apart, attributed to the arriving block. Empty or failed blocks and restarts break the interval chain. Neither count measures XRUNs or latency.

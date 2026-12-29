@@ -33,31 +33,39 @@ func (e Entry) PrepareRig(fullScale *float64) (*Ready, error) {
 }
 
 func Prepare(p config.Preset) (*Ready, error) {
+	return PrepareAtTempo(p, 0)
+}
+
+// PrepareAtTempo uses the same synced taps for the offline check and playback.
+// Zero keeps the tempo unset so a switch can inherit it from the active Rig.
+func PrepareAtTempo(p config.Preset, bpm int) (*Ready, error) {
 	p, err := Pin(p)
 	if err != nil {
 		return nil, err
 	}
 	builder := new(dsp.RigBuilder)
-	if err := probeWith(p, builder); err != nil {
+	if err := probeWith(p, builder, bpm); err != nil {
 		return nil, err
 	}
 	m, err := builder.Prepare(*p.Rig)
 	if err != nil {
 		return nil, err
 	}
+	m.SetDelayTempo(bpm)
 	m.SetGains(p.InputDB, p.OutputDB)
 	return &Ready{p, m}, nil
 }
 
 func probeRig(p config.Preset) error {
-	return probeWith(p, new(dsp.RigBuilder))
+	return probeWith(p, new(dsp.RigBuilder), 0)
 }
 
-func probeWith(p config.Preset, builder *dsp.RigBuilder) error {
+func probeWith(p config.Preset, builder *dsp.RigBuilder, bpm int) error {
 	probe, err := builder.Prepare(*p.Rig)
 	if err != nil {
 		return err
 	}
+	probe.SetDelayTempo(bpm)
 	probe.SetGains(p.InputDB, p.OutputDB)
 	probe.SetMuted(false)
 	if !probe.ProbeRig() {
@@ -95,6 +103,7 @@ type SwitchRequest struct {
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
+	AutoNAMDBu  *float64          `json:"-"` // Offline branch measurements use the playback reference.
 	MIDIOutput  config.MIDIOutput `json:"-"`
 	Show        Show
 	ShowError   error
@@ -110,7 +119,7 @@ type Session struct {
 	offline     offlineSelection
 	MIDIDevice  string
 	*Catalog
-	PreparePlayback func(context.Context, config.Preset) (*Ready, error)
+	PreparePlayback func(context.Context, config.Preset, int) (*Ready, error)
 	Evaluate        Evaluate
 	// BeginSwitch runs on the UI thread before dispatch to the preparation worker.
 	BeginSwitch   func(context.Context, bool) context.Context

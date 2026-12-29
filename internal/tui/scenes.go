@@ -211,7 +211,7 @@ func (p panel) recallSong(index int) (tea.Model, tea.Cmd) {
 		p.saveNotice = "Song scene missing"
 		return p, nil
 	}
-	if song.Scene > 0 && p.rigRef() == song.Rig && bank.Chain == library.SceneChain(p.rig) {
+	if song.SceneInPlace(p.rigRef(), p.rig, bank.Chain) {
 		return p.guardPractice("Load song", func(p panel) (tea.Model, tea.Cmd) {
 			if p.applyScene(song.Scene - 1) {
 				p.startSong(index)
@@ -246,6 +246,7 @@ func (p panel) recallSong(index int) (tea.Model, tea.Cmd) {
 			}
 		}
 		result.song = index + 1
+		result.songBPM = song.BPM
 		return q, nil
 	}, "")
 }

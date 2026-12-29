@@ -8,6 +8,67 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
+func TestWideTremoloPath(t *testing.T) {
+	p := dirtyAmp(t)
+	p.width, p.height = 100, 40
+	showKeys(&p, 'm', tea.KeyF5, '4', tea.KeySpace, '5', tea.KeySpace, tea.KeyEsc)
+	panelView(t, p, "Drive", "Tremolo→EQ")
+}
+
+func TestTremoloControls(t *testing.T) {
+	p := dirtyAmp(t)
+	p.width, p.height = 38, 10
+	showKeys(&p, 'm', tea.KeyF5, '5', tea.KeySpace, tea.KeyDown, tea.KeyRight, tea.KeyDown, tea.KeyRight, tea.KeyDown, tea.KeyRight)
+	d := dsp.Tremolo{Enabled: true, Rate: 4.1, Depth: 41, Shape: 1}
+	if p.controls.Settings().FX.Tremolo != d || p.ampSnapshot().Rig.FX.Tremolo != d {
+		t.Fatal("controls")
+	}
+	showKeys(&p, 'w')
+	panelView(t, p, "TREMOLO", "4.10 Hz")
+	showKeys(&p, tea.KeyEsc, 'a', tea.KeyUp, tea.KeyHome, 'a')
+	if p.controls.Settings().FX.Tremolo != d {
+		t.Fatal("A/B")
+	}
+	showKeys(&p, tea.KeyEsc, 'B', '5')
+	panelView(t, p, "Tremolo", "4.10Hz")
+	showKeys(&p, tea.KeyEsc)
+	applyPackMessage(&p, tea.KeyPressMsg{Code: '5', Mod: tea.ModAlt})
+	if p.controls.Settings().FX.Tremolo.Enabled {
+		t.Fatal("live switch")
+	}
+}
+
+func TestDriveControls(t *testing.T) {
+	p := dirtyAmp(t)
+	p.width, p.height = 38, 10
+	showKeys(&p, 'm', tea.KeyF5, '4', tea.KeySpace, tea.KeyDown, tea.KeyRight, tea.KeyDown, tea.KeyRight)
+	d := p.controls.Settings().FX.Drive
+	if !d.Enabled || d.GainDB != 13 || d.ToneHz != 5100 || p.ampSnapshot().Rig.FX.Drive != d {
+		t.Fatal(d)
+	}
+	showKeys(&p, 'w')
+	panelView(t, p, "SOFT CLIP")
+	showKeys(&p, tea.KeyEsc, 'a', tea.KeyDown, tea.KeyDown, tea.KeyHome, 'u')
+	if p.controls.Settings().FX.Drive.Mix != 0 {
+		t.Fatal("mix")
+	}
+	showKeys(&p, 'a')
+	if p.controls.Settings().FX.Drive.Mix != 0 {
+		t.Fatal("unconfirmed gain change")
+	}
+	showKeys(&p, 'a')
+	if p.controls.Settings().FX.Drive != d {
+		t.Fatal("A/B")
+	}
+	showKeys(&p, tea.KeyEsc)
+	for i := range 2 {
+		applyPackMessage(&p, tea.KeyPressMsg{Code: '4', Mod: tea.ModAlt})
+		if p.controls.Settings().FX.Drive.Enabled != (i == 0) {
+			t.Fatal("live switch", i)
+		}
+	}
+}
+
 func TestFXPages(t *testing.T) {
 	rig, _ := testLibrary(t)
 	amp := dirtyAmp(t)
@@ -171,6 +232,10 @@ func TestFXBoard(t *testing.T) {
 	panelView(t, p, "DLY ON", "CMP OFF", "CHO OFF")
 	p.width, p.height = 60, 16
 	panelView(t, p, "DLY● CMP○ CHO○")
+	p.width, p.height = 38, 40
+	p.demoFX.Drive = dsp.Drive{Enabled: true, ToneHz: 5000, Mix: 100}
+	panelView(t, p, "DRV●")
+	p.demoFX.Drive = dsp.Drive{}
 	p.width, p.height = 80, 24
 	commandKey(&p, 'k')
 	showKeys(&p, []rune("delay time")...)
@@ -185,7 +250,7 @@ func TestFXBoardSizes(t *testing.T) {
 		p.width, p.height = size[0], size[1]
 		for i := range fxNames {
 			showKeys(&p, tea.KeySpace)
-			panelView(t, p, "PRE", "POST", []string{"Delay  ON", "Compressor  ON", "Chorus  ON"}[i])
+			panelView(t, p, "PRE", "POST", []string{"Delay  ON", "Compressor  ON", "Chorus  ON", "Drive  ON", "Tremolo  ON"}[i])
 			if p.width >= 80 {
 				panelView(t, p, "● ON", "○ OFF")
 			}
@@ -204,10 +269,10 @@ func TestFXControls(t *testing.T) {
 		showKeys(&p, 'm', tea.KeyF5)
 		m, _ := p.Update(tea.KeyPressMsg{Code: tea.KeyF5, Mod: tea.ModShift})
 		p = m.(panel)
-		if p.page != chorusPage {
+		if p.page != delayPage+len(fxNames)-1 {
 			t.Fatal("previous FX did not wrap")
 		}
-		showKeys(&p, tea.KeySpace, tea.KeyDown, tea.KeyRight)
+		showKeys(&p, '3', tea.KeySpace, tea.KeyDown, tea.KeyRight)
 		panelView(t, p, "Rate  0.9 Hz", "› Rate", "0.1…5")
 		showKeys(&p, 'u', '0')
 		panelView(t, p, "Mute first", "Rate  0.9 Hz")
@@ -218,11 +283,26 @@ func TestFXControls(t *testing.T) {
 		}
 		sendHistoryKey(&p, 'z')
 		panelView(t, p, "Rate  0.9 Hz")
-		showKeys(&p, tea.KeyF5, tea.KeyUp, tea.KeyLeft)
+		showKeys(&p, '1', tea.KeyUp, tea.KeyLeft)
 		panelView(t, p, "Delay OFF → Stages → Chorus ON")
 		showKeys(&p, tea.KeyRight)
 		panelView(t, p, "Stages → Chorus ON → Delay OFF")
 	}
+}
+
+func TestDelayRepeatControls(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF5, 'a', tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyRight)
+	panelView(t, p, "Quick switch  ON")
+	showKeys(&p, tea.KeyUp, '=', '7', '5', tea.KeyEnter)
+	panelView(t, p, "Damping  75%")
+	if d := p.demoFX.Delay; d.Damping != 75 || !d.QuickSwitch {
+		t.Fatal(d)
+	}
+	p.demoFX.Delay = dsp.Delay{Enabled: true, TimeMS: 401, Sync: "1/8.", Feedback: .5, Mix: .4, Pre: true, KeepDry: true, Trails: true, QuickSwitch: true, Damping: 100}
+	showKeys(&p, 'w', 'w')
+	panelView(t, p, "Fast 0→1", "Damping 0→100%", "Position POST→PRE", "Feedback", "Mix", "Sync", "Manual time")
 }
 
 func TestDelayOutputSwitches(t *testing.T) {
@@ -245,7 +325,7 @@ func TestFXDirectSelectionAndFocus(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 38, 10
 	showKeys(&p, tea.KeyF5, tea.KeyUp, tea.KeyUp)
-	panelView(t, p, "Trails", "1–3")
+	panelView(t, p, "Trails", "1–5")
 	showKeys(&p, '3', tea.KeyUp)
 	panelView(t, p, "Width")
 	showKeys(&p, '2', tea.KeyDown, '1')
@@ -257,11 +337,11 @@ func TestFXDirectSelectionAndFocus(t *testing.T) {
 		t.Fatal("navigation repeated or changed sound")
 	}
 	p.width, p.height = 66, 16
-	panelView(t, p, "1–3 FX", "= Value", "0 Default")
+	panelView(t, p, "1–5 FX", "= Value", "0 Default")
 	p.width, p.height = 80, 24
 	showKeys(&p, '3', '3')
 	panelView(t, p, "› Width", "DIGITAL DELAY [1]", "COMPRESSOR [2]", "CHORUS [3]")
-	showKeys(&p, '1', tea.KeyUp, tea.KeyUp, '=', '2', '3', tea.KeyEnter)
+	showKeys(&p, '1', tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyUp, '=', '2', '3', tea.KeyEnter)
 	if p.page != delayPage || p.demoFX.Delay.Mix != .23 {
 		t.Fatal("number entry lost focus", p.demoFX)
 	}
@@ -335,6 +415,22 @@ func TestFXStepKeys(t *testing.T) {
 		}
 		panelView(t, p, "Sync OFF to edit")
 	}
+}
+
+func TestFXCompactDelayPreset(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	p.demoFX.Delay = dsp.Delay{TimeMS: 1500, KeepDry: true, Trails: true, QuickSwitch: true, Damping: 100}
+	showKeys(&p, tea.KeyF5, 'f', 's', 'f')
+	const summary = "OFF 1500ms POST Dry Tr Q D100%"
+	if view := panelView(t, p, "1  "+summary); strings.Count(view, summary) != 2 {
+		t.Fatal(view)
+	}
+	showKeys(&p, 'p')
+	panelView(t, p, "Preview", summary)
+	showKeys(&p, tea.KeyEsc)
+	p.fxMenu.bank.Names[0].Delay = "Ambient Delay"
+	panelView(t, p, "Ambient Delay Dry Tr Q D100%")
 }
 
 func TestFXDelayPresetModes(t *testing.T) {

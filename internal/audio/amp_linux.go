@@ -25,10 +25,16 @@ type ampSession struct {
 	previous *dsp.Mono
 }
 
-func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d *diagnostics, mono *dsp.Mono, start openStream, click *library.ClickSettings) error {
+func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d *diagnostics, mono *dsp.Mono, start openStream, click *library.ClickSettings, dry []float32) error {
 	port := &tui.AmpPort{
 		StartAI: cfg.StartAI, Audio: cfg.Audio,
 		Dir: cfg.ModelDir, IRDir: cfg.IRDir, RigDir: cfg.RigDir, PresetDir: cfg.PresetDir,
+	}
+	if dry != nil {
+		if len(dry) < 480 {
+			return errors.New("Use at least 10 ms of DI audio")
+		}
+		port.DI = &tui.DILoop{Dry: dry}
 	}
 	port.DownloadDir, _ = config.DownloadDir()
 	amp := &ampSession{port: port}

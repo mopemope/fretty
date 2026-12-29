@@ -59,8 +59,8 @@ func checkSound(w io.Writer, p config.Preset, m *dsp.Mono) error {
 		corr = fmt.Sprintf("%+.4f", *v.Correlation)
 	}
 	fmt.Fprintf(w, "L/R correlation %s · mono RMS %.5g", corr, v.MonoRMS)
-	if level := math.Hypot(v.Left.RMS, v.Right.RMS) / math.Sqrt2; level > 0 {
-		fmt.Fprintf(w, " (%+.2f dB)", 20*math.Log10(v.MonoRMS/level))
+	if db := v.MonoDB(); db != nil {
+		fmt.Fprintf(w, " (%+.2f dB)", *db)
 	}
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "RMS          first 50ms   last 50ms         low         mid        high")
