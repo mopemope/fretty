@@ -117,6 +117,8 @@ func TestShowInvalid(t *testing.T) {
 		{Bindings: []Binding{{Action: "Delay Mix", Low: -1, High: 50}}},
 		{Bindings: []Binding{{Action: "Chorus Mix", High: 101}}},
 		{Bindings: []Binding{{Action: "Delay Mix", Toggle: true}}},
+		{Bindings: []Binding{{Action: "Tremolo Depth", Toggle: true}}},
+		{Bindings: []Binding{{Action: "Drive Mix", High: 101}}},
 		{Bindings: []Binding{{Action: "Input", CC: 123}}},
 		{Songs: []Song{{Name: "A", Rig: ref, BPM: 120, Scene: 1}}},
 		{Songs: []Song{{Name: "A", Rig: ref, BPM: 120, Tuning: TuningCount}}},

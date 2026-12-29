@@ -122,6 +122,7 @@ func LearnActions() []string {
 		"Output", "Input", "Delay", "Compressor", "Chorus", "Tuner",
 		"Stage 1", "Stage 2", "Stage 3", "Stage 4", "Stage 5", "Stage 6", "Stage 7", "Stage 8",
 		"Slot 1", "Slot 2", "Slot 3", "Drums", "Click", "Record", "Next Rig", "Previous Rig", "Delay Mix", "Chorus Mix", "Chorus Depth", "Amp Gain",
+		"Tremolo", "Tremolo Depth", "Drive Mix",
 	}
 }
 
@@ -244,7 +245,8 @@ func (s Show) Bank(ref RigRef) (SceneBank, int) {
 }
 
 func (b Binding) PercentPedal() bool {
-	return b.Action == "Delay Mix" || b.Action == "Chorus Mix" || b.Action == "Chorus Depth"
+	return b.Action == "Delay Mix" || b.Action == "Chorus Mix" || b.Action == "Chorus Depth" ||
+		b.Action == "Tremolo Depth" || b.Action == "Drive Mix"
 }
 
 func (b Binding) Expression() bool {
