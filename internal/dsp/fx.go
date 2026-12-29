@@ -35,6 +35,13 @@ type Compressor struct {
 	Smooth    bool `json:"smooth,omitzero"`
 }
 
+func (c Compressor) activeMakeup() int {
+	if !c.Enabled {
+		return 0
+	}
+	return c.Makeup
+}
+
 type Chorus struct {
 	Enabled bool    `json:"enabled"`
 	Rate    float64 `json:"rate_hz"`
@@ -120,10 +127,16 @@ func (c *Controls) InheritDelayTempo(source *Controls) {
 }
 
 func (c *Controls) DelayTempo() int {
+	return c.DelayTempoOr(120)
+}
+
+// DelayTempoOr lets an unassigned Rig inherit the playing tempo during
+// admission without changing the stopped processor.
+func (c *Controls) DelayTempoOr(fallback int) int {
 	if bpm := c.delayBPM.Load(); bpm != 0 {
 		return int(bpm)
 	}
-	return 120
+	return fallback
 }
 
 const maxDelayFrames = MaxDelayMS * 48

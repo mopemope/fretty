@@ -246,6 +246,7 @@ func (p panel) recallSong(index int) (tea.Model, tea.Cmd) {
 			}
 		}
 		result.song = index + 1
+		result.songBPM = song.BPM
 		return q, nil
 	}, "")
 }

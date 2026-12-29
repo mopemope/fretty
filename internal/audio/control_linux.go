@@ -149,14 +149,18 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 			_ = writeStartup(context.WithoutCancel(ctx), w, fmt.Sprintf("Cannot save library state: %v\n", saveErr))
 		}
 	}()
-	session.PreparePlayback = func(ctx context.Context, p config.Preset) (*library.Ready, error) {
+	session.PreparePlayback = func(ctx context.Context, p config.Preset, bpm int) (*library.Ready, error) {
 		if cfg.Oversample != "" {
-			ready, _, err := prepareOversample(ctx, p, cfg.Audio, cfg.Oversample, checkSingle)
+			ready, _, err := prepareOversample(ctx, p, cfg.Audio, cfg.Oversample, bpm, checkSingle)
 			return ready, err
 		}
-		return library.Prepare(p)
+		return library.PrepareAtTempo(p, bpm)
 	}
-	ready, err := session.PreparePlayback(ctx, cfg.Preset)
+	var initialBPM int
+	if click != nil {
+		initialBPM = click.BPM
+	}
+	ready, err := session.PreparePlayback(ctx, cfg.Preset, initialBPM)
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -479,7 +483,7 @@ func prepareFixed(ctx context.Context, cfg config.Config, d *diagnostics, check 
 	var result admission
 	if cfg.Oversample != "" {
 		var ready *library.Ready
-		ready, result, err = prepareOversample(ctx, cfg.Preset, cfg.Audio, cfg.Oversample, check)
+		ready, result, err = prepareOversample(ctx, cfg.Preset, cfg.Audio, cfg.Oversample, 0, check)
 		if err == nil {
 			mono = ready.Mono
 		} else if cfg.Rig == nil {

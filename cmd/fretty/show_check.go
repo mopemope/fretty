@@ -247,6 +247,8 @@ func showTransitions(w io.Writer, songs []library.SongCheck, a config.Audio, sca
 			ok = false
 		case r.Reason == "mute_scene":
 			fmt.Fprintf(w, "Mute before scene · automatic NAM trim changes · %dx\n", r.Factor)
+		case r.Reason == "mute_drive":
+			fmt.Fprintf(w, "Mute before scene · Drive and gain change together · %dx\n", r.Factor)
 		case r.Reason == "scene":
 			fmt.Fprintf(w, "Scene in place · %dx · no reload\n", r.Factor)
 		default:

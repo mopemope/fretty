@@ -31,6 +31,7 @@ type Controls struct {
 	gains           atomic.Uint32
 	resumeGains     atomic.Uint32
 	resumePlan      atomic.Pointer[plan]
+	levelEdit       atomic.Uint64
 	backend         string // immutable after model preparation
 }
 
@@ -78,6 +79,7 @@ func (c *Controls) SetMuted(muted bool) {
 		// Pin the settings at unmute. Live edits may arrive before the
 		// next callback, including a replacement A/B or scene plan.
 		if c.Muted() {
+			c.levelEdit.And(^levelMask)
 			p := c.effects.Load()
 			c.resumeGains.Store(c.gainControl(p).Load())
 			c.resumePlan.Store(p)
@@ -214,9 +216,20 @@ func (c *Controls) SetGains(inputDB, outputDB int) {
 
 // SetGainTarget publishes one pair. Edits made while muted take effect
 // immediately even if unmuted before the next audio block.
-func (c *Controls) SetGainTarget(inputDB, outputDB int) {
+func (c *Controls) SetGainTarget(inputDB, outputDB int) error {
+	p := c.effects.Load()
+	pair := c.targetPair(inputDB, outputDB)
+	g := c.gainControl(p)
+	changed := p != nil && pair&smooth != 0 && pair&^smooth != g.Load()&^smooth
+	if changed && c.levelEdit.Load()&driveEdit != 0 {
+		return ErrDriveGainLive
+	}
 	c.learn.Store(nil)
-	c.gainControl(c.effects.Load()).Store(c.targetPair(inputDB, outputDB))
+	g.Store(pair)
+	if changed {
+		c.markLevelEdit(gainEdit)
+	}
+	return nil
 }
 
 // The control thread owns edits. Processing passes the plan it captured

@@ -20,6 +20,7 @@ type Mono struct {
 	dryGain               float32
 	failed                bool // owned by the processing thread
 	wasAudible            bool
+	levelTicket           uint64
 	historyReset          bool
 }
 
@@ -171,6 +172,7 @@ func (m *Mono) blockPlayback() uint32 {
 // plan, it must not use a stale audible flag. Never adopt an unmute mid-block.
 // Share this snapshot across all chunks of a mono render.
 func (m *Mono) blockPlan(play uint32) (*plan, uint32) {
+	m.levelTicket = m.levelEdit.Load()
 	p := m.effects.Load()
 	gains := m.gainControl(p).Load()
 	current := m.playback.Load()
@@ -271,8 +273,13 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		if !enabled {
 			clear(dst)
 			clear(right)
-		} else if m.chain != nil && !dry {
-			plan.meters.publish(m.chain.fx.levels)
+		} else if m.chain != nil {
+			if !dry {
+				plan.meters.publish(m.chain.fx.levels)
+			}
+			if m.levelTicket&levelMask != 0 && len(dst) > 0 {
+				m.ackLevelEdit(plan)
+			}
 		}
 	}
 	if enabled && generation%2 == 0 && play&tempoMask != 0 {

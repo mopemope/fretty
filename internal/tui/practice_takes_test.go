@@ -25,6 +25,7 @@ func TestPracticeTakeControls(t *testing.T) {
 	openPracticeWAV(t, &p, practiceWAV(t, 48000))
 	m := p.practice
 	m.settings.Loop = true
+	m.baseline.Settings = m.settings
 	m.frame = 48000
 	panelView(t, p, "v Takes")
 	cmd := sendLibrary(&p, 'v')
@@ -116,6 +117,11 @@ func TestPracticeTakeControls(t *testing.T) {
 	}
 	sendLibrary(&p, ' ')
 	applyPackMessage(&p, tea.WindowSizeMsg{Width: 32, Height: 8})
+	panelView(t, p, "Takes", "Resize")
+	sendLibrary(&p, 'q')
+	if m.takes == nil || m.takes.discard {
+		t.Fatal("hidden discard prompt")
+	}
 	applyPackMessage(&p, tea.WindowSizeMsg{Width: 38, Height: 10})
 	if !p.muted || !p.practicing() || m.player.Status().Playing {
 		t.Fatal("resize")

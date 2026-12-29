@@ -11,7 +11,7 @@ import (
 )
 
 func effectNotice(err error, fallback string) string {
-	if err == dsp.ErrAutoNAMLive {
+	if err == dsp.ErrAutoNAMLive || err == dsp.ErrDriveGainLive {
 		return err.Error()
 	}
 	return fallback

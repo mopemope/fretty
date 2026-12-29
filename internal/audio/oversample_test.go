@@ -32,8 +32,8 @@ func TestOversampleAdmission(t *testing.T) {
 			audio := a
 			audio.BlockFrames = tc.frames
 			var measured *dsp.Mono
-			ready, result, err := prepareOversample(t.Context(), p, audio, "2", func(_ context.Context, m *dsp.Mono, got config.Audio) (admission, error) {
-				if got != audio || m.OversampleDelay() != 48 {
+			ready, result, err := prepareOversample(t.Context(), p, audio, "2", 40, func(_ context.Context, m *dsp.Mono, got config.Audio) (admission, error) {
+				if got != audio || m.OversampleDelay() != 48 || m.DelayTempo() != 40 {
 					t.Fatal("wrong candidate")
 				}
 				measured = m
@@ -42,7 +42,7 @@ func TestOversampleAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if result != tc.result || (measured == nil) != (tc.frames == 96) || ready.Mono == measured || !ready.Mono.Muted() || ready.Mono.OversampleDelay() != tc.want || ready.Preset.Rig.Blocks[0].SHA256 == "" {
+			if ready.Mono.DelayTempo() != 40 || result != tc.result || (measured == nil) != (tc.frames == 96) || ready.Mono == measured || !ready.Mono.Muted() || ready.Mono.OversampleDelay() != tc.want || ready.Preset.Rig.Blocks[0].SHA256 == "" {
 				t.Fatal("admission")
 			}
 		})
@@ -51,11 +51,11 @@ func TestOversampleAdmission(t *testing.T) {
 		t.Fatal("modified source")
 	}
 	errDSP := errors.New("fault")
-	if _, _, err := prepareOversample(t.Context(), p, a, "2", func(context.Context, *dsp.Mono, config.Audio) (admission, error) { return unassessed, errDSP }); !errors.Is(err, errDSP) {
+	if _, _, err := prepareOversample(t.Context(), p, a, "2", 40, func(context.Context, *dsp.Mono, config.Audio) (admission, error) { return unassessed, errDSP }); !errors.Is(err, errDSP) {
 		t.Fatal("fault masked", err)
 	}
 	single := config.Preset{ModelFile: postNAM(t).File}
-	if _, _, err := prepareOversample(t.Context(), single, a, "2", func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
+	if _, _, err := prepareOversample(t.Context(), single, a, "2", 40, func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
 		if err := os.WriteFile(single.ModelFile, []byte(doubleGainModel+" "), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -152,7 +152,7 @@ func TestAutoQuality(t *testing.T) {
 		{"auto", 4, 4, 1}, {"auto", 2, 2, 2}, {"auto", 1, 1, 2}, {"4", 2, 1, 1},
 	} {
 		calls := 0
-		ready, _, err := prepareOversample(t.Context(), config.Preset{Rig: &spec}, config.Audio{SampleRateHz: 48000, BlockFrames: 256}, tc.mode, func(_ context.Context, m *dsp.Mono, _ config.Audio) (admission, error) {
+		ready, _, err := prepareOversample(t.Context(), config.Preset{Rig: &spec}, config.Audio{SampleRateHz: 48000, BlockFrames: 256}, tc.mode, 40, func(_ context.Context, m *dsp.Mono, _ config.Audio) (admission, error) {
 			calls++
 			if m.OversampleFactor() != 4/calls {
 				t.Fatal("wrong order")
@@ -174,7 +174,7 @@ func TestAutoStopsOnError(t *testing.T) {
 	for _, cancelled := range []bool{false, true} {
 		ctx, cancel := context.WithCancel(t.Context())
 		calls := 0
-		ready, _, err := prepareOversample(ctx, config.Preset{Rig: &spec}, config.Audio{SampleRateHz: 48000, BlockFrames: 256}, "auto", func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
+		ready, _, err := prepareOversample(ctx, config.Preset{Rig: &spec}, config.Audio{SampleRateHz: 48000, BlockFrames: 256}, "auto", 40, func(context.Context, *dsp.Mono, config.Audio) (admission, error) {
 			calls++
 			if cancelled {
 				cancel()

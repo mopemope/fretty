@@ -24,6 +24,12 @@ func (b Block) CaptureInput(x []float32) {
 				sample = -sample
 			}
 			j := (pos + i) / msFrames
+			// A muted callback can see the plan before unmute without
+			// advancing its cursor. Overwrite those provisional peaks
+			// as each bin starts, even if the new block is shorter.
+			if (pos+i)%msFrames == 0 {
+				t.peaks[lap][j] = 0
+			}
 			if sample > t.peaks[lap][j] && sample <= math.MaxFloat32 {
 				t.peaks[lap][j] = sample
 			}

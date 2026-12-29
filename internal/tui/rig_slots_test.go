@@ -153,7 +153,7 @@ func TestRigSlotPreparationFailure(t *testing.T) {
 	if err := s.AssignRigSlot(0, entry); err != nil {
 		t.Fatal(err)
 	}
-	s.PreparePlayback = func(context.Context, config.Preset) (*library.Ready, error) {
+	s.PreparePlayback = func(context.Context, config.Preset, int) (*library.Ready, error) {
 		return nil, errors.New("preparation failed")
 	}
 	old := p.controls
@@ -206,7 +206,7 @@ func TestRigSlotsOfflineAndBlocked(t *testing.T) {
 	}
 	p.browser.busy, p.browser.session.Return = false, nil
 	s.Offline, p.browser.visible = true, true
-	s.PreparePlayback = func(context.Context, config.Preset) (*library.Ready, error) {
+	s.PreparePlayback = func(context.Context, config.Preset, int) (*library.Ready, error) {
 		return nil, errors.New("offline called playback preparation")
 	}
 	sendLibrary(&p, tea.KeyF11)
