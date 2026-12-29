@@ -156,7 +156,7 @@ type chain struct {
 	practice             PracticeTempo
 	dryFX                bool
 	bypassDelay          laneState
-	muted, deferLiveMix  bool
+	started, muted       bool
 	pitch                *shifter
 	pitchStarted         bool
 	pitchFade, pitchWait int
@@ -489,6 +489,7 @@ func (c *chain) resetHistory(p *plan) {
 }
 
 func (c *chain) process(left, right []float32, p *plan) bool {
+	c.started = true
 	c.gate.apply(left, c.dry[:len(left)], p.gate, p.Gate.Enabled)
 	if !c.applyPitch(left, p.shift) {
 		return false
@@ -538,7 +539,7 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 			if r != nil {
 				r = r[:n]
 			}
-			s.ramp.set(a, b.Mix, s.active && !c.muted, s.active && c.deferLiveMix)
+			s.ramp.set(a, b.Mix, s.active && !c.muted)
 			s.active = true
 			if !s.processWet(x[:n], r, c.dry[:n], a) {
 				return false

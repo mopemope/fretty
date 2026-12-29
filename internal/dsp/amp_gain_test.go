@@ -176,3 +176,131 @@ func TestAmpGainUnmuteBeforeCallback(t *testing.T) {
 		}
 	}
 }
+
+// Switch reciprocal drive and OUTPUT gains on a primed identity NAM,
+// then advance the specified number of frames into the switch.
+func switchAmpGains(t *testing.T, start, frames int) *Mono {
+	t.Helper()
+	r := identityRig(t, "")
+	r.Blocks[0].AmpGain.DB = start
+	m, err := r.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetGains(0, -start)
+	m.SetMuted(false)
+	var x [fadeSamples]float32
+	if !m.Process(x[:1], nil) {
+		t.Fatal("prime")
+	}
+	e := m.Settings()
+	e.Blocks[0].AmpGain.DB = -start
+	if err := m.UpdateEffectsAndGains(e, 0, start); err != nil {
+		t.Fatal(err)
+	}
+	if frames > 0 && !m.Process(x[:frames], nil) {
+		t.Fatal("switch")
+	}
+	return m
+}
+
+func TestAmpGainFirstLiveSwitch(t *testing.T) {
+	// A and B have reciprocal drive and OUTPUT. Even if the switch
+	// precedes the very first callback, they must start together.
+	r := identityRig(t, "")
+	r.Blocks[0].AmpGain.DB = -12
+	for _, interrupted := range []bool{false, true} {
+		m, err := r.Prepare()
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.SetGains(0, 12)
+		play := m.BeginPlayback()
+		m.SetMuted(false)
+		e := m.Settings()
+		e.Blocks[0].AmpGain.DB = 12
+		if err := m.UpdateEffectsAndGains(e, 0, -12); err != nil {
+			t.Fatal(err)
+		}
+		var left, right [fadeSamples]float32
+		if interrupted {
+			if ok, muted := play.ProcessStereoGeneration(left[:], right[:], nil, 0); !ok || !muted {
+				t.Fatal("expected muted block")
+			}
+		}
+		for i := range left {
+			left[i] = .25
+		}
+		if ok, muted := m.ProcessStereoGeneration(left[:], right[:], left[:], 0); !ok || muted || left != right {
+			t.Fatal("stereo render")
+		}
+		for i, x := range left {
+			if math.Abs(float64(x)-.25) > 1e-7 {
+				t.Fatalf("interrupted=%t frame %d: expected .25, got %g", interrupted, i, x)
+			}
+		}
+	}
+}
+
+func TestAmpGainRetargetDuringSwitch(t *testing.T) {
+	for _, adjustOutput := range []bool{true, false} {
+		start := 11 // Leave room to turn the amp down to its -12 dB limit.
+		if adjustOutput {
+			start = -12
+		}
+		m := switchAmpGains(t, start, fadeSamples/2)
+		e := m.Settings()
+		var src, out [fadeSamples]float32
+		for i := range src {
+			src[i] = .25
+		}
+		// Halfway through reciprocal ramps, turn one gain down
+		// by 1 dB. The other gain must follow the same clock.
+		if adjustOutput {
+			m.SetGainTarget(0, start-1)
+		} else {
+			e.Blocks[0].AmpGain.DB--
+			if err := m.UpdateEffects(e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := 0; i < len(out); i += 17 {
+			e.Gate.Threshold--
+			if err := m.UpdateEffects(e); err != nil {
+				t.Fatal(err)
+			}
+			if !m.Process(out[i:min(i+17, len(out))], src[:]) {
+				t.Fatal("retarget")
+			}
+		}
+		for i, x := range out {
+			want := .25 * linear(-float64(i+1)/fadeSamples)
+			if math.Abs(float64(x)-want) > 1e-7 {
+				t.Fatalf("output=%t frame %d: got %g want %g, peak %g", adjustOutput, i, x, want, slices.Max(out[:]))
+			}
+		}
+	}
+}
+
+func TestAmpGainMuteDuringSwitch(t *testing.T) {
+	for _, frames := range []int{0, fadeSamples / 2} {
+		for _, start := range []int{-12, 12} {
+			m := switchAmpGains(t, start, frames)
+			m.SetMuted(true)
+			if start > 0 {
+				m.SetGainTarget(0, start-1)
+			} else {
+				e := m.Settings()
+				e.Blocks[0].AmpGain.DB--
+				if err := m.UpdateEffects(e); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.SetMuted(false)
+			x := []float32{.25}
+			if !m.Process(x, x) || math.Abs(float64(x[0])-.25*linear(-1)) > 1e-7 {
+				t.Errorf("start %d, %d frames before mute: expected -1 dB, got %g", start, frames, x[0])
+			}
+		}
+	}
+}

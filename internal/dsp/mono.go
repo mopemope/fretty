@@ -145,7 +145,24 @@ func (m *Mono) processStereo(left, right, src []float32, generation uint64, play
 func (m *Mono) blockPlayback() uint32 {
 	play := m.playback.Load()
 	if play&audible != 0 && play&historyOK == 0 {
-		return m.playback.Or(historyOK)
+		play = m.playback.Or(historyOK)
+		if play&audible == 0 {
+			// Mute won between Load and Or. Do not mark the next
+			// unmute as already processed.
+			m.playback.And(^historyOK)
+			return play
+		}
+		// Settle both sides of an interrupted switch, even when no
+		// muted samples ran. Only previously active stages need a ramp
+		// from this snapshot. Fresh stages start at their current values.
+		m.applyGains(m.resumeGains.Load(), false)
+		if p := m.resumePlan.Load(); p != nil && m.chain != nil {
+			for i := range m.chain.stages {
+				if s := &m.chain.stages[i]; s.active {
+					s.ramp.set(&p.params[i], p.Blocks[i].Mix, false)
+				}
+			}
+		}
 	}
 	return play
 }
@@ -155,20 +172,28 @@ func (m *Mono) blockPlayback() uint32 {
 // Share this snapshot across all chunks of a mono render.
 func (m *Mono) blockPlan(play uint32) (*plan, uint32) {
 	p := m.effects.Load()
+	gains := m.gainControl(p).Load()
 	current := m.playback.Load()
 	if current&audible == 0 || current&historyOK == 0 {
 		play &^= audible | tempoMask
 	}
 	m.historyReset = m.wasAudible && (play&historyOK == 0 || current&historyOK == 0)
 	m.wasAudible = play&audible != 0
+	live := m.wasAudible
 	if m.chain != nil {
-		// A silent block that overlaps unmute can see a subsequent live
-		// Mix edit in p. Leave that ramp for the first audible block.
-		m.chain.deferLiveMix = !m.wasAudible && current&audible != 0
+		// Fresh stages start at their current settings. Start a paired
+		// OUTPUT there too, or an A/B switch can briefly stack both boosts.
+		if p.pair != nil && !m.chain.started {
+			live = false
+		}
+		if live && p.pair != nil && (m.inputGain.remaining != 0 || m.outputGain.remaining != 0) {
+			m.retargetSwitch(p, gains)
+		}
 		if m.historyReset {
 			m.chain.resetHistory(p)
 		}
 	}
+	m.applyGains(gains, live)
 	return p, play
 }
 
@@ -187,7 +212,6 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 	if probe := m.learn.Load(); probe != nil && !enabled && !dry && plan == probe.plan && generation == probe.generation {
 		probe.feed(src[:min(len(dst), len(src))])
 	}
-	m.applyGains(m.gainControl(plan).Load(), enabled)
 	if enabled {
 		for i := range dst {
 			gain := m.inputGain.next()
@@ -345,12 +369,41 @@ func (m *Mono) mixBypass(samples, right []float32, target int, plan *plan) bool 
 	return true
 }
 
+func gainCoefficients(pair uint32) (float32, float32) {
+	return coefficients[int(int8(pair))-MinGainDB], coefficients[int(int8(pair>>8))-MinGainDB]
+}
+
+// A live adjustment during a paired switch must not leave the rising side
+// on a shorter ramp than the falling side. Only a changed gain restarts
+// the clock, never a repeated target or an unrelated effects edit.
+func (m *Mono) retargetSwitch(p *plan, pair uint32) {
+	in, out := gainCoefficients(pair)
+	changed := in != m.inputGain.target || out != m.outputGain.target
+	for i := range m.chain.stages {
+		s := &m.chain.stages[i]
+		if s.active && s.ramp.targets() != p.params[i].stageGains {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return
+	}
+	m.inputGain.set(in, true)
+	m.outputGain.set(out, true)
+	for i := range m.chain.stages {
+		s := &m.chain.stages[i]
+		if s.active {
+			s.ramp.setGains(p.params[i].stageGains, true)
+		}
+	}
+}
+
 // Retarget the pair together. An unchanged target on one side can still
 // have a ramp in flight, which must finish in sync with the other side.
 func (m *Mono) applyGains(pair uint32, enabled bool) {
-	in := coefficients[int(int8(pair))-MinGainDB]
-	out := coefficients[int(int8(pair>>8))-MinGainDB]
 	ramp := enabled && pair&smooth != 0
+	in, out := gainCoefficients(pair)
 	if in == m.inputGain.target && out == m.outputGain.target && (ramp || m.inputGain.remaining == 0 && m.outputGain.remaining == 0) {
 		return
 	}
@@ -396,6 +449,7 @@ func (g *gainRamp) next() float32 {
 // ApplyPlaybackGain advances one shared gain ramp for both pre-rendered
 // channels. Only the comparison callback owns this bypass processor.
 func (m *Mono) ApplyPlaybackGain(left, right []float32) Peaks {
+	m.blockPlayback()
 	m.applyGains(m.gains.Load(), true)
 	var p Peaks
 	for i, l := range left {

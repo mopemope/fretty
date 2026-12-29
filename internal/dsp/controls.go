@@ -29,6 +29,8 @@ type Controls struct {
 	rhythmGains     atomic.Uint32
 	bypass          atomic.Bool
 	gains           atomic.Uint32
+	resumeGains     atomic.Uint32
+	resumePlan      atomic.Pointer[plan]
 	backend         string // immutable after model preparation
 }
 
@@ -73,6 +75,13 @@ func (c *Controls) SetMuted(muted bool) {
 		c.playback.And(^(audible | tempoMask | historyOK))
 	} else {
 		c.learn.Store(nil)
+		// Pin the settings at unmute. Live edits may arrive before the
+		// next callback, including a replacement A/B or scene plan.
+		if c.Muted() {
+			p := c.effects.Load()
+			c.resumeGains.Store(c.gainControl(p).Load())
+			c.resumePlan.Store(p)
+		}
 		c.playback.Or(audible)
 	}
 }
