@@ -171,3 +171,86 @@ func TestPracticeRouteDelay(t *testing.T) {
 	}
 	sessionEcho()
 }
+
+func TestPracticeTakeRoute(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	path := testIRRig(t, 24011, []float32{.2, .2}).Blocks[1].File
+	track, err := practice.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := practice.Default(track.Len(), 120)
+	s.Loop, s.Volume = true, 0
+	plan, takes, err := track.PrepareTakes(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := prepared(t, stereoRig(t, .5, -1))
+	r, err := newRoute(2, 1, 512, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.configureRoom(20)
+	r.backing.Start(plan)
+	in := bytes.Repeat(pcm(.75, .25), 512)
+	out := make([]byte, 8*512)
+	r.data(out, in, 512)
+	if r.backing.Status().Frame != 0 {
+		t.Fatal("muted capture")
+	}
+	m.SetMuted(false)
+	m.SetMetronome(120)
+	if n := testing.AllocsPerRun(50, func() { r.data(out, in, 512) }); n != 0 {
+		t.Fatal(n)
+	}
+	for i := 0; i < 120; i++ {
+		r.data(out, in, 512)
+	}
+	if takes.Count() != 3 || !bytes.Equal(out, make([]byte, len(out))) {
+		t.Fatal("did not end silently", takes.Count())
+	}
+	for j := range 3 {
+		a := takes.Audio(j)
+		for i, x := range a[0] {
+			if x != .125 || a[1][i] != -.25 {
+				t.Fatal("unexpected guitar tap", j, i, x, a[1][i])
+			}
+		}
+	}
+	m.SetMuted(true)
+	r.backing.Start(takes.Listen(1))
+	m.SetMuted(false)
+	in = bytes.Repeat(pcm(.5, -.8), 512)
+	r.data(out, in, 512)
+	for ch, want := range []float64{.125, -.25} {
+		got := math.Float32frombits(binary.NativeEndian.Uint32(out[128*8+ch*4:]))
+		if math.Abs(float64(got)-want*math.Pow(10, -18./20)) > 1e-7 {
+			t.Fatal("live, room or backing leaked", got)
+		}
+	}
+	if n := testing.AllocsPerRun(20, func() { r.data(out, in, 512) }); n != 0 {
+		t.Fatal(n)
+	}
+	m.SetMuted(true)
+	r.data(out, in, 512)
+	if !bytes.Equal(out, make([]byte, len(out))) {
+		t.Fatal("audition ignored mute")
+	}
+	r.backing.Stop()
+	rec := newRecorder(512)
+	defer rec.shutdown()
+	saved, err := rec.SavePractice(t.Context(), takes.Audio(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wav, err := os.ReadFile(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wav) != 44+4*track.Len() || binary.LittleEndian.Uint16(wav[44:]) != 4096 || int16(binary.LittleEndian.Uint16(wav[46:])) != -8192 {
+		t.Fatal(len(wav), wav[44:48])
+	}
+	if _, err := rec.SavePractice(t.Context(), takes.Audio(3)); err == nil {
+		t.Fatal("missing take")
+	}
+}

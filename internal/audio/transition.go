@@ -57,14 +57,8 @@ func (r *route) candidate(next *dsp.Mono) *transition {
 func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.Ready) (*library.Fade, error) {
 	trace := traceFrom(ctx)
 	old := r.active.Load()
-	// The active path cannot acquire additional delay mid-stream.
-	if old.OversampleDelay() != next.Mono.OversampleDelay() {
-		trace.decision("delay_mismatch")
-		return nil, nil
-	}
-	// 2x and 4x add the same delay, but have different processing costs.
-	if old.OversampleFactor() != next.Mono.OversampleFactor() {
-		trace.decision("factor_mismatch")
+	if mismatch := transitionMismatch(old.OversampleDelay(), old.OversampleFactor(), next.Mono.OversampleDelay(), next.Mono.OversampleFactor()); mismatch != "" {
+		trace.decision(mismatch)
 		return nil, nil
 	}
 	if old.Bypassed() || next.Mono.Bypassed() {

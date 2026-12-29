@@ -11,6 +11,8 @@ import (
 
 // Only the callback mutates the playback cursor. A plan is published once.
 type Plan struct {
+	takes                  *Takes
+	listen                 bool
 	paused                 atomic.Bool
 	ready                  atomic.Int32
 	cancel                 context.CancelFunc
@@ -148,6 +150,9 @@ func (p *Player) Start(plan *Plan) {
 }
 func (p *Player) Stop() Status {
 	old := p.active.Swap(nil)
+	if old != nil && old.takes != nil {
+		old.takes.state.Or(takeStopped)
+	}
 	if old != nil && old.cancel != nil {
 		old.cancel()
 	}
@@ -159,7 +164,7 @@ func (p *Player) Status() Status { return p.active.Load().snapshot() }
 // acceleration. Resuming never constructs a second playback cursor.
 func (p *Player) TogglePause() bool {
 	run := p.active.Load()
-	if run == nil || !run.snapshot().Playing {
+	if run == nil || run.takes != nil || run.listen || !run.snapshot().Playing {
 		return false
 	}
 	run.paused.Store(!run.paused.Load())
@@ -229,7 +234,7 @@ func (run *Plan) sample(v *pass, ready int) (float32, float32) {
 	// Taper both loop edges and the first samples after a seek.
 	f := float32(min(fadeFrames, i-run.start, v.length-1-i)) / fadeFrames
 	run.pos++
-	if run.pos == v.length && run.loop {
+	if run.pos == v.length && run.loop && (run.takes == nil || run.lap < TakeCount) {
 		run.pos, run.start = 0, 0
 		run.lap++
 		run.index = min(run.index+1, ready-1)
@@ -253,6 +258,11 @@ func (p *Player) Mix(left, right []float32) {
 func (b Block) Mix(left, right []float32) {
 	p, run := b.player, b.run
 	if p == nil {
+		return
+	}
+	if b.Listening() {
+		p.Silence()
+		run.listenBlock(left, right)
 		return
 	}
 	if run == nil || b.paused {
@@ -282,6 +292,12 @@ func (b Block) Mix(left, right []float32) {
 		v := &run.passes[run.index]
 		tl, tr := p.tail.next()
 		if run.pos >= v.length {
+			if run.takes != nil {
+				clear(left[i:])
+				clear(right[i:])
+				p.Silence()
+				break
+			}
 			// A seek to the final few frames can end before the old fade.
 			if p.tail.left == 0 {
 				break

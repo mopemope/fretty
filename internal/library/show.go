@@ -108,6 +108,12 @@ type Song struct {
 	BPM, Tuning int
 }
 
+// SceneInPlace is shared by live recall and offline setlist rehearsal.
+// A request for the saved sound (Scene 0) always reloads the Rig.
+func (s Song) SceneInPlace(current RigRef, rig *dsp.Rig, targetChain string) bool {
+	return s.Scene > 0 && current == s.Rig && rig != nil && SceneChain(rig) == targetChain
+}
+
 const LearnProgram = "PC to current Rig"
 
 func LearnActions() []string {
