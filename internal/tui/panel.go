@@ -375,6 +375,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case aiNotice:
 		p.noticeAI(msg)
 		return p, nil
+	case editShared:
+		if c := p.chooser; c != nil && c == msg.owner && c.tab == tabAI && msg.order.latest.Load() == msg.seq {
+			c.status = msg.status
+		}
+		return p, nil
 	case aiResult:
 		return p.finishAI(msg)
 	case captureResult:

@@ -928,3 +928,68 @@ func TestTonesAIWithEffects(t *testing.T) {
 		t.Fatal(desc)
 	}
 }
+
+func TestShareAI(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	p := aiPanel(t)
+	e := p.controls.Settings()
+	e.Master.Middle = 2
+	if err := p.controls.UpdateEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	openAI(t, &p)
+	sendLibrary(&p, tea.KeyDown)
+	before := p.controls.Muted()
+	deliverAmp(t, &p, sendLibrary(&p, 'y'))
+	if !strings.Contains(p.chooser.status, "edit_id ") || p.controls.Settings() != e || p.controls.Muted() != before || p.amp.AI.Slot != 0 {
+		t.Fatal(p.chooser.status)
+	}
+	id := strings.Fields(p.chooser.status)[1]
+	if len(id) != 12 {
+		t.Fatal(id)
+	}
+	deliverAmp(t, &p, sendLibrary(&p, 'x'))
+	if p.chooser.status != "MCP edit cleared" {
+		t.Fatal(p.chooser.status)
+	}
+	p.input++
+	if cmd := sendLibrary(&p, 'y'); cmd != nil || !strings.Contains(p.chooser.status, "trims") {
+		t.Fatal(p.chooser.status)
+	}
+}
+
+func TestShareAIOrder(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	p := aiPanel(t)
+	openAI(t, &p)
+	deliverAmp(t, &p, sendLibrary(&p, 'y'))
+	late := sendLibrary(&p, 'y')
+	if late == nil {
+		t.Fatal(p.chooser.status)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	openAI(t, &p)
+	clearCmd := sendLibrary(&p, 'x')
+	if clearCmd == nil || sendLibrary(&p, 'y') != nil {
+		t.Fatal("a pending clear must take precedence")
+	}
+	deliverAmp(t, &p, clearCmd)
+	if msg := late(); msg != nil || p.chooser.status != "MCP edit cleared" {
+		t.Fatal(msg, p.chooser.status)
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "feedback", "selected.json")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	p.amp.Audio.AutoNAMDBu = new(6.)
+	e := p.controls.Settings()
+	e.Blocks[0].AmpGain.DB = 2
+	for _, gain := range []int{0, -2} {
+		e.Blocks[0].InDB = gain
+		if err := p.controls.UpdateEffects(e); err != nil {
+			t.Fatal(err)
+		}
+		if cmd := sendLibrary(&p, 'y'); cmd != nil || !strings.Contains(p.chooser.status, "Auto NAM") {
+			t.Fatal(p.chooser.status)
+		}
+	}
+}
