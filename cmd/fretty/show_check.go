@@ -267,7 +267,20 @@ func showTransitions(w io.Writer, songs []library.SongCheck, a config.Audio, sca
 			}
 			fmt.Fprintf(w, "%s · %dx/%d -> %dx/%d (factor/delay samples) · prepare %s · warmup %d samples\n", status, r.Factor, r.Delay, r.NextFactor, r.NextDelay, r.Prepare.Round(1000), r.Warmup)
 		}
+		if r.SceneHint != "" {
+			fmt.Fprintln(w, "  ", r.SceneHint)
+		}
+		if r.FromLoad != "" || r.ToLoad != "" {
+			fmt.Fprintf(w, "  Steady · %s -> %s\n", steadyLabel(r.Factor, r.FromLoad), steadyLabel(r.NextFactor, r.ToLoad))
+		}
 	}
 	fmt.Fprintln(w, "Live checks still apply: recording, unsaved edits, bypass and rhythm. If a fade is unavailable during rhythm, the current Rig stays active. Restart time unknown.")
 	return ok
+}
+
+func steadyLabel(factor int, load string) string {
+	if load == "" {
+		return "unavailable"
+	}
+	return fmt.Sprintf("%dx %s", factor, load)
 }

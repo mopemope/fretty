@@ -548,3 +548,49 @@ func TestRehearseSceneTrim(t *testing.T) {
 		}
 	}
 }
+
+func TestRehearseSceneHints(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	a := library.SongCheck{Song: library.Song{BPM: 120}, Preset: config.Preset{Rig: &spec}}
+	for _, tc := range []struct{ kind, want string }{
+		{"tremolo", "Scene candidate · store target controls on current Rig"},
+		{"memory", "Gain memory differs"}, {"drive", "Scene would require mute"}, {"chain", "Different chain or mixer"},
+	} {
+		b := a
+		b.Preset = library.Clone(a.Preset)
+		switch tc.kind {
+		case "tremolo":
+			b.Preset.Rig.FX.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4, Depth: 50}
+		case "memory":
+			b.Preset.GainMemory = config.GainMemory{Active: "B"}
+		case "drive":
+			b.Preset.Rig.FX.Drive = dsp.Drive{Enabled: true, GainDB: 12, ToneHz: 5000, Mix: 100}
+			b.Preset.Rig.Blocks[0].OutDB = -6
+		case "chain":
+			b.Preset.Rig.Blocks[0].ID = "other"
+		}
+		rows := Rehearse(t.Context(), []library.SongCheck{a, b}, config.Audio{}, nil, "1", true, false)
+		for _, r := range rows {
+			if r.Err != nil || r.SceneHint != tc.want || r.Reason != "candidate" || r.FromLoad != "" || r.ToLoad != "" {
+				t.Fatal(tc.kind, r)
+			}
+		}
+	}
+}
+
+func TestRehearseSteadyWrap(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	a := library.SongCheck{Song: library.Song{BPM: 120, Scene: 1}, Preset: config.Preset{Rig: &spec}}
+	b := a
+	b.Scene = 2
+	b.BPM = 90
+	rows := Rehearse(t.Context(), []library.SongCheck{a, b}, config.Audio{SampleRateHz: 48000, BlockFrames: 128}, nil, "1", true, true)
+	for _, r := range rows {
+		if r.Err != nil || r.Reason != "scene" || r.SceneHint != "" || r.NextFactor != r.Factor || r.FromLoad == "" || r.ToLoad == "" || r.ToLoad == "unassessed" {
+			t.Fatal(r)
+		}
+	}
+	if rows[0].ToLoad != rows[1].FromLoad {
+		t.Fatal(rows)
+	}
+}
