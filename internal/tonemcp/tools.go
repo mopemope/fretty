@@ -51,7 +51,7 @@ func sessionTools(opts Options) []tool {
 		"warnings": object{"type": "array", "maxItems": 1, "items": object{"type": "string", "maxLength": 96}},
 	}
 
-	field := object{"enum": []string{"bass_db", "middle_db", "treble_db", "amp_gain_db", "gate_threshold_db"}}
+	field := object{"enum": toneplan.RefineFields()}
 	delta := object{"enum": []int{-3, -2, -1, 1, 2, 3}}
 	goal := object{"enum": toneplan.ShapeGoals()}
 	amount := object{"type": "integer", "minimum": 1, "maximum": 3}
@@ -102,7 +102,9 @@ func sessionTools(opts Options) []tool {
 		}
 		return s
 	}
+	locks := object{"type": "array", "uniqueItems": true, "maxItems": len(toneplan.LockChoices()), "items": object{"enum": toneplan.LockChoices()}, "description": "Controls to keep unchanged for this request. Repeat on every adjustment. FX names lock the entire group."}
 	feedback := selection(object{
+		"locked":  locks,
 		"edit_id": object{"type": "string", "pattern": toneplan.EditIDPattern},
 		"issues":  object{"type": "array", "items": object{"enum": toneplan.FeedbackIssues()}, "minItems": 1, "maxItems": toneplan.MaxFeedbackIssues, "uniqueItems": true},
 	}, "issues")
@@ -112,10 +114,12 @@ func sessionTools(opts Options) []tool {
 	}
 	feedback["oneOf"] = append(choices, object{"required": []string{"edit_id"}, "properties": object{"base": false, "batch": false, "stage_slot": false}})
 	refine := selection(object{
-		"field": field, "deltas_db": object{"type": "array", "items": delta, "minItems": 1, "maxItems": 2, "uniqueItems": true},
+		"locked": locks,
+		"field":  field, "deltas_db": object{"type": "array", "items": delta, "minItems": 1, "maxItems": 2, "uniqueItems": true},
 	}, "field", "deltas_db")
 	shape := selection(object{
-		"goal": goal, "amounts_db": object{"type": "array", "items": amount, "minItems": 1, "maxItems": 2, "uniqueItems": true, "default": []int{1, 2}},
+		"locked": locks,
+		"goal":   goal, "amounts_db": object{"type": "array", "items": amount, "minItems": 1, "maxItems": 2, "uniqueItems": true, "default": []int{1, 2}},
 	}, "goal")
 	history := schema(object{
 		"limit": object{"type": "integer", "minimum": 1, "maximum": toneplan.MaxHistoryLimit, "default": toneplan.DefaultHistoryLimit},
@@ -144,7 +148,7 @@ func sessionTools(opts Options) []tool {
 	}, "reference")
 	matchSchema := func(di bool) object {
 		ref := object{"$ref": "#/$defs/plan"}
-		props := object{"base": ref, "target": ref}
+		props := object{"base": ref, "target": ref, "locked": locks}
 		required := []string{"base", "target"}
 		if di {
 			props["selection_id"] = object{"type": "string", "pattern": "^[A-Z2-7]{26,64}$"}
@@ -171,6 +175,7 @@ func sessionTools(opts Options) []tool {
 	target["description"] = "Plain labels only. No paths, URLs, IDs or credentials."
 	guide["properties"].(object)["target"] = target
 	fxRequest := selection(object{
+		"locked": locks,
 		"target": target, "room": ref("room", "reverb"),
 		"variants": object{"type": "array", "items": object{"$ref": "#/$defs/fx"}, "minItems": 1, "maxItems": 2, "uniqueItems": true},
 	})
@@ -219,7 +224,7 @@ func sessionTools(opts Options) []tool {
 		id := object{"type": "string", "pattern": "^[A-Z2-7]{26,64}$"}
 		plan := object{"$ref": "#/$defs/plan"}
 		props := object{
-			"base": plan, "bases": object{"type": "array", "items": plan, "minItems": 2, "maxItems": 3},
+			"locked": locks, "base": plan, "bases": object{"type": "array", "items": plan, "minItems": 2, "maxItems": 3},
 			"start_ms": object{"type": "integer", "minimum": 0, "maximum": 29750},
 			"end_ms":   object{"type": "integer", "minimum": 250, "maximum": 30000},
 			"source":   object{"enum": []string{"isolated_guitar", "full_mix"}},

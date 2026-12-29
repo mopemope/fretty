@@ -92,6 +92,7 @@ func (v ToneSettings) snapshot(p PlanSpec) PlanSpec {
 // Explicit variants replace all FX. A target changes only the suggested
 // groups. Both modes compare against a snapshot of the original.
 type fxRequest struct {
+	Locked Locks `json:"locked,omitempty"`
 	pick
 	Variants []Effects `json:"variants"`
 	Target   *Target   `json:"target"`
@@ -127,6 +128,7 @@ func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
 	if err != nil {
 		return Failure(err)
 	}
+	blocked := ""
 	if q.Target != nil {
 		t := *q.Target
 		t.defaults()
@@ -134,7 +136,14 @@ func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
 		if s == nil {
 			return Result{Version: 1, Code: "no_fx_suggestion", Hints: []string{hint}}
 		}
-		if s.RoomRole != "" && q.Room == nil {
+		if s.RoomRole != "" && q.Locked.conflict("room") != "" {
+			room := v.FX.Room
+			if q.Room != nil && *q.Room != (Ref{ID: room.ID, SHA: room.SHA, Role: room.Role}) {
+				return lockedControl("room")
+			}
+			q.Room = nil
+			blocked = "room"
+		} else if s.RoomRole != "" && q.Room == nil {
 			return Result{Version: 1, Code: "room_required", Hints: []string{"Confirm a local " + s.RoomRole + " IR and pass its id, sha256 and role as room."}}
 		}
 		if q.Room != nil && q.Room.Role != s.RoomRole {
@@ -145,6 +154,12 @@ func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
 	specs := []PlanSpec{v.snapshot(base)}
 	seen := map[Effects]bool{v.FX: true}
 	for _, f := range q.Variants {
+		if name := q.Locked.preserve(specs[0].effects(), &f); name != "" {
+			if q.Target == nil {
+				return lockedControl(name)
+			}
+			blocked = name
+		}
 		if seen[f] {
 			if q.Target != nil {
 				continue
@@ -154,6 +169,9 @@ func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
 		seen[f] = true
 		v.FX = f
 		specs = append(specs, v.snapshot(base))
+	}
+	if len(specs) == 1 && blocked != "" {
+		return lockedControl(blocked)
 	}
 	r, _ := (&Resolver{Catalog: c}).resolvePlans(ctx, specs)
 	return r

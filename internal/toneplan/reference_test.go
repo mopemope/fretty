@@ -73,7 +73,7 @@ func TestReferenceMatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := ref.search(t.Context(), c, base)
+		r := ref.search(t.Context(), c, base, nil)
 		// Float32 round-trip and deterministic preparation must recover the exact target.
 		if r.Count != 2 || r.Match == nil || r.Match.Reference.Input != pair.mode || r.Match.After.Distance != 0 || r.Match.Renders > 17 || r.PlanResult.Plans[1].Bass != 3 {
 			t.Fatal(r, r.Match)
@@ -284,6 +284,16 @@ func TestReferenceRank(t *testing.T) {
 	run := func(plans ...PlanSpec) Result {
 		data, _ := json.Marshal(map[string]any{"bases": plans, "source": "isolated_guitar"})
 		return ref.Match(t.Context(), data)
+	}
+	locked, _ := json.Marshal(map[string]any{"bases": []PlanSpec{alt, base}, "locked": Locks{"bass_db", "middle_db", "treble_db", "amp_gain_db"}})
+	frozen := ref.Match(t.Context(), locked)
+	if frozen.Count != 2 || len(frozen.WAVMatches) != 2 {
+		t.Fatal(frozen)
+	}
+	for _, m := range frozen.WAVMatches {
+		if m.Match == nil || m.Match.Renders != 1 || m.PlanResult == nil || m.PlanResult.Count != 1 {
+			t.Fatal(m)
+		}
 	}
 	r := run(alt, stale, base)
 	if r.Count != 2 || r.Code != "ok" || r.Match != nil || r.PlanResult != nil || len(r.WAVMatches) != 3 {

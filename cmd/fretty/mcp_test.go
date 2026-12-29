@@ -15,12 +15,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/tonemcp"
 	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func TestMCPParity(t *testing.T) {
 	dir := toneFixture(t)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	// Use a real duplex stream so a response is required before the next call.
 	in, w := io.Pipe()
 	out, write := io.Pipe()
@@ -150,6 +152,33 @@ func TestMCPParity(t *testing.T) {
 	ref := a.Assets[0].Ref
 	ref.Role = "amp_cab"
 	b := toneplan.PlanSpec{Version: 1, Amp: ref}
+	edited := dsp.Edit{Gate: dsp.DefaultGate()}
+	edited.Blocks[0].InDB = -2
+	edited.Master.Middle = 2
+	edited.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Mix: .16}
+	editID, err := toneplan.ShareEdit(b, dsp.Edit{Gate: dsp.DefaultGate()}, edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feedbackArgs := fmt.Sprintf(`{"edit_id":%q,"issues":["harsh"],"locked":["amp_gain_db","delay"]}`, editID)
+	adj := compare("feedback", feedbackArgs)
+	if adj.Code != "ok" || adj.PlanResult == nil || adj.Count != 3 || len(adj.PlanResult.Plans) != 3 {
+		t.Fatal(adj)
+	}
+	for i, plan := range adj.PlanResult.Plans {
+		if plan.Gain != -2 || plan.Middle != 2 || plan.Treble != -i || plan.FX == nil || plan.FX.Delay != edited.FX.Delay {
+			t.Fatal(plan)
+		}
+	}
+	if r := compare("feedback", strings.Replace(feedbackArgs, "harsh", "too_much_delay", 1)); r.Code != "locked_control" || r.PlanResult != nil {
+		t.Fatal(r)
+	}
+	if err := toneplan.ClearEdit(); err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("feedback", feedbackArgs); r.Code != "edit_unavailable" || r.PlanResult != nil {
+		t.Fatal(r)
+	}
 	low, high := b, b
 	low.Bass = -2
 	high.Treble = -2

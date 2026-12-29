@@ -198,6 +198,23 @@ func TestTargetFXRoomAndValidation(t *testing.T) {
 		t.Fatal(ev)
 	}
 	old := base
+	base.Version = 4
+	base.FX = &Effects{Room: RoomIR{ID: room.ID, SHA: room.SHA, Role: room.Role, Mix: .22}}
+	for _, args := range []map[string]any{{"target": target, "locked": []string{"room"}}, {"target": target, "locked": []string{"room"}, "room": room}} {
+		result := check("ok", args)
+		if result.Count != 3 || len(result.Plans) != 3 {
+			t.Fatal(result)
+		}
+		for i, p := range result.Plans {
+			if p.FX == nil || p.FX.Room != base.FX.Room || p.FX.Delay.Enabled != (i > 0) {
+				t.Fatal(i, p)
+			}
+		}
+	}
+	other := room
+	other.ID = strings.Repeat("a", 64)
+	check("locked_control", map[string]any{"target": target, "locked": []string{"room"}, "room": other})
+	base = old
 	base.Amp.Role = "amp_head"
 	base.Cab = &Ref{room.ID, room.SHA, "cab"}
 	check("invalid_request", map[string]any{"target": target, "room": room})
