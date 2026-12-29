@@ -332,7 +332,7 @@ func TestSceneInvalidBankDoesNotAdvance(t *testing.T) {
 func TestMIDILearnShiftedPlus(t *testing.T) {
 	p, s := showPanel(t)
 	showKeys(&p, tea.KeyF6, tea.KeyTab, tea.KeyTab)
-	for _, action := range []string{"Delay Mix", "Chorus Mix", "Chorus Depth", "Amp Gain"} {
+	for _, action := range []string{"Delay Mix", "Chorus Mix", "Chorus Depth", "Amp Gain", "Drive Mix", "Tremolo Depth"} {
 		p.show.row = slices.Index(learnActions, action)
 		if p.show.row < 0 {
 			t.Fatal("missing action", action)

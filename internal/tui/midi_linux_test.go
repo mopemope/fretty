@@ -496,3 +496,124 @@ func TestMIDILearnedToggleRestart(t *testing.T) {
 		s.Next = nil
 	}
 }
+
+func TestMIDIExpressionFX(t *testing.T) {
+	p, s := midiPresets(t)
+	s.Show.Bindings = []library.Binding{
+		{Action: "Tremolo", CC: 30},
+		{Action: "Tremolo Depth", CC: 31, Low: 10, High: 90},
+		{Action: "Drive Mix", CC: 32, Low: 10, High: 90},
+	}
+	send := func(cc, value byte) { applyPackMessage(&p, midiEvent{number: cc, value: value}) }
+	send(31, 127)
+	send(32, 127)
+	if p.controls.Settings().FX != (dsp.FX{}) {
+		t.Fatal("pedal enabled FX")
+	}
+	send(30, 127)
+	edit := p.controls.Settings()
+	if !edit.FX.Tremolo.Enabled {
+		t.Fatal("momentary press")
+	}
+	edit.FX = edit.FX.WithDefaults()
+	edit.FX.Drive.Enabled = true
+	if err := p.controls.UpdateLiveEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []byte{127, 0, 64, 65, 63, 127} {
+		send(31, v)
+		send(32, v)
+		want := 10 + (int(v)*80+63)/127
+		f := p.controls.Settings().FX
+		if f.Drive.Mix != want || f.Tremolo.Depth != want || !p.muted {
+			t.Fatal(v, f)
+		}
+	}
+	send(30, 0)
+	if p.controls.Settings().FX.Tremolo.Enabled {
+		t.Fatal("release")
+	}
+	p.muted = false
+	p.controls.SetMuted(false)
+	if err := p.controls.SetGainTarget(-12, -12); err != nil {
+		t.Fatal(err)
+	}
+	send(32, 0)
+	if p.controls.Settings().FX.Drive.Mix != 90 {
+		t.Fatal("pending gain bypassed")
+	}
+	send(30, 127)
+	applyPackMessage(&p, midiLost{})
+	if p.controls.Settings().FX.Tremolo.Enabled {
+		t.Fatal("disconnect left pedal held")
+	}
+}
+
+func TestMIDIBurst(t *testing.T) {
+	var pipe [2]int
+	if err := syscall.Pipe2(pipe[:], syscall.O_NONBLOCK); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(pipe[0])
+	var data []byte
+	var want []midiEvent
+	for i := range 160 {
+		v := byte(i % 128)
+		data = append(data, 0xb1, 30, v, 0xb0, 31, 127, 31, 0, 0xc0, v)
+		want = append(want, midiEvent{false, 30, v, 1}, midiEvent{false, 31, 127, 0}, midiEvent{false, 31, 0, 0}, midiEvent{true, v, 0, 0})
+	}
+	n, err := syscall.Write(pipe[1], data)
+	syscall.Close(pipe[1])
+	if err != nil || n != len(data) {
+		t.Fatal(n, err)
+	}
+	var got []midiEvent
+	var losses int
+	readMIDI(t.Context(), pipe[0], func(m tea.Msg) {
+		if e, ok := m.(midiEvent); ok {
+			got = append(got, e)
+		} else {
+			losses++
+		}
+	})
+	if losses != 1 || !slices.Equal(got, want) {
+		t.Fatal(len(got), losses)
+	}
+}
+
+func TestMIDIDriveAllowsCompressorRelease(t *testing.T) {
+	for _, initial := range []bool{false, true} {
+		for _, lost := range []bool{false, true} {
+			p, s := midiPresets(t)
+			s.Show.Bindings = []library.Binding{{Action: "Compressor", CC: 30}, {Action: "Drive Mix", CC: 31, High: 100}}
+			edit := p.controls.Settings()
+			edit.FX = edit.FX.WithDefaults()
+			edit.FX.Compressor.Makeup = 6
+			edit.FX.Compressor.Enabled = initial
+			edit.FX.Drive.Enabled = true
+			if err := p.controls.UpdateLiveEffects(edit); err != nil {
+				t.Fatal(err)
+			}
+			if !initial {
+				applyPackMessage(&p, midiEvent{number: 30, value: 127})
+			}
+			if !p.controls.Settings().FX.Compressor.Enabled {
+				t.Fatal("press")
+			}
+			p.muted = false
+			p.controls.SetMuted(false)
+			applyPackMessage(&p, midiEvent{number: 31, value: 0})
+			if initial {
+				applyPackMessage(&p, midiEvent{number: 30, value: 127})
+			}
+			if lost {
+				applyPackMessage(&p, midiLost{})
+			} else {
+				applyPackMessage(&p, midiEvent{number: 30})
+			}
+			if got := p.controls.Settings().FX; got.Compressor.Enabled || got.Drive != edit.FX.Drive {
+				t.Fatal(lost, got)
+			}
+		}
+	}
+}

@@ -304,6 +304,24 @@ func (p *panel) expressionPedal(e midiEvent, b library.Binding) {
 			return
 		}
 		edit.FX.Chorus.Depth = step
+	case "Tremolo Depth":
+		if !edit.FX.Tremolo.Enabled || edit.FX.Tremolo.Depth == step {
+			return
+		}
+		edit.FX.Tremolo.Depth = step
+	case "Drive Mix":
+		if !edit.FX.Drive.Enabled || edit.FX.Drive.Mix == step {
+			return
+		}
+		// A Drive fade can block the Makeup change on release or
+		// disconnect, even if a Scene enabled the compressor before
+		// a press and release arrive in the same burst.
+		if c := edit.FX.Compressor; c.Enabled && c.Makeup != 0 {
+			if binding, i := p.browser.session.Show.Binding("Compressor"); i >= 0 && !binding.Toggle {
+				return
+			}
+		}
+		edit.FX.Drive.Mix = step
 	case "Amp Gain":
 		i, _ := p.gainStage()
 		if i < 0 || edit.Blocks[i].Bypass || edit.Blocks[i].AmpGain.DB == step {
@@ -376,7 +394,7 @@ func (p panel) handoffPedals() {
 
 func heldControl(a string) bool {
 	cc := factoryCC[a]
-	return a == "Delay" || a == "Compressor" || a == "Chorus" || a == "Tuner" || cc >= 20 && cc < 28
+	return a == "Delay" || a == "Compressor" || a == "Chorus" || a == "Tremolo" || a == "Tuner" || cc >= 20 && cc < 28
 }
 
 func (p *panel) setSwitch(b library.Binding, on bool) {
@@ -415,6 +433,9 @@ func (p panel) editSwitch(edit *dsp.Edit, b library.Binding, on bool) bool {
 	case "Compressor":
 		edit.FX.Compressor = defaults.Compressor
 		flag = &edit.FX.Compressor.Enabled
+	case "Tremolo":
+		edit.FX.Tremolo = defaults.Tremolo
+		flag = &edit.FX.Tremolo.Enabled
 	case "Chorus":
 		edit.FX.Chorus = defaults.Chorus
 		flag = &edit.FX.Chorus.Enabled
