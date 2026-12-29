@@ -134,10 +134,15 @@ func duplexContext(riff bool) malgo.ContextConfig {
 // recording and analysis queues. Keep one transport snapshot, meter update
 // and timing observation per outer callback, even for a multi-chunk render.
 func (r *route) configureVariable(cfg *malgo.DeviceConfig, d *diagnostics) {
-	if os.Getenv("FRETTY_VARIABLE_CALLBACK") != "1" || d == nil || d.live != nil ||
+	if d == nil || d.live != nil ||
 		d.UI != "line" || d.Source != "input" || r.analysis != nil || r.recording != nil {
 		return
 	}
+	if os.Getenv("FRETTY_VARIABLE_CALLBACK") != "1" {
+		d.byFrames = make([][2]frameHistogram, len(r.scratch))
+		return
+	}
+	d.byFrames = make([][2]frameHistogram, logdata.MaxVariableFrames)
 	cfg.NoFixedSizedCallback = 1
 	d.Variable = true
 	// Cover a full period at the largest block, plus a separate overflow bin.

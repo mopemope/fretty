@@ -125,6 +125,7 @@ func (n oversampling) String() string {
 }
 
 type report struct {
+	frames                           []FrameLoad
 	variable                         bool
 	capture, playback                *BufferAttributes
 	version                          int
@@ -170,6 +171,7 @@ func (r *report) parse(data []byte) error {
 	if header.Version == 5 {
 		fields["source"] = &r.source
 		fields["variable_callback"] = &r.variable
+		fields["frame_loads"] = &r.frames
 		fields["capture_bytes"] = &r.capture
 		fields["playback_bytes"] = &r.playback
 		fields["states"] = &r.states
@@ -178,10 +180,15 @@ func (r *report) parse(data []byte) error {
 	if header.Version == 3 || header.Version == 5 && header.Mode != "bypass" {
 		fields["nam_oversampling"] = &r.nam
 	}
-	if err := object(data, fields, "thread", "variable_callback", "capture_bytes", "playback_bytes"); err != nil {
+	if err := object(data, fields, "thread", "variable_callback", "frame_loads", "capture_bytes", "playback_bytes"); err != nil {
 		return err
 	}
 	r.version = header.Version
+	switch r.request {
+	case 64, 128, 256, 512:
+	default:
+		return invalid
+	}
 	limitFrames := r.request
 	if r.variable {
 		if r.ui != "line" || r.source != "input" {
@@ -201,7 +208,7 @@ func (r *report) parse(data []byte) error {
 	case 5:
 		st := stream{closed: r.end, states: r.states}
 		if r.source != "input" && (r.source != "riff" || r.ui != "tui") ||
-			!r.states.valid(st, limitFrames, false) || !r.states.matchesFixed(r) ||
+			!r.states.valid(st, limitFrames, false) || !r.states.matchesFixed(r) || !r.validFrames() ||
 			!r.timeline.valid(limitFrames, []stream{st}, 0, true) {
 			return invalid
 		}
@@ -213,11 +220,6 @@ func (r *report) parse(data []byte) error {
 		if r.mode == "bypass" || !r.nam.valid(r, len(events) != 0) {
 			return invalid
 		}
-	}
-	switch r.request {
-	case 64, 128, 256, 512:
-	default:
-		return invalid
 	}
 	if !r.thread.valid(r.count, r.over, r.peak) || (r.ui != "line" && r.ui != "tui") || (r.mode != "rig" && r.mode != "nam" && r.mode != "bypass") ||
 		min(r.p99, r.peak, r.gap, r.end, peakAt, gapAt) < 0 || r.p99 > r.peak || peakAt > r.end || gapAt > r.end ||
@@ -315,7 +317,7 @@ func (r report) unmuted() string {
 
 // Compare preserves argument order and emits no partial table on input errors.
 func Compare(w io.Writer, paths []string) error {
-	var buf bytes.Buffer
+	var buf, details bytes.Buffer
 	t := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(t, "UI/mode\treq\tIN\tOUT\tcallbacks\tframes\tGo_p99_ms\tGo_max_ms\tGo_over\tGo_%\tgap_max_ms\tgap_over\tunmute_~ms\tevents_lost\tmute_lost\tfirst_error@ms\t"+threadColumns+"\tsource\tmuted_n\tunmuted_n\tunmuted_p99_ms\tunmuted_max_ms\tunmuted_over\tunmuted_gap_over\tNAM_req→applied\tfile")
 	for _, path := range paths {
@@ -323,6 +325,9 @@ func Compare(w io.Writer, paths []string) error {
 		r, err := read(path)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
+		}
+		if err := r.renderFrames(&details, name); err != nil {
+			return err
 		}
 		stats := "—\t—\t—\t—\t—"
 		gap := "—\t—"
@@ -350,6 +355,6 @@ func Compare(w io.Writer, paths []string) error {
 	if err := t.Flush(); err != nil {
 		return err
 	}
-	_, err := buf.WriteTo(w)
+	_, err := io.Copy(w, io.MultiReader(&buf, &details))
 	return err
 }
