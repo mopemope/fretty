@@ -85,6 +85,10 @@ Use `--transitions` to check each adjacent pair of songs by number. Add `--wrap`
 - **Reload** with matching factor and processing delay is a fade candidate. **Muted restart** means the delays or factors differ or the pair exceeded the measured budget. **Unavailable** indicates an error such as a broken reference. Check the song rows and repair the affected Rig or scene.
 - **prepare** measures the offline preparation of the destination, including single-Rig factor selection. **warmup** is input history in samples. Neither includes device restart time. The 20 ms fade is only the overlap after warmup.
 
+For reloads, **Scene candidate** suggests storing the destination controls in a scene on the current Rig. This checks the pinned chain, gain memories and live edit restrictions. The report leaves songs and slots unchanged. Check for a free slot first. Recall keeps the current processing factor and running history, so a scene can sound different from a reload.
+
+With `--probe`, **Steady** reports the single-Rig budget separately at each end, including 1× fallback and scenes at their inherited factor. **Over budget** warns about load, even on a transition that needs no reload. A wrap to a reloaded first song reuses its initial result. The probe never changes playback settings.
+
 `--probe` runs an isolated CPU test with the live fade budget. Add `--oversample 1|2|4|auto` to match the live request. Reload and muted restart rows show the applied factors and additional delays in samples, including any fallback. The separate `--sound` level report stays at 1×. A probe may take time, varies with system load and never grants permission for a future switch. Live playback checks recording, unsaved edits, bypass and rhythm again. When rhythm must continue and a fade is unavailable the current Rig stays active.
 
 ## Transfer a Show
