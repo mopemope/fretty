@@ -232,6 +232,13 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 		}
 		m := render(ctx, p, out)
 		m.checkPeak()
+		// As with selected DI, a constant offset alone is not a usable
+		// signal. Include changes that occur exactly at a section boundary.
+		if m.Code == "ok" && !slices.ContainsFunc(m.Sections, func(s Section) bool {
+			return s.AC > 0 || s.Mean != m.Sections[0].Mean
+		}) {
+			m.Code = "silent"
+		}
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
