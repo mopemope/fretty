@@ -18,8 +18,25 @@ import (
 	"github.com/mopemope/fretty/internal/tui"
 )
 
-func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comparison, error) {
+func readReampDI(cfg config.Config) ([]float32, error) {
+	if cfg.ReampTailMS < 0 || cfg.ReampTailMS > toneplan.MaxTailMS {
+		return nil, fmt.Errorf("Invalid DI tail")
+	}
 	dry, err := dsp.ReadDI(cfg.ReampDI)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.ReampTailMS > 0 {
+		if len(dry) < 480 && cfg.Compare == [2]string{} {
+			return nil, fmt.Errorf("Use at least 10 ms of DI audio")
+		}
+		dry = append(dry, make([]float32, cfg.ReampTailMS*48)...)
+	}
+	return dry, nil
+}
+
+func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comparison, error) {
+	dry, err := readReampDI(cfg)
 	if err != nil {
 		return nil, nil, err
 	}

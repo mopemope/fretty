@@ -95,6 +95,24 @@
 
 パスを直接指定する場合は、[オフライン測定の `rig compare --dry`](rig.md#compare-rigs-and-nam-oversampling) と[試聴用の `tui --reamp`](playing.md#choose-paths-on-the-command-line) を使い分けます。
 
+## Cab をモノで確認する
+
+Library で左右の分岐を作り、**c** で[ミキサー](branch-mixer.md#check-mono-compatibility)を開きます。ライブ中は先にミュートします。**Tab** で極性を試す側を選び、**c** で内蔵リフ、**d** で選択済みの DI を使います。`fretty recording select-di` の選択は30分有効で、DI の利用を許可した MCP セッションにも共有されます。`fretty recording clear-di` で解除できます。
+
+現在の設定、Auto Align 切替、片側の極性反転、両方を切り替えた場合を比較します。左右が同じ音なら Mono dB は 0、完全に打ち消し合うと −Inf です。↑↓ で候補を選び、**Enter** でミキサーに戻してから、もう一度 **Enter** で下書きに反映します。**Esc** で比較を中止できます。
+
+## 余韻を含めて WAV に書き出す
+
+```sh
+fretty rig compare --dry ./take.di.wav --tail-ms 2000 ./clean.toml ./lead.toml
+fretty rig render --dry ./take.di.wav --tail-ms 2000 ./lead.toml
+fretty rig render --dry ./take.di.wav --tail-ms 2000 --out ./lead.wav ./lead.toml
+```
+
+`--tail-ms` は演奏後に無音を入力する長さです。既定は 0 で、最大 5000 ms です。元の演奏と余韻のピークを別々に確認できます。**full** は境目を含む全体のピークです。末尾の警告がなくても、長いディレイでは次の反復が遅れて来ることがあります。ループ試聴でも `--tail-ms` を末尾に指定できます。`--bpm` も使う場合はその直前に置きます。
+
+`rig render` は機器を開きません。`--out` を付けたときだけ [48 kHz ステレオ float32 WAV](rig.md#render-a-di-to-wav) を新規作成します。Rig 内の残響は含まれます。試聴用の音量補正やループ端のフェードはかからないので、ピークを確認してください。
+
 ## ライブと機材の移行
 
 - **本番中の切り替え**には、スキャン済みの Rig を `--rig … --library` で開きます。Amp の **F11** で [Rig スロット](rig.md#rig-slots)、**F12** で演奏画面、**F6** で [Show](performance.md) を開きます。Show の Tab でシーン、曲順、[MIDI Learn](midi.md#midi-learn) を切り替えます。ペダルの操作を登録するには、起動時に `--library` の後に `--midi DEVICE` を追加し、使用する ALSA RawMIDI 入力を指定します。

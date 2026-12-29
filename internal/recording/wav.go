@@ -273,7 +273,11 @@ func (w *WAV) verifyDir() error {
 }
 
 func (w *WAV) verifyInode(size int64) error {
-	info, err := w.inode.Stat()
+	return verifyInode(w.inode, size)
+}
+
+func verifyInode(f *os.File, size int64) error {
+	info, err := f.Stat()
 	if err != nil {
 		return err
 	}

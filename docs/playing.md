@@ -211,8 +211,9 @@ fretty tui --reamp /path/take.di.wav clean.toml lead.toml --match-loudness --bli
 - Press **u** to loop the entire take. **c** crossfades between two Rigs at the same position. **m** mutes and the next **u** starts from the beginning. Use ←/→ for output and **q** to quit.
 - **--match-loudness** attenuates the rendered loops to a common integrated LUFS target, accounting for estimated true peaks. It needs measurable audio in both loops (at least 400 ms). Without it, common attenuation protects peaks and keeps the level difference. Output gain applies afterwards.
 - **--blind** randomizes A/B per launch and hides names and trim values until **Enter** reveals them. Both options are independent and require two Rigs.
+- To hear delay and reverb after the take, add `--tail-ms 2000` at the end, before any `--bpm`. This adds 0–5000 ms of silent input per loop and also works after `--edit`. Loop matching includes the extension. For separate measurements and an unfaded file, use [offline render](rig.md#render-a-di-to-wav).
 - For tempo-synced delay, put `--bpm N` last (40–240). Without it, reamp uses the saved rhythm tempo for synced delay. [Offline Rig comparison](rig.md#compare-rigs-and-nam-oversampling) defaults to 120 BPM. Set the same tempo explicitly in both commands to compare results.
-- The loops use saved Rig settings and the configured NAM input reference at 1× with a 5 ms fade at each edge. Device room and rhythm are excluded. Playback ends each loop at the end of the DI, including any silence you recorded. Restart the command to try different settings. No Rig changes or processed files are saved.
+- The loops use saved Rig settings and the configured NAM input reference at 1× with a 5 ms fade at each edge. Device room and rhythm are excluded. By default each loop ends at the end of the DI, including recorded silence. Restart the command to try different settings. No Rig changes or processed files are saved.
 
 ## Personal Tone Profile
 

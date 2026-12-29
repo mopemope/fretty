@@ -97,10 +97,24 @@ The first command uses the four-second [extended riff](playing.md#compare) at 1�
 
 Use an unprocessed mono 48 kHz WAV (PCM16, PCM24 or float32, up to 30 seconds). Use [Shift+V to record a DI](playing.md#reamp-a-di). Stereo mixes from **v** are rejected. The file is read once. Each Rig uses its saved gains, pinned assets, configured automatic NAM reference and optional `--full-scale-dbu N` as in the offline sound check. No device opens, no output file is created and no settings change.
 
-- **delay** is the added resampling delay in samples. The comparison removes that delay and flushes the same number of samples with silence. The measurement spans exactly the original input length. Include silence in the take to measure tails.
+- **delay** is the added resampling delay in samples. The comparison removes that delay and flushes the same number of samples with silence. The measurement spans exactly the original input length. Use `--tail-ms` for a separate [tail measurement](#render-a-di-to-wav).
 - **Δ prev** compares each factor with the preceding factor of the same Rig. It shows the RMS of the stereo difference relative to the earlier signal in dB before matching. Identical signals give −Inf. A missing or silent reference gives n/a. This includes filter differences and cannot isolate aliasing or rank tone quality.
 - **LUFS** and **dBTP** show [integrated loudness and estimated true peak](tone.md#read-the-measurements). RMS uses linear units. Clips count samples reaching full scale per side.
 - **trim** estimates the attenuation in dB to match the quietest measurable row, reducing the target further if a matched peak would exceed full scale. Values are rounded to two decimals. Listen at a low volume when applying adjustments yourself.
+
+## Render a DI to WAV
+
+```sh
+fretty rig compare --dry ./guitar.wav --tail-ms 2000 ./clean.toml ./lead.toml
+fretty rig render --dry ./guitar.wav --tail-ms 2000 --bpm 90 ./lead.toml
+fretty rig render --dry ./guitar.wav --tail-ms 2000 --bpm 90 --out ./lead.wav ./lead.toml
+```
+
+Both commands feed the Rig silence for `--tail-ms` after the input (0–5000 ms, default 0). The main meters, factor differences and comparison trim cover the original duration. The extra row reports the tail's estimated true peak, clip count and highest sample in its last 50 ms or less. A sample at or above −60 dBFS there triggers a warning. **full** measures true peak across the whole signal, including the join. A later echo can still fall outside a quiet ending. Increase the duration to check.
+
+`rig render` takes one [mono DI and saved Rig](#compare-rigs-and-nam-oversampling). It defaults to 1×, accepts one factor and uses the same calibration, tempo and delay compensation as comparison. Without `--out` it only prints a report. With `--out` it writes a new stereo 48 kHz float32 WAV in an existing directory on a Linux filesystem supporting anonymous files and hard links. It checks the DI, Rig and assets again before publishing and never replaces an existing path.
+
+The file contains the Rig's own effects and gains, including its ambience. There is no normalization, playback trim, loop fade, backing track, click or device room. Samples can exceed full scale. Check the full peak before playback.
 
 ## Offline sound check
 

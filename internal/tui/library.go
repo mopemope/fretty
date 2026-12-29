@@ -29,11 +29,12 @@ func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 	p := config.Preset{Name: "New Rig", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate()}}
 	model := newPanel(&dsp.Controls{}, "OFFLINE", p)
 	model.display = displayDefaults()
-	session := &library.Session{Catalog: c, Offline: true}
+	session := &library.Session{Catalog: c, AutoNAMDBu: cfg.Audio.AutoNAMDBu, Offline: true}
 	session.RestoreSelection()
 	session.EnableBackup()
 	model.browser = newBrowser(session, p)
 	defer model.browser.closeSimilar()
+	defer model.browser.closeMixerCheck()
 	_, err = tea.NewProgram(model, tea.WithInput(in), tea.WithOutput(out)).Run()
 	if saveErr := session.SaveSelection(); saveErr != nil {
 		fmt.Fprintln(out, "Cannot save library state:", saveErr)
@@ -145,6 +146,7 @@ func (p *panel) attachLibrary(s *library.Session, q config.Preset) {
 
 func (b *browser) interruptSwitch() {
 	b.closeSimilar()
+	b.closeMixerCheck()
 	if b != nil && b.rescanning {
 		// The worker still reads the old catalog. Keep edits blocked until it returns.
 		b.discardRescan = true
@@ -950,6 +952,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p.leaveLibrary(true)
 	}
 	if b.mixer != nil {
+		if b.mixer.check != nil || key == "c" || key == "d" {
+			return p, p.mixerCheckKey(key, msg.IsRepeat)
+		}
 		b.mixerKey(key, msg.IsRepeat)
 		return p, nil
 	}
@@ -1627,6 +1632,9 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		return b.detailLines(title, w, height)
 	}
 	if b.mixer != nil {
+		if b.mixer.check != nil {
+			return b.mixer.check.lines(title, w)
+		}
 		return b.mixer.lines(title)
 	}
 	if b.prompt == "SelectionSaveError" {

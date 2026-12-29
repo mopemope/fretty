@@ -348,6 +348,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case practiceResult:
 		p.finishPractice(msg)
 		return p, nil
+	case mixerChecked:
+		if b := p.browser; b != nil && b.mixer != nil && b.mixer.check == msg.owner {
+			msg.owner.rows, msg.owner.failure, msg.owner.loading = msg.rows, msg.failure, false
+		}
+		return p, nil
 	case diReady:
 		return p.finishDI(msg)
 	case toneReady:

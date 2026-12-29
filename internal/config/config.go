@@ -46,6 +46,7 @@ type Config struct {
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.
 	Oversample        string    `json:"-"` // CLI-only request, subject to the playback budget.
 	Compare           [2]string // CLI-only NAM files or saved Rigs for playback-only comparison.
+	ReampTailMS       int       `json:"-"`
 	ReampBPM          int       `json:"-"`
 	ReampDI           string    `json:"-"`
 	MatchLoudness     bool      `json:"-"`
