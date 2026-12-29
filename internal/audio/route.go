@@ -145,7 +145,9 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	if gen%2 == 0 && change == nil {
 		backing = r.backing.Block()
 	}
-	if backing.Listening() {
+	if backing.Taking() {
+		backing.CaptureInput(samples)
+	} else if backing.Listening() {
 		clear(samples)
 	}
 	if tempo := backing.Tempo(); tempo.BPM100 != 0 {

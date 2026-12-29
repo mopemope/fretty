@@ -209,6 +209,12 @@ func TestPracticeTakeRoute(t *testing.T) {
 	if takes.Count() != 3 || !bytes.Equal(out, make([]byte, len(out))) {
 		t.Fatal("did not end silently", takes.Count())
 	}
+	// The selected input is constant. Room, backing and click attacks
+	// must never register as additional picks.
+	timing := takes.Timing(0, 1)
+	if len(timing[0].Hits) != 1 || timing[0].Hits[0].Offset != 0 || len(timing[1].Hits)+len(timing[2].Hits) != 0 {
+		t.Fatal(timing)
+	}
 	for j := range 3 {
 		a := takes.Audio(j)
 		for i, x := range a[0] {

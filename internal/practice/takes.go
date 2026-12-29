@@ -12,9 +12,11 @@ const takeStopped = 1 << 31
 // Takes owns exactly three stereo laps. The callback only writes ahead of
 // the published count. Stop and publication contend on the same word.
 type Takes struct {
-	audio  [2][]float32
-	frames int
-	state  atomic.Uint32
+	settings Settings
+	peaks    [TakeCount][]float32
+	audio    [2][]float32
+	frames   int
+	state    atomic.Uint32
 }
 
 func (t *Track) PrepareTakes(ctx context.Context, s Settings) (*Plan, *Takes, error) {
@@ -35,7 +37,10 @@ func (t *Track) PrepareTakes(ctx context.Context, s Settings) (*Plan, *Takes, er
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
-	takes := &Takes{frames: n}
+	takes := &Takes{frames: n, settings: s}
+	for i := range takes.peaks {
+		takes.peaks[i] = make([]float32, (n+msFrames-1)/msFrames)
+	}
 	for i := range takes.audio {
 		takes.audio[i] = make([]float32, n*TakeCount)
 	}

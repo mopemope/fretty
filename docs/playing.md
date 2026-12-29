@@ -215,6 +215,20 @@ fretty tui --reamp /path/take.di.wav clean.toml lead.toml --match-loudness --bli
 - For tempo-synced delay, put `--bpm N` last (40–240). Without it, reamp uses the saved rhythm tempo for synced delay. [Offline Rig comparison](rig.md#compare-rigs-and-nam-oversampling) defaults to 120 BPM. Set the same tempo explicitly in both commands to compare results.
 - The loops use saved Rig settings and the configured NAM input reference at 1× with a 5 ms fade at each edge. Device room and rhythm are excluded. By default each loop ends at the end of the DI, including recorded silence. Restart the command to try different settings. No Rig changes or processed files are saved.
 
+### Blind Rig tournament
+
+Use 3–8 different saved Rigs on one local DI. Follow the [hardware checks](../README.md#play-through-your-own-hardware), leave `model_file` empty and start with low volume. This opens **real stereo output only**, muted at −18 dB.
+
+~~~sh
+fretty tui --reamp /path/take.di.wav clean.toml crunch.toml lead.toml --tournament --tail-ms 500 --bpm 90
+~~~
+
+Each Rig renders once. All entrants share one attenuation-only LUFS target that accounts for true peaks. Use at least 400 ms of audible material. If any Rig fails to render or match, the entire comparison stops before opening output. Eight 30-second takes with five seconds of tails need about 103 MiB for the stereo loops alone. The optional tail and BPM flags follow `--tournament` in that order. Blind and loudness matching are automatic.
+
+1. Press **u** to start each match. Use **c** to crossfade at the same position. Keep the output level fixed. Listen for at least 400 ms of non-silent blocks on each side, excluding crossfades.
+2. Select the winner with **c**, then press **f** to mute. **Space** advances without saving. **y** advances and records the preference in your [profile](#personal-tone-profile) when there is a measurable difference. A write failure keeps the same pair for retry. **n** cancels the decision.
+3. Only the final ranking reveals the names. Brackets are randomized, with first-round byes when needed. Rigs eliminated in the same round tie. Numbers in brackets identify the original Rig arguments. **q** exits early or closes the results. Any confirmed profile saves remain.
+
 ## Personal Tone Profile
 
 After the [hardware checks](../README.md#play-through-your-own-hardware), start a two-Rig comparison in either of these ways.

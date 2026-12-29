@@ -720,7 +720,16 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			switch key {
 			case "y":
-				c.saveVote()
+				if c.bracket != nil {
+					c.advance(true)
+				} else {
+					c.saveVote()
+				}
+				return p, nil
+			case " ", "space":
+				if c.bracket != nil {
+					c.advance(false)
+				}
 				return p, nil
 			case "q", "ctrl+c", "m":
 				c.confirmVote = false
@@ -1090,6 +1099,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		if c := p.comparison; c != nil {
+			if c.bracket != nil && c.Revealed && key != "q" && key != "esc" && key != "ctrl+c" {
+				return p, nil
+			}
 			if !msg.IsRepeat && !c.Revealed {
 				c.voteNotice = ""
 			}
@@ -1105,7 +1117,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return p, nil
 			case "enter":
-				if p.comparison.Blind && !msg.IsRepeat {
+				if c.bracket == nil && p.comparison.Blind && !msg.IsRepeat {
 					p.comparison.Revealed = true
 				}
 				return p, nil

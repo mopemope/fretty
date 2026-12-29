@@ -809,7 +809,7 @@ func TestReampCLI(t *testing.T) {
 }
 
 func TestMisplacedReampFlags(t *testing.T) {
-	for _, flag := range []string{"--reamp", "--blind", "--match-loudness", "--edit", "--tail-ms"} {
+	for _, flag := range []string{"--reamp", "--blind", "--match-loudness", "--edit", "--tail-ms", "--tournament"} {
 		for _, prefix := range []string{"--diagnostics", "--rig", "--preset"} {
 			args := []string{"tui", "--file", "../../examples/config.json", prefix, flag}
 			called := false
@@ -1003,6 +1003,24 @@ func TestMarkerWindowCLI(t *testing.T) {
 			}
 		} else if code != 2 || b.Len() != 0 {
 			t.Fatal(v, code)
+		}
+	}
+}
+
+func TestTournamentCLI(t *testing.T) {
+	base := []string{"tui", "--file", "../../examples/config.json", "--reamp", "take.wav"}
+	calls := 0
+	play := func(c config.Config, _ io.Writer, interactive bool, d string, m *dsp.Mono) error {
+		calls++
+		if !interactive || !c.Riff || !c.Blind || !c.MatchLoudness || c.ReampDI != "take.wav" || c.Compare != [2]string{"a", "b"} || c.TournamentExtra[0] != "c" || c.ReampBPM != 90 || c.ReampTailMS != 500 || d != "" || m != nil {
+			t.Fatal(c)
+		}
+		return nil
+	}
+	for _, tail := range []string{"a b c --tournament --tail-ms 500 --bpm 90", "a b --tournament", "a b c", "a b a --tournament", "a b c d e f g h i --tournament", "a b --blind --tournament", "a --edit b --tournament", "a b c --tournament --blind"} {
+		code := runCLI(append(base, strings.Fields(tail)...), io.Discard, io.Discard, play)
+		if (code == 0) != strings.Contains(tail, "--bpm") || calls != 1 {
+			t.Fatal(tail, code, calls)
 		}
 	}
 }

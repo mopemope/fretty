@@ -15,6 +15,7 @@ import (
 )
 
 type practicePanel struct {
+	latencyMS, divisions                     int
 	takes                                    *practiceTakes
 	baseline                                 library.Practice
 	name                                     string
@@ -80,6 +81,9 @@ func (m *practicePanel) stop() {
 		v.plan = nil
 		v.playing = false
 		v.discard = false
+		if v.timing != nil {
+			v.timing.retry = false
+		}
 		if v.audio.Count() == 0 {
 			m.takes = nil
 		}
