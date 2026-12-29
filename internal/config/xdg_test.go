@@ -260,7 +260,7 @@ func TestTOMLAudioDefaults(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg, err := Load(path)
-		if err != nil || cfg.Audio != (Audio{InputDevice: "in", OutputDevice: "out", InputChannel: tc.channel, SampleRateHz: 48000, BlockFrames: tc.frames}) || cfg.ModelFile != "" {
+		if err != nil || cfg.Audio != (Audio{InputDevice: "in", OutputDevice: "out", InputChannel: tc.channel, SampleRateHz: 48000, BlockFrames: tc.frames, RoomDecayMS: 600}) || cfg.ModelFile != "" {
 			t.Fatal(cfg, err)
 		}
 	}

@@ -32,6 +32,10 @@ The cap only affects output expression messages. Input gain, scene recall, keybo
 
 For Input and Output, the default learned range is −30 to 0 dB. Adjust the minimum with ←/→ and the maximum with −/+. Check both pedal positions at low volume.
 
+For **Delay Mix**, **Chorus Mix** and **Chorus Depth**, learn a continuous CC and set the low and high percentages with the same keys. The initial range is 0–50%. Enable the effect separately. Pedal motion leaves disabled effects and the mute state unchanged.
+
+**Amp Gain** drives the NAM selected by the GAIN knob, from −12 to 0 dB initially. The editable limits are −12 and +12 dB. The pedal leaves global INPUT and OUTPUT unchanged and skips bypassed stages. Check POST and leave headroom before raising the upper limit.
+
 Press **t** to change switch mode. A high value is 64 or greater.
 
 | Action | Momentary | Toggle |

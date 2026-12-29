@@ -418,7 +418,7 @@ For a new `tone_plan`, use version 4 with one nonempty variant as `fx` alongside
 
 - `compressor` takes `threshold_db`, `ratio`, `attack_ms` and `release_ms`. Optional controls are `makeup_db` and `smooth`.
 - `chorus` takes `rate_hz`, `depth_percent`, `mix` and optional `width_percent`.
-- `delay` takes `time_ms` and `mix`. Optional controls are `feedback`, `pre`, `keep_dry`, `trails` and `sync`. Sync (`1/4`, `1/8.`, `1/8` or `1/16`) overrides the time at 120 BPM offline and at session tempo live. For a fixed song tempo, omit sync and specify milliseconds.
+- `delay` takes `time_ms` and `mix`. Optional controls are `feedback`, `pre`, `keep_dry`, `trails`, `quick_switch`, `damping_percent` (0–100) and `sync`. Sync (`1/4`, `1/8.`, `1/8` or `1/16`) overrides the time at 120 BPM offline and at session tempo live. For a fixed song tempo, omit sync and specify milliseconds.
 - `room` takes a user-confirmed local IR's `id` and `sha256` from `tone_search`, its `role` (`room` or `reverb`) and `mix`. It follows the amp and any cabinet. Use a separate IR from the cabinet. This leaves the device's built-in room unchanged.
 
 ## Read the measurements

@@ -125,6 +125,8 @@ func (n oversampling) String() string {
 }
 
 type report struct {
+	variable                         bool
+	capture, playback                *BufferAttributes
 	version                          int
 	source                           string
 	states                           *states
@@ -167,16 +169,26 @@ func (r *report) parse(data []byte) error {
 	}
 	if header.Version == 5 {
 		fields["source"] = &r.source
+		fields["variable_callback"] = &r.variable
+		fields["capture_bytes"] = &r.capture
+		fields["playback_bytes"] = &r.playback
 		fields["states"] = &r.states
 		fields["timeline"] = &r.timeline
 	}
 	if header.Version == 3 || header.Version == 5 && header.Mode != "bypass" {
 		fields["nam_oversampling"] = &r.nam
 	}
-	if err := object(data, fields, "thread"); err != nil {
+	if err := object(data, fields, "thread", "variable_callback", "capture_bytes", "playback_bytes"); err != nil {
 		return err
 	}
 	r.version = header.Version
+	limitFrames := r.request
+	if r.variable {
+		if r.ui != "line" || r.source != "input" {
+			return invalid
+		}
+		limitFrames = MaxVariableFrames
+	}
 	switch header.Version {
 	case 1:
 		if r.mode == "rig" {
@@ -189,8 +201,8 @@ func (r *report) parse(data []byte) error {
 	case 5:
 		st := stream{closed: r.end, states: r.states}
 		if r.source != "input" && (r.source != "riff" || r.ui != "tui") ||
-			!r.states.valid(st, r.request, false) || !r.states.matchesFixed(r) ||
-			!r.timeline.valid(r.request, []stream{st}, 0, true) {
+			!r.states.valid(st, limitFrames, false) || !r.states.matchesFixed(r) ||
+			!r.timeline.valid(limitFrames, []stream{st}, 0, true) {
 			return invalid
 		}
 		if r.mode == "bypass" {
@@ -209,7 +221,7 @@ func (r *report) parse(data []byte) error {
 	}
 	if !r.thread.valid(r.count, r.over, r.peak) || (r.ui != "line" && r.ui != "tui") || (r.mode != "rig" && r.mode != "nam" && r.mode != "bypass") ||
 		min(r.p99, r.peak, r.gap, r.end, peakAt, gapAt) < 0 || r.p99 > r.peak || peakAt > r.end || gapAt > r.end ||
-		r.over > r.count || r.gaps > 0 && r.gaps >= r.count || r.min > r.max || r.max > r.request ||
+		r.over > r.count || r.gaps > 0 && r.gaps >= r.count || r.min > r.max || r.max > limitFrames ||
 		r.peak > peakAt || r.gap > gapAt || (r.count < 2 && r.gap != 0) ||
 		len(events) > 1024 || len(r.changes) > 256 || uint64(len(r.changes)) > r.count {
 		return invalid
@@ -325,6 +337,9 @@ func Compare(w io.Writer, paths []string) error {
 			fault = r.fault.kind + "@" + ms(time.Duration(r.fault.at))
 		}
 		source := r.source
+		if r.variable {
+			source += "/variable"
+		}
 		if source == "" {
 			source = "—"
 		}

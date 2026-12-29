@@ -5,8 +5,9 @@
 Already using a standalone NAM on Amp? Press **s Save Rig** to [save the current sound](amp.md#save-the-current-amp-sound-as-a-rig), including an optional Cab IR and knob adjustments. To build a Rig in the offline editor, follow these steps.
 
 1. Run `fretty tui --library ./tones` with an existing folder containing your NAM or IR files. This works without a device configuration. If you already [configured folders](configuration.md#top-level-settings), run `fretty tui --library` to use them. Both open the silent editor.
-2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. On the IR step, **h** leaves the head alone. Esc cancels the selection.
+2. In an empty new Rig, press **1 Full Rig** for one Amp+Cab NAM or **2 Head + Cab** for a Head NAM followed by a Cab IR. Select each file and press Enter. Check the maker's description before assigning an Unknown role. In Head + Cab, **h** leaves the head alone. For **3 Dual Cab**, choose a Head NAM, then left and right mono Cab IRs. One amp feeds both cabinets. The two pans start at −35 and +35 with Auto Align on. Use **c Mix** to adjust pan, polarity and alignment. Esc cancels the selection. One undo removes the whole new chain.
 3. Check **F8 Signal flow**. Press **s** and give the Rig a new `.toml` or `.json` filename. Save As keeps relative asset references and refuses overwrites.
+4. For Dual Cab, open the saved Rig on Amp and press [**x Mix**](amp.md#mix). Leave each cabinet’s MIX at 100% and adjust its OUT gain to blend the two cabinets.
 
 A **NAM Capture** is one `.nam` model of equipment. A **Cab IR** is a cabinet response in a WAV file. A **Rig** saves stages and adjustments. A **Tone Pack** groups multiple models. A local folder can contain files from several releases.
 
@@ -193,6 +194,8 @@ mix = 0.25
 pre = false
 keep_dry = false
 trails = false
+damping_percent = 0
+quick_switch = false
 
 [fx.compressor]
 enabled = true

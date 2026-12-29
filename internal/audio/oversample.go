@@ -35,7 +35,7 @@ func checkSingle(ctx context.Context, m *dsp.Mono, a config.Audio) (admission, e
 		return unassessed, nil
 	}
 	probe.configureAutoNAM(a.AutoNAMDBu)
-	probe.configureRoom(a.RoomPercent)
+	probe.configureAmbience(a)
 	pass, err := probe.measureBudget(ctx, nil, probe.halted)
 	if err != nil || ctx.Err() != nil || probe.halted() || m.Muted() {
 		return unassessed, err

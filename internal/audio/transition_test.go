@@ -344,6 +344,52 @@ func TestTransitionYieldCancellation(t *testing.T) {
 	}
 }
 
+func TestTransitionQuickSwitch(t *testing.T) {
+	spec := stereoRig(t, 1, 1)
+	spec.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Sync: "1/8.", Mix: 1, KeepDry: true, QuickSwitch: true}
+	r, _ := newBypassRoute(1, 0, 128)
+	old := r.active.Load()
+	old.SetMuted(false)
+	old.SetDelayTempo(100)
+	next := prepared(t, spec)
+	poll := r.startFade(t.Context(), old, next)
+	const delay = 21600
+	if poll == nil || next.WarmupSamples() != delay || next.SwitchWarmupSamples() != 0 {
+		t.Fatal("wrong preflight or fade warmup")
+	}
+	r.pending.Load().deadline = time.Second
+	in := bytes.Repeat(pcm(.25), 128)
+	out := make([]byte, 128*8)
+	for i := 0; i < delay+128; i += 128 {
+		r.data(out, in, 128)
+		for j := range 128 {
+			want := float32(.25)
+			if i+j >= delay {
+				want = .5
+			}
+			if !bytes.Equal(out[j*8:(j+1)*8], pcm(want, want)) {
+				t.Fatal("gap or misplaced repeat", i+j)
+			}
+		}
+		if done, applied := poll(); done != (i+128 >= overlapSamples) || applied != done {
+			t.Fatal("ack", i)
+		}
+	}
+	spec.FX.Chorus = dsp.Chorus{Enabled: true, Rate: 1, Depth: 50, Mix: .5}
+	for _, flags := range [][3]bool{{true, true, true}, {false, false, true}, {false, true, false}, {false, true, true}} {
+		d := &spec.FX.Delay
+		d.Pre, d.KeepDry, d.QuickSwitch = flags[0], flags[1], flags[2]
+		m := prepared(t, spec)
+		diff := 0
+		if !d.Pre && d.KeepDry && d.QuickSwitch {
+			diff = d.Frames(120)
+		}
+		if m.WarmupSamples()-m.SwitchWarmupSamples() != diff || m.SwitchWarmupSamples() <= 0 {
+			t.Fatal(flags)
+		}
+	}
+}
+
 func TestTransitionSyncedDelay(t *testing.T) {
 	t.Run("inherit", func(t *testing.T) { checkTransitionTempo(t, 100, 0) })
 	t.Run("song", func(t *testing.T) { checkTransitionTempo(t, 150, 100) })

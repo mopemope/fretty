@@ -231,7 +231,7 @@ func (b *browser) rigRows(compact bool) []string {
 	rows := []string{title + " " + strconv.Quote(q.Name)}
 	if len(blocks) == 0 {
 		if b.newRig() {
-			return []string{"Empty Rig · Advanced editor", "1 Full Rig  2 Head + Cab"}
+			return []string{"Empty Rig · Advanced editor", "1 Full Rig  2 Head + Cab  3 Dual Cab"}
 		}
 		return append(rows, "Empty")
 	}

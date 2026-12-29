@@ -1,6 +1,7 @@
 package wavenet
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"math"
 	"slices"
@@ -54,6 +55,27 @@ func xstdStacks(t testing.TB) []byte {
 
 func TestXSTDWaveNet(t *testing.T) {
 	checkStacks(t, xstdStacks(t), 24001, []int{1, 17, 127, 128, 257, 24001})
+}
+
+func explicitDense(data []byte) []byte {
+	return bytes.ReplaceAll(data, []byte(`"input_size":`), []byte(`"groups_input":1,"groups_input_mixin":1,"input_size":`))
+}
+
+func TestDenseGroups(t *testing.T) {
+	data := explicitDense(xstdStacks(t))
+	if bytes.Count(data, []byte(`"groups_input":1`)) != 4 {
+		t.Fatal("missing explicit groups")
+	}
+	checkStacks(t, data, 24001, []int{1, 17, 128, 257, 513})
+	for _, field := range []string{"groups_input", "groups_input_mixin"} {
+		pattern := []byte(`"` + field + `":1`)
+		for _, value := range []string{"null", "0", "2", "-1", "1.0", `"1"`, "true", "1," + string(pattern)} {
+			other := bytes.Replace(data, pattern, []byte(`"`+field+`":`+value), 1)
+			if Parse(other) != nil {
+				t.Fatalf("accepted %s=%s", field, value)
+			}
+		}
+	}
 }
 
 func TestConvolutionBounds(t *testing.T) {
@@ -307,7 +329,7 @@ func TestMatrixLastColumn(t *testing.T) {
 
 // Measure steady-state inference only, excluding parsing and prewarming.
 func BenchmarkXSTD128(b *testing.B) {
-	data := xstdStacks(b)
+	data := explicitDense(xstdStacks(b))
 	var in, out [128]float32
 	for i := range in {
 		in[i] = float32(.25 * math.Sin(.18*float64(i)))

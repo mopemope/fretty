@@ -41,7 +41,7 @@ func (s *session) parse(data []byte) error {
 	}
 	requests := 0
 	for i, st := range s.streams {
-		if (st.states != nil) != (s.version == 6) || st.states != nil &&
+		if s.version == 4 && (st.capture != nil || st.playback != nil) || (st.states != nil) != (s.version == 6) || st.states != nil &&
 			(!st.states.valid(st, s.frames, true) || !st.states.matchesStream(st, s.lostSwitches)) {
 			return invalid
 		}
@@ -78,6 +78,7 @@ func (s *session) parse(data []byte) error {
 }
 
 type stream struct {
+	capture, playback                       *BufferAttributes
 	states                                  *states
 	open, started, closing, closed, elapsed time.Duration
 	in, out                                 *uint32
@@ -90,11 +91,11 @@ type stream struct {
 
 func (s *stream) UnmarshalJSON(data []byte) error {
 	if object(data, map[string]any{
-		"states": &s.states, "open_at_ns": &s.open, "started_at_ns": &s.started, "closing_at_ns": &s.closing, "closed_at_ns": &s.closed,
+		"capture_bytes": &s.capture, "playback_bytes": &s.playback, "states": &s.states, "open_at_ns": &s.open, "started_at_ns": &s.started, "closing_at_ns": &s.closing, "closed_at_ns": &s.closed,
 		"input_period_frames": &s.in, "output_period_frames": &s.out, "nam_factor": &s.factor, "nam_delay_samples": &s.delay,
 		"first_audio_error": &s.fault, "non_transition": &s.normal, "switches": &s.switches,
 		"restart_requested": &s.restart, "restart_ns": &s.elapsed,
-	}, "started_at_ns", "closing_at_ns", "restart_ns", "nam_factor", "states") != nil ||
+	}, "started_at_ns", "closing_at_ns", "restart_ns", "nam_factor", "states", "capture_bytes", "playback_bytes") != nil ||
 		s.open < 0 || s.closed < s.open || s.started != 0 && (s.started < s.open || s.started > s.closed) ||
 		s.closing != 0 && (s.closing < max(s.open, s.started) || s.closing > s.closed) ||
 		s.elapsed < 0 || s.elapsed != 0 && (!s.restart || s.closing == 0) {
@@ -228,6 +229,8 @@ func (s *session) render(b *bytes.Buffer) error {
 			fault = st.fault.kind + "@" + ms(time.Duration(st.fault.at))
 		}
 		fmt.Fprintf(b, "\nstream %d IN=%s OUT=%s nam_delay_samples=%d first_error@ms=%s\n", i+1, period(st.in), period(st.out), st.delay, fault)
+		st.capture.render(b, "IN")
+		st.playback.render(b, "OUT")
 		if st.factor != 0 {
 			fmt.Fprintf(b, "NAM %dx\n", st.factor)
 		}

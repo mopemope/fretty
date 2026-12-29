@@ -444,6 +444,11 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 
 func (m *Mono) wet(x, right []float32, p *plan) bool {
 	if m.chain == nil {
+		// Variable duplex callbacks can span multiple inference blocks.
+		for len(x) > 512 {
+			m.model.Process(x[:512], x[:512])
+			x = x[512:]
+		}
 		m.model.Process(x, x)
 		return true
 	}

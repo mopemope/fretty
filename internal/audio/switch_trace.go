@@ -77,7 +77,26 @@ type blockStats struct {
 
 type blockLoad struct {
 	blockStats
-	histogram [2048]uint64
+	histogram callbackHistogram
+}
+
+// Only the variable line-mode trial needs a wider range. Keep the fixed
+// storage for Library, where each saved switch owns a histogram.
+type callbackHistogram struct {
+	fixed [2048]uint64
+	wide  []uint64
+}
+
+func (h *callbackHistogram) bins() []uint64 {
+	if h.wide != nil {
+		return h.wide
+	}
+	return h.fixed[:]
+}
+
+func (h *callbackHistogram) add(elapsed time.Duration) {
+	bins := h.bins()
+	bins[min((elapsed-1)/bucketWidth, time.Duration(len(bins)-1))]++
 }
 
 func (l *blockLoad) add(start, end time.Duration, frames uint32, previous time.Duration, prevFrames uint32) {
@@ -95,7 +114,7 @@ func (l *blockLoad) add(start, end time.Duration, frames uint32, previous time.D
 	if elapsed > budget(frames) {
 		l.Over++
 	}
-	l.histogram[min((elapsed-1)/bucketWidth, time.Duration(len(l.histogram)-1))]++
+	l.histogram.add(elapsed)
 	if prevFrames != 0 {
 		gap := start - previous
 		l.GapMax = max(l.GapMax, gap)
@@ -109,7 +128,8 @@ func budget(frames uint32) time.Duration {
 	return time.Duration(frames) * time.Second / 48000
 }
 
-func percentile99(hist *[2048]uint64, count uint64, peak time.Duration) time.Duration {
+func (h *callbackHistogram) percentile99(count uint64, peak time.Duration) time.Duration {
+	hist := h.bins()
 	rank := count - count/100
 	for i, n := range hist {
 		if n >= rank {

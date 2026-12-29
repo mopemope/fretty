@@ -121,7 +121,7 @@ func LearnActions() []string {
 		"Scene A", "Scene B", "Scene C", "Next song", "Previous song", LearnProgram,
 		"Output", "Input", "Delay", "Compressor", "Chorus", "Tuner",
 		"Stage 1", "Stage 2", "Stage 3", "Stage 4", "Stage 5", "Stage 6", "Stage 7", "Stage 8",
-		"Slot 1", "Slot 2", "Slot 3", "Drums", "Click", "Record", "Next Rig", "Previous Rig",
+		"Slot 1", "Slot 2", "Slot 3", "Drums", "Click", "Record", "Next Rig", "Previous Rig", "Delay Mix", "Chorus Mix", "Chorus Depth", "Amp Gain",
 	}
 }
 
@@ -147,7 +147,15 @@ func soundKey(r *dsp.Rig) [32]byte {
 	if gate == (dsp.Gate{}) {
 		gate = dsp.DefaultGate()
 	}
-	fmt.Fprintf(h, "%v %v %v %v\n", r.FX.WithDefaults(), r.Pitch, gate, r.Master)
+	// Keep the original field order and delimiters for portable Show/slot
+	// references. Include extensions only when the Rig actually uses them.
+	fx := r.FX.WithDefaults()
+	d := fx.Delay
+	fmt.Fprintf(h, "{%v %v {%t %d %s %v %v %t %t %t}} %v %v %v\n", fx.Compressor, fx.Chorus,
+		d.Enabled, d.TimeMS, d.Sync, d.Feedback, d.Mix, d.Pre, d.KeepDry, d.Trails, r.Pitch, gate, r.Master)
+	if d.QuickSwitch || d.Damping != 0 {
+		fmt.Fprintf(h, "delay %t %d\n", d.QuickSwitch, d.Damping)
+	}
 	for _, b := range r.Blocks {
 		eq := b.EQ
 		if eq == (dsp.EQ{}) {
@@ -228,13 +236,38 @@ func (s Show) Bank(ref RigRef) (SceneBank, int) {
 	return SceneBank{Rig: ref}, -1
 }
 
+func (b Binding) PercentPedal() bool {
+	return b.Action == "Delay Mix" || b.Action == "Chorus Mix" || b.Action == "Chorus Depth"
+}
+
+func (b Binding) Expression() bool {
+	return b.PercentPedal() || b.Action == "Amp Gain" || b.Action == "Input" || b.Action == "Output"
+}
+
+func (b Binding) Limits() (int, int) {
+	if b.Action == "Amp Gain" {
+		return -dsp.MaxAmpGainDB, dsp.MaxAmpGainDB
+	}
+	if b.PercentPedal() {
+		return 0, 100
+	}
+	return dsp.MinGainDB, dsp.MaxGainDB
+}
+
 func (s Show) Binding(action string) (Binding, int) {
 	for i, b := range s.Bindings {
 		if b.Action == action {
 			return b, i
 		}
 	}
-	return Binding{Action: action, CC: -1, Low: -30, High: 0}, -1
+	b := Binding{Action: action, CC: -1, Low: -30, High: 0}
+	if b.Action == "Amp Gain" {
+		b.Low = -dsp.MaxAmpGainDB
+	}
+	if b.PercentPedal() {
+		b.Low, b.High = 0, 50
+	}
+	return b, -1
 }
 
 func (s Show) Program(pc int) (RigRef, int) {
@@ -297,7 +330,8 @@ func (s Show) validateFields() error {
 	var used [128]bool
 	for i, b := range s.Bindings {
 		_, first := s.Binding(b.Action)
-		if b.Action == LearnProgram || !slices.Contains(LearnActions(), b.Action) || first != i || b.CC < 0 || b.CC >= 120 || used[b.CC] || !validDB(b.Low) || !validDB(b.High) || b.Low > b.High {
+		low, high := b.Limits()
+		if b.Action == LearnProgram || !slices.Contains(LearnActions(), b.Action) || first != i || b.CC < 0 || b.CC >= 120 || used[b.CC] || b.Low < low || b.High > high || b.Low > b.High || (b.PercentPedal() || b.Action == "Amp Gain") && b.Toggle {
 			return errors.New("Invalid MIDI binding")
 		}
 		used[b.CC] = true

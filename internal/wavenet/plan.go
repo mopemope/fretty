@@ -8,16 +8,22 @@ import (
 )
 
 type stackConfig struct {
-	Input      int    `json:"input_size"`
-	Condition  int    `json:"condition_size"`
-	Head       int    `json:"head_size"`
-	Channels   int    `json:"channels"`
-	Kernel     int    `json:"kernel_size"`
-	Dilations  []int  `json:"dilations"`
-	Activation string `json:"activation"`
-	Gated      bool   `json:"gated"`
-	HeadBias   bool   `json:"head_bias"`
+	GroupsInput jsontext.Value `json:"groups_input,omitzero"`
+	GroupsMixin jsontext.Value `json:"groups_input_mixin,omitzero"`
+	Input       int            `json:"input_size"`
+	Condition   int            `json:"condition_size"`
+	Head        int            `json:"head_size"`
+	Channels    int            `json:"channels"`
+	Kernel      int            `json:"kernel_size"`
+	Dilations   []int          `json:"dilations"`
+	Activation  string         `json:"activation"`
+	Gated       bool           `json:"gated"`
+	HeadBias    bool           `json:"head_bias"`
 }
+
+// Match only the omitted default and an explicit integer 1. In particular,
+// null and aliases must never widen the fast path.
+func dense(groups jsontext.Value) bool { return groups == nil || string(groups) == "1" }
 
 // Plan is immutable and can be shared between probe and playback builds.
 type Plan struct {
@@ -58,7 +64,7 @@ func Parse(data []byte) *Plan {
 	input, count, warm := 1, 1, 1 // final weight is the scale
 	for i, s := range stacks {
 		c := s.Channels
-		if c < 4 || c > 64 || c%4 != 0 || s.Input != input ||
+		if !dense(s.GroupsInput) || !dense(s.GroupsMixin) || c < 4 || c > 64 || c%4 != 0 || s.Input != input ||
 			s.Condition != 1 || s.Gated || (s.Activation != "Tanh" && s.Activation != "Fasttanh") ||
 			len(s.Dilations) == 0 || len(s.Dilations) > 32 {
 			return nil

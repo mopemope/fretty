@@ -49,7 +49,7 @@ func (r *route) candidate(next *dsp.Mono) *transition {
 	next.ApplyAutoNAM(r.autoNAMDBu)
 	next.InheritDelayTempo(&r.active.Load().Controls)
 	n := len(r.scratch)
-	return &transition{next: next, pos: -next.WarmupSamples(), work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
+	return &transition{next: next, pos: -next.SwitchWarmupSamples(), work: make([]float32, n), right: make([]float32, n), deadline: time.Second * time.Duration(n) / 48000}
 }
 
 // evaluate never processes a live Mono or the candidate that will be played.
@@ -178,7 +178,7 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 		return unassessed, nil
 	}
 	if r.room != nil {
-		probe.room = newRoom(r.room.mix)
+		probe.room = timedRoom(r.room.mix, r.room.decayMS, len(r.room.pre)/48)
 	}
 	probe.configureAutoNAM(r.autoNAMDBu)
 	a.ProbeRhythm(&r.active.Load().Controls)
@@ -254,7 +254,8 @@ func (probe *route) runBudget(ctx context.Context, b *dsp.Mono, halted func() bo
 	if b != nil {
 		b.SetMuted(false)
 		c = probe.candidate(b)
-		warmup = max(warmup, -c.pos)
+		// Always exercise the delayed taps before measuring admission.
+		warmup = max(warmup, b.WarmupSamples())
 		probe.pending.Store(c)
 	}
 	in, out := make([]byte, n*probe.channels*4), make([]byte, n*8)

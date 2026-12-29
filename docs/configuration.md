@@ -49,6 +49,8 @@ The `[audio]` table is required. In **JSON**, also supply `input_channel`, `samp
 | `sample_rate_hz` | Integer | `48000` | Only 48 kHz is supported. |
 | `block_frames` | Integer | `128` | Frames per block. Choose `64`, `128`, `256` or `512`. |
 | `room_percent` | Integer | `0` | Stereo room mix from 0 (dry) to 100. Also affects live guitar without a model. |
+| `room_decay_ms` | Integer | `600` | Nominal decay time of the live room, 100–4000 ms. High frequencies decay faster. |
+| `room_pre_delay_ms` | Integer | `0` | Extra delay on the wet send only, 0–150 ms. |
 | `auto_nam_dbu` | Number | Omitted (off) | Measured analog input level in dBu at digital full scale, from −40 to +40 inclusive. Zero is a valid measurement. |
 
 **Latency and CPU.** At 48 kHz, 128 frames span about 2.67 ms. This is one block, only part of the total latency. Try 64 for a shorter block if processing keeps up. Smaller blocks increase callback frequency and leave less time per call. If you hear dropouts, try 256 or 512 and check [diagnostics](bench.md). Increasing the block size adds buffering time and does not directly improve tone quality.

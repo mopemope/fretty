@@ -21,12 +21,16 @@ import (
 	"github.com/mopemope/fretty/internal/library"
 )
 
+func newLibraryPreset() config.Preset {
+	return config.Preset{Name: "New Rig", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate()}}
+}
+
 func RunLibrary(in io.Reader, out io.Writer, cfg config.Config) error {
 	c, err := library.ScanEditor(cfg)
 	if err != nil {
 		return err
 	}
-	p := config.Preset{Name: "New Rig", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate()}}
+	p := newLibraryPreset()
 	model := newPanel(&dsp.Controls{}, "OFFLINE", p)
 	model.display = displayDefaults()
 	session := &library.Session{Catalog: c, AutoNAMDBu: cfg.Audio.AutoNAMDBu, Offline: true}
@@ -1140,8 +1144,9 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		b.paths = p.rigMap()
 		return p, nil
 	}
-	if b.newRig() && (key == "1" || key == "2") {
-		b.starter = &rigStarter{full: key == "1"}
+	if b.newRig() && (key == "1" || key == "2" || key == "3") {
+		b.status = ""
+		b.starter = &rigStarter{full: key == "1", dual: key == "3"}
 		return p, nil
 	}
 	if key == "f7" {

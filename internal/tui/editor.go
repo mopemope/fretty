@@ -233,10 +233,18 @@ func (e editor) fieldCount() int {
 	return [...]int{0, 4, 5, 6, 4}[e.page]
 }
 
+// Delay can scroll while retaining the baseline and pedal cards.
+func (e editor) visibleFields() int {
+	if e.page == delayPage {
+		return min(8, e.fieldCount())
+	}
+	return e.fieldCount()
+}
+
 // Draw from a copy so listing another field cannot change the edit target.
 func (p panel) editRows(w, available int) []string {
 	bpm := p.controls.DelayTempo()
-	if w < wideBody || p.baseline == nil || p.chainChanged || available <= p.fieldCount() {
+	if w < wideBody || p.baseline == nil || p.chainChanged || available <= p.visibleFields() {
 		return p.fieldRows(w, available, p.stageSettings(), bpm)
 	}
 	width := (w - 3) / 2
@@ -253,14 +261,15 @@ func (e editor) fieldRows(w, available int, v dsp.Edit, bpm int) []string {
 		return e.parameter(&v, 0)
 	}
 	n := e.fieldCount()
-	if available < n {
+	if available < n && (e.page != delayPage || available < 4) {
 		position := fmt.Sprintf("  %d/%d", e.field+1, n)
 		return []string{accent.Render(ansi.Truncate("› "+field(), w-len(position), "…") + position)}
 	}
 	selected := e.field
-	rows := make([]string, n)
+	start := max(0, min(selected-available/2, n-available))
+	rows := make([]string, min(n, available))
 	for i := range rows {
-		e.field = i
+		e.field = start + i
 		value := field()
 		if e.page >= delayPage && w >= 36 {
 			if scale, ok := e.fxScale(v.FX); ok {
@@ -270,7 +279,7 @@ func (e editor) fieldRows(w, available int, v dsp.Edit, bpm int) []string {
 			}
 		}
 		rows[i] = "  " + value
-		if i == selected {
+		if e.field == selected {
 			rows[i] = accent.Render("› " + value)
 		}
 	}

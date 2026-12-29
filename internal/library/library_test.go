@@ -423,6 +423,7 @@ func TestTOMLRigRoundTrip(t *testing.T) {
 	p.Rig.FX.Delay.Enabled = true
 	p.Rig.FX.Delay.KeepDry, p.Rig.FX.Delay.Trails = true, true
 	p.Rig.FX.Delay.Sync = "1/8."
+	p.Rig.FX.Delay.QuickSwitch, p.Rig.FX.Delay.Damping = true, 65
 	p.Rig.FX.Compressor.Enabled = true
 	p.Rig.FX.Compressor.Smooth = true
 	p.Rig.FX.Chorus.Enabled = true

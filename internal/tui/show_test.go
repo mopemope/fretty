@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -323,6 +324,27 @@ func TestSceneInvalidBankDoesNotAdvance(t *testing.T) {
 		applyPackMessage(&p, tea.KeyPressMsg{Mod: tea.ModCtrl, Code: tea.KeyRight})
 		if s.SongIndex != 0 || p.click.BPM != 120 || p.set != 0 {
 			t.Errorf("invalid scene advanced, count=%d: %s", count, p.saveNotice)
+		}
+	}
+}
+
+func TestMIDILearnShiftedPlus(t *testing.T) {
+	p, s := showPanel(t)
+	showKeys(&p, tea.KeyF6, tea.KeyTab, tea.KeyTab)
+	for _, action := range []string{"Delay Mix", "Chorus Mix", "Chorus Depth", "Amp Gain"} {
+		p.show.row = slices.Index(learnActions, action)
+		if p.show.row < 0 {
+			t.Fatal("missing action", action)
+		}
+		b, _ := s.Show.Binding(action)
+		b.CC = 30
+		s.Show.Bindings = []library.Binding{b}
+		for _, code := range []rune{';', '='} {
+			applyPackMessage(&p, tea.KeyPressMsg{Code: code, Mod: tea.ModShift, Text: "+"})
+			b.High++
+			if got, _ := s.Show.Binding(action); got != b {
+				t.Fatalf("%s Shift+%c: got %+v, want %+v", action, code, got, b)
+			}
 		}
 	}
 }

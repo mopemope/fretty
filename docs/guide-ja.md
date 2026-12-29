@@ -50,7 +50,13 @@
 
 **録音を続けたまま FX を切り替える**には、全体バイパスを解除した Amp／Play で INPUT または OUTPUT を選び、**Alt+1〜3** を使います。F5 で編集画面を開くと録音が止まります。録音中・保存中はペダルボードを開けません。
 
+**反復と残響を調整する**には、F5 の Delay で **Damping** を上げると、繰り返すごとに高域が減衰します。POST と Keep Dry を併用する Rig は **Quick switch** をオンにすると、ライブ切替で最初の反復を待たずに原音へフェードできます。ライブ共通の残響は [機器設定](configuration.md#audio-settings) の `room_percent` で量、`room_decay_ms` で減衰時間、`room_pre_delay_ms` で残響が始まるまでの追加時間を調整します。
+
+[MIDI Learn](midi.md#midi-learn) では **Amp Gain**、**Delay Mix**、**Chorus Mix**、**Chorus Depth** にペダルを割り当てられます。割り当てた後、←/→ で下限、−/+ で上限を設定します。
+
 ### Library で細かく編集する
+
+**2つのキャビネットを混ぜる**には、オフラインの空の Rig で **3 Dual Cab** を押し、ヘッドの NAM、左のモノ IR、右のモノ IR の順に選びます。アンプは分岐前に1回だけ処理します。途中で Esc を押すと選択を取り消せます。**c** でパンや極性を調整し、**s** で Rig を保存します。保存した Rig を Amp で開き、[**x Mix**](amp.md#mix) で各 Cab の MIX を 100% に保ったまま OUT を調整すると、2つの音の比率を変えられます。
 
 実機の `--rig … --library` では **i** でミュートして Library を開きます。**↑/↓ はファイル、←/→ は編集中の段**を選びます。NAM や IR は **+** で追加、Enter で選択中の段を置き換えます。Rig や Preset を読み込むと下書きの全段が入れ替わります。**x** は下書きから選択中の段を削除します。
 

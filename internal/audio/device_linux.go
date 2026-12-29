@@ -14,6 +14,7 @@ import (
 
 	"github.com/gen2brain/malgo"
 	"github.com/mopemope/fretty/internal/config"
+	logdata "github.com/mopemope/fretty/internal/diagnostics"
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
@@ -56,19 +57,44 @@ func duplex(a config.Audio, in, out *malgo.DeviceID, channels uint32) malgo.Devi
 
 // malgo exposes internal rates but no period getters. Only inspect the pinned
 // backend's initialization messages, never the running data callback.
-type periods struct{ capture, playback atomic.Uint32 }
+type periods struct {
+	capture, playback atomic.Uint32
+	input, output     atomic.Pointer[logdata.BufferAttributes]
+}
+
+// The pinned backend prints unsigned pa_buffer_attr values with %d.
+// Decode the signed representation (including -1) without saving log text.
+func parseAttributes(s string) *logdata.BufferAttributes {
+	var a logdata.BufferAttributes
+	for i, dest := range []*uint32{&a.MaxLength, &a.TLength, &a.Prebuf, &a.MinReq, &a.FragSize} {
+		key := [...]string{"maxlength", "tlength", "prebuf", "minreq", "fragsize"}[i]
+		field, rest, more := strings.Cut(s, ", ")
+		value, found := strings.CutPrefix(field, key+"=")
+		if !found || more != (i < 4) {
+			return nil
+		}
+		n, err := strconv.ParseInt(value, 10, 32)
+		if err != nil {
+			return nil
+		}
+		*dest = uint32(n)
+		s = rest
+	}
+	return &a
+}
 
 func (p *periods) observe(msg string) {
 	var dest *atomic.Uint32
+	var attr *atomic.Pointer[logdata.BufferAttributes]
 	switch {
 	case strings.HasPrefix(msg, "[PulseAudio] Capture actual attr:"):
-		dest = &p.capture
+		dest, attr = &p.capture, &p.input
 	case strings.HasPrefix(msg, "[PulseAudio] Playback actual attr:"):
-		dest = &p.playback
+		dest, attr = &p.playback, &p.output
 	default:
 		return
 	}
-	_, value, ok := strings.Cut(msg, "; ")
+	prefix, value, ok := strings.Cut(msg, "; ")
 	if !ok {
 		return
 	}
@@ -78,6 +104,8 @@ func (p *periods) observe(msg string) {
 	}
 	if n, err := strconv.ParseUint(strings.TrimSpace(number), 10, 32); err == nil {
 		dest.Store(uint32(n))
+		_, fields, _ := strings.Cut(prefix, ": ")
+		attr.Store(parseAttributes(fields))
 	}
 }
 
@@ -100,6 +128,26 @@ func duplexContext(riff bool) malgo.ContextConfig {
 		cfg.ThreadPriority = malgo.ThreadPriorityRealtime
 	}
 	return cfg
+}
+
+// Only diagnostic line sessions have neither live switching nor block-sized
+// recording and analysis queues. Keep one transport snapshot, meter update
+// and timing observation per outer callback, even for a multi-chunk render.
+func (r *route) configureVariable(cfg *malgo.DeviceConfig, d *diagnostics) {
+	if os.Getenv("FRETTY_VARIABLE_CALLBACK") != "1" || d == nil || d.live != nil ||
+		d.UI != "line" || d.Source != "input" || r.analysis != nil || r.recording != nil {
+		return
+	}
+	cfg.NoFixedSizedCallback = 1
+	d.Variable = true
+	// Cover a full period at the largest block, plus a separate overflow bin.
+	bins := (budget(logdata.MaxVariableFrames)+bucketWidth-1)/bucketWidth + 1
+	d.histogram.wide = make([]uint64, bins)
+	for i := range d.byState {
+		d.byState[i].histogram.wide = make([]uint64, bins)
+	}
+	r.scratch = make([]float32, logdata.MaxVariableFrames)
+	r.right = make([]float32, logdata.MaxVariableFrames)
 }
 
 func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source riffSource, analysis *analysis, rec *recorder) (*stream, error) {
@@ -157,7 +205,7 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 		}
 	}
 	if !riff && a.RoomPercent > 0 {
-		r.configureRoom(a.RoomPercent)
+		r.configureAmbience(a)
 		fmt.Fprintf(w, "Stereo room %d%%\n", a.RoomPercent)
 	}
 	r.analysis = analysis
@@ -170,6 +218,10 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 		callbacks.Data = source(r)
 	} else {
 		cfg = duplex(a, &in, &out, src.Channels)
+		r.configureVariable(&cfg, d)
+		if cfg.NoFixedSizedCallback != 0 {
+			fmt.Fprintln(w, "Experimental variable callbacks enabled")
+		}
 	}
 	var p periods
 	ctx.SetLogProc(p.observe)
@@ -178,6 +230,7 @@ func open(a config.Audio, mono *dsp.Mono, w io.Writer, d *diagnostics, source ri
 	if d != nil {
 		d.InputPeriod = periodValue(p.capture.Load())
 		d.OutputPeriod = periodValue(p.playback.Load())
+		d.CaptureBytes, d.PlaybackBytes = p.input.Load(), p.output.Load()
 	}
 	if err != nil {
 		return nil, fmt.Errorf("audio device: %w", err)
