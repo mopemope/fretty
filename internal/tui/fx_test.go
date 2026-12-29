@@ -225,6 +225,21 @@ func TestFXControls(t *testing.T) {
 	}
 }
 
+func TestDelayRepeatControls(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	showKeys(&p, tea.KeyF5, 'a', tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyRight)
+	panelView(t, p, "Quick switch  ON")
+	showKeys(&p, tea.KeyUp, '=', '7', '5', tea.KeyEnter)
+	panelView(t, p, "Damping  75%")
+	if d := p.demoFX.Delay; d.Damping != 75 || !d.QuickSwitch {
+		t.Fatal(d)
+	}
+	p.demoFX.Delay = dsp.Delay{Enabled: true, TimeMS: 401, Sync: "1/8.", Feedback: .5, Mix: .4, Pre: true, KeepDry: true, Trails: true, QuickSwitch: true, Damping: 100}
+	showKeys(&p, 'w', 'w')
+	panelView(t, p, "Fast 0→1", "Damping 0→100%", "Position POST→PRE", "Feedback", "Mix", "Sync", "Manual time")
+}
+
 func TestDelayOutputSwitches(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 100, 28
@@ -261,7 +276,7 @@ func TestFXDirectSelectionAndFocus(t *testing.T) {
 	p.width, p.height = 80, 24
 	showKeys(&p, '3', '3')
 	panelView(t, p, "› Width", "DIGITAL DELAY [1]", "COMPRESSOR [2]", "CHORUS [3]")
-	showKeys(&p, '1', tea.KeyUp, tea.KeyUp, '=', '2', '3', tea.KeyEnter)
+	showKeys(&p, '1', tea.KeyUp, tea.KeyUp, tea.KeyUp, tea.KeyUp, '=', '2', '3', tea.KeyEnter)
 	if p.page != delayPage || p.demoFX.Delay.Mix != .23 {
 		t.Fatal("number entry lost focus", p.demoFX)
 	}

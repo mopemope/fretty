@@ -24,7 +24,7 @@ func TestLoad(t *testing.T) {
 	for _, frames := range []int{64, 128, 256, 512} {
 		t.Run(fmt.Sprint(frames), func(t *testing.T) {
 			got, err := loadText(t, strings.Replace(valid, "256", fmt.Sprint(frames), 1))
-			want := Config{SchemaVersion: 1, Audio: Audio{InputDevice: "in", OutputDevice: "out", InputChannel: 0, SampleRateHz: 48000, BlockFrames: frames}}
+			want := Config{SchemaVersion: 1, Audio: Audio{InputDevice: "in", OutputDevice: "out", InputChannel: 0, SampleRateHz: 48000, BlockFrames: frames, RoomDecayMS: 600}}
 			if err != nil || got != want {
 				t.Fatalf("got %+v, %v; want %+v", got, err, want)
 			}
@@ -124,13 +124,13 @@ func TestGuitarDefaults(t *testing.T) {
 }
 
 func TestRoomPercent(t *testing.T) {
-	for _, v := range []string{`"room_percent":null`, `"room_percent":-1`, `"room_percent":101`} {
+	for _, v := range []string{`"room_percent":null`, `"room_percent":-1`, `"room_percent":101`, `"room_decay_ms":99`, `"room_decay_ms":4001`, `"room_decay_ms":null`, `"room_pre_delay_ms":-1`, `"room_pre_delay_ms":151`, `"room_pre_delay_ms":null`} {
 		if _, err := loadText(t, strings.Replace(valid, `"block_frames"`, v+`,"block_frames"`, 1)); err == nil {
 			t.Fatal(v)
 		}
 	}
 	cfg, err := loadText(t, strings.Replace(valid, `"block_frames"`, `"room_percent":8,"block_frames"`, 1))
-	if err != nil || cfg.Audio.RoomPercent != 8 {
+	if err != nil || cfg.Audio.RoomPercent != 8 || cfg.Audio.RoomDecayMS != 600 || cfg.Audio.RoomPreDelayMS != 0 {
 		t.Fatal(cfg, err)
 	}
 }
@@ -142,12 +142,14 @@ func TestRoomPercentTOML(t *testing.T) {
 input_device = "in"
 output_device = "out"
 room_percent = 8
+room_decay_ms = 2300
+room_pre_delay_ms = 25
 `
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(path)
-	if err != nil || cfg.Audio.RoomPercent != 8 {
+	if err != nil || cfg.Audio.RoomPercent != 8 || cfg.Audio.RoomDecayMS != 2300 || cfg.Audio.RoomPreDelayMS != 25 {
 		t.Fatal(cfg, err)
 	}
 }

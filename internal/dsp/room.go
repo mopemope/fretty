@@ -1,13 +1,17 @@
 package dsp
 
-import "math"
+import (
+	"math"
+	"math/bits"
+)
 
 const (
 	maxRoomTaps     = 2 * 48000
 	partitionBudget = 8 << 20
 	hop             = 128
 	fftSize         = 2 * hop
-	lateHop         = 512
+	lateOrder       = 10
+	lateHop         = 1 << (lateOrder - 1)
 	longRoom        = 16384
 )
 
@@ -199,19 +203,30 @@ var roots = func() (w [lateHop]complex128) {
 	return
 }()
 
+// Each power-of-two transform up to the late partitions also covers
+// the smaller chord analysis windows. Share the swaps across all Rigs.
+type fftSwap struct{ i, j uint16 }
+
+var fftSwaps = func() (plans [lateOrder + 1][]fftSwap) {
+	for order := range plans {
+		n := 1 << order
+		pairs := make([]fftSwap, 0, n/2)
+		for i := 1; i < n; i++ {
+			j := bits.Reverse16(uint16(i)) >> (16 - order)
+			if uint16(i) < j {
+				pairs = append(pairs, fftSwap{uint16(i), j})
+			}
+		}
+		plans[order] = pairs
+	}
+	return
+}()
+
 // Radix-2 FFT. The inverse is scaled when adding the overlap.
 func transform(x []complex128, inverse bool) {
 	n := len(x)
-	for i, j := 1, 0; i < n; i++ {
-		bit := n / 2
-		for j&bit != 0 {
-			j ^= bit
-			bit >>= 1
-		}
-		j ^= bit
-		if i < j {
-			x[i], x[j] = x[j], x[i]
-		}
+	for _, p := range fftSwaps[bits.TrailingZeros(uint(n))] {
+		x[p.i], x[p.j] = x[p.j], x[p.i]
 	}
 	for half := 1; half < n; half *= 2 {
 		for j := 0; j < half; j++ {

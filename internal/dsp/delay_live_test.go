@@ -6,6 +6,49 @@ import (
 	"testing"
 )
 
+func TestDelayDamping(t *testing.T) {
+	for _, pre := range []bool{false, true} {
+		d := Delay{Enabled: true, TimeMS: 10, Feedback: .5, Mix: 1, KeepDry: true, Trails: true, Damping: 100, Pre: pre}
+		render := func(n int) []float32 {
+			m := fxProcessor(t, FX{Delay: d})
+			x := make([]float32, 2500)
+			x[0] = 1
+			for i := 0; i < len(x); i += n {
+				y := x[i:min(i+n, len(x))]
+				if !m.Process(y, y) {
+					t.Fatal("render")
+				}
+			}
+			var silence [128]float32
+			if alloc := testing.AllocsPerRun(100, func() { m.Process(silence[:], nil) }); alloc != 0 {
+				t.Fatal(alloc)
+			}
+			return x
+		}
+		got := render(512)
+		if !slices.Equal(got, render(17)) || got[480] != .05 || got[481] != .0475 || got[960] != .00125 {
+			t.Fatal("filter or partition", pre, got[480], got[481], got[960])
+		}
+		m := fxProcessor(t, FX{Delay: d})
+		x := make([]float32, 481)
+		x[0] = 1
+		if !m.Process(x, x) || x[0] != 1 {
+			t.Fatal("dry")
+		}
+		m.SetMuted(true)
+		m.SetMuted(false)
+		clear(x)
+		if !m.Process(x, x) || slices.Max(x) != 0 || slices.Min(x) != 0 {
+			t.Fatal("stale filter")
+		}
+	}
+	for _, percent := range []int{-1, 101} {
+		if (FX{Delay: Delay{TimeMS: 10, Damping: percent}}).Validate() == nil {
+			t.Fatal(percent)
+		}
+	}
+}
+
 func TestDelayKeepDry(t *testing.T) {
 	for _, pre := range []bool{false, true} {
 		for _, mix := range []float32{.25, 1} {

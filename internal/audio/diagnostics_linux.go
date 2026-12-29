@@ -43,11 +43,14 @@ func (n *namOversampling) prepared(cfg config.Config, factor int, result admissi
 }
 
 type diagnosticReport struct {
-	Source   string            `json:"source"`
-	States   stateReport       `json:"states"`
-	Timeline *logdata.Timeline `json:"timeline"`
-	Thread   threadLoad        `json:"thread,omitzero"`
-	NAM      *namOversampling  `json:"nam_oversampling,omitempty"`
+	Variable      bool                      `json:"variable_callback,omitempty"`
+	CaptureBytes  *logdata.BufferAttributes `json:"capture_bytes,omitempty"`
+	PlaybackBytes *logdata.BufferAttributes `json:"playback_bytes,omitempty"`
+	Source        string                    `json:"source"`
+	States        stateReport               `json:"states"`
+	Timeline      *logdata.Timeline         `json:"timeline"`
+	Thread        threadLoad                `json:"thread,omitzero"`
+	NAM           *namOversampling          `json:"nam_oversampling,omitempty"`
 
 	Version       int           `json:"version"`
 	Started       time.Time     `json:"started_at"`

@@ -45,6 +45,8 @@ var fxControls = [...][]string{
 		"Time between repeats",
 		"Feedback controls repeat decay",
 		"Level of the repeats",
+		"Darken each repeat",
+		"Skip echo wait · POST + Keep Dry",
 		"Keep full dry level · check POST",
 		"Let echoes decay after Delay OFF",
 		"PRE before stages · POST after Chorus",
@@ -151,7 +153,8 @@ func (p panel) fxDials(w int, f dsp.FX) []string {
 
 func (p panel) fxRows(w, available int) []string {
 	f := p.stageSettings().FX
-	spare := available - p.fieldCount()
+	// Keep the pedal cards at 80×24 and scroll the longer Delay list.
+	spare := available - p.visibleFields()
 	if w >= wideBody && p.baseline != nil && !p.chainChanged && spare > 0 {
 		spare--
 	}

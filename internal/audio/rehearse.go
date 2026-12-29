@@ -60,7 +60,7 @@ func prepareSong(ctx context.Context, s library.SongCheck, a config.Audio, scale
 	}
 	m := ready.Mono
 	m.SetDelayTempo(s.BPM)
-	return rehearsalRig{p: ready.Preset, edit: m.Settings(), factor: m.OversampleFactor(), delay: m.OversampleDelay(), warmup: m.WarmupSamples(), elapsed: time.Since(start)}, m
+	return rehearsalRig{p: ready.Preset, edit: m.Settings(), factor: m.OversampleFactor(), delay: m.OversampleDelay(), warmup: m.SwitchWarmupSamples(), elapsed: time.Since(start)}, m
 }
 
 // Rehearse never opens a device. Retain just the previous processor and
@@ -119,7 +119,7 @@ func Rehearse(ctx context.Context, songs []library.SongCheck, a config.Audio, sc
 				break
 			}
 			r.configureAutoNAM(a.AutoNAMDBu)
-			r.configureRoom(a.RoomPercent)
+			r.configureAmbience(a)
 			result, err := r.withinBudget(ctx, prev.p, next.p, new(dsp.RigBuilder))
 			row.Err = err
 			switch result {

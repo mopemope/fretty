@@ -91,6 +91,11 @@ func SummaryWindow(w io.Writer, path, nodes string, beforeMS int) error {
 func (r report) render(b *bytes.Buffer) error {
 	fmt.Fprintf(b, "v%d %s/%s fixed source=%s requested_frames=%d IN=%s OUT=%s NAM=%s\n",
 		r.version, r.ui, r.mode, r.source, r.request, period(r.in), period(r.out), r.nam)
+	if r.variable {
+		fmt.Fprintln(b, "variable_callback=true")
+	}
+	r.capture.render(b, "IN")
+	r.playback.render(b, "OUT")
 	fmt.Fprintf(b, "unmute_~ms=%s events_lost=%d mute_lost=%d\n", r.unmuted(), r.dropped, r.lost)
 	if r.fault != nil {
 		fmt.Fprintf(b, "first_error@ms=%s@%s\n", r.fault.kind, ms(time.Duration(r.fault.at)))

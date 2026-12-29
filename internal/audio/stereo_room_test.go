@@ -6,8 +6,54 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 )
+
+func (r *route) configureRoom(percent int) {
+	r.configureAmbience(config.Audio{RoomPercent: percent})
+}
+
+func newRoom(mix float32) *stereoRoom { return timedRoom(mix, config.DefaultRoomDecayMS, 0) }
+
+func TestRoomTiming(t *testing.T) {
+	render := func(decay, pre, n int) []float32 {
+		r := timedRoom(.25, decay, pre)
+		left, right := make([]float32, 48000), make([]float32, 48000)
+		left[0] = 1
+		for i := 0; i < len(left); i += n {
+			end := min(i+n, len(left))
+			if !r.process(left[i:end], right[i:end], false) {
+				t.Fatal("fault")
+			}
+		}
+		if left[0] != .75 || right[0] != 0 {
+			t.Fatal("dry delayed")
+		}
+		return left
+	}
+	short := render(600, 0, 128)
+	delayed := render(600, 25, 17)
+	const shift = 25 * 48
+	if !slices.Equal(short[1:len(short)-shift], delayed[1+shift:]) || slices.Max(delayed[1:shift+1]) != 0 || slices.Min(delayed[1:shift+1]) != 0 {
+		t.Fatal("wet timing")
+	}
+	if !slices.Equal(short, render(0, 0, 63)) || slices.Max(render(3000, 0, 128)[40000:]) <= slices.Max(short[40000:]) {
+		t.Fatal("decay")
+	}
+	r := timedRoom(1, 4000, 150)
+	var x, y [128]float32
+	x[0] = 1
+	r.process(x[:], y[:], false)
+	r.resetMuted(false)
+	if alloc := testing.AllocsPerRun(110, func() {
+		if !r.process(x[:], y[:], false) || x != [128]float32{} || y != [128]float32{} {
+			t.Fatal("stale predelay")
+		}
+	}); alloc != 0 {
+		t.Fatal(alloc)
+	}
+}
 
 func BenchmarkLiveNAM(b *testing.B) {
 	for _, mode := range []string{"1x", "2x", "2x-room", "4x-room"} {
@@ -166,12 +212,13 @@ func TestStereoRoomDiffusion(t *testing.T) {
 
 // An overflowing delayed value must fault in the block that writes it.
 func TestRoomDiffuserOverflow(t *testing.T) {
-	room := newRoom(1)
-	p := &room.diffusers[0][0]
-	p.filled = len(p.data)
-	p.data[0] = math.MaxFloat32
-	if room.process([]float32{math.MaxFloat32}, []float32{0}, false) {
-		t.Fatal("invalid feedback stored")
+	for _, room := range []*stereoRoom{newRoom(1), timedRoom(1, 600, 25)} {
+		p := &room.diffusers[0][0]
+		p.filled = len(p.data)
+		p.data[0] = math.MaxFloat32
+		if room.process([]float32{math.MaxFloat32}, []float32{0}, false) {
+			t.Fatal("invalid feedback stored with pre-delay", len(room.pre))
+		}
 	}
 }
 

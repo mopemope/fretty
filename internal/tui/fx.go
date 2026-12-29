@@ -101,8 +101,12 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 		case 4:
 			return percent("Mix", &a.Mix)
 		case 5:
-			return toggle("Keep Dry", &a.KeepDry)
+			return adjust("Damping", &a.Damping, 1, "%")
 		case 6:
+			return toggle("Quick switch", &a.QuickSwitch)
+		case 7:
+			return toggle("Keep Dry", &a.KeepDry)
+		case 8:
 			return toggle("Trails", &a.Trails)
 		default:
 			if d != 0 {
@@ -170,7 +174,7 @@ func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
 	if e.page == delayPage && name == "" {
 		x, y := a.Delay, b.Delay
 		changes := 0
-		for _, changed := range []bool{x.Enabled != y.Enabled, x.Sync != y.Sync, x.TimeMS != y.TimeMS, x.Feedback != y.Feedback, x.Mix != y.Mix, x.Pre != y.Pre, x.KeepDry != y.KeepDry, x.Trails != y.Trails} {
+		for _, changed := range []bool{x.Enabled != y.Enabled, x.Sync != y.Sync, x.TimeMS != y.TimeMS, x.Feedback != y.Feedback, x.Mix != y.Mix, x.Pre != y.Pre, x.KeepDry != y.KeepDry, x.Trails != y.Trails, x.Damping != y.Damping, x.QuickSwitch != y.QuickSwitch} {
 			if changed {
 				changes++
 			}
@@ -193,16 +197,33 @@ func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
 			label = "Manual time"
 		}
 		switch {
-		case compact && (field == 0 || field == 5 || e.page == delayPage && field == 6):
+		case compact && e.page == delayPage && field == 5:
+		// Share the final line with Position below.
+		case compact && e.page == delayPage && field == 9 && a.Delay.Damping != b.Delay.Damping:
+			line := fmt.Sprintf("Damping %d→%d%%", a.Delay.Damping, b.Delay.Damping)
+			if x != y {
+				line += "  Position " + x + "→" + y
+			}
+			*d = append(*d, line)
+		case compact && (field == 0 || e.page == compressorPage && field == 5 || e.page == delayPage && field >= 6 && field <= 8):
 			if x != y {
 				change := "0→1"
 				if y == "OFF" {
 					change = "1→0"
 				}
+				if e.page == delayPage && a.Delay.QuickSwitch != b.Delay.QuickSwitch {
+					label = map[int]string{0: "Dly", 6: "Fast", 7: "Dry", 8: "Tail"}[field]
+				}
 				switches = append(switches, label+" "+change)
 			}
-			if field == 6 || e.page == compressorPage && field == 5 {
-				*d = append(*d, strings.Join(switches, "  "))
+			if field == 8 || e.page == compressorPage && field == 5 {
+				sep := "  "
+				if len(switches) == 4 {
+					sep = " "
+				}
+				if len(switches) > 0 {
+					*d = append(*d, strings.Join(switches, sep))
+				}
 			}
 		case e.page == delayPage && field == 3:
 			d.addFXValue(label, float64(a.Delay.Feedback)*100, float64(b.Delay.Feedback)*100, "%", 1)

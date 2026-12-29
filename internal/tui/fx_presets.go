@@ -77,6 +77,12 @@ func (e editor) presetModes(f dsp.FX) string {
 	if f.Delay.Trails {
 		modes += " Trails"
 	}
+	if f.Delay.QuickSwitch {
+		modes += " Quick"
+	}
+	if f.Delay.Damping > 0 {
+		modes += fmt.Sprintf(" D%d%%", f.Delay.Damping)
+	}
 	return modes
 }
 

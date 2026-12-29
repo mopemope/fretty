@@ -131,6 +131,8 @@ func (e editor) fxNumber(v *dsp.FX) numberField {
 			return percent("Feedback", &d.Feedback, 100*dsp.MaxDelayFeedback)
 		case 4:
 			return percent("Delay Mix", &d.Mix, 100)
+		case 5:
+			return integer("Damping %", &d.Damping, 0, 100)
 		}
 	case compressorPage:
 		v.Compressor = fx.Compressor

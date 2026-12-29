@@ -170,6 +170,9 @@ func TestDiagnosticsRestartTimeline(t *testing.T) {
 		d := l.stream(cfg)
 		start := time.Duration(i+1) * time.Second
 		d.now = func() time.Duration { return start + 4*time.Millisecond }
+		if i == 1 {
+			d.PlaybackBytes = &reader.BufferAttributes{TLength: 6144}
+		}
 		d.live.Open, d.live.Started, d.live.Closing = start, start+1, start+3*time.Millisecond
 		d.record(start, start+2*time.Millisecond, 48, true, fadeObservation{}, -1, -1)
 		d.mark()
@@ -193,7 +196,7 @@ func TestDiagnosticsRestartTimeline(t *testing.T) {
 	if strings.Count(got, "processing_overrun") != 64 || strings.Contains(got, "1004.000 ms before") {
 		t.Fatal("marker crossed a stream restart")
 	}
-	for _, want := range []string{"streams=64 streams_dropped=1", "recent=64 overwritten=1 markers=64 markers_overwritten=1", "65000.000 65 steady_muted 48 2.000 — — — — —", "heard_ms=65004.000 stream=65"} {
+	for _, want := range []string{"Pulse OUT bytes maxlength=0 tlength=6144", "streams=64 streams_dropped=1", "recent=64 overwritten=1 markers=64 markers_overwritten=1", "65000.000 65 steady_muted 48 2.000 — — — — —", "heard_ms=65004.000 stream=65"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q", want)
 		}
