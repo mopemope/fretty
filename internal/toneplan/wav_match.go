@@ -115,7 +115,7 @@ func (ref *Reference) MatchWAV(ctx context.Context, data []byte, allowDI bool) R
 		}
 		di, _ = analyzeDI(take)
 		di.ID = id
-		if di.Input.Clips != 0 {
+		if di.TruePeak >= 1 {
 			return Result{Version: 1, Code: "di_clipped", DI: di}
 		}
 		dry = take

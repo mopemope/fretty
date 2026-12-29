@@ -64,9 +64,7 @@ func measureTake(out stereo, w diWindows) (Measurement, [3]float64) {
 	if section.ac == 0 {
 		m.Code = "silent"
 	}
-	if m.Left.Clips+m.Right.Clips > 0 {
-		m.Code = "clipped"
-	}
+	m.checkPeak()
 	return m, section.bands
 }
 
@@ -107,9 +105,9 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 		r.Measurements = append(r.Measurements, m)
 	}
 	r.Count = len(r.Measurements)
+	r.warnMeasurements(0)
 	if r.Measurements[0].Code != "ok" {
 		r.Code = "no_comparable_audio"
-		r.Hints = append(r.Hints, "Reference unavailable. Choose a usable unclipped reference before comparing.")
 	}
 	return r
 }

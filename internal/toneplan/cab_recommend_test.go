@@ -84,12 +84,12 @@ func TestRecommendCabPairs(t *testing.T) {
 			t.Fatal("invalid or unsafe response", err)
 		}
 		top := v.Matches[0]
-		if top.Cab == nil || top.Cab.Ref != cabs[i] || top.Guide == nil || top.Guide.Style != "bright" {
+		if top.Cab == nil || top.Cab.Ref != cabs[i] || top.Guide == nil || top.Guide.Style != "bright" || top.Guide.Target == nil || top.Guide.Target.Treble != trait {
 			t.Fatal(top)
 		}
 		guide, _ := json.Marshal(top.Guide)
 		g := Execute(t.Context(), "guide", guide)
-		if g.PlanResult == nil || len(g.PlanResult.Plans) == 0 || g.PlanResult.Plans[0].Amp != heads[0] || g.PlanResult.Plans[0].Cab == nil || *g.PlanResult.Plans[0].Cab != cabs[i] {
+		if g.PlanResult == nil || len(g.Measurements) != 3 || g.Measurements[1].TargetCheck == nil || len(g.PlanResult.Plans) == 0 || g.PlanResult.Plans[0].Amp != heads[0] || g.PlanResult.Plans[0].Cab == nil || *g.PlanResult.Plans[0].Cab != cabs[i] {
 			t.Fatal(g)
 		}
 		input, _ := json.Marshal(g.PlanResult)

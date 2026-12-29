@@ -159,7 +159,7 @@ func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.
 			report.Skipped++
 			continue
 		}
-		if profile.Clips > 0 {
+		if profile.TruePeak >= 1 {
 			report.Clipped++
 			continue
 		}
@@ -177,7 +177,7 @@ func (t Target) rank(report *Recommendation) Result {
 	}
 	slices.SortStableFunc(report.Matches, func(a, b RecommendedNAM) int { return cmp.Compare(b.Score, a.Score) })
 	report.Matches = report.Matches[:min(3, len(report.Matches))]
-	r := guidance("candidates", "select_model", "Use recommendation.matches to compare metadata and relative raw NAM responses. Confirm the choice and cabinet role before tone_guide. Scores are heuristic.")
+	r := guidance("candidates", "select_model", "Use recommendation.matches to compare metadata and relative raw NAM responses. Confirm the choice and cabinet role, then pass the amp and original target to tone_guide. Scores are heuristic.")
 	r.Count = len(report.Matches)
 	r.Recommendation = report
 	r.HasMore = report.Total > report.Examined || report.Examined-report.Skipped-report.Clipped > r.Count

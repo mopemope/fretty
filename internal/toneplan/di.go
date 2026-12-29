@@ -10,6 +10,7 @@ import (
 )
 
 type DIReport struct {
+	TruePeak float64  `json:"true_peak"`
 	Source   string   `json:"source"`
 	ID       string   `json:"selection_id"`
 	Seconds  float64  `json:"seconds"`
@@ -59,7 +60,7 @@ func analyzeDI(x []float32) (*DIReport, diWindows) {
 	for _, v := range x {
 		stats.add(v)
 	}
-	a := &DIReport{Source: "selected_di", Seconds: float64(len(x)) / recording.Rate, Input: stats.result(len(x))}
+	a := &DIReport{TruePeak: monoTruePeak(x), Source: "selected_di", Seconds: float64(len(x)) / recording.Rate, Input: stats.result(len(x))}
 	a.Crest = crestDB(a.Input.Peak, a.Input.RMS)
 	type window struct {
 		start int
@@ -143,9 +144,9 @@ func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 	a.ID = id
 	r := Result{Version: 1, Code: "ok", DI: a}
 	switch {
-	case a.Input.Clips > 0:
+	case a.TruePeak >= 1:
 		r.Code = "di_clipped"
-		r.Hints = []string{"Record again without input clipping."}
+		r.Hints = []string{"Input true peak reached full scale. Record again at a lower level."}
 	case a.Active == 0:
 		r.Code = "no_comparable_audio"
 		r.Hints = []string{"Record again with an audible signal."}

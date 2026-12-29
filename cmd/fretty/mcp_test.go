@@ -162,6 +162,17 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(plans)
 	}
 	selection := fmt.Sprintf(`{"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, ref.ID, ref.SHA)
+	guided := compare("guide", strings.TrimSuffix(selection, "}")+`,"target":{"style":"metal","middle":"forward","treble":"smooth"}}`)
+	if guided.PlanResult == nil || len(guided.Measurements) != 3 || guided.Measurements[2].TargetCheck == nil || guided.Measurements[2].TargetCheck.Treble != "aligned" || guided.Batch != "" {
+		t.Fatal(guided)
+	}
+	targeted, err := json.Marshal(guided.PlanResult)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evaluated := compare("evaluate", string(targeted)); evaluated.Code != "ok" || !reflect.DeepEqual(evaluated.Plans, guided.PlanResult.Plans) {
+		t.Fatal(evaluated)
+	}
 	g := compare("guide", selection)
 	if g.Status != "ready" || !reflect.DeepEqual(g.PlanResult, &plans) {
 		t.Fatal(g)

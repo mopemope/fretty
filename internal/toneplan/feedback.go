@@ -171,6 +171,29 @@ variants:
 	if len(r.Measurements) == 0 {
 		return r
 	}
+	// Delete backwards so each surviving plan, measurement and adjustment
+	// still corresponds to the same candidate. The original is always first.
+	for i := len(r.Measurements) - 1; i > 0; i-- {
+		if r.Measurements[i].IdenticalTo == 0 {
+			continue
+		}
+		r.Measurements = slices.Delete(r.Measurements, i, i+1)
+		r.Plans = slices.Delete(r.Plans, i, i+1)
+		for j := range changes {
+			changes[j].After = slices.Delete(changes[j].After, i-1, i)
+		}
+		r.Count--
+	}
+	if r.Count < len(specs) {
+		r.Hints = append(r.Hints, "Identical stereo output on this synthetic phrase. Redundant adjustments omitted. A different performance may respond differently.")
+	}
+	if r.Count == 1 {
+		r.Code = "no_measurable_change"
+		r.Plans = nil
+		r.Measurements[0].Sections = nil
+		r.Measurements[0].Trim = nil
+		return r
+	}
 	r.compactComparison(nil)
 	r.Feedback = changes
 	if r.Code != "ok" {
@@ -179,12 +202,6 @@ variants:
 	r.Hints = append(r.Hints, "Compare each change against the first sound. Check level separately from tone. Confirm by ear before choosing.")
 	if len(specs) == 2 {
 		r.Hints = append(r.Hints, "Only the smaller adjustment fits the available range.")
-	}
-	for _, m := range r.Measurements {
-		if m.TruePeak >= 1 {
-			r.Hints = append(r.Hints, "True peak reached full scale. Reduce level and recheck before auditioning.")
-			break
-		}
 	}
 	return r
 }

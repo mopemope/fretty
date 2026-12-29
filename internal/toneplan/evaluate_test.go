@@ -54,6 +54,9 @@ func TestEvaluate(t *testing.T) {
 		t.Fatal(r)
 	}
 	a := r.Measurements
+	if a[0].IdenticalTo != 0 || a[1].IdenticalTo != 0 || a[2].IdenticalTo != 1 {
+		t.Fatal("expected only the last render to duplicate the first")
+	}
 	if a[0].LUFS == nil || a[0].TruePeak < max(a[0].Left.Peak, a[0].Right.Peak) {
 		t.Fatal("missing offline levels")
 	}

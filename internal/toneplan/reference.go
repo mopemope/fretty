@@ -68,10 +68,7 @@ func newReference(out stereo, channels int, dry []float32) (*Reference, error) {
 			return nil, errors.New("Use the same start and frame count for the dry and reference WAVs.")
 		}
 		analysis, w := analyzeDI(dry)
-		var meter levelMeter
-		meter.add(dry, dry)
-		_, peak := meter.finish()
-		if analysis.Active == 0 || peak >= 1 {
+		if analysis.Active == 0 || analysis.TruePeak >= 1 {
 			return nil, errors.New("Use audible, unclipped dry audio.")
 		}
 		ref.dry, ref.windows, ref.info.Input = dry, w, "paired_di"
