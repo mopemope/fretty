@@ -11,6 +11,23 @@ type levelMeter struct {
 	blocks   []float64
 }
 
+// True peak includes sample peaks. Reuse the interpolation FIR for mono
+// inputs and raw NAMs that do not need loudness or a second channel.
+func monoTruePeak(samples []float32) float64 {
+	var c levelChannel
+	for _, x := range samples {
+		c.interpolate(float64(x))
+	}
+	return c.finishPeak()
+}
+
+func (c *levelChannel) finishPeak() float64 {
+	for range len(c.history) - 1 {
+		c.interpolate(0)
+	}
+	return c.peak
+}
+
 type levelChannel struct {
 	shelf, high [2]float64
 	history     [12]float64
@@ -102,10 +119,5 @@ func integrated(blocks []float64) *float64 {
 
 func (m *levelMeter) finish() (*float64, float64) {
 	// Drain only the interpolation FIR. Do not pad the loudness interval.
-	for i := range m.channels {
-		for range 11 {
-			m.channels[i].interpolate(0)
-		}
-	}
-	return integrated(m.blocks), max(m.channels[0].peak, m.channels[1].peak)
+	return integrated(m.blocks), max(m.channels[0].finishPeak(), m.channels[1].finishPeak())
 }

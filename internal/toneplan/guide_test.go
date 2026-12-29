@@ -149,6 +149,13 @@ func TestGuideHead(t *testing.T) {
 		t.Fatal(x)
 	}
 	check(Changed.Error())
+	targeted, err := json.Marshal(guideRequest{Amp: &s.Amp, Cab: &cab, Target: &Target{Style: "metal"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := Guide(t.Context(), targeted); r.GuideResult == nil || r.NextAction != "reselect" || r.PlanResult != nil || len(r.Measurements) != 0 {
+		t.Fatal(r)
+	}
 	s.Amp.Role = "amp_cab"
 	check(Invalid.Error())
 }

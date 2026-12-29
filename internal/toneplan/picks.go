@@ -100,7 +100,7 @@ func (r *Result) compactComparison(focus *string) {
 		m.Sections = m.Sections[idx : idx+1]
 	}
 	if r.Code != "ok" {
-		r.Hints = []string{"Check each measurement code and reselect audible picks before staging."}
+		r.Hints = append(r.Hints, "Check each measurement code and reselect audible picks before staging.")
 		return
 	}
 	if matchable {

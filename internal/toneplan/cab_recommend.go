@@ -114,7 +114,8 @@ func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio
 	}
 	var meter levelMeter
 	meter.add(out[0], out[1])
-	if _, peak := meter.finish(); peak >= 1 {
+	_, m.TruePeak = meter.finish()
+	if m.TruePeak >= 1 {
 		return m, pairClipped
 	}
 	m.Features, err = features(out[:]...)
@@ -131,7 +132,9 @@ func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio
 	}
 	m.Asset.Role, cabinet.Role = head.Role, cab.Role
 	m.Cab = &cabinet
-	m.Guide = &guideRequest{Amp: &head, Cab: &cab, Style: t.Style}
+	// Forward only the controls needed for voicing, not reference labels.
+	voice := Target{Style: t.Style, Gain: t.Gain, Bass: t.Bass, Middle: t.Middle, Treble: t.Treble}
+	m.Guide = &guideRequest{Amp: &head, Cab: &cab, Style: t.Style, Target: &voice}
 	filter := searchFilter{audio: audio}
 	p := t.preference(filter.fields(amp), amp.Role, 0)
 	m.MetadataScore, m.MetadataMatches = p.points, p.matches

@@ -3,6 +3,7 @@ package toneplan
 import (
 	"context"
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/mopemope/fretty/internal/config"
@@ -19,6 +20,8 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
+	TargetCheck  *TargetCheck  `json:"target_check,omitempty"`
+	IdenticalTo  int           `json:"identical_to,omitzero"`
 	Crest        *float64      `json:"crest_db,omitempty"`
 	Contrast     *float64      `json:"contrast_db,omitempty"`
 	WindowLost   bool          `json:"window_signal_lost,omitzero"`
@@ -110,7 +113,7 @@ func match(ms []Measurement) {
 	target := math.MaxFloat64
 	for _, m := range ms {
 		if m.Code == "ok" {
-			target = min(target, m.level()*min(1, .89/max(m.Left.Peak, m.Right.Peak)))
+			target = min(target, m.level()*min(1, .89/max(m.TruePeak, m.Left.Peak, m.Right.Peak)))
 		}
 	}
 	for i, m := range ms {
@@ -120,12 +123,37 @@ func match(ms []Measurement) {
 	}
 }
 
-func render(ctx context.Context, p config.Preset) Measurement {
+// Classify proposal output after metering. Keep raw Rig diagnostics
+// available even when they describe an overload.
+func (m *Measurement) checkPeak() {
+	if m.Code != "non_finite" && (m.TruePeak >= 1 || m.Left.Clips > 0 || m.Right.Clips > 0) {
+		m.Code = "clipped"
+	}
+}
+
+func (r *Result) warnMeasurements(ref int) {
+	var clipped, silent bool
+	for _, m := range r.Measurements {
+		clipped = clipped || m.Code == "clipped"
+		silent = silent || m.Code == "silent"
+	}
+	if clipped {
+		r.Hints = append(r.Hints, "True peak reached full scale. Exclude clipped candidates and recheck at a lower level.")
+	}
+	if silent {
+		r.Hints = append(r.Hints, "Exclude silent candidates. Check signal and Gate settings.")
+	}
+	if r.Measurements[ref].Code != "ok" {
+		r.Hints = append(r.Hints, "Reference unavailable. Choose a usable unclipped reference before comparing.")
+	}
+}
+
+func render(ctx context.Context, p config.Preset, capture stereo) Measurement {
 	ready, err := library.Prepare(p)
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
 	}
-	return MeasureRig(ctx, ready.Mono)
+	return measureRig(ctx, ready.Mono, capture)
 }
 
 // Keep the synthetic phrase private and read-only. Each render writes
@@ -134,6 +162,10 @@ var evaluationRiff = sync.OnceValue(riff.Extended)
 
 // MeasureRig consumes a fresh offline instance and never touches live controls.
 func MeasureRig(ctx context.Context, m *dsp.Mono) Measurement {
+	return measureRig(ctx, m, stereo{})
+}
+
+func measureRig(ctx context.Context, m *dsp.Mono, capture stereo) Measurement {
 	dry := evaluationRiff()
 	m.SetMuted(false)
 	var l, r [128]float32
@@ -150,6 +182,10 @@ func MeasureRig(ctx context.Context, m *dsp.Mono) Measurement {
 			n := min(len(l), part.End-i)
 			if ok, muted := m.ProcessStereoGeneration(l[:n], r[:n], dry[i:i+n], 0); !ok || muted {
 				return Measurement{Code: "processing_failed"}
+			}
+			if capture[0] != nil {
+				copy(capture[0][i:], l[:n])
+				copy(capture[1][i:], r[:n])
 			}
 			stats.add(l[:n], r[:n])
 			meter.add(l[:n], r[:n])
@@ -182,20 +218,46 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 		return Failure(Invalid)
 	}
 	comparable := false
+	// At most three four-second stereo renders. Compare actual samples,
+	// never rounded levels, and retain no audio beyond this evaluation.
+	var outputs []stereo
 	for i, p := range presets {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m := render(ctx, p)
+		var out stereo
+		if len(presets) > 1 {
+			n := len(evaluationRiff())
+			out = stereo{make([]float32, n), make([]float32, n)}
+		}
+		m := render(ctx, p, out)
+		m.checkPeak()
+		// As with selected DI, a constant offset alone is not a usable
+		// signal. Include changes that occur exactly at a section boundary.
+		if m.Code == "ok" && !slices.ContainsFunc(m.Sections, func(s Section) bool {
+			return s.AC > 0 || s.Mean != m.Sections[0].Mean
+		}) {
+			m.Code = "silent"
+		}
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
+		if m.Code == "ok" {
+			for j, prev := range outputs {
+				if r.Measurements[j].Code == "ok" && slices.Equal(out[0], prev[0]) && slices.Equal(out[1], prev[1]) {
+					m.IdenticalTo = j + 1
+					break
+				}
+			}
+		}
+		outputs = append(outputs, out)
 		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, r.Plans[i].effects()))
 		r.Measurements = append(r.Measurements, m)
 		comparable = comparable || m.Code == "ok"
 	}
 	match(r.Measurements)
 	ref := referenceIndex(r.Plans)
+	r.warnMeasurements(ref)
 	for i, m := range r.Measurements {
 		if i != ref {
 			r.Measurements[i].Relative = relative(m, r.Measurements[ref], ref+1)

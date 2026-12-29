@@ -196,7 +196,7 @@ func (b *browser) similarLines(height int) []string {
 	x := v.matches[v.selected].match
 	d := x.Delta
 	warn := ""
-	if x.Clips > 0 || v.reference.Clips > 0 {
+	if x.TruePeak >= 1 || v.reference.TruePeak >= 1 {
 		warn = " CLIP"
 	}
 	return append(lines, fmt.Sprintf("ΔdB L%+.1f M%+.1f H%+.1f%s", d.Low, d.Mid, d.High, warn),

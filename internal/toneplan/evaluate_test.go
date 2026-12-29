@@ -54,6 +54,9 @@ func TestEvaluate(t *testing.T) {
 		t.Fatal(r)
 	}
 	a := r.Measurements
+	if a[0].IdenticalTo != 0 || a[1].IdenticalTo != 0 || a[2].IdenticalTo != 1 {
+		t.Fatal("expected only the last render to duplicate the first")
+	}
 	if a[0].LUFS == nil || a[0].TruePeak < max(a[0].Left.Peak, a[0].Right.Peak) {
 		t.Fatal("missing offline levels")
 	}
@@ -433,5 +436,24 @@ func TestConcurrentMeasurements(t *testing.T) {
 	a, b := <-results, <-results
 	if a.Code != "ok" || !reflect.DeepEqual(a, b) || !reflect.DeepEqual(evaluationRiff(), want) {
 		t.Fatal("independent renders must preserve the shared phrase")
+	}
+}
+
+func TestStageRejectsConstantOutput(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	dir := t.TempDir()
+	const model = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":true},"weights":[0,0.25]}`
+	if err := os.WriteFile(filepath.Join(dir, "dc.nam"), []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	amp := Search(c, Query{}).Assets[0].Ref
+	amp.Role = "amp_cab"
+	r := Evaluate(c, []PlanSpec{{Version: 1, Amp: amp}}, true)
+	if len(r.Measurements) != 1 || r.Measurements[0].Left.Peak == 0 || r.Measurements[0].Code != "silent" || r.Code != "no_comparable_audio" || r.Batch != "" {
+		t.Fatal(r.Code, r.Measurements, r.Batch)
 	}
 }
