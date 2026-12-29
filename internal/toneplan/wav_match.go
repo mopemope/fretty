@@ -10,6 +10,7 @@ import (
 )
 
 type wavRequest struct {
+	Locked      Locks      `json:"locked,omitempty"`
 	Base        *PlanSpec  `json:"base"`
 	Bases       []PlanSpec `json:"bases"`
 	StartMS     int        `json:"start_ms"`
@@ -171,11 +172,11 @@ func (ref Reference) compare(ctx context.Context, q wavRequest) Result {
 		return Failure(err)
 	}
 	if q.Base != nil {
-		return ref.search(ctx, c, *q.Base)
+		return ref.search(ctx, c, *q.Base, q.Locked)
 	}
 	r := Result{Version: 1, Code: "ok", Reference: &ref.info, Hints: ref.hints()}
 	for i, base := range q.Bases {
-		fit := ref.search(ctx, c, base)
+		fit := ref.search(ctx, c, base, q.Locked)
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}

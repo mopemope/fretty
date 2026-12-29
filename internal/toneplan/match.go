@@ -9,6 +9,7 @@ import (
 )
 
 type matchRequest struct {
+	Locked Locks    `json:"locked,omitempty"`
 	Base   PlanSpec `json:"base"`
 	Target PlanSpec `json:"target"`
 }
@@ -120,7 +121,10 @@ func (q matchRequest) fit(ctx context.Context, c *library.Catalog, dry []float32
 	// Compare both directions from the same origin. Only accept measurable
 	// improvements. Each render prepares a fresh chain with verified assets.
 	for _, step := range []int{3, 1} {
-		for axis := range 4 {
+		for axis, name := range [...]string{"bass_db", "middle_db", "treble_db", "amp_gain_db"} {
+			if q.Locked.conflict(name) != "" {
+				continue
+			}
 			if report.After.Distance < .01 {
 				break
 			}

@@ -105,7 +105,7 @@ func (ref *Reference) hints() []string {
 	return hints
 }
 
-func (ref *Reference) search(ctx context.Context, c *library.Catalog, base PlanSpec) Result {
+func (ref *Reference) search(ctx context.Context, c *library.Catalog, base PlanSpec, locked Locks) Result {
 	r := Result{Version: 1, Code: "ok", Hints: ref.hints()}
-	return (matchRequest{Base: base}).fit(ctx, c, ref.dry, ref.windows, r, ref)
+	return (matchRequest{Base: base, Locked: locked}).fit(ctx, c, ref.dry, ref.windows, r, ref)
 }

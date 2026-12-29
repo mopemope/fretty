@@ -22,7 +22,12 @@ type Adjustment struct {
 	Delta int    `json:"delta_db"`
 }
 
+func RefineFields() []string {
+	return []string{"bass_db", "middle_db", "treble_db", "amp_gain_db", "gate_threshold_db"}
+}
+
 type Refinement struct {
+	Locked Locks     `json:"locked,omitempty"`
 	Base   *PlanSpec `json:"base,omitempty"`
 	Batch  *string   `json:"batch,omitempty"`
 	Slot   *int      `json:"stage_slot,omitempty"`
@@ -42,6 +47,17 @@ func (r Refinement) variants(ctx context.Context, c *library.Catalog, coordinate
 	}
 	if len(r.Deltas) < 1 || len(r.Deltas) > 2 || len(r.Deltas) == 2 && r.Deltas[0] == r.Deltas[1] {
 		return Failure(Invalid)
+	}
+	if !coordinated && !slices.Contains(RefineFields(), r.Field) {
+		return Failure(Invalid)
+	}
+	for _, d := range r.Deltas {
+		if d == 0 || d < -3 || d > 3 {
+			return Failure(Invalid)
+		}
+	}
+	if name := r.Locked.conflict(r.Field); name != "" {
+		return lockedControl(name)
 	}
 	var queue proposalSnapshot
 	base, err := queue.selectPlan(pick{Base: r.Base, Batch: r.Batch, Slot: r.Slot})

@@ -71,3 +71,22 @@ func TestToolListLineBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestLockedTools(t *testing.T) {
+	want := map[string]bool{"tone_feedback": true, "tone_refine": true, "tone_shape": true, "tone_fx": true, "tone_match": true, "tone_match_wav": true, "tone_di_match": true}
+	for _, tool := range sessionTools(Options{DI: true, SelectedReference: true, Stage: true, Songs: true}) {
+		prop, ok := tool.Input["properties"].(object)["locked"].(object)
+		if ok != want[tool.Name] {
+			t.Fatal(tool.Name, prop)
+		}
+		if ok {
+			if prop["uniqueItems"] != true || !reflect.DeepEqual(prop["items"].(object)["enum"], toneplan.LockChoices()) {
+				t.Fatal(prop)
+			}
+			delete(want, tool.Name)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatal(want)
+	}
+}

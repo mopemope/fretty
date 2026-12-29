@@ -13,6 +13,7 @@ const MaxFeedbackIssues = 3
 // The host interprets the player's words. Only these observations reach
 // the planner, never a free-form comment or an inferred live TUI slot.
 type feedbackRequest struct {
+	Locked Locks `json:"locked,omitempty"`
 	pick
 	EditID *string  `json:"edit_id"`
 	Issues []string `json:"issues"`
@@ -133,6 +134,11 @@ func (r feedbackRule) adjust(v *ToneSettings, amount int) (before, after float32
 }
 
 func (q feedbackRequest) compare(ctx context.Context, a *Resolver) Result {
+	for _, issue := range q.Issues {
+		if name := q.Locked.conflict(feedbackRules[issue].control); name != "" {
+			return lockedControl(name)
+		}
+	}
 	var queue proposalSnapshot
 	base, err := queue.selectPlan(q.pick)
 	if err != nil {
