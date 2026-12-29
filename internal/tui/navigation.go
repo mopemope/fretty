@@ -148,7 +148,7 @@ func (p panel) helpBody(w int) []string {
 	var lines []string
 	switch {
 	case p.fxView == fxPedalboard && p.page >= delayPage && !p.tuning():
-		lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "4 Drive", "Arrows / Tab / F5 Select pedal", "Space On/Off  Enter Edit", "f Presets (muted) → p Preview", "Ctrl+Z Undo  Ctrl+Y Redo", "u Unmute  r Clear peaks", "Esc Back  F1 Go to")
+		lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "4 Drive  5 Tremolo", "Arrows / Tab / F5 Select pedal", "Space On/Off  Enter Edit", "f Presets (muted) → p Preview", "Ctrl+Z Undo  Ctrl+Y Redo", "u Unmute  r Clear peaks", "Esc Back  F1 Go to")
 		if p.hasEffects {
 			lines = append(lines, "b Bypass")
 		}
@@ -187,7 +187,7 @@ func (p panel) helpBody(w int) []string {
 		}
 		switch {
 		case p.page >= delayPage:
-			lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "4 Drive", "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User", "Shift+B Pedalboard  Enter Edit", "p Preview inside presets")
+			lines = append(lines, "1 Delay  2 Compressor  3 Chorus", "4 Drive  5 Tremolo", "F5 Next FX  Shift+F5 Previous FX", "Space On/Off  Esc Back to Amp", "↑↓ / Tab Select  ←→ Change", "0 Default (numeric, muted)", "w Graph → A/B diff → Edit", "a FX A/B   x Copy to other side", "* Changed from recalled preset", "f Presets · mute to save or recall", "Ctrl+Z Undo overwrite/delete in User", "Shift+B Pedalboard  Enter Edit", "p Preview inside presets")
 			if p.page == delayPage {
 				lines = append(lines, "T Tap delay · Sync taps Rhythm BPM", "1/8. = dotted eighth")
 			}
@@ -238,7 +238,7 @@ func (p panel) helpBody(w int) []string {
 			}
 		}
 		if p.canSwitchLiveFX() {
-			lines = append(lines, "Alt+1 Delay  Alt+2 Compressor", "Alt+3 Chorus  Alt+4 Drive", "Shift+T Tap delay", "Live FX keys keep REC running")
+			lines = append(lines, "Alt+1 Delay  Alt+2 Compressor", "Alt+3 Chorus  Alt+4 Drive", "Alt+5 Tremolo  Shift+T Tap delay", "Live FX keys keep REC running")
 		}
 		if p.canCompareTone() && !p.take.Busy() && !p.controls.Bypassed() && p.ampUnsaved() {
 			lines = append(lines, "z Tone A/B · Loaded vs edited", "Switch muted · Esc returns to edits")
@@ -342,7 +342,7 @@ func (p panel) helpBody(w int) []string {
 			for _, action := range strings.Split(row, "  ") {
 				switch action {
 				case "F5 FX", "F5 FX stops REC":
-					action += " · Delay / Compressor / Chorus / Drive"
+					action += " · Delay / Compressor / Chorus / Drive / Tremolo"
 				case "v Record", "v Record · after unmute":
 					action = strings.Replace(action, "Record", "Record · start recording", 1)
 				}

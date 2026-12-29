@@ -18,6 +18,7 @@ const (
 
 // FX are global Rig controls. Absent groups are bypassed and serialize away.
 type FX struct {
+	Tremolo    Tremolo    `json:"tremolo,omitzero"`
 	Drive      Drive      `json:"drive,omitzero"`
 	Compressor Compressor `json:"compressor,omitzero"`
 	Chorus     Chorus     `json:"chorus,omitzero"`
@@ -57,6 +58,9 @@ type Delay struct {
 
 // WithDefaults supplies starting points for the editor without changing a saved Rig.
 func (f FX) WithDefaults() FX {
+	if f.Tremolo == (Tremolo{}) {
+		f.Tremolo = Tremolo{Rate: 4, Depth: 40}
+	}
 	if f.Drive == (Drive{}) {
 		f.Drive = Drive{GainDB: 12, LevelDB: -12, ToneHz: 5000, Mix: 100}
 	}
@@ -74,6 +78,9 @@ func (f FX) WithDefaults() FX {
 
 func (f FX) Validate() error {
 	f = f.WithDefaults()
+	if t := f.Tremolo; !(t.Rate >= .1 && t.Rate <= 15) || t.Depth < 0 || t.Depth > 100 || t.Shape < 0 || t.Shape > 100 {
+		return errors.New("invalid tremolo rate, depth or shape")
+	}
 	if v := f.Drive; v.GainDB < 0 || v.GainDB > 30 || v.ToneHz < 500 || v.ToneHz > 16000 || v.LevelDB < -36 || v.LevelDB > 0 || v.Mix < 0 || v.Mix > 100 {
 		return errors.New("invalid drive gain, tone, level or mix")
 	}
@@ -242,6 +249,7 @@ func (r *fxRamp) next() float64 {
 }
 
 type fxState struct {
+	tremolo                    tremoloState
 	drive                      driveState
 	levels                     FXPeaks
 	live, refill               bool

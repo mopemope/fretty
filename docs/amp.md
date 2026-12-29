@@ -82,17 +82,17 @@ In a live Library session, [Scene A, B and C](performance.md#build-three-sounds-
 
 ## Digital Delay, Compressor and Chorus
 
-On Amp or Play with a Rig or standalone NAM, use **Alt+1** for Delay, **Alt+2** for Compressor, **Alt+3** for Chorus and **Alt+4** for Drive. Each key switches one effect on or off without interrupting recording. If a Compressor change raises effective Makeup by more than 1 dB while live, repeat Alt+2 within two seconds to confirm. **Shift+T** taps Delay time or the shared Rhythm tempo when synced. These shortcuts are inactive in full bypass or while editing a knob, stage or chain. Ctrl+Z undoes a switch or manual time change.
+On Amp or Play with a Rig or standalone NAM, use **Alt+1** for Delay, **Alt+2** for Compressor, **Alt+3** for Chorus, **Alt+4** for Drive and **Alt+5** for Tremolo. Each key switches one effect on or off without interrupting recording. If a Compressor change raises effective Makeup by more than 1 dB while live, repeat Alt+2 within two seconds to confirm. **Shift+T** taps Delay time or the shared Rhythm tempo when synced. These shortcuts are inactive in full bypass or while editing a knob, stage or chain. Ctrl+Z undoes a switch or manual time change.
 
-With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus, Drive and back to Delay. Shift+F5 goes back one effect.
+With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus, Drive, Tremolo and back to Delay. Shift+F5 goes back one effect.
 
-Press **Shift+B** from Amp, Play or an FX page to see the pedalboard. Use **1–4** or the arrow keys to pick a pedal, **Space** to switch it, **f** for presets while muted, **Enter** to edit or Esc to return to Amp or Play. Repeat Space within two seconds to confirm a live Makeup increase above 1 dB. The board is unavailable during recording or while saving a take.
+Press **Shift+B** from Amp, Play or an FX page to see the pedalboard. Use **1–5** or the arrow keys to pick a pedal, **Space** to switch it, **f** for presets while muted, **Enter** to edit or Esc to return to Amp or Play. Repeat Space within two seconds to confirm a live Makeup increase above 1 dB. The board is unavailable during recording or while saving a take.
 
-In the FX editor, press **1** for Delay, **2** for Compressor, **3** for Chorus or **4** for Drive. Each effect remembers its selected row until you leave the editor. For example, switch from Delay Trails to Chorus Width and press **1** to return to Trails. The number keys still enter values and select preset slots in those dialogs.
+In the FX editor, press **1** for Delay, **2** for Compressor, **3** for Chorus, **4** for Drive or **5** for Tremolo. Each effect remembers its selected row until you leave the editor. For example, switch from Delay Trails to Chorus Width and press **1** to return to Trails. The number keys still enter values and select preset slots in those dialogs.
 
 Press **Space** on any row to toggle the selected effect without leaving the parameter. Entering the editor stops recording. Use ↑/↓ or Tab to select a field, ←/→ to change it and Esc to return to Amp. On the first row, → turns the effect on and ← turns it off. The switches are independent and start off in older Rigs. Save as a Rig to recall the settings.
 
-Amp shows DLY (Delay), CMP (Compressor), CHO (Chorus) and DRV (Drive) when space allows. A filled circle means on. The FX cards follow F5 order. The signal path below them shows processing order and follows Delay Position. Short screens use a status row. Numeric fields show sliders and larger screens add dials. While muted, press **0** to reset the selected numeric field to its default. Synced Time is read-only in the editor and shows the same tempo-derived value in Ctrl+K.
+Amp shows DLY (Delay), CMP (Compressor), CHO (Chorus), DRV (Drive) and TRM (Tremolo) when space allows. A filled circle means on. The FX cards follow F5 order. The signal path below them shows processing order and follows Delay Position. Short screens use a status row. Numeric fields show sliders and larger screens add dials. While muted, press **0** to reset the selected numeric field to its default. Synced Time is read-only in the editor and shows the same tempo-derived value in Ctrl+K.
 
 For faster FX edits, hold **Shift** with ←/→ while muted. Delay Time moves by 50 ms, so nine presses take it from 350 to 800 ms. Other numeric fields move by five regular steps. **Home** and **End** go to the minimum and maximum while muted. Modified arrows stop at the limits. Use **Alt+←/→** for the smallest step even while playing, such as 0.1 percentage points of Mix or 0.01 Hz of Chorus Rate. Integer fields move by one unit. Synced Delay Time stays locked.
 
@@ -100,8 +100,11 @@ For faster FX edits, hold **Shift** with ←/→ while muted. Delay Time moves b
 |---|---|---|
 | Digital Delay | Time 1–1500 ms, Feedback 0–95%, Mix 0–100%, Sync and Position | Start at 350 ms with 30% feedback and 25% mix. POST repeats the processed sound. PRE sends repeats through the stages together with the next note. |
 | Compressor | Threshold −60 to 0 dB, Ratio 1:1 to 20:1, Attack 1–100 ms, Release 10–2000 ms, Smooth on/off, Makeup ±12 dB | Start at −18 dB and 4:1. Increase Attack to let more of the pick through. Check levels before raising Makeup, which drives the following stages harder. |
+| Tremolo | Rate 0.1–15 Hz, Depth and Shape 0–100% | Depth sets the maximum volume reduction. Raise Shape for a more pronounced pulse. |
 | Drive | Gain 0–30 dB, Tone 500–16000 Hz, Level −36–0 dB, Mix 0–100% | Gain pushes the soft clipper. Tone filters the clipped signal. Level trims it before blending with dry. |
 | Chorus | Rate 0.1–5 Hz, Depth, Mix and Width 0–100% | Start at 0.8 Hz, 40% depth and 30% mix. At 100% mix only the modulated signal remains. |
+
+**Tremolo** changes the volume of both channels together after Chorus and POST Delay. Try Slow Swell for a gentle change or Deep Chop to drop all the way to silence once per cycle. Shape moves from a sine wave to a rounded pulse. **w** shows two cycles. Rate changes keep the current phase.
 
 **Drive** runs after Compressor and before PRE Delay and the Rig stages. Try Warm Edge first. Lower Level before raising Gain. Use **w** to see the steady-state clipping curve. While live, confirm a Drive switch, A/B change or history recall that changes active Drive settings by repeating the command. Watch the Drive IN and OUT meters.
 
@@ -145,7 +148,7 @@ On Amp, Play or Digital Delay, tap **Shift+T** at least twice in quarter notes (
 
 ### Effect levels
 
-While playing, an enabled effect shows **IN** and **OUT** peaks in dBFS in its editor. On the cards, read the two figures from left to right. Press **1–4** inside FX for the detailed meters. At narrow sizes the numbers take priority over the bars. **r** clears peaks.
+While playing, an enabled effect shows **IN** and **OUT** peaks in dBFS in its editor. On the cards, read the two figures from left to right. Press **1–5** inside FX for the detailed meters. At narrow sizes the numbers take priority over the bars. **r** clears peaks.
 
 The values cover the last meter interval (about 100 ms). Each is the largest absolute sample across both channels. They can come from different samples. Compressor OUT includes Makeup. Delay follows its selected PRE or POST position. Disabled effects and the outgoing Delay tail have no separate reading. Muting, dry bypass, tuning and the silent demo hide these meters. An internal peak above 0 dBFS can be attenuated later. Check POST for output clipping.
 
@@ -176,6 +179,7 @@ The User list keeps up to 16 restore steps per effect in memory. Renaming a slot
 | --- | --- | --- | --- | --- |
 | Digital Delay | Slapback | Rock Solo | Dotted Eighth | Ambient |
 | Compressor | Clean Sustain | Funk Tight | Country Pick | Gentle Leveling |
+| Tremolo | Slow Swell | Vintage Pulse | Deep Chop | Fast Flutter |
 | Drive | Warm Edge | Bright Push | Thick Crunch | Parallel Dirt |
 | Chorus | Classic Clean | Wide Chorus | Subtle Shimmer | Deep Modulation |
 

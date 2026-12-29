@@ -26,6 +26,8 @@ func (p panel) insertPeaks(page int) dsp.Peaks {
 		return v.Compressor
 	case drivePage:
 		return v.Drive
+	case tremoloPage:
+		return v.Tremolo
 	default:
 		return v.Chorus
 	}

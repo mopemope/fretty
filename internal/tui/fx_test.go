@@ -8,6 +8,36 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
+func TestWideTremoloPath(t *testing.T) {
+	p := dirtyAmp(t)
+	p.width, p.height = 100, 40
+	showKeys(&p, 'm', tea.KeyF5, '4', tea.KeySpace, '5', tea.KeySpace, tea.KeyEsc)
+	panelView(t, p, "Drive", "Tremolo→EQ")
+}
+
+func TestTremoloControls(t *testing.T) {
+	p := dirtyAmp(t)
+	p.width, p.height = 38, 10
+	showKeys(&p, 'm', tea.KeyF5, '5', tea.KeySpace, tea.KeyDown, tea.KeyRight, tea.KeyDown, tea.KeyRight, tea.KeyDown, tea.KeyRight)
+	d := dsp.Tremolo{Enabled: true, Rate: 4.1, Depth: 41, Shape: 1}
+	if p.controls.Settings().FX.Tremolo != d || p.ampSnapshot().Rig.FX.Tremolo != d {
+		t.Fatal("controls")
+	}
+	showKeys(&p, 'w')
+	panelView(t, p, "TREMOLO", "4.10 Hz")
+	showKeys(&p, tea.KeyEsc, 'a', tea.KeyUp, tea.KeyHome, 'a')
+	if p.controls.Settings().FX.Tremolo != d {
+		t.Fatal("A/B")
+	}
+	showKeys(&p, tea.KeyEsc, 'B', '5')
+	panelView(t, p, "Tremolo", "4.10Hz")
+	showKeys(&p, tea.KeyEsc)
+	applyPackMessage(&p, tea.KeyPressMsg{Code: '5', Mod: tea.ModAlt})
+	if p.controls.Settings().FX.Tremolo.Enabled {
+		t.Fatal("live switch")
+	}
+}
+
 func TestDriveControls(t *testing.T) {
 	p := dirtyAmp(t)
 	p.width, p.height = 38, 10
@@ -220,7 +250,7 @@ func TestFXBoardSizes(t *testing.T) {
 		p.width, p.height = size[0], size[1]
 		for i := range fxNames {
 			showKeys(&p, tea.KeySpace)
-			panelView(t, p, "PRE", "POST", []string{"Delay  ON", "Compressor  ON", "Chorus  ON", "Drive  ON"}[i])
+			panelView(t, p, "PRE", "POST", []string{"Delay  ON", "Compressor  ON", "Chorus  ON", "Drive  ON", "Tremolo  ON"}[i])
 			if p.width >= 80 {
 				panelView(t, p, "● ON", "○ OFF")
 			}
@@ -295,7 +325,7 @@ func TestFXDirectSelectionAndFocus(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 38, 10
 	showKeys(&p, tea.KeyF5, tea.KeyUp, tea.KeyUp)
-	panelView(t, p, "Trails", "1–4")
+	panelView(t, p, "Trails", "1–5")
 	showKeys(&p, '3', tea.KeyUp)
 	panelView(t, p, "Width")
 	showKeys(&p, '2', tea.KeyDown, '1')
@@ -307,7 +337,7 @@ func TestFXDirectSelectionAndFocus(t *testing.T) {
 		t.Fatal("navigation repeated or changed sound")
 	}
 	p.width, p.height = 66, 16
-	panelView(t, p, "1–4 FX", "= Value", "0 Default")
+	panelView(t, p, "1–5 FX", "= Value", "0 Default")
 	p.width, p.height = 80, 24
 	showKeys(&p, '3', '3')
 	panelView(t, p, "› Width", "DIGITAL DELAY [1]", "COMPRESSOR [2]", "CHORUS [3]")

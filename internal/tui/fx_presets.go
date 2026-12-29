@@ -52,6 +52,8 @@ func (e editor) copyFX(dst *dsp.FX, src dsp.FX) {
 		dst.Delay = src.Delay
 	case compressorPage:
 		dst.Compressor = src.Compressor
+	case tremoloPage:
+		dst.Tremolo = src.Tremolo
 	case drivePage:
 		dst.Drive = src.Drive
 	case chorusPage:
@@ -115,6 +117,9 @@ func (e editor) presetSummary(f dsp.FX, width int) string {
 			return base + modes
 		}
 		return base + levels + modes
+	case tremoloPage:
+		t := f.Tremolo
+		return fmt.Sprintf("%s %.2fHz D%d%% S%d%%", on(t.Enabled), t.Rate, t.Depth, t.Shape)
 	case drivePage:
 		d := f.Drive
 		return fmt.Sprintf("%s G%d T%dHz L%d M%d%%", on(d.Enabled), d.GainDB, d.ToneHz, d.LevelDB, d.Mix)
@@ -143,6 +148,8 @@ func (e editor) presetName(n *library.FXNames) *string {
 		return &n.Compressor
 	case drivePage:
 		return &n.Drive
+	case tremoloPage:
+		return &n.Tremolo
 	default:
 		return &n.Chorus
 	}

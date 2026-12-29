@@ -87,6 +87,11 @@ func (p panel) fxGraphRows(f dsp.FX, w, h int) []string {
 				g.dot(x+1, y)
 			}
 		}
+	case tremoloPage:
+		d := f.Tremolo
+		title = fmt.Sprintf("TREMOLO  %.2f Hz  %d%%", d.Rate, d.Depth)
+		top, bottom, left, right = "1", "0", "0", fmt.Sprintf("%.2f s", 2/d.Rate)
+		g.curve(func(x float64) float64 { return d.Envelope(2 * x) })
 	case drivePage:
 		d := f.Drive
 		title = fmt.Sprintf("SOFT CLIP  +%d dB  %d%% wet", d.GainDB, d.Mix)

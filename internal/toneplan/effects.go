@@ -28,6 +28,9 @@ func (f *Effects) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	// Keep this version's allowlist aligned with the advertised MCP schema.
+	if _, ok := groups["tremolo"]; ok {
+		return Invalid
+	}
 	if _, ok := groups["drive"]; ok {
 		return Invalid
 	}
@@ -60,7 +63,7 @@ func (s PlanSpec) validEffects() bool {
 		return s.FX == nil
 	}
 	f := s.effects()
-	if f == (Effects{}) || f.FX.Validate() != nil || f.Drive != (dsp.Drive{}) || s.Style != "" || s.Variant != "" {
+	if f == (Effects{}) || f.FX.Validate() != nil || f.Drive != (dsp.Drive{}) || f.Tremolo != (dsp.Tremolo{}) || s.Style != "" || s.Variant != "" {
 		return false
 	}
 	if c := f.Compressor; c != (dsp.Compressor{}) && !c.Enabled {

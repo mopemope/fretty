@@ -34,6 +34,16 @@ var factoryPresets = [len(fxNames)][4]fxPreset{
 		drivePreset("Thick Crunch", 20, 4100, -15, 100),
 		drivePreset("Parallel Dirt", 28, 5000, -16, 45),
 	},
+	{
+		tremoloPreset("Slow Swell", 1.2, 55, 0),
+		tremoloPreset("Vintage Pulse", 4.5, 45, 30),
+		tremoloPreset("Deep Chop", 6, 100, 100),
+		tremoloPreset("Fast Flutter", 10, 25, 10),
+	},
+}
+
+func tremoloPreset(name string, rate float64, depth, shape int) fxPreset {
+	return fxPreset{name, dsp.FX{Tremolo: dsp.Tremolo{Enabled: true, Rate: rate, Depth: depth, Shape: shape}}}
 }
 
 func drivePreset(name string, gain, tone, level, mix int) fxPreset {

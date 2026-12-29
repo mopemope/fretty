@@ -124,7 +124,14 @@ func (p panel) wideSound(w, room int) []string {
 	}
 	lines = append(lines, knobs...)
 	if p.hasFXSource() && !p.controls.Bypassed() && len(lines) < room {
-		lines = append(lines, p.fxPath())
+		path := p.fxPath()
+		if ansi.StringWidth(path) > w {
+			path = strings.ReplaceAll(path, " → ", "→")
+		}
+		if ansi.StringWidth(path) > w {
+			path = fxLights(p.stageSettings().FX)
+		}
+		lines = append(lines, path)
 	}
 	return lines
 }

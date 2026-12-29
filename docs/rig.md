@@ -206,6 +206,12 @@ release_ms = 120
 smooth = false # optional extra smoothing of gain reduction
 makeup_db = 0
 
+[fx.tremolo]
+enabled = true
+rate_hz = 4.5
+depth_percent = 45
+shape_percent = 30
+
 [fx.drive]
 enabled = true
 gain_db = 12

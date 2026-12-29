@@ -151,6 +151,17 @@ func (e editor) fxNumber(v *dsp.FX) numberField {
 		case 6:
 			return integer("Makeup dB", &c.Makeup, -dsp.MaxMakeupDB, dsp.MaxMakeupDB)
 		}
+	case tremoloPage:
+		v.Tremolo = fx.Tremolo
+		t := &v.Tremolo
+		switch e.field {
+		case 1:
+			return decimal("Rate Hz", &t.Rate, .1, .01, .1, 15)
+		case 2:
+			return integer("Depth %", &t.Depth, 0, 100)
+		case 3:
+			return integer("Shape %", &t.Shape, 0, 100)
+		}
 	case drivePage:
 		v.Drive = fx.Drive
 		d := &v.Drive
