@@ -88,6 +88,9 @@ func (f FX) Validate() error {
 	if t := f.Tremolo; !(t.Rate >= .1 && t.Rate <= 15) || t.Depth < 0 || t.Depth > 100 || t.Shape < 0 || t.Shape > 100 {
 		return errors.New("invalid tremolo rate, depth or shape")
 	}
+	if hz := f.Drive.TightHz; hz != 0 && (hz < 60 || hz > 180) {
+		return errors.New("Drive Tight must be off (0) or 60–180 Hz")
+	}
 	if v := f.Drive; v.GainDB < 0 || v.GainDB > 30 || v.ToneHz < 500 || v.ToneHz > 16000 || v.LevelDB < -36 || v.LevelDB > 0 || v.Mix < 0 || v.Mix > 100 {
 		return errors.New("invalid drive gain, tone, level or mix")
 	}

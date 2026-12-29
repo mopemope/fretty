@@ -429,7 +429,8 @@ func TestTOMLRigRoundTrip(t *testing.T) {
 	p.Rig.FX.Chorus.Enabled = true
 	p.Rig.FX.Chorus.Width = 70
 	p.Rig.FX.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4.75, Depth: 65, Shape: 45}
-	p.Rig.FX.Drive = dsp.Drive{Enabled: true, GainDB: 18, ToneHz: 4500, LevelDB: -12, Mix: 75}
+	p.Rig.Drive2x = true
+	p.Rig.FX.Drive = dsp.Drive{TightHz: 120, Enabled: true, GainDB: 18, ToneHz: 4500, LevelDB: -12, Mix: 75}
 	p.Rig.Master.Bass = 2
 	p.Rig.Gate.Enabled = true
 	p.Rig.Mixer = new(dsp.DefaultMixer())

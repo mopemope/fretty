@@ -35,6 +35,9 @@ func decimal(name string, v *float64, step, fine, low, high float64) numberField
 
 // Every label with a unit ends in a space and that unit.
 func (f numberField) rangeLabel() (string, string) {
+	if f.name == "Tight Hz" {
+		return "Tight", "0 or 60–180 Hz"
+	}
 	name, unit := f.name, ""
 	if i := strings.LastIndexByte(name, ' '); i >= 0 {
 		name, unit = name[:i], name[i:]
@@ -176,6 +179,10 @@ func (e editor) fxNumber(v *dsp.FX) numberField {
 			return integer("Level dB", &d.LevelDB, -36, 0)
 		case 4:
 			return integer("Mix %", &d.Mix, 0, 100)
+		case 5:
+			f := integer("Tight Hz", &d.TightHz, 0, 180)
+			f.step = 10
+			return f
 		}
 	case chorusPage:
 		v.Chorus = fx.Chorus
@@ -232,6 +239,15 @@ func (p *panel) applyNumber(text string, delta float64) string {
 		x = math.Round((f.value+delta*step)*1e6) / 1e6
 		if p.page >= delayPage {
 			x = max(f.low, min(f.high, x))
+		}
+	}
+	if p.page == drivePage && p.field == 5 && x > 0 && x < 60 {
+		if delta == 0 {
+			return "Tight 0 or 60–180 Hz"
+		}
+		x = 0
+		if delta > 0 {
+			x = 60
 		}
 	}
 	if x < f.low || x > f.high {

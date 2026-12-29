@@ -1228,6 +1228,14 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		b.prompt = "NAM"
+	case "J", "shift+j":
+		q := library.Clone(b.draft.Preset)
+		q.Rig.Drive2x = !q.Rig.Drive2x
+		b.draft.Change(q)
+		b.status = "Drive 2x OFF"
+		if q.Rig.Drive2x {
+			b.status = "Drive 2x ON · +48 samples"
+		}
 	case "j":
 		b.prompt, b.text = "Pitch", ""
 	case "r":
@@ -1892,6 +1900,9 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		libraryHelp, help}
 	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
 		lines[3] = fmt.Sprintf("RIG %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
+	}
+	if q.Rig.Drive2x {
+		lines[3] = "Drive 2x " + lines[3]
 	}
 	if b.unsaved() {
 		lines[3] = "*Unsaved " + lines[3]

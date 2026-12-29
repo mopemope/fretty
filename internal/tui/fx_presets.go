@@ -122,6 +122,9 @@ func (e editor) presetSummary(f dsp.FX, width int) string {
 		return fmt.Sprintf("%s %.2fHz D%d%% S%d%%", on(t.Enabled), t.Rate, t.Depth, t.Shape)
 	case drivePage:
 		d := f.Drive
+		if d.TightHz != 0 {
+			return fmt.Sprintf("%s G%d T%d L%d M%d%% HP%d", on(d.Enabled), d.GainDB, d.ToneHz, d.LevelDB, d.Mix, d.TightHz)
+		}
 		return fmt.Sprintf("%s G%d T%dHz L%d M%d%%", on(d.Enabled), d.GainDB, d.ToneHz, d.LevelDB, d.Mix)
 	case compressorPage:
 		c := f.Compressor

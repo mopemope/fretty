@@ -91,7 +91,7 @@ var fxControls = [...][]string{
 		"Balance of dry and modulated tone",
 		"Stereo spread of modulation",
 	},
-	{"Space switches Drive on or off", "Gain before clipping", "Higher is brighter", "Wet output trim", "Blend dry and driven tone"},
+	{"Space switches Drive on or off", "Gain before clipping", "Higher is brighter", "Wet output trim", "Blend dry and driven tone", "Before clipping · Off or 60–180 Hz"},
 	{"Space switches Tremolo on or off", "Modulation speed", "Maximum attenuation", "Sine to rounded pulse"},
 }
 

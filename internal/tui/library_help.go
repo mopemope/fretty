@@ -48,7 +48,7 @@ var libraryKeys = [...]keyPage{
 		"Rig: Enter Load stages into draft",
 		"+ Add  x Remove  d Copy  h / l Move",
 		"n NAM role  z NAM size / IR role",
-		"w Branch  c Mixer  j Pitch",
+		"w Branch c Mixer j Pitch J Drive 2x",
 		"u / Ctrl+Z Undo  Ctrl+Y Redo",
 		"r Rename  s Save As  F8 Signal flow",
 	}},

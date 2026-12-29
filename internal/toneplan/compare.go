@@ -172,7 +172,7 @@ func renderPinnedLoop(ctx context.Context, p config.Preset, dry []float32, devic
 	if !(row.TruePeak > 0 && row.TruePeak <= math.MaxFloat64) {
 		return stereo{}, row, fmt.Errorf("Silent or invalid Rig output")
 	}
-	row.Factor = 1
+	row.Factor, row.Delay = 1, m.OversampleDelay()
 	return out, row, nil
 }
 

@@ -163,7 +163,13 @@ func (p *doubleNAM) resetFilters() {
 	p.evenDelay.filled = 0
 }
 
+// DriveDelay is the Drive contribution to OversampleDelay.
+func (c *Controls) DriveDelay() int { return c.driveDelay }
+
 func (c *chain) resetOversampling() {
+	if c.driveHQ != nil {
+		c.driveHQ.delay.filled = 0
+	}
 	c.bypassDelay.filled = 0
 	for i := range c.stages {
 		if d := c.stages[i].resampler; d != nil {

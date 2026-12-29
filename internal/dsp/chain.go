@@ -55,6 +55,7 @@ func (b Block) ValidAmpControls() bool {
 }
 
 type Rig struct {
+	Drive2x   bool     `json:"drive_2x,omitzero"`
 	FX        FX       `json:"fx,omitzero"`
 	Pitch     Pitch    `json:"pitch,omitzero"`
 	Mixer     *Mixer   `json:"mixer,omitempty"`
@@ -125,6 +126,7 @@ func (r Rig) hasReceiver(index int) bool {
 
 type stage struct {
 	ramp    stageRamp
+	blend   *blendDelay
 	cabWait int
 	merged  bool
 	second  *irChannel
@@ -141,8 +143,9 @@ type stage struct {
 
 // Each IR after the merge needs independent right-channel history.
 type irChannel struct {
-	ir        *fir
-	pre, post equalizer
+	inDelay, outDelay gainDelay
+	ir                *fir
+	pre, post         equalizer
 }
 
 type rightChannel struct {
@@ -151,6 +154,7 @@ type rightChannel struct {
 }
 
 type chain struct {
+	driveHQ              *driveHQ
 	fx                   fxState
 	tempo                int
 	practice             PracticeTempo
@@ -412,7 +416,20 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	}
 	if max(left, right) > 0 {
 		mono.factor = factor
-		mono.oversampleDelay = max(left, right)
+	}
+	if r.Drive2x {
+		c.driveHQ = newDriveHQ()
+		mono.driveDelay = namDelay
+		mono.outputGain.delay = new(gainDelay)
+		for i := range c.stages {
+			c.stages[i].blend = new(blendDelay)
+			g := &c.stages[i].ramp
+			g.in.delay, g.out.delay = new(gainDelay), new(gainDelay)
+			g.drive.delay, g.wetTrim.delay = new(gainDelay), new(gainDelay)
+		}
+	}
+	mono.oversampleDelay = max(left, right) + mono.driveDelay
+	if mono.oversampleDelay > 0 {
 		c.bypassDelay.delay = make([]float32, mono.oversampleDelay)
 	}
 	if r.Mixer != nil || left != right {
@@ -484,6 +501,9 @@ func (c *chain) resetHistory(p *plan) {
 	}
 	for i := range c.stages {
 		c.stages[i].resetFilters()
+		if d := c.stages[i].blend; d != nil {
+			d.ready = false
+		}
 	}
 	c.master.muteMaster(p)
 	c.right.master.muteMaster(p)
@@ -505,6 +525,9 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		// Full dry bypass discards echoes. On return, refill taps like
 		// a live activation without changing compressor startup.
 		c.fx = fxState{refill: c.dryFX && !c.muted}
+		if c.driveHQ != nil && !c.muted {
+			c.driveHQ.align(left, left)
+		}
 	} else {
 		levels := &c.fx.levels
 		if p.FX.Compressor.Enabled {
@@ -517,7 +540,11 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if p.FX.Drive.Enabled {
 			levels.Drive.Input = blockPeak(levels.Drive.Input, left)
 		}
-		c.fx.drive.process(left, p.drive, p.FX.Drive.Enabled, c.fx.live)
+		if c.driveHQ != nil {
+			c.driveHQ.process(&c.fx.drive, left, p.drive, p.FX.Drive.Enabled, c.fx.live)
+		} else {
+			c.fx.drive.process(left, p.drive, p.FX.Drive.Enabled, c.fx.live)
+		}
 		if p.FX.Drive.Enabled {
 			levels.Drive.Output = blockPeak(levels.Drive.Output, left)
 		}
@@ -541,29 +568,21 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if s.right {
 			x = right
 		}
-		n := s.wetFrames(len(x), b, a.fadeBypass && !c.muted)
-		if s.resampler != nil {
-			s.resampler.alignDry(x, right, c.dry[:len(x)], n)
-		}
-		if n > 0 {
-			r := right
-			if r != nil {
-				r = r[:n]
+		blend := stageBlend{b.Mix, b.Bypass, a.fadeBypass && !c.muted}
+		for len(x) > 0 {
+			current, count := blend, len(x)
+			if s.blend != nil {
+				current, count = s.blend.next(blend, count, c.muted)
 			}
-			s.ramp.set(a, b.Mix, s.active && !c.muted)
-			s.active = true
-			if !s.processWet(x[:n], r, c.dry[:n], a) {
+			var r []float32
+			if right != nil {
+				offset := len(left) - len(x)
+				r = right[offset : offset+count]
+			}
+			if !s.processStage(x[:count], r, c.dry[:count], a, current, c.muted) {
 				return false
 			}
-		}
-		if b.Bypass && s.ramp.dry == fadeSamples {
-			tail := x[n:]
-			if s.second != nil && !s.merged {
-				copy(right[n:], tail)
-			}
-			if !s.bypass(c.dry[:len(tail)]) {
-				return false
-			}
+			x = x[count:]
 		}
 	}
 	if mixer != nil && !mixer.process(left, right) {
@@ -613,6 +632,35 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	return c.master.process(left, &p.master) && (right == nil || c.right.master.process(right, &p.master))
 }
 
+func (s *stage) processStage(x, right, dry []float32, a *blockParams, blend stageBlend, muted bool) bool {
+	b := BlockEdit{Mix: blend.mix, Bypass: blend.bypass}
+	n := s.wetFrames(len(x), &b, blend.fade)
+	if s.resampler != nil {
+		s.resampler.alignDry(x, right, dry[:len(x)], n)
+	}
+	if n > 0 {
+		r := right
+		if r != nil {
+			r = r[:n]
+		}
+		s.ramp.set(a, b.Mix, s.active && !muted)
+		s.active = true
+		if !s.processWet(x[:n], r, dry[:n], a) {
+			return false
+		}
+	}
+	if b.Bypass && s.ramp.dry == fadeSamples {
+		tail := x[n:]
+		if s.second != nil && !s.merged {
+			copy(right[n:], tail)
+		}
+		if !s.bypass(dry[:len(tail)]) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *stage) processWet(x, right, dry []float32, a *blockParams) bool {
 	ramp := &s.ramp
 	if s.merged && s.second != nil {
@@ -620,7 +668,7 @@ func (s *stage) processWet(x, right, dry []float32, a *blockParams) bool {
 		if ramp.needsDry() {
 			copy(dry, right)
 		}
-		other := *ramp
+		other := s.second.otherRamp(ramp)
 		if !other.in.scale(right, s.input) || !s.second.pre.process(right, &a.pre) {
 			return false
 		}
@@ -648,7 +696,7 @@ func (s *stage) processWet(x, right, dry []float32, a *blockParams) bool {
 	if s.second != nil && !s.merged {
 		// Serial stereo cab: pre-EQ and dry signal are shared.
 		copy(right, x)
-		other := *ramp
+		other := s.second.otherRamp(ramp)
 		s.second.ir.process(right)
 		if !finishStage(right, dry, nil, &s.second.post, a, &other, s.correction) {
 			return false
