@@ -801,7 +801,7 @@ func TestReampCLI(t *testing.T) {
 	if runCLI(append(base, "take.wav", "a", "b", "--blind", "--match-loudness"), io.Discard, io.Discard, play) != 0 || calls != 1 {
 		t.Fatal(calls)
 	}
-	for _, tail := range []string{"take.wav a --bpm 241", "take.wav a --bpm 0", "", "take.wav", "take.wav a --blind", "take.wav a b --blind --blind", "take.wav a b --riff", "take.wav a b --diagnostics path"} {
+	for _, tail := range []string{"take.wav a --tail-ms 5001", "take.wav a --tail-ms -1", "take.wav a --tail-ms 1 --tail-ms 0", "take.wav a --bpm 241", "take.wav a --bpm 0", "", "take.wav", "take.wav a --blind", "take.wav a b --blind --blind", "take.wav a b --riff", "take.wav a b --diagnostics path"} {
 		if runCLI(append(base, strings.Fields(tail)...), io.Discard, io.Discard, play) != 2 || calls != 1 {
 			t.Fatal(tail)
 		}
@@ -809,7 +809,7 @@ func TestReampCLI(t *testing.T) {
 }
 
 func TestMisplacedReampFlags(t *testing.T) {
-	for _, flag := range []string{"--reamp", "--blind", "--match-loudness", "--edit"} {
+	for _, flag := range []string{"--reamp", "--blind", "--match-loudness", "--edit", "--tail-ms"} {
 		for _, prefix := range []string{"--diagnostics", "--rig", "--preset"} {
 			args := []string{"tui", "--file", "../../examples/config.json", prefix, flag}
 			called := false
@@ -822,12 +822,12 @@ func TestMisplacedReampFlags(t *testing.T) {
 }
 
 func TestReampTempoCLI(t *testing.T) {
-	for _, tail := range []string{"a --bpm 90", "a b --blind --bpm 90"} {
+	for _, tail := range []string{"a --bpm 90", "a b --blind --bpm 90", "a b --blind --tail-ms 5000 --bpm 90"} {
 		args := append([]string{"tui", "--file", "../../examples/config.json", "--reamp", "take.wav"}, strings.Fields(tail)...)
 		called := false
 		if runCLI(args, io.Discard, io.Discard, func(c config.Config, _ io.Writer, _ bool, _ string, _ *dsp.Mono) error {
 			called = true
-			if c.ReampBPM != 90 {
+			if c.ReampBPM != 90 || (c.ReampTailMS == 5000) != strings.Contains(tail, "--tail-ms") {
 				t.Fatal(c.ReampBPM)
 			}
 			return nil
@@ -977,12 +977,12 @@ func TestDIEditCLI(t *testing.T) {
 	calls := 0
 	play := func(c config.Config, _ io.Writer, interactive bool, d string, m *dsp.Mono) error {
 		calls++
-		if !interactive || !c.Riff || c.ReampDI != "take.wav" || c.ReampBPM != 90 || c.Compare != [2]string{} || c.Rig == nil || c.Name != "Clean" || c.InputDB != 2 || c.OutputDB != -8 || d != "" || m != nil {
+		if !interactive || !c.Riff || c.ReampDI != "take.wav" || c.ReampBPM != 90 || c.ReampTailMS != 500 || c.Compare != [2]string{} || c.Rig == nil || c.Name != "Clean" || c.InputDB != 2 || c.OutputDB != -8 || d != "" || m != nil {
 			t.Fatal(c)
 		}
 		return nil
 	}
-	if runCLI(append(base, "--edit", "--bpm", "90"), io.Discard, os.Stderr, play) != 0 || calls != 1 {
+	if runCLI(append(base, "--edit", "--tail-ms", "500", "--bpm", "90"), io.Discard, os.Stderr, play) != 0 || calls != 1 {
 		t.Fatal(calls)
 	}
 	for _, tail := range []string{"--edit --blind", "b --edit", "--edit --match-loudness", "--edit --bpm 10", "--edit --diagnostics path", "--edit --edit"} {

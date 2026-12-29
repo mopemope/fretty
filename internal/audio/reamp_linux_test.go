@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -82,6 +83,15 @@ func TestDIReamp(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg.Compare[i] = path
+	}
+	extended := cfg
+	extended.ReampTailMS = 500
+	if _, loop, err := prepareComparison(t.Context(), extended); err != nil || loop.LoopFrames != n+24000 {
+		t.Fatal(loop, err)
+	}
+	extended.Compare = [2]string{}
+	if padded, err := readReampDI(extended); err != nil || len(padded) != n+24000 || !slices.Equal(padded[:n], want) || !slices.Equal(padded[n:], make([]float32, 24000)) {
+		t.Fatal(len(padded), err)
 	}
 	source, c, err := prepareComparison(t.Context(), cfg)
 	if err != nil {

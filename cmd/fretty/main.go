@@ -31,7 +31,7 @@ const usage = `Usage:
   fretty profile undo
   fretty profile clear --yes
   fretty recording list [--limit N]
-  fretty recording compare [--config PATH]  (terminal, offline until p)
+  fretty recording compare [--config PATH]  (terminal, offline until p or e)
   fretty recording select-di
   fretty recording clear-di
   fretty recording play --file PATH [--config PATH]  (Linux + cgo, terminal, starts muted)
@@ -55,7 +55,8 @@ const usage = `Usage:
   fretty show check [--file PATH] [--dir DIR] [--all] [--sound [--dry WAV] [--full-scale-dbu N]]
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N] [--sound]
-  fretty rig compare [--bpm N] [--dry WAV] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
+  fretty rig render --dry WAV [--out NEW.wav] [--tail-ms N] [--bpm N] [--oversample 1|2|4] [--full-scale-dbu N] RIG
+  fretty rig compare [--bpm N] [--dry WAV] [--tail-ms N] [--oversample 1|2|4|all] [--full-scale-dbu N] RIG [RIG...]
   fretty rig backup [--config PATH] [--rig RELATIVE_PATH] --out FILE
   fretty rig restore [--config PATH] --file FILE (--check | --out-dir NEW_DIR)
   fretty model check --file PATH.nam [--size default|smallest|full]
@@ -63,8 +64,8 @@ const usage = `Usage:
   fretty tui --demo     (interactive terminal, silent, no audio device)
   fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
-  fretty tui [--file PATH] --reamp DI.wav RIG --edit [--bpm N]  (Amp editor, stereo loop, starts muted)
-  fretty tui [--file PATH] --reamp DI.wav RIG [RIG [--match-loudness] [--blind]] [--bpm N]  (stereo loop, starts muted)
+  fretty tui [--file PATH] --reamp DI.wav RIG --edit [--tail-ms N] [--bpm N]  (Amp editor, stereo loop, starts muted)
+  fretty tui [--file PATH] --reamp DI.wav RIG [RIG [--match-loudness] [--blind]] [--tail-ms N] [--bpm N]  (stereo loop, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam [--extended] [--match-rms]  (Linux + cgo, compare models, starts muted)
   fretty tui [--file PATH] --riff --compare-factors PATH.nam A B [--extended]  (two distinct factors from 1, 2, 4, RMS matched, starts muted)
   fretty tui [--file PATH] --preset PATH --riff   (Linux + cgo, play a riff, starts muted)
@@ -381,7 +382,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		}
 		// Never consume playback-only options as paths in a live-input command.
 		isReampFlag := func(s string) bool {
-			return s == "--reamp" || s == "--edit" || s == "--match-loudness" || s == "--blind"
+			return s == "--reamp" || s == "--tail-ms" || s == "--edit" || s == "--match-loudness" || s == "--blind"
 		}
 		if slices.ContainsFunc(opts, isReampFlag) && (args[0] != "tui" || opts[0] != "--reamp") {
 			fmt.Fprint(stderr, usage)
@@ -452,7 +453,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		var extended, matchRMS, matchLoudness, blind bool
 		var di string
 		var editDI bool
-		var reampBPM int
+		var reampBPM, tailMS int
 		if args[0] == "tui" && rig == "" && preset == "" && model == "" && len(opts) > 0 && opts[0] == "--reamp" {
 			if len(opts) < 3 || !validPath(opts[1]) || !validPath(opts[2]) {
 				fmt.Fprint(stderr, usage)
@@ -466,6 +467,14 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 					return 2
 				}
 				reampBPM, opts = bpm, opts[:n-2]
+			}
+			if n := len(opts); n >= 2 && opts[n-2] == "--tail-ms" {
+				value, err := parseTailMS(opts[n-1])
+				if err != nil {
+					fmt.Fprintln(stderr, err)
+					return 2
+				}
+				tailMS, opts = value, opts[:n-2]
 			}
 			if len(opts) == 1 && opts[0] == "--edit" {
 				editDI = true
@@ -658,6 +667,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		cfg.LibraryDir = dir
 		cfg.MIDIDevice, cfg.MIDIOutput = midi, midiOutput
 		cfg.Riff = riff
+		cfg.ReampTailMS = tailMS
 		if editDI {
 			cfg.ReampDI, cfg.ReampBPM = di, reampBPM
 		} else if riff {
@@ -686,8 +696,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-	case len(args) >= 2 && args[0] == "rig" && args[1] == "compare":
-		return compareRigs(args[2:], stdout, stderr)
+	case len(args) >= 2 && args[0] == "rig" && (args[1] == "compare" || args[1] == "render"):
+		return compareRigs(args[1], args[2:], stdout, stderr)
 	case len(args) >= 4 && args[0] == "rig" && args[1] == "check" && args[2] == "--file" && args[3] != "":
 		sound := len(args) > 4 && args[len(args)-1] == "--sound"
 		if sound {

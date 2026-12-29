@@ -81,7 +81,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		} else if click, err = library.LoadClick(cfg.OutputDB); err != nil {
 			return fmt.Errorf("Load rhythm for synced delay: %w", err)
 		}
-		dry, err := dsp.ReadDI(cfg.ReampDI)
+		dry, err := readReampDI(cfg)
 		if err != nil {
 			return err
 		}
@@ -142,7 +142,7 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 		return runStream(ctx, cfg, in, w, interactive, d, nil, prepared, start, nil, click)
 	}
-	session := &library.Session{Catalog: catalog, MIDIDevice: cfg.MIDIDevice, MIDIOutput: cfg.MIDIOutput}
+	session := &library.Session{Catalog: catalog, AutoNAMDBu: cfg.Audio.AutoNAMDBu, MIDIDevice: cfg.MIDIDevice, MIDIOutput: cfg.MIDIOutput}
 	session.RestoreSelection()
 	defer func() {
 		if saveErr := session.SaveSelection(); saveErr != nil {

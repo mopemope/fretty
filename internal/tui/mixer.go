@@ -8,6 +8,7 @@ import (
 )
 
 type mixerEditor struct {
+	check *mixerCheck
 	mix   dsp.Mixer
 	row   int
 	right bool
@@ -144,7 +145,7 @@ func (e *mixerEditor) lines(title string) []string {
 		fmt.Sprintf("Spread    %d", e.mix.Spread),
 		"Auto Align " + align,
 		"↑↓ Row Tab L/R ←→ Value +/- Coarse",
-		"0 Reset Enter OK Esc Back q Quit",
+		"c Check d DI 0 Reset Enter OK Esc",
 	}
 	for i := 1; i <= mixAlign+1; i++ {
 		if i == e.row+1 {

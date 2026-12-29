@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"encoding/binary"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/recording"
 )
 
 func TestLibraryMixer(t *testing.T) {
@@ -119,6 +122,9 @@ func TestLibraryLiveMixer(t *testing.T) {
 		t.Fatal("mutated undo snapshot")
 	}
 	sendLibrary(&p, 'c')
+	if sendLibrary(&p, 'c') != nil || !strings.Contains(p.View().Content, "Mute before checking") {
+		t.Fatal(p.View().Content)
+	}
 	sendLibrary(&p, 'm')
 	if !p.muted || !p.controls.Muted() {
 		t.Fatal("mute blocked")
@@ -161,5 +167,76 @@ func TestLibraryMixerExplicitDefaults(t *testing.T) {
 	keys('c', '0', tea.KeyEnter, 'u')
 	if b.draft.Preset.Rig.Mixer == nil {
 		t.Fatal("reset of absent mixer polluted history")
+	}
+}
+
+func TestLibraryMixerCheck(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	p, _ := testLibrary(t)
+	for _, k := range "iwdwc" {
+		sendLibrary(&p, k)
+	}
+	b := p.browser
+	sendLibrary(&p, tea.KeyTab)
+	old := sendLibrary(&p, 'c')
+	if old == nil || !strings.Contains(p.View().Content, "Measuring") {
+		t.Fatal(p.View().Content)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	cmd := sendLibrary(&p, 'c')
+	applyPackMessage(&p, old())
+	if !b.mixer.check.loading {
+		t.Fatal("accepted a stale result")
+	}
+	applyPackMessage(&p, cmd())
+	view := p.View().Content
+	if !strings.Contains(view, "InvR") || !strings.Contains(view, "Enter Use") || !strings.Contains(view, "Mono dB") {
+		t.Fatal(view)
+	}
+	for _, line := range strings.Split(view, "\n") {
+		if ansi.StringWidth(line) > 38 {
+			t.Fatal(line)
+		}
+	}
+	sendLibrary(&p, tea.KeyDown)
+	sendLibrary(&p, tea.KeyDown)
+	sendLibrary(&p, tea.KeyEnter)
+	if b.draft.Preset.Rig.Mixer != nil || b.mixer.check != nil || !b.mixer.mix.Right.Invert {
+		t.Fatal("adoption must stay in editor")
+	}
+	sendLibrary(&p, tea.KeyEnter)
+	if m := b.draft.Preset.Rig.Mixer; m == nil || !m.Right.Invert || m.Left.Invert {
+		t.Fatal(m)
+	}
+	sendLibrary(&p, 'u')
+	if b.draft.Preset.Rig.Mixer != nil {
+		t.Fatal("undo")
+	}
+	sendLibrary(&p, 'c')
+	applyPackMessage(&p, sendLibrary(&p, 'd')())
+	if !strings.Contains(p.View().Content, "select-di") {
+		t.Fatal(p.View().Content)
+	}
+	w, err := recording.NewDI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var block [1024 * 4]byte
+	binary.NativeEndian.PutUint32(block[:], math.Float32bits(.25))
+	path, err := w.Finish(w.WriteBlock(block[:]), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recording.SelectDI(path); err != nil {
+		t.Fatal(err)
+	}
+	p.width = 60
+	applyPackMessage(&p, sendLibrary(&p, 'd')())
+	if view := p.View().Content; !strings.Contains(view, "DI · 1x") || !strings.Contains(view, "Clips") || b.mixer.check.rows[0].LUFS != nil {
+		t.Fatal(view)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	if b.mixer == nil || b.mixer.check != nil || b.mixer.mix != dsp.DefaultMixer() {
+		t.Fatal("cancel changed controls")
 	}
 }

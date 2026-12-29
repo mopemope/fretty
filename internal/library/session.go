@@ -95,6 +95,7 @@ type SwitchRequest struct {
 // The UI owns Session until its event loop exits. Only then may audio.Run
 // consume Next, after the previous stream and analysis worker have joined.
 type Session struct {
+	AutoNAMDBu  *float64          `json:"-"` // Offline branch measurements use the playback reference.
 	MIDIOutput  config.MIDIOutput `json:"-"`
 	Show        Show
 	ShowError   error
