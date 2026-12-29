@@ -1145,6 +1145,7 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	if b.newRig() && (key == "1" || key == "2" || key == "3") {
+		b.status = ""
 		b.starter = &rigStarter{full: key == "1", dual: key == "3"}
 		return p, nil
 	}

@@ -51,11 +51,14 @@ func TestDualCabGuide(t *testing.T) {
 	sendLibrary(&p, tea.KeyEnd)
 	checkLibraryView(t, p, "stereo.wav")
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
-	if b.unsaved() || b.busy {
+	if b.unsaved() || b.busy || b.status == "" {
 		t.Fatal("accepted a stereo branch")
 	}
 	choose()
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	if b.status != "" {
+		t.Fatal("stale error after retry:", b.status)
+	}
 	q := b.draft.Preset
 	r := q.Rig
 	if !b.unsaved() || len(r.Blocks) != 3 || r.Blocks[0].Role != "amp_head" || r.Blocks[0].Branch != "" || r.Mixer == nil || !r.Mixer.AutoAlign || r.Mixer.Left.Pan != -35 || r.Mixer.Right.Pan != 35 {

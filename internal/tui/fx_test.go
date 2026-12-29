@@ -352,6 +352,22 @@ func TestFXStepKeys(t *testing.T) {
 	}
 }
 
+func TestFXCompactDelayPreset(t *testing.T) {
+	p := newDemo()
+	p.width, p.height = 38, 10
+	p.demoFX.Delay = dsp.Delay{TimeMS: 1500, KeepDry: true, Trails: true, QuickSwitch: true, Damping: 100}
+	showKeys(&p, tea.KeyF5, 'f', 's', 'f')
+	const summary = "OFF 1500ms POST Dry Tr Q D100%"
+	if view := panelView(t, p, "1  "+summary); strings.Count(view, summary) != 2 {
+		t.Fatal(view)
+	}
+	showKeys(&p, 'p')
+	panelView(t, p, "Preview", summary)
+	showKeys(&p, tea.KeyEsc)
+	p.fxMenu.bank.Names[0].Delay = "Ambient Delay"
+	panelView(t, p, "Ambient Delay Dry Tr Q D100%")
+}
+
 func TestFXDelayPresetModes(t *testing.T) {
 	p := newDemo()
 	p.width, p.height = 80, 24

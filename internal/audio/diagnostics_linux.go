@@ -84,7 +84,7 @@ type diagnostics struct {
 	diagnosticReport
 	now            func() time.Duration
 	cpu            func() time.Duration
-	histogram      [2048]uint64
+	histogram      callbackHistogram
 	byState        [4]blockLoad
 	streamNumber   uint64
 	closedAt       time.Duration
@@ -224,7 +224,7 @@ func (d *diagnostics) recordFixed(start, end time.Duration, n uint32, muted bool
 	if elapsed > d.GoMax {
 		d.GoMax, d.GoMaxAt = elapsed, end
 	}
-	d.histogram[min((elapsed-1)/bucketWidth, time.Duration(len(d.histogram)-1))]++
+	d.histogram.add(elapsed)
 	if elapsed > budget(n) {
 		d.GoOver++
 		d.note(end, "go_over_budget")
@@ -254,7 +254,7 @@ func (d *diagnostics) summary() diagnosticReport {
 		report.FirstError = &d.fault
 	}
 	report.States = d.stateSummary()
-	report.GoP99 = percentile99(&d.histogram, d.Count, d.GoMax)
+	report.GoP99 = d.histogram.percentile99(d.Count, d.GoMax)
 	return report
 }
 

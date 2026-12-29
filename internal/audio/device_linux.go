@@ -140,6 +140,12 @@ func (r *route) configureVariable(cfg *malgo.DeviceConfig, d *diagnostics) {
 	}
 	cfg.NoFixedSizedCallback = 1
 	d.Variable = true
+	// Cover a full period at the largest block, plus a separate overflow bin.
+	bins := (budget(logdata.MaxVariableFrames)+bucketWidth-1)/bucketWidth + 1
+	d.histogram.wide = make([]uint64, bins)
+	for i := range d.byState {
+		d.byState[i].histogram.wide = make([]uint64, bins)
+	}
 	r.scratch = make([]float32, logdata.MaxVariableFrames)
 	r.right = make([]float32, logdata.MaxVariableFrames)
 }

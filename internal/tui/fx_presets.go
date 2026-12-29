@@ -86,6 +86,8 @@ func (e editor) presetModes(f dsp.FX) string {
 	return modes
 }
 
+var shortDelayModes = strings.NewReplacer(" Keep Dry", " Dry", " Trails", " Tr", " Quick", " Q")
+
 func (e editor) presetSummary(f dsp.FX, width int) string {
 	if !e.hasPreset(f) {
 		return ""
@@ -104,6 +106,9 @@ func (e editor) presetSummary(f dsp.FX, width int) string {
 		base := on(d.Enabled) + " " + length + " " + pos
 		modes := e.presetModes(f)
 		levels := fmt.Sprintf(" FB%.1f%% M%.1f%%", 100*d.Feedback, 100*d.Mix)
+		if len(base+modes) > width {
+			return base + shortDelayModes.Replace(modes)
+		}
 		if len(base+levels+modes) > width {
 			return base + modes
 		}
@@ -386,6 +391,9 @@ func (p panel) fxPresetLines(w int) []string {
 					label = name + strings.Repeat(" ", nameWidth-ansi.StringWidth(name)+2) + label
 				} else {
 					modes := p.presetModes(item.fx)
+					if p.page == delayPage && len(modes)+minName > w-5 {
+						modes = shortDelayModes.Replace(modes)
+					}
 					label = ansi.Truncate(item.name, w-5-len(modes), "…") + modes
 				}
 			}

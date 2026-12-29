@@ -114,6 +114,10 @@ func (c *Controls) DelayTempo() int {
 
 const maxDelayFrames = MaxDelayMS * 48
 
+func (d Delay) quickSwitch() bool {
+	return d.QuickSwitch && d.KeepDry && !d.Pre
+}
+
 func (d Delay) Frames(bpm int) int {
 	if bpm < MinBPM || bpm > MaxBPM {
 		bpm = 120
@@ -356,9 +360,11 @@ func (s *delayState) process(x, buf []float32, d Delay, frames int, enabled, liv
 	if enabled {
 		s.trails, s.keepDry, s.quiet = d.Trails, d.KeepDry, 0
 		if s.valid == 0 {
-			s.filling = live
+			// Quick switch can make this fresh processor audible before its
+			// first echo. Hold both ramps if a scene then releases Keep Dry.
+			s.filling = live || d.quickSwitch()
 		}
-		s.mix.set(float64(d.Mix), live)
+		s.mix.set(float64(d.Mix), live || s.filling)
 		if !d.KeepDry {
 			dryCut = float64(d.Mix)
 		}

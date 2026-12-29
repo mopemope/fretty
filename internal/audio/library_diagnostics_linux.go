@@ -113,7 +113,7 @@ func (d *diagnostics) recordLibrary(obs fadeObservation, start, end time.Duratio
 }
 
 func (l *blockLoad) finish() {
-	l.P99 = percentile99(&l.histogram, l.Count, l.Max)
+	l.P99 = l.histogram.percentile99(l.Count, l.Max)
 }
 
 func (l *libraryReport) finishStream(d *diagnostics, restart bool) {

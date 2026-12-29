@@ -128,7 +128,7 @@ func (m *Mono) warmupSamples(switching bool) int {
 			n = pitchHistory
 		}
 		fx := p.FX
-		if d := fx.Delay; switching && d.QuickSwitch && d.KeepDry && !d.Pre {
+		if d := fx.Delay; switching && d.quickSwitch() {
 			fx.Delay.Enabled = false
 		}
 		n += fx.warmup(m.DelayTempo())

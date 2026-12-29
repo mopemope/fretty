@@ -49,6 +49,40 @@ func TestDelayDamping(t *testing.T) {
 	}
 }
 
+func TestQuickSwitchReleaseKeepDryBeforeFirstRepeat(t *testing.T) {
+	for _, keepQuick := range []bool{false, true} {
+		m := fxProcessor(t, FX{Delay: Delay{Enabled: true, TimeMS: MaxDelayMS, Mix: 1, KeepDry: true, QuickSwitch: true}})
+		if m.SwitchWarmupSamples() != 0 {
+			t.Fatal("unexpected delay warmup")
+		}
+		// The fade finishes long before the first repeat. A scene can now
+		// turn off Keep Dry and may also clear Quick switch.
+		x := make([]float32, maxDelayFrames+fadeSamples)
+		for i := range x {
+			x[i] = .25
+		}
+		if !m.Process(x[:1024], x[:1024]) {
+			t.Fatal("fade")
+		}
+		edit := m.Settings()
+		edit.FX.Delay.KeepDry, edit.FX.Delay.QuickSwitch = false, keepQuick
+		if err := m.UpdateLiveEffects(edit); err != nil {
+			t.Fatal(err)
+		}
+		if !m.Process(x[1024:], x[1024:]) {
+			t.Fatal("scene")
+		}
+		for i, v := range x {
+			if math.Abs(float64(v)-.25) > 1e-6 {
+				t.Fatalf("sample %d: %g, want uninterrupted dry to wet crossfade", i, v)
+			}
+		}
+		if !m.Process(x[:1], nil) || x[0] != .25 {
+			t.Fatal("did not reach wet-only output")
+		}
+	}
+}
+
 func TestDelayKeepDry(t *testing.T) {
 	for _, pre := range []bool{false, true} {
 		for _, mix := range []float32{.25, 1} {

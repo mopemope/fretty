@@ -17,6 +17,34 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
+func TestVariableDiagnosticsP99(t *testing.T) {
+	t.Setenv("FRETTY_VARIABLE_CALLBACK", "1")
+	for _, typical := range []time.Duration{21 * time.Millisecond, budget(reader.MaxVariableFrames)} {
+		d := newDiagnostics(config.Config{}, false)
+		r, _ := newBypassRoute(1, 0, 64)
+		r.configureVariable(&malgo.DeviceConfig{}, d)
+		const spike = 100 * time.Millisecond
+		for i := range 100 {
+			start := time.Duration(i) * budget(reader.MaxVariableFrames)
+			elapsed := typical
+			if i == 99 {
+				elapsed = spike
+			}
+			d.record(start, start+elapsed, reader.MaxVariableFrames, false, fadeObservation{}, -1, -1)
+		}
+		report := d.summary()
+		state := report.States.Unmuted
+		if report.GoMax != spike || state.Max != spike || report.GoOver != 1 || state.Over != 1 {
+			t.Fatal("lost single overrun")
+		}
+		for _, got := range []time.Duration{report.GoP99, state.P99} {
+			if got < typical || got-typical >= bucketWidth {
+				t.Fatalf("p99=%v for 99 callbacks of %v and one spike", got, typical)
+			}
+		}
+	}
+}
+
 func TestVariableDiagnostics(t *testing.T) {
 	var p periods
 	p.observe("[PulseAudio] Capture actual attr: maxlength=8192, tlength=-1, prebuf=-1, minreq=-1, fragsize=512; periodSizeInFrames=64\n")
@@ -63,7 +91,7 @@ func TestVariableDiagnostics(t *testing.T) {
 	if err := reader.Compare(&out, []string{f.Name(), f.Name()}); err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"variable_callback=true", "input/variable", "17-768", "IN=64 OUT=768", "Pulse IN bytes maxlength=8192 tlength=—", "fragsize=512", "Pulse OUT bytes maxlength=12288 tlength=6144", "recent=2"} {
+	for _, s := range []string{"line/bypass variable source=input", "input/variable", "17-768", "IN=64 OUT=768", "Pulse IN bytes maxlength=8192 tlength=—", "fragsize=512", "Pulse OUT bytes maxlength=12288 tlength=6144", "recent=2"} {
 		if !strings.Contains(out.String(), s) {
 			t.Fatalf("missing %s in %s", s, out.String())
 		}

@@ -106,7 +106,7 @@ For faster FX edits, hold **Shift** with ←/→ while muted. Delay Time moves b
 
 **Damping** rolls off the highs on each repeat, including the signal sent back into the delay. Start around 60% for darker echoes. Zero keeps the original digital response. The repeat graph shows nominal levels before filtering.
 
-**Quick switch** applies when entering a Rig with POST and Keep Dry enabled during a live fade. The direct signal can fade in while the first repeat fills. Notes from before the switch do not feed the new echo. The default is off. PRE, reduced dry levels and the full offline budget check keep their original wait.
+**Quick switch** applies when entering a Rig with POST and Keep Dry enabled during a live fade. The direct signal can fade in while the first repeat fills. If a scene turns off Keep Dry during that wait, the direct level only starts to fade down when the first repeat arrives. Notes from before the switch do not feed the new echo. The default is off. PRE, reduced dry levels and the full offline budget check keep their original wait.
 
 **Trails** lets existing repeats decay when switching Delay off. New notes pass through without entering the delay. The outgoing setting controls the tail, including on A/B. Changing PRE/POST while enabled fades the old position out. Muting, full bypass and Tuner clear the tail. Both switches default to off.
 
@@ -154,7 +154,7 @@ On Compressor, **GAIN REDUCTION** shows the strongest attenuation before Makeup 
 
 ### FX presets
 
-Each effect has six independent slots shared across Rigs. Delay rows show **Keep Dry** and **Trails** when enabled. Compressor rows show **Smooth** even when only the preset name fits. On narrow screens these labels take priority over feedback and mix. Use **d** to inspect all differences. Mute with **m**, press **f** on its FX page, then select a slot with **1–6** or ↑/↓.
+Each effect has six independent slots shared across Rigs. Delay rows show **Keep Dry**, **Trails**, **Quick** and the damping percentage when set. Compact rows abbreviate them as **Dry**, **Tr**, **Q** and **D** followed by a percentage. Compressor rows show **Smooth** even when only the preset name fits. On narrow screens these labels take priority over feedback and mix. Use **d** to inspect all differences. Mute with **m**, press **f** on its FX page, then select a slot with **1–6** or ↑/↓.
 
 - **n** saves the current effect with a name in an empty slot. On an occupied slot it edits only the name. Press Enter to save or Esc to cancel. Names accept up to 96 bytes of printable text. A blank name leaves the sound in the slot.
 - **s** saves that effect, including its switch. For an occupied slot press **y** to replace the sound and keep its name or **Esc** to cancel.
