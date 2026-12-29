@@ -576,6 +576,9 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 	if c.splitAt == len(c.stages) && !c.stereoIR && right != nil {
 		if !c.stereoPost {
 			if p.buffers.chorus[0] == nil && p.buffers.post[0] == nil {
+				if !c.muted && !c.dryFX {
+					c.fx.tremolo.process(left, nil, p.FX.Tremolo, c.fx.live, &c.fx.levels.Tremolo)
+				}
 				c.fx.live = !c.muted && !c.dryFX
 				if !c.master.process(left, &p.master) {
 					return false
@@ -605,6 +608,7 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 				return false
 			}
 		}
+		c.fx.tremolo.process(left, right, p.FX.Tremolo, c.fx.live, &c.fx.levels.Tremolo)
 		c.fx.live = true
 	}
 	return c.master.process(left, &p.master) && (right == nil || c.right.master.process(right, &p.master))

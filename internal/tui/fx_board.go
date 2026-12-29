@@ -35,7 +35,7 @@ func (e editor) fxDisplay(f dsp.FX, bpm int) string {
 }
 
 func fxEnabled(f dsp.FX) [len(fxNames)]bool {
-	return [len(fxNames)]bool{f.Delay.Enabled, f.Compressor.Enabled, f.Chorus.Enabled, f.Drive.Enabled}
+	return [len(fxNames)]bool{f.Delay.Enabled, f.Compressor.Enabled, f.Chorus.Enabled, f.Drive.Enabled, f.Tremolo.Enabled}
 }
 
 // Keep three full-size cards visible even on small terminals.
@@ -52,11 +52,14 @@ func fxLights(f dsp.FX) string {
 	if f.Drive.Enabled {
 		status += " DRV●"
 	}
+	if f.Tremolo.Enabled {
+		status += " TRM●"
+	}
 	return status
 }
 
 func fxStatus(f dsp.FX) string {
-	return "DLY " + on(f.Delay.Enabled) + "  CMP " + on(f.Compressor.Enabled) + "  CHO " + on(f.Chorus.Enabled) + "  DRV " + on(f.Drive.Enabled)
+	return "DLY " + on(f.Delay.Enabled) + "  CMP " + on(f.Compressor.Enabled) + "  CHO " + on(f.Chorus.Enabled) + "  DRV " + on(f.Drive.Enabled) + "  TRM " + on(f.Tremolo.Enabled)
 }
 
 var fxControls = [...][]string{
@@ -89,6 +92,7 @@ var fxControls = [...][]string{
 		"Stereo spread of modulation",
 	},
 	{"Space switches Drive on or off", "Gain before clipping", "Higher is brighter", "Wet output trim", "Blend dry and driven tone"},
+	{"Space switches Tremolo on or off", "Modulation speed", "Maximum attenuation", "Sine to rounded pulse"},
 }
 
 func (e editor) fxHint(f dsp.FX) string {
@@ -122,6 +126,7 @@ func (p panel) fxCards(w int, f dsp.FX) []string {
 		fmt.Sprintf("%d dB · %d:1", f.Compressor.Threshold, f.Compressor.Ratio),
 		fmt.Sprintf("%.2f Hz · %d%%", f.Chorus.Rate, f.Chorus.Depth),
 		fmt.Sprintf("+%d dB · %d Hz", f.Drive.GainDB, f.Drive.ToneHz),
+		fmt.Sprintf("%.2f Hz · %d%%", f.Tremolo.Rate, f.Tremolo.Depth),
 	}
 	enabled := fxEnabled(f)
 	var cards []string
@@ -207,7 +212,11 @@ func (p panel) fxRows(w, available int) []string {
 	if budget >= 5 && w >= 60 {
 		rows = p.fxCards(w, f)
 	} else if budget > 0 || (budget < 0 && available >= needed) {
-		rows = []string{strong.Render(fxStatus(f))}
+		status := fxStatus(f)
+		if ansi.StringWidth(status) > w {
+			status = fxLights(f)
+		}
+		rows = []string{strong.Render(status)}
 	}
 	if meter {
 		rows = append(rows, accent.Render(p.reductionLine(w)))
@@ -253,6 +262,9 @@ func (p panel) fxPath() string {
 		before = " → Delay " + on(fx.Delay.Enabled)
 	} else {
 		after = " → Delay " + on(fx.Delay.Enabled)
+	}
+	if fx.Tremolo.Enabled {
+		after += " → Tremolo"
 	}
 	if fx.Drive.Enabled {
 		before = " → Drive" + before

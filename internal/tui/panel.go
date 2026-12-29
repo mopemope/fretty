@@ -1212,7 +1212,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if p.canSwitchLiveFX() {
 				switch key {
-				case "alt+1", "alt+2", "alt+3", "alt+4":
+				case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5":
 					if !msg.IsRepeat {
 						p.switchLiveFX(key)
 					}
@@ -1263,7 +1263,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				switch key {
-				case "1", "2", "3", "4":
+				case "1", "2", "3", "4", "5":
 					if !msg.IsRepeat {
 						p.goPage(delayPage + int(key[0]-'1'))
 					}

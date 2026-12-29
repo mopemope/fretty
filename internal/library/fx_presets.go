@@ -17,6 +17,7 @@ type FXBank struct {
 }
 
 type FXNames struct {
+	Tremolo    string `json:"tremolo,omitzero"`
 	Drive      string `json:"drive,omitzero"`
 	Delay      string `json:"delay,omitzero"`
 	Compressor string `json:"compressor,omitzero"`
@@ -32,7 +33,8 @@ type fxFile struct {
 func (b FXBank) validate() error {
 	for i, slot := range b.Slots {
 		n := b.Names[i]
-		if n.Drive != "" && (!validLabel(n.Drive) || slot.Drive == (dsp.Drive{})) ||
+		if n.Tremolo != "" && (!validLabel(n.Tremolo) || slot.Tremolo == (dsp.Tremolo{})) ||
+			n.Drive != "" && (!validLabel(n.Drive) || slot.Drive == (dsp.Drive{})) ||
 			n.Delay != "" && (!validLabel(n.Delay) || slot.Delay == (dsp.Delay{})) ||
 			n.Compressor != "" && (!validLabel(n.Compressor) || slot.Compressor == (dsp.Compressor{})) ||
 			n.Chorus != "" && (!validLabel(n.Chorus) || slot.Chorus == (dsp.Chorus{})) {

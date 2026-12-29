@@ -285,6 +285,9 @@ func rigRoute(q config.Preset) []string {
 	if d := r.FX.Delay; d.Enabled && !d.Pre {
 		rows = append(rows, "→ Digital Delay (POST)")
 	}
+	if r.FX.Tremolo.Enabled {
+		rows = append(rows, "→ Tremolo")
+	}
 	m := r.Master
 	dc := ""
 	if m.DC {

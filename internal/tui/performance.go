@@ -178,8 +178,11 @@ func (p panel) performance(w int, header, footer, model, reason, detail string, 
 	if p.hasFXSource() && !p.controls.Bypassed() {
 		fx := p.stageSettings().FX
 		status := "[ Comp " + on(fx.Compressor.Enabled) + " ]   [ Chorus " + on(fx.Chorus.Enabled) + " ]   [ Delay " + on(fx.Delay.Enabled) + " ]"
-		if fx.Drive.Enabled {
+		if fx.Drive.Enabled || fx.Tremolo.Enabled {
 			status = fxStatus(fx)
+			if ansi.StringWidth(status) > w {
+				status = fxLights(fx)
+			}
 		}
 		body = append(body, status)
 	}

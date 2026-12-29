@@ -15,9 +15,10 @@ const (
 	compressorPage
 	chorusPage
 	drivePage
+	tremoloPage
 )
 
-var fxNames = [...]string{"Digital Delay", "Compressor", "Chorus", "Drive"}
+var fxNames = [...]string{"Digital Delay", "Compressor", "Chorus", "Drive", "Tremolo"}
 
 func (e editor) pageName() string {
 	if e.page >= delayPage {
@@ -54,6 +55,9 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 	defer func() {
 		if v.Delay != before.Delay {
 			f.Delay = v.Delay
+		}
+		if v.Tremolo != before.Tremolo {
+			f.Tremolo = v.Tremolo
 		}
 		if v.Drive != before.Drive {
 			f.Drive = v.Drive
@@ -120,6 +124,21 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 				return "Position  PRE"
 			}
 			return "Position  POST"
+		}
+	case tremoloPage:
+		a := &v.Tremolo
+		switch e.field {
+		case 0:
+			return toggle("Tremolo", &a.Enabled)
+		case 1:
+			if d != 0 {
+				a.Rate = max(.1, min(15, (math.Round(a.Rate*10)+float64(d))/10))
+			}
+			return fmt.Sprintf("Rate  %.2f Hz", a.Rate)
+		case 2:
+			return adjust("Depth", &a.Depth, 1, "%")
+		default:
+			return adjust("Shape", &a.Shape, 1, "%")
 		}
 	case drivePage:
 		a := &v.Drive
@@ -248,6 +267,8 @@ func (d *saveChanges) fxPage(e editor, name string, a, b dsp.FX) {
 			d.addFXValue(label, float64(a.Delay.Feedback)*100, float64(b.Delay.Feedback)*100, "%", 1)
 		case e.page == delayPage && field == 4:
 			d.addFXValue(label, float64(a.Delay.Mix)*100, float64(b.Delay.Mix)*100, "%", 1)
+		case e.page == tremoloPage && field == 1:
+			d.addFXValue(label, a.Tremolo.Rate, b.Tremolo.Rate, " Hz", 2)
 		case e.page == chorusPage && field == 1:
 			d.addFXValue(label, a.Chorus.Rate, b.Chorus.Rate, " Hz", 2)
 		case e.page == chorusPage && field == 3:

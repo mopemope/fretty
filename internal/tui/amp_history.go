@@ -195,6 +195,8 @@ func (a *ampState) changeLabel(b *ampState) string {
 		return "Digital Delay"
 	case x.FX.Compressor != y.FX.Compressor:
 		return "Compressor"
+	case x.FX.Tremolo != y.FX.Tremolo:
+		return "Tremolo"
 	case x.FX.Drive != y.FX.Drive:
 		return "Drive"
 	case x.FX.Chorus != y.FX.Chorus:

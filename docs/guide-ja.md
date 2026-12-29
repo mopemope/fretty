@@ -45,10 +45,10 @@
 1. **素材を選ぶ。** 通常の Amp で **Ctrl+F** を押すか、**o** で [My Tones](models.md#find-a-sound) を開いてから **/** を押します。検索を Enter で確定して一覧に戻り、選んだ音色を Enter で読み込みます。音が変わったらミュート状態とレベルを再確認します。
 2. **音量と音質を調整する。** ↑/↓ で INPUT または OUTPUT、**1〜5** で Gate、GAIN、Bass、Middle、Treble を選び、←/→ で調整します。Gate は **1** → Enter でオン・オフを切り替えます。**a** は [Gain A/B](amp.md#gain-ab)、**z** は[保存前の変更と元の音の比較](amp.md#compare-the-whole-tone)、**Shift+P** と **Shift+R** は [Presence と Resonance](amp.md#presence-and-resonance) です。[Gate の自動測定](playing.md#set-gate-from-your-playing)は **Ctrl+L** です。
 3. **経路を変える。** 対応する Amp では **p** でペダル、**n** でアンプ、**c** でキャビネットを選択。INPUT／OUTPUT で Enter を押すと [Chain](amp.md#chain)、**x** で各段の [Mix](amp.md#mix) を調整できます。**6 / 7 / 8** は順にペダル・アンプ・キャビネットのオンとオフを切り替えます。**b** は一時的な全体バイパスです。
-4. **FX を加える。** **F5** で [Delay・Compressor・Chorus・Drive](amp.md#digital-delay-compressor-and-chorus) を順に編集。編集画面では **a** でそのエフェクトの A/B を比較し、ミュート中に **f** で[プリセット](amp.md#fx-presets)を選べます。**4 Drive** はアンプ前の歪みです。Gain で歪み、Tone で高域、Level で音量、Mix で原音との比率を調整します。**Shift+B** はペダルボード、**Shift+T** はタップテンポです。
+4. **FX を加える。** **F5** で [Delay・Compressor・Chorus・Drive・Tremolo](amp.md#digital-delay-compressor-and-chorus) を順に編集。編集画面では **a** でそのエフェクトの A/B を比較し、ミュート中に **f** で[プリセット](amp.md#fx-presets)を選べます。**4 Drive** はアンプ前の歪みです。Gain で歪み、Tone で高域、Level で音量、Mix で原音との比率を調整します。**5 Tremolo** は左右の音量を同時に揺らします。Rate で速さ、Depth で深さ、Shape で波形を調整します。**Shift+B** はペダルボード、**Shift+T** はタップテンポです。
 5. **変更を残す。** Amp では **Ctrl+Z** で取り消し、**Ctrl+Y** でやり直し。保存済み Rig は **s** → ファイル名を確認 → **y** で上書き、**Shift+S** は別名保存です。単体 NAM からは **s** で [Rig として保存](amp.md#save-the-current-amp-sound-as-a-rig)します。元の NAM と IR は引き続き必要です。
 
-**録音を続けたまま FX を切り替える**には、全体バイパスを解除した Amp／Play で INPUT または OUTPUT を選び、**Alt+1〜4** を使います。F5 で編集画面を開くと録音が止まります。録音中・保存中はペダルボードを開けません。
+**録音を続けたまま FX を切り替える**には、全体バイパスを解除した Amp／Play で INPUT または OUTPUT を選び、**Alt+1〜5** を使います。F5 で編集画面を開くと録音が止まります。録音中・保存中はペダルボードを開けません。
 
 **反復と残響を調整する**には、F5 の Delay で **Damping** を上げると、繰り返すごとに高域が減衰します。POST と Keep Dry を併用する Rig は **Quick switch** をオンにすると、ライブ切替で最初の反復を待たずに原音へフェードできます。ライブ共通の残響は [機器設定](configuration.md#audio-settings) の `room_percent` で量、`room_decay_ms` で減衰時間、`room_pre_delay_ms` で残響が始まるまでの追加時間を調整します。
 
