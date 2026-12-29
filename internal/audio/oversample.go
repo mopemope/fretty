@@ -14,7 +14,7 @@ import (
 func prepareAtDelay(builder *dsp.RigBuilder, r *dsp.Rig, delay, factor int) (*dsp.Mono, error) {
 	m, err := builder.PrepareFactor(*r, factor)
 	if err == nil && m.OversampleDelay() != delay {
-		return nil, errors.New("NAM processing delay changed")
+		return nil, errors.New("Rig processing delay changed")
 	}
 	return m, err
 }
@@ -87,7 +87,7 @@ func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, mod
 		if err != nil {
 			return nil, unassessed, err
 		}
-		if probe.OversampleDelay() == 0 {
+		if probe.OversampleFactor() == 1 {
 			return fallback(unassessed)
 		}
 		probe.SetDelayTempo(bpm)

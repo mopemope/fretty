@@ -353,6 +353,7 @@ func (a *Resolver) resolve(ctx context.Context, s PlanSpec, base config.Preset, 
 	rig := &dsp.Rig{FX: fx.FX, Blocks: []dsp.Block{amp}, Gate: gate, Master: master}
 	if base.Rig != nil {
 		rig.FullScale = base.Rig.FullScale
+		rig.Drive2x = base.Rig.Drive2x
 		for i, old := range base.Rig.Blocks {
 			if old.SendCalibrated || old.Calibrate && i != 0 {
 				return zero, Unsupported

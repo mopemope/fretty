@@ -266,13 +266,16 @@ func serveStream(ctx context.Context, cfg config.Config, in *os.File, w io.Write
 	var report strings.Builder
 	if cfg.Oversample != "" {
 		if hasNAM(cfg.Preset) {
-			fmt.Fprintf(&report, "NAM %s (+%d samples)\n", mono.QualityLabel(), mono.OversampleDelay())
+			fmt.Fprintf(&report, "NAM %s (+%d samples)\n", mono.QualityLabel(), mono.OversampleDelay()-mono.DriveDelay())
 		} else {
 			report.WriteString("No NAM (oversampling unavailable)\n")
 		}
 	}
 	if cfg.Rig != nil {
 		fmt.Fprintf(&report, "Rig %q\n", cfg.Name)
+		if mono.DriveDelay() > 0 {
+			fmt.Fprintf(&report, "Drive 2x (+%d samples)\n", mono.DriveDelay())
+		}
 		for i, b := range cfg.Rig.Blocks {
 			adj := mono.Correction(i)
 			if b.Calibrate || b.Normalize || b.SendCalibrated {
@@ -293,7 +296,7 @@ func serveStream(ctx context.Context, cfg config.Config, in *os.File, w io.Write
 		defer join() // registered before s.close so callbacks finish first
 	}
 	if d != nil && d.live != nil {
-		d.live.Delay = mono.OversampleDelay()
+		d.live.Delay = mono.OversampleDelay() - mono.DriveDelay()
 		if cfg.Oversample == "4" || cfg.Oversample == "auto" {
 			d.live.Factor = mono.OversampleFactor()
 		}

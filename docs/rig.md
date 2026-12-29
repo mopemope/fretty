@@ -216,6 +216,7 @@ shape_percent = 30
 enabled = true
 gain_db = 12
 tone_hz = 5000
+tight_hz = 0 # wet pre-clip low cut, off or 60–180 Hz
 level_db = -12
 mix_percent = 100
 
@@ -226,6 +227,12 @@ depth_percent = 40
 width_percent = 0
 mix = 0.30
 ```
+
+### Drive quality
+
+In Library press **Shift+J** to toggle Drive 2× on the draft, then apply or save the Rig. In JSON or TOML set the top-level boolean `drive_2x` before the effect tables. The default is off. This oversamples the soft clipper independently of NAM quality. It costs more CPU and adds 48 samples (1 ms at 48 kHz), including with Drive disabled, Mix at zero or global bypass active. DI comparison and WAV export compensate the combined delay. Switching between Rigs of unequal latency requires a stopped change.
+
+The Drive editor's Tight setting is stored in FX presets and Scenes. It leaves the parallel dry signal untouched. Drive 2× belongs to the Rig and stays fixed across those edits.
 
 ### Credits in saved Rigs
 

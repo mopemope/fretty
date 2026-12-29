@@ -4,6 +4,7 @@ import "math"
 
 // Drive is a mono soft clipper ahead of the delay and Rig stages.
 type Drive struct {
+	TightHz int  `json:"tight_hz,omitzero"`
 	Enabled bool `json:"enabled"`
 	GainDB  int  `json:"gain_db"`
 	ToneHz  int  `json:"tone_hz"`
@@ -11,7 +12,10 @@ type Drive struct {
 	Mix     int  `json:"mix_percent"`
 }
 
-type driveParams struct{ gain, pole, level, mix float64 }
+type driveParams struct {
+	gain, pole, level, mix float64
+	tight                  biquad
+}
 
 func (d Drive) active() Drive {
 	if !d.Enabled || d.Mix == 0 {
@@ -61,12 +65,19 @@ func (m *Mono) ackLevelEdit(p *plan) {
 }
 
 func (d Drive) compile() driveParams {
-	return driveParams{linear(float64(d.GainDB)), math.Exp(-2 * math.Pi * float64(d.ToneHz) / 48000), linear(float64(d.LevelDB)), float64(d.Mix) / 100}
+	p := driveParams{gain: linear(float64(d.GainDB)), pole: math.Exp(-2 * math.Pi * float64(d.ToneHz) / 48000), level: linear(float64(d.LevelDB)), mix: float64(d.Mix) / 100}
+	if d.TightHz != 0 {
+		var f filters
+		// FX.Validate has checked the cutoff.
+		_ = f.add(Band{Enabled: true, Kind: "low_cut", Hz: float64(d.TightHz), Q: math.Sqrt(.5)})
+		p.tight = f.sections[0]
+	}
+	return p
 }
 
 func saturate(v float64) float64 { return v / math.Sqrt(1+v*v) }
 
-// Transfer is the steady-state graph, after the tone filter has settled.
+// Transfer plots the clipping curve, excluding frequency-dependent filters.
 func (d Drive) Transfer(x float64) float64 {
 	p := d.compile()
 	return x + p.mix*(p.level*saturate(x*p.gain)-x)
@@ -75,14 +86,44 @@ func (d Drive) Transfer(x float64) float64 {
 type driveVoice struct {
 	params   driveParams
 	filtered float64
+	z        [2]float64
 }
 
 func (v *driveVoice) sample(x float64) float64 {
-	p := v.params
+	p := &v.params
 	if p.mix == 0 {
 		return x
 	}
-	wet := saturate(x*p.gain) * p.level
+	return v.blend(x, saturate(v.pre(x)*p.gain)*p.level)
+}
+
+// Carry the high-pass history across edits. For a settled DC input
+// the two states are -b0*x and b0*x, even when the cutoff changes.
+func (v *driveVoice) follow(old *driveVoice) bool {
+	if old.params.tight.b0 == 0 || v.params.tight.b0 == 0 {
+		return false
+	}
+	k := v.params.tight.b0 / old.params.tight.b0
+	v.z = [2]float64{k * old.z[0], k * old.z[1]}
+	return true
+}
+
+func (v *driveVoice) pre(x float64) float64 {
+	p := &v.params.tight
+	if p.b0 == 0 {
+		return x
+	}
+	if x == 0 && math.Abs(v.z[0]) < 1e-30 && math.Abs(v.z[1]) < 1e-30 {
+		v.z = [2]float64{}
+		return 0
+	}
+	y := p.b0*x + v.z[0]
+	v.z[0], v.z[1] = p.b1*x-p.a1*y+v.z[1], p.b2*x-p.a2*y
+	return y
+}
+
+func (v *driveVoice) blend(x, wet float64) float64 {
+	p := &v.params
 	v.filtered = wet + p.pole*(v.filtered-wet)
 	if math.Abs(v.filtered) < 1e-20 {
 		v.filtered = 0
@@ -112,13 +153,16 @@ func (s *driveState) process(x []float32, p driveParams, enabled, live bool) {
 		if s.remaining == 0 {
 			if s.current.params != p {
 				s.next = driveVoice{params: p}
+				s.next.follow(&s.current)
 				s.remaining = fadeSamples
 			} else {
 				if p.mix == 0 {
 					return
 				}
-				x[i] = float32(s.current.sample(float64(v)))
-				continue
+				for j := i; j < len(x); j++ {
+					x[j] = float32(s.current.sample(float64(x[j])))
+				}
+				return
 			}
 		}
 		a, b := s.current.sample(float64(v)), s.next.sample(float64(v))
