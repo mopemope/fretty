@@ -11,10 +11,11 @@ import (
 )
 
 type guideRequest struct {
-	Style string `json:"style,omitempty"`
-	Query string `json:"query"`
-	Amp   *Ref   `json:"amp"`
-	Cab   *Ref   `json:"cab"`
+	Target *Target `json:"target,omitempty"`
+	Style  string  `json:"style,omitempty"`
+	Query  string  `json:"query"`
+	Amp    *Ref    `json:"amp"`
+	Cab    *Ref    `json:"cab"`
 }
 
 // GuideResult extends guide and discovery replies.
@@ -30,6 +31,9 @@ type GuideResult struct {
 var digestPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 
 func (q guideRequest) valid() bool {
+	if q.Target != nil && (!q.Target.valid() || q.Style != "" && q.Style != q.Target.Style) {
+		return false
+	}
 	if _, ok := styles[q.Style]; q.Style != "" && !ok {
 		return false
 	}
@@ -67,6 +71,10 @@ func guide(ctx context.Context, data []byte, prepare bool) Result {
 	if Decode(data, &q) != nil || !q.valid() {
 		return InvalidRequest("guide")
 	}
+	if q.Target != nil {
+		q.Target.defaults()
+		q.Style = q.Target.Style
+	}
 	kind := "nam"
 	if q.Cab != nil {
 		kind = ""
@@ -99,7 +107,11 @@ func guide(ctx context.Context, data []byte, prepare bool) Result {
 		// Reorder this call's private snapshot before query relevance is
 		// applied. Keep exact-name selection and ambiguity checks intact.
 		t := Target{Style: q.Style}
-		t.defaults()
+		if q.Target != nil {
+			t = *q.Target
+		} else {
+			t.defaults()
+		}
 		order := t.shortlist(ctx, c, cfg.Audio)
 		if ctx.Err() != nil {
 			return guideError(cancelled, "retry", "Request cancelled.")
@@ -160,16 +172,16 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 		return guidance(Missing.Error(), "select_cab", "Search local IRs with tone_search and confirm a cabinet IR, or add one manually.")
 	}
 	base := PlanSpec{Version: 1, Amp: amp, Cab: q.Cab}
+	if q.Target != nil {
+		return q.Target.guide(ctx, &a, base, prepare)
+	}
 	specs := comparison(base, q.Style)
 	if prepare {
 		return a.evaluate(ctx, specs)
 	}
 	plan, _ := a.resolvePlans(ctx, specs)
-	if plan.Code == Changed.Error() {
-		return reselect()
-	}
 	if plan.Code != "ok" {
-		return guidance(plan.Code, "check_assets", "Check model and cabinet compatibility before comparing.")
+		return guidePlanError(plan.Code)
 	}
 	r := guidance("ready", "evaluate", "Compare the original, bass cut and treble cut offline using only plan_result.")
 	if q.Style != "" {
@@ -177,6 +189,17 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 	}
 	r.PlanResult = &plan
 	return r
+}
+
+func guidePlanError(code string) Result {
+	switch code {
+	case Changed.Error():
+		return reselect()
+	case cancelled.Error():
+		return guideError(cancelled, "retry", "Request cancelled.")
+	default:
+		return guidance(code, "check_assets", "Check model and cabinet compatibility before comparing.")
+	}
 }
 
 func broaden() Result {

@@ -27,6 +27,7 @@ type Features struct {
 }
 
 type Profile struct {
+	TruePeak float64  `json:"true_peak"`
 	Asset    Asset    `json:"asset"`
 	Features Features `json:"features"`
 	Clips    int      `json:"clip_samples"`
@@ -125,7 +126,7 @@ func measureNAM(ctx context.Context, e library.Entry, audio config.Audio) (Profi
 	if err != nil {
 		return Profile{}, err
 	}
-	p := Profile{Asset: asset, Features: v}
+	p := Profile{Asset: asset, Features: v, TruePeak: monoTruePeak(wet)}
 	for _, x := range wet {
 		if x >= 1 || x <= -1 {
 			p.Clips++

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -92,6 +93,11 @@ func TestBoundary(t *testing.T) {
 				for j, tool := range r.Result.Tools {
 					if tool.Name != "tone_prepare" && tool.Name != "tone_stage" && (tool.Annotations["readOnlyHint"] != true || tool.Annotations["openWorldHint"] != false) {
 						t.Fatal(tool)
+					}
+					if tool.Name == "tone_guide" || tool.Name == "tone_prepare" {
+						if !reflect.DeepEqual(tool.Input["properties"].(object)["target"], r.Result.Tools[slices.Index(want, "tone_target")].Input) {
+							t.Fatal("missing target schema", tool.Name)
+						}
 					}
 					if tool.Name == "tone_guide" {
 						condition := object{"required": []any{"cab"}}
