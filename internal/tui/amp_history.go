@@ -80,6 +80,11 @@ func (a *ampState) raisesGain(b *ampState) bool {
 		}
 		return c.Makeup
 	}
+	xDrive, yDrive := a.edit.FX.Drive, b.edit.FX.Drive
+	// Clipping, filtering and dry blend make the peak change signal-dependent.
+	if xDrive != yDrive && (xDrive.Enabled || yDrive.Enabled) {
+		return true
+	}
 	if makeup(b.edit.FX.Compressor) > makeup(a.edit.FX.Compressor)+1 {
 		return true
 	}
@@ -190,6 +195,8 @@ func (a *ampState) changeLabel(b *ampState) string {
 		return "Digital Delay"
 	case x.FX.Compressor != y.FX.Compressor:
 		return "Compressor"
+	case x.FX.Drive != y.FX.Drive:
+		return "Drive"
 	case x.FX.Chorus != y.FX.Chorus:
 		return "Chorus"
 	case x.Pitch != y.Pitch:

@@ -153,6 +153,9 @@ func soundKey(r *dsp.Rig) [32]byte {
 	d := fx.Delay
 	fmt.Fprintf(h, "{%v %v {%t %d %s %v %v %t %t %t}} %v %v %v\n", fx.Compressor, fx.Chorus,
 		d.Enabled, d.TimeMS, d.Sync, d.Feedback, d.Mix, d.Pre, d.KeepDry, d.Trails, r.Pitch, gate, r.Master)
+	if fx.Drive != (dsp.FX{}).WithDefaults().Drive {
+		fmt.Fprintf(h, "drive %v\n", fx.Drive)
+	}
 	if d.QuickSwitch || d.Damping != 0 {
 		fmt.Fprintf(h, "delay %t %d\n", d.QuickSwitch, d.Damping)
 	}

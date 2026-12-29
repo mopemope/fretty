@@ -315,7 +315,7 @@ func (p panel) renderEdit(w int) (stage, summary, detail, keys string) {
 		}
 	} else {
 		stage = p.fxComparisonLine(w, v.FX)
-		const switches = "F5 Next  1–3 FX  Space On/Off  "
+		const switches = "F5 Next  1–4 FX  Space On/Off  "
 		short, full := "↑↓", "↑↓ Select"
 		numbers := ""
 		if !e.syncedTime(v.FX) {

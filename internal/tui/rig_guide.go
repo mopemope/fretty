@@ -213,6 +213,9 @@ func rigRoute(q config.Preset) []string {
 	if r.FX.Compressor.Enabled {
 		rows = append(rows, "→ Compressor")
 	}
+	if r.FX.Drive.Enabled {
+		rows = append(rows, "→ Drive")
+	}
 	if d := r.FX.Delay; d.Enabled && d.Pre {
 		rows = append(rows, "→ Digital Delay (PRE)")
 	}

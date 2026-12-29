@@ -10,13 +10,14 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
-// Each slot has three independent groups. The zero group is an empty preset.
+// Each slot has independent groups. The zero group is an empty preset.
 type FXBank struct {
 	Slots [6]dsp.FX
 	Names [6]FXNames
 }
 
 type FXNames struct {
+	Drive      string `json:"drive,omitzero"`
 	Delay      string `json:"delay,omitzero"`
 	Compressor string `json:"compressor,omitzero"`
 	Chorus     string `json:"chorus,omitzero"`
@@ -31,7 +32,8 @@ type fxFile struct {
 func (b FXBank) validate() error {
 	for i, slot := range b.Slots {
 		n := b.Names[i]
-		if n.Delay != "" && (!validLabel(n.Delay) || slot.Delay == (dsp.Delay{})) ||
+		if n.Drive != "" && (!validLabel(n.Drive) || slot.Drive == (dsp.Drive{})) ||
+			n.Delay != "" && (!validLabel(n.Delay) || slot.Delay == (dsp.Delay{})) ||
 			n.Compressor != "" && (!validLabel(n.Compressor) || slot.Compressor == (dsp.Compressor{})) ||
 			n.Chorus != "" && (!validLabel(n.Chorus) || slot.Chorus == (dsp.Chorus{})) {
 			return errors.New("invalid FX preset name")

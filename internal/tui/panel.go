@@ -1212,7 +1212,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if p.canSwitchLiveFX() {
 				switch key {
-				case "alt+1", "alt+2", "alt+3":
+				case "alt+1", "alt+2", "alt+3", "alt+4":
 					if !msg.IsRepeat {
 						p.switchLiveFX(key)
 					}
@@ -1253,8 +1253,17 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return p, nil
 			}
 			if p.page >= delayPage && p.canEditFX() {
+				if p.page == drivePage && !p.muted {
+					enabled := p.stageSettings().FX.Drive.Enabled
+					if key == "space" || key == " " || p.field == 0 && (key == "left" && enabled || key == "right" && !enabled) {
+						if !msg.IsRepeat {
+							p.switchFX(p.page-delayPage, key, key)
+						}
+						return p, nil
+					}
+				}
 				switch key {
-				case "1", "2", "3":
+				case "1", "2", "3", "4":
 					if !msg.IsRepeat {
 						p.goPage(delayPage + int(key[0]-'1'))
 					}

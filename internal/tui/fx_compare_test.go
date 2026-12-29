@@ -44,7 +44,7 @@ func TestFXCompare(t *testing.T) {
 		}
 		showKeys(&p, 'a', 'f', tea.KeyRight, '1', tea.KeyEnter)
 		panelView(t, p, "Slapback", "FX A [B]")
-		showKeys(&p, tea.KeyF5, tea.KeySpace, 'a', tea.KeySpace, tea.KeyF5, tea.KeySpace, tea.KeyF5, 'a')
+		showKeys(&p, tea.KeyF5, tea.KeySpace, 'a', tea.KeySpace, tea.KeyF5, tea.KeySpace, '1', 'a')
 		panelView(t, p, "FX [A] B", "Rock Solo")
 		f := p.stageSettings().FX
 		if f.Delay.TimeMS != 380 || !f.Chorus.Enabled || f.Compressor.Enabled || !p.pairs[1].b || p.savedGainMemory() != gains || !p.muted {
@@ -115,7 +115,7 @@ func TestFXPresetUndo(t *testing.T) {
 	for _, p := range []panel{newDemo(), dirtyAmp(t)} {
 		p.width, p.height = 38, 10
 		showKeys(&p, tea.KeyF5, tea.KeySpace, 'f', '3', 'n', 'D', tea.KeyEnter, tea.KeyEnter)
-		showKeys(&p, tea.KeyF5, 'f', '3', 'n', 'C', tea.KeyEnter, tea.KeyEsc, tea.KeyF5, tea.KeyF5)
+		showKeys(&p, tea.KeyF5, 'f', '3', 'n', 'C', tea.KeyEnter, tea.KeyEsc, '1')
 		original := *p.fxBank
 		showKeys(&p, tea.KeySpace)
 		panelView(t, p, "D *")
@@ -203,7 +203,7 @@ func TestFXPresetUndoScopeAndLimit(t *testing.T) {
 	showKeys(&p, tea.KeyF5, 'f')
 	sendHistoryKey(&p, 'z')
 	panelView(t, p, "No overwrite or delete")
-	showKeys(&p, tea.KeyEsc, tea.KeyF5, tea.KeyF5, 'f', '2', 's', 'f', '2', tea.KeyDelete, 'y')
+	showKeys(&p, tea.KeyEsc, '1', 'f', '2', 's', 'f', '2', tea.KeyDelete, 'y')
 	// Reusing slot 2 must not restore the deleted preset over its replacement.
 	showKeys(&p, 'n', 'R', tea.KeyEnter)
 	sendHistoryKey(&p, 'z')

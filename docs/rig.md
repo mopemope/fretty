@@ -182,7 +182,7 @@ After [hardware checks](../README.md#play-through-your-own-hardware), run `bin/f
 
 ### Optional FX
 
-Add any of these tables to a schema 1 Rig. Omit unused tables. In JSON the same fields go under the top-level `fx` object. Keep `time_ms` when using Sync. Omit `sync` or set it to an empty string for manual timing. Mix and feedback use fractions. See [Amp](amp.md#digital-delay-compressor-and-chorus) for ranges and controls.
+Add any of these tables to a schema 1 Rig. Omit unused tables. In JSON the same fields go under the top-level `fx` object. Keep `time_ms` when using Sync. Omit `sync` or set it to an empty string for manual timing. Delay and Chorus use fractions for `mix` and Delay uses a fraction for `feedback`. Drive uses an integer `mix_percent` from 0 to 100. See [Amp](amp.md#digital-delay-compressor-and-chorus) for ranges and controls.
 
 ```toml
 [fx.delay]
@@ -205,6 +205,13 @@ attack_ms = 10
 release_ms = 120
 smooth = false # optional extra smoothing of gain reduction
 makeup_db = 0
+
+[fx.drive]
+enabled = true
+gain_db = 12
+tone_hz = 5000
+level_db = -12
+mix_percent = 100
 
 [fx.chorus]
 enabled = true

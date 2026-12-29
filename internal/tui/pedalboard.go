@@ -17,9 +17,9 @@ func (p *panel) pedalboardKey(key string, repeat bool) bool {
 		return true
 	}
 	switch key {
-	case "1", "2", "3", "left", "right", "up", "down", "tab", "shift+tab", "f5", "shift+f5":
+	case "1", "2", "3", "4", "left", "right", "up", "down", "tab", "shift+tab", "f5", "shift+f5":
 		switch key {
-		case "1", "2", "3":
+		case "1", "2", "3", "4":
 			p.goPage(delayPage + int(key[0]-'1'))
 		case "left", "up", "shift+tab", "shift+f5":
 			p.nextFX(-1)
@@ -47,7 +47,9 @@ func (p panel) pedalboardRows(w int, header, footer, reason string) []string {
 	if w >= 60 && p.height >= 12 {
 		rows = append(rows, p.fxCards(w, f)...)
 	} else {
-		for i, name := range []string{"Delay", "Comp", "Chorus"} {
+		for col := range 3 {
+			i := p.firstCard() + col
+			name := [len(fxNames)]string{"Delay", "Comp", "Chorus", "Drive"}[i]
 			e := editor{page: delayPage + i}
 			mark := " "
 			if p.page == e.page {
@@ -90,5 +92,5 @@ func (p panel) pedalboardRows(w int, header, footer, reason string) []string {
 	return append(rows, accent.Render(ansi.Truncate(detail, w, "…")),
 		p.meterRow("PRE", p.current.Input, p.held.Input, w),
 		p.meterRow("POST", p.current.Output, p.held.Output, w),
-		ansi.Truncate(reason, w, "…"), "1–3 Select  Space On/Off  Enter Edit", strong.Render(footer))
+		ansi.Truncate(reason, w, "…"), "1–4 Select  Space On/Off  Enter Edit", strong.Render(footer))
 }

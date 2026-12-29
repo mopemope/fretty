@@ -27,6 +27,10 @@ func (f *Effects) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &groups); err != nil {
 		return err
 	}
+	// Keep this version's allowlist aligned with the advertised MCP schema.
+	if _, ok := groups["drive"]; ok {
+		return Invalid
+	}
 	if (groups["delay"] != nil && (!v.Delay.Enabled || groups["delay"]["sync"] == "")) ||
 		(groups["compressor"] != nil && (!v.Compressor.Enabled || groups["compressor"]["threshold_db"] == nil)) ||
 		(groups["chorus"] != nil && (!v.Chorus.Enabled || groups["chorus"]["depth_percent"] == nil)) ||
@@ -56,7 +60,7 @@ func (s PlanSpec) validEffects() bool {
 		return s.FX == nil
 	}
 	f := s.effects()
-	if f == (Effects{}) || f.FX.Validate() != nil || s.Style != "" || s.Variant != "" {
+	if f == (Effects{}) || f.FX.Validate() != nil || f.Drive != (dsp.Drive{}) || s.Style != "" || s.Variant != "" {
 		return false
 	}
 	if c := f.Compressor; c != (dsp.Compressor{}) && !c.Enabled {

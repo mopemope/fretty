@@ -14,9 +14,10 @@ const (
 	delayPage = menuLibrary + 1 + iota
 	compressorPage
 	chorusPage
+	drivePage
 )
 
-var fxNames = [...]string{"Digital Delay", "Compressor", "Chorus"}
+var fxNames = [...]string{"Digital Delay", "Compressor", "Chorus", "Drive"}
 
 func (e editor) pageName() string {
 	if e.page >= delayPage {
@@ -53,6 +54,9 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 	defer func() {
 		if v.Delay != before.Delay {
 			f.Delay = v.Delay
+		}
+		if v.Drive != before.Drive {
+			f.Drive = v.Drive
 		}
 		if v.Chorus != before.Chorus {
 			f.Chorus = v.Chorus
@@ -116,6 +120,21 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 				return "Position  PRE"
 			}
 			return "Position  POST"
+		}
+	case drivePage:
+		a := &v.Drive
+		switch e.field {
+		case 0:
+			return toggle("Drive", &a.Enabled)
+		case 1:
+			return adjust("Gain", &a.GainDB, 1, " dB")
+		case 2:
+			a.ToneHz = max(500, min(16000, a.ToneHz+d*100))
+			return fmt.Sprintf("Tone  %d Hz", a.ToneHz)
+		case 3:
+			return adjust("Level", &a.LevelDB, 1, " dB")
+		default:
+			return adjust("Mix", &a.Mix, 1, "%")
 		}
 	case compressorPage:
 		c := &v.Compressor
