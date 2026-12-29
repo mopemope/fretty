@@ -14,7 +14,9 @@ Cab and unspecified IRs with at least 384 samples per channel can use the same p
 
 Room and Reverb have first priority within the 8 MiB per-Rig budget for partitioned processing. The Rig then considers Cabs of 512 samples or more, followed by those with 384–511 samples, in stage order within each group. If a Cab stage does not fit, it keeps direct convolution. A mono IR after a stereo merge needs two independent histories.
 
-For Room or Reverb at 16,384 samples or more, the first three FFT partitions cover samples 128–511. The remaining partitions use 512-sample hops. Both sizes spread the sums over 64-frame chunks. Each stereo pair uses the same layout. If the extra buffers exceed the remaining budget after reserving all rooms, the stage keeps 128-sample hops throughout.
+For Room or Reverb at 16,384 samples or more, late partitions normally use 512-sample hops. With two processing channels and at least 65,536 samples per channel, they use 1,024-sample hops when memory permits. The right channel starts its late FFT with 512 silent samples already in the work buffer. This alternates the late transforms between channels every 512 samples without shifting either output. Reset restores that schedule.
+
+The first 128 samples stay direct. Smaller 128-sample partitions cover the rest of the first late hop. All FFT sums are spread over 64-frame chunks. If the extra storage for the pair does not fit after reserving the original Room and Cab layouts, the stage falls back to 512-sample late hops or uniform 128-sample hops.
 
 On amd64 with AVX2, the FFT tail multiplies and accumulates two complex bins at a time. The portable Go version uses the same partition order. [TestSpectrumSum](../internal/dsp/room_test.go) checks agreement, including the final unpaired bin.
 

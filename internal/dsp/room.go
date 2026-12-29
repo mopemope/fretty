@@ -10,9 +10,11 @@ const (
 	partitionBudget = 8 << 20
 	hop             = 128
 	fftSize         = 2 * hop
-	lateOrder       = 10
-	lateHop         = 1 << (lateOrder - 1)
+	lateOrder       = 11
+	lateHop         = 512
+	maxLateHop      = 1 << (lateOrder - 1)
 	longRoom        = 16384
+	longStereoRoom  = 65536
 )
 
 // The direct first hop buys time to compute each next hop of the tail.
@@ -22,6 +24,7 @@ type fftTail struct {
 	work, partial               []complex128
 	output, overlap             []float64
 	offset, write, valid, count int
+	phase                       int
 	late                        *fftTail
 }
 
@@ -31,51 +34,80 @@ func partitionBytes(n int) int {
 	return 16<<10 + 4*n + ((n-1)/hop)*2*(hop+1)*16
 }
 
-// The two sets of work, partial, output and overlap buffers take just
-// over 40 KiB. Allow another 4 KiB for the direct history and headers.
-// Count the last, possibly padded partition at its full size.
-func lateExtra(n int) int {
-	bins := (lateHop/hop-1)*(hop+1) + ((n-1)/lateHop)*(lateHop+1)
-	return (44 << 10) + 4*n + bins*2*16 - partitionBytes(n)
+// Work, partial, output and overlap take 64 bytes per hop sample,
+// plus one complex bin per tail. Allow 4 KiB for those bins, direct
+// history and headers. Charge the final padded partition in full.
+func lateExtra(n, size int) int {
+	bins := (size/hop-1)*(hop+1) + ((n-1)/size)*(size+1)
+	return (4 << 10) + (hop+size)*64 + 4*n + bins*2*16 - partitionBytes(n)
 }
 
-func (c *chain) partitionRooms(blocks []Block, remaining int) int {
-	// Keep the uniform layout as a fallback for tightly packed Rigs.
+// Reserve the original Room and Cab layouts first. A larger stereo
+// transform must never push a Cab back to direct convolution.
+func (c *chain) partitionIRs(blocks []Block, remaining int) int {
+	type roomPlan struct {
+		stage *stage
+		size  int
+	}
+	var rooms []roomPlan
 	for i, b := range blocks {
 		if b.Kind != "ir" || b.irLimit() != maxRoomTaps {
 			continue
 		}
 		s := &c.stages[i]
-		cost := lateExtra(len(s.ir.taps))
+		n, channels := len(s.ir.taps), 1
 		if s.second != nil {
-			cost *= 2
+			channels = 2
 		}
-		large := len(s.ir.taps) >= longRoom && cost <= remaining
-		if large {
+		size := 0
+		if cost := channels * lateExtra(n, lateHop); n >= longRoom && cost <= remaining {
+			size = lateHop
 			remaining -= cost
 		}
-		s.ir = partitionIR(s.ir.taps, large)
+		rooms = append(rooms, roomPlan{s, size})
+	}
+	// Room placeholders have length zero until built below.
+	remaining = c.partitionCabs(remaining)
+	for _, plan := range rooms {
+		s, size, phase := plan.stage, plan.size, 0
+		if n := len(s.ir.taps); s.second != nil && n >= longStereoRoom && size == lateHop {
+			extra := 2 * (lateExtra(n, maxLateHop) - lateExtra(n, lateHop))
+			if extra <= remaining {
+				// Stagger only the late FFT boundaries, never the signal.
+				size, phase = maxLateHop, maxLateHop/2
+				remaining -= extra
+			}
+		}
+		s.ir = partitionIR(s.ir.taps, size, 0)
 		if s.second != nil {
-			s.second.ir = partitionIR(s.second.ir.taps, large)
+			s.second.ir = partitionIR(s.second.ir.taps, size, phase)
 		}
 	}
 	return remaining
 }
 
 func newPartitioned(taps []float32) *fir {
-	return partitionIR(taps, len(taps) >= longRoom)
+	if len(taps) >= longRoom {
+		return partitionIR(taps, lateHop, 0)
+	}
+	return partitionIR(taps, 0, 0)
 }
 
-func partitionIR(taps []float32, large bool) *fir {
+func partitionIR(taps []float32, size, phase int) *fir {
 	if len(taps) <= hop {
 		return newFIR(taps)
 	}
 	f := newFIR(taps[:hop])
 	f.length = len(taps)
-	if large {
+	if size != 0 {
 		// Each tail starts exactly one of its own hops after sample zero.
-		f.tail = newTail(taps[:lateHop], hop)
-		f.tail.late = newTail(taps, lateHop)
+		f.tail = newTail(taps[:size], hop)
+		r := newTail(taps, size)
+		r.phase, r.offset = phase, phase
+		// Kernel preparation leaves scratch dirty. The first partial
+		// hop starts with an implicit silent prefix.
+		clear(r.work[:phase])
+		f.tail.late = r
 	} else {
 		f.tail = newTail(taps, hop)
 	}
@@ -117,7 +149,7 @@ func (r *fftTail) push(input float32) float64 {
 	r.work[r.offset] = complex(float64(input), 0)
 	r.offset++
 	// Only partition zero needs the pending input. Spread completed
-	// partitions evenly across 64-frame chunks in either hop size.
+	// partitions evenly across 64-frame chunks at every hop size.
 	const chunk = hop / 2
 	if r.offset%chunk == 0 {
 		if r.offset == chunk {
@@ -187,17 +219,21 @@ func (f *fir) reset() {
 	clear(f.history)
 	f.pos = 0
 	for r := f.tail; r != nil; r = r.late {
-		// Invalidate the large ring in constant time. Both work and partial
-		// are overwritten before use, even after an incomplete hop.
-		r.offset, r.valid = 0, 0
+		// Invalidate the ring without walking it. A staggered tail
+		// skips the usual scratch initialization at the start of a hop.
+		r.offset, r.valid = r.phase, 0
+		if r.phase != 0 {
+			clear(r.work[:r.phase])
+			clear(r.partial)
+		}
 		clear(r.output)
 		clear(r.overlap)
 	}
 }
 
-var roots = func() (w [lateHop]complex128) {
+var roots = func() (w [maxLateHop]complex128) {
 	for i := range w {
-		s, c := math.Sincos(-2 * math.Pi * float64(i) / (2 * lateHop))
+		s, c := math.Sincos(-2 * math.Pi * float64(i) / (2 * maxLateHop))
 		w[i] = complex(c, s)
 	}
 	return
@@ -230,7 +266,7 @@ func transform(x []complex128, inverse bool) {
 	}
 	for half := 1; half < n; half *= 2 {
 		for j := 0; j < half; j++ {
-			w := roots[j*(lateHop/half)]
+			w := roots[j*(maxLateHop/half)]
 			if inverse {
 				w = complex(real(w), -imag(w))
 			}
@@ -245,12 +281,12 @@ func transform(x []complex128, inverse bool) {
 // Reserve Room/Reverb first, regardless of stage order. Auto alignment has
 // already copied the complete direct taps into its own probe. Upgrading a
 // Cab is optional, so a tight budget never invalidates a working Rig.
-func (c *chain) partitionCabs(remaining int) {
+func (c *chain) partitionCabs(remaining int) int {
 	// Shorter Cabs save less work. Keep the original allocation order
 	// for long Cabs before spending the remaining budget on shorter ones.
 	const minFFTTaps, priorityTaps = 384, 512
 	remaining = c.partitionCabRange(priorityTaps, maxTaps, remaining)
-	c.partitionCabRange(minFFTTaps, priorityTaps-1, remaining)
+	return c.partitionCabRange(minFFTTaps, priorityTaps-1, remaining)
 }
 
 func (c *chain) partitionCabRange(minLength, maxLength, remaining int) int {

@@ -428,8 +428,7 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 		}
 		c.mixer = mix.prepare(lag)
 	}
-	remaining = c.partitionRooms(r.Blocks, remaining)
-	c.partitionCabs(remaining)
+	c.partitionIRs(r.Blocks, remaining)
 	if first := r.Blocks[0]; first.Kind == "nam" && first.Branch == "" {
 		p.trim = initialTrim(mono.autoReference, first.Calibrate)
 	}
