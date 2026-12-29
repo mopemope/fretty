@@ -145,9 +145,12 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 	if gen%2 == 0 && change == nil {
 		backing = r.backing.Block()
 	}
+	if backing.Listening() {
+		clear(samples)
+	}
 	if tempo := backing.Tempo(); tempo.BPM100 != 0 {
 		ok, muted, rhythm = play.ProcessPracticeGuitar(samples, right, gen, tempo)
-	} else if change == nil && r.room == nil {
+	} else if change == nil && r.room == nil && !backing.Taking() {
 		ok, muted = play.ProcessStereoGeneration(samples, right, samples, gen)
 	} else {
 		ok, muted, rhythm = play.ProcessStereoGuitar(samples, right, samples, gen)
@@ -159,6 +162,9 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 			clear(right)
 			muted = true
 		}
+	}
+	if backing.Taking() && ok && !muted && !mono.Muted() {
+		backing.Capture(samples, right)
 	}
 	if r.room != nil {
 		dry := gen%2 != 0 || mono.Bypassed()
@@ -199,6 +205,11 @@ func (r *route) processBlock(out, in []byte, frames uint32, obs *fadeObservation
 		clear(out)
 		r.rejectRecording(capture)
 		return false, true
+	}
+	if (backing.Taking() || backing.Listening()) && (muted || mono.Muted() || !backing.Commit()) {
+		clear(out)
+		outputPeak = 0
+		muted = true
 	}
 	if change != nil {
 		interrupted := muted || mono.Muted() || change.next.Muted()

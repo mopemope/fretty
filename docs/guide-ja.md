@@ -72,6 +72,17 @@
 
 **Ctrl+P は画面で意味が変わります。** Library では検索履歴や最近の選択を消去する確認が開きます。**y** で確定すると元に戻せません。Esc でキャンセルできます。練習するときは実機入力の Amp／Play で押してください。
 
+### 練習した3周を聴き比べる
+
+[接続と音量の確認](../README.ja.md#ギターを鳴らす)を済ませてから **Ctrl+P** で Practice を開き、伴奏の A/B 区間を指定します。**m** でミュートします。加速中なら **g** を押して +0% に戻します。現在の速度で1周30秒以内にしてください。
+
+1. **v** で録音を準備します。区間と速度を確認し、**u** で録音を開始します。カウントインは最初の1回だけです。
+2. 3周で自動的にミュートします。途中で **m** を押したりフォーカスを失ったりしても、弾き終えた周は残ります。
+3. **1 / 2 / 3** で周を選び、**Space** で1回だけ聴きます。伴奏、クリック、機器用 Room を除いた処理後のギターが対象です。再生中の入力音も混ざりません。
+4. ミュート中に **s** を押すと選択した周だけをステレオ PCM16 WAV に保存します。保存先は `fretty recording list` で確認できます。**Esc** で戻り、未保存の周を破棄する場合だけ **y** で確定します。
+
+[テイク比較](practice.md#compare-three-guitar-takes)の試聴用 −18 dB と端のフェードは保存に含めません。機器の往復遅延の補正や採点は行いません。アプリを終了すると未保存の周は消えます。
+
 ### 同じ演奏で音色を比べる
 
 **測定だけなら音声デバイスは開きません。** 端末で `fretty recording compare` を実行します。設定ファイルを指定する場合は `--config PATH` を付けます。
@@ -117,6 +128,8 @@ fretty rig render --dry ./take.di.wav --tail-ms 2000 --out ./lead.wav ./lead.tom
 
 - **本番中の切り替え**には、スキャン済みの Rig を `--rig … --library` で開きます。Amp の **F11** で [Rig スロット](rig.md#rig-slots)、**F12** で演奏画面、**F6** で [Show](performance.md) を開きます。Show の Tab でシーン、曲順、[MIDI Learn](midi.md#midi-learn) を切り替えます。ペダルの操作を登録するには、起動時に `--library` の後に `--midi DEVICE` を追加し、使用する ALSA RawMIDI 入力を指定します。
 - **事前点検**には `fretty show check --all` を使います。音量も調べるには末尾に `--sound` を追加します。機器は開きません。[切り替えが止まるとき](performance.md#when-a-song-switch-stops)
+- **曲間の切替予行**は `fretty show check --all --sound --transitions --wrap` で実行できます。最終曲から先頭への移動が不要なら `--wrap` を外します。シーンの呼び出し、要ミュート、再読込の候補、参照エラーを曲番号ごとに表示します。
+- **切替時の負荷**は `fretty show check --transitions --probe --oversample auto` で調べられます。[予行の結果](performance.md#rehearse-transitions-offline)には実際に適用した倍率を表示します。20 ms はフェード部分の長さで、選曲から音が出るまでの時間は本番の状況に左右されます。
 - **別のマシンへの移行**では、[Rig と参照素材](rig.md#move-rigs-to-another-machine)、[Show とスロット](performance.md#transfer-a-show)を分けて準備します。復元前に `--check` で内容を確認してください。
 - **音切れを調べる**ときは、対応する起動コマンドの末尾に `--diagnostics` と新しい出力先を指定します。演奏中に **Ctrl+O** で印を付け、終了後に `fretty diagnostics summary session.json` で[保存した診断結果](bench.md#saved-diagnostics)を読みます。v5/v6では各印の直前2秒を同じストリームに絞って表示します。末尾に `--before-ms 750` を付けると750ミリ秒に変更できます。処理時間の超過と開始間隔の伸びは別々の手掛かりです。印はキーを押した時刻なので、音切れの発生時刻や原因は断定できません。
 

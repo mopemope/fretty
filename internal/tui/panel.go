@@ -275,6 +275,10 @@ func (p *panel) mute(on bool) {
 	p.closeGateLearn()
 	if on {
 		if p.practicing() {
+			// Close the live gate before detaching a take that replaces live guitar.
+			if p.practice.takes != nil {
+				p.controls.SetMuted(true)
+			}
 			p.practice.stop()
 		}
 		p.resumeBeat = p.resumeBeat || p.clicking
@@ -344,6 +348,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.show != nil && p.show.check == msg.check {
 			p.show.check.results = msg.results
 		}
+		return p, nil
+	case practiceSaved:
+		p.practiceSaved(msg)
 		return p, nil
 	case practiceResult:
 		p.finishPractice(msg)
@@ -486,6 +493,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// View reads the audio clock directly. Never advance it on a UI timer.
 		return p, nil
 	case meterTick:
+		p.finishTakePlayback()
 		if !p.gapDeadline.IsZero() && time.Now().After(p.gapDeadline) {
 			p.gapDeadline = time.Time{}
 		}
@@ -603,7 +611,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.editNotice = ""
 			p.cancelToneLoad()
 			p.interruptMute("Window too small")
-			p.closePractice()
+			if !p.practicing() || p.practice.takes == nil {
+				p.closePractice()
+			}
 		}
 	case tea.FocusMsg:
 		p.blurred = false
@@ -623,7 +633,9 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.stopRecording()
 		} else {
 			p.interruptMute("Focus lost")
-			p.closePractice()
+			if !p.practicing() || p.practice.takes == nil {
+				p.closePractice()
+			}
 		}
 		p.rhythm = nil
 		p.closeFXMenu()

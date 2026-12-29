@@ -15,6 +15,7 @@ import (
 )
 
 type practicePanel struct {
+	takes                                    *practiceTakes
 	baseline                                 library.Practice
 	name                                     string
 	sections                                 library.Sections
@@ -35,6 +36,7 @@ type practicePanel struct {
 
 type practiceJob struct{ cancel context.CancelFunc }
 type practiceResult struct {
+	takes *practice.Takes
 	job   *practiceJob
 	track *practice.Track
 	saved *library.Practice
@@ -70,7 +72,17 @@ func (m *practicePanel) stop() {
 		m.job = nil
 	}
 	if status := m.player.Stop(); status.Speed != 0 {
-		m.frame = status.Frame
+		if m.takes == nil {
+			m.frame = status.Frame
+		}
+	}
+	if v := m.takes; v != nil {
+		v.plan = nil
+		v.playing = false
+		v.discard = false
+		if v.audio.Count() == 0 {
+			m.takes = nil
+		}
 	}
 }
 
@@ -125,6 +137,10 @@ func (p *panel) syncPracticeSong() {
 }
 
 func (p panel) beginPractice(load bool) tea.Cmd {
+	return p.preparePractice(load, false)
+}
+
+func (p panel) preparePractice(load, takes bool) tea.Cmd {
 	m := p.practice
 	ctx := p.scanCtx
 	if ctx == nil {
@@ -138,7 +154,9 @@ func (p panel) beginPractice(load bool) tea.Cmd {
 	return func() tea.Msg {
 		defer cancel()
 		v := practiceResult{job: job}
-		if load {
+		if takes {
+			v.plan, v.takes, v.err = track.PrepareTakes(ctx, settings)
+		} else if load {
 			v.track, v.err = practice.Open(ctx, path)
 			if v.err == nil && standalone {
 				v.saved, v.err = library.LoadPractice(v.track)
@@ -206,6 +224,12 @@ func (p *panel) finishPractice(v practiceResult) {
 		m.hint = v.err.Error()
 		return
 	}
+	if v.takes != nil {
+		if p.muted && p.controls.Muted() {
+			m.takes = &practiceTakes{audio: v.takes, plan: v.plan}
+		}
+		return
+	}
 	if v.plan != nil && !p.muted && !p.controls.Muted() {
 		m.player.Start(v.plan)
 	}
@@ -270,8 +294,12 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.heldEdit = ""
 	}
 	if k == "ctrl+c" {
+		p.mute(true)
 		p.closePractice()
 		return p.quitAmp()
+	}
+	if m.takes != nil {
+		return p.practiceTakeKey(k, msg.IsRepeat)
 	}
 	if m.typing {
 		switch k {
@@ -359,6 +387,12 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	s := &m.settings
 	switch k {
+	case "v":
+		if !p.muted || !p.controls.Muted() {
+			m.hint = "m Mute before arming"
+			break
+		}
+		return p, p.preparePractice(false, true)
 	case "ctrl+z", "ctrl+y":
 		p.restorePractice(k)
 	case "tab", "shift+tab":
@@ -588,6 +622,9 @@ func (p panel) practiceLines(w int, state string) []string {
 		title += " · " + song.Name
 	}
 	lines := []string{state + "  " + title}
+	if m.takes != nil {
+		return p.practiceTakeLines(state)
+	}
 	if m.typing {
 		if m.naming > 0 {
 			return append(lines, fmt.Sprintf("Section %d name", m.naming), m.input.view(m.path, w), m.hint, "Enter Add   Esc Cancel")
@@ -660,7 +697,7 @@ func (p panel) practiceLines(w int, state string) []string {
 		}
 		lines = append(lines, strings.Join(slots, "  ")+"  Del Clear", fmt.Sprintf("c Count h %s  g Step t %d%%  s Save", m.meter(), s.Goal()))
 	} else {
-		lines = append(lines, "←→ Seek  a b Mark  l Loop  Home A", "- + Speed   o Open   s Save")
+		lines = append(lines, "←→ Seek  a b Mark  l Loop  Home A", "- + Speed  o Open  s Save  v Takes")
 	}
 	if p.height >= 15 {
 		lines = append(lines, "Shift+←→ 0.1s   PgUp/PgDn 10s")

@@ -72,6 +72,21 @@ Read the integrated loudness (LUFS), true peak (dBTP) and clipped sample counts 
 
 **ERROR** flags a reference or processing failure, **SILENT** means both channels stayed silent, **CLIP** means a sample reached full scale and **PEAK** means only the interpolated peak exceeded full scale. Each gives exit status 1 after checking the remaining songs. Measurements cover the input duration at 1x with fresh processor state and no device room effect. Check live switching, effect tails and actual playing levels separately.
 
+### Rehearse transitions offline
+
+```sh
+fretty show check --all --sound --transitions --wrap
+fretty show check --transitions --probe --oversample auto
+```
+
+Use `--transitions` to check each adjacent pair of songs by number. Add `--wrap` to include the last song back to the first. The check uses the saved Show and opens no device. The default is 1× without a timing probe. With `--dir` alone it assumes 128 frames at 48 kHz. Supply the same `--file` as on stage to include your block size, input reference and room setting.
+
+- **Scene in place** uses a scene on the same pinned Rig and chain. **Mute before scene** warns that switching the automatic NAM input trim requires mute. Returning to the saved Rig sound without a scene requires a reload even for the same Rig.
+- **Reload** with matching factor and processing delay is a fade candidate. **Muted restart** means the delays or factors differ or the pair exceeded the measured budget. **Unavailable** indicates an error such as a broken reference. Check the song rows and repair the affected Rig or scene.
+- **prepare** measures the offline preparation of the destination, including single-Rig factor selection. **warmup** is input history in samples. Neither includes device restart time. The 20 ms fade is only the overlap after warmup.
+
+`--probe` runs an isolated CPU test with the live fade budget. Add `--oversample 1|2|4|auto` to match the live request. Reload and muted restart rows show the applied factors and additional delays in samples, including any fallback. The separate `--sound` level report stays at 1×. A probe may take time, varies with system load and never grants permission for a future switch. Live playback checks recording, unsaved edits, bypass and rhythm again. When rhythm must continue and a fade is unavailable the current Rig stays active.
+
 ## Transfer a Show
 
 These commands run offline. Use `fretty help show` to see the options. Select the same library you use for playing on each machine. For a custom config, use **`--file PATH`** with `show check` and **`--config PATH`** with `show backup` or `show restore`. On restore, `--file` names the backup. All three commands accept `--dir DIR` for a library override.

@@ -52,6 +52,18 @@ func (p *panel) toggleTake(di, pair bool) {
 		return
 	}
 	p.recLostFocus = false
+	dirs := p.recordingDirs()
+	if pair {
+		p.recorder.StartPair(dirs...)
+	} else if di {
+		p.recorder.StartDI(dirs...)
+	} else {
+		p.recorder.Start(dirs...)
+	}
+	p.refreshRecording()
+}
+
+func (p panel) recordingDirs() []string {
 	// A live Rig change can introduce assets outside the stream's initial roots.
 	var dirs []string
 	if p.browser != nil && p.rig != nil {
@@ -65,14 +77,7 @@ func (p *panel) toggleTake(di, pair bool) {
 			}
 		}
 	}
-	if pair {
-		p.recorder.StartPair(dirs...)
-	} else if di {
-		p.recorder.StartDI(dirs...)
-	} else {
-		p.recorder.Start(dirs...)
-	}
-	p.refreshRecording()
+	return dirs
 }
 
 func (p panel) recordingLines(w int) []string {

@@ -59,6 +59,8 @@ For playback or recording, repeat the [hardware checks](../README.md#every-time-
 |---|---|---|
 | Record a take | [**v** for stereo, **Shift+V** for dry DI, **Alt+V** for both](playing.md#recording) | Live input. Press **v** to stop and wait for saving. |
 | Find a take | `fretty recording list --limit 5` | The limit counts files, including each half of a Mix + DI pair. [Play a saved mix](playing.md#listen-to-a-saved-take) with `fretty recording play --file TAKE.wav` only after the output checks. |
+| Compare three guitar takes | **Ctrl+P** → A/B loop → **m** → **v** | [Practice takes](practice.md#compare-three-guitar-takes). Press **u** to record, then select and save individual laps. |
+| Rehearse setlist changes | `fretty show check --transitions --wrap` | [Offline transitions](performance.md#rehearse-transitions-offline). Add `--probe` for an isolated CPU test. |
 | Compare saved Rigs on a DI | `fretty recording compare` | [Offline picker](playing.md#choose-takes-and-rigs-in-one-session) until **p** or **e** requests playback. For a WAV by path, use [`rig compare --dry`](rig.md#compare-rigs-and-nam-oversampling) offline. |
 | Check two Cab branches | Library → **c** → **c** or **d** | [Compare mono levels and polarity](branch-mixer.md#check-mono-compatibility) with the riff or a selected DI. |
 | Export a DI through one Rig | `fretty rig render --dry DI.wav --tail-ms 2000 --out NEW.wav RIG` | [Offline stereo export](rig.md#render-a-di-to-wav). Omit `--out NEW.wav` for the report alone. |

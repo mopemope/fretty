@@ -420,3 +420,45 @@ func TestBudgetStrum(t *testing.T) {
 		}
 	}
 }
+
+func TestRehearse(t *testing.T) {
+	a := config.Audio{BlockFrames: 128, SampleRateHz: 48000}
+	spec := testRig(t, 1, 1)
+	ref := library.RigRef{File: "intro", Hash: "v1"}
+	s := library.SongCheck{Song: library.Song{Rig: ref, BPM: 90}, Preset: config.Preset{Rig: &spec}}
+	next := s
+	next.Rig.Hash = "v2"
+	next.Scene = 1
+	rows := Rehearse(t.Context(), []library.SongCheck{s, next}, a, nil, "1", false, true)
+	// This is an isolated timing probe. A busy runner may reject the fade.
+	if len(rows) != 1 || rows[0].Err != nil || rows[0].Factor != 1 || rows[0].NextFactor != 1 || rows[0].Reason != "admitted" && rows[0].Reason != "over_budget" {
+		t.Fatal(rows)
+	}
+	a.BlockFrames = 96
+	rows = Rehearse(t.Context(), []library.SongCheck{s, next}, a, nil, "auto", true, true)
+	if len(rows) != 2 || rows[0].Reason != "unassessed" || rows[1].Factor != 1 || rows[1].Delay != 0 || spec.Blocks[0].SHA256 != "" {
+		t.Fatal(rows)
+	}
+}
+
+func TestRehearseSceneTrim(t *testing.T) {
+	spec := dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", Mix: 1, File: t.TempDir() + "/trim.nam"}}}
+	data := []byte(`{"metadata":{"input_level_dbu":15},"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[1]}`)
+	if err := os.WriteFile(spec.Blocks[0].File, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	a := library.SongCheck{Song: library.Song{Rig: library.RigRef{File: "test", Hash: "v1"}, BPM: 120, Scene: 1}, Preset: config.Preset{Rig: &spec}}
+	b := a
+	b.Scene = 2
+	b.Preset = library.Clone(a.Preset)
+	b.Preset.Rig.Blocks[0].InDB = 1
+	for _, tc := range []struct {
+		ref    *float64
+		reason string
+	}{{new(11.), "mute_scene"}, {nil, "scene"}} {
+		rows := Rehearse(t.Context(), []library.SongCheck{a, b, b}, config.Audio{AutoNAMDBu: tc.ref}, nil, "1", true, false)
+		if len(rows) != 3 || rows[0].Reason != tc.reason || rows[1].Reason != "scene" || rows[2].Reason != tc.reason {
+			t.Fatal(rows)
+		}
+	}
+}

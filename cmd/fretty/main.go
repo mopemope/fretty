@@ -52,7 +52,7 @@ const usage = `Usage:
   fretty tone import FILE AUTHOR TONE3000_PAGE LICENSE
   fretty show backup [--config PATH] [--dir DIR] [--part show|slots] --out FILE
   fretty show restore [--config PATH] [--dir DIR] --file FILE (--check | --apply TOKEN)
-  fretty show check [--file PATH] [--dir DIR] [--all] [--sound [--dry WAV] [--full-scale-dbu N]]
+  fretty show check [--file PATH] [--dir DIR] [--all] [--sound [--dry WAV] [--full-scale-dbu N]] [--transitions [--wrap] [--probe [--oversample 1|2|4|auto]]]
   fretty library list [--file PATH] [--dir DIR] [--filter TEXT]
   fretty rig check --file PATH [--full-scale-dbu N] [--sound]
   fretty rig render --dry WAV [--out NEW.wav] [--tail-ms N] [--bpm N] [--oversample 1|2|4] [--full-scale-dbu N] RIG
