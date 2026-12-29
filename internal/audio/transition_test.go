@@ -176,7 +176,7 @@ func BenchmarkTransitionAdmission(b *testing.B) {
 			}
 			count := 0
 			for b.Loop() {
-				pass, err := r.withinBudget(b.Context(), preset, preset, new(dsp.RigBuilder))
+				pass, err := r.withinBudget(b.Context(), preset, preset, 0, new(dsp.RigBuilder))
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -390,6 +390,27 @@ func TestTransitionQuickSwitch(t *testing.T) {
 	}
 }
 
+func TestTransitionProbeTempos(t *testing.T) {
+	spec := stereoRig(t, 1, 1)
+	spec.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Sync: "1/8", Mix: 1}
+	var active dsp.Mono
+	active.SetDelayTempo(240)
+	for _, tc := range []struct{ bpm, frames int }{{0, 6000}, {40, 36000}, {120, 12000}} {
+		var next dsp.Mono
+		next.SetDelayTempo(tc.bpm)
+		a, b := prepared(t, spec), prepared(t, spec)
+		probe, err := newRoute(1, 0, 128, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setProbeTempos(&active, a, b, next.DelayTempoOr(active.DelayTempo()))
+		probe.candidate(b)
+		if a.WarmupSamples() != 6000 || b.WarmupSamples() != tc.frames {
+			t.Fatal(tc.bpm, a.WarmupSamples(), b.WarmupSamples())
+		}
+	}
+}
+
 func TestTransitionSyncedDelay(t *testing.T) {
 	t.Run("inherit", func(t *testing.T) { checkTransitionTempo(t, 100, 0) })
 	t.Run("song", func(t *testing.T) { checkTransitionTempo(t, 150, 100) })
@@ -484,6 +505,25 @@ func TestRehearse(t *testing.T) {
 	rows = Rehearse(t.Context(), []library.SongCheck{s, next}, a, nil, "auto", true, true)
 	if len(rows) != 2 || rows[0].Reason != "unassessed" || rows[1].Factor != 1 || rows[1].Delay != 0 || spec.Blocks[0].SHA256 != "" {
 		t.Fatal(rows)
+	}
+}
+
+func TestRehearseDriveGain(t *testing.T) {
+	spec := testRig(t, 1, 1)
+	a := library.SongCheck{Song: library.Song{Rig: library.RigRef{File: "amp", Hash: "v1"}, BPM: 120, Scene: 1}, Preset: config.Preset{Rig: &spec}}
+	b := a
+	b.Scene = 2
+	b.Preset = library.Clone(a.Preset)
+	b.Preset.Rig.FX.Drive = dsp.Drive{Enabled: true, GainDB: 24, ToneHz: 8000, Mix: 100}
+	b.Preset.OutputDB = -18
+	rows := Rehearse(t.Context(), []library.SongCheck{a, b, b}, config.Audio{}, nil, "1", true, false)
+	if len(rows) != 3 || rows[0].Reason != "mute_drive" || rows[1].Reason != "scene" || rows[2].Reason != "mute_drive" {
+		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		if row.Err != nil {
+			t.Fatal(row.Err)
+		}
 	}
 }
 

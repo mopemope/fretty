@@ -10,6 +10,9 @@ import (
 // ErrAutoNAMLive prevents large trim jumps at the automatic/manual boundary.
 var ErrAutoNAMLive = errors.New("Mute before switching automatic NAM trim")
 
+// ErrDriveGainLive protects level-matched scenes during the transition.
+var ErrDriveGainLive = errors.New("Mute to switch Drive and gain together")
+
 type Gate struct {
 	Enabled   bool `json:"enabled"`
 	Threshold int  `json:"threshold_db"`
@@ -337,6 +340,27 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 		}
 		p.setAuto(old.autoDB)
 	}
+	// Drive blends amplitudes, whereas stage and global gains ramp in
+	// dB. Their product can clip even when both endpoints are matched.
+	var kind uint64
+	if !c.Muted() {
+		if p.FX.Drive.active() != old.FX.Drive.active() {
+			kind |= driveEdit
+		}
+		if pair != nil && pair.Load()&^smooth != c.gainControl(old).Load()&^smooth ||
+			p.FX.Compressor.activeMakeup() != old.FX.Compressor.activeMakeup() {
+			kind |= gainEdit
+		}
+		for i := range p.count {
+			if p.params[i].stageGains != old.params[i].stageGains {
+				kind |= gainEdit
+				break
+			}
+		}
+		if kind != 0 && (kind|c.levelEdit.Load())&levelMask == levelMask {
+			return ErrDriveGainLive
+		}
+	}
 	// Unrelated edits must not interrupt a switch, even if both snapshots
 	// arrive before the next callback.
 	for i := range p.count {
@@ -351,6 +375,9 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 		p.shift = e.Pitch.prepare()
 	}
 	c.effects.Store(p)
+	if kind != 0 {
+		c.markLevelEdit(kind)
+	}
 	return nil
 }
 

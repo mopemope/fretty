@@ -220,7 +220,7 @@ func TestSwitchFeedbackCancelAndError(t *testing.T) {
 	}
 	p, s := testLibrary(t)
 	sendLibrary(&p, 'i')
-	s.PreparePlayback = func(context.Context, config.Preset) (*library.Ready, error) { return nil, errors.New("bad\nrig") }
+	s.PreparePlayback = func(context.Context, config.Preset, int) (*library.Ready, error) { return nil, errors.New("bad\nrig") }
 	cmd := sendLibrary(&p, 'p')
 	if view := checkLibraryView(t, p, "Apply preparing", "Muted", "Esc Back"); strings.Contains(view, "m Mute") {
 		t.Fatal(view)
@@ -273,7 +273,7 @@ func TestSwitchRestartNoticeOnce(t *testing.T) {
 func TestSwitchFeedbackSlowPreparation(t *testing.T) {
 	p, s := livePanel(t, true)
 	started := make(chan struct{})
-	s.PreparePlayback = func(ctx context.Context, _ config.Preset) (*library.Ready, error) {
+	s.PreparePlayback = func(ctx context.Context, _ config.Preset, _ int) (*library.Ready, error) {
 		close(started)
 		<-ctx.Done()
 		return nil, ctx.Err()

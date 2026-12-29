@@ -274,8 +274,10 @@ func (p *panel) applyNumber(text string, delta float64) string {
 		}
 	}
 	if next.input != before.input || next.output != before.output {
+		if err := p.setGains(next.input, next.output); err != nil {
+			return err.Error()
+		}
 		p.input, p.output = next.input, next.output
-		p.publishGains()
 	}
 	p.remember(before)
 	return ""

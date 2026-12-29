@@ -51,15 +51,14 @@ func prepareSong(ctx context.Context, s library.SongCheck, a config.Audio, scale
 	var ready *library.Ready
 	var err error
 	if mode == "" || mode == "1" {
-		ready, err = library.Prepare(p)
+		ready, err = library.PrepareAtTempo(p, s.BPM)
 	} else {
-		ready, _, err = prepareOversample(ctx, p, a, mode, checkSingle)
+		ready, _, err = prepareOversample(ctx, p, a, mode, s.BPM, checkSingle)
 	}
 	if err != nil {
 		return rehearsalRig{err: err}, nil
 	}
 	m := ready.Mono
-	m.SetDelayTempo(s.BPM)
 	return rehearsalRig{p: ready.Preset, edit: m.Settings(), factor: m.OversampleFactor(), delay: m.OversampleDelay(), warmup: m.SwitchWarmupSamples(), elapsed: time.Since(start)}, m
 }
 
@@ -98,13 +97,18 @@ func Rehearse(ctx context.Context, songs []library.SongCheck, a config.Audio, sc
 			row.NextFactor, row.NextDelay = next.factor, next.delay
 			row.Prepare, row.Warmup = 0, 0
 			processor = active
+			// Rehearse transitions between settled songs independently.
+			processor.SetMuted(true)
 			processor.ApplyAutoNAM(a.AutoNAMDBu)
 			processor.SetMuted(false)
 			scene := library.Scene{Edit: next.edit}
 			edit := scene.EditFor(processor.Settings())
 			err := processor.UpdateEffectsAndGains(edit, next.p.InputDB, next.p.OutputDB)
-			if errors.Is(err, dsp.ErrAutoNAMLive) {
+			if errors.Is(err, dsp.ErrAutoNAMLive) || errors.Is(err, dsp.ErrDriveGainLive) {
 				row.Reason = "mute_scene"
+				if errors.Is(err, dsp.ErrDriveGainLive) {
+					row.Reason = "mute_drive"
+				}
 				processor.SetMuted(true)
 				err = processor.UpdateEffectsAndGains(edit, next.p.InputDB, next.p.OutputDB)
 			}
@@ -120,7 +124,7 @@ func Rehearse(ctx context.Context, songs []library.SongCheck, a config.Audio, sc
 			}
 			r.configureAutoNAM(a.AutoNAMDBu)
 			r.configureAmbience(a)
-			result, err := r.withinBudget(ctx, prev.p, next.p, new(dsp.RigBuilder))
+			result, err := r.withinBudget(ctx, prev.p, next.p, songs[j].BPM, new(dsp.RigBuilder))
 			row.Err = err
 			switch result {
 			case admitted:

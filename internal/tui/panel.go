@@ -1441,15 +1441,22 @@ func (p panel) hasGainMemory() bool {
 	return p.hasEffects || p.demoTick != nil
 }
 
-func (p *panel) publishGains() { p.setGains(p.input, p.output) }
+func (p *panel) publishGains() bool {
+	if err := p.setGains(p.input, p.output); err != nil {
+		p.input, p.output = p.controls.GainTargets()
+		p.failureNotice(err.Error())
+		return false
+	}
+	return true
+}
 
-func (p *panel) setGains(in, out int) {
+func (p *panel) setGains(in, out int) error {
 	// The silent demo processes only one sample per meter tick.
 	if p.demoTick != nil {
 		p.controls.SetGains(in, out)
-	} else {
-		p.controls.SetGainTarget(in, out)
+		return nil
 	}
+	return p.controls.SetGainTarget(in, out)
 }
 
 func (p *panel) swapMemory() {
@@ -1470,7 +1477,10 @@ func (p *panel) swapMemory() {
 		if p.demoTick != nil {
 			p.demoStages = v.Blocks
 		}
-		p.setGains(p.otherInput, p.otherOutput)
+		if err := p.setGains(p.otherInput, p.otherOutput); err != nil {
+			p.failureNotice(err.Error())
+			return
+		}
 	}
 
 	p.input, p.otherInput = p.otherInput, p.input
@@ -1557,7 +1567,9 @@ func (p panel) renderView() tea.View {
 	}
 	if p.small() {
 		hint := "Muted • Resize to 38×10  q Quit"
-		if p.tone != nil || p.ampUnsaved() || p.practiceUnsaved() {
+		if p.practicing() && p.practice.takes != nil {
+			hint = "Muted • Takes • Resize to 38×10"
+		} else if p.tone != nil || p.ampUnsaved() || p.practiceUnsaved() {
 			hint = "Muted • Unsaved • Resize to 38×10"
 		}
 		v.SetContent(ansi.Truncate(hint, max(0, p.width), ""))

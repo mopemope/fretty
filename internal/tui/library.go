@@ -402,6 +402,7 @@ func (p *panel) applyRescan(result rescanResult) {
 
 type libraryResult struct {
 	song             int
+	songBPM          int
 	packAction       string
 	packDraft        *config.Preset
 	packDraftVersion *dsp.Rig
@@ -529,7 +530,7 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	}
 	if msg.fade != nil && !p.muted {
 		if msg.song > 0 {
-			msg.fade.Mono.SetDelayTempo(b.session.Show.Songs[msg.song-1].BPM)
+			msg.fade.Mono.SetDelayTempo(msg.songBPM)
 		}
 		if poll := msg.fade.Start(); poll != nil {
 			msg.fade.Start = nil
@@ -1407,7 +1408,9 @@ func (p panel) startSwitchWorker(key string, target *library.Entry, request libr
 	}
 	prepare := b.session.PreparePlayback
 	if prepare == nil {
-		prepare = func(_ context.Context, p config.Preset) (*library.Ready, error) { return library.Prepare(p) }
+		prepare = func(_ context.Context, p config.Preset, bpm int) (*library.Ready, error) {
+			return library.PrepareAtTempo(p, bpm)
+		}
 	}
 	offline := b.session.Offline
 	return p, func() tea.Msg {
@@ -1445,9 +1448,9 @@ func (p panel) startSwitchWorker(key string, target *library.Entry, request libr
 					return result
 				}
 			}
-			result.next, result.err = prepare(ctx, q)
+			result.next, result.err = prepare(ctx, q, result.songBPM)
 			if result.err == nil && key == "v" && ctx.Err() == nil {
-				result.backup, result.err = prepare(ctx, original)
+				result.backup, result.err = prepare(ctx, original, 0)
 				if result.err != nil {
 					result.err = fmt.Errorf("Revert %w", result.err)
 				}

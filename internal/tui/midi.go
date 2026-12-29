@@ -230,7 +230,8 @@ func (p *panel) expressionGain(e midiEvent, output bool, low, high int) {
 	}
 	if gain != *target {
 		*target = gain
-		p.edits = ampHistory{}
-		p.publishGains()
+		if p.publishGains() {
+			p.edits = ampHistory{}
+		}
 	}
 }

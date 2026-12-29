@@ -324,7 +324,7 @@ func TestMIDILatestPreset(t *testing.T) {
 func TestMIDICancelInFlight(t *testing.T) {
 	p, s := midiPresets(t)
 	started := make(chan struct{})
-	s.PreparePlayback = func(ctx context.Context, q config.Preset) (*library.Ready, error) {
+	s.PreparePlayback = func(ctx context.Context, q config.Preset, _ int) (*library.Ready, error) {
 		if q.Name == "a" {
 			close(started)
 			select {

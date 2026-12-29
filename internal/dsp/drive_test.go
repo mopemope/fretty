@@ -6,6 +6,129 @@ import (
 	"testing"
 )
 
+func TestDriveSceneGainSwitch(t *testing.T) {
+	rig := identityRig(t, "")
+	rig.Blocks[0].OutDB = 12
+	for _, resume := range []bool{false, true} {
+		m, err := rig.Prepare()
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.SetGains(0, 12)
+		m.SetMuted(false)
+		var x, y [fadeSamples]float32
+		for i := range x {
+			x[i] = .04
+		}
+		if !m.Process(y[:], x[:]) {
+			t.Fatal("prime")
+		}
+		before := m.Settings()
+		next := before
+		next.FX.Drive = Drive{Enabled: true, GainDB: 30, ToneHz: 16000, Mix: 100}
+		if resume {
+			m.SetMuted(true)
+			m.SetMuted(false)
+		}
+		err = m.UpdateEffectsAndGains(next, 0, -14)
+		if !m.Process(y[:], x[:]) || slices.Max(y[:]) > .64 || y[0] < .63 || m.Settings() != before || err != ErrDriveGainLive {
+			t.Errorf("resume=%t live switch peak %g, err %v", resume, slices.Max(y[:]), err)
+		}
+		m.SetMuted(true)
+		if err := m.UpdateEffectsAndGains(next, 0, -14); err != nil {
+			t.Fatal(err)
+		}
+		m.SetMuted(false)
+		if !m.Process(y[:], x[:]) || slices.Max(y[:]) > .64 || y[fadeSamples-1] < .62 {
+			t.Fatal("muted recall", slices.Max(y[:]))
+		}
+	}
+}
+
+func TestDriveQueuedScenes(t *testing.T) {
+	for _, frames := range []int{0, 17, fadeSamples - 1, fadeSamples} {
+		m := fxProcessor(t, FX{})
+		var x [fadeSamples]float32
+		m.Process(x[:], nil)
+		e := m.Settings()
+		if err := m.UpdateEffectsAndGains(e, 0, -14); err != nil {
+			t.Fatal(err)
+		}
+		if frames > 0 {
+			m.Process(x[:frames], nil)
+		}
+		e.FX.Drive = Drive{Enabled: true, GainDB: 30, ToneHz: 16000, Mix: 100}
+		err := m.UpdateEffectsAndGains(e, 0, -14)
+		if frames < fadeSamples {
+			if err != ErrDriveGainLive {
+				t.Errorf("Drive after %d gain frames: %v", frames, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Process(x[:17], nil)
+		if err := m.UpdateEffectsAndGains(e, 0, 0); err != ErrDriveGainLive {
+			t.Fatal("gain during Drive fade", err)
+		}
+		m.Process(x[17:], nil)
+		if err := m.UpdateEffectsAndGains(e, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDriveBypassedScene(t *testing.T) {
+	m := fxProcessor(t, FX{})
+	m.SetBypass(true)
+	var x [fadeSamples]float32
+	m.Process(x[:], nil)
+	e := m.Settings()
+	if err := m.UpdateEffectsAndGains(e, 0, -14); err != nil {
+		t.Fatal(err)
+	}
+	m.Process(x[:], nil)
+	e.FX.Drive = Drive{Enabled: true, GainDB: 12, ToneHz: 16000, Mix: 100}
+	if err := m.UpdateEffectsAndGains(e, 0, -14); err != nil {
+		t.Fatal("gain did not settle in bypass", err)
+	}
+	m.Process(x[:], nil)
+	if err := m.UpdateEffectsAndGains(e, 0, -12); err != nil {
+		t.Fatal("Drive did not settle in bypass", err)
+	}
+}
+
+func TestDriveCombinedEdits(t *testing.T) {
+	m := fxProcessor(t, FX{})
+	e := m.Settings()
+	e.FX = e.FX.WithDefaults()
+	e.FX.Drive.Enabled = true
+	stage := e
+	stage.Blocks[0].OutDB = -6
+	comp := e
+	comp.FX.Compressor.Enabled = true
+	comp.FX.Compressor.Makeup = -6
+	for _, edit := range []Edit{stage, comp} {
+		if err := m.UpdateLiveEffects(edit); err != ErrDriveGainLive {
+			t.Fatal(err)
+		}
+	}
+	if err := m.UpdateEffectsAndGains(e, 0, 0); err != nil {
+		t.Fatal("Drive alone", err)
+	}
+	e.FX.Drive.Mix = 0
+	if err := m.UpdateLiveEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	var block [fadeSamples]float32
+	m.Process(block[:], nil)
+	e.FX.Drive.Enabled = false
+	if err := m.UpdateEffectsAndGains(e, 0, -3); err != nil {
+		t.Fatal("inactive Drive", err)
+	}
+}
+
 func TestDriveReverseDuringFade(t *testing.T) {
 	m := fxProcessor(t, FX{})
 	x := make([]float32, 129)

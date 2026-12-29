@@ -154,10 +154,13 @@ func (p *panel) applyHistory(key string) {
 		}
 	}
 	if gainsChanged {
-		p.input, p.output = target.input, target.output
 		if !joint {
-			p.publishGains()
+			if err := p.setGains(target.input, target.output); err != nil {
+				h.notice = err.Error()
+				return
+			}
 		}
+		p.input, p.output = target.input, target.output
 	}
 	p.pairs = target.pairs
 	p.otherInput, p.otherOutput, p.memoryB = target.otherInput, target.otherOutput, target.memoryB

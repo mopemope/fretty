@@ -70,7 +70,7 @@ func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.
 		return nil, nil
 	}
 	builder := new(dsp.RigBuilder)
-	result, err := r.withinBudget(ctx, from, next.Preset, builder)
+	result, err := r.withinBudget(ctx, from, next.Preset, next.Mono.DelayTempoOr(old.DelayTempo()), builder)
 	if err != nil || result != admitted {
 		switch {
 		case err != nil:
@@ -143,7 +143,7 @@ func (b *fadeBudget) accept(elapsed time.Duration) bool {
 	return elapsed <= b.period && b.slow <= budgetBlocks/100
 }
 
-func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builder *dsp.RigBuilder) (admission, error) {
+func (r *route) withinBudget(ctx context.Context, from, to config.Preset, nextBPM int, builder *dsp.RigBuilder) (admission, error) {
 	n := len(r.scratch)
 	active := r.active.Load()
 	if !config.ValidBlockFrames(n) {
@@ -181,7 +181,7 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 		probe.room = timedRoom(r.room.mix, r.room.decayMS, len(r.room.pre)/48)
 	}
 	probe.configureAutoNAM(r.autoNAMDBu)
-	a.ProbeRhythm(&r.active.Load().Controls)
+	setProbeTempos(active, a, b, nextBPM)
 	pass, err := probe.measureBudget(ctx, b, r.halted)
 	if err != nil || ctx.Err() != nil || r.halted() {
 		return unassessed, err
@@ -190,6 +190,13 @@ func (r *route) withinBudget(ctx context.Context, from, to config.Preset, builde
 		return overBudget, nil
 	}
 	return admitted, nil
+}
+
+// A keeps the current rhythm. B needs the destination's actual synced
+// delay taps even if Quick Switch shortens the live handoff.
+func setProbeTempos(active, a, b *dsp.Mono, nextBPM int) {
+	a.ProbeRhythm(&active.Controls)
+	b.SetDelayTempo(nextBPM)
 }
 
 // Measure an isolated route. A nil second processor measures steady playback.

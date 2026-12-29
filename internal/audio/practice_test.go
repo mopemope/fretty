@@ -172,6 +172,36 @@ func TestPracticeRouteDelay(t *testing.T) {
 	sessionEcho()
 }
 
+func TestPracticeTakeIgnoresMutedPicks(t *testing.T) {
+	track, err := practice.Open(t.Context(), testIRRig(t, 24011, []float32{0}).Blocks[1].File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := practice.Default(track.Len(), 120)
+	s.Loop, s.CountIn = true, false
+	plan, takes, err := track.PrepareTakes(t.Context(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := newBypassRoute(1, 0, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.backing.Start(plan)
+	// The plan is published before unmute. The next, shorter callback
+	// must not inherit any of the muted block's peaks.
+	in, out := bytes.Repeat(pcm(.8), 512), make([]byte, 512*8)
+	r.data(out, in, 512)
+	clear(in)
+	r.active.Load().SetMuted(false)
+	for i := 0; i < track.Len(); i += 17 {
+		r.data(out[:17*8], in[:17*4], 17)
+	}
+	if hits := takes.Timing(0, 1)[0].Hits; takes.Count() != 1 || len(hits) != 0 {
+		t.Fatal(takes.Count(), hits)
+	}
+}
+
 func TestPracticeTakeRoute(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	path := testIRRig(t, 24011, []float32{.2, .2}).Blocks[1].File

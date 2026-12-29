@@ -57,7 +57,7 @@ func (p *panel) finishTakePlayback() {
 func (p panel) practiceTakeKey(key string, repeat bool) (tea.Model, tea.Cmd) {
 	m := p.practice
 	v := m.takes
-	if repeat || v.saving {
+	if repeat || v.saving || p.small() || p.blurred {
 		return p, nil
 	}
 	m.hint = ""

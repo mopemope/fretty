@@ -56,9 +56,9 @@ func hasNAM(p config.Preset) bool {
 }
 
 // The probe, the timing run and playback never share state with a live Rig.
-func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, mode string, check singleBudget) (*library.Ready, admission, error) {
+func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, mode string, bpm int, check singleBudget) (*library.Ready, admission, error) {
 	fallback := func(result admission) (*library.Ready, admission, error) {
-		ready, err := library.Prepare(p)
+		ready, err := library.PrepareAtTempo(p, bpm)
 		if err == nil && hasNAM(p) {
 			ready.Mono.SetQualityRequest(mode)
 		}
@@ -90,6 +90,7 @@ func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, mod
 		if probe.OversampleDelay() == 0 {
 			return fallback(unassessed)
 		}
+		probe.SetDelayTempo(bpm)
 		probe.SetGains(p.InputDB, p.OutputDB)
 		probe.SetMuted(false)
 		if !probe.ProbeRig() {
@@ -114,6 +115,7 @@ func prepareOversample(ctx context.Context, p config.Preset, a config.Audio, mod
 			return nil, unassessed, err
 		}
 		live.SetQualityRequest(mode)
+		live.SetDelayTempo(bpm)
 		live.SetGains(p.InputDB, p.OutputDB)
 		return &library.Ready{Preset: p, Mono: live}, admitted, nil
 	}
