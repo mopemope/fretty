@@ -14,6 +14,7 @@ const MaxFeedbackIssues = 3
 // the planner, never a free-form comment or an inferred live TUI slot.
 type feedbackRequest struct {
 	pick
+	EditID *string  `json:"edit_id"`
 	Issues []string `json:"issues"`
 }
 
@@ -37,7 +38,14 @@ var feedbackRules = map[string]feedbackRule{
 func FeedbackIssues() []string { return slices.Sorted(maps.Keys(feedbackRules)) }
 
 func (q feedbackRequest) valid() bool {
-	if !q.pick.valid() || len(q.Issues) < 1 || len(q.Issues) > MaxFeedbackIssues {
+	if q.EditID != nil {
+		if !editID.MatchString(*q.EditID) || q.Base != nil || q.Batch != nil || q.Slot != nil {
+			return false
+		}
+	} else if !q.pick.valid() {
+		return false
+	}
+	if len(q.Issues) < 1 || len(q.Issues) > MaxFeedbackIssues {
 		return false
 	}
 	seen := map[string]bool{}

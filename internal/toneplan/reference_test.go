@@ -228,7 +228,7 @@ func TestReferenceSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	p = current()
-	file := filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "reference", selectedWAV)
+	file := filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "reference", selectedFile)
 	expired := *p.selection
 	expired.Until = 1
 	data, _ := json.Marshal(expired)

@@ -280,6 +280,9 @@ func (p panel) aiKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	key := msg.Keystroke()
+	if (key == "y" || key == "x") && !msg.IsRepeat {
+		return p.shareAI(key == "x")
+	}
 	if key == "[" || key == "]" {
 		i := c.aiSets.index(c.aiBatch)
 		if i < 0 {
@@ -376,6 +379,10 @@ func (p panel) aiLines(lines []string, w int) []string {
 	}
 	if c.ai == nil {
 		lines = append(lines, c.aiErr)
+		if c.status != "" {
+			lines = append(lines, c.status)
+		}
+		lines = append(lines, shareHelp)
 		if len(c.aiSets.batches) > 1 || len(c.aiSets.batches) == 1 && c.aiSets.index(c.aiBatch) < 0 {
 			lines = append(lines, "[ ] Choose set")
 		}
@@ -386,7 +393,7 @@ func (p panel) aiLines(lines []string, w int) []string {
 	} else {
 		lines = append(lines, "Only set · [ ] disabled")
 	}
-	footer := []string{"↑↓ Enter Load muted  F5 Refresh  Esc"}
+	footer := []string{shareHelp, "↑↓ Enter Load muted  F5 Refresh  Esc"}
 	if c.status != "" {
 		footer = append([]string{c.status}, footer...)
 	}

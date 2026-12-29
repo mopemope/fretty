@@ -122,7 +122,7 @@ func (s *session) read(ctx context.Context, in io.Reader) {
 }
 
 func (s *session) toolReply(id any, r toneplan.Result) error {
-	r = r.CheckReference().CheckDI()
+	r = r.CheckReference().CheckDI().CheckEdit()
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err

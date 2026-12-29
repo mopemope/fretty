@@ -15,7 +15,7 @@ import (
 	"github.com/mopemope/fretty/internal/recording"
 )
 
-const selectedWAV = "selected.json"
+const selectedFile = "selected.json"
 
 var (
 	refNone    = errors.New("reference_not_selected")
@@ -67,15 +67,19 @@ func SelectReference(path string) error {
 		return err
 	}
 	rec := referenceSelection{rand.Text(), abs, digest, time.Now().Add(30 * time.Minute).Unix()}
-	data, err := json.Marshal(rec)
-	if err != nil || len(data) > MaxJSON {
-		return refChanged
-	}
 	root, err := referenceRoot(true)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
+	return writeSelection(root, rec)
+}
+
+func writeSelection(root *os.Root, rec any) error {
+	data, err := json.Marshal(rec)
+	if err != nil || len(data) > MaxJSON {
+		return refChanged
+	}
 	tmp := ".pending-" + rand.Text()
 	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 	if err != nil {
@@ -83,7 +87,7 @@ func SelectReference(path string) error {
 	}
 	defer root.Remove(tmp)
 	_, err = f.Write(data)
-	if errors.Join(err, f.Sync(), f.Close()) != nil || root.Rename(tmp, selectedWAV) != nil {
+	if errors.Join(err, f.Sync(), f.Close()) != nil || root.Rename(tmp, selectedFile) != nil {
 		return refChanged
 	}
 	return nil
@@ -98,7 +102,7 @@ func ClearReference() error {
 		return err
 	}
 	defer root.Close()
-	if err := root.Remove(selectedWAV); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := root.Remove(selectedFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return refChanged
 	}
 	return nil
@@ -110,24 +114,12 @@ func selectedReference(id string) (*referenceSelection, [][]float32, error) {
 		return nil, nil, err
 	}
 	defer root.Close()
-	st, err := root.Lstat(selectedWAV)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil, refNone
-	}
-	if err != nil || !st.Mode().IsRegular() || !private(st) || st.Sys().(*syscall.Stat_t).Nlink != 1 || st.Size() > MaxJSON {
-		return nil, nil, refChanged
-	}
-	f, err := root.OpenFile(selectedWAV, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, nil, refChanged
-	}
-	defer f.Close()
-	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
-		return nil, nil, refChanged
-	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxJSON+1))
 	var sel referenceSelection
-	if err != nil || Decode(data, &sel) != nil || !recording.ValidSelectionID(sel.ID) || id != "" && id != sel.ID || !filepath.IsAbs(sel.Path) {
+	st, err := readSelection(root, &sel)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !recording.ValidSelectionID(sel.ID) || id != "" && id != sel.ID || !filepath.IsAbs(sel.Path) {
 		return nil, nil, refChanged
 	}
 	if left := sel.Until - time.Now().Unix(); left <= 0 || left > 1800 {
@@ -140,7 +132,7 @@ func selectedReference(id string) (*referenceSelection, [][]float32, error) {
 	if err != nil || digest != sel.Digest {
 		return nil, nil, refChanged
 	}
-	if current, err := root.Lstat(selectedWAV); err != nil || !os.SameFile(st, current) {
+	if current, err := root.Lstat(selectedFile); err != nil || !os.SameFile(st, current) {
 		return nil, nil, refChanged
 	}
 	if time.Now().Unix() >= sel.Until {
@@ -172,4 +164,27 @@ func (r Result) CheckReference() Result {
 		return referenceError(err)
 	}
 	return r
+}
+
+func readSelection(root *os.Root, v any) (os.FileInfo, error) {
+	st, err := root.Lstat(selectedFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, refNone
+	}
+	if err != nil || !st.Mode().IsRegular() || !private(st) || st.Sys().(*syscall.Stat_t).Nlink != 1 || st.Size() > MaxJSON {
+		return nil, refChanged
+	}
+	f, err := root.OpenFile(selectedFile, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, refChanged
+	}
+	defer f.Close()
+	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
+		return nil, refChanged
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxJSON+1))
+	if err != nil || Decode(data, v) != nil {
+		return nil, refChanged
+	}
+	return st, nil
 }

@@ -118,6 +118,12 @@ func TestBoundary(t *testing.T) {
 							object{"required": []any{"base"}, "properties": object{"batch": false, "stage_slot": false}},
 							object{"required": []any{"batch", "stage_slot"}, "properties": object{"base": false}},
 						}
+						if tool.Name == "tone_feedback" {
+							for _, choice := range wantChoices {
+								choice.(object)["properties"].(object)["edit_id"] = false
+							}
+							wantChoices = append(wantChoices, object{"required": []any{"edit_id"}, "properties": object{"base": false, "batch": false, "stage_slot": false}})
+						}
 						if !reflect.DeepEqual(selector["oneOf"], wantChoices) {
 							t.Fatal(tool)
 						}

@@ -29,6 +29,7 @@ var (
 )
 
 type Result struct {
+	edit           *sharedEdit
 	Feedback       []FeedbackChange `json:"feedback,omitempty"`
 	Reference      *ReferenceInfo   `json:"reference_wav,omitempty"`
 	WAVMatches     []WAVMatch       `json:"wav_matches,omitempty"`

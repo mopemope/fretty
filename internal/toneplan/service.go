@@ -17,7 +17,7 @@ func InvalidRequest(operation string) Result {
 	r := Failure(Invalid)
 	switch operation {
 	case "feedback":
-		r.Hints = []string{"Choose one base or batch and stage_slot. Use 1–3 distinct issues on different controls. Clarify conflicting or ambiguous feedback."}
+		r.Hints = []string{"Choose one base, batch and stage_slot, or a user-supplied edit_id. Use 1–3 distinct issues on different controls. Clarify conflicting or ambiguous feedback."}
 	case "target", "recommend":
 		r.Hints = []string{"Choose a supported style and short, path-free labels. For tone_recommend send target, optionally with both heads and cabs containing 1–4 distinct confirmed local references each."}
 	case "fx":
@@ -127,6 +127,16 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	case "fx":
 		return fx.plans(ctx, c)
 	case "feedback":
+		if feedback.EditID != nil {
+			v, ok := selectedEdit(*feedback.EditID)
+			if !ok {
+				return editUnavailable()
+			}
+			feedback.Base = &v.Plan
+			r := feedback.compare(ctx, &Resolver{Catalog: c})
+			r.edit = &v
+			return r.CheckEdit()
+		}
 		return feedback.compare(ctx, &Resolver{Catalog: c})
 	case "compare":
 		return comparison.compare(ctx, &Resolver{Catalog: c})
