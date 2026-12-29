@@ -123,9 +123,9 @@ Start with the [command guide](docs/commands.md) to choose between silent editin
 | Try or keep a capture | [My Tones](docs/models.md) |
 | Learn from blind A/B choices | [Personal Tone Profile](docs/playing.md#personal-tone-profile) · `fretty profile show` |
 | Adjust a Rig while a dry take loops | [Open the DI editor](docs/playing.md#edit-a-rig-over-a-di-loop) and compare unsaved edits |
-| Compare saved Rigs on your playing | [`fretty recording compare` for offline measurements, reamp loops and blind A/B](docs/playing.md#reamp-a-di) |
+| Compare saved Rigs on your playing | [`fretty recording compare` for offline measurements, reamp loops and blind A/B](docs/playing.md#reamp-a-di) · [Blind tournament](docs/playing.md#blind-rig-tournament) |
 | Add delay, compression or chorus | **F5** from Amp with a Rig or NAM · [FX controls](docs/amp.md#digital-delay-compressor-and-chorus) |
-| Practice with a local backing track | **Ctrl+P** in Amp or Play · [A–B loops, speed and count-in](docs/practice.md) |
+| Practice with a local backing track | **Ctrl+P** in Amp or Play · [A–B loops, speed and count-in](docs/practice.md) · [Pick timing and retry](docs/practice.md#check-pick-timing) |
 | Tune while muted | **t** opens the [tuner](docs/playing.md#tuner). Pluck one string and wait for **◆ OK**. |
 | Set tempo or record | [Click and drums](docs/playing.md#click) · [Recording](docs/playing.md#recording) with **v** for stereo or **Alt+V** for stereo and DI together |
 | Change the signal chain or save a sound | [Amp controls](docs/amp.md) · [Save a Rig](docs/amp.md#save-the-current-amp-sound-as-a-rig) |

@@ -197,11 +197,16 @@ func TrimLoops(tracks [2][2][]float32, rows [2]Comparison, match bool) (common f
 			trims[i] = *row.Trim
 			gain = math.Pow(10, *row.Trim/20)
 		}
-		for _, channel := range tracks[i] {
-			for j, x := range channel {
-				channel[j] = float32(float64(x) * gain)
-			}
-		}
+		ScaleLoop(tracks[i], gain)
 	}
 	return common, trims, nil
+}
+
+// ScaleLoop applies a measured linear gain to a private stereo render.
+func ScaleLoop(track [2][]float32, gain float64) {
+	for _, channel := range track {
+		for j, x := range channel {
+			channel[j] = float32(float64(x) * gain)
+		}
+	}
 }

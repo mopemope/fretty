@@ -128,3 +128,56 @@ func TestPracticeTakeControls(t *testing.T) {
 	}
 
 }
+
+func TestPracticeTimingControls(t *testing.T) {
+	p, _ := practiceScreen(t)
+	p.width, p.height = 38, 10
+	openPracticeWAV(t, &p, practiceWAV(t, 48000))
+	m := p.practice
+	m.settings.Loop, m.settings.BPM = true, 120
+	before := m.settings
+	cmd := sendLibrary(&p, 'v')
+	applyPackMessage(&p, cmd())
+	sendLibrary(&p, 'u')
+	for i := range 3 {
+		b := m.player.Block()
+		l, r := make([]float32, m.track.Len()), make([]float32, m.track.Len())
+		if i != 1 {
+			l[48*510], l[48*1540] = .3, .2
+		}
+		b.CaptureInput(l)
+		b.Capture(l, r)
+		b.Mix(l, r)
+		if !b.Commit() {
+			t.Fatal("commit")
+		}
+	}
+	applyPackMessage(&p, meterTick{})
+	panelView(t, p, "t Timing")
+	sendLibrary(&p, 't')
+	panelView(t, p, "Grid 1/4", "#2  00:01.500  +40.0 ms", "SD ms")
+	showKeys(&p, '2', 'r')
+	panelView(t, p, "No picks")
+	showKeys(&p, '3', 'g', '}', ']')
+	panelView(t, p, "Grid 1/8", "RTT 11 ms", "+29.0 ms")
+	sendLibrary(&p, tea.KeyLeft)
+	panelView(t, p, "#1", "-1.0 ms")
+	showKeys(&p, tea.KeyRight, 'r')
+	panelView(t, p, "Discard unsaved")
+	applyPackMessage(&p, tea.BlurMsg{})
+	applyPackMessage(&p, tea.FocusMsg{})
+	sendLibrary(&p, 'y')
+	if m.takes == nil || !p.muted {
+		t.Fatal("discard on blur")
+	}
+	showKeys(&p, 'r', 'n', tea.KeyEsc)
+	panelView(t, p, "Space Listen")
+	showKeys(&p, 't', 'r', 'y')
+	if m.takes != nil || !p.muted || m.settings.A != 48000 || m.frame != 48000 || m.settings.B != 96000 || !m.settings.Loop {
+		t.Fatal(m.settings, m.frame, p.View().Content)
+	}
+	sendHistoryKey(&p, 'z')
+	if m.settings != before || !p.muted {
+		t.Fatal("retry undo", m.settings)
+	}
+}

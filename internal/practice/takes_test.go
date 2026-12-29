@@ -118,6 +118,7 @@ func TestTakeConcurrentStop(t *testing.T) {
 				right[j] = -left[j]
 			}
 			b := p.Block()
+			b.CaptureInput(left)
 			b.Capture(left, right)
 			b.Mix(left, right)
 			b.Commit()
@@ -129,6 +130,7 @@ func TestTakeConcurrentStop(t *testing.T) {
 	<-halfway
 	p.Stop()
 	count := takes.Count()
+	takes.Timing(0, 1)
 	for i, v := range takes.Audio(0)[0] {
 		if v != float32(i) {
 			t.Fatal(i, v)

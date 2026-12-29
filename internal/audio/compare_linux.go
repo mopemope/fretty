@@ -141,7 +141,12 @@ func stereoComparison(r *route, c *tui.Comparison, tracks [2][2][]float32) malgo
 		// Snapshot before testing mute. A rapid mute/select/unmute can
 		// otherwise consume the restart while this block is being mixed.
 		generation := c.Generation.Load()
-		if mono.Muted() || r.halted() || frames == 0 {
+		match := c.Match.Load()
+		loops, heard := tracks, &c.Heard
+		if match != nil {
+			loops, heard = match.Tracks, &match.Heard
+		}
+		if mono.Muted() || r.halted() || frames == 0 || len(loops[0][0]) == 0 {
 			clear(out)
 			return
 		}
@@ -154,13 +159,13 @@ func stereoComparison(r *route, c *tui.Comparison, tracks [2][2][]float32) malgo
 		}
 		// Count only complete blocks on one side, never a crossfade.
 		steady := mix == target
-		pos, mix = r.mixLoops(tracks, pos, mix, target, int(frames))
+		pos, mix = r.mixLoops(loops, pos, mix, target, int(frames))
 		peaks := mono.ApplyPlaybackGain(r.scratch[:frames], r.right[:frames])
 		for i := range int(frames) {
 			binary.NativeEndian.PutUint32(out[i*8:], math.Float32bits(r.scratch[i]))
 			binary.NativeEndian.PutUint32(out[i*8+4:], math.Float32bits(r.right[i]))
 		}
-		if r.halted() || mono.Muted() || c.Generation.Load() != generation {
+		if r.halted() || mono.Muted() || c.Generation.Load() != generation || c.Match.Load() != match {
 			clear(out)
 			return
 		}
@@ -169,8 +174,8 @@ func stereoComparison(r *route, c *tui.Comparison, tracks [2][2][]float32) malgo
 			if target != 0 {
 				side = 1
 			}
-			if c.Heard[side].Load() < tui.ProfileFrames {
-				c.Heard[side].Add(frames)
+			if heard[side].Load() < tui.ProfileFrames {
+				heard[side].Add(frames)
 			}
 		}
 		mono.PublishPeaks(peaks)

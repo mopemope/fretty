@@ -64,6 +64,7 @@ const usage = `Usage:
   fretty tui --demo     (interactive terminal, silent, no audio device)
   fretty tui [--file PATH] --ai  (Linux + cgo, open AI proposals muted)
   fretty tui [--file PATH] --model PATH [--block-frames N]  (Linux + cgo, starts muted)
+  fretty tui [--file PATH] --reamp DI.wav RIG RIG RIG ... --tournament [--tail-ms N] [--bpm N]  (3–8 Rigs, blind LUFS matches, starts muted)
   fretty tui [--file PATH] --reamp DI.wav RIG --edit [--tail-ms N] [--bpm N]  (Amp editor, stereo loop, starts muted)
   fretty tui [--file PATH] --reamp DI.wav RIG [RIG [--match-loudness] [--blind]] [--tail-ms N] [--bpm N]  (stereo loop, starts muted)
   fretty tui [--file PATH] --riff --compare A.nam B.nam [--extended] [--match-rms]  (Linux + cgo, compare models, starts muted)
@@ -382,7 +383,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		}
 		// Never consume playback-only options as paths in a live-input command.
 		isReampFlag := func(s string) bool {
-			return s == "--reamp" || s == "--tail-ms" || s == "--edit" || s == "--match-loudness" || s == "--blind"
+			return s == "--reamp" || s == "--tournament" || s == "--tail-ms" || s == "--edit" || s == "--match-loudness" || s == "--blind"
 		}
 		if slices.ContainsFunc(opts, isReampFlag) && (args[0] != "tui" || opts[0] != "--reamp") {
 			fmt.Fprint(stderr, usage)
@@ -453,6 +454,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 		var extended, matchRMS, matchLoudness, blind bool
 		var di string
 		var editDI bool
+		var tournament []string
 		var reampBPM, tailMS int
 		if args[0] == "tui" && rig == "" && preset == "" && model == "" && len(opts) > 0 && opts[0] == "--reamp" {
 			if len(opts) < 3 || !validPath(opts[1]) || !validPath(opts[2]) {
@@ -475,6 +477,21 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 					return 2
 				}
 				tailMS, opts = value, opts[:n-2]
+			}
+			if n := len(opts); n > 0 && opts[n-1] == "--tournament" {
+				if n < 3 || n > config.MaxTournamentRigs {
+					fmt.Fprintln(stderr, "Use 3–8 different Rigs for --tournament")
+					return 2
+				}
+				tournament = []string{compare[0]}
+				for _, path := range opts[:n-1] {
+					if !validPath(path) || slices.Contains(tournament, path) {
+						fmt.Fprintln(stderr, "Use 3–8 different Rigs for --tournament")
+						return 2
+					}
+					tournament = append(tournament, path)
+				}
+				compare[1], blind, matchLoudness, opts = tournament[1], true, true, nil
 			}
 			if len(opts) == 1 && opts[0] == "--edit" {
 				editDI = true
@@ -623,6 +640,9 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				return 1
 			}
 			cfg.Compare, cfg.CompareFactors = compare, factors
+			if tournament != nil {
+				copy(cfg.TournamentExtra[:], tournament[2:])
+			}
 			cfg.ReampBPM = reampBPM
 			cfg.ReampDI, cfg.MatchLoudness, cfg.Blind = di, matchLoudness, blind
 			cfg.ExtendedRiff, cfg.MatchRMS = extended, matchRMS

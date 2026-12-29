@@ -14,9 +14,11 @@ import (
 
 const ProfileFrames = riff.Rate * 4 / 10
 
-// Comparison shares only playback commands and progress with the callback.
-// Names, stimulus and trims are immutable after preparation.
+// The callback observes atomic playback commands, progress and immutable
+// match audio. The UI owns the bracket, names, trims and voting state.
 type Comparison struct {
+	Match                     atomic.Pointer[Match]
+	bracket                   *tournament
 	BPM                       int
 	Names                     [2]string
 	LoopFrames                int
@@ -35,7 +37,11 @@ type Comparison struct {
 }
 
 func (c *Comparison) heardBoth() bool {
-	return c.Heard[0].Load() >= ProfileFrames && c.Heard[1].Load() >= ProfileFrames
+	heard := &c.Heard
+	if match := c.Match.Load(); match != nil {
+		heard = &match.Heard
+	}
+	return heard[0].Load() >= ProfileFrames && heard[1].Load() >= ProfileFrames
 }
 
 func (c *Comparison) side() string {
@@ -51,6 +57,9 @@ func (c *Comparison) singleRig() bool {
 
 func (p panel) comparisonLines(w int, state string) []string {
 	c := p.comparison
+	if c.bracket != nil && c.Revealed {
+		return c.bracket.ranking(w, c.voteNotice)
+	}
 	title := "FRETTY  RIFF COMPARE"
 	frame := int(c.Frame.Load())
 	transport := p.muteKey()
@@ -90,6 +99,9 @@ func (p panel) comparisonLines(w int, state string) []string {
 			trim = "LUFS match"
 		}
 	}
+	if b := c.bracket; b != nil {
+		title = fmt.Sprintf("BLIND %d/%d · saved %d", b.played+1, len(b.names)-1, b.saved)
+	}
 	if c.BPM > 0 {
 		title += fmt.Sprintf(" %d BPM", c.BPM)
 	}
@@ -121,11 +133,17 @@ func (p panel) comparisonLines(w int, state string) []string {
 		lines[9] = "Enter Reveal  ? Help  q Quit"
 		if c.Loudness {
 			lines[9] = "f Prefer  Enter Reveal  ? Help  q"
+			if c.bracket != nil {
+				lines[9] = "f Pick winner   ? Help   q Quit"
+			}
 			if c.waitingVote && !c.heardBoth() {
 				lines[9] = "Play A and B first  c Switch  u Play"
 			}
 			if c.confirmVote {
 				lines[9] = fmt.Sprintf("Save %s to profile? y Yes  n Back", c.side())
+				if c.bracket != nil {
+					lines[9] = fmt.Sprintf("%s wins? y +Profile  Space Win  n Back", c.side())
+				}
 			}
 		}
 	} else {

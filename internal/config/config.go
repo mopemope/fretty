@@ -21,6 +21,7 @@ const (
 	DefaultSampleRateHz = 48000
 	DefaultBlockFrames  = 128
 	DefaultInputChannel = 0
+	MaxTournamentRigs   = 8
 )
 
 // AssetDirs holds independent bases for Rig references.
@@ -41,6 +42,8 @@ type MIDIOutput struct {
 }
 
 type Config struct {
+	TournamentExtra [MaxTournamentRigs - 2]string `json:"-"` // Additional CLI Rigs after Compare, in argument order.
+
 	MIDIOutput        MIDIOutput `json:"-"`
 	directoryValues   [4]string
 	SourcePath        string    `json:"-"` // Device file selected at startup for library reloads.

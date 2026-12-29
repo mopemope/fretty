@@ -10,6 +10,7 @@ import (
 )
 
 type practiceTakes struct {
+	timing                   *takeTiming
 	audio                    *practice.Takes
 	plan                     *practice.Plan
 	index                    int
@@ -71,6 +72,10 @@ func (p panel) practiceTakeKey(key string, repeat bool) (tea.Model, tea.Cmd) {
 	if !p.muted {
 		return p, nil
 	}
+	if v.timing != nil {
+		m.timingKey(key)
+		return p, nil
+	}
 	if v.discard {
 		v.discard = false
 		if key == "y" {
@@ -97,6 +102,8 @@ func (p panel) practiceTakeKey(key string, repeat bool) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	switch key {
+	case "t":
+		m.analyzeTiming()
 	case "1", "2", "3":
 		i := int(key[0] - '1')
 		if i < v.audio.Count() {
@@ -135,6 +142,9 @@ func (p panel) practiceTakeKey(key string, repeat bool) (tea.Model, tea.Cmd) {
 func (p panel) practiceTakeLines(state string) []string {
 	m := p.practice
 	v := m.takes
+	if v.timing != nil {
+		return m.timingLines(state)
+	}
 	count := v.audio.Count()
 	lines := []string{state + "  Practice takes", fmt.Sprintf("A/B · %s · %d%% · guitar only", frameTime(v.audio.Frames()), m.settings.Speed)}
 	if v.plan != nil {
@@ -168,5 +178,5 @@ func (p panel) practiceTakeLines(state string) []string {
 	if v.discard {
 		return append(lines, "Discard unsaved takes? y / n")
 	}
-	return append(lines, fmt.Sprintf("1–%d Select  Space Listen", count), "s Save selected WAV   Esc Back", m.hint)
+	return append(lines, fmt.Sprintf("1–%d Select  Space Listen", count), "s Save WAV  t Timing  Esc Back", m.hint)
 }

@@ -153,7 +153,12 @@ func (p panel) helpBody(w int) []string {
 			lines = append(lines, "b Bypass")
 		}
 	case p.comparison != nil:
-		if p.comparison.Blind && !p.comparison.Revealed {
+		if p.comparison.bracket != nil {
+			if p.comparison.Revealed {
+				return []string{"Equal place = same round exit", "[n] = Rig number in command", "Esc Quit"}
+			}
+			lines = append(lines, "Hear A and B, f Pick winner", "y Advance and save to profile", "Space Advance only  n Cancel", "Names appear after the final")
+		} else if p.comparison.Blind && !p.comparison.Revealed {
 			lines = append(lines, "Enter Reveal A/B identities")
 			if p.comparison.Loudness {
 				lines = append(lines, "f Prefer current before reveal", "Listen to both, y Save to profile", "n Cancel  Enter Reveal without vote")

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"slices"
 
@@ -48,16 +49,41 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 		}
 		count = 1
 	}
-	var tracks [2][2][]float32
-	var rows [2]toneplan.Comparison
+	paths := c.Names[:count]
+	for _, extra := range cfg.TournamentExtra {
+		if extra == "" {
+			break
+		}
+		if !c.Blind || !c.Loudness {
+			return nil, nil, fmt.Errorf("Invalid blind tournament")
+		}
+		paths = append(paths, extra)
+	}
+	tracks := make([][2][]float32, len(paths))
+	rows := make([]toneplan.Comparison, len(paths))
+	var entrants []os.FileInfo
 	bpm := cfg.ReampBPM
-	for i, path := range c.Names[:count] {
+	for i, path := range paths {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
 		p, err := cfg.LoadRig(path)
 		if err != nil {
 			return nil, nil, err
+		}
+		if len(paths) > 2 {
+			// LoadRig resolves bare names against RigDir and explicit
+			// relative paths against the working directory.
+			info, err := os.Stat(p.RigPath)
+			if err != nil {
+				return nil, nil, err
+			}
+			for j, other := range entrants {
+				if os.SameFile(other, info) {
+					return nil, nil, fmt.Errorf("Entries %d and %d refer to the same Rig file", j+1, i+1)
+				}
+			}
+			entrants = append(entrants, info)
 		}
 		if d := p.Rig.FX.Delay; bpm == 0 && d.Enabled && d.Sync != "" {
 			click, err := library.LoadClick(cfg.OutputDB)
@@ -75,7 +101,22 @@ func prepareReamp(ctx context.Context, cfg config.Config) (riffSource, *tui.Comp
 		bpm = 120
 	}
 	c.BPM = bpm
-	return finishReamp(c, tracks, rows, count)
+	if len(paths) > 2 {
+		toneplan.MatchLoudness(rows)
+		for i, row := range rows {
+			if row.Trim == nil {
+				return nil, nil, fmt.Errorf("Cannot match LUFS for Rig %d: use at least 400 ms of audible input", i+1)
+			}
+			toneplan.ScaleLoop(tracks[i], math.Pow(10, *row.Trim/20))
+		}
+		c.StartTournament(paths, tracks)
+		return func(r *route) malgo.DataProc { return stereoComparison(r, c, [2][2][]float32{}) }, c, nil
+	}
+	var pair [2][2][]float32
+	var measurements [2]toneplan.Comparison
+	copy(pair[:], tracks)
+	copy(measurements[:], rows)
+	return finishReamp(c, pair, measurements, count)
 }
 
 // RunReamp only consumes previously measured buffers. No capture, MIDI,
