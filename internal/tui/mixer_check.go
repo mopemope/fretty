@@ -13,11 +13,11 @@ import (
 )
 
 type mixerCheck struct {
-	cancel             context.CancelFunc
-	loading, right, di bool
-	bpm, index         int
-	rows               [4]toneplan.MixerCheck
-	failure            string
+	cancel                    context.CancelFunc
+	loading, right, di, bands bool
+	bpm, index                int
+	rows                      [4]toneplan.MixerCheck
+	failure                   string
 }
 
 type mixerChecked struct {
@@ -48,6 +48,10 @@ func (p panel) mixerCheckKey(key string, repeat bool) tea.Cmd {
 		switch key {
 		case "esc":
 			b.closeMixerCheck()
+		case "b":
+			if v.failure == "" {
+				v.bands = !v.bands
+			}
 		case "up":
 			v.index = max(0, v.index-1)
 		case "down":
@@ -117,6 +121,25 @@ func (v *mixerCheck) lines(title string, w int) []string {
 	if v.failure != "" {
 		return append(lines, v.failure, "c Riff  d Selected DI  Esc Back")
 	}
+	if v.bands {
+		r := v.rows[v.index]
+		lines[1] = fmt.Sprintf("Mono dB · %s · row %d/4", source, v.index+1)
+		worst := r.MonoBands.Deepest()
+		for i, b := range r.MonoBands {
+			label := ""
+			if i == worst && *b.DB <= -.05 {
+				label = "  deepest"
+			}
+			line := fmt.Sprintf("%5d–%-5d Hz %7s%s", b.Low, b.High, takeValue(b.DB), label)
+			lines = append(lines, ansi.Truncate(line, w, "…"))
+		}
+		lane := r.Mix.Left
+		if v.right {
+			lane = r.Mix.Right
+		}
+		flags := fmt.Sprintf("Align %t  Inv%s %t", r.Mix.AutoAlign, side, lane.Invert)
+		return append(lines, flags, "↑↓ Pick  b Summary  Enter Use  Esc")
+	}
 	wide := w >= 54
 	heading := "  Align Inv" + side + "   LUFS  Mono dB   Corr"
 	if wide {
@@ -158,6 +181,6 @@ func (v *mixerCheck) lines(title string, w int) []string {
 	case r.MonoRMS == 0:
 		info += " · mono null"
 	}
-	lines = append(lines, ansi.Truncate(info, w, "…"), "↑↓ Pick  c Riff  d Selected DI", "Enter Use  Esc Back")
+	lines = append(lines, ansi.Truncate(info, w, "…"), "↑↓ Pick  c Riff  d Selected DI", "b Bands  Enter Use  Esc Back")
 	return lines
 }

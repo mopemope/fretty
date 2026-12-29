@@ -50,6 +50,23 @@ func TestMixerMonoCheck(t *testing.T) {
 	if p.Rig.Mixer != nil || mix != dsp.DefaultMixer() {
 		t.Fatal("draft changed")
 	}
+	// Loud bass hides a much deeper null around 2 kHz at a 12-frame lag.
+	p.Rig.Blocks[1] = cab("right", 12, 16384)
+	two := make([]float32, 48000)
+	for i := range two {
+		phase := 2 * math.Pi * float64(i) / 48000
+		two[i] = float32((.25*math.Sin(100*phase) + .04*math.Sin(2000*phase)) * float64(min(i, len(two)-1-i, 480)) / 480)
+	}
+	rows, err = CheckMixer(t.Context(), p, mix, true, two, nil, 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loss, aligned := rows[0].MonoBands, rows[1].MonoBands
+	k := loss.Deepest()
+	if k != 3 || *loss[k].DB > -40 || *rows[0].MonoDB() < -.2 || aligned[k].DB == nil || math.Abs(*aligned[k].DB) > 1e-8 || rows[1].Added != [2]int{12, 0} {
+		t.Fatal("hidden null", k, loss, aligned, rows[1].Added)
+	}
+	t.Logf("mono %.3f dB, %d–%d Hz %.2f dB, aligned %.2f dB", *rows[0].MonoDB(), loss[k].Low, loss[k].High, *loss[k].DB, *aligned[k].DB)
 	mix.Left.Solo = true
 	rows, err = CheckMixer(t.Context(), p, mix, false, dry[:1024], nil, 120)
 	if err != nil || rows[1].Correlation != nil || rows[1].Added != [2]int{} || !rows[2].Mix.Left.Invert {
@@ -100,5 +117,37 @@ func TestRenderBoundaryPeak(t *testing.T) {
 	}
 	if r.TruePeak >= 1 || r.Tail.TruePeak >= 1 || math.Abs(r.Tail.FullPeak-1.12038574) > 1e-5 {
 		t.Fatal(r.TruePeak, r.Tail)
+	}
+}
+
+func TestRenderBeyondEnd(t *testing.T) {
+	dry := make([]float32, 481)
+	dry[len(dry)-1] = .25
+	for _, tc := range []struct {
+		delay, tail int
+		sync        string
+		bpm         int
+		peakDB      float64
+	}{
+		{350, 2000, "", 120, -26.31}, {1500, 5000, "", 120, -25.42}, {10, 0, "1/8.", 100, -24.08},
+	} {
+		d := dsp.Delay{Enabled: true, KeepDry: true, TimeMS: tc.delay, Sync: tc.sync, Feedback: .95, Mix: .25}
+		p := config.Preset{Rig: &dsp.Rig{Drive2x: true, FX: dsp.FX{Delay: d}, Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: "../nam/testdata/synthetic.nam", Bypass: true, Mix: 1}}}}
+		r, err := RenderRig(t.Context(), p, dry, nil, 2, tc.bpm, tc.tail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.ProbeFrames != d.Frames(tc.bpm) || len(r.Audio[0]) != len(dry)+tc.tail*48 || (tc.tail > 0 && r.Tail.EndPeak != 0) || !(math.Abs(20*math.Log10(r.BeyondPeak)-tc.peakDB) < .01) {
+			t.Fatal(tc, r.ProbeFrames, r.BeyondPeak, r.Tail)
+		}
+		rows, err := CompareRigWithTail(p, dry, nil, []int{2}, tc.bpm, tc.tail)
+		if err != nil || rows[0].BeyondPeak != r.BeyondPeak || rows[0].TruePeak != r.TruePeak {
+			t.Fatal("comparison", err)
+		}
+		show, err := CompareRigAtTempo(p, dry, nil, []int{2}, tc.bpm)
+		if err != nil || show[0].ProbeFrames != 0 || show[0].BeyondPeak != 0 || show[0].TruePeak != r.TruePeak {
+			t.Fatal("show check must stop at DI end", err)
+		}
+		t.Logf("tail %d ms, checked %d frames, %.2f dBFS", tc.tail, r.ProbeFrames, 20*math.Log10(r.BeyondPeak))
 	}
 }

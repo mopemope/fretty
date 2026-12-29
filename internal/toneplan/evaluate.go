@@ -134,6 +134,17 @@ var evaluationRiff = sync.OnceValue(riff.Extended)
 
 // MeasureRig consumes a fresh offline instance and never touches live controls.
 func MeasureRig(ctx context.Context, m *dsp.Mono) Measurement {
+	return measureRig(ctx, m, nil)
+}
+
+// MeasureRigBands adds a mono compatibility check without rendering twice.
+func MeasureRigBands(ctx context.Context, m *dsp.Mono) (Measurement, dsp.MonoBands) {
+	var meter dsp.MonoMeter
+	v := measureRig(ctx, m, &meter)
+	return v, meter.Finish()
+}
+
+func measureRig(ctx context.Context, m *dsp.Mono, mono *dsp.MonoMeter) Measurement {
 	dry := evaluationRiff()
 	m.SetMuted(false)
 	var l, r [128]float32
@@ -150,6 +161,9 @@ func MeasureRig(ctx context.Context, m *dsp.Mono) Measurement {
 			n := min(len(l), part.End-i)
 			if ok, muted := m.ProcessStereoGeneration(l[:n], r[:n], dry[i:i+n], 0); !ok || muted {
 				return Measurement{Code: "processing_failed"}
+			}
+			if mono != nil {
+				mono.Add(l[:n], r[:n])
 			}
 			stats.add(l[:n], r[:n])
 			meter.add(l[:n], r[:n])

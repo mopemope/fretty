@@ -141,7 +141,7 @@ func compareRigs(command string, args []string, w, stderr io.Writer) int {
 	fmt.Fprintln(w, "NAM  delay    LUFS    dBTP    RMS L/R          clips L/R   Δ prev    trim     Rig")
 	for i, r := range rows {
 		fmt.Fprintf(w, "%dx %6d %7s %7.2f  %7.4f/%-7.4f  %4d/%-4d %8s %8s   %q\n", r.Factor, r.Delay, metric(r.LUFS), 20*math.Log10(r.TruePeak), r.Left.RMS, r.Right.RMS, r.Left.Clips, r.Right.Clips, metric(r.DifferenceDB), metric(r.Trim), names[i])
-		printTail(w, r.Tail, tailMS)
+		printTail(w, r, tailMS)
 	}
 	fmt.Fprintln(w, "Delay in samples · Δ vs previous factor (dB) · trim suggestion (dB), not applied")
 	return 0
