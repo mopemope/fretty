@@ -102,7 +102,7 @@ func TestFXPresets(t *testing.T) {
 		if !p.stageSettings().FX.Chorus.Enabled {
 			t.Fatal("missing chorus preset")
 		}
-		showKeys(&p, tea.KeyF5, tea.KeyLeft)
+		showKeys(&p, '1', tea.KeyLeft)
 		before := p.ampState()
 		showKeys(&p, 'f', '6', 's')
 		panelView(t, p, "Overwrite Digital Delay 6?")

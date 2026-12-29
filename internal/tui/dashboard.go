@@ -778,13 +778,7 @@ func (p panel) playingLines(w int, state string) []string {
 	showFX := !play && p.page == 0 && !p.stageMix.active && p.hasFXSource() && !p.controls.Bypassed()
 	if showFX && spare < 3 && model != "" {
 		f := p.stageSettings().FX
-		led := func(active bool) string {
-			if active {
-				return "●"
-			}
-			return "○"
-		}
-		status := "  DLY" + led(f.Delay.Enabled) + " CMP" + led(f.Compressor.Enabled) + " CHO" + led(f.Chorus.Enabled)
+		status := "  " + fxLights(f)
 		if ansi.StringWidth(model+status) <= w {
 			model += status
 		} else if summary != "" && ansi.StringWidth(summary+status) <= w {
@@ -794,7 +788,11 @@ func (p panel) playingLines(w int, state string) []string {
 	if spare >= 3 && p.page < delayPage {
 		label := "SOUND"
 		if showFX {
-			label += "   " + fxStatus(p.stageSettings().FX)
+			f := p.stageSettings().FX
+			label += "   " + fxStatus(f)
+			if ansi.StringWidth(label) > w-3 {
+				label = "SOUND  " + fxLights(f)
+			}
 		}
 		lines = append(lines, section(label, w))
 		room--

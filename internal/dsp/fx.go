@@ -18,6 +18,7 @@ const (
 
 // FX are global Rig controls. Absent groups are bypassed and serialize away.
 type FX struct {
+	Drive      Drive      `json:"drive,omitzero"`
 	Compressor Compressor `json:"compressor,omitzero"`
 	Chorus     Chorus     `json:"chorus,omitzero"`
 	Delay      Delay      `json:"delay,omitzero"`
@@ -56,6 +57,9 @@ type Delay struct {
 
 // WithDefaults supplies starting points for the editor without changing a saved Rig.
 func (f FX) WithDefaults() FX {
+	if f.Drive == (Drive{}) {
+		f.Drive = Drive{GainDB: 12, LevelDB: -12, ToneHz: 5000, Mix: 100}
+	}
 	if f.Compressor == (Compressor{}) {
 		f.Compressor = Compressor{Threshold: -18, Ratio: 4, Attack: 10, Release: 120}
 	}
@@ -70,6 +74,9 @@ func (f FX) WithDefaults() FX {
 
 func (f FX) Validate() error {
 	f = f.WithDefaults()
+	if v := f.Drive; v.GainDB < 0 || v.GainDB > 30 || v.ToneHz < 500 || v.ToneHz > 16000 || v.LevelDB < -36 || v.LevelDB > 0 || v.Mix < 0 || v.Mix > 100 {
+		return errors.New("invalid drive gain, tone, level or mix")
+	}
 	c, h, d := f.Compressor, f.Chorus, f.Delay
 	if c.Threshold < MinCompressorThresholdDB || c.Threshold > 0 || c.Ratio < MinCompressorRatio || c.Ratio > MaxCompressorRatio ||
 		c.Attack < MinAttackMS || c.Attack > MaxAttackMS || c.Release < MinCompressorReleaseMS || c.Release > MaxCompressorReleaseMS ||
@@ -235,6 +242,7 @@ func (r *fxRamp) next() float64 {
 }
 
 type fxState struct {
+	drive                      driveState
 	levels                     FXPeaks
 	live, refill               bool
 	activeComp                 compressorParams

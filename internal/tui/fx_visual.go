@@ -87,6 +87,11 @@ func (p panel) fxGraphRows(f dsp.FX, w, h int) []string {
 				g.dot(x+1, y)
 			}
 		}
+	case drivePage:
+		d := f.Drive
+		title = fmt.Sprintf("SOFT CLIP  +%d dB  %d%% wet", d.GainDB, d.Mix)
+		top, bottom, left, right = "+1", "-1", "-1", "+1 input"
+		g.curve(func(x float64) float64 { return .5 + .5*d.Transfer(2*x-1) })
 	case chorusPage:
 		c := f.Chorus
 		span := max(2, 1/c.Rate)

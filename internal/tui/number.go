@@ -151,6 +151,21 @@ func (e editor) fxNumber(v *dsp.FX) numberField {
 		case 6:
 			return integer("Makeup dB", &c.Makeup, -dsp.MaxMakeupDB, dsp.MaxMakeupDB)
 		}
+	case drivePage:
+		v.Drive = fx.Drive
+		d := &v.Drive
+		switch e.field {
+		case 1:
+			return integer("Gain dB", &d.GainDB, 0, 30)
+		case 2:
+			f := integer("Tone Hz", &d.ToneHz, 500, 16000)
+			f.step = 100
+			return f
+		case 3:
+			return integer("Level dB", &d.LevelDB, -36, 0)
+		case 4:
+			return integer("Mix %", &d.Mix, 0, 100)
+		}
 	case chorusPage:
 		v.Chorus = fx.Chorus
 		h := &v.Chorus

@@ -177,7 +177,11 @@ func (p panel) performance(w int, header, footer, model, reason, detail string, 
 	}
 	if p.hasFXSource() && !p.controls.Bypassed() {
 		fx := p.stageSettings().FX
-		body = append(body, "[ Comp "+on(fx.Compressor.Enabled)+" ]   [ Chorus "+on(fx.Chorus.Enabled)+" ]   [ Delay "+on(fx.Delay.Enabled)+" ]")
+		status := "[ Comp " + on(fx.Compressor.Enabled) + " ]   [ Chorus " + on(fx.Chorus.Enabled) + " ]   [ Delay " + on(fx.Delay.Enabled) + " ]"
+		if fx.Drive.Enabled {
+			status = fxStatus(fx)
+		}
+		body = append(body, status)
 	}
 	body = append(body, p.midiStatus())
 	body = append(body, keys...)

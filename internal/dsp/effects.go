@@ -181,6 +181,7 @@ type plan struct {
 	amps    [8]bool
 	buffers fxBuffers
 	meters  fxMeters
+	drive   driveParams
 	comp    compressorParams
 	trim    inputTrim
 	autoDB  float64
@@ -210,7 +211,7 @@ func (e Edit) compile(n int) (*plan, error) {
 	if err := e.FX.Validate(); err != nil {
 		return nil, err
 	}
-	p := &plan{Edit: e, count: n, comp: e.FX.WithDefaults().Compressor.compile()}
+	p := &plan{Edit: e, count: n, drive: e.FX.Drive.compile(), comp: e.FX.WithDefaults().Compressor.compile()}
 	g := e.Gate
 	if g.Threshold < MinGateThresholdDB || g.Threshold > 0 || g.Hold < 0 || g.Hold > MaxGateHoldMS ||
 		g.Release < MinGateReleaseMS || g.Release > MaxGateReleaseMS || g.Range < 0 || g.Range > MaxGateRangeDB {

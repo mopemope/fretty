@@ -74,11 +74,11 @@ func (c *Controls) TakeGainReductionDB() float64 {
 // Stereo channels contribute to the same maxima. Delay follows its selected
 // position, excluding the outgoing tap during position changes and trails.
 type FXPeaks struct {
-	Compressor, Delay, Chorus Peaks
+	Compressor, Delay, Chorus, Drive Peaks
 }
 
 type fxMeters struct {
-	compressor, delay, chorus *atomic.Uint64
+	compressor, delay, chorus, drive *atomic.Uint64
 }
 
 // Keep the same receiver across unrelated edits. A callback still finishing
@@ -88,6 +88,7 @@ func (p *plan) prepareMeters(old *plan) {
 		p.meters = old.meters
 	}
 	p.meters.compressor = meterFor(p.meters.compressor, p.FX.Compressor.Enabled)
+	p.meters.drive = meterFor(p.meters.drive, p.FX.Drive.Enabled)
 	p.meters.chorus = meterFor(p.meters.chorus, p.FX.Chorus.Enabled)
 	if old != nil && old.FX.Delay.Pre != p.FX.Delay.Pre {
 		p.meters.delay = nil
@@ -111,6 +112,9 @@ func (m *fxMeters) publish(v FXPeaks) {
 	}
 	if v.Delay != (Peaks{}) {
 		publishPeaks(m.delay, v.Delay)
+	}
+	if v.Drive != (Peaks{}) {
+		publishPeaks(m.drive, v.Drive)
 	}
 	if v.Chorus != (Peaks{}) {
 		publishPeaks(m.chorus, v.Chorus)
@@ -139,6 +143,9 @@ func (r FXReading) Current(c *Controls) FXPeaks {
 	if r.source.compressor != m.compressor {
 		r.Compressor = Peaks{}
 	}
+	if r.source.drive != m.drive {
+		r.Drive = Peaks{}
+	}
 	if r.source.chorus != m.chorus {
 		r.Chorus = Peaks{}
 	}
@@ -161,6 +168,7 @@ func (c *Controls) TakeFXPeaks() FXReading {
 		FXPeaks: FXPeaks{
 			Compressor: drainMeter(m.compressor),
 			Delay:      drainMeter(m.delay),
+			Drive:      drainMeter(m.drive),
 			Chorus:     drainMeter(m.chorus),
 		},
 	}

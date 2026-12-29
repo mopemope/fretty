@@ -515,6 +515,13 @@ func (c *chain) process(left, right []float32, p *plan) bool {
 		if p.FX.Compressor.Enabled {
 			levels.Compressor.Output = blockPeak(levels.Compressor.Output, left)
 		}
+		if p.FX.Drive.Enabled {
+			levels.Drive.Input = blockPeak(levels.Drive.Input, left)
+		}
+		c.fx.drive.process(left, p.drive, p.FX.Drive.Enabled, c.fx.live)
+		if p.FX.Drive.Enabled {
+			levels.Drive.Output = blockPeak(levels.Drive.Output, left)
+		}
 		if !taps.metered(&c.fx.pre, left, p.buffers.pre, d, d.Enabled && d.Pre, liveTaps, &levels.Delay) {
 			return false
 		}

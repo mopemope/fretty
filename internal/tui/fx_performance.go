@@ -24,7 +24,7 @@ func (p *panel) switchFX(i int, key, shortcut string) {
 	before := p.ampState()
 	after := before
 	f := &after.edit.FX
-	enabled := [...]bool{f.Delay.Enabled, f.Compressor.Enabled, f.Chorus.Enabled}
+	enabled := fxEnabled(*f)
 	step := 1
 	if enabled[i] {
 		step = -1
