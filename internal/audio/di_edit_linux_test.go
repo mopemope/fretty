@@ -213,3 +213,67 @@ func TestNullDIEdit(t *testing.T) {
 	m.SetMuted(false)
 	wait(.125)
 }
+
+func TestDIEditMuteAdvancesNAM(t *testing.T) {
+	// A one-sample delay must have consumed silence when the DI rewinds.
+	const delay = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":2,"bias":false},"weights":[0,1]}`
+	r, err := newNAMRoute(1, 0, 256, []byte(delay))
+	if err != nil {
+		t.Fatal(err)
+	}
+	di := &tui.DILoop{Dry: make([]float32, 512)}
+	di.Dry[254], di.Dry[255] = .25, .5
+	data := editSource(di)(r)
+	m := r.active.Load()
+	m.SetMuted(false)
+	out := make([]byte, 256*8)
+	data(out, nil, 256)
+	if bytes.Equal(out[255*8:], pcm(0, 0)) {
+		t.Fatal("expected a delayed sample before mute")
+	}
+	m.SetMuted(true)
+	di.Generation.Add(1)
+	di.Frame.Store(0)
+	data(out, nil, 256)
+	if !bytes.Equal(out, make([]byte, len(out))) || di.Frame.Load() != 0 {
+		t.Fatal("mute must stop the cursor and silence the entire block")
+	}
+	m.SetMuted(false)
+	data(out[:8], nil, 1)
+	if !bytes.Equal(out[:8], pcm(0, 0)) || di.Frame.Load() != 1 {
+		t.Fatalf("previous pass leaked into the rewind: %g", math.Float32frombits(binary.NativeEndian.Uint32(out)))
+	}
+
+	// Interleave a mute and unmute between staging a dry sample and
+	// processing it. Discarding only the output would leave the delay full.
+	generation := di.Generation.Load()
+	r.scratch[0] = .5
+	m.SetMuted(true)
+	di.Generation.Add(1)
+	m.SetMuted(false)
+	if r.processDI(m, di, generation, 1) {
+		t.Fatal("accepted a stale block")
+	}
+	data(out[:8], nil, 1)
+	if !bytes.Equal(out[:8], pcm(0, 0)) || r.halted() {
+		t.Fatal("stale sample entered the delay")
+	}
+}
+
+func TestDIEditInferenceFault(t *testing.T) {
+	r, err := newNAMRoute(1, 0, 256, []byte(doubleGainModel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	di := &tui.DILoop{Dry: make([]float32, 512)}
+	di.Dry[250] = math.MaxFloat32
+	data := editSource(di)(r)
+	r.active.Load().SetMuted(false)
+	for range 2 {
+		out := bytes.Repeat([]byte{255}, 256*8)
+		data(out, nil, 256)
+		if !bytes.Equal(out, make([]byte, len(out))) || r.fault.Load() != faultInference || di.Frame.Load() != 0 {
+			t.Fatal("inference fault must latch silence and stop the loop")
+		}
+	}
+}

@@ -228,6 +228,7 @@ func TestDIEditComparison(t *testing.T) {
 	if a == nil || !p.muted || a.Second.Load() || len(a.Tracks[1][1]) != len(dry) {
 		t.Fatal(p.View().Content)
 	}
+	p.width, p.height = 56, 14
 	panelView(t, p, "LUFS match", "Tone A", "BPM", "dBTP", "clips", "Low/Mid/High")
 	sendLibrary(&p, 'u')
 	gen := di.Generation.Load()

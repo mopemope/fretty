@@ -15,7 +15,6 @@ import (
 // comparison trims are applied to the edited Rig or its gain memories.
 func editSource(di *tui.DILoop) riffSource {
 	return func(r *route) malgo.DataProc {
-		input := make([]byte, len(r.scratch)*4)
 		mono := r.active.Load()
 		di.Frame.Store(0)
 		pos, mix := 0, 0
@@ -28,14 +27,20 @@ func editSource(di *tui.DILoop) riffSource {
 				return
 			}
 			generation := di.Generation.Load()
-			if mono.Muted() || r.halted() || frames == 0 {
+			if r.halted() || frames == 0 {
 				clear(out)
 				return
 			}
 			preview := di.Preview.Load()
 			target := 0
-			if preview != nil && preview.Second.Load() {
-				target = overlapSamples
+			if preview != nil {
+				if mono.Muted() {
+					clear(out)
+					return
+				}
+				if preview.Second.Load() {
+					target = overlapSamples
+				}
 			}
 			if generation != played {
 				pos, mix = 0, target
@@ -44,18 +49,21 @@ func editSource(di *tui.DILoop) riffSource {
 			var peaks dsp.Peaks
 			if preview == nil {
 				const edge = 240
+				next := pos
 				for i := range n {
-					x := di.Dry[pos] * (float32(min(pos, len(di.Dry)-1-pos, edge)) / edge)
-					binary.NativeEndian.PutUint32(input[i*4:], math.Float32bits(x))
-					pos++
-					if pos == len(di.Dry) {
-						pos = 0
+					x := di.Dry[next] * (float32(min(next, len(di.Dry)-1-next, edge)) / edge)
+					r.scratch[i] = x
+					peaks.Input = max(peaks.Input, float32(math.Abs(float64(x))))
+					next++
+					if next == len(di.Dry) {
+						next = 0
 					}
 				}
-				if ok, muted := r.process(out, input[:n*4], frames); !ok || muted {
+				if !r.processDI(mono, di, generation, n) {
 					clear(out)
 					return
 				}
+				pos = next
 			} else {
 				for i := range n {
 					peaks.Input = max(peaks.Input, float32(math.Abs(float64(di.Dry[(pos+i)%len(di.Dry)]))))
@@ -64,9 +72,7 @@ func editSource(di *tui.DILoop) riffSource {
 			}
 			for i := range n {
 				l, right := r.scratch[i], r.right[i]
-				if preview != nil {
-					peaks.Output = max(peaks.Output, float32(math.Abs(float64(l))), float32(math.Abs(float64(right))))
-				}
+				peaks.Output = max(peaks.Output, float32(math.Abs(float64(l))), float32(math.Abs(float64(right))))
 				binary.NativeEndian.PutUint32(out[i*8:], math.Float32bits(l*monitor))
 				binary.NativeEndian.PutUint32(out[i*8+4:], math.Float32bits(right*monitor))
 			}
@@ -74,11 +80,26 @@ func editSource(di *tui.DILoop) riffSource {
 				clear(out)
 				return
 			}
-			if preview != nil {
-				mono.PublishPeaks(peaks)
-			}
+			mono.PublishPeaks(peaks)
 			played = generation
 			di.Frame.Store(uint32(pos))
 		}
 	}
+}
+
+// Pin transport before checking the staged DI. A quick mute/unmute must
+// never seed the next pass with samples from the previous cursor. Even
+// discarded blocks advance the live NAM and gate with silence.
+func (r *route) processDI(mono *dsp.Mono, di *tui.DILoop, generation uint64, n int) bool {
+	play := mono.BeginPlayback()
+	left := r.scratch[:n]
+	discard := mono.Muted() || di.Generation.Load() != generation || di.Preview.Load() != nil
+	if discard {
+		clear(left)
+	}
+	ok, muted := play.ProcessStereoGeneration(left, r.right[:n], left, mono.Generation())
+	if !ok {
+		r.fault.CompareAndSwap(0, faultInference)
+	}
+	return ok && !muted && !discard
 }

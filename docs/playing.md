@@ -193,7 +193,7 @@ fretty tui --reamp /path/take.di.wav clean.toml --edit --bpm 90
 The editor opens **real stereo output only**, muted. Use Linux with cgo and leave `model_file` empty. The optional final `--bpm` overrides the saved rhythm tempo for synced delay.
 
 1. Press **u** and adjust [Amp controls and FX](amp.md). The DI loops through the live Rig at 1×. **m** or reported focus loss mutes and rewinds. POST shows the level before the fixed −18 dB monitor attenuation. Watch POST when boosting gain.
-2. With unsaved changes, press **z** on Amp to mute and render A (last load or save) and B (edits). On screens at least 54×14, check pre-trim LUFS, estimated true peaks, clip counts and the RMS-normalized low/mid/high difference when available. Both sides use the same DI and tempo.
+2. With unsaved changes, press **z** on Amp to mute and render A (last load or save) and B (edits). On screens at least 56×14, check pre-trim LUFS, estimated true peaks, clip counts and the RMS-normalized low/mid/high difference when available. Both sides use the same DI and tempo.
 3. Press **u**, then **z** to crossfade at the same position. Matching only attenuates. If LUFS is unavailable the screen shows the common peak trim. A silent or invalid render leaves the editor muted with edits intact.
 4. **Esc** returns muted to the edits. Use normal Undo, **s** to save or **Shift+S** for Save As. Neither the comparison trims nor monitor attenuation are saved. Quit the editor to rescan the picker.
 
