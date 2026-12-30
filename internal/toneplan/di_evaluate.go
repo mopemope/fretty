@@ -9,9 +9,10 @@ import (
 )
 
 type diRequest struct {
-	ID    string     `json:"selection_id"`
-	Mode  string     `json:"mode"`
-	Plans []PlanSpec `json:"plans"`
+	feedback bool       // retain plans and compare exact stereo samples for feedback only
+	ID       string     `json:"selection_id"`
+	Mode     string     `json:"mode"`
+	Plans    []PlanSpec `json:"plans"`
 }
 
 func (q diRequest) valid() bool {
@@ -84,12 +85,20 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 	if resolved.Code != "ok" {
 		return resolved
 	}
+	var outputs []stereo
+	if q.feedback {
+		r.Plans = resolved.Plans
+	}
 	var refBands [3]float64
 	for i, p := range presets {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m, bands := renderTake(ctx, p, dry, w)
+		m, bands, out := renderTake(ctx, p, dry, w)
+		if q.feedback {
+			m.markDuplicate(out, outputs, r.Measurements)
+			outputs = append(outputs, out)
+		}
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
@@ -123,7 +132,7 @@ func confirmedRoles(c *library.Catalog, plans []PlanSpec) bool {
 	return true
 }
 
-func renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64) {
+func renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64, stereo) {
 	m := Measurement{Code: "prepare_failed"}
 	var bands [3]float64
 	if ready, err := library.Prepare(p); err == nil {
@@ -133,7 +142,8 @@ func renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows
 			m.Code = "processing_failed"
 		} else {
 			m, bands = measureTake(out, w)
+			return m, bands, out
 		}
 	}
-	return m, bands
+	return m, bands, stereo{}
 }

@@ -1,7 +1,6 @@
 package toneplan
 
 import (
-	"context"
 	"maps"
 	"slices"
 
@@ -133,7 +132,21 @@ func (r feedbackRule) adjust(v *ToneSettings, amount int) (before, after float32
 	return 0, 0, inactive
 }
 
-func (q feedbackRequest) compare(ctx context.Context, a *Resolver) Result {
+func (q feedbackRequest) run(evaluate func([]PlanSpec) Result) Result {
+	if q.EditID == nil {
+		return q.compare(evaluate)
+	}
+	v, ok := selectedEdit(*q.EditID)
+	if !ok {
+		return editUnavailable()
+	}
+	q.Base = &v.Plan
+	r := q.compare(evaluate)
+	r.edit = &v
+	return r.CheckEdit()
+}
+
+func (q feedbackRequest) compare(evaluate func([]PlanSpec) Result) Result {
 	for _, issue := range q.Issues {
 		if name := q.Locked.conflict(feedbackRules[issue].control); name != "" {
 			return lockedControl(name)
@@ -181,7 +194,7 @@ variants:
 		}
 		specs = append(specs, v.snapshot(base))
 	}
-	r := a.evaluate(ctx, specs)
+	r := evaluate(specs)
 	if len(r.Measurements) == 0 {
 		return r
 	}
@@ -199,7 +212,7 @@ variants:
 		r.Count--
 	}
 	if r.Count < len(specs) {
-		r.Hints = append(r.Hints, "Identical stereo output on this synthetic phrase. Redundant adjustments omitted. A different performance may respond differently.")
+		r.Hints = append(r.Hints, "Identical stereo output on this input. Redundant adjustments omitted. A different performance may respond differently.")
 	}
 	if r.Count == 1 {
 		r.Code = "no_measurable_change"

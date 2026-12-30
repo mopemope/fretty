@@ -144,6 +144,12 @@ For an unchanged sound, send one plan as `base`, or identify the sound in `tone_
 {"batch":"ABCDEFGHIJKLMNOPQRSTUVWXYZ","stage_slot":2,"issues":["harsh","buried","too_much_delay"]}
 ```
 
+### Try feedback on your selected DI
+
+With [DI access](#compare-on-my-playing) and local library assets, ask the host to check your feedback on your playing. Run `tone_di_analyze` first. Stop on clipped or inaudible input. For example, replace both IDs in `{"edit_id":"ABCDEFGHIJKL","selection_id":"ABCDEFGHIJKLMNOPQRSTUVWXYZ","issues":["too_compressed"],"locked":["amp_gain_db"]}` with your shared edit ID and the returned `di.selection_id`. A base plan or batch and slot also work.
+
+`tone_feedback` now compares the original and adjustments on this take before dropping identical outputs. Check `di.source`, `vs_reference`, `contrast_db` and `window_signal_lost`. Confirm a new selection after expiry or replacement. Omit `selection_id` for the synthetic riff even when DI access is enabled. The CLI uses the synthetic riff. Approved staging always rechecks the synthetic riff separately.
+
 ### Keep controls fixed
 
 Pass `locked` on each adjustment request. For example, to keep gain and all delay settings while softening the highs, use `{"edit_id":"ABCDEFGHIJKL","issues":["harsh"],"locked":["amp_gain_db","delay"]}` with the ID provided by the player. The same option works with a base or staged selection. It accepts `amp_gain_db`, `bass_db`, `middle_db`, `treble_db`, `gate_threshold_db`, `compressor`, `delay`, `chorus` and `room`. A group lock preserves all its settings including the off state and any IR reference.
@@ -166,7 +172,7 @@ The host maps the player's words to one to three observations. Each row adjusts 
 
 The original effective settings come first, followed by small and stronger changes from that same starting point. Steps are 1 and 2 dB, or 2 and 4 dB for compression. Mix changes by up to 0.03 and 0.06, limited to a quarter and half of the original mix respectively and capped at 1. An inactive control or a blocked first step stops the request. If any second step is blocked or repeats the first, only the smaller variant is returned.
 
-Check `code` and compare `feedback[].before` with `after` in variant order. Measurements use the synthetic riff. If both channels match an earlier render sample for sample, feedback omits that adjustment from the plans, measurements and `after` values. If all adjustments match the original, `no_measurable_change` returns the original measurement without a `plan_result`. Another performance may respond differently. Synced delay uses 120 BPM offline. On success, `plan_result.plans` holds custom snapshots with the same assets and no edit history. Use the selected plan as the next `base`. Only with separate approval pass `plan_result` alone to `tone_stage`.
+Check `code` and compare `feedback[].before` with `after` in variant order. Measurements default to the synthetic riff. If both channels match an earlier render sample for sample, feedback omits that adjustment from the plans, measurements and `after` values. If all adjustments match the original, `no_measurable_change` returns the original measurement without a `plan_result`. Another performance may respond differently. Synced delay uses 120 BPM offline. On success, `plan_result.plans` holds custom snapshots with the same assets and no edit history. Use the selected plan as the next `base`. Only with separate approval pass `plan_result` alone to `tone_stage`.
 
 ## I want a small change
 

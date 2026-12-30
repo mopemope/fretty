@@ -119,6 +119,24 @@ func TestDIMCP(t *testing.T) {
 		if strings.Contains(list, "tone_di_match") != allow || strings.Contains(list, "tone_di_evaluate") != allow {
 			t.Fatal("tool scope")
 		}
+		if strings.Contains(send("prompts/get", `{"name":"after-playing"}`), "di.selection_id") != allow {
+			t.Fatal("feedback prompt access")
+		}
+		search := toneplan.Execute(t.Context(), "search", []byte("{}"))
+		a := search.Assets[0]
+		amp := fmt.Sprintf(`{"id":%q,"sha256":%q,"role":"amp_cab"}`, a.ID, a.SHA)
+		selected, _, err := recording.SelectedDI("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		feedback := fmt.Sprintf(`{"name":"tone_feedback","arguments":{"selection_id":%q,"base":{"version":1,"amp":%s},"issues":["harsh"]}}`, selected, amp)
+		if got := send("tools/call", feedback); strings.Contains(got, "selected_di") != allow || strings.Contains(got, "plan_result") != allow || strings.Contains(got, "invalid_request") == allow {
+			t.Fatal(got)
+		}
+		synthetic := strings.Replace(feedback, `"selection_id":"`+selected+`",`, "", 1)
+		if got := send("tools/call", synthetic); !strings.Contains(got, "plan_result") || strings.Contains(got, "selected_di") {
+			t.Fatal(got)
+		}
 		analyze := `{"name":"tone_di_analyze","arguments":{}}`
 		line := send("tools/call", analyze)
 		if !allow {
@@ -135,10 +153,7 @@ func TestDIMCP(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &resp); err != nil || resp.Result.R.DI == nil || resp.Result.R.DI.Contrast == nil {
 			t.Fatal(line)
 		}
-		search := toneplan.Execute(t.Context(), "search", []byte("{}"))
-		a := search.Assets[0]
 		args := fmt.Sprintf(`{"name":"tone_di_evaluate","arguments":{"selection_id":%q,"mode":"settings","plans":[{"version":1,"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}},{"version":1,"amp":{"id":%q,"sha256":%q,"role":"amp_cab"},"bass_db":-1}]}}`, resp.Result.R.DI.ID, a.ID, a.SHA, a.ID, a.SHA)
-		amp := fmt.Sprintf(`{"id":%q,"sha256":%q,"role":"amp_cab"}`, a.ID, a.SHA)
 		matchArgs := fmt.Sprintf(`{"selection_id":%q,"base":{"version":1,"amp":%s},"target":{"version":1,"amp":%s,"bass_db":3}}`, resp.Result.R.DI.ID, amp, amp)
 		match := `{"name":"tone_di_match","arguments":` + matchArgs + "}"
 		if line := send("tools/call", match); !strings.Contains(line, "distance_db") || !strings.Contains(line, "selected_di") || strings.Contains(line, "batch") {
@@ -159,7 +174,7 @@ func TestDIMCP(t *testing.T) {
 		if err := recording.ClearDI(); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(send("tools/call", match), "di_not_selected") || !strings.Contains(send("tools/call", args), "di_not_selected") {
+		if !strings.Contains(send("tools/call", feedback), "di_not_selected") || !strings.Contains(send("tools/call", match), "di_not_selected") || !strings.Contains(send("tools/call", args), "di_not_selected") {
 			t.Fatal("revocation failed")
 		}
 	}

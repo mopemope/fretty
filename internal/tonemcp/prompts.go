@@ -88,10 +88,15 @@ func wavHelp(opts Options) string {
 	return help
 }
 
+const diFeedbackHelp = " Only if I request my selected DI for feedback, call tone_di_analyze first. Stop for clipped or silent input. Pass di.selection_id to tone_feedback with local assets. Check vs_reference, contrast_db and window_signal_lost. If the take changes or expires, confirm and analyze again. Never silently switch inputs. Staging rechecks the synthetic riff."
+
 func sessionInstructions(opts Options) string {
 	text := instructions
 	if opts.Songs {
 		text = instructionStart + " Rigs" + instructionEnd + songHelp
+	}
+	if opts.DI {
+		text += diFeedbackHelp
 	}
 	return text + wavHelp(opts)
 }
@@ -99,7 +104,13 @@ func sessionInstructions(opts Options) string {
 func sessionPrompts(opts Options) []prompt {
 	list := prompts[:len(prompts):len(prompts)]
 	if opts.DI {
-		list = append(list, prompt{"my-playing-tone", "Choose local amps and settings using my selected dry performance.", diPrompt + permissions, nil})
+		list = slices.Clone(list)
+		for i := range list {
+			if list[i].Name == "after-playing" {
+				list[i].text = strings.TrimSuffix(list[i].text, permissions) + diFeedbackHelp + permissions
+			}
+		}
+		list = append(list, prompt{"my-playing-tone", "Choose local amps and settings using my selected dry performance.", diPrompt + diFeedbackHelp + permissions, nil})
 	}
 	if opts.Profile {
 		list = append(list, prompt{"my-tone-profile", "Suggest a small adjustment from my blind comparisons.", profilePrompt + permissions, nil})
