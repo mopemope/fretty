@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -614,6 +615,32 @@ func TestTonesAIDownload(t *testing.T) {
 	panelView(t, p, "unavailable")
 }
 
+func TestAINextPreAdjustedAmp(t *testing.T) {
+	p := aiPanel(t)
+	p.mute(false)
+	edit := p.controls.Settings()
+	edit.Blocks[0].AmpGain.DB = 2
+	if err := p.controls.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	p.amp.AI.Presets[1].Rig.Blocks[0].AmpGain = edit.Blocks[0].AmpGain
+	sendLibrary(&p, 'w')
+	if !p.muted || p.amp.AI.Slot != 0 || p.confirm == nil {
+		t.Fatal("must confirm before replacing edited GAIN")
+	}
+}
+
+func TestAINextSavedAmp(t *testing.T) {
+	p := aiPanel(t)
+	p.mute(false)
+	target := p.amp.AI.Presets[1].Rig
+	target.Blocks[0].AmpGain = dsp.AmpGain{DB: 2, Compensate: true}
+	deliverAmp(t, &p, sendLibrary(&p, 'w'))
+	if !p.muted || p.amp.Next == nil || !p.amp.Next.Mono.Muted() || p.amp.Next.Preset.Rig.Blocks[0].AmpGain != target.Blocks[0].AmpGain {
+		t.Fatal("saved GAIN needs muted load")
+	}
+}
+
 func TestAINextMutedOnGateOrCombinedRise(t *testing.T) {
 	for _, gate := range []bool{true, false} {
 		p := aiPanel(t)
@@ -990,8 +1017,12 @@ func TestShareAIOrder(t *testing.T) {
 		if err := p.controls.UpdateEffects(e); err != nil {
 			t.Fatal(err)
 		}
-		if cmd := sendLibrary(&p, 'y'); cmd != nil || !strings.Contains(p.chooser.status, "Auto NAM") {
-			t.Fatal(p.chooser.status)
+		deliverAmp(t, &p, sendLibrary(&p, 'y'))
+		var snapshot struct{ Plan toneplan.PlanSpec }
+		data, err := os.ReadFile(filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "feedback", "selected.json"))
+		if err != nil || !strings.HasPrefix(p.chooser.status, "edit_id ") || json.Unmarshal(data, &snapshot) != nil ||
+			snapshot.Plan.Version != 5 || snapshot.Plan.Gain != gain || snapshot.Plan.Controls == nil || snapshot.Plan.Controls.GainDB != 2 {
+			t.Fatal("shared GAIN changed Auto NAM eligibility", err, p.chooser.status)
 		}
 	}
 }

@@ -87,6 +87,9 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	m := dsp.Master{Bass: s.Bass, Middle: s.Middle, Treble: s.Treble}
 	gate := dsp.DefaultGate()
 	gain := s.Gain
+	if (s.Version == 5) != (s.Controls != nil) || s.Controls != nil && (*s.Controls == (AmpControls{}) || !s.Controls.gain().Valid() || s.Style != "" || s.Variant != "") {
+		return m, gain, gate, "", Invalid
+	}
 	if !s.validEffects() {
 		return m, gain, gate, "", Invalid
 	}
@@ -99,7 +102,7 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 		if len(s.Steps) == 0 || len(s.Steps) > MaxSteps {
 			return m, gain, gate, "", Invalid
 		}
-	case 3, 4:
+	case 3, 4, 5:
 		if !s.validVoice() || len(s.Steps) > MaxSteps {
 			return m, gain, gate, "", Invalid
 		}
@@ -118,6 +121,8 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	switch {
 	case s.Style != "":
 		reason = s.Style + " / " + s.Variant
+	case s.Version == 5:
+		reason = "独立アンプ設定"
 	case s.Version == 4:
 		reason = "Gain・EQ・Gate・FX の組み合わせ"
 	case s.Version == 3:
@@ -199,7 +204,7 @@ func validComparison(plans []PlanSpec) bool {
 	var first Adjustment
 	for i, p := range plans[1:] {
 		if p.Version != version || !p.sameAssets(base) ||
-			p.effects() != base.effects() || p.Style != base.Style || p.Variant != base.Variant || p.GateDB != base.GateDB || p.Middle != base.Middle ||
+			p.ampControls() != base.ampControls() || p.effects() != base.effects() || p.Style != base.Style || p.Variant != base.Variant || p.GateDB != base.GateDB || p.Middle != base.Middle ||
 			p.Bass != base.Bass || p.Treble != base.Treble || p.Gain != base.Gain ||
 			len(p.Steps) != n+1 || !slices.Equal(p.Steps[:n], base.Steps) {
 			return false

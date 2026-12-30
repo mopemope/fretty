@@ -139,6 +139,37 @@ func TestForwardedUnknownFields(t *testing.T) {
 	}
 }
 
+func TestPlanAmpControls(t *testing.T) {
+	for _, tool := range sessionTools(Options{Stage: true, DI: true}) {
+		switch tool.Name {
+		case "tone_plan", "tone_stage", "tone_di_evaluate", "tone_evaluate":
+			item := tool.Input["properties"].(object)["plans"].(object)["items"].(object)
+			controls := item["properties"].(object)["amp_controls"].(object)
+			if controls["type"] != "object" || controls["minProperties"] != 1 {
+				t.Fatal(tool.Name)
+			}
+			if tool.Name == "tone_plan" {
+				props := controls["properties"].(object)
+				if controls["additionalProperties"] != false || props["level_trim"].(object)["type"] != "boolean" || props["gain_db"].(object)["maximum"] != dsp.MaxAmpGainDB {
+					t.Fatal(controls)
+				}
+			}
+			found := false
+			for _, rule := range item["oneOf"].([]object) {
+				props := rule["properties"].(object)
+				if props["version"].(object)["const"] == 5 {
+					found = reflect.DeepEqual(rule["required"], []string{"amp_controls"})
+				} else if props["amp_controls"] != false {
+					t.Fatal("legacy controls", tool.Name)
+				}
+			}
+			if !found {
+				t.Fatal("missing v5", tool.Name)
+			}
+		}
+	}
+}
+
 func TestLockedTools(t *testing.T) {
 	want := map[string]bool{"tone_feedback": true, "tone_refine": true, "tone_shape": true, "tone_fx": true, "tone_match": true, "tone_match_wav": true, "tone_di_match": true}
 	for _, tool := range sessionTools(Options{DI: true, SelectedReference: true, Stage: true, Songs: true}) {

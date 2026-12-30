@@ -90,7 +90,10 @@ func (q diRequest) compare(ctx context.Context, resolver *Resolver, dry []float3
 	if resolved.Code != "ok" {
 		return resolved
 	}
-	opts := r.beginMeasurement(q.RenderSettings, resolver.autoNAMDBu)
+	opts, valid := r.beginPlanMeasurement(q.RenderSettings, resolver.autoNAMDBu, q.Plans)
+	if !valid {
+		return Failure(Invalid)
+	}
 	r.Hints = append(r.Hints, resolved.Hints...)
 	var outputs []stereo
 	if q.feedback {
@@ -110,7 +113,7 @@ func (q diRequest) compare(ctx context.Context, resolver *Resolver, dry []float3
 			return Failure(cancelled)
 		}
 		m.DelayFrames = q.delayFrames(p.Rig.FX.Delay)
-		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, resolved.Plans[i].effects()))
+		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, resolved.Plans[i].effects(), resolved.Plans[i].ampControls()))
 		if i == 0 {
 			refBands = bands
 		} else if ref := r.Measurements[0]; ref.Code == "ok" && m.Code == "ok" {

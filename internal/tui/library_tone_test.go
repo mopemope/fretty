@@ -515,6 +515,10 @@ func TestToneAmpGainLoss(t *testing.T) {
 }
 
 func TestToneAmpLossFields(t *testing.T) {
+	kept := config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{{Mix: 1, AmpGain: dsp.AmpGain{DB: 2, Compensate: true}}}}}
+	if lost := proposalLosses(kept, kept); len(lost) > 0 {
+		t.Fatal(lost)
+	}
 	for _, g := range []dsp.AmpGain{{DB: 1}, {Compensate: true}, {OtherDB: 1}, {OtherCompensate: true}, {}} {
 		base := config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{{Mix: 1}, {Mix: 1, AmpGain: g}}}}
 		losses := proposalLosses(base, config.Preset{Rig: &dsp.Rig{}})

@@ -2,7 +2,7 @@ package toneplan
 
 import "slices"
 
-const gainDirectionHint = "Auto NAM cancelled or reversed the proposed IN change. Avoid this adjustment. Keep IN fixed and compare amp_knob_db in separate evaluations."
+const gainDirectionHint = "Auto NAM cancelled or reversed the proposed IN change. Avoid this adjustment. Keep IN fixed. For v5 compare new plans with different amp_controls.gain_db. For older plans compare amp_knob_db in separate evaluations."
 
 // Compare the gain immediately before the same NAM, not output RMS or
 // perceived distortion. The independent knob is common to both renders.

@@ -178,7 +178,7 @@ Use the `after-playing` prompt or describe how the selected sound felt.
 
 For manual edits to a loaded AI sound, press **Shift+A** on Amp and **y** to share the current controls. The highlighted row has no effect. Give the displayed 12-character `edit_id` to the host. For example, replace the ID in `{"edit_id":"ABCDEFGHIJKL","issues":["harsh"]}`. The snapshot lasts 30 minutes. Share again to replace it or press **x** in the AI tab to revoke it. The private file `$XDG_DATA_HOME/fretty/feedback/selected.json` holds one plan and its expiry until replaced or cleared. It contains no paths or audio. Already returned plans remain usable.
 
-Supported controls include the NAM input, uncompensated amp gain, final EQ, Gate threshold, compressor, Drive including Tight, chorus, delay, Tremolo and the existing room mix. Disabled effects are omitted. Live trim changes, bypass, Gate enabled at 0 dB, gain edits that switch automatic NAM trim, enabled Drive at zero Mix, enabled Tremolo at zero Depth and other settings outside the plan format block sharing. Pass `bpm` to measure synced delay at the requested tempo (default 120). If sharing fails or the ID expires, confirm a fresh selection. Never assume history contains the edits.
+Supported controls include the NAM input, independent amp GAIN and Level trim, final EQ, Gate threshold, compressor, Drive including Tight, chorus, delay, Tremolo and the existing room mix. Disabled effects are omitted. Live trim changes, bypass, Gate enabled at 0 dB, enabled Drive at zero Mix, enabled Tremolo at zero Depth and other settings outside the plan format block sharing. Pass `bpm` to measure synced delay at the requested tempo (default 120). If sharing fails or the ID expires, confirm a fresh selection. Never assume history contains the edits.
 
 For an unchanged sound, send one plan as `base`, or identify the sound in `tone_history` by batch and F4 slot. For example, replace the batch below and send this to `tone_feedback` or pipe it to `fretty tone feedback --json`.
 
@@ -556,7 +556,7 @@ When final IN values include both zero and nonzero settings, check `hints` for t
 
 With `auto_nam:true`, check `nam_input_gain_db` on each rendered candidate. It sums stage IN, the applied correction and the independent GAIN knob. Level trim follows inference. For example, moving IN from 0 to −1 dB can remove a −4 dB correction and **increase** effective gain by 3 dB. This value describes gain, not the amount of audible distortion.
 
-Measured `tone_guide` variations, `tone_feedback` and `tone_guitar.suggest` check the direction of each automatic IN change against the original. They withhold proposals where the correction cancels or reverses the change, including on selected DI for feedback and guitar suggestions. A reduced guide puts flat first. If none remain, expect `gain_direction_conflict` (`no_guitar_suggestion` for guitar) without a plan to stage. Keep IN fixed and compare `amp_knob_db` in separate evaluations. Do not retry through `tone_prepare`, which uses defaults. Manual plans, `tone_shape`, `tone_refine` and distance-based matching keep their existing controls. Check the measured gain before choosing those plans.
+Measured `tone_guide` variations, `tone_feedback` and `tone_guitar.suggest` check the direction of each automatic IN change against the original. They withhold proposals where the correction cancels or reverses the change, including on selected DI for feedback and guitar suggestions. A reduced guide puts flat first. If none remain, expect `gain_direction_conflict` (`no_guitar_suggestion` for guitar) without a plan to stage. Keep IN fixed. Compare new v5 plans with different `amp_controls.gain_db`, or use `amp_knob_db` in separate evaluations of older plans. Do not retry through `tone_prepare`, which uses defaults. Manual plans, `tone_shape`, `tone_refine` and distance-based matching keep their existing controls. Check the measured gain before choosing those plans.
 
 Forward a plan response unchanged, including its generated hint when present. Evaluation and staging recheck the settings even if the hint was omitted. Keep both the MCP server and CLI up to date when forwarding responses between them.
 
@@ -566,9 +566,23 @@ Add `"auto_nam":true` alongside `plans` to use the local `audio.auto_nam_dbu` re
 
 `effective_render.auto_nam` enables the check. For each candidate read `measurements[].input_trim` for the amp's decision and `auto_nam_db` for the applied correction. For example, a 0 dBu device and a 4 dBu model yield −4 dB at 0 dB IN. Manual IN, a missing reference, an out-of-range model reference or a boost over +12 dB leaves the correction at zero. A device value outside −40 to +40 dBu prevents measurement (`config_error`). An applied 0 dB trim is labeled Auto. The reported correction and a known model reference can reveal the device reference. Check clipping again after calibration.
 
+### Save amp controls in the plan
+
+Use `tone_plan` with version 5 to retain the active amp settings through refinement, measurements, staging, history, song recall and AI or F4 loading. Copy the confirmed amp reference. Use a confirmed cab for a Head. Version 3 EQ and Gate and a nonempty version 4 `fx` are optional.
+
+```json
+{"plans":[{"version":5,"amp":{"id":"AMP_ID","sha256":"AMP_SHA","role":"amp_cab"},"amp_gain_db":0,"amp_controls":{"gain_db":3,"level_trim":true}}]}
+```
+
+Keep `amp_gain_db` (stage IN) separate. In `amp_controls`, `gain_db` is an integer from −12 to +12 and `level_trim` is a boolean. Omitted controls default to zero or off. Use v3 or v4 when all are neutral. Older versions reject this group. The outer result version stays 1. Only active controls travel, never the alternate A/B slot. Switching to different amp controls reloads muted.
+
+When any candidate uses v5, omit both top-level gain options, even explicit zero or false. With other measurement options, `effective_render.per_plan_amp` and `stage_check.defaults.per_plan_amp` indicate that the common gain fields describe the absence of an override. Use each plan's `amp_controls` and the corresponding measurement settings for actual values. The audition checklist replaces the two common gain reminders with one per-plan reminder.
+
+### Temporary comparison settings
+
 To measure the independent [Amp GAIN knob](amp.md#amp-gain), add `"amp_knob_db":5,"amp_level_trim":true` alongside `plans`. The knob takes whole dB from −12 to +12. It drives the amp immediately before inference without changing the plan's `amp_gain_db` (IN), upstream pedals or the Auto NAM decision. Level trim applies half the opposite adjustment to the wet output. In this example `effective_render.amp_level_trim_db` is −2.5 dB. Check loudness separately. Compare settings in separate calls and set the knob and trim yourself for playback.
 
-A shared `edit_id` already includes uncompensated GAIN in IN. Repeating that GAIN doubles the adjustment and the combined IN can change the Auto NAM decision. Use the original `base` with `amp_knob_db` to measure them separately. Edits with nonzero level compensation cannot be shared.
+New shared edits preserve GAIN and Level trim independently of IN. For a snapshot shared before this update, share again to avoid using a GAIN value already folded into IN.
 
 To compare Drive quality, measure the same plan result twice with `tone_evaluate`. Add `"drive_2x":true` next to `plans` on the second call. This uses the Rig's [2× Drive](rig.md#drive-quality) for every candidate, with the fixed delay compensated before measuring sections or DI windows. NAM defaults to 1× independently. The setting alone does not enable the pedal.
 
@@ -612,13 +626,13 @@ Keep options outside plans and FX. Staging uses its own defaults. For approved s
 
 ### Audition checklist
 
-Ask for the checklist from the comparison you chose before staging. When any measurement option is explicit, `audition_check` lists six settings, including defaults. Each row gives a `setting`, its measured `target` from `effective_render` and a `verify` reminder. A BPM target of 96 means you compared at 96 BPM. The session tempo can differ. This report reads no live state and applies nothing. Keep it outside the plan and staging request. With no options use the same checks against the defaults above.
+Ask for the checklist from the comparison you chose before staging. When any measurement option is explicit, for v1–v4 `audition_check` lists six settings, including defaults. Each row gives a `setting`, its measured `target` from `effective_render` and a `verify` reminder. A BPM target of 96 means you compared at 96 BPM. The session tempo can differ. This report reads no live state and applies nothing. Keep it outside the plan and staging request. With no options use the same checks against the defaults above.
 
 | Setting | What to check while muted |
 |---|---|
 | `auto_nam` | Compare the actual trim label and stage IN with the chosen candidate. Local calibration may be active even if the comparison had it off. |
-| `amp_knob_db` | [Amp GAIN](amp.md#amp-gain) starts at 0 dB after AI load or F4 replacement. Keep it separate from IN. Avoid repeating gain folded into a shared edit. |
-| `amp_level_trim` | Starts off in both paths. Check the ↕ marker on GAIN. |
+| `amp_knob_db` | [Amp GAIN](amp.md#amp-gain) starts at 0 dB after AI load or F4 replacement. Keep it separate from IN. Use the saved value instead for v5. |
+| `amp_level_trim` | Starts off in both paths for v1–v4. Check the ↕ marker on GAIN. |
 | `nam_factor` | AI starts at 1×. Verify MODEL on a saved Rig because higher factors may fall back to 1×. |
 | `drive_2x` | AI starts at 1×. F4 keeps [draft quality](rig.md#drive-quality). The 2× path adds latency even with Drive off. |
 | `bpm` | Check F10 Rhythm for synced Delay. |
@@ -677,7 +691,7 @@ On Amp, `w` compares candidates in the loaded set and `s` saves the current soun
 
 In a Library session, use F4 instead. In [Library](rig.md), press **F4** and use Tab to find the batch. Press the number from the selected measurement's **stage_slot** (1–3). Candidate numbers can differ. If no slot was returned, that candidate is unavailable. Confirm any requested replacement.
 
-The F4 summary shows the change in first-stage IN separately from Amp Gain. Check the draft details for active and alternate Gain and Level trim. Replacing the stages resets both Gain memories to 0 dB with trim off and uses the default NAM size. F4 asks before discarding those settings, including a trim switch alone or the smallest NAM size. Press **n** or **Esc** to cancel, **y** to replace, or **u** in the draft to undo.
+The F4 summary shows the change in first-stage IN separately from Amp Gain. Check the draft details for active and alternate Gain and Level trim. Replacing the stages uses the saved v5 controls or 0 dB with trim off for older plans. The alternate slot resets and the default NAM size is used. F4 asks before discarding those settings, including a trim switch alone or the smallest NAM size. Press **n** or **Esc** to cancel, **y** to replace, or **u** in the draft to undo.
 
 **F4 changes the draft only.** Preview, apply and save are separate user actions. Preview and apply require a live-input Library session. Repeat the [muted startup checks](../README.md#play-through-your-own-hardware) before playing.
 

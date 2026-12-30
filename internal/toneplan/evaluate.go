@@ -316,7 +316,10 @@ func (a *Resolver) evaluateGroup(ctx context.Context, specs []PlanSpec, request 
 	if !validComparison(r.Plans) {
 		return Failure(Invalid)
 	}
-	opts := r.beginMeasurement(request, a.autoNAMDBu)
+	opts, valid := r.beginPlanMeasurement(request, a.autoNAMDBu, r.Plans)
+	if !valid {
+		return Failure(Invalid)
+	}
 	// At most three four-second phrases plus bounded tails. Compare actual samples,
 	// never rounded levels, and retain no audio beyond this evaluation.
 	var outputs []stereo
@@ -343,7 +346,7 @@ func (a *Resolver) evaluateGroup(ctx context.Context, specs []PlanSpec, request 
 		}
 		outputs = append(outputs, out)
 		m.DelayFrames = request.delayFrames(p.Rig.FX.Delay)
-		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, r.Plans[i].effects()))
+		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, r.Plans[i].effects(), r.Plans[i].ampControls()))
 		r.Measurements = append(r.Measurements, m)
 	}
 	if guide && opts.AutoNAM {

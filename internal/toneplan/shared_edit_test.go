@@ -21,7 +21,7 @@ func TestFeedbackEdit(t *testing.T) {
 	current := e
 	current.Master.Middle = 3
 	current.Blocks[0].InDB = -4
-	current.Blocks[0].AmpGain.DB = 2
+	current.Blocks[0].AmpGain = dsp.AmpGain{DB: 2, Compensate: true, OtherDB: 5}
 	current.FX.Drive = dsp.Drive{Enabled: true, GainDB: 8, LevelDB: -9, Mix: 60, ToneHz: 4600, TightHz: 100}
 	current.FX.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4, Depth: 30, Shape: 20}
 	current.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 240, Mix: .18}
@@ -35,7 +35,7 @@ func TestFeedbackEdit(t *testing.T) {
 		t.Fatal(r)
 	}
 	for i, p := range r.PlanResult.Plans {
-		if p.Middle != 3 || p.Treble != -i || p.Gain != -2 || p.FX == nil || p.FX.FX != current.FX {
+		if p.Middle != 3 || p.Treble != -i || p.Gain != -4 || p.ampControls() != (AmpControls{GainDB: 2, LevelTrim: true}) || p.FX == nil || p.FX.FX != current.FX {
 			t.Fatal(p)
 		}
 	}
@@ -86,7 +86,7 @@ func TestShareEditUnsupported(t *testing.T) {
 		func(c *dsp.Edit) { c.Blocks[0].Bypass = true },
 		func(c *dsp.Edit) { c.Gate.Hold = 45 },
 		func(c *dsp.Edit) { c.Gate.Enabled = true; c.Gate.Threshold = 0 },
-		func(c *dsp.Edit) { c.Blocks[0].AmpGain = dsp.AmpGain{DB: 4, Compensate: true} },
+		func(c *dsp.Edit) { c.Blocks[0].AmpGain = dsp.AmpGain{DB: 13, Compensate: true} },
 	} {
 		current := e
 		change(&current)

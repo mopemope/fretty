@@ -56,7 +56,7 @@ func (s PlanSpec) effects() Effects {
 }
 
 func (s PlanSpec) validEffects() bool {
-	if s.Version != 4 {
+	if s.Version != 4 && (s.Version != 5 || s.FX == nil) {
 		return s.FX == nil
 	}
 	f := s.effects()
@@ -88,6 +88,9 @@ func (v ToneSettings) snapshot(p PlanSpec) PlanSpec {
 	s := PlanSpec{Version: 3, Amp: p.Amp, Cab: p.Cab, Gain: v.Gain, Bass: v.Bass, Middle: v.Middle, Treble: v.Treble, GateDB: v.Gate}
 	if v.FX != (Effects{}) {
 		s.Version, s.FX = 4, new(v.FX)
+	}
+	if v.Controls != (AmpControls{}) {
+		s.Version, s.Controls = 5, new(v.Controls)
 	}
 	return s
 }

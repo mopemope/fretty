@@ -24,6 +24,7 @@ type RenderSettings struct {
 // EffectiveRender is the complete set of comparison options after defaults.
 // Keep zero values visible even when only one option was requested.
 type EffectiveRender struct {
+	PerPlanAmp     bool    `json:"per_plan_amp,omitzero"`
 	NAMFactor      int     `json:"nam_factor"`
 	AmpKnobDB      int     `json:"amp_knob_db"`
 	AmpLevelTrim   bool    `json:"amp_level_trim"`
@@ -89,6 +90,22 @@ func (r *Result) beginMeasurement(opts RenderSettings, device *float64) renderCo
 	return s
 }
 
+// With saved controls the two gain options are ambiguous, even at zero.
+// The same plan settings reach the default staging render unchanged.
+func (r *Result) beginPlanMeasurement(opts RenderSettings, device *float64, plans []PlanSpec) (renderContext, bool) {
+	perPlan := slices.ContainsFunc(plans, func(p PlanSpec) bool { return p.Controls != nil })
+	if perPlan && (opts.AmpKnobDB != nil || opts.AmpLevelTrim != nil) {
+		return renderContext{}, false
+	}
+	s := r.beginMeasurement(opts, device)
+	if perPlan && r.EffectiveRender != nil {
+		r.EffectiveRender.PerPlanAmp = true
+		r.StageCheck.Defaults.PerPlanAmp = true
+		r.AuditionCheck = r.EffectiveRender.auditionCheck()
+	}
+	return s, true
+}
+
 func (opts RenderSettings) context(device *float64) renderContext {
 	return renderContext{EffectiveRender: opts.effective(), device: device, request: opts}
 }
@@ -139,7 +156,7 @@ type AuditionItem struct {
 func (s EffectiveRender) auditionCheck() []AuditionItem {
 	// Include defaults too. A session or draft can differ even when the
 	// comparison matches staging. tail_ms only bounds the offline analysis.
-	return []AuditionItem{
+	items := []AuditionItem{
 		{"auto_nam", s.AutoNAM, "While muted, compare input trim with the candidate. Local calibration and stage IN determine actual trim."},
 		{"amp_knob_db", s.AmpKnobDB, "Check Amp GAIN separately from IN. AI and F4 start at 0 dB. Never repeat gain folded into a shared edit."},
 		{"amp_level_trim", s.AmpLevelTrim, "Check Level trim on GAIN. AI and F4 start with trim off."},
@@ -147,6 +164,10 @@ func (s EffectiveRender) auditionCheck() []AuditionItem {
 		{"drive_2x", s.Drive2x, "AI starts at 1x. Library F4 keeps draft quality. Check even with Drive off for latency."},
 		{"bpm", s.BPM, "For synced Delay, check the session tempo in F10 Rhythm."},
 	}
+	if s.PerPlanAmp {
+		items = slices.Replace(items, 1, 3, AuditionItem{"amp_controls", "per_plan", "Check saved GAIN and Level trim for each plan, independently of IN. Older plans start at zero with trim off."})
+	}
+	return items
 }
 
 func (s EffectiveRender) tailFrames() int {

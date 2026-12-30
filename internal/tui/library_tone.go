@@ -154,6 +154,8 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 			reason = fmt.Sprintf("%s %+d dB (now %+d dB)", label, step.Delta, value)
 		case s.Style != "":
 			reason = s.Style + " / " + s.Variant
+		case s.Version == 5:
+			reason = "Custom amp controls"
 		case s.Version == 4:
 			reason = "Custom gain, EQ, Gate and FX"
 		case s.Version == 3:
@@ -203,7 +205,9 @@ func proposalLosses(base, next config.Preset) []string {
 	// stage gains, mix, bypass, normalization and band settings are reset.
 	var eq, normalize, bypass, mix, gain, tone, ampGain, small bool
 	for i, block := range old.Blocks {
-		ampGain = ampGain || block.AmpGain != (dsp.AmpGain{})
+		if block.AmpGain != (dsp.AmpGain{}) && (i != 0 || len(fresh.Blocks) == 0 || block.AmpGain != fresh.Blocks[0].AmpGain) {
+			ampGain = true
+		}
 		small = small || block.Size == "smallest"
 		tone = tone || block.AmpTone != (dsp.AmpTone{})
 		normalize = normalize || block.Normalize
