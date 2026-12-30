@@ -26,7 +26,7 @@ Start with `fretty mcp --stdio` in the host. Add just the arguments you need and
 |---|---|
 | `--allow-stage` | [Prepare or stage candidates](#optional-f4-handoff) for review. Loading and saving a Rig remain manual. |
 | `--allow-songs` | [Find, load, save and delete song parts](#save-and-recall-song-parts). This exposes song labels and enables writes. Confirm each change separately. |
-| `--allow-profile` | Read [aggregate listening preferences](#personal-tone-profile). |
+| `--allow-profile` | Read [aggregate listening preferences](#personal-tone-profile) and try one EQ change. |
 | `--allow-di` | Analyze, evaluate or match on the [DI selected locally](#compare-on-my-playing) with `fretty recording select-di`. Revoke with `fretty recording clear-di`. |
 | `--reference WAV` | [Match a fixed reference](#match-a-reference-wav) supplied at startup. |
 | `--allow-reference` | Inspect and match the [locally selected WAV](#switch-references-without-restarting-mcp). In a separate terminal, select it with `fretty tone select-reference WAV` or revoke with `fretty tone clear-reference`. |
@@ -207,7 +207,17 @@ Each variation adds one step to its history, up to eight. If either control woul
 
 To share the [blind comparison summary](playing.md#personal-tone-profile), add `--allow-profile` to the MCP arguments and restart the host. Choose **my-tone-profile** or ask the host to call `tone_profile` with `{}`. The tool returns aggregate counts, trends and suggestions. It cannot read individual choices, add votes, undo or clear history. Your host may send these results to an external AI.
 
-Use `tone_refine` on a confirmed plan to test one suggested EQ change. Compare the result with the original using `tone_evaluate` or, with separate `--allow-di` access, your selected DI. Profile access alone never enables DI access or `--allow-stage`. Remove the flag and restart the host to stop sharing.
+To compare one adjustment, call `tone_profile` with `suggest`. Replace the example ID with a [shared edit](#adjust-after-playing), or use `base` or `batch` and `stage_slot` inside `suggest`. Repeat locks and include the current target from `tone_target` when known.
+
+```json
+{"suggest":{"edit_id":"ABCDEFGHIJKL","locked":["bass_db"],"target":{"style":"warm"}}}
+```
+
+The comparison uses the [existing trend thresholds](playing.md#personal-tone-profile). It skips mixed or insufficient evidence, locked or out-of-range EQ settings, balanced traits and directions opposed to the target including style defaults. Of the remaining bands it chooses the largest difference in vote counts, breaking ties in bass, middle, treble order. Crest never drives a control. A choice can reflect several changes at once.
+
+Compare the original and the 1 dB experiment using `profile_change`, `vs_reference` and any `target_check`. If no change qualifies, the selected band fails to move as expected or any measured band moves against a directional target, `no_profile_suggestion` has no `plan_result`. Ask what to try next. Only pass the successful `plan_result` to separately approved staging.
+
+The comparison defaults to the synthetic riff. Only on request, with separate [DI access](#compare-on-my-playing), pass `di.selection_id` from `tone_di_analyze` as `suggest.selection_id` for a local plan. Profile access alone never enables DI access or staging. Remove the flag and restart the host to stop sharing.
 
 ## Compare on my playing
 
