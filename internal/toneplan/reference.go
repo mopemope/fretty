@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/mopemope/fretty/internal/dsp"
-	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/recording"
 )
 
@@ -105,7 +104,7 @@ func (ref *Reference) hints() []string {
 	return hints
 }
 
-func (ref *Reference) search(ctx context.Context, c *library.Catalog, base PlanSpec, locked Locks) Result {
+func (ref *Reference) search(ctx context.Context, resolver *Resolver, q matchRequest) Result {
 	r := Result{Version: 1, Code: "ok", Hints: ref.hints()}
-	return (matchRequest{Base: base, Locked: locked}).fit(ctx, c, ref.dry, ref.windows, r, ref)
+	return q.fit(ctx, resolver, ref.dry, ref.windows, r, ref)
 }

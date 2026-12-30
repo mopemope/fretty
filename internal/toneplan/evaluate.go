@@ -19,12 +19,22 @@ type Channel struct {
 	NonFinite int     `json:"non_finite"`
 	Silent    bool    `json:"silent"`
 }
-type Measurement struct {
+
+// RenderDetails contains only the candidate-specific results of optional
+// measurement settings. Shared settings stay on the top-level result.
+type RenderDetails struct {
 	OversampleDelayFrames *int `json:"oversample_delay_frames,omitempty"`
 
-	InputTrim    string        `json:"input_trim,omitempty"`
-	AutoNAMDB    *float64      `json:"auto_nam_db,omitempty"`
-	DelayFrames  int           `json:"delay_frames,omitzero"`
+	InputTrim   string   `json:"input_trim,omitempty"`
+	AutoNAMDB   *float64 `json:"auto_nam_db,omitempty"`
+	DelayFrames int      `json:"delay_frames,omitzero"`
+	Tail        *Tail    `json:"tail,omitempty"`
+	ProbeFrames int      `json:"probe_frames,omitzero"`
+	BeyondPeak  float64  `json:"beyond_peak,omitzero"`
+}
+
+type Measurement struct {
+	RenderDetails
 	TargetCheck  *TargetCheck  `json:"target_check,omitempty"`
 	IdenticalTo  int           `json:"identical_to,omitzero"`
 	Crest        *float64      `json:"crest_db,omitempty"`
@@ -35,9 +45,6 @@ type Measurement struct {
 	LoudnessTrim *float64      `json:"loudness_trim_db,omitempty"`
 	LUFS         *float64      `json:"integrated_lufs,omitempty"`
 	TruePeak     float64       `json:"true_peak"`
-	Tail         *Tail         `json:"tail,omitempty"`
-	ProbeFrames  int           `json:"probe_frames,omitzero"`
-	BeyondPeak   float64       `json:"beyond_peak,omitzero"`
 	Sections     []Section     `json:"sections,omitempty"`
 	Correlation  *float64      `json:"correlation,omitempty"`
 	MonoRMS      float64       `json:"mono_rms"`

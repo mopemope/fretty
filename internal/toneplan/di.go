@@ -139,7 +139,7 @@ func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 			return InvalidRequest(op)
 		}
 	case "di_match":
-		if Decode(data, &selected) != nil || !recording.ValidSelectionID(selected.ID) || selected.Base.Version == 0 || selected.Target.Version == 0 {
+		if Decode(data, &selected) != nil || !selected.validRender() || !recording.ValidSelectionID(selected.ID) || selected.Base.Version == 0 || selected.Target.Version == 0 {
 			return InvalidRequest(op)
 		}
 		q.ID = selected.ID
