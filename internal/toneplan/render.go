@@ -13,8 +13,10 @@ import (
 const MaxTailMS = 5000
 
 type Tail struct {
-	TruePeak, EndPeak, FullPeak float64
-	Clips                       int
+	TruePeak float64 `json:"true_peak"`
+	EndPeak  float64 `json:"end_peak"`
+	FullPeak float64 `json:"full_true_peak"`
+	Clips    int     `json:"clip_samples"`
 }
 
 // Render retains the unfaded, uncompensated-in-level stereo signal. The
@@ -52,20 +54,26 @@ func renderWithProbe(ctx context.Context, m *dsp.Mono, p config.Preset, dry []fl
 	if err != nil {
 		return Render{}, err
 	}
-	d := p.Rig.FX.Delay
-	if !d.Enabled || d.Mix == 0 {
-		return result, nil
+	if err := result.probeDelay(ctx, m, p.Rig.FX.Delay, bpm); err != nil {
+		return Render{}, err
 	}
-	result.ProbeFrames = d.Frames(bpm)
+	return result, nil
+}
+
+func (row *Measurement) probeDelay(ctx context.Context, m *dsp.Mono, d dsp.Delay, bpm int) error {
+	if !d.Enabled || d.Mix == 0 {
+		return nil
+	}
+	row.ProbeFrames = d.Frames(bpm)
 	var left, right [128]float32
 	var stats channelStats
-	for offset := 0; offset < result.ProbeFrames; offset += len(left) {
+	for offset := 0; offset < row.ProbeFrames; offset += len(left) {
 		if err := ctx.Err(); err != nil {
-			return Render{}, err
+			return err
 		}
-		n := min(len(left), result.ProbeFrames-offset)
+		n := min(len(left), row.ProbeFrames-offset)
 		if ok, muted := m.ProcessStereoGeneration(left[:n], right[:n], nil, 0); !ok || muted {
-			return Render{}, fmt.Errorf("Rig processing failed beyond render end")
+			return fmt.Errorf("Rig processing failed beyond render end")
 		}
 		for i := range n {
 			stats.add(left[i])
@@ -73,10 +81,10 @@ func renderWithProbe(ctx context.Context, m *dsp.Mono, p config.Preset, dry []fl
 		}
 	}
 	if stats.nonFinite != 0 {
-		return Render{}, fmt.Errorf("Non-finite output beyond render end")
+		return fmt.Errorf("Non-finite output beyond render end")
 	}
-	result.BeyondPeak = stats.peak
-	return result, ctx.Err()
+	row.BeyondPeak = stats.peak
+	return ctx.Err()
 }
 
 func measureRender(ctx context.Context, m *dsp.Mono, p config.Preset, dry []float32, device *float64, bpm, tailMS int) (Render, error) {
@@ -105,24 +113,9 @@ func measureRender(ctx context.Context, m *dsp.Mono, p config.Preset, dry []floa
 	main := meter
 	row.LUFS, row.TruePeak = main.finish()
 	if tailMS > 0 {
-		meter.add(out[0][n:], out[1][n:])
-		_, fullPeak := meter.finish()
-		var tailMeter levelMeter
-		tailMeter.add(out[0][n:], out[1][n:])
-		_, peak := tailMeter.finish()
-		var end, tail channelStats
-		for _, ch := range out {
-			for _, v := range ch[n:] {
-				tail.add(v)
-			}
-			for _, v := range ch[max(n, len(ch)-2400):] {
-				end.add(v)
-			}
+		if err := row.meterTail(meter, stereo{out[0][n:], out[1][n:]}); err != nil {
+			return Render{}, err
 		}
-		if tail.nonFinite != 0 {
-			return Render{}, fmt.Errorf("Non-finite tail")
-		}
-		row.Tail = &Tail{TruePeak: peak, FullPeak: fullPeak, EndPeak: end.peak, Clips: tail.clips}
 	}
 	result := Render{Comparison: row, Audio: out, InputTrim: m.InputTrimLabel()}
 	result.Added[0], result.Added[1] = m.Alignment()
@@ -130,6 +123,28 @@ func measureRender(ctx context.Context, m *dsp.Mono, p config.Preset, dry []floa
 		result.Corrections = append(result.Corrections, m.Correction(i))
 	}
 	return result, ctx.Err()
+}
+
+func (row *Measurement) meterTail(meter levelMeter, out stereo) error {
+	meter.add(out[0], out[1])
+	_, fullPeak := meter.finish()
+	var tailMeter levelMeter
+	tailMeter.add(out[0], out[1])
+	_, peak := tailMeter.finish()
+	var end, tail channelStats
+	for _, ch := range out {
+		for _, v := range ch {
+			tail.add(v)
+		}
+		for _, v := range ch[max(0, len(ch)-2400):] {
+			end.add(v)
+		}
+	}
+	if tail.nonFinite != 0 {
+		return fmt.Errorf("Non-finite tail")
+	}
+	row.Tail = &Tail{TruePeak: peak, FullPeak: fullPeak, EndPeak: end.peak, Clips: tail.clips}
+	return nil
 }
 
 // MonoDB compares (L+R)/2 with the RMS of both channels. Silence has

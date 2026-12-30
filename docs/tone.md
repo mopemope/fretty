@@ -22,7 +22,7 @@ There is one Delay. PRE and POST are alternatives. Drive acts before the NAM inp
 | Add or replace FX | Use `tone_fx` on one confirmed plan. `tone_target` only previews suggestions. Guide and prepare do not insert the suggested FX. |
 | Edit a full Rig | Use [Library](rig.md) for Pitch, per-stage EQ and Mix, parallel branches, calibration and [Drive 2×](rig.md#drive-quality). Saved Rig files and tone plans have different formats. |
 | Check performance settings | MCP defaults to 48 kHz, 1× Drive and 120 BPM. See [measurement options](#measurement-options). It excludes live trims and built-in ambience. The AI tab builds a new Rig. F4 draft replacement can retain the draft's Drive quality and calibration. Check the actual playback settings separately. |
-| Inspect stereo cancellation or late repeats | MCP reports overall correlation and mono RMS on the measured input. For frequency-specific mono loss use [Rig sound check](rig.md#offline-sound-check). For song tempo and an added tail use [DI render](rig.md#render-a-di-to-wav) on a saved Rig. |
+| Inspect stereo cancellation or late repeats | MCP reports overall correlation and mono RMS on the measured input. For frequency-specific mono loss use [Rig sound check](rig.md#offline-sound-check). For late repeats set `bpm` and `tail_ms`. To export audio use [DI render](rig.md#render-a-di-to-wav) on a saved Rig. |
 
 Restart the MCP host and the TUI with the same updated FretTTY build before sharing new FX plans. Older builds may reject them.
 
@@ -529,6 +529,12 @@ To compare Drive quality, measure the same plan result twice with `tone_evaluate
 
 For synced Delay add an integer `bpm` from 40 to 240. At 96 BPM, a dotted eighth (`1/8.`) lasts 22,500 frames at 48 kHz, or 468.75 ms. With explicit tempo, `measurements[].delay_frames` reports the effective tap for enabled delays. A fixed delay still uses `time_ms`. The input phrase, DI speed and live tempo stay unchanged.
 
+To check decay, add an integer `tail_ms` from 0 to 5000 (default 0). For example, add `"drive_2x":true,"bpm":96,"tail_ms":2000` alongside `plans`. After the entire riff or selected DI, the same processor receives two more seconds of silence. No fade is applied.
+
+- A positive length adds `measurements[].tail`. Read its `true_peak` for the tail alone, `clip_samples` for clipped samples across both channels, and `end_peak` for the sample peak over the final 50 ms or the whole tail if shorter.
+- `tail.full_true_peak` includes the performance, the boundary and the tail. Clipping checks and audition headroom include this peak. Exact stereo comparisons include the tail. RMS, LUFS, top-level true peak, sections and band comparisons still cover only the original input interval.
+- Only with positive `tail_ms` and enabled Delay with nonzero mix, `probe_frames` gives one further delay interval. Its sample peak `beyond_peak` is omitted when zero. This probe is outside the measurement. A late repeat or a high end peak suggests trying a longer tail.
+
 Repeat options on each call to `tone_evaluate`, `tone_di_evaluate`, `tone_compare` or `tone_feedback`, or inside `suggest` for `tone_guitar` and `tone_profile`. CLI JSON evaluation, comparison and feedback use the same fields. Read `render` in the result to check the request. Without options the existing defaults and response format are unchanged.
 
 Keep options outside plans and FX. Other tools, including matching and staging, use their own defaults. For approved staging send the original plan result without measurement options. Check playback settings independently. Measurements never change a live Rig.
@@ -537,7 +543,7 @@ Keep options outside plans and FX. Other tools, including matching and staging, 
 
 In `tone_evaluate`, `tone_stage` and `tone_prepare`, read each measurement's `settings` for the final controls after all steps. Gate 0 means off. Check `code`, channel clips and silence before comparing. The reference is candidate 1, or candidate 3 for the flat reference following two style variations. Candidate numbers count from 1 and can differ from `stage_slot`.
 
-A proposal reaching `true_peak` ≥ 1 is `clipped`, even if neither channel has a clipped sample. Check channel counts for sample overloads. Raw NAM and Head + Cab recommendations also exclude these peaks. Selected DI input reports `di.true_peak` and stops with `di_clipped` at the same threshold.
+A proposal reaching `true_peak` or `tail.full_true_peak` ≥ 1 is `clipped`, even if neither channel has a clipped sample. Check channel counts for sample overloads. Raw NAM and Head + Cab recommendations also exclude these peaks. Selected DI input reports `di.true_peak` and stops with `di_clipped` at the same threshold.
 
 Clipped and silent proposals receive no trim or slot. Usable slots are consecutive. If none qualify, `no_comparable_audio` creates no batch. A failed reference leaves relative comparisons unavailable. Explicit plans keep their order, with `identical_to` pointing to the first identical usable stereo render by candidate number.
 

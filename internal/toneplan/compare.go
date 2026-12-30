@@ -13,9 +13,6 @@ import (
 type Comparison struct {
 	Measurement
 	Factor, Delay int
-	ProbeFrames   int
-	BeyondPeak    float64
-	Tail          *Tail
 	DifferenceDB  *float64
 	bands         [3]float64
 }
