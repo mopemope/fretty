@@ -59,8 +59,10 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
-	case "target", "recommend":
-		return targetRequest(ctx, operation, data)
+	case "target":
+		return targetRequest(ctx, data)
+	case "recommend":
+		return (RankingAccess{}).Recommend(ctx, data)
 	case "fx":
 		if Decode(data, &fx) != nil || !fx.valid() {
 			return InvalidRequest("fx")

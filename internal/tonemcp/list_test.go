@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"io"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -236,11 +237,11 @@ func TestFXSchemaTracksRig(t *testing.T) {
 		}
 	}
 	for _, tool := range []string{"tone_evaluate", "tone_stage", "tone_di_evaluate"} {
-		forwarded := planFX(tool)
-		for name := range groups {
-			if forwarded[name] == nil {
-				t.Fatal(tool, name)
-			}
+		item := inputs[tool]["properties"].(object)["plans"].(object)["items"].(object)
+		fx := item["properties"].(object)["fx"].(object)
+		if !reflect.DeepEqual(fx["propertyNames"], object{"enum": slices.Sorted(maps.Keys(groups))}) ||
+			!reflect.DeepEqual(fx["additionalProperties"], object{"type": "object", "minProperties": 1}) || fx["properties"] != nil {
+			t.Fatal(tool, fx)
 		}
 	}
 }
@@ -351,6 +352,25 @@ func TestMeasurementOptions(t *testing.T) {
 			if has != want || has && !reflect.DeepEqual(got, schema) {
 				t.Fatal(tool.Name, name, got)
 			}
+		}
+	}
+}
+
+func TestPlayerRankingSchema(t *testing.T) {
+	for _, opts := range []Options{{}, {Guitar: true}, {Profile: true}, {Profile: true, Guitar: true}} {
+		found := false
+		for _, tool := range sessionTools(opts) {
+			if tool.Name != "tone_recommend" {
+				continue
+			}
+			found = true
+			p := tool.Input["properties"].(object)
+			if (p["guitar_id"] != nil) != opts.Guitar || (p["use_profile"] != nil) != opts.Profile {
+				t.Fatal(opts, p)
+			}
+		}
+		if !found {
+			t.Fatal("missing recommendation tool")
 		}
 	}
 }
