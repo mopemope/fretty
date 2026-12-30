@@ -234,10 +234,21 @@ variants:
 	if len(r.Measurements) == 0 {
 		return r
 	}
+	var conflict, duplicate bool
 	// Delete backwards so each surviving plan, measurement and adjustment
 	// still corresponds to the same candidate. The original is always first.
 	for i := len(r.Measurements) - 1; i > 0; i-- {
-		if r.Measurements[i].IdenticalTo == 0 {
+		if gainConflict(r.Measurements[0], r.Measurements[i]) {
+			conflict = true
+		} else if same := r.Measurements[i].IdenticalTo; same != 0 {
+			// An identical earlier variant may itself be ineligible. The first
+			// identical render is the reference whenever the reference matches.
+			if gainConflict(r.Measurements[0], r.Measurements[same-1]) {
+				r.Measurements[i].IdenticalTo = 0
+				continue
+			}
+			duplicate = true
+		} else {
 			continue
 		}
 		r.Measurements = slices.Delete(r.Measurements, i, i+1)
@@ -247,14 +258,20 @@ variants:
 		}
 		r.Count--
 	}
-	if r.Count < len(specs) {
-		if !switchesAutoTrim(r.Plans) {
+	if conflict {
+		r.noteGainConflict()
+		r.warnMeasurements(0)
+	}
+	if duplicate {
+		if !conflict && !switchesAutoTrim(r.Plans) {
 			r.Hints = slices.DeleteFunc(r.Hints, func(h string) bool { return h == AutoTrimHint })
 		}
 		r.Hints = append(r.Hints, "Identical stereo output on this input. Redundant adjustments omitted. A different performance may respond differently.")
 	}
 	if r.Count == 1 {
-		r.Code = "no_measurable_change"
+		if r.Code == "ok" {
+			r.Code = "no_measurable_change"
+		}
 		r.Plans = nil
 		r.Measurements[0].Sections = nil
 		r.Measurements[0].Trim = nil

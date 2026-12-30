@@ -181,7 +181,7 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 		return a.evaluate(ctx, specs)
 	}
 	if q.RenderSettings != (RenderSettings{}) {
-		return measuredGuide(a.evaluateWith(ctx, specs, q.RenderSettings))
+		return measuredGuide(a.evaluateGroup(ctx, specs, q.RenderSettings, true))
 	}
 	plan, _ := a.resolvePlans(ctx, specs)
 	if plan.Code != "ok" {

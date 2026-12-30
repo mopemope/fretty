@@ -137,6 +137,9 @@ func (s renderContext) describe(row *Measurement, m *dsp.Mono) {
 	if s.AutoNAM {
 		row.InputTrim = m.InputTrimLabel()
 		row.AutoNAMDB = new(m.Correction(0).Input)
+		// IN and GAIN both precede inference. Level trim acts only on its output.
+		amp := m.Settings().Blocks[0]
+		row.NAMInputGainDB = new(float64(amp.InDB+amp.AmpGain.DB) + *row.AutoNAMDB)
 	}
 }
 
