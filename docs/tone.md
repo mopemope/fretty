@@ -104,7 +104,7 @@ Let the player choose or decline. Pass the chosen id, sha256 and confirmed role 
 
 Repeat the fields from `render` alongside `amp` in `tone_guide`. A search without a selected amp uses metadata only and rejects measurement options. With an amp, specifying any option also measures style-only and basic comparisons that otherwise return plans alone. To re-evaluate, send `plan_result` with the same options at its top level.
 
-With a selected amp and `target`, the guide measures a flat reference first and two custom v3 settings on the same phrase. Explicit gain and EQ traits override style defaults. Balanced bands stay flat. Gate follows the style. Omit the top-level `style` or match `target.style`. Using only `style` keeps the two named presets and the flat reference last.
+With a selected amp and `target`, the guide measures a flat reference first and two custom v3 settings on the same phrase. Explicit gain and EQ traits override style defaults. Balanced bands stay flat. Gate follows the style. Omit the top-level `style` or match `target.style`. Using only `style` normally puts the flat reference last. [Auto NAM](#nam-input-and-auto-trim) can remove variations and move flat to the front.
 
 Read `measurements[].target_check` for each directional EQ trait, including style defaults. The sign of the RMS-matched change in `vs_reference` can agree with the goal (`aligned`), go the other way (`opposite`), be zero (`unchanged`) or lack a usable comparison (`unavailable`). This check cannot establish audible improvement or the amount of distortion. Attack, dynamics and sustain inform recommendations. Use the original target separately with `tone_fx` for effects.
 
@@ -137,7 +137,7 @@ Counts describe pairs. See `recommendation.rejected` for one-based `head` and `c
 
 ### Choose a sound or genre
 
-Ask “Use Sunset Clean for a warm jazz tone. Compare the options offline.” The host can pass `{"query":"Sunset Clean","style":"jazz"}` to `tone_guide` or, with staging approval, `tone_prepare`. Keep `style` when resubmitting a selected `amp`, including one from Downloads. The query searches model metadata. Style breaks ties using style and gain tags, even for an empty query. An exact model name still wins. The style sets the controls for two variations followed by a flat reference on the same assets.
+Ask “Use Sunset Clean for a warm jazz tone. Compare the options offline.” The host can pass `{"query":"Sunset Clean","style":"jazz"}` to `tone_guide` or, with staging approval, `tone_prepare`. Keep `style` when resubmitting a selected `amp`, including one from Downloads. The query searches model metadata. Style breaks ties using style and gain tags, even for an empty query. An exact model name still wins. The style normally gives two variations followed by a flat reference on the same assets. If Auto NAM excludes a variation, check the hints and use the first row as the reference.
 
 Choose from `clean`, `warm`, `bright`, `crunch`, `blues`, `jazz`, `funk`, `rock`, `hard_rock`, `metal` and `lead`. These are fixed starting points. The capture and input level still shape the result. For example, metal offers Tight with less bass and Scoop with less midrange. Both use a −48 dB Gate. To let quiet notes ring longer, use `tone_refine` with `"field":"gate_threshold_db","deltas_db":[-2,-3]` on a plan with Gate enabled. Compare the original threshold against −50 and −51 dB.
 
@@ -540,6 +540,10 @@ For example, this is one complete `fx` object or one element of `variants`.
 `amp_gain_db` sets first-stage NAM IN. The independent Amp Gain knob and its Level trim work separately. Only IN at 0 dB allows [Auto NAM trim](../README.md#optional-live-guitar-processing). A nonzero value overrides it. Offline tone measurements skip it unless you request `auto_nam`.
 
 When final IN values include both zero and nonzero settings, check `hints` for the Auto NAM warning. It flags a possible change of trim mode without assuming that calibration is available. For example, if 0 dB IN applies −4 dB of automatic trim, choosing −1 dB IN actually raises effective input by 3 dB. Check the trim while muted before playing. Use `"locked":["amp_gain_db"]` on adjustments to preserve IN.
+
+With `auto_nam:true`, check `nam_input_gain_db` on each rendered candidate. It sums stage IN, the applied correction and the independent GAIN knob. Level trim follows inference. For example, moving IN from 0 to −1 dB can remove a −4 dB correction and **increase** effective gain by 3 dB. This value describes gain, not the amount of audible distortion.
+
+Measured `tone_guide` variations, `tone_feedback` and `tone_guitar.suggest` check the direction of each automatic IN change against the original. They withhold proposals where the correction cancels or reverses the change, including on selected DI for feedback and guitar suggestions. A reduced guide puts flat first. If none remain, expect `gain_direction_conflict` (`no_guitar_suggestion` for guitar) without a plan to stage. Keep IN fixed and compare `amp_knob_db` in separate evaluations. Do not retry through `tone_prepare`, which uses defaults. Manual plans, `tone_shape`, `tone_refine` and distance-based matching keep their existing controls. Check the measured gain before choosing those plans.
 
 Forward a plan response unchanged, including its generated hint when present. Evaluation and staging recheck the settings even if the hint was omitted. Keep both the MCP server and CLI up to date when forwarding responses between them.
 

@@ -25,12 +25,13 @@ type Channel struct {
 type RenderDetails struct {
 	OversampleDelayFrames *int `json:"oversample_delay_frames,omitempty"`
 
-	InputTrim   string   `json:"input_trim,omitempty"`
-	AutoNAMDB   *float64 `json:"auto_nam_db,omitempty"`
-	DelayFrames int      `json:"delay_frames,omitzero"`
-	Tail        *Tail    `json:"tail,omitempty"`
-	ProbeFrames int      `json:"probe_frames,omitzero"`
-	BeyondPeak  float64  `json:"beyond_peak,omitzero"`
+	InputTrim      string   `json:"input_trim,omitempty"`
+	NAMInputGainDB *float64 `json:"nam_input_gain_db,omitempty"`
+	AutoNAMDB      *float64 `json:"auto_nam_db,omitempty"`
+	DelayFrames    int      `json:"delay_frames,omitzero"`
+	Tail           *Tail    `json:"tail,omitempty"`
+	ProbeFrames    int      `json:"probe_frames,omitzero"`
+	BeyondPeak     float64  `json:"beyond_peak,omitzero"`
 }
 
 type Measurement struct {
@@ -153,20 +154,28 @@ func (m *Measurement) checkPeak() {
 	}
 }
 
+const (
+	clippedHint   = "True peak reached full scale. Exclude clipped candidates and recheck at a lower level."
+	silentHint    = "Exclude silent candidates. Check signal and Gate settings."
+	referenceHint = "Reference unavailable. Choose a usable unclipped reference before comparing."
+)
+
 func (r *Result) warnMeasurements(ref int) {
+	// Feedback may have removed a failed candidate after measuring it.
+	r.Hints = slices.DeleteFunc(r.Hints, func(h string) bool { return h == clippedHint || h == silentHint || h == referenceHint })
 	var clipped, silent bool
 	for _, m := range r.Measurements {
 		clipped = clipped || m.Code == "clipped"
 		silent = silent || m.Code == "silent"
 	}
 	if clipped {
-		r.Hints = append(r.Hints, "True peak reached full scale. Exclude clipped candidates and recheck at a lower level.")
+		r.Hints = append(r.Hints, clippedHint)
 	}
 	if silent {
-		r.Hints = append(r.Hints, "Exclude silent candidates. Check signal and Gate settings.")
+		r.Hints = append(r.Hints, silentHint)
 	}
 	if r.Measurements[ref].Code != "ok" {
-		r.Hints = append(r.Hints, "Reference unavailable. Choose a usable unclipped reference before comparing.")
+		r.Hints = append(r.Hints, referenceHint)
 	}
 }
 
@@ -296,6 +305,10 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 }
 
 func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, request RenderSettings) Result {
+	return a.evaluateGroup(ctx, specs, request, false)
+}
+
+func (a *Resolver) evaluateGroup(ctx context.Context, specs []PlanSpec, request RenderSettings, guide bool) Result {
 	r, presets := a.resolvePlans(ctx, specs)
 	if r.Code != "ok" {
 		return r
@@ -304,7 +317,6 @@ func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, request R
 		return Failure(Invalid)
 	}
 	opts := r.beginMeasurement(request, a.autoNAMDBu)
-	comparable := false
 	// At most three four-second phrases plus bounded tails. Compare actual samples,
 	// never rounded levels, and retain no audio beyond this evaluation.
 	var outputs []stereo
@@ -329,11 +341,18 @@ func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, request R
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m.markDuplicate(out, outputs, r.Measurements)
 		outputs = append(outputs, out)
 		m.DelayFrames = request.delayFrames(p.Rig.FX.Delay)
 		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, r.Plans[i].effects()))
 		r.Measurements = append(r.Measurements, m)
+	}
+	if guide && opts.AutoNAM {
+		outputs = r.filterGuide(outputs)
+	}
+	comparable := false
+	for i := range r.Measurements {
+		m := &r.Measurements[i]
+		m.markDuplicate(outputs[i], outputs[:i], r.Measurements[:i])
 		comparable = comparable || m.Code == "ok"
 	}
 	match(r.Measurements)

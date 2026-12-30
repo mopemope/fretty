@@ -43,9 +43,9 @@ func (r Result) CheckGuitar() Result {
 func (g Guitar) experiment() (Adjustment, string) {
 	switch g.Output {
 	case "high":
-		return Adjustment{"amp_gain_db", -1}, "Try a lower NAM IN setting for the reported high output."
+		return Adjustment{"amp_gain_db", -1}, "Check whether effective NAM input gain can be reduced for the reported high output."
 	case "low":
-		return Adjustment{"amp_gain_db", 1}, "Try a higher NAM IN setting for the reported low output."
+		return Adjustment{"amp_gain_db", 1}, "Check whether effective NAM input gain can be increased for the reported low output."
 	}
 	switch g.Tone {
 	case "bright":
@@ -146,6 +146,12 @@ func ExecuteGuitar(ctx context.Context, data []byte, allowDI bool) Result {
 		}
 		m := &result.Measurements[1]
 		m.TargetCheck = target.check(m.Relative)
+		if gainConflict(result.Measurements[0], *m) {
+			result.Code = "no_guitar_suggestion"
+			result.PlanResult = nil
+			result.Hints = append(result.Hints, gainDirectionHint)
+			return result
+		}
 		if m.IdenticalTo != 0 || m.TargetCheck.opposite() || change.Field != "amp_gain_db" && !alignedPreference(change, m.Relative) {
 			result.Code = "no_guitar_suggestion"
 			result.PlanResult = nil

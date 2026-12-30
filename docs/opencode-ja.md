@@ -70,7 +70,7 @@ AI が機材の根拠と推測を分け、`tone_target` で音の方向を整理
 
 > メタル系で低域を締めて、中域は前に、高域は滑らかに。フラットと比べて、指定と逆に動いた帯域も教えて。
 
-`target` を使うと、フラット、ゲインと EQ を調整した2案の順に測定結果が返ります。`target_check` は音量差を除いた帯域の変化を、希望と同じ方向（`aligned`）、逆方向（`opposite`）、変化なし（`unchanged`）、比較不能（`unavailable`）で示します。歪みの量や聴感は試奏で確認してください。`style` だけを使う場合は従来どおりプリセット2案、フラットの順です。
+`target` を使うと、フラット、ゲインと EQ を調整した最大2案の順に測定結果が返ります。[Auto NAM](#測定条件を指定する) で入力ゲインの変化が逆向きまたはゼロになる案は除外します。`target_check` は音量差を除いた帯域の変化を、希望と同じ方向（`aligned`）、逆方向（`opposite`）、変化なし（`unchanged`）、比較不能（`unavailable`）で示します。歪みの量や聴感は試奏で確認してください。`style` だけを使う場合は従来どおりプリセット2案、フラットの順です。
 
 ### Head とキャビネット IR の組み合わせを選ぶ
 
@@ -385,6 +385,10 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 `effective_render.auto_nam` が有効でも、補正は候補ごとに変わります。`measurements[].input_trim` で適用状況、`auto_nam_db` で補正量を確認します。機器が 0 dBu、モデルが 4 dBu、IN が 0 dB なら −4 dB です。手動 IN、基準値の欠落、モデル側の範囲外の値、+12 dB の上限超過では補正は 0 dB です。機器側の基準値が −40〜+40 dBu の範囲外なら `config_error` となり測定できません。補正が適用されて差がゼロなら Auto と表示します。
 
 > 同じ案を Drive の通常処理と2倍処理で測って。音量と音色の変化を分けて教えて。まだ送らないで。
+
+`"auto_nam":true` のときは `nam_input_gain_db` で IN、自動補正、独立 GAIN の合計を確認できます。Level trim は推論後に効きます。例えば IN が 0 dB で補正が −4 dB のとき、IN を −1 dB に下げると補正が外れ、実際の入力ゲインは 3 dB 上がります。歪みの聞こえ方はモデルにも依存します。
+
+`tone_guide` の測定、`tone_feedback`、`tone_guitar` の `suggest` は、自動提案した IN 変更が補正で逆向きになる案と差がゼロになる案を除外します。感想やギターの提案では選択 DI でも同じ判定です。候補を絞ったガイドは基準音が先頭です。全案が該当すると `gain_direction_conflict`（ギターでは `no_guitar_suggestion`）となり、送信用の案は返りません。既定条件の `tone_prepare` でやり直さず、IN を保って `amp_knob_db` だけを変え、別々に比較してください。手動指定、`tone_shape`、`tone_refine`、音色マッチングは従来どおりなので、測定値を確認して選びます。
 
 [独立した Amp GAIN](amp.md#amp-gain) は `plans` と同じ階層で `"amp_knob_db":5,"amp_level_trim":true` のように指定します。ノブは −12〜+12 dB の整数で、NAM の直前に効きます。音色案の `amp_gain_db`（IN）、前段のペダル、Auto NAM の判定は変わりません。Level trim はノブの半分を逆方向にウェット出力へ適用し、この例では `effective_render.amp_level_trim_db` が −2.5 dB になります。音量差は別途確認してください。異なるノブ設定は呼び出しを分けて比較し、試奏時は本体で設定します。
 

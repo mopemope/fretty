@@ -74,7 +74,7 @@ func (t Target) check(d *ToneDelta) *TargetCheck {
 }
 
 func (t Target) guide(ctx context.Context, a *Resolver, base PlanSpec, prepare bool, request RenderSettings) Result {
-	r := a.evaluateWith(ctx, t.variations(base), request)
+	r := a.evaluateGroup(ctx, t.variations(base), request, true)
 	if prepare && len(r.Measurements) == 0 {
 		return r
 	}
@@ -91,6 +91,11 @@ func (t Target) guide(ctx context.Context, a *Resolver, base PlanSpec, prepare b
 func measuredGuide(r Result) Result {
 	if len(r.Measurements) == 0 {
 		return guidePlanError(r.Code)
+	}
+	if r.Code == "gain_direction_conflict" {
+		r.Plans = nil
+		r.GuideResult = guidance(r.Code, "review_gain", gainDirectionHint).GuideResult
+		return r
 	}
 	if r.Code != "ok" {
 		r.Plans = nil
