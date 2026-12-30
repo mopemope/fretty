@@ -591,6 +591,8 @@ On Amp, `w` compares candidates in the loaded set and `s` saves the current soun
 
 In a Library session, use F4 instead. In [Library](rig.md), press **F4** and use Tab to find the batch. Press the number from the selected measurement's **stage_slot** (1–3). Candidate numbers can differ. If no slot was returned, that candidate is unavailable. Confirm any requested replacement.
 
+The F4 summary shows the change in first-stage IN separately from Amp Gain. Check the draft details for active and alternate Gain and Level trim. Replacing the stages resets both Gain memories to 0 dB with trim off and uses the default NAM size. F4 asks before discarding those settings, including a trim switch alone or the smallest NAM size. Press **n** or **Esc** to cancel, **y** to replace, or **u** in the draft to undo.
+
 **F4 changes the draft only.** Preview, apply and save are separate user actions. Preview and apply require a live-input Library session. Repeat the [muted startup checks](../README.md#play-through-your-own-hardware) before playing.
 
 Machine data retains Japanese annotations and the unresolved role value `要確認` for compatibility. Keep generated reasons and warnings unchanged because they are part of proposal validation.

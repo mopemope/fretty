@@ -35,6 +35,13 @@ func describePreset(p config.Preset) []string {
 		if b.Calibrate || b.SendCalibrated || b.Normalize {
 			lines = append(lines, fmt.Sprintf("Input cal %t Send cal %t Normalize %t", b.Calibrate, b.SendCalibrated, b.Normalize))
 		}
+		if g := b.AmpGain; g != (dsp.AmpGain{}) {
+			lines = append(lines, fmt.Sprintf("Amp Gain %+d dB  Level trim %s", g.DB, on(g.Compensate)),
+				fmt.Sprintf("Other Gain %+d dB  Level trim %s", g.OtherDB, on(g.OtherCompensate)))
+		}
+		if b.Size == "smallest" {
+			lines = append(lines, "NAM size smallest")
+		}
 		if b.AmpTone != (dsp.AmpTone{}) {
 			lines = append(lines, fmt.Sprintf("Presence %+d dB  Resonance %+d dB", b.AmpTone.Presence, b.AmpTone.Resonance))
 		}
@@ -194,8 +201,10 @@ func proposalLosses(base, next config.Preset) []string {
 	}
 	// The first input gain is already compared in the summary. All other
 	// stage gains, mix, bypass, normalization and band settings are reset.
-	var eq, normalize, bypass, mix, gain, tone bool
+	var eq, normalize, bypass, mix, gain, tone, ampGain, small bool
 	for i, block := range old.Blocks {
+		ampGain = ampGain || block.AmpGain != (dsp.AmpGain{})
+		small = small || block.Size == "smallest"
 		tone = tone || block.AmpTone != (dsp.AmpTone{})
 		normalize = normalize || block.Normalize
 		bypass = bypass || block.Bypass
@@ -220,18 +229,24 @@ func proposalLosses(base, next config.Preset) []string {
 	if mix {
 		lost = append(lost, "Mix")
 	}
+	if small {
+		lost = append(lost, "NAM size")
+	}
 	if gain {
 		lost = append(lost, "Stage gain")
+	}
+	if ampGain {
+		lost = append(lost, "Amp Gain A/B + trim")
 	}
 	return lost
 }
 
 func (v *proposalView) confirmation(title string, dirty bool, width int) []string {
-	question := "Replace Rig?"
+	question := fmt.Sprintf("Proposal %d · Replace Rig?", v.confirm)
 	if dirty {
-		question = "Lose unsaved changes? " + question
+		question = fmt.Sprintf("Proposal %d · Lose unsaved changes?", v.confirm)
 	}
-	lines := []string{title, fmt.Sprintf("Proposal %d", v.confirm), question, v.fixed[0], v.fixed[v.confirm]}
+	lines := []string{title, question, v.fixed[0], v.fixed[v.confirm]}
 	if losses := v.losses[v.confirm-1]; len(losses) > 0 {
 		lines = append(lines, "These settings will be lost")
 		row := losses[0]
