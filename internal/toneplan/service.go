@@ -46,6 +46,10 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	var req struct {
 		Plans []PlanSpec `json:"plans"`
 	}
+	var shared struct {
+		RenderSettings
+		EditID string `json:"edit_id"`
+	}
 	var evaluation struct {
 		RenderSettings
 		Hints   []string   `json:"hints"`
@@ -113,7 +117,15 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 			return Failure(err)
 		}
 	case "evaluate", "stage":
-		if Decode(data, &evaluation) != nil || evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
+		if Decode(data, &evaluation) != nil {
+			// A shared edit is a separate read-only request. Decode strictly so
+			// even zero-valued plan-result fields cannot be mixed with its ID.
+			if operation != "evaluate" || Decode(data, &shared) != nil || !editID.MatchString(shared.EditID) || !shared.validRender() {
+				return Failure(Invalid)
+			}
+			break
+		}
+		if evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
 			return Failure(Invalid)
 		}
 		if h := evaluation.Hints; h != nil && (len(h) != 1 || h[0] != AutoTrimHint || !switchesAutoTrim(evaluation.Plans)) {
@@ -148,6 +160,16 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	case "refine", "shape":
 		return refinement.variants(ctx, c, operation == "shape")
 	default:
+		if shared.EditID != "" {
+			return (feedbackSource{EditID: &shared.EditID}).withBase(func(base PlanSpec, _ ToneSettings) Result {
+				r := resolver.evaluateWith(ctx, []PlanSpec{base}, shared.RenderSettings)
+				if r.Code == "ok" {
+					r.PlanResult = &Result{Version: r.Version, Code: r.Code, Count: r.Count, Plans: r.Plans}
+				}
+				r.Plans = nil
+				return r
+			})
+		}
 		return resolver.evaluateWith(ctx, evaluation.Plans, evaluation.RenderSettings)
 	}
 }

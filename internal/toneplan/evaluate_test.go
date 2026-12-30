@@ -456,6 +456,18 @@ func TestStageRejectsConstantOutput(t *testing.T) {
 	if len(r.Measurements) != 1 || r.Measurements[0].Left.Peak == 0 || r.Measurements[0].Code != "silent" || r.Code != "no_comparable_audio" || r.Batch != "" {
 		t.Fatal(r.Code, r.Measurements, r.Batch)
 	}
+	// A shared edit must retain the diagnostic without exposing a plan
+	// for saving or staging when there is no comparable audio.
+	guideModelDir(t, dir)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	id, err := ShareEdit(PlanSpec{Version: 1, Amp: amp}, dsp.Edit{}, dsp.Edit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = Execute(t.Context(), "evaluate", []byte(`{"edit_id":"`+id+`"}`))
+	if r.Code != "no_comparable_audio" || len(r.Measurements) != 1 || r.Measurements[0].Code != "silent" || r.PlanResult != nil || len(r.Plans) != 0 || LatestBatchID() != "" {
+		t.Fatal(r.Code, r.Measurements, r.PlanResult)
+	}
 }
 
 func TestMeasureRigCaptureAndBands(t *testing.T) {

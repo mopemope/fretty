@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -94,5 +95,73 @@ func TestShareEditUnsupported(t *testing.T) {
 		if id, err := ShareEdit(base, e, current); id != "" || err == nil {
 			t.Fatal("unsupported edit accepted")
 		}
+	}
+}
+
+func TestEvaluateSharedEdit(t *testing.T) {
+	_, base := songFixture(t)
+	e := dsp.Edit{Gate: dsp.DefaultGate()}
+	current := e
+	current.Blocks[0].AmpGain = dsp.AmpGain{DB: 3, Compensate: true, OtherDB: -5}
+	current.Blocks[0].AmpTone = dsp.AmpTone{Presence: -2, Resonance: 1}
+	current.Master.Bass = -2
+	id, err := ShareEdit(base, e, current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := fmt.Appendf(nil, `{"edit_id":%q,"nam_factor":2,"bpm":96}`, id)
+	r := Execute(t.Context(), "evaluate", input)
+	if r.Code != "ok" || r.Count != 1 || r.PlanResult == nil || len(r.PlanResult.Plans) != 1 || len(r.Plans) != 0 || r.Batch != "" || LatestBatchID() != "" {
+		t.Fatal(r.Code, r.Count)
+	}
+	p := r.PlanResult.Plans[0]
+	want := AmpControls{GainDB: 3, LevelTrim: true, Presence: -2, Resonance: 1}
+	if p.Version != 5 || p.Gain != 0 || p.ampControls() != want || p.Bass != -2 || r.Measurements[0].Settings.Controls != want || !r.EffectiveRender.PerPlanAmp {
+		t.Fatal(p)
+	}
+	replay := measurePlans(t, []PlanSpec{p}, map[string]any{"nam_factor": 2, "bpm": 96})
+	if replay.Code != "ok" || !reflect.DeepEqual(r.Measurements, replay.Measurements) {
+		t.Fatal("snapshot differs from plan")
+	}
+	raw, err := json.Marshal(r)
+	if err != nil || strings.Contains(string(raw), id) {
+		t.Fatal("exposed edit_id", err)
+	}
+	for _, extra := range []string{`"version":0`, `"hints":[]`, `"count":0`, `"plans":[]`, `"code":""`, `"amp_knob_db":0`, `"amp_level_trim":false`, `"bpm":0`, `"stage_slot":1`} {
+		if x := Execute(t.Context(), "evaluate", fmt.Appendf(nil, `{"edit_id":%q,%s}`, id, extra)); x.Code != "invalid_request" || x.PlanResult != nil {
+			t.Fatal(extra, x.Code)
+		}
+	}
+	if x := Execute(t.Context(), "stage", fmt.Appendf(nil, `{"edit_id":%q}`, id)); x.Code != "invalid_request" {
+		t.Fatal(x.Code)
+	}
+	data, err := json.Marshal(r.PlanResult)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := Execute(t.Context(), "stage", data)
+	stage.Stage()
+	if stage.Batch == "" || stage.Render != nil {
+		t.Fatal(stage.Code)
+	}
+	history := Execute(t.Context(), "history", []byte("{}"))
+	if history.Count != 1 || history.History[0].Slots[0].Settings.Controls != want {
+		t.Fatal(history.Code)
+	}
+	saved := songCall(t, "save", map[string]any{"base": p, "song": "Edit", "section": "Solo"})
+	if saved.Count != 1 {
+		t.Fatal(saved.Code)
+	}
+	if err := ClearEdit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []Result{r.CheckEdit(), Execute(t.Context(), "evaluate", input)} {
+		if x.Code != "edit_unavailable" || x.PlanResult != nil || len(x.Measurements) != 0 {
+			t.Fatal(x.Code)
+		}
+	}
+	loaded := songCall(t, "load", map[string]string{"revision": saved.Songs[0].Revision})
+	if loaded.PlanResult == nil || loaded.PlanResult.Plans[0].ampControls() != want {
+		t.Fatal(loaded.Code)
 	}
 }
