@@ -164,6 +164,8 @@ func (q matchRequest) fit(ctx context.Context, c *library.Catalog, dry []float32
 	if plan.Code != "ok" {
 		return plan
 	}
+	r.Hints = append(r.Hints, plan.Hints...)
+	plan.Hints = nil
 	r.Count, r.PlanResult, r.Match = plan.Count, &plan, &report
 	return r
 }

@@ -48,6 +48,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	}
 	var evaluation struct {
 		RenderSettings
+		Hints   []string   `json:"hints"`
 		Version int        `json:"version"`
 		Count   int        `json:"count"`
 		Code    string     `json:"code"`
@@ -113,6 +114,9 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		}
 	case "evaluate", "stage":
 		if Decode(data, &evaluation) != nil || evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
+			return Failure(Invalid)
+		}
+		if h := evaluation.Hints; h != nil && (len(h) != 1 || h[0] != AutoTrimHint || !switchesAutoTrim(evaluation.Plans)) {
 			return Failure(Invalid)
 		}
 		if !evaluation.validRender() || operation == "stage" && evaluation.RenderSettings != (RenderSettings{}) {

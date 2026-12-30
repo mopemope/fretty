@@ -181,6 +181,21 @@ func TestMCPParity(t *testing.T) {
 	if r := compare("feedback", feedbackArgs); r.Code != "edit_unavailable" || r.PlanResult != nil {
 		t.Fatal(r)
 	}
+	trimRequest, err := json.Marshal(map[string]any{"base": b, "field": "amp_gain_db", "deltas_db": []int{-1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trim := compare("refine", string(trimRequest))
+	if trim.Code != "ok" || len(trim.Hints) != 1 || trim.Hints[0] != toneplan.AutoTrimHint {
+		t.Fatal(trim)
+	}
+	trimData, err := json.Marshal(trim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eval := compare("evaluate", string(trimData)); eval.Code != "ok" || !strings.Contains(strings.Join(eval.Hints, " "), "Auto NAM") {
+		t.Fatal(eval)
+	}
 	low, high := b, b
 	low.Bass = -2
 	high.Treble = -2

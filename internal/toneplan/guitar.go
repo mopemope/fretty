@@ -43,9 +43,9 @@ func (r Result) CheckGuitar() Result {
 func (g Guitar) experiment() (Adjustment, string) {
 	switch g.Output {
 	case "high":
-		return Adjustment{"amp_gain_db", -1}, "Try less NAM input for the reported high output."
+		return Adjustment{"amp_gain_db", -1}, "Try a lower NAM IN setting for the reported high output."
 	case "low":
-		return Adjustment{"amp_gain_db", 1}, "Try more NAM input for the reported low output."
+		return Adjustment{"amp_gain_db", 1}, "Try a higher NAM IN setting for the reported low output."
 	}
 	switch g.Tone {
 	case "bright":

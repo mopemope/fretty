@@ -187,6 +187,8 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 	if q.Style != "" {
 		r.Message = "Compare the two style variations and the flat reference offline using only plan_result."
 	}
+	r.Hints = append(r.Hints, plan.Hints...)
+	plan.Hints = nil
 	r.PlanResult = &plan
 	return r
 }

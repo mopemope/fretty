@@ -402,6 +402,31 @@ func (s PlanSpec) annotated() (PlanSpec, error) {
 	return s, nil
 }
 
+// AutoTrimHint is the only plan-level hint that evaluation and staging
+// may receive back. Never rely on the client to supply it.
+const AutoTrimHint = "Only 0 dB IN allows Auto NAM trim. Live gain may change in the opposite direction. Check while muted."
+
+// Plans use first-stage IN, not the independent Amp Gain knob. A move
+// between nonzero values stays manual even if the sign changes.
+func switchesAutoTrim(plans []PlanSpec) bool {
+	if len(plans) < 2 {
+		return false
+	}
+	var firstZero bool
+	for i, p := range plans {
+		_, in, _, _, err := p.Settings()
+		if err != nil {
+			return false
+		}
+		if i == 0 {
+			firstZero = in == 0
+		} else if (in == 0) != firstZero {
+			return true
+		}
+	}
+	return false
+}
+
 func Plan(c *library.Catalog, specs []PlanSpec) Result {
 	r, _ := (&Resolver{Catalog: c}).resolvePlans(context.Background(), specs)
 	return r
@@ -431,6 +456,9 @@ func (a *Resolver) resolvePlans(ctx context.Context, specs []PlanSpec) (Result, 
 		s.Steps = slices.Clone(s.Steps)
 		r.Plans = append(r.Plans, s)
 		presets = append(presets, p)
+	}
+	if switchesAutoTrim(r.Plans) {
+		r.Hints = []string{AutoTrimHint}
 	}
 	return r, presets
 }
