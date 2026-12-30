@@ -630,6 +630,39 @@ func TestAINextPreAdjustedAmp(t *testing.T) {
 	}
 }
 
+func TestAISavedAmpNarrow(t *testing.T) {
+	dir := stageAI(t)
+	c, err := library.ScanConfig(config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := toneplan.PlanSpec{Version: 5, Amp: toneplan.Search(c, toneplan.Query{}).Assets[0].Ref, Controls: &toneplan.AmpControls{GainDB: -12, LevelTrim: true, Presence: 6, Resonance: -6}}
+	base.Amp.Role = "amp_cab"
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if r := toneplan.Evaluate(c, []toneplan.PlanSpec{base}, true); r.Batch == "" {
+		t.Fatal(r.Code)
+	}
+	p := ampPanel(dir)
+	p.width, p.height = 38, 10
+	openAI(t, &p)
+	panelView(t, p, "PRES+6 RES-6")
+	p.amp.AI = p.chooser.ai
+	p.amp.AI.Slot = 0
+	panelView(t, p, "Loaded", "PRES+6 RES-6")
+}
+
+func TestAINextAmpTone(t *testing.T) {
+	for _, tone := range []dsp.AmpTone{{Presence: -2}, {Resonance: 3}} {
+		p := aiPanel(t)
+		p.mute(false)
+		p.amp.AI.Presets[1].Rig.Blocks[0].AmpTone = tone
+		deliverAmp(t, &p, sendLibrary(&p, 'w'))
+		if !p.muted || p.amp.Next == nil || !p.amp.Next.Mono.Muted() || p.amp.Next.Mono.Settings().Blocks[0].AmpTone != tone {
+			t.Fatal("wrong amp tone on muted load", tone)
+		}
+	}
+}
+
 func TestAINextSavedAmp(t *testing.T) {
 	p := aiPanel(t)
 	p.mute(false)

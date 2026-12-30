@@ -232,10 +232,24 @@ func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
 type AmpControls struct {
 	GainDB    int  `json:"gain_db"`
 	LevelTrim bool `json:"level_trim"`
+	Presence  int  `json:"presence_db,omitzero"`
+	Resonance int  `json:"resonance_db,omitzero"`
 }
 
 func (c AmpControls) gain() dsp.AmpGain {
 	return dsp.AmpGain{DB: c.GainDB, Compensate: c.LevelTrim}
+}
+
+func (c AmpControls) tone() dsp.AmpTone {
+	return dsp.AmpTone{Presence: c.Presence, Resonance: c.Resonance}
+}
+
+func (s PlanSpec) validAmpControls() bool {
+	if s.Controls == nil {
+		return s.Version != 5
+	}
+	c := *s.Controls
+	return s.Version == 5 && c != (AmpControls{}) && c.gain().Valid() && c.tone().Valid() && s.Style == "" && s.Variant == ""
 }
 
 func (s PlanSpec) ampControls() AmpControls {
@@ -378,7 +392,8 @@ func (a *Resolver) resolve(ctx context.Context, s PlanSpec, base config.Preset, 
 		return zero, err
 	}
 	amp.InDB = gain
-	amp.AmpGain = s.ampControls().gain()
+	ctrl := s.ampControls()
+	amp.AmpGain, amp.AmpTone = ctrl.gain(), ctrl.tone()
 	fx := s.effects()
 	rig := &dsp.Rig{FX: fx.FX, Blocks: []dsp.Block{amp}, Gate: gate, Master: master}
 	if base.Rig != nil {

@@ -384,9 +384,11 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 ### アンプ設定を音色案に保存する
 
-> IN は 0 dB のまま、独立 GAIN を +3 dB、Level trim をオンにして v5 の音色案に保存して。まず測定だけして。
+> IN は 0 dB のまま、独立 GAIN を +3 dB、Level trim をオン、Presence を −2 dB、Resonance を +1 dB にして v5 の音色案に保存して。まず測定だけして。
 
-`tone_plan` の各案で `"version":5` と `"amp_controls":{"gain_db":3,"level_trim":true}` を指定します。`amp_gain_db` は先頭段の IN です。独立 GAIN は −12〜+12 dB の整数、Level trim は真偽値です。省略したつまみは 0 またはオフです。すべて中立なら従来の v3 または FX 付きの v4 を使います。v1〜v4 に `amp_controls` は追加できません。v5 では最終 EQ、Gate、空でない FX を併用できます。応答全体のバージョンは 1 のままです。
+`tone_plan` の各案で `"version":5` と `"amp_controls":{"gain_db":3,"level_trim":true,"presence_db":-2,"resonance_db":1}` を指定します。`amp_gain_db` は先頭段の IN です。独立 GAIN は −12〜+12 dB の整数、Level trim は真偽値です。省略したつまみは 0 またはオフです。すべて中立なら従来の v3 または FX 付きの v4 を使います。v1〜v4 に `amp_controls` は追加できません。v5 では最終 EQ、Gate、空でない FX を併用できます。応答全体のバージョンは 1 のままです。
+
+[Presence と Resonance](amp.md#presence-and-resonance) はそれぞれ −6〜+6 dB の整数です。Presence は約 3.2 kHz、Resonance は約 110 Hz に作用します。アンプのウェット出力にかかるので、後段の Cab や最終 EQ とは別に調整できます。これらだけを保存するときは `"amp_controls":{"presence_db":-2}` のように指定します。試奏時はミュート中に **Shift+P** と **Shift+R** で確認できます。
 
 履歴・曲別保存・AI タブ・F4 には使用中の値だけを引き継ぎます。v5 を含む比較では測定専用の `amp_knob_db` と `amp_level_trim` は 0 や false でも併用できません。ほかの測定条件を指定して `per_plan_amp` が真なら、共通のゲイン欄は上書きなしを示します。実際の値は各案の `amp_controls` で確認します。試奏一覧でも GAIN と trim の2行が案別の確認1行にまとまります。
 
@@ -404,7 +406,7 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 [独立した Amp GAIN](amp.md#amp-gain) は `plans` と同じ階層で `"amp_knob_db":5,"amp_level_trim":true` のように指定します。ノブは −12〜+12 dB の整数で、NAM の直前に効きます。音色案の `amp_gain_db`（IN）、前段のペダル、Auto NAM の判定は変わりません。Level trim はノブの半分を逆方向にウェット出力へ適用し、この例では `effective_render.amp_level_trim_db` が −2.5 dB になります。音量差は別途確認してください。異なるノブ設定は呼び出しを分けて比較し、試奏時は本体で設定します。
 
-新しい `edit_id` では独立 GAIN と Level trim を IN と分けて共有します。旧版で共有した編集は GAIN が IN に合算されている場合があるので、再共有してください。
+新しい `edit_id` では独立 GAIN と Level trim を IN と分けて共有し、Presence と Resonance も保存します。旧版で共有した編集は GAIN が IN に合算されている場合があるので、再共有してください。
 
 `tone_evaluate` で同じ案を2回測り、2回目は `plans` と同じ階層に `"drive_2x":true` を追加します。全候補で [Drive の2倍処理](rig.md#drive-quality) による固定遅延を補正します。NAM は別に指定しなければ1倍で、Drive がオフの案はオフのままです。
 

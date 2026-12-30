@@ -78,7 +78,7 @@ To keep a chain and its settings, [save a Rig](amp.md#save-the-current-amp-sound
 
 Follow the [AI handoff](tone.md#optional-f4-handoff) to stage candidates. On Amp, press Shift+A to browse them. Enter loads muted. Press `w` to switch candidates and `s` to save a Rig. Library F4 only changes the draft.
 
-A switch can stay live when the files, roles, hashes, credits, Gate, FX and room or reverb Mix match. The increases in Bass, Middle, Treble and first-stage IN must total at most 3 dB. Cuts do not offset boosts. Otherwise expect a muted reload. If the assets changed, refresh with Shift+A then F5 and check the selection again. Finish recording and wait for saving before switching.
+A switch can stay live when the files, roles, hashes, credits, Gate, FX, amp GAIN and Level trim, Presence, Resonance and room or reverb Mix match. The increases in Bass, Middle, Treble and first-stage IN must total at most 3 dB. Cuts do not offset boosts. Otherwise expect a muted reload. If the assets changed, refresh with Shift+A then F5 and check the selection again. Finish recording and wait for saving before switching.
 
 ## Start directly with a capture
 

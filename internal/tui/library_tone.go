@@ -209,7 +209,9 @@ func proposalLosses(base, next config.Preset) []string {
 			ampGain = true
 		}
 		small = small || block.Size == "smallest"
-		tone = tone || block.AmpTone != (dsp.AmpTone{})
+		if block.AmpTone != (dsp.AmpTone{}) && (i != 0 || len(fresh.Blocks) == 0 || block.AmpTone != fresh.Blocks[0].AmpTone) {
+			tone = true
+		}
 		normalize = normalize || block.Normalize
 		bypass = bypass || block.Bypass
 		mix = mix || block.Mix != 1
