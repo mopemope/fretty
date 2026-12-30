@@ -238,6 +238,10 @@ AI と共有する場合は起動引数を `["mcp","--stdio","--allow-profile"]`
 
 `tone_match`、`tone_di_match`、`tone_match_wav` は `base` と同じ階層に[測定条件](#測定条件を指定する)を指定できます。例は `"auto_nam":true,"amp_knob_db":3,"amp_level_trim":true,"nam_factor":2` です。基準案・目標案・探索中の全候補を同じ条件で測り、IN ごとに Auto NAM を判定します。参照 WAV は録音のまま比較します。音色の距離は演奏区間で計算し、指定した余韻でクリップした候補も除外します。
 
+「IN と最終 EQ は固定し、独立 GAIN、Presence、Resonance で近づけて」と依頼できます。3つのマッチングツールで `base`（WAV の場合は `bases` も可）と同じ階層に `"fit_amp":true,"locked":["amp_gain_db","bass_db","middle_db","treble_db"]` を追加します。IN は `amp_gain_db`、独立 GAIN は `gain_db`、残りは `presence_db` と `resonance_db` で個別に固定できます。Level trim、Gate、FX は維持します。`amp_knob_db` と `amp_level_trim` は 0 や false でも併用できません。
+
+既定では IN と最終 EQ だけを探索します。`fit_amp` を有効にすると先に独立 GAIN、Presence、Resonance も試します。1組あたり最大30回、WAV では候補ごとに最大29回測定します。`match.fit_amp`、改善幅、各案の `amp_controls` を確認してください。調整値は案に残ります。再評価や送信には `fit_amp` と `locked` を渡しません。
+
 共通条件は `effective_render`、補正量・遅延・余韻は `match` 内の `before_render`、`after_render`、`target_render` に必要に応じて表示されます。複数の基準案では `wav_matches[].match` を確認します。録音の目標には `target_render` は付きません。再評価では条件を付け直し、承認後の送信には `plan_result` だけを渡してください。
 
 ### 参照 WAV に近づける

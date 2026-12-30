@@ -11,7 +11,8 @@ import (
 
 type wavRequest struct {
 	RenderSettings
-	Locked      Locks      `json:"locked,omitempty"`
+	FitAmp      bool       `json:"fit_amp,omitzero"`
+	Locked      matchLocks `json:"locked,omitempty"`
 	Base        *PlanSpec  `json:"base"`
 	Bases       []PlanSpec `json:"bases"`
 	StartMS     int        `json:"start_ms"`
@@ -29,7 +30,7 @@ type WAVMatch struct {
 }
 
 func (q wavRequest) valid(dynamic, allowDI bool) bool {
-	if !q.validRender() || dynamic != (q.ReferenceID != nil) || dynamic && !recording.ValidSelectionID(*q.ReferenceID) ||
+	if !q.validFit(q.FitAmp) || dynamic != (q.ReferenceID != nil) || dynamic && !recording.ValidSelectionID(*q.ReferenceID) ||
 		q.SelectionID != nil && (!allowDI || !recording.ValidSelectionID(*q.SelectionID)) ||
 		q.Source != nil && *q.Source != "isolated_guitar" && *q.Source != "full_mix" ||
 		q.StartMS < 0 || q.StartMS > 29750 || q.EndMS != nil && (*q.EndMS > 30000 || *q.EndMS < q.StartMS+250) {
@@ -174,7 +175,7 @@ func (ref Reference) compare(ctx context.Context, q wavRequest) Result {
 	}
 	resolver := &Resolver{Catalog: c, autoNAMDBu: cfg.Audio.AutoNAMDBu}
 	search := func(base PlanSpec) Result {
-		return ref.search(ctx, resolver, matchRequest{RenderSettings: q.RenderSettings, Base: base, Locked: q.Locked})
+		return ref.search(ctx, resolver, matchRequest{RenderSettings: q.RenderSettings, Base: base, Locked: q.Locked, FitAmp: q.FitAmp})
 	}
 	if q.Base != nil {
 		return search(*q.Base)
@@ -191,6 +192,9 @@ func (ref Reference) compare(ctx context.Context, q wavRequest) Result {
 		}
 		if fit.Code == "ok" {
 			r.Count++
+			if fit.EffectiveRender != nil && fit.EffectiveRender.PerPlanAmp {
+				r.reportPlanAmp()
+			}
 			compared = append(compared, fit.PlanResult.Plans...)
 		}
 		r.WAVMatches = append(r.WAVMatches, WAVMatch{i + 1, fit.Code, fit.Match, fit.PlanResult})

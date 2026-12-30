@@ -99,12 +99,19 @@ func (r *Result) beginPlanMeasurement(opts RenderSettings, device *float64, plan
 		return renderContext{}, false
 	}
 	s := r.beginMeasurement(opts, device)
-	if perPlan && r.EffectiveRender != nil {
+	if perPlan {
+		r.reportPlanAmp()
+	}
+	return s, true
+}
+
+// Matching can create saved controls even when the input used a flat plan.
+func (r *Result) reportPlanAmp() {
+	if r.EffectiveRender != nil && !r.EffectiveRender.PerPlanAmp {
 		r.EffectiveRender.PerPlanAmp = true
 		r.StageCheck.Defaults.PerPlanAmp = true
 		r.AuditionCheck = r.EffectiveRender.auditionCheck()
 	}
-	return s, true
 }
 
 func (opts RenderSettings) context(device *float64) renderContext {

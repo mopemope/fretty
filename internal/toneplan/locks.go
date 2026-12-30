@@ -14,12 +14,27 @@ func LockChoices() []string {
 }
 
 func (l *Locks) UnmarshalJSON(data []byte) error {
+	return l.decode(data, LockChoices())
+}
+
+// Only matching can adjust independent amp controls.
+type matchLocks Locks
+
+func MatchLockChoices() []string {
+	return append(LockChoices(), "gain_db", "presence_db", "resonance_db")
+}
+
+func (l *matchLocks) UnmarshalJSON(data []byte) error {
+	return (*Locks)(l).decode(data, MatchLockChoices())
+}
+
+func (l *Locks) decode(data []byte, choices []string) error {
 	var names []string
-	if json.Unmarshal(data, &names) != nil || names == nil || len(names) > len(LockChoices()) {
+	if json.Unmarshal(data, &names) != nil || names == nil || len(names) > len(choices) {
 		return Invalid
 	}
 	for i, name := range names {
-		if !slices.Contains(LockChoices(), name) || slices.Contains(names[:i], name) {
+		if !slices.Contains(choices, name) || slices.Contains(names[:i], name) {
 			return Invalid
 		}
 	}
