@@ -122,7 +122,7 @@ func TestRecommendCabValidation(t *testing.T) {
 			t.Fatal(tc, r)
 		}
 	}
-	for _, s := range []string{`"heads":[]`, `"heads":null,"cabs":null`, `"cabs":[]`, `"heads":[],"cabs":[]`} {
+	for _, s := range []string{`"require_mono":true`, `"require_mono":false`, `"heads":[]`, `"heads":null,"cabs":null`, `"cabs":[]`, `"heads":[],"cabs":[]`} {
 		if r := Execute(t.Context(), "recommend", []byte(`{"target":{"style":"rock"},`+s+`}`)); r.Code != "invalid_request" {
 			t.Fatal(s, r)
 		}
@@ -205,4 +205,109 @@ func TestCabStereoFeatures(t *testing.T) {
 		t.Fatal(right, err)
 	}
 	t.Logf("opposite polarity distance %.3g dB, single-channel crest change %.5f dB", d, right.Crest-mono.Crest)
+}
+
+func TestRecommendCabMono(t *testing.T) {
+	_, heads, cabs := pairAssets(t)
+	call := func(c []Ref, require bool) Result {
+		q := map[string]any{"target": Target{Style: "bright"}, "heads": heads[:1], "cabs": c, "nam_factor": 2, "tail_ms": 30}
+		if require {
+			q["require_mono"] = true
+		}
+		args, err := json.Marshal(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Execute(t.Context(), "recommend", args)
+	}
+	r := call(cabs, false)
+	if r.Count != 2 || r.Recommendation.Matches[0].Cab.Ref != cabs[1] {
+		t.Fatal("stereo ranking changed", r.Code)
+	}
+	raw, err := json.Marshal(r)
+	if err != nil || !bytes.Contains(raw, []byte(`"mono_cancelled":true`)) || !strings.Contains(strings.Join(r.Hints, " "), "mono") {
+		t.Error("missing mono warning", err, r.Hints)
+	}
+	top, other := r.Recommendation.Matches[0], r.Recommendation.Matches[1]
+	a, b := top.CabLevels, other.CabLevels
+	if a == nil || a.RMS <= 0 || a.MonoRMS != 0 || a.MonoDB != nil || !a.Cancelled || !a.Opposed || a.Correlation == nil || math.Abs(*a.Correlation+1) > 1e-12 || a.VsTopDB != 0 {
+		t.Fatal(a)
+	}
+	if b == nil || b.MonoDB == nil || math.Abs(*b.MonoDB) > 1e-12 || b.Cancelled || b.Opposed || b.VsTopDB != 20*math.Log10(b.RMS/a.RMS) {
+		t.Fatal(b)
+	}
+	for _, match := range r.Recommendation.Matches {
+		guide, err := json.Marshal(match.Guide)
+		if err != nil || bytes.Contains(guide, []byte("require_mono")) {
+			t.Fatal(err)
+		}
+		g := Execute(t.Context(), "guide", guide)
+		if len(g.Measurements) != 3 {
+			t.Fatal(g.Code)
+		}
+		m := g.Measurements[0]
+		if m.MonoRMS != match.CabLevels.MonoRMS || m.level() != match.CabLevels.RMS || *m.Correlation != *match.CabLevels.Correlation {
+			t.Fatal("guide mismatch", match.CabLevels)
+		}
+	}
+	mono := call(cabs, true)
+	if mono.Count != 1 || mono.Recommendation.Matches[0].Cab.Ref != cabs[0] || mono.HasMore {
+		t.Fatal("mono ranking", mono.Code, mono.Count)
+	}
+	v := mono.Recommendation
+	if !v.RequireMono || v.Matches[0].CabLevels.VsTopDB != 0 || v.Examined != 2 || v.Clipped != 0 || v.Skipped != 1 || len(v.Rejected) != 1 || v.Rejected[0] != (RejectedPair{1, 2, "mono_cancelled"}) || v.Matches[0].ResponseScore != 0 {
+		t.Fatal(v)
+	}
+	none := call(cabs[1:], true)
+	if none.Status != "no_comparable_audio" || none.Count != 0 || none.Recommendation.Skipped != 1 || none.HasMore {
+		t.Fatal(none.Code, none.Status)
+	}
+}
+
+func TestRecommendCabMonoPartial(t *testing.T) {
+	dir, heads, cabs := pairAssets(t)
+	// Right is exactly -L/2 or silent. Both cases have audible mono.
+	// The sum/energy ratios are sqrt(0.1) and sqrt(0.5). Scaling a PCM
+	// tap by 1/2 is exact, so allow only accumulation roundoff in dB.
+	for _, tc := range []struct {
+		name  string
+		right int16
+		want  float64
+	}{
+		{"partial", -6000, -10}, {"single", 0, 10 * math.Log10(.5)},
+	} {
+		ir := pairIR(12000, true)
+		for _, i := range []int{46, 50} {
+			binary.LittleEndian.PutUint16(ir[i:], uint16(tc.right))
+		}
+		if err := os.WriteFile(filepath.Join(dir, tc.name+".wav"), ir, 0600); err != nil {
+			t.Fatal(err)
+		}
+		query, _ := json.Marshal(Query{Kind: "ir", Query: tc.name})
+		cab := Execute(t.Context(), "search", query).Assets[0].Ref
+		cab.Role = "cab"
+		raw, _ := json.Marshal(recommendRequest{RequireMono: new(true), Heads: heads[:1], Cabs: []Ref{cab}, Target: Target{Style: "bright"}})
+		r := Execute(t.Context(), "recommend", raw)
+		if r.Count != 1 || r.Recommendation.Skipped != 0 {
+			t.Fatal(tc.name, r.Code)
+		}
+		v := r.Recommendation.Matches[0].CabLevels
+		if v.Cancelled || v.MonoDB == nil || math.Abs(*v.MonoDB-tc.want) > 1e-9 || v.Opposed != (tc.right < 0) || (v.Correlation == nil) != (tc.right == 0) {
+			t.Fatal(tc.name, v)
+		}
+		if v.Opposed {
+			if !strings.Contains(strings.Join(r.Hints, " "), "mono_db") {
+				t.Fatal(r.Hints)
+			}
+			mixed := pairRequest(t, heads[:1], []Ref{cabs[1], cab}, "bright")
+			hints := strings.Join(mixed.Hints, " ")
+			if mixed.Count != 2 || !strings.Contains(hints, "require_mono") || !strings.Contains(hints, "mono_db") {
+				t.Fatal("mixed cancellation warnings", hints)
+			}
+		}
+		b, err := json.Marshal(r)
+		if err != nil || !bytes.Contains(b, []byte("require_mono")) {
+			t.Fatal(err)
+		}
+	}
 }

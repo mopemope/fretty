@@ -3,6 +3,7 @@ package toneplan
 import (
 	"context"
 	"errors"
+	"math"
 
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/library"
@@ -14,7 +15,28 @@ const MaxPairAssets = 4
 
 var pairClipped = errors.New("clipped")
 
+// CabLevels use the same latency-aligned performance as the features.
+// A perfect null has no finite dB value. A silent channel has no correlation.
+type CabLevels struct {
+	RMS         float64  `json:"rms"`
+	MonoRMS     float64  `json:"mono_rms"`
+	MonoDB      *float64 `json:"mono_db,omitempty"`
+	Correlation *float64 `json:"correlation,omitempty"`
+	Opposed     bool     `json:"negative_correlation"`
+	Cancelled   bool     `json:"mono_cancelled"`
+	VsTopDB     float64  `json:"vs_top_rms_db"`
+}
+
+func cabLevels(m Measurement) *CabLevels {
+	v := &CabLevels{RMS: m.level(), MonoRMS: m.MonoRMS, Correlation: m.Correlation, Opposed: m.Opposed, Cancelled: m.MonoRMS == 0}
+	if !v.Cancelled {
+		v.MonoDB = m.MonoDB()
+	}
+	return v
+}
+
 type recommendRequest struct {
+	RequireMono *bool `json:"require_mono,omitzero"`
 	RenderSettings
 	Target Target `json:"target"`
 	Heads  []Ref  `json:"heads"`
@@ -23,7 +45,7 @@ type recommendRequest struct {
 
 func (q recommendRequest) validPairs() bool {
 	if q.Heads == nil && q.Cabs == nil {
-		return true
+		return q.RequireMono == nil
 	}
 	valid := func(refs []Ref, role string) bool {
 		if len(refs) == 0 || len(refs) > MaxPairAssets {
@@ -49,10 +71,11 @@ type RejectedPair struct {
 	Code string `json:"code"`
 }
 
-func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio config.Audio, heads, cabs []Ref, request RenderSettings) Result {
+func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio config.Audio, q recommendRequest) Result {
 	a := Resolver{Catalog: c}
-	opts := request.context(audio.AutoNAMDBu)
-	report := &Recommendation{Total: len(heads) * len(cabs)}
+	opts := q.RenderSettings.context(audio.AutoNAMDBu)
+	heads, cabs := q.Heads, q.Cabs
+	report := &Recommendation{Total: len(heads) * len(cabs), RequireMono: q.RequireMono != nil && *q.RequireMono}
 	for i, head := range heads {
 		for j, cab := range cabs {
 			if ctx.Err() != nil {
@@ -64,6 +87,12 @@ func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio co
 			}
 			report.Examined++
 			if err == nil {
+				// Filter before the peer-relative score and top-three cutoff.
+				if report.RequireMono && match.CabLevels.Cancelled {
+					report.Skipped++
+					report.Rejected = append(report.Rejected, RejectedPair{i + 1, j + 1, "mono_cancelled"})
+					continue
+				}
 				report.Matches = append(report.Matches, match)
 				continue
 			}
@@ -81,6 +110,19 @@ func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio co
 		}
 	}
 	r := t.rank(report, opts)
+	var cancelledMono, partialLoss bool
+	for _, match := range report.Matches {
+		levels := match.CabLevels
+		levels.VsTopDB = 20 * math.Log10(levels.RMS/report.Matches[0].CabLevels.RMS)
+		cancelledMono = cancelledMono || levels.Cancelled
+		partialLoss = partialLoss || (levels.Opposed && !levels.Cancelled)
+	}
+	if cancelledMono {
+		r.Hints = append(r.Hints, "A listed pair cancels completely in mono. Check cab_levels and repeat with require_mono=true for mono playback.")
+	}
+	if partialLoss {
+		r.Hints = append(r.Hints, "Negative L/R correlation. Check cab_levels.mono_db for level loss in mono.")
+	}
 	if r.Count == 0 {
 		r.Message = "No usable head and cabinet pair. Check rejected input positions and confirm the current files."
 	} else {
@@ -104,7 +146,7 @@ func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio
 	if err != nil {
 		return m, err
 	}
-	m.Profile, err = opts.profile(ctx, preset)
+	m.Profile, m.CabLevels, err = opts.profile(ctx, preset)
 	if m.clipped() {
 		return m, pairClipped
 	}

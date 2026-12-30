@@ -111,7 +111,7 @@ func measureNAM(ctx context.Context, e library.Entry, audio config.Audio, opts r
 		return Profile{}, cancelled
 	}
 	if opts.request != (RenderSettings{}) {
-		p, err := opts.profile(ctx, config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{b}}})
+		p, _, err := opts.profile(ctx, config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{b}}})
 		p.Asset = asset
 		return p, err
 	}
@@ -147,30 +147,32 @@ func measureNAM(ctx context.Context, e library.Entry, audio config.Audio, opts r
 
 // Use the evaluation timeline, including the latency flush. Keep the tail
 // out of the seven ratios, but include it in the recommendation peak check.
-func (opts renderContext) profile(ctx context.Context, preset config.Preset) (Profile, error) {
+func (opts renderContext) profile(ctx context.Context, preset config.Preset) (Profile, *CabLevels, error) {
 	n := len(evaluationRiff())
 	frames := n + opts.tailFrames()
 	out := stereo{make([]float32, frames), make([]float32, frames)}
 	m := opts.render(ctx, preset, out)
 	if ctx.Err() != nil {
-		return Profile{}, cancelled
+		return Profile{}, nil, cancelled
 	}
 	switch m.Code {
 	case "ok", "clipped":
 	case "silent":
-		return Profile{}, noSignal
+		return Profile{}, nil, noSignal
 	default:
-		return Profile{}, Unsupported
+		return Profile{}, nil, Unsupported
 	}
 	p := Profile{RenderDetails: m.RenderDetails, TruePeak: m.TruePeak, Clips: m.Left.Clips}
+	var levels *CabLevels
 	channels := [][]float32{out[0][:n]}
 	if len(preset.Rig.Blocks) > 1 {
 		channels = append(channels, out[1][:n])
 		p.Clips += m.Right.Clips
+		levels = cabLevels(m)
 	}
 	var err error
 	p.Features, err = features(channels...)
-	return p, err
+	return p, levels, err
 }
 
 func (p Profile) clipped() bool {

@@ -13,16 +13,18 @@ import (
 )
 
 type Recommendation struct {
-	Rejected []RejectedPair   `json:"rejected,omitempty"`
-	Total    int              `json:"total"`
-	Examined int              `json:"examined"`
-	Skipped  int              `json:"skipped"`
-	Clipped  int              `json:"clipped"`
-	Matches  []RecommendedNAM `json:"matches"`
+	RequireMono bool             `json:"require_mono,omitzero"`
+	Rejected    []RejectedPair   `json:"rejected,omitempty"`
+	Total       int              `json:"total"`
+	Examined    int              `json:"examined"`
+	Skipped     int              `json:"skipped"`
+	Clipped     int              `json:"clipped"`
+	Matches     []RecommendedNAM `json:"matches"`
 }
 
 type RecommendedNAM struct {
 	Profile
+	CabLevels       *CabLevels    `json:"cab_levels,omitempty"`
 	Cab             *Asset        `json:"cab,omitempty"`
 	Guide           *guideRequest `json:"guide,omitempty"`
 	MetadataMatches []string      `json:"metadata_matches"`
