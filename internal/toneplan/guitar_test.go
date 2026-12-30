@@ -58,8 +58,10 @@ func TestGuitarComparison(t *testing.T) {
 	if selected.Guitar == nil || selected.Guitar.Name != "My Telecaster" {
 		t.Fatal(selected)
 	}
-	args := map[string]any{"base": base, "guitar_id": selected.Guitar.ID}
+	args := map[string]any{"base": base, "guitar_id": selected.Guitar.ID, "tail_ms": 100}
 	r := call(args, false)
+	checkRender(t, r, map[string]any{"tail_ms": 100.0}, map[string]any{"drive_2x": false, "bpm": 120.0, "tail_ms": 100.0})
+	delete(args, "tail_ms")
 	if r.Code != "ok" || r.GuitarChange == nil || *r.GuitarChange != (Adjustment{"treble_db", -1}) || len(r.Measurements) != 2 || r.PlanResult == nil || len(r.PlanResult.Plans) != 2 || LatestBatchID() != "" {
 		t.Fatal(r)
 	}

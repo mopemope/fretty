@@ -16,16 +16,46 @@ type RenderSettings struct {
 	Drive2x *bool `json:"drive_2x,omitzero"`
 }
 
-func (opts RenderSettings) validRender() bool {
-	return (opts.BPM == nil || *opts.BPM >= dsp.MinBPM && *opts.BPM <= dsp.MaxBPM) &&
-		(opts.TailMS == nil || *opts.TailMS >= 0 && *opts.TailMS <= MaxTailMS)
+// EffectiveRender is the complete set of comparison options after defaults.
+// Keep zero values visible even when only one option was requested.
+type EffectiveRender struct {
+	TailMS  int  `json:"tail_ms"`
+	BPM     int  `json:"bpm"`
+	Drive2x bool `json:"drive_2x"`
 }
 
-func (opts RenderSettings) tailFrames() int {
-	if opts.TailMS == nil {
-		return 0
+func (opts RenderSettings) effective() EffectiveRender {
+	settings := EffectiveRender{BPM: dsp.DefaultDelayBPM}
+	if opts.BPM != nil {
+		settings.BPM = *opts.BPM
 	}
-	return *opts.TailMS * 48
+	if opts.TailMS != nil {
+		settings.TailMS = *opts.TailMS
+	}
+	if opts.Drive2x != nil {
+		settings.Drive2x = *opts.Drive2x
+	}
+	return settings
+}
+
+func (opts RenderSettings) validRender() bool {
+	s := opts.effective()
+	return s.BPM >= dsp.MinBPM && s.BPM <= dsp.MaxBPM && s.TailMS >= 0 && s.TailMS <= MaxTailMS
+}
+
+// Use the same settings for every candidate. Preserve the sparse request
+// and leave both reports out of legacy responses and plan handoffs.
+func (r *Result) beginMeasurement(opts RenderSettings) EffectiveRender {
+	settings := opts.effective()
+	if opts != (RenderSettings{}) {
+		r.Render = &opts
+		r.EffectiveRender = &settings
+	}
+	return settings
+}
+
+func (s EffectiveRender) tailFrames() int {
+	return s.TailMS * 48
 }
 
 // Report the actual tap after subdivision rounding. The plan's time_ms
@@ -37,23 +67,11 @@ func (opts RenderSettings) delayFrames(d dsp.Delay) int {
 	return d.Frames(*opts.BPM)
 }
 
-func (opts RenderSettings) report() *RenderSettings {
-	if opts == (RenderSettings{}) {
-		return nil
-	}
-	return &opts
-}
-
-func (opts RenderSettings) prepare(p config.Preset) (*library.Ready, error) {
-	if opts.Drive2x != nil {
-		rig := *p.Rig
-		rig.Drive2x = *opts.Drive2x
-		p.Rig = &rig
-	}
-	if opts.BPM != nil {
-		return library.PrepareAtTempo(p, *opts.BPM)
-	}
-	return library.Prepare(p)
+func (s EffectiveRender) prepare(p config.Preset) (*library.Ready, error) {
+	rig := *p.Rig
+	rig.Drive2x = s.Drive2x
+	p.Rig = &rig
+	return library.PrepareAtTempo(p, s.BPM)
 }
 
 func (row *Measurement) finishTail(ctx context.Context, m *dsp.Mono, d dsp.Delay, meter levelMeter, tail stereo) {

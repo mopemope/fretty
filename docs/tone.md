@@ -547,7 +547,16 @@ To check decay, add an integer `tail_ms` from 0 to 5000 (default 0). For example
 - `tail.full_true_peak` includes the performance, the boundary and the tail. Clipping checks and audition headroom include this peak. Exact stereo comparisons include the tail. RMS, LUFS, top-level true peak, sections and band comparisons still cover only the original input interval.
 - Only with positive `tail_ms` and enabled Delay with nonzero mix, `probe_frames` gives one further delay interval. Its sample peak `beyond_peak` is omitted when zero. This probe is outside the measurement. A late repeat or a high end peak suggests trying a longer tail.
 
-Repeat options on each call to `tone_evaluate`, `tone_di_evaluate`, `tone_compare` or `tone_feedback`, or inside `suggest` for `tone_guitar` and `tone_profile`. CLI JSON evaluation, comparison and feedback use the same fields. Read `render` in the result to check the request. Without options the existing defaults and response format are unchanged.
+Repeat options on each call to `tone_evaluate`, `tone_di_evaluate`, `tone_compare` or `tone_feedback`, or inside `suggest` for `tone_guitar` and `tone_profile`. CLI JSON evaluation, comparison and feedback use the same fields. When you specify at least one option, the measurement result includes both the options you sent (`render`) and the complete settings used for every candidate (`effective_render`). For example, with only `"bpm":96` you get these fields:
+
+```json
+{
+  "render": {"bpm": 96},
+  "effective_render": {"drive_2x": false, "bpm": 96, "tail_ms": 0}
+}
+```
+
+Omitted options default to Drive 1×, 120 BPM and no tail. An explicit `false` or `0` counts as a request. With no options, both fields are absent and the response format is unchanged. Neither field belongs in `plan_result`.
 
 Keep options outside plans and FX. Other tools, including matching and staging, use their own defaults. For approved staging send the original plan result without measurement options. Check playback settings independently. Measurements never change a live Rig.
 

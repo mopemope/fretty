@@ -104,11 +104,12 @@ func TestProfileSuggestionSelectedDI(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := selectFeedbackDI(t, steppedDI())
-	req, _ := json.Marshal(map[string]any{"suggest": map[string]any{"edit_id": edit, "selection_id": id}})
+	req, _ := json.Marshal(map[string]any{"suggest": map[string]any{"edit_id": edit, "selection_id": id, "bpm": 96}})
 	if r := ExecuteProfile(t.Context(), req, false); r.Code != "invalid_request" || r.DI != nil {
 		t.Fatal(r)
 	}
 	r := ExecuteProfile(t.Context(), req, true)
+	checkRender(t, r, map[string]any{"bpm": 96.0}, map[string]any{"bpm": 96.0, "drive_2x": false, "tail_ms": 0.0})
 	if r.Code != "ok" || r.ProfileChange == nil || r.DI == nil || r.DI.ID != id || len(r.Measurements) != 2 || r.Measurements[1].Settings.Middle != 2 || r.Measurements[1].Settings.Bass != -1 || r.Measurements[1].Contrast == nil || r.PlanResult == nil {
 		t.Fatal(r)
 	}

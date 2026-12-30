@@ -255,13 +255,17 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	hq := strings.Replace(string(fxData), "{", `{"drive_2x":true,"bpm":96,"tail_ms":2000,`, 1)
-	if eval := compare("evaluate", hq); eval.Render == nil || eval.Render.Drive2x == nil || !*eval.Render.Drive2x || eval.Count != 2 || eval.Render.BPM == nil || *eval.Render.BPM != 96 || eval.Measurements[1].DelayFrames != 380*48 || eval.Render.TailMS == nil || *eval.Render.TailMS != 2000 || eval.Measurements[1].Tail == nil {
+	eval := compare("evaluate", hq)
+	if eval.EffectiveRender == nil || *eval.EffectiveRender != (toneplan.EffectiveRender{Drive2x: true, BPM: 96, TailMS: 2000}) {
+		t.Fatal(eval.EffectiveRender)
+	}
+	if eval.Render == nil || eval.Render.Drive2x == nil || !*eval.Render.Drive2x || eval.Count != 2 || eval.Render.BPM == nil || *eval.Render.BPM != 96 || eval.Measurements[1].DelayFrames != 380*48 || eval.Render.TailMS == nil || *eval.Render.TailMS != 2000 || eval.Measurements[1].Tail == nil {
 		t.Fatal(eval)
 	}
 	if stage := compare("stage", hq); stage.Code != "invalid_request" || stage.Batch != "" {
 		t.Fatal(stage)
 	}
-	if eval := compare("evaluate", string(fxData)); eval.Count != 2 || eval.Measurements[1].Settings.FX.Delay.Mix != .18 || eval.Measurements[1].Settings.FX.Drive.TightHz != 100 || eval.Measurements[1].Settings.FX.Tremolo.Depth != 20 || eval.Measurements[0].Left == eval.Measurements[1].Left {
+	if eval := compare("evaluate", string(fxData)); eval.Render != nil || eval.EffectiveRender != nil || eval.Count != 2 || eval.Measurements[1].Settings.FX.Delay.Mix != .18 || eval.Measurements[1].Settings.FX.Drive.TightHz != 100 || eval.Measurements[1].Settings.FX.Tremolo.Depth != 20 || eval.Measurements[0].Left == eval.Measurements[1].Left {
 		t.Fatal(eval)
 	}
 	// A forwarded plan is still validated, including fields omitted from

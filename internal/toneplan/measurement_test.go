@@ -23,6 +23,67 @@ func measurePlans(t *testing.T, plans []PlanSpec, opts map[string]any) Result {
 	return Execute(t.Context(), "evaluate", raw)
 }
 
+// Check the wire format, including explicit false and zero and omitted keys.
+func checkRender(t *testing.T, r Result, requested, effective map[string]any) {
+	t.Helper()
+	raw, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]map[string]any{"render": requested, "effective_render": effective} {
+		got, present := fields[name]
+		if present != (want != nil) || present && !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got %v, want %v", name, got, want)
+		}
+		if plan, ok := fields["plan_result"].(map[string]any); ok {
+			if _, leaked := plan[name]; leaked {
+				t.Fatalf("%s leaked into plan_result", name)
+			}
+		}
+	}
+}
+
+func TestMeasureDefaults(t *testing.T) {
+	dir, _, plan := fixture(t)
+	guideModelDir(t, dir)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	plan.Version = 4
+	plan.FX = &Effects{FX: dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: 250, Sync: "1/8.", Mix: .18}}}
+	plans := []PlanSpec{plan}
+	defaults := map[string]any{"bpm": 120.0, "drive_2x": false, "tail_ms": 0.0}
+	for _, partial := range []map[string]any{
+		{"drive_2x": false},
+		{"tail_ms": 0.0},
+		{"drive_2x": false, "tail_ms": 0.0},
+	} {
+		r := measurePlans(t, plans, partial)
+		checkRender(t, r, partial, defaults)
+		if r.Code != "ok" || len(r.Measurements) != 1 || r.Measurements[0].DelayFrames != 0 {
+			t.Fatal("implicit tempo should not add delay_frames", r.Code)
+		}
+		r.Stage()
+		if r.Code != "invalid_request" || r.Batch != "" {
+			t.Fatal("explicit defaults should not stage")
+		}
+	}
+	explicit := measurePlans(t, plans, defaults)
+	checkRender(t, explicit, defaults, defaults)
+	if explicit.Code != "ok" || explicit.Measurements[0].DelayFrames != 18000 {
+		t.Fatal(explicit.Code)
+	}
+	other := measurePlans(t, plans, map[string]any{"bpm": 96})
+	checkRender(t, other, map[string]any{"bpm": 96.0}, map[string]any{"bpm": 96.0, "drive_2x": false, "tail_ms": 0.0})
+	plain := measurePlans(t, plans, nil)
+	checkRender(t, plain, nil, nil)
+	if plain.Code != "ok" || plain.Measurements[0].DelayFrames != 0 || plain.Measurements[0].Left != explicit.Measurements[0].Left || plain.Measurements[0].Left == other.Measurements[0].Left {
+		t.Fatal("unexpected default or inherited tempo")
+	}
+}
+
 func TestMeasureDrive2x(t *testing.T) {
 	dir, c, flat := fixture(t)
 	guideModelDir(t, dir)
@@ -65,6 +126,10 @@ func TestMeasureDrive2x(t *testing.T) {
 		t.Fatal(di.Code)
 	}
 	verify(dry, di.Measurements[1])
+	requested := map[string]any{"drive_2x": true}
+	effective := map[string]any{"drive_2x": true, "bpm": 120.0, "tail_ms": 0.0}
+	checkRender(t, b, requested, effective)
+	checkRender(t, di, requested, effective)
 	for _, op := range []string{"compare", "feedback", "di_feedback"} {
 		args := map[string]any{"drive_2x": true}
 		if op == "compare" {
@@ -86,6 +151,7 @@ func TestMeasureDrive2x(t *testing.T) {
 		if r.Code != "ok" || r.Render == nil || r.PlanResult == nil || r.PlanResult.Render != nil {
 			t.Fatal(op, r.Code)
 		}
+		checkRender(t, r, requested, effective)
 		if op == "di_feedback" {
 			verify(dry, r.Measurements[0])
 		} else {
@@ -208,6 +274,9 @@ func TestMeasureTail(t *testing.T) {
 		t.Fatal(di.Code)
 	}
 	verify(dry, di.Measurements[0])
+	all := map[string]any{"bpm": 96.0, "drive_2x": true, "tail_ms": 2000.0}
+	checkRender(t, r, all, all)
+	checkRender(t, di, all, all)
 	for _, bad := range []any{-1, 5001, 5.5, "100", nil} {
 		if res := measurePlans(t, plans, map[string]any{"tail_ms": bad}); res.Code != "invalid_request" {
 			t.Fatal(bad, res.Code)

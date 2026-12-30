@@ -129,8 +129,10 @@ func (c *Controls) InheritDelayTempo(source *Controls) {
 	c.delayBPM.CompareAndSwap(0, uint32(source.DelayTempo()))
 }
 
+const DefaultDelayBPM = 120
+
 func (c *Controls) DelayTempo() int {
-	return c.DelayTempoOr(120)
+	return c.DelayTempoOr(DefaultDelayBPM)
 }
 
 // DelayTempoOr lets an unassigned Rig inherit the playing tempo during
@@ -150,7 +152,7 @@ func (d Delay) quickSwitch() bool {
 
 func (d Delay) Frames(bpm int) int {
 	if bpm < MinBPM || bpm > MaxBPM {
-		bpm = 120
+		bpm = DefaultDelayBPM
 	}
 	if d.Sync == "" {
 		return d.TimeMS * 48
