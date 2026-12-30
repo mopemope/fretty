@@ -476,7 +476,7 @@ func sameAssets(a, b config.Preset) bool {
 
 func proposalFXDetails(r *dsp.Rig, width int) []string {
 	var lines []string
-	for _, page := range []int{delayPage, compressorPage, chorusPage} {
+	for _, page := range []int{drivePage, tremoloPage, delayPage, compressorPage, chorusPage} {
 		e := editor{page: page}
 		name := e.pageName()
 		if summary := e.presetSummary(r.FX, width-len(name)-1); summary != "" {
@@ -488,6 +488,12 @@ func proposalFXDetails(r *dsp.Rig, width int) []string {
 
 func proposalFXLabel(r *dsp.Rig) string {
 	var labels []string
+	if d := r.FX.Drive; d.Enabled {
+		labels = append(labels, fmt.Sprintf("DRV %ddB", d.GainDB))
+	}
+	if t := r.FX.Tremolo; t.Enabled {
+		labels = append(labels, fmt.Sprintf("TRM %d%%", t.Depth))
+	}
 	if d := r.FX.Delay; d.Enabled {
 		length := d.Sync
 		if length == "" {

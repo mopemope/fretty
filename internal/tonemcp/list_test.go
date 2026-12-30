@@ -6,9 +6,11 @@ import (
 	"encoding/json/v2"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/toneplan"
 )
 
@@ -88,5 +90,46 @@ func TestLockedTools(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Fatal(want)
+	}
+}
+
+// Catch new Rig pedals or controls missing from the authoring tools.
+// The serial room IR lives in the plan rather than dsp.FX.
+func TestFXSchemaTracksRig(t *testing.T) {
+	inputs := map[string]object{}
+	for _, tool := range sessionTools(Options{DI: true, Stage: true}) {
+		inputs[tool.Name] = tool.Input
+	}
+	planFX := func(name string) object {
+		item := inputs[name]["properties"].(object)["plans"].(object)["items"].(object)
+		return item["properties"].(object)["fx"].(object)["properties"].(object)
+	}
+	groups := planFX("tone_plan")
+	if !reflect.DeepEqual(groups, inputs["tone_fx"]["$defs"].(object)["fx"].(object)["properties"]) {
+		t.Fatal("different FX controls")
+	}
+	rig := reflect.TypeFor[dsp.FX]()
+	for i := range rig.NumField() {
+		pedal := rig.Field(i)
+		name, _, _ := strings.Cut(pedal.Tag.Get("json"), ",")
+		group, ok := groups[name].(object)
+		if !ok || !slices.Contains(toneplan.LockChoices(), name) {
+			t.Fatal("missing pedal or lock", name)
+		}
+		fields := group["properties"].(object)
+		for j := range pedal.Type.NumField() {
+			key, _, _ := strings.Cut(pedal.Type.Field(j).Tag.Get("json"), ",")
+			if fields[key] == nil {
+				t.Fatal("missing FX control", name, key)
+			}
+		}
+	}
+	for _, tool := range []string{"tone_evaluate", "tone_stage", "tone_di_evaluate"} {
+		forwarded := planFX(tool)
+		for name := range groups {
+			if forwarded[name] == nil {
+				t.Fatal(tool, name)
+			}
+		}
 	}
 }

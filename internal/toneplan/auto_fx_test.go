@@ -90,6 +90,9 @@ func TestTargetFXRules(t *testing.T) {
 			t.Fatal(labels, s)
 		}
 	}
+	if s := preview(Target{Style: "rock", Effects: []string{"chorus"}}); s == nil || !s.Subtle.Chorus.Enabled || s.Subtle.Delay.Enabled || s.Subtle.Drive.Enabled || s.Subtle.Tremolo.Enabled {
+		t.Fatal("explicit effect replaced by style", s)
+	}
 	if s := preview(Target{Style: "metal"}); s != nil {
 		t.Fatal("unrequested effect for tight rhythm", s)
 	}
@@ -126,7 +129,7 @@ func TestTargetFXExistingAndHistory(t *testing.T) {
 		t.Fatal(r)
 	}
 	for _, p := range r.Plans {
-		if p.FX.Delay != f.Delay || p.FX.Chorus != f.Chorus {
+		if p.FX.Delay != f.Delay || p.FX.Chorus != f.Chorus || p.FX.Drive != f.Drive || p.FX.Tremolo != f.Tremolo {
 			t.Fatal("unrelated settings changed", p)
 		}
 	}

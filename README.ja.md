@@ -135,7 +135,7 @@ pactl list sinks
 | 似た音の NAM を探す | オフラインまたはミュート中の [Library で F9](docs/rig.md#find-similar-nams) → Tab で目標を変更 → Enter で候補に移動。音色は切り替わりません。 |
 | Rig を整理する、フットスイッチで切り替える | [Rig Library](docs/rig.md)・[シーンとセットリスト](docs/performance.md)・[MIDI Learn](docs/midi.md) |
 | 自分の演奏で AI に相談する | [DI を選んでアンプと設定を比較](docs/opencode-ja.md#自分の演奏でアンプと設定を相談する) |
-| AI と音を探す・比較する | [AI と MCP](docs/tone.md)・[OpenCode 日本語ガイド](docs/opencode-ja.md) |
+| AI と音を探す・比較する | [AI と MCP](docs/tone.md)・[アンプ本体との違い](docs/opencode-ja.md#アンプ本体との違い)・[OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | 不具合や性能を調べる | [診断・ベンチマーク](docs/bench.md)・[設計](docs/architecture.md)・[開発への参加](CONTRIBUTING.md) |
 
 `fretty doctor` で音声機器を開かずにビルド、設定、素材の場所、録音先を確認できます。機器の接続や実際の書き込みは確認しません。

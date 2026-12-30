@@ -910,7 +910,9 @@ func TestTonesAIWithEffects(t *testing.T) {
 	}
 	ref := toneplan.Search(c, toneplan.Query{}).Assets[0].Ref
 	ref.Role = "amp_cab"
-	f := dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: 380, Feedback: .25, Mix: .18}}
+	f := dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: 380, Feedback: .25, Mix: .18},
+		Drive:   dsp.Drive{Enabled: true, GainDB: 8, LevelDB: -9, Mix: 60, ToneHz: 4600, TightHz: 100},
+		Tremolo: dsp.Tremolo{Enabled: true, Rate: 4, Depth: 30, Shape: 20}}
 	plan := toneplan.PlanSpec{Version: 4, Amp: ref, FX: &toneplan.Effects{FX: f}}
 	if r := toneplan.Evaluate(c, []toneplan.PlanSpec{plan}, true); r.Batch == "" {
 		t.Fatal(r)
@@ -918,9 +920,9 @@ func TestTonesAIWithEffects(t *testing.T) {
 	p := ampPanel(dir)
 	p.width, p.height = 80, 24
 	openAI(t, &p)
-	panelView(t, p, "DLY 380ms", "Amp+Cab", "FB25.0%")
+	panelView(t, p, "DLY 380ms", "Amp+Cab", "FB25.0%", "HP100", "4.00Hz", "DRV", "TRM")
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
-	if p.amp.Next == nil || !p.muted || p.amp.Next.Mono.Settings().FX.Delay != f.Delay {
+	if p.amp.Next == nil || !p.muted || p.amp.Next.Mono.Settings().FX.WithDefaults() != f.WithDefaults() {
 		t.Fatal(p.View().Content)
 	}
 	desc := strings.Join(describePreset(p.amp.Next.Preset), " ")

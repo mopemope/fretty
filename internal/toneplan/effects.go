@@ -27,14 +27,11 @@ func (f *Effects) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &groups); err != nil {
 		return err
 	}
-	// Keep this version's allowlist aligned with the advertised MCP schema.
-	if _, ok := groups["tremolo"]; ok {
-		return Invalid
-	}
-	if _, ok := groups["drive"]; ok {
-		return Invalid
-	}
-	if (groups["delay"] != nil && (!v.Delay.Enabled || groups["delay"]["sync"] == "")) ||
+	// The DSP accepts zero for gain, level and depth. Check presence
+	// separately so missing fields cannot silently change a replacement.
+	if (groups["drive"] != nil && (!v.Drive.Enabled || groups["drive"]["gain_db"] == nil || groups["drive"]["level_db"] == nil)) ||
+		(groups["tremolo"] != nil && !v.Tremolo.Enabled) ||
+		(groups["delay"] != nil && (!v.Delay.Enabled || groups["delay"]["sync"] == "")) ||
 		(groups["compressor"] != nil && (!v.Compressor.Enabled || groups["compressor"]["threshold_db"] == nil)) ||
 		(groups["chorus"] != nil && (!v.Chorus.Enabled || groups["chorus"]["depth_percent"] == nil)) ||
 		(groups["room"] != nil && v.Room.Role == "") {
@@ -63,7 +60,13 @@ func (s PlanSpec) validEffects() bool {
 		return s.FX == nil
 	}
 	f := s.effects()
-	if f == (Effects{}) || f.FX.Validate() != nil || f.Drive != (dsp.Drive{}) || f.Tremolo != (dsp.Tremolo{}) || s.Style != "" || s.Variant != "" {
+	if f == (Effects{}) || f.FX.Validate() != nil || s.Style != "" || s.Variant != "" {
+		return false
+	}
+	if d := f.Drive; d != (dsp.Drive{}) && (!d.Enabled || d.Mix == 0) {
+		return false
+	}
+	if t := f.Tremolo; t != (dsp.Tremolo{}) && (!t.Enabled || t.Depth == 0) {
 		return false
 	}
 	if c := f.Compressor; c != (dsp.Compressor{}) && !c.Enabled {
