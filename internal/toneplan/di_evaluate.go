@@ -47,15 +47,19 @@ func (q diRequest) valid() bool {
 // Use the complete take. Synthetic section boundaries have no meaning
 // here, and every candidate must use the same input window positions.
 func measureTake(out stereo, w diWindows) (Measurement, [3]float64) {
+	return measureTakeWithMeter(out, w, new(levelMeter))
+}
+
+func measureTakeWithMeter(out stereo, w diWindows, meter *levelMeter) (Measurement, [3]float64) {
 	var stats stereoStats
 	stats.add(out[0], out[1])
 	m := stats.result()
 	if m.Code != "ok" {
 		return m, [3]float64{}
 	}
-	var meter levelMeter
 	meter.add(out[0], out[1])
-	m.LUFS, m.TruePeak = meter.finish()
+	main := *meter
+	m.LUFS, m.TruePeak = main.finish()
 	m.Crest = crestDB(max(m.Left.Peak, m.Right.Peak), m.level())
 	m.Contrast, m.WindowLost = w.contrast(out[0], out[1])
 	var section sectionStats
@@ -140,11 +144,16 @@ func (opts RenderSettings) renderTake(ctx context.Context, p config.Preset, dry 
 	var bands [3]float64
 	if ready, err := opts.prepare(p); err == nil {
 		ready.Mono.SetMuted(false)
-		out, err := alignedRender(ctx, ready.Mono, dry)
+		out, err := alignedRenderTail(ctx, ready.Mono, dry, opts.tailFrames())
 		if err != nil {
 			m.Code = "processing_failed"
 		} else {
-			m, bands = measureTake(out, w)
+			n := len(dry)
+			var meter levelMeter
+			m, bands = measureTakeWithMeter(stereo{out[0][:n], out[1][:n]}, w, &meter)
+			if opts.tailFrames() > 0 && m.Code != "non_finite" {
+				m.finishTail(ctx, ready.Mono, p.Rig.FX.Delay, meter, stereo{out[0][n:], out[1][n:]})
+			}
 			return m, bands, out
 		}
 	}

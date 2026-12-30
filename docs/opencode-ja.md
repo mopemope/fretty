@@ -372,13 +372,19 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 テンポ同期ディレイは `"bpm":96` のように40〜240の整数で測定できます。指定時は有効な Delay の `measurements[].delay_frames` に実際の遅延フレーム数が出ます。96 BPM の付点8分なら22,500フレーム（468.75 ms）です。同期しない Delay の時間、合成リフや DI の再生速度、演奏中のテンポは変わりません。
 
+余韻も確認するには `tail_ms` に0〜5000の整数を指定します（既定は0）。例として `"drive_2x":true,"bpm":96,"tail_ms":2000` を追加すると、リフまたは DI の終了後に2秒間の無音を入力して処理を続けます。
+
+- `measurements[].tail` の `true_peak` は余韻だけのトゥルーピーク、`clip_samples` は左右合計のクリップ数、`end_peak` は末尾50 ms（短い場合は余韻全体）のサンプルピークです。
+- `tail.full_true_peak` は演奏と余韻の境界を含み、クリップ判定と試聴レベルの計算に使います。波形の一致判定には余韻も含め、RMS・LUFS・帯域・区間の比較には元の演奏区間を使います。
+- `tail_ms` が正で、Delay が有効かつ Mix が正のときだけ、指定した余韻の後もディレイ1回分（`probe_frames`）を別に調べます。`beyond_peak`（無音なら省略）や `tail.end_peak` が大きいときは、余韻を長くして再測定してください。
+
 `tone_di_evaluate`、`tone_compare`、`tone_feedback` でも同様に指定できます。`tone_guitar` と `tone_profile` では `suggest` 内に指定します。条件は毎回渡し、結果の `render` で確認してください。音色案や演奏中の設定には保存されません。承認後に `tone_stage` に渡すのは測定条件を付ける前の音色案です。送信時は既定条件で再測定します。
 
 ### アンプ本体との違い
 
 MCP の音色案は NAM 1段と必要な Cab、任意の Room / Reverb IR を直列につなぎます。Gate → Compressor → Drive → PRE Delay → NAM と IR → Chorus → POST Delay → Tremolo → 最終 EQ の順です。Delay は PRE と POST のどちらか一方です。
 
-測定は 48 kHz、既定では Drive も NAM も1倍で、実機のトリムや内蔵 Room は含みません。[Drive 2倍処理](rig.md#drive-quality)、Pitch、段ごとの EQ・Mix、並列接続やキャリブレーションは Rig 側で設定します。AI タブは新しい Rig を組み、Library の F4 は下書きの Drive 2倍設定を引き継ぎます。帯域ごとのモノ化による減衰や、指定 BPM での演奏終了後の余韻は、保存した Rig で [音声検査](rig.md#offline-sound-check)や [DI レンダリング](rig.md#render-a-di-to-wav)を使って確認できます。
+測定は 48 kHz、既定では Drive も NAM も1倍で、実機のトリムや内蔵 Room は含みません。[Drive 2倍処理](rig.md#drive-quality)、Pitch、段ごとの EQ・Mix、並列接続やキャリブレーションは Rig 側で設定します。AI タブは新しい Rig を組み、Library の F4 は下書きの Drive 2倍設定を引き継ぎます。帯域ごとのモノ化による減衰は保存した Rig の [音声検査](rig.md#offline-sound-check)で確認できます。余韻を含む音声を書き出すには [DI レンダリング](rig.md#render-a-di-to-wav)を使います。
 
 ### 別々に作った案を聴き比べる前に
 

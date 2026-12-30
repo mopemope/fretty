@@ -31,6 +31,9 @@ type Measurement struct {
 	LoudnessTrim *float64      `json:"loudness_trim_db,omitempty"`
 	LUFS         *float64      `json:"integrated_lufs,omitempty"`
 	TruePeak     float64       `json:"true_peak"`
+	Tail         *Tail         `json:"tail,omitempty"`
+	ProbeFrames  int           `json:"probe_frames,omitzero"`
+	BeyondPeak   float64       `json:"beyond_peak,omitzero"`
 	Sections     []Section     `json:"sections,omitempty"`
 	Correlation  *float64      `json:"correlation,omitempty"`
 	MonoRMS      float64       `json:"mono_rms"`
@@ -114,7 +117,7 @@ func match(ms []Measurement) {
 	target := math.MaxFloat64
 	for _, m := range ms {
 		if m.Code == "ok" {
-			target = min(target, m.level()*min(1, .89/max(m.TruePeak, m.Left.Peak, m.Right.Peak)))
+			target = min(target, m.level()*min(1, .89/max(m.safetyPeak(), m.Left.Peak, m.Right.Peak)))
 		}
 	}
 	for i, m := range ms {
@@ -124,10 +127,17 @@ func match(ms []Measurement) {
 	}
 }
 
+func (m Measurement) safetyPeak() float64 {
+	if m.Tail == nil {
+		return m.TruePeak
+	}
+	return max(m.TruePeak, m.Tail.FullPeak)
+}
+
 // Classify proposal output after metering. Keep raw Rig diagnostics
 // available even when they describe an overload.
 func (m *Measurement) checkPeak() {
-	if m.Code != "non_finite" && (m.TruePeak >= 1 || m.Left.Clips > 0 || m.Right.Clips > 0) {
+	if m.Code != "non_finite" && (m.safetyPeak() >= 1 || m.Left.Clips > 0 || m.Right.Clips > 0) {
 		m.Code = "clipped"
 	}
 }
@@ -154,7 +164,25 @@ func (opts RenderSettings) render(ctx context.Context, p config.Preset, capture 
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
 	}
-	return measurePhrase(ctx, ready.Mono, capture, nil, ready.Mono.OversampleDelay())
+	var meter levelMeter
+	m := ready.Mono
+	row := measurePhrase(ctx, m, capture, nil, m.OversampleDelay(), &meter)
+	if opts.tailFrames() > 0 && (row.Code == "ok" || row.Code == "silent") {
+		n := len(evaluationRiff())
+		tail := stereo{capture[0][n:], capture[1][n:]}
+		// The phrase already flushed the fixed latency. Continue from its last frame.
+		for i := 0; i < len(tail[0]); i += 128 {
+			if ctx.Err() != nil {
+				return Measurement{Code: "cancelled"}
+			}
+			end := min(i+128, len(tail[0]))
+			if ok, muted := m.ProcessStereoGeneration(tail[0][i:end], tail[1][i:end], nil, 0); !ok || muted {
+				return Measurement{Code: "processing_failed"}
+			}
+		}
+		row.finishTail(ctx, m, p.Rig.FX.Delay, meter, tail)
+	}
+	return row
 }
 
 // Keep the synthetic phrase private and read-only. Each render writes
@@ -174,12 +202,12 @@ func MeasureRigBands(ctx context.Context, m *dsp.Mono) (Measurement, dsp.MonoBan
 }
 
 func measureRig(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.MonoMeter) Measurement {
-	return measurePhrase(ctx, m, capture, mono, 0)
+	return measurePhrase(ctx, m, capture, mono, 0, new(levelMeter))
 }
 
 // Prime the fixed latency before the first measured frame, then flush the
 // same number of zeros. Section boundaries stay on the input timeline.
-func measurePhrase(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.MonoMeter, delay int) Measurement {
+func measurePhrase(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.MonoMeter, delay int, meter *levelMeter) Measurement {
 	dry := evaluationRiff()
 	m.SetMuted(false)
 	var l, r, last [128]float32
@@ -192,7 +220,6 @@ func measurePhrase(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.M
 		}
 	}
 	var stats stereoStats
-	var meter levelMeter
 	var bands [2]bandState
 	var sections []Section
 	for _, part := range riff.Sections() {
@@ -229,7 +256,8 @@ func measurePhrase(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.M
 	result := stats.result()
 	if result.Code != "non_finite" {
 		result.Sections = sections
-		result.LUFS, result.TruePeak = meter.finish()
+		main := *meter
+		result.LUFS, result.TruePeak = main.finish()
 	}
 	return result
 }
@@ -265,7 +293,7 @@ func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, opts Rend
 	}
 	r.Render = opts.report()
 	comparable := false
-	// At most three four-second stereo renders. Compare actual samples,
+	// At most three four-second phrases plus bounded tails. Compare actual samples,
 	// never rounded levels, and retain no audio beyond this evaluation.
 	var outputs []stereo
 	for i, p := range presets {
@@ -273,8 +301,8 @@ func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, opts Rend
 			return Failure(cancelled)
 		}
 		var out stereo
-		if len(presets) > 1 {
-			n := len(evaluationRiff())
+		if len(presets) > 1 || opts.tailFrames() > 0 {
+			n := len(evaluationRiff()) + opts.tailFrames()
 			out = stereo{make([]float32, n), make([]float32, n)}
 		}
 		m := opts.render(ctx, p, out)
