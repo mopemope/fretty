@@ -161,12 +161,18 @@ func TestMCPParity(t *testing.T) {
 	edited := dsp.Edit{Gate: dsp.DefaultGate()}
 	edited.Blocks[0].InDB = -2
 	edited.Master.Middle = 2
+	edited.Blocks[0].AmpTone = dsp.AmpTone{Presence: 2, Resonance: -1}
 	edited.FX.Drive = dsp.Drive{Enabled: true, GainDB: 6, ToneHz: 4000, TightHz: 80, LevelDB: -6, Mix: 60}
 	edited.FX.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4, Depth: 20, Shape: 10}
 	edited.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Mix: .16}
 	editID, err := toneplan.ShareEdit(b, dsp.Edit{Gate: dsp.DefaultGate()}, edited)
 	if err != nil {
 		t.Fatal(err)
+	}
+	editArgs := fmt.Sprintf(`{"edit_id":%q}`, editID)
+	measured := compare("evaluate", editArgs)
+	if measured.Code != "ok" || measured.PlanResult == nil || measured.Count != 1 || measured.Measurements[0].Settings.Controls.Presence != 2 {
+		t.Fatal(measured.Code)
 	}
 	feedbackArgs := fmt.Sprintf(`{"edit_id":%q,"issues":["harsh"],"locked":["amp_gain_db","delay"]}`, editID)
 	adj := compare("feedback", feedbackArgs)
@@ -183,6 +189,9 @@ func TestMCPParity(t *testing.T) {
 	}
 	if err := toneplan.ClearEdit(); err != nil {
 		t.Fatal(err)
+	}
+	if r := compare("evaluate", editArgs); r.Code != "edit_unavailable" || r.PlanResult != nil {
+		t.Fatal(r.Code)
 	}
 	if r := compare("feedback", feedbackArgs); r.Code != "edit_unavailable" || r.PlanResult != nil {
 		t.Fatal(r)

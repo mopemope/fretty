@@ -283,6 +283,31 @@ func TestMatchPlanSchemas(t *testing.T) {
 	}
 }
 
+func TestEvaluateEditSchema(t *testing.T) {
+	for _, tool := range sessionTools(Options{Stage: true}) {
+		s := tool.Input
+		props := s["properties"].(object)
+		required := []string{"version", "count", "code", "plans"}
+		switch tool.Name {
+		case "tone_stage":
+			if props["edit_id"] != nil || !reflect.DeepEqual(s["required"], required) {
+				t.Fatal("staging accepts edits")
+			}
+		case "tone_evaluate":
+			if !reflect.DeepEqual(props["edit_id"], object{"type": "string", "pattern": toneplan.EditIDPattern}) ||
+				s["required"] != nil || !reflect.DeepEqual(s["if"], object{"required": []string{"edit_id"}}) ||
+				!reflect.DeepEqual(s["else"], object{"required": required}) {
+				t.Fatal("missing edit selector")
+			}
+			for _, key := range append(required, "hints") {
+				if s["then"].(object)["properties"].(object)[key] != false {
+					t.Fatal(key)
+				}
+			}
+		}
+	}
+}
+
 func TestAutoTrimHintSchema(t *testing.T) {
 	for _, tool := range sessionTools(Options{Stage: true}) {
 		if tool.Name == "tone_evaluate" || tool.Name == "tone_stage" {
