@@ -285,8 +285,13 @@ func TestReferenceRank(t *testing.T) {
 		data, _ := json.Marshal(map[string]any{"bases": plans, "source": "isolated_guitar"})
 		return ref.Match(t.Context(), data)
 	}
-	locked, _ := json.Marshal(map[string]any{"bases": []PlanSpec{alt, base}, "locked": Locks{"bass_db", "middle_db", "treble_db", "amp_gain_db"}})
+	manual := alt
+	manual.Gain = -1
+	locked, _ := json.Marshal(map[string]any{"bases": []PlanSpec{manual, base}, "locked": Locks{"bass_db", "middle_db", "treble_db", "amp_gain_db"}})
 	frozen := ref.Match(t.Context(), locked)
+	if strings.Count(strings.Join(frozen.Hints, " "), "Auto NAM") != 1 {
+		t.Fatal("missing trim warning across ranked NAMs", frozen.Hints)
+	}
 	if frozen.Count != 2 || len(frozen.WAVMatches) != 2 {
 		t.Fatal(frozen)
 	}

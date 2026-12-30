@@ -91,6 +91,7 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 	if resolved.Code != "ok" {
 		return resolved
 	}
+	r.Hints = append(r.Hints, resolved.Hints...)
 	var outputs []stereo
 	if q.feedback {
 		r.Plans = resolved.Plans

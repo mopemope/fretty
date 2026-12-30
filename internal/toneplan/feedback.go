@@ -248,6 +248,9 @@ variants:
 		r.Count--
 	}
 	if r.Count < len(specs) {
+		if !switchesAutoTrim(r.Plans) {
+			r.Hints = slices.DeleteFunc(r.Hints, func(h string) bool { return h == AutoTrimHint })
+		}
 		r.Hints = append(r.Hints, "Identical stereo output on this input. Redundant adjustments omitted. A different performance may respond differently.")
 	}
 	if r.Count == 1 {

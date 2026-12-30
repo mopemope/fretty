@@ -157,7 +157,7 @@ func sessionTools(opts Options) []tool {
 	forwardedFields["fx"] = forwardedFX
 	forwarded["properties"] = forwardedFields
 	plans := planList(forwarded)
-	eval := schema(object{"plans": plans, "version": version, "count": object{"type": "integer", "minimum": 1, "maximum": 3}, "code": object{"const": "ok"}}, "version", "count", "code", "plans")
+	eval := schema(object{"hints": object{"const": []string{toneplan.AutoTrimHint}}, "plans": plans, "version": version, "count": object{"type": "integer", "minimum": 1, "maximum": 3}, "code": object{"const": "ok"}}, "version", "count", "code", "plans")
 	stage := maps.Clone(eval)
 	stage["properties"] = maps.Clone(eval["properties"].(object))
 	measurement(eval["properties"].(object))

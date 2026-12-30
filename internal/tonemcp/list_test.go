@@ -134,6 +134,17 @@ func TestFXSchemaTracksRig(t *testing.T) {
 	}
 }
 
+func TestAutoTrimHintSchema(t *testing.T) {
+	for _, tool := range sessionTools(Options{Stage: true}) {
+		if tool.Name == "tone_evaluate" || tool.Name == "tone_stage" {
+			h := tool.Input["properties"].(object)["hints"]
+			if !reflect.DeepEqual(h, object{"const": []string{toneplan.AutoTrimHint}}) {
+				t.Fatal(tool.Name, h)
+			}
+		}
+	}
+}
+
 func TestMeasurementOptions(t *testing.T) {
 	for _, tool := range sessionTools(Options{DI: true, Guitar: true, Profile: true, Stage: true, Songs: true, SelectedReference: true}) {
 		props := tool.Input["properties"].(object)

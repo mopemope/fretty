@@ -175,6 +175,7 @@ func (ref Reference) compare(ctx context.Context, q wavRequest) Result {
 		return ref.search(ctx, c, *q.Base, q.Locked)
 	}
 	r := Result{Version: 1, Code: "ok", Reference: &ref.info, Hints: ref.hints()}
+	var compared []PlanSpec
 	for i, base := range q.Bases {
 		fit := ref.search(ctx, c, base, q.Locked)
 		if ctx.Err() != nil {
@@ -182,12 +183,17 @@ func (ref Reference) compare(ctx context.Context, q wavRequest) Result {
 		}
 		if fit.Code == "ok" {
 			r.Count++
+			compared = append(compared, fit.PlanResult.Plans...)
 		}
 		r.WAVMatches = append(r.WAVMatches, WAVMatch{i + 1, fit.Code, fit.Match, fit.PlanResult})
 	}
 	if r.Count == 0 {
 		r.Code = "no_comparable_audio"
 		r.Hints = append(r.Hints, "No usable matches. Check each candidate code, source and input level.")
+	}
+	// Even with locked IN, different base NAMs may use different trim modes.
+	if switchesAutoTrim(compared) {
+		r.Hints = append(r.Hints, AutoTrimHint)
 	}
 	// Stable ties preserve input order. Unusable candidates stay visible last.
 	slices.SortStableFunc(r.WAVMatches, func(a, b WAVMatch) int {

@@ -162,13 +162,17 @@ AI は `tone_guitar` で選択中のギターを確認します。目標の音�
 
 | 任意の登録項目 | 比較する設定 |
 |---|---|
-| `--output high` / `low` | NAM 入力を下げる / 上げる。`normal` なら次の項目へ |
+| `--output high` / `low` | NAM IN の設定値を下げる / 上げる。`normal` なら次の項目へ |
 | `--tone bright` / `dark` | 高域を下げる / 上げる。`balanced` なら EQ 提案を省略 |
 | `--position neck` / `bridge` | 低域 / 高域を下げる。`middle` なら次の項目へ |
 | `--pickup single` / `humbucker` / `p90` | 中域を上げる / 低域を下げる / 中域を下げる |
 | 名前にストラト、テレキャス、レスポールのいずれかを含む場合 | 順に中域を上げる / 高域を下げる / 低域を下げる |
 
 名前の判定は日英の単語単位です。提案は聴き比べの出発点です。モデルの仕様や配線を断定せず、判別できない場合は名前を会話に使い、追加情報を確認します。固定したつまみや対象帯域の目標に反する変更は見送ります。測定後に他の帯域も確認し、目標とは逆に動いた場合は転送用の案を返しません。[呼び出し例と戻り値](tone.md#my-guitar)も参照してください。
+
+**Auto NAM の注意表示**　`amp_gain_db` は先頭段の NAM IN です。本体の Amp Gain ノブや Level trim とは別です。IN が 0 dB のときだけ[自動入力補正](../README.md#optional-live-guitar-processing)が働くことがあります。0 dB とそれ以外の候補を比べる場合は `hints` に注意が出ます。補正が実際に有効かどうかは、選択 DI を使っても MCP の測定には反映されません。
+
+例えば 0 dB のときに −4 dB の補正が効いていると、IN を −1 dB に変えた時点で補正が外れ、実効入力は 3 dB 上がります。演奏前にミュートした状態で補正表示を確認してください。IN を固定したいときは調整ごとに `"locked":["amp_gain_db"]` を指定します。
 
 通常の測定には合成入力を使います。ギターの音そのものを再現する機能ではありません。実際の音で比べるには `--allow-di` も付け、[そのギターのドライ録音を選択](#自分の演奏でアンプと設定を相談する)し、使用を依頼します。ギターを替えても DI は自動で替わりません。
 
@@ -318,8 +322,8 @@ AI は毎回 `"locked":["amp_gain_db","delay"]` を渡します。ゲイン、�
 | 高域の角を丸める | `warmer` | 高域 ↓ 中域 ↑ |
 | 明るく軽くする | `brighter` | 低域 ↓ 高域 ↑ |
 | 厚みを出す | `fuller` | 低域 ↑ 中域 ↑ |
-| 歪みを減らして高域を出す | `cleaner` | NAM 入力 ↓ 高域 ↑ |
-| 低域を抑えて歪みを増やす | `more_drive` | 低域 ↓ NAM 入力 ↑ |
+| 歪みを減らして高域を出す | `cleaner` | NAM IN 設定値 ↓ 高域 ↑ |
+| 低域を抑えて歪みを増やす | `more_drive` | 低域 ↓ NAM IN 設定値 ↑ |
 
 標準では元の案から各項目を 1 dB、2 dB 動かした案を作ります。`amounts_db` で 1〜3 dB の整数を重複なく1つか2つ指定できます。設定範囲を超えると全案が取り消されるので、調整幅を小さくしてください。
 
@@ -354,7 +358,7 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 - Drive は `gain_db`、`tone_hz`、`level_db`、`mix_percent`（整数 1〜100）を指定します。`tight_hz` は省略か 0 でオフ、60〜180 Hz で有効です。Delay などの `mix` は 0 より大きく 1 以下の比率です。
 - Tremolo は `rate_hz`（0.1〜15）と `depth_percent`（整数 1〜100）が必須です。`shape_percent`（0〜100）は省略できます。どちらも `enabled` は `true` にします。
 - 試奏後の `tone_feedback` では `too_much_drive` でペダルの Gain を、`drive_too_bright` で Tone だけを、`too_much_tremolo` で Depth を下げます。ペダル全体を固定するなら `locked` に `drive` や `tremolo` を追加します。
-- NAM 入力を下げるには `tone_feedback` の `too_distorted`、上げるには `too_clean` を使います。`tone_shape` の `more_drive` は NAM 入力を上げ、同時に低域を下げます。いずれも Drive ペダルの設定は変えません。
+- NAM IN の設定値を下げるには `tone_feedback` の `too_distorted`、上げるには `too_clean` を使います。`tone_shape` の `more_drive` は NAM IN の設定値を上げ、同時に低域を下げます。いずれも Drive ペダルの設定は変えません。
 
 ### エフェクトを比較する
 
