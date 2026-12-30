@@ -27,6 +27,7 @@ type Features struct {
 }
 
 type Profile struct {
+	RenderDetails
 	TruePeak float64  `json:"true_peak"`
 	Asset    Asset    `json:"asset"`
 	Features Features `json:"features"`
@@ -74,8 +75,12 @@ func (s *NAMSet) Len() int { return len(s.groups) }
 // Measure returns the original row of the verified copy. Failures of
 // the actual model are common to all copies, so only retry path errors.
 func (s *NAMSet) Measure(ctx context.Context, i int, audio config.Audio) (Profile, int, error) {
+	return s.measure(ctx, i, audio, renderContext{})
+}
+
+func (s *NAMSet) measure(ctx context.Context, i int, audio config.Audio, opts renderContext) (Profile, int, error) {
 	for _, copy := range s.groups[i] {
-		profile, err := measureNAM(ctx, copy.entry, audio)
+		profile, err := measureNAM(ctx, copy.entry, audio, opts)
 		if err != Changed {
 			return profile, copy.row, err
 		}
@@ -84,8 +89,8 @@ func (s *NAMSet) Measure(ctx context.Context, i int, audio config.Audio) (Profil
 }
 
 // Always construct a private default-size instance from checked bytes.
-// This is a raw response, independent of all Rig settings.
-func measureNAM(ctx context.Context, e library.Entry, audio config.Audio) (Profile, error) {
+// The TUI and requests without overrides keep their raw mono path.
+func measureNAM(ctx context.Context, e library.Entry, audio config.Audio, opts renderContext) (Profile, error) {
 	if ctx.Err() != nil {
 		return Profile{}, cancelled
 	}
@@ -104,6 +109,11 @@ func measureNAM(ctx context.Context, e library.Entry, audio config.Audio) (Profi
 	}
 	if ctx.Err() != nil {
 		return Profile{}, cancelled
+	}
+	if opts.request != (RenderSettings{}) {
+		p, err := opts.profile(ctx, config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{b}}})
+		p.Asset = asset
+		return p, err
 	}
 	m, err := dsp.NewNAM(data)
 	if err != nil {
@@ -133,6 +143,38 @@ func measureNAM(ctx context.Context, e library.Entry, audio config.Audio) (Profi
 		}
 	}
 	return p, nil
+}
+
+// Use the evaluation timeline, including the latency flush. Keep the tail
+// out of the seven ratios, but include it in the recommendation peak check.
+func (opts renderContext) profile(ctx context.Context, preset config.Preset) (Profile, error) {
+	n := len(evaluationRiff())
+	frames := n + opts.tailFrames()
+	out := stereo{make([]float32, frames), make([]float32, frames)}
+	m := opts.render(ctx, preset, out)
+	if ctx.Err() != nil {
+		return Profile{}, cancelled
+	}
+	switch m.Code {
+	case "ok", "clipped":
+	case "silent":
+		return Profile{}, noSignal
+	default:
+		return Profile{}, Unsupported
+	}
+	p := Profile{RenderDetails: m.RenderDetails, TruePeak: m.TruePeak, Clips: m.Left.Clips}
+	channels := [][]float32{out[0][:n]}
+	if len(preset.Rig.Blocks) > 1 {
+		channels = append(channels, out[1][:n])
+		p.Clips += m.Right.Clips
+	}
+	var err error
+	p.Features, err = features(channels...)
+	return p, err
+}
+
+func (p Profile) clipped() bool {
+	return p.Clips > 0 || p.TruePeak >= 1 || p.Tail != nil && p.Tail.FullPeak >= 1
 }
 
 // Window-relative means keep a fixed model bias out of bass, picking
@@ -251,6 +293,7 @@ func CompareMatches(a, b ToneMatch) int {
 const SimilarPage = 16
 
 type similarRequest struct {
+	RenderSettings
 	Reference struct {
 		ID  string `json:"id"`
 		SHA string `json:"sha256"`
@@ -277,7 +320,7 @@ func similar(ctx context.Context, data []byte) Result {
 		return InvalidRequest("similar")
 	}
 	digest := func(s string) bool { return len(s) == 64 && strings.Trim(s, "0123456789abcdef") == "" }
-	if !digest(q.Reference.ID) || !digest(q.Reference.SHA) ||
+	if !q.validRender() || !digest(q.Reference.ID) || !digest(q.Reference.SHA) ||
 		clean(q.Query) != q.Query || !slices.Contains(SimilarGoals(), q.Goal) ||
 		q.Offset < 0 || q.Limit != nil && (*q.Limit < 1 || *q.Limit > 5) {
 		return InvalidRequest("similar")
@@ -316,7 +359,8 @@ func (q similarRequest) rank(ctx context.Context, c *library.Catalog, audio conf
 	if ref.Path == "" {
 		return Failure(Changed)
 	}
-	profile, err := measureNAM(ctx, ref, audio)
+	opts := q.RenderSettings.context(audio.AutoNAMDBu)
+	profile, err := measureNAM(ctx, ref, audio, opts)
 	if err == noSignal {
 		return Result{Version: 1, Code: noSignal.Error(), Hints: []string{"Choose a reference with an audible response in each test section."}}
 	}
@@ -328,7 +372,7 @@ func (q similarRequest) rank(ctx context.Context, c *library.Catalog, audio conf
 	start := min(q.Offset, report.Total)
 	end := min(start+SimilarPage, report.Total)
 	for i := start; i < end; i++ {
-		p, _, err := candidates.Measure(ctx, i, audio)
+		p, _, err := candidates.measure(ctx, i, audio, opts)
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
@@ -346,6 +390,7 @@ func (q similarRequest) rank(ctx context.Context, c *library.Catalog, audio conf
 	}
 	report.Matches = report.Matches[:min(limit, len(report.Matches))]
 	r := Result{Version: 1, Code: "ok", Count: len(report.Matches), Similarity: report}
+	opts.report(&r)
 	if end < report.Total {
 		report.Next = end
 		r.Hints = append(r.Hints, "Page only. Continue with next_offset and merge by ascending distance_db.")

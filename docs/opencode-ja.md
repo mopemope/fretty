@@ -64,6 +64,8 @@ opencode
 
 AI が機材の根拠と推測を分け、`tone_target` で音の方向を整理します。曲名とアーティスト名は文脈として扱い、`tone_recommend` が手元の NAM の機材名やタグ、合成 DI に対する応答から最大3件を提案します。FretTTY は外部検索や音源取得を行いません。記号の多い名前は簡略化してください。
 
+例えば「Auto NAM を使い、GAIN を +3 dB、Level trim オン、NAM 2倍で候補を比べて」と頼めます。`tone_recommend` では `{"target":{"style":"bright"},"auto_nam":true,"amp_knob_db":3,"amp_level_trim":true,"nam_factor":2,"tail_ms":500}` のように[測定条件](#測定条件を指定する)を渡します。メタデータの絞り込みは変えず、同じ条件で各候補を測って採点します。音色の特徴量には演奏区間を使い、指定した余韻でクリップした候補も推薦から除外します。NAM 単体や Head と IR の比較で `drive_2x` や `bpm` を指定してもエフェクトは追加されません。
+
 候補の点数は今回の比較での目安です。原曲との一致率は分かりません。気に入った候補を選び、Cab の有無を確認してください。Head の場合は IR も指定します。選んだアンプと `tone_target` の `target` を一緒に `tone_guide` に渡します。エフェクトは [目標音色からの自動提案](#目標音色からエフェクトを提案する) を確認してから比較できます。ピックアップは手動で切り替えます。[推薦方法の詳細](tone.md#start-with-an-artist-or-song)も参照してください。
 
 > メタル系で低域を締めて、中域は前に、高域は滑らかに。フラットと比べて、指定と逆に動いた帯域も教えて。
@@ -78,7 +80,7 @@ AI が `tone_search` で IR を探します。Head かどうかの記録がな�
 
 `tone_recommend` に同じ `target` と確認済みの `heads`、`cabs` を各1〜4件渡すと、最大16通りを同じ合成 DI とフラットな設定で測定します。上位3件には同じ Head と異なる IR が入ることもあります。機材名などは Head、音の特徴は IR を通した後の出力で評価します。得点は今回の候補内で比較してください。
 
-選んだ候補の `guide` を `tone_guide` に渡すと、希望を反映した設定と測定結果を確認できます。クリップやファイル変更などで除外された組み合わせは `rejected` の候補番号と理由で確認できます。[JSON 入力例と採点方法](tone.md#recommend-head-and-cabinet-combinations)も参照してください。
+選んだ候補の `guide` には指定した測定条件も入ります。これを `tone_guide` に渡すと、希望を反映した設定と測定結果を確認できます。クリップやファイル変更などで除外された組み合わせは `rejected` の候補番号と理由で確認できます。[JSON 入力例と採点方法](tone.md#recommend-head-and-cabinet-combinations)も参照してください。
 
 ### 曲名とパートで音色を保存して呼び出す
 
@@ -252,6 +254,8 @@ fretty tone match --json --reference target.wav --dry dry.wav < base.json
 
 `similar-tones` プロンプトでも開始できます。基準にはローカル NAM の `id` と `sha256` を渡します。`query` は候補だけを絞ります。1ページにつき最大16件を測定し、`next_offset` があれば次の `offset` に指定します。全ページの `distance_db` が小さい順に並べ、`vs_reference` で実際の変化の向きと大きさを確認します。
 
+`reference` と同じ階層に毎ページ同じ[測定条件](#測定条件を指定する)を渡すと、基準と全候補に適用されます。`tone_similar` ではクリップした応答も距離順に並びます。`true_peak` と、余韻を指定した場合は `tail.full_true_peak` も確認してください。
+
 同じ合成 DI を NAM 単体に通し、低・中・高域、パームミュート時の低域、強弱の差、余韻、ピークと実効値の比を比べます。外付け IR や Rig の設定は含みません。キャビネットの有無やクリップ数も確認してください。[目標と指標の定義](tone.md#find-similar-local-nams)
 
 ### ジャンルや音のイメージから候補を作る
@@ -370,7 +374,7 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 > 前のソロ用の2番を基準に、380 ms のディレイを Mix 18%、Feedback 25% でかけた案と、そこに薄くコーラスを加えた案を比較して。Gain と EQ はそのままで、まだ AI タブには送らないで。
 
-`tone_fx` は選んだ案の NAM、Cab、Gain、EQ、Gate を保ち、元の音と変更案を最大2つ返します。手動の `variants` では各案に残したいエフェクトも含めて指定します。すべて外す場合は `{}` を使います。結果はそのまま `tone_evaluate` に渡します。送信を承認したときだけ `tone_stage` を使います。最初から設定値を指定する場合は `tone_plan` の version 4 で `fx` を指定できます。
+`tone_fx` は選んだ案の NAM、Cab、Gain、EQ、Gate を保ち、元の音と変更案を最大2つ返します。手動の `variants` では各案に残したいエフェクトも含めて指定します。すべて外す場合は `{}` を使います。結果を `tone_evaluate` に渡し、指定した測定条件があれば `plans` と同じ階層に追加します。送信を承認したときだけ `tone_stage` を使います。最初から設定値を指定する場合は `tone_plan` の version 4 で `fx` を指定できます。
 
 コンプレッサー、コーラス、ディレイに加えて Drive、Tremolo、手元で用途を確認した Room / Reverb 用 IR も指定できます。Cab 用とは別の IR を選んでください。本体の Room 設定は変わりません。テンポ同期ディレイは測定時に指定 BPM（既定は120）、演奏時にセッションのテンポを使います。曲に合わせて固定したい場合は ms で指定してください。[設定例と項目一覧](tone.md#compare-effects)も参照してください。
 
@@ -400,11 +404,13 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 - `tail.full_true_peak` は演奏と余韻の境界を含み、クリップ判定と試聴レベルの計算に使います。波形の一致判定には余韻も含め、RMS・LUFS・帯域・区間の比較には元の演奏区間を使います。
 - `tail_ms` が正で、Delay が有効かつ Mix が正のときだけ、指定した余韻の後もディレイ1回分（`probe_frames`）を別に調べます。`beyond_peak`（無音なら省略）や `tail.end_peak` が大きいときは、余韻を長くして再測定してください。
 
+`tone_recommend` の `recommendation.matches[]`、`tone_similar` の `similarity.reference` と `similarity.matches[]` で、各モデルの `input_trim`、`auto_nam_db`、`oversample_delay_frames`、`tail` を指定に応じて確認できます。`tone_guide` で測定条件を指定するには `amp` が必要です。`render` の中の各項目を `amp` と同じ階層に渡すと、`target` がない場合もその場で測定します。再評価では `plan_result` の中の `plans` と同じ階層に条件を追加します。
+
 `tone_di_evaluate`、`tone_compare`、`tone_feedback` でも同様に指定できます。`tone_guitar` と `tone_profile` では `suggest` 内に指定します。条件は毎回渡してください。
 
 測定結果の `render` には指定した条件だけが、`effective_render` には全候補の測定に使った条件が既定値を含めて入ります。例えば `"bpm":96` だけを指定すると、`effective_render` は `{"nam_factor":1,"auto_nam":false,"amp_knob_db":0,"amp_level_trim":false,"amp_level_trim_db":0,"drive_2x":false,"bpm":96,"tail_ms":0}` です。既定は Auto NAM オフ、GAIN 0 dB、Level trim オフ、NAM 1倍、Drive 1倍、120 BPM、余韻 0 ms です。`false` や `0` も明示した場合は指定として扱い、何も指定しなければ両方の項目を省略します。
 
-測定条件は `plan_result` や演奏中の設定には保存されません。承認後に `tone_stage` に渡すのは測定条件を付ける前の音色案です。送信時は既定条件で再測定します。
+測定条件は `plan_result` や演奏中の設定には保存されません。承認後に `tone_stage` に渡すのは測定条件を付ける前の音色案です。送信時は既定条件で再測定します。`tone_prepare` にも測定条件を渡さないでください。
 
 ### アンプ本体との違い
 

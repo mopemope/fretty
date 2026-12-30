@@ -117,7 +117,7 @@ func targetRequest(ctx context.Context, operation string, data []byte) Result {
 	var t Target
 	var req recommendRequest
 	if operation == "recommend" {
-		if Decode(data, &req) != nil || !req.validPairs() {
+		if Decode(data, &req) != nil || !req.validPairs() || !req.validRender() {
 			return InvalidRequest(operation)
 		}
 		t = req.Target
@@ -155,7 +155,7 @@ func targetRequest(ctx context.Context, operation string, data []byte) Result {
 		return Failure(err)
 	}
 	if req.Heads != nil {
-		return t.recommendPairs(ctx, c, cfg.Audio, req.Heads, req.Cabs)
+		return t.recommendPairs(ctx, c, cfg.Audio, req.Heads, req.Cabs, req.RenderSettings)
 	}
-	return t.recommend(ctx, c, cfg.Audio)
+	return t.recommend(ctx, c, cfg.Audio, req.RenderSettings)
 }

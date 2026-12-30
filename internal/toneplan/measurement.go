@@ -77,19 +77,27 @@ func (opts RenderSettings) validRender() bool {
 // serialized in either report.
 type renderContext struct {
 	EffectiveRender
-	device      *float64
-	reportDelay bool
+	device  *float64
+	request RenderSettings
 }
 
 // Use the same settings for every candidate. Preserve the sparse request
 // and leave both reports out of legacy responses and plan handoffs.
 func (r *Result) beginMeasurement(opts RenderSettings, device *float64) renderContext {
-	settings := opts.effective()
-	if opts != (RenderSettings{}) {
-		r.Render = &opts
-		r.EffectiveRender = &settings
+	s := opts.context(device)
+	s.report(r)
+	return s
+}
+
+func (opts RenderSettings) context(device *float64) renderContext {
+	return renderContext{EffectiveRender: opts.effective(), device: device, request: opts}
+}
+
+func (s renderContext) report(r *Result) {
+	if s.request != (RenderSettings{}) {
+		r.Render = &s.request
+		r.EffectiveRender = &s.EffectiveRender
 	}
-	return renderContext{EffectiveRender: settings, device: device, reportDelay: opts.NAMFactor != nil}
 }
 
 func (s EffectiveRender) tailFrames() int {
@@ -123,7 +131,7 @@ func (s renderContext) prepare(p config.Preset) (*library.Ready, error) {
 }
 
 func (s renderContext) describe(row *Measurement, m *dsp.Mono) {
-	if s.reportDelay {
+	if s.request.NAMFactor != nil {
 		row.OversampleDelayFrames = new(m.OversampleDelay())
 	}
 	if s.AutoNAM {

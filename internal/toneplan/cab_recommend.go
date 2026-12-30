@@ -15,6 +15,7 @@ const MaxPairAssets = 4
 var pairClipped = errors.New("clipped")
 
 type recommendRequest struct {
+	RenderSettings
 	Target Target `json:"target"`
 	Heads  []Ref  `json:"heads"`
 	Cabs   []Ref  `json:"cabs"`
@@ -48,16 +49,16 @@ type RejectedPair struct {
 	Code string `json:"code"`
 }
 
-func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio config.Audio, heads, cabs []Ref) Result {
+func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio config.Audio, heads, cabs []Ref, request RenderSettings) Result {
 	a := Resolver{Catalog: c}
-	dry := evaluationRiff()
+	opts := request.context(audio.AutoNAMDBu)
 	report := &Recommendation{Total: len(heads) * len(cabs)}
 	for i, head := range heads {
 		for j, cab := range cabs {
 			if ctx.Err() != nil {
 				return Failure(cancelled)
 			}
-			match, err := t.measurePair(ctx, &a, audio, head, cab, dry)
+			match, err := t.measurePair(ctx, &a, audio, head, cab, opts)
 			if ctx.Err() != nil {
 				return Failure(cancelled)
 			}
@@ -79,7 +80,7 @@ func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio co
 			report.Rejected = append(report.Rejected, RejectedPair{i + 1, j + 1, code})
 		}
 	}
-	r := t.rank(report)
+	r := t.rank(report, opts)
 	if r.Count == 0 {
 		r.Message = "No usable head and cabinet pair. Check rejected input positions and confirm the current files."
 	} else {
@@ -89,7 +90,7 @@ func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio co
 	return r
 }
 
-func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio, head, cab Ref, dry []float32) (RecommendedNAM, error) {
+func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio, head, cab Ref, opts renderContext) (RecommendedNAM, error) {
 	var m RecommendedNAM
 	amp, _, err := a.referencedEntry(ctx, head, "nam")
 	if err != nil {
@@ -103,22 +104,10 @@ func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio
 	if err != nil {
 		return m, err
 	}
-	ready, err := library.Prepare(preset)
-	if err != nil {
-		return m, Unsupported
-	}
-	ready.Mono.SetMuted(false)
-	out, err := alignedRender(ctx, ready.Mono, dry)
-	if err != nil {
-		return m, Unsupported
-	}
-	var meter levelMeter
-	meter.add(out[0], out[1])
-	_, m.TruePeak = meter.finish()
-	if m.TruePeak >= 1 {
+	m.Profile, err = opts.profile(ctx, preset)
+	if m.clipped() {
 		return m, pairClipped
 	}
-	m.Features, err = features(out[:]...)
 	if err != nil {
 		return m, err
 	}
@@ -134,7 +123,7 @@ func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio
 	m.Cab = &cabinet
 	// Forward only the controls needed for voicing, not reference labels.
 	voice := Target{Style: t.Style, Gain: t.Gain, Bass: t.Bass, Middle: t.Middle, Treble: t.Treble}
-	m.Guide = &guideRequest{Amp: &head, Cab: &cab, Style: t.Style, Target: &voice}
+	m.Guide = &guideRequest{RenderSettings: opts.request, Amp: &head, Cab: &cab, Style: t.Style, Target: &voice}
 	filter := searchFilter{audio: audio}
 	p := t.preference(filter.fields(amp), amp.Role, 0)
 	m.MetadataScore, m.MetadataMatches = p.points, p.matches
