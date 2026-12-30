@@ -62,6 +62,13 @@ func TestProfilePermission(t *testing.T) {
 		if !strings.Contains(test, want) || strings.Contains(test, "choices") {
 			t.Fatal(test)
 		}
+		// The abbreviated target still goes through strict decoding and validation.
+		for i, target := range []string{`{"style":"lead","unknown":true}`, `{"style":"lead","bass":"invalid"}`} {
+			r := send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"tone_profile","arguments":{"suggest":{"edit_id":"ABCDEFGHIJKL","target":%s}}}}`, 7+i, target))
+			if !strings.Contains(r, "invalid_request") {
+				t.Fatal(r)
+			}
+		}
 		invalid := send(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"tone_profile","arguments":{"clear":true}}}`)
 		if !strings.Contains(invalid, "invalid_request") {
 			t.Fatal(invalid)

@@ -68,6 +68,10 @@ func TestToolListLineBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("dynamic=%t full tools/list line %d bytes", dynamic, out.Len())
+		// Reserve room for additional controls without forcing clients to paginate.
+		if out.Len() > bufio.MaxScanTokenSize-8*1024 {
+			t.Errorf("less than 8 KiB of tools/list headroom")
+		}
 		if out.Len() >= bufio.MaxScanTokenSize {
 			t.Fatal("stdio tool list exceeds scanner capacity")
 		}
@@ -129,6 +133,44 @@ func TestFXSchemaTracksRig(t *testing.T) {
 		for name := range groups {
 			if forwarded[name] == nil {
 				t.Fatal(tool, name)
+			}
+		}
+	}
+}
+
+func TestMatchPlanSchemas(t *testing.T) {
+	for _, dynamic := range []bool{false, true} {
+		opts := Options{DI: true, SelectedReference: dynamic, Guitar: true, Profile: true}
+		if !dynamic {
+			opts.Reference = new(toneplan.Reference)
+		}
+		inputs := map[string]object{}
+		for _, tool := range sessionTools(opts) {
+			inputs[tool.Name] = tool.Input
+		}
+		props := func(name string) object { return inputs[name]["properties"].(object) }
+		if !reflect.DeepEqual(props("tone_fx")["base"], props("tone_refine")["base"]) {
+			t.Fatal("FX base should be an unchanged previous plan")
+		}
+		suggestionTarget := func(name string) any { return props(name)["suggest"].(object)["properties"].(object)["target"] }
+		if !reflect.DeepEqual(suggestionTarget("tone_profile"), suggestionTarget("tone_guitar")) {
+			t.Fatal("suggestions should copy the same target")
+		}
+		forwarded := inputs["tone_evaluate"]["properties"].(object)["plans"].(object)["items"]
+		for _, name := range []string{"tone_match", "tone_match_wav", "tone_di_match"} {
+			s := inputs[name]
+			if !reflect.DeepEqual(s["$defs"].(object)["plan"], forwarded) {
+				t.Errorf("%s should take the same forwarded plans as tone_evaluate", name)
+			}
+			fields := s["properties"].(object)
+			other := fields["target"]
+			if name == "tone_match_wav" {
+				other = fields["bases"].(object)["items"]
+			}
+			for _, field := range []any{fields["base"], other} {
+				if !reflect.DeepEqual(field, object{"$ref": "#/$defs/plan"}) {
+					t.Fatal(name, field)
+				}
 			}
 		}
 	}
