@@ -82,7 +82,7 @@ type renderContext struct {
 }
 
 // Use the same settings for every candidate. Preserve the sparse request
-// and leave both reports out of legacy responses and plan handoffs.
+// and leave the reports out of legacy responses and plan handoffs.
 func (r *Result) beginMeasurement(opts RenderSettings, device *float64) renderContext {
 	s := opts.context(device)
 	s.report(r)
@@ -97,7 +97,34 @@ func (s renderContext) report(r *Result) {
 	if s.request != (RenderSettings{}) {
 		r.Render = &s.request
 		r.EffectiveRender = &s.EffectiveRender
+		r.StageCheck = s.stageCheck()
 	}
+}
+
+// StageCheck describes the independent preflight, not the live session.
+// Compare controls, not derived trim dB or the presence of a request key.
+type StageCheck struct {
+	Source   string          `json:"source"`
+	Defaults EffectiveRender `json:"defaults"`
+	Changed  []string        `json:"changed"`
+}
+
+func (s EffectiveRender) stageCheck() *StageCheck {
+	d := RenderSettings{}.effective()
+	c := &StageCheck{Source: "synthetic_riff", Defaults: d}
+	add := func(key string, changed bool) {
+		if changed {
+			c.Changed = append(c.Changed, key)
+		}
+	}
+	add("nam_factor", s.NAMFactor != d.NAMFactor)
+	add("auto_nam", s.AutoNAM != d.AutoNAM)
+	add("amp_knob_db", s.AmpKnobDB != d.AmpKnobDB)
+	add("amp_level_trim", s.AmpLevelTrim != d.AmpLevelTrim)
+	add("drive_2x", s.Drive2x != d.Drive2x)
+	add("bpm", s.BPM != d.BPM)
+	add("tail_ms", s.TailMS != d.TailMS)
+	return c
 }
 
 func (s EffectiveRender) tailFrames() int {

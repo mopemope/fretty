@@ -29,6 +29,7 @@ var (
 )
 
 type Result struct {
+	StageCheck      *StageCheck      `json:"stage_check,omitempty"`
 	Render          *RenderSettings  `json:"render,omitempty"`
 	EffectiveRender *EffectiveRender `json:"effective_render,omitempty"`
 
