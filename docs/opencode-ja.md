@@ -150,6 +150,10 @@ AI と共有する場合は起動引数を `["mcp","--stdio","--allow-profile"]`
 
 > tone_profile で私の傾向を確認して。直前の設定を基準に、一番はっきりした傾向を試せる EQ の変更を1つだけ提案して。差が曖昧なら変更しなくていい。まだ送らないで。
 
+集計だけなら `tone_profile` に `{}` を渡します。提案を試すときは、たとえば `{"suggest":{"edit_id":"ABCDEFGHIJKL","locked":["bass_db"],"target":{"style":"warm"}}}` の編集 ID を共有したものに置き換えます。`base` または `batch` と `stage_slot` の組でも指定できます。固定するつまみと現在の目標を毎回伝えてください。
+
+低域・中域・高域のうち、目標に反する方向や固定したつまみを除いて票差が最大の帯域を 1 dB だけ動かし、元の音と比べます。`profile_change` で変更内容を、`vs_reference` で測定差を確認します。傾向が不明な場合や、別の帯域も含めて測定結果が目標に反した場合は `no_profile_suggestion` が返ります。自分の DI を使うときだけ `--allow-di` を有効にし、`tone_di_analyze` の `di.selection_id` を `suggest.selection_id` に渡します。
+
 録音の利用と AI タブへの送信には、それぞれ別の許可が必要です。好みの集計だけで設定が変わることはありません。
 
 ### 自分の演奏でアンプと設定を相談する

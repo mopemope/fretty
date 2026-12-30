@@ -11,10 +11,14 @@ const MaxFeedbackIssues = 3
 
 // The host interprets the player's words. Only these observations reach
 // the planner, never a free-form comment or an inferred live TUI slot.
-type feedbackRequest struct {
+type feedbackSource struct {
 	Locked Locks `json:"locked,omitempty"`
 	pick
-	EditID *string  `json:"edit_id"`
+	EditID *string `json:"edit_id"`
+}
+
+type feedbackRequest struct {
+	feedbackSource
 	Issues []string `json:"issues"`
 }
 
@@ -37,7 +41,7 @@ var feedbackRules = map[string]feedbackRule{
 
 func FeedbackIssues() []string { return slices.Sorted(maps.Keys(feedbackRules)) }
 
-func (q feedbackRequest) valid() bool {
+func (q feedbackSource) valid() bool {
 	if q.EditID != nil {
 		if !editID.MatchString(*q.EditID) || q.Base != nil || q.Batch != nil || q.Slot != nil {
 			return false
@@ -45,7 +49,11 @@ func (q feedbackRequest) valid() bool {
 	} else if !q.pick.valid() {
 		return false
 	}
-	if len(q.Issues) < 1 || len(q.Issues) > MaxFeedbackIssues {
+	return true
+}
+
+func (q feedbackRequest) valid() bool {
+	if !q.feedbackSource.valid() || len(q.Issues) < 1 || len(q.Issues) > MaxFeedbackIssues {
 		return false
 	}
 	seen := map[string]bool{}
@@ -132,25 +140,14 @@ func (r feedbackRule) adjust(v *ToneSettings, amount int) (before, after float32
 	return 0, 0, inactive
 }
 
-func (q feedbackRequest) run(evaluate func([]PlanSpec) Result) Result {
-	if q.EditID == nil {
-		return q.compare(evaluate)
-	}
-	v, ok := selectedEdit(*q.EditID)
-	if !ok {
-		return editUnavailable()
-	}
-	q.Base = &v.Plan
-	r := q.compare(evaluate)
-	r.edit = &v
-	return r.CheckEdit()
-}
-
-func (q feedbackRequest) compare(evaluate func([]PlanSpec) Result) Result {
-	for _, issue := range q.Issues {
-		if name := q.Locked.conflict(feedbackRules[issue].control); name != "" {
-			return lockedControl(name)
+func (q feedbackSource) withBase(compare func(PlanSpec, ToneSettings) Result) Result {
+	var edit *sharedEdit
+	if q.EditID != nil {
+		v, ok := selectedEdit(*q.EditID)
+		if !ok {
+			return editUnavailable()
 		}
+		q.Base, edit = &v.Plan, &v
 	}
 	var queue proposalSnapshot
 	base, err := queue.selectPlan(q.pick)
@@ -164,6 +161,23 @@ func (q feedbackRequest) compare(evaluate func([]PlanSpec) Result) Result {
 	if err != nil {
 		return Failure(err)
 	}
+	r := compare(base, original)
+	r.edit = edit
+	return r.CheckEdit()
+}
+
+func (q feedbackRequest) run(evaluate func([]PlanSpec) Result) Result {
+	for _, issue := range q.Issues {
+		if name := q.Locked.conflict(feedbackRules[issue].control); name != "" {
+			return lockedControl(name)
+		}
+	}
+	return q.withBase(func(base PlanSpec, original ToneSettings) Result {
+		return q.compare(base, original, evaluate)
+	})
+}
+
+func (q feedbackRequest) compare(base PlanSpec, original ToneSettings, evaluate func([]PlanSpec) Result) Result {
 	specs := []PlanSpec{original.snapshot(base)}
 	changes := make([]FeedbackChange, len(q.Issues))
 variants:

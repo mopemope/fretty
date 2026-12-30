@@ -149,10 +149,30 @@ func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 	default:
 		return InvalidRequest(op)
 	}
+	return withSelectedDI(ctx, q.ID, func(dry []float32, windows diWindows, r Result) Result {
+		switch op {
+		case "feedback":
+			return feedback.run(func(plans []PlanSpec) Result {
+				q.Mode, q.Plans, q.feedback = "settings", plans, true
+				if !q.valid() {
+					return InvalidRequest(op)
+				}
+				return q.evaluate(ctx, dry, windows, r)
+			})
+		case "di_match":
+			return selected.run(ctx, dry, windows, r)
+		case "di_evaluate":
+			return q.evaluate(ctx, dry, windows, r)
+		}
+		return r
+	})
+}
+
+func withSelectedDI(ctx context.Context, selection string, compare func([]float32, diWindows, Result) Result) Result {
 	if ctx.Err() != nil {
 		return Failure(cancelled)
 	}
-	id, dry, err := recording.SelectedDI(q.ID)
+	id, dry, err := recording.SelectedDI(selection)
 	if err != nil {
 		return diError(err)
 	}
@@ -172,20 +192,8 @@ func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 	if ctx.Err() != nil {
 		return Failure(cancelled)
 	}
-	if op == "feedback" && r.Code == "ok" {
-		r = feedback.run(func(plans []PlanSpec) Result {
-			q.Mode, q.Plans, q.feedback = "settings", plans, true
-			if !q.valid() {
-				return InvalidRequest(op)
-			}
-			return q.evaluate(ctx, dry, windows, r)
-		})
-	}
-	if op == "di_match" && r.Code == "ok" {
-		r = selected.run(ctx, dry, windows, r)
-	}
-	if op == "di_evaluate" && r.Code == "ok" {
-		r = q.evaluate(ctx, dry, windows, r)
+	if r.Code == "ok" {
+		r = compare(dry, windows, r)
 	}
 	if ctx.Err() != nil {
 		return Failure(cancelled)
