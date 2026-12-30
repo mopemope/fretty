@@ -320,6 +320,10 @@ func (a *Resolver) evaluateGroup(ctx context.Context, specs []PlanSpec, request 
 	if !valid {
 		return Failure(Invalid)
 	}
+	presets, r = opts.checkShape(ctx, r, presets)
+	if r.Code != "ok" {
+		return r
+	}
 	// At most three four-second phrases plus bounded tails. Compare actual samples,
 	// never rounded levels, and retain no audio beyond this evaluation.
 	var outputs []stereo
@@ -368,6 +372,8 @@ func (a *Resolver) evaluateGroup(ctx context.Context, specs []PlanSpec, request 
 	}
 	if !comparable {
 		r.Code = "no_comparable_audio"
+	} else if !guide && len(presets) != len(specs) {
+		r.narrowedShape(r.Plans)
 	}
 	return r
 }

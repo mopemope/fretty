@@ -1,19 +1,93 @@
 package toneplan
 
-import "slices"
+import (
+	"context"
+	"slices"
+
+	"github.com/mopemope/fretty/internal/config"
+)
 
 const gainDirectionHint = "Auto NAM cancelled or reversed the proposed IN change. Avoid this adjustment. Keep IN fixed. For v5 compare new plans with different amp_controls.gain_db. For older plans compare amp_knob_db in separate evaluations."
 
 // Compare the gain immediately before the same NAM, not output RMS or
-// perceived distortion. The independent knob is common to both renders.
+// perceived distortion. Count both stage IN and independent GAIN.
 // Use the DSP's applied corrections, including zero for manual IN.
 func gainConflict(base, candidate Measurement) bool {
 	if base.NAMInputGainDB == nil || candidate.NAMInputGainDB == nil {
 		return false
 	}
-	before, after := base.Settings.Gain, candidate.Settings.Gain
+	before := base.Settings.Gain + base.Settings.Controls.GainDB
+	after := candidate.Settings.Gain + candidate.Settings.Controls.GainDB
 	effective := *candidate.NAMInputGainDB - *base.NAMInputGainDB
-	return after > before && effective <= 0 || after < before && effective >= 0
+	return wrongDirection(after-before, effective)
+}
+
+func wrongDirection(requested int, effective float64) bool {
+	// Fractional dBu references can leave a rounding residue after a
+	// whole-dB edit cancels the trim. This is far below float32 gain precision.
+	const epsilonDB = 1e-10
+	return requested > 0 && effective <= epsilonDB || requested < 0 && effective >= -epsilonDB
+}
+
+// Only the newest coordinated step expresses a direction. Earlier shape
+// history must not restrict a subsequent numeric comparison. All plans in
+// this validated group use the same NAM and independent GAIN, so only the
+// zero-IN preset needs preparing to obtain the actual trim.
+func (opts renderContext) checkShape(ctx context.Context, plans Result, presets []config.Preset) ([]config.Preset, Result) {
+	if !opts.AutoNAM || opts.device == nil || len(plans.Plans) < 2 || plans.Plans[1].ShapeLabel() == "" || !switchesAutoTrim(plans.Plans) {
+		return presets, plans
+	}
+	var trim float64
+	for _, p := range presets {
+		if p.Rig.Blocks[0].InDB != 0 {
+			continue
+		}
+		// Probe failures belong to individual measurements. Only the
+		// input calibration is needed here, independent of oversampling.
+		mono, err := p.Rig.Prepare()
+		if ctx.Err() != nil {
+			return nil, Failure(cancelled)
+		}
+		if err != nil {
+			return nil, Failure(Unsupported)
+		}
+		trim = mono.ApplyAutoNAM(opts.device)
+		break
+	}
+	input := func(p config.Preset) (int, float64) {
+		amp := p.Rig.Blocks[0]
+		set := amp.InDB + amp.AmpGain.DB
+		if amp.InDB == 0 {
+			return set, float64(set) + trim
+		}
+		return set, float64(set)
+	}
+	before, actual := input(presets[0])
+	for i := len(presets) - 1; i > 0; i-- {
+		after, next := input(presets[i])
+		if wrongDirection(after-before, next-actual) {
+			presets = slices.Delete(presets, i, i+1)
+			plans.Plans = slices.Delete(plans.Plans, i, i+1)
+		}
+	}
+	plans.Count = len(presets)
+	if plans.Count == 1 {
+		return nil, Result{Version: 1, Code: "gain_direction_conflict", Hints: []string{gainDirectionHint}}
+	}
+	if !switchesAutoTrim(plans.Plans) {
+		plans.Hints = nil
+	}
+	return presets, plans
+}
+
+func (r *Result) narrowedShape(plans []PlanSpec) {
+	if slices.ContainsFunc(r.Measurements, func(m Measurement) bool { return m.Code != "ok" }) {
+		r.Code = "comparison_unavailable"
+		r.Hints = append(r.Hints, "Check the remaining measurements before staging. Auto NAM omitted an IN change.")
+		return
+	}
+	r.PlanResult = &Result{Version: 1, Code: "ok", Count: len(plans), Plans: plans}
+	r.Hints = append(r.Hints, "Auto NAM cancelled or reversed an IN change. Use only the filtered plan_result for approved staging.")
 }
 
 func (r *Result) noteGainConflict() {

@@ -136,7 +136,7 @@ func TestHeadCab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shaped := q.variants(t.Context(), c, true)
+	shaped := q.variants(t.Context(), &Resolver{Catalog: c}, true, false)
 	if shaped.Count != 3 || !validComparison(shaped.Plans) || shaped.Plans[2].Cab == nil || *shaped.Plans[2].Cab != *s.Cab {
 		t.Fatal(shaped)
 	}

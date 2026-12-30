@@ -30,7 +30,7 @@ opencode
 
 `fretty` が `connected` になれば接続完了です。一覧が空なら、同じディレクトリで起動した OpenCode 内で `/mcps` を開いて確認します。設定やバイナリを更新した場合は再接続してください。
 
-有効なツールは `tools/list` で一度に取得できます。FX の各項目と範囲は `tone_plan` と `tone_fx` の `variants` で確認します。評価・マッチング・送信では FX の項目を省略表示しますが、提案された音色案はそのまま渡します。`tone_fx` の `base` には元の案を1つ、FX・ギター・好みに応じた提案の `target` には `tone_target` が返した目標を使います。省略表示された項目もサーバー側で検証し、未知の項目は拒否します。対応する MCP バージョン（2025-06-18、2025-11-25）では、どちらもページ送りは不要です。全機能を有効にした場合も、64 KiB の行バッファに余裕が残るように応答サイズをテストしています。
+有効なツールは `tools/list` で一度に取得できます。FX の各項目と範囲は `tone_plan` と `tone_fx` の `variants` で確認します。評価・マッチング・送信のスキーマでは FX と調整履歴を簡略表示します。調整項目は `tone_refine`、目標は `tone_shape` で確認し、提案された音色案はそのまま渡します。`tone_fx` の `base` には元の案を1つ、FX・ギター・好みに応じた提案の `target` には `tone_target` が返した目標を使います。省略表示された項目もサーバー側で検証し、未知の項目は拒否します。対応する MCP バージョン（2025-06-18、2025-11-25）では、どちらもページ送りは不要です。全機能を有効にした場合も、64 KiB の行バッファに余裕が残るように応答サイズをテストしています。
 
 手動で設定する場合は、プロジェクトの `opencode.json` に次の項目を追加します。既存の設定は残し、実行ファイルのパスは手順1の結果に置き換えてください。
 
@@ -354,6 +354,8 @@ AI は毎回 `"locked":["amp_gain_db","delay"]` を渡します。ゲイン、�
 
 `tone_shape` は同じ NAM、Cab、Gate と調整履歴を引き継ぎ、元の案を先頭に残します。直前の案なら `base`、AI タブに送った案なら `batch` と `stage_slot` で選びます。
 
+Auto NAM を使う場合は `tone_shape` と再評価の両方に `"auto_nam":true` を指定します。`tone_shape` が受け取る測定条件はこの1項目だけです。`cleaner` と `more_drive` は補正後に IN の変化が逆向き、またはゼロになる案を除きます。全案が該当する場合は `gain_direction_conflict` で止まります。後から `tone_evaluate` または `tone_di_evaluate` で案が絞られた場合は、承認後にその結果の `plan_result` だけを送信します。
+
 | 希望 | goal | 同時に動かす項目 |
 |---|---|---|
 | 低音を締めて前に出す | `tighter` | 低域 ↓ 中域 ↑ |
@@ -426,7 +428,7 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 `"auto_nam":true` のときは `nam_input_gain_db` で IN、自動補正、独立 GAIN の合計を確認できます。Level trim は推論後に効きます。例えば IN が 0 dB で補正が −4 dB のとき、IN を −1 dB に下げると補正が外れ、実際の入力ゲインは 3 dB 上がります。歪みの聞こえ方はモデルにも依存します。
 
-`tone_guide` の測定、`tone_feedback`、`tone_guitar` の `suggest` は、自動提案した IN 変更が補正で逆向きになる案と差がゼロになる案を除外します。感想やギターの提案では選択 DI でも同じ判定です。候補を絞ったガイドは基準音が先頭です。全案が該当すると `gain_direction_conflict`（ギターでは `no_guitar_suggestion`）となり、送信用の案は返りません。既定条件の `tone_prepare` でやり直さず、IN を固定し、v5 なら `amp_controls.gain_db` だけを変えた新しい案を比較します。旧形式なら `amp_knob_db` だけを変え、別々に比較してください。手動指定、`tone_shape`、`tone_refine`、音色マッチングは従来どおりなので、測定値を確認して選びます。
+`tone_guide` の測定、`tone_shape`、`tone_feedback`、`tone_guitar` の `suggest` は、自動提案した IN 変更が補正で逆向きになる案と差がゼロになる案を除外します。音色の方向指定、感想やギターの提案では選択 DI でも同じ判定です。候補を絞ったガイドは基準音が先頭です。全案が該当すると `gain_direction_conflict`（ギターでは `no_guitar_suggestion`）となり、送信用の案は返りません。既定条件の `tone_prepare` でやり直さず、IN を固定し、v5 なら `amp_controls.gain_db` だけを変えた新しい案を比較します。旧形式なら `amp_knob_db` だけを変え、別々に比較してください。手動指定、`tone_refine`、音色マッチングは従来どおりなので、測定値を確認して選びます。
 
 [独立した Amp GAIN](amp.md#amp-gain) は `plans` と同じ階層で `"amp_knob_db":5,"amp_level_trim":true` のように指定します。ノブは −12〜+12 dB の整数で、NAM の直前に効きます。音色案の `amp_gain_db`（IN）、前段のペダル、Auto NAM の判定は変わりません。Level trim はノブの半分を逆方向にウェット出力へ適用し、この例では `effective_render.amp_level_trim_db` が −2.5 dB になります。音量差は別途確認してください。異なるノブ設定は呼び出しを分けて比較し、試奏時は本体で設定します。
 

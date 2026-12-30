@@ -41,6 +41,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	var q Query
 	var fx fxRequest
 	var refinement Refinement
+	var shape shapeRequest
 	var comparison compareRequest
 	var feedback feedbackRequest
 	var req struct {
@@ -109,7 +110,6 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 			return Failure(Invalid)
 		}
 	case "shape":
-		var shape shapeRequest
 		if Decode(data, &shape) != nil {
 			return Failure(Invalid)
 		}
@@ -160,7 +160,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	case "plan":
 		return Plan(c, req.Plans)
 	case "refine", "shape":
-		return refinement.variants(ctx, c, operation == "shape")
+		return refinement.variants(ctx, resolver, operation == "shape", shape.AutoNAM)
 	default:
 		if shared.EditID != "" {
 			return (feedbackSource{EditID: &shared.EditID}).withBase(func(base PlanSpec, _ ToneSettings) Result {
