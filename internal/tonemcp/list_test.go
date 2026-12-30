@@ -69,11 +69,72 @@ func TestToolListLineBudget(t *testing.T) {
 		}
 		t.Logf("dynamic=%t full tools/list line %d bytes", dynamic, out.Len())
 		// Reserve room for additional controls without forcing clients to paginate.
-		if out.Len() > bufio.MaxScanTokenSize-8*1024 {
-			t.Errorf("less than 8 KiB of tools/list headroom")
+		if out.Len() > bufio.MaxScanTokenSize-12*1024 {
+			t.Errorf("less than 12 KiB of tools/list headroom")
 		}
 		if out.Len() >= bufio.MaxScanTokenSize {
 			t.Fatal("stdio tool list exceeds scanner capacity")
+		}
+	}
+}
+
+func TestToolDiscoveryVersions(t *testing.T) {
+	opts := Options{Stage: true, Songs: true, Profile: true, Guitar: true, DI: true, SelectedReference: true}
+	var first string
+	for _, version := range []string{"2025-06-18", "2025-11-25"} {
+		var out bytes.Buffer
+		s := session{out: &out, options: opts, list: sessionTools(opts)}
+		for _, line := range []string{strings.Replace(initLine, "2025-11-25", version, 1), readyLine, listLine} {
+			if err := s.handle(t.Context(), []byte(line)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		scan := bufio.NewScanner(&out)
+		if !scan.Scan() || !strings.Contains(scan.Text(), `"protocolVersion":"`+version+`"`) || !scan.Scan() {
+			t.Fatal(version, scan.Err())
+		}
+		line := scan.Text()
+		var response struct {
+			Result struct {
+				Tools []tool `json:"tools"`
+				Next  string `json:"nextCursor"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(line), &response); err != nil {
+			t.Fatal(err)
+		}
+		if response.Result.Next != "" || len(response.Result.Tools) != len(s.list) || scan.Scan() || scan.Err() != nil {
+			t.Fatal("incomplete discovery", version)
+		}
+		if first != "" && first != line {
+			t.Fatal("different tool lists across versions")
+		}
+		first = line
+	}
+}
+
+func TestForwardedUnknownFields(t *testing.T) {
+	// Use a valid plan as the control. Discovery omits individual FX knobs
+	// here, but the server must reject unknown keys before resolving files.
+	digest := strings.Repeat("a", 64)
+	plan := `{"version":4,"amp":{"id":"` + digest + `","sha256":"` + digest + `","role":"amp_cab"},"fx":{"drive":{"enabled":true,"gain_db":6,"level_db":-6,"tone_hz":5500,"mix_percent":75}}}`
+	var control toneplan.PlanSpec
+	if err := toneplan.Decode([]byte(plan), &control); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, _, err := control.Settings(); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"version"`, `"drive"`, `"gain_db"`} {
+		bad := strings.Replace(plan, key, `"unknown":true,`+key, 1)
+		if toneplan.Decode([]byte(bad), new(toneplan.PlanSpec)) == nil {
+			t.Fatal("accepted unknown field next to", key)
+		}
+		raw := []byte(`{"version":1,"code":"ok","count":1,"plans":[` + bad + `]}`)
+		for _, op := range []string{"evaluate", "stage"} {
+			if r := toneplan.Execute(t.Context(), op, raw); r.Code != "invalid_request" || r.Batch != "" {
+				t.Fatal(op, key, r.Code)
+			}
 		}
 	}
 }
