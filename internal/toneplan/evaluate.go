@@ -212,6 +212,17 @@ func measureRig(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.Mono
 	}
 	return result
 }
+func (m *Measurement) markDuplicate(out stereo, outputs []stereo, previous []Measurement) {
+	if m.Code == "ok" {
+		for j, prev := range outputs {
+			if previous[j].Code == "ok" && slices.Equal(out[0], prev[0]) && slices.Equal(out[1], prev[1]) {
+				m.IdenticalTo = j + 1
+				break
+			}
+		}
+	}
+}
+
 func Evaluate(c *library.Catalog, specs []PlanSpec, stage bool) Result {
 	r := (&Resolver{Catalog: c}).evaluate(context.Background(), specs)
 	if stage {
@@ -252,14 +263,7 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		if m.Code == "ok" {
-			for j, prev := range outputs {
-				if r.Measurements[j].Code == "ok" && slices.Equal(out[0], prev[0]) && slices.Equal(out[1], prev[1]) {
-					m.IdenticalTo = j + 1
-					break
-				}
-			}
-		}
+		m.markDuplicate(out, outputs, r.Measurements)
 		outputs = append(outputs, out)
 		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, r.Plans[i].effects()))
 		r.Measurements = append(r.Measurements, m)

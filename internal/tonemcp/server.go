@@ -302,7 +302,7 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 					r = s.options.Reference.MatchWAV(ctx, p.Args, s.options.DI)
 				} else if s.options.Profile && t.operation == "profile" {
 					r = toneplan.ProfileResult(p.Args)
-				} else if s.options.DI && (t.operation == "di_analyze" || t.operation == "di_evaluate" || t.operation == "di_match") {
+				} else if s.options.DI && (t.operation == "di_analyze" || t.operation == "di_evaluate" || t.operation == "di_match" || t.operation == "feedback") {
 					r = toneplan.ExecuteDI(ctx, t.operation, p.Args)
 				} else {
 					r = s.execute(ctx, t.operation, p.Args)

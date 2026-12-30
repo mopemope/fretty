@@ -127,17 +127,9 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	case "fx":
 		return fx.plans(ctx, c)
 	case "feedback":
-		if feedback.EditID != nil {
-			v, ok := selectedEdit(*feedback.EditID)
-			if !ok {
-				return editUnavailable()
-			}
-			feedback.Base = &v.Plan
-			r := feedback.compare(ctx, &Resolver{Catalog: c})
-			r.edit = &v
-			return r.CheckEdit()
-		}
-		return feedback.compare(ctx, &Resolver{Catalog: c})
+		return feedback.run(func(plans []PlanSpec) Result {
+			return (&Resolver{Catalog: c}).evaluate(ctx, plans)
+		})
 	case "compare":
 		return comparison.compare(ctx, &Resolver{Catalog: c})
 	case "search":

@@ -108,6 +108,9 @@ func sessionTools(opts Options) []tool {
 		"edit_id": object{"type": "string", "pattern": toneplan.EditIDPattern},
 		"issues":  object{"type": "array", "items": object{"enum": toneplan.FeedbackIssues()}, "minItems": 1, "maxItems": toneplan.MaxFeedbackIssues, "uniqueItems": true},
 	}, "issues")
+	if opts.DI {
+		feedback["properties"].(object)["selection_id"] = object{"type": "string", "pattern": "^[A-Z2-7]{26,64}$", "description": "Only on request, pass di.selection_id from tone_di_analyze to compare on that local take. Omit for synthetic."}
+	}
 	choices := feedback["oneOf"].([]object)
 	for _, choice := range choices {
 		choice["properties"].(object)["edit_id"] = false
