@@ -202,6 +202,7 @@ func TestMeasurementOptions(t *testing.T) {
 			"tail_ms":  {"type": "integer", "minimum": 0, "maximum": toneplan.MaxTailMS},
 			"bpm":      {"type": "integer", "minimum": dsp.MinBPM, "maximum": dsp.MaxBPM},
 			"drive_2x": {"type": "boolean"},
+			"auto_nam": {"type": "boolean"},
 		} {
 			got, has := props[name]
 			if has != want || has && !reflect.DeepEqual(got, schema) {

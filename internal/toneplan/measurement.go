@@ -11,6 +11,7 @@ import (
 // RenderSettings belong to one comparison. Never embed them in a plan,
 // change the saved Rig or inherit a previous request's settings.
 type RenderSettings struct {
+	AutoNAM *bool `json:"auto_nam,omitzero"`
 	TailMS  *int  `json:"tail_ms,omitzero"`
 	BPM     *int  `json:"bpm,omitzero"`
 	Drive2x *bool `json:"drive_2x,omitzero"`
@@ -19,6 +20,7 @@ type RenderSettings struct {
 // EffectiveRender is the complete set of comparison options after defaults.
 // Keep zero values visible even when only one option was requested.
 type EffectiveRender struct {
+	AutoNAM bool `json:"auto_nam"`
 	TailMS  int  `json:"tail_ms"`
 	BPM     int  `json:"bpm"`
 	Drive2x bool `json:"drive_2x"`
@@ -26,6 +28,9 @@ type EffectiveRender struct {
 
 func (opts RenderSettings) effective() EffectiveRender {
 	settings := EffectiveRender{BPM: dsp.DefaultDelayBPM}
+	if opts.AutoNAM != nil {
+		settings.AutoNAM = *opts.AutoNAM
+	}
 	if opts.BPM != nil {
 		settings.BPM = *opts.BPM
 	}
@@ -43,15 +48,22 @@ func (opts RenderSettings) validRender() bool {
 	return s.BPM >= dsp.MinBPM && s.BPM <= dsp.MaxBPM && s.TailMS >= 0 && s.TailMS <= MaxTailMS
 }
 
+// The interface reference comes only from local config and is never
+// serialized in either report.
+type renderContext struct {
+	EffectiveRender
+	device *float64
+}
+
 // Use the same settings for every candidate. Preserve the sparse request
 // and leave both reports out of legacy responses and plan handoffs.
-func (r *Result) beginMeasurement(opts RenderSettings) EffectiveRender {
+func (r *Result) beginMeasurement(opts RenderSettings, device *float64) renderContext {
 	settings := opts.effective()
 	if opts != (RenderSettings{}) {
 		r.Render = &opts
 		r.EffectiveRender = &settings
 	}
-	return settings
+	return renderContext{EffectiveRender: settings, device: device}
 }
 
 func (s EffectiveRender) tailFrames() int {
@@ -67,11 +79,22 @@ func (opts RenderSettings) delayFrames(d dsp.Delay) int {
 	return d.Frames(*opts.BPM)
 }
 
-func (s EffectiveRender) prepare(p config.Preset) (*library.Ready, error) {
+func (s renderContext) prepare(p config.Preset) (*library.Ready, error) {
 	rig := *p.Rig
 	rig.Drive2x = s.Drive2x
 	p.Rig = &rig
-	return library.PrepareAtTempo(p, s.BPM)
+	ready, err := library.PrepareAtTempo(p, s.BPM)
+	if err == nil && s.AutoNAM {
+		ready.Mono.ApplyAutoNAM(s.device)
+	}
+	return ready, err
+}
+
+func (s renderContext) describe(row *Measurement, m *dsp.Mono) {
+	if s.AutoNAM {
+		row.InputTrim = m.InputTrimLabel()
+		row.AutoNAMDB = new(m.Correction(0).Input)
+	}
 }
 
 func (row *Measurement) finishTail(ctx context.Context, m *dsp.Mono, d dsp.Delay, meter levelMeter, tail stereo) {

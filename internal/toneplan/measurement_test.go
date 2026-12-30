@@ -1,12 +1,17 @@
 package toneplan
 
 import (
+	"bytes"
 	"encoding/json/v2"
+	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/recording"
 )
 
@@ -34,6 +39,11 @@ func checkRender(t *testing.T, r Result, requested, effective map[string]any) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatal(err)
 	}
+	if effective != nil {
+		defaults := map[string]any{"auto_nam": false}
+		maps.Copy(defaults, effective)
+		effective = defaults
+	}
 	for name, want := range map[string]map[string]any{"render": requested, "effective_render": effective} {
 		got, present := fields[name]
 		if present != (want != nil) || present && !reflect.DeepEqual(got, want) {
@@ -56,6 +66,7 @@ func TestMeasureDefaults(t *testing.T) {
 	plans := []PlanSpec{plan}
 	defaults := map[string]any{"bpm": 120.0, "drive_2x": false, "tail_ms": 0.0}
 	for _, partial := range []map[string]any{
+		{"auto_nam": false},
 		{"drive_2x": false},
 		{"tail_ms": 0.0},
 		{"drive_2x": false, "tail_ms": 0.0},
@@ -314,5 +325,153 @@ func TestMeasureTailBoundaryAndLimits(t *testing.T) {
 		if r.Code != "ok" || r.Render == nil || r.Render.TailMS == nil || *r.Render.TailMS != ms || (r.Measurements[0].Tail != nil) != (ms > 0) || r.Measurements[0].ProbeFrames != 0 {
 			t.Fatal(ms, r.Code)
 		}
+	}
+}
+
+// Use a private model and config so no machine calibration is needed.
+func calibratedPlan(t *testing.T, reference string) (*library.Catalog, PlanSpec) {
+	t.Helper()
+	dir := t.TempDir()
+	guideModelDir(t, dir)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	data, err := os.ReadFile("../nam/testdata/synthetic.nam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reference != "" {
+		data = append([]byte(`{"metadata":{"input_level_dbu":`+reference+`},`), data[1:]...)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "amp.nam"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Search(c, Query{}).Assets[0].Ref
+	a.Role = "amp_cab"
+	return c, PlanSpec{Version: 1, Amp: a}
+}
+
+func setDeviceReference(t *testing.T, value string) {
+	t.Helper()
+	path, err := config.UserPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = bytes.Replace(data, []byte("[audio]"), []byte("[audio]\nauto_nam_dbu = "+value), 1)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMeasureAutoNAM(t *testing.T) {
+	c, base := calibratedPlan(t, "4")
+	setDeviceReference(t, "0")
+	manual := base
+	manual.Gain = -1
+	plans := []PlanSpec{base, manual}
+	plain := measurePlans(t, plans, nil)
+	req := map[string]any{"auto_nam": true}
+	r := measurePlans(t, plans, req)
+	if r.Code != "ok" || plain.Code != "ok" {
+		t.Fatal(r.Code, plain.Code)
+	}
+	checkRender(t, r, req, map[string]any{"auto_nam": true, "drive_2x": false, "bpm": 120.0, "tail_ms": 0.0})
+	if r.Measurements[0].Left == plain.Measurements[0].Left || r.Measurements[1].Left != plain.Measurements[1].Left {
+		t.Fatal("manual override or calibration")
+	}
+	verify := func(r Result, dry []float32) {
+		t.Helper()
+		if r.Code != "ok" || len(r.Measurements) != 2 {
+			t.Fatal(r.Code)
+		}
+		for i, plan := range plans {
+			p, err := Resolve(c, plan, config.Preset{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref, err := RenderRig(t.Context(), p, dry, new(0.0), 1, 120, 0)
+			m := r.Measurements[i]
+			if err != nil || m.Left != ref.Left || m.Right != ref.Right || m.TruePeak != ref.TruePeak {
+				t.Fatal(err, i, m.Left, ref.Left)
+			}
+			data, _ := json.Marshal(m)
+			var row map[string]any
+			if json.Unmarshal(data, &row) != nil || row["input_trim"] != ref.InputTrim || row["auto_nam_db"] != []float64{-4, 0}[i] {
+				t.Fatal(i, ref.InputTrim, row["input_trim"], row["auto_nam_db"])
+			}
+		}
+	}
+	verify(r, evaluationRiff())
+	if err := ChangeGuitar("set", Guitar{Name: "My Telecaster"}); err != nil {
+		t.Fatal(err)
+	}
+	guitar := ExecuteGuitar(t.Context(), []byte("{}"), false).Guitar
+	if guitar == nil {
+		t.Fatal("missing guitar")
+	}
+	suggest, _ := json.Marshal(map[string]any{"suggest": map[string]any{"base": base, "guitar_id": guitar.ID, "auto_nam": true}})
+	suggestion := ExecuteGuitar(t.Context(), suggest, false)
+	if suggestion.Code != "ok" || suggestion.PlanResult == nil || suggestion.Measurements[0].Left != r.Measurements[0].Left {
+		t.Fatal(suggestion.Code)
+	}
+	checkRender(t, suggestion, req, map[string]any{"auto_nam": true, "drive_2x": false, "bpm": 120.0, "tail_ms": 0.0})
+	id := selectFeedbackDI(t, steppedDI())
+	_, dry, err := recording.SelectedDI(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"plans": plans, "selection_id": id, "mode": "settings", "auto_nam": true})
+	verify(ExecuteDI(t.Context(), "di_evaluate", raw), dry)
+	for _, opts := range []map[string]any{nil, {"auto_nam": false}} {
+		off := measurePlans(t, plans, opts)
+		if !reflect.DeepEqual(off.Measurements, plain.Measurements) {
+			t.Fatal("inherited correction")
+		}
+	}
+	for _, opts := range []map[string]any{{"auto_nam": 0}, {"auto_nam": nil}, {"auto_nam_dbu": 4}} {
+		if x := measurePlans(t, plans, opts); x.Code != "invalid_request" {
+			t.Fatal(x.Code)
+		}
+	}
+}
+
+func TestMeasureAutoNAMFallbacks(t *testing.T) {
+	t.Run("invalid device config", func(t *testing.T) {
+		_, p := calibratedPlan(t, "0")
+		setDeviceReference(t, "41")
+		r := measurePlans(t, []PlanSpec{p}, map[string]any{"auto_nam": true})
+		if r.Code != "config_error" || len(r.Measurements) != 0 || r.EffectiveRender != nil {
+			t.Fatal(r.Code)
+		}
+	})
+	for _, tc := range []struct{ model, device, label string }{
+		{"", "0", "No NAM ref"},
+		{"2", "", "No device ref"},
+		{"-13", "0", "Over +12 dB limit"},
+		{"0", "0", "Auto +0.00 dB"},
+		{"41", "0", "Invalid reference"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			_, p := calibratedPlan(t, tc.model)
+			if tc.device != "" {
+				setDeviceReference(t, tc.device)
+			}
+			plans := []PlanSpec{p}
+			r := measurePlans(t, plans, map[string]any{"auto_nam": true})
+			if r.Code != "ok" || len(r.Measurements) != 1 {
+				t.Fatal(r.Code)
+			}
+			m := r.Measurements[0]
+			if m.InputTrim != tc.label || m.AutoNAMDB == nil || *m.AutoNAMDB != 0 || m.Left != measurePlans(t, plans, nil).Measurements[0].Left {
+				t.Fatal(m.InputTrim, m.AutoNAMDB)
+			}
+		})
 	}
 }

@@ -87,7 +87,7 @@ func (q matchRequest) fit(ctx context.Context, c *library.Catalog, dry []float32
 		return resolved
 	}
 	var report MatchReport
-	opts := (RenderSettings{}).effective()
+	opts := renderContext{EffectiveRender: (RenderSettings{}).effective()}
 	render := func(p config.Preset) matchSignal {
 		report.Renders++
 		m, bands, _ := opts.renderTake(ctx, p, dry, w)

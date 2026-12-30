@@ -252,8 +252,9 @@ func Decode(data []byte, v any) error {
 // Resolver belongs to one request or chooser scan. Reuse the selected
 // download across EQ variants. Rig preparation still verifies each SHA.
 type Resolver struct {
-	Catalog  *library.Catalog
-	download library.Entry
+	autoNAMDBu *float64
+	Catalog    *library.Catalog
+	download   library.Entry
 }
 
 func (a *Resolver) referencedEntry(ctx context.Context, ref Ref, kind string) (library.Entry, Credit, error) {

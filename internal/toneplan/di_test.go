@@ -49,7 +49,7 @@ func TestDICompare(t *testing.T) {
 	if !q.valid() {
 		t.Fatal("flat plans")
 	}
-	r := q.compare(t.Context(), c, dry, w, Result{Code: "ok"})
+	r := q.compare(t.Context(), &Resolver{Catalog: c}, dry, w, Result{Code: "ok"})
 	if r.Code != "ok" || r.Count != 2 || r.Measurements[1].Relative == nil || *r.Measurements[1].Relative.Low != 0 || r.Measurements[0].Contrast == nil || len(r.Measurements[0].Sections) != 0 {
 		t.Fatal(r)
 	}
