@@ -374,7 +374,7 @@ func (a *Resolver) evaluateGroup(ctx context.Context, specs []PlanSpec, request 
 func (r *Result) Stage() {
 	// A measurement override is not a playback setting. Staging always
 	// checks the original plans at the default handoff settings.
-	if r.Render != nil || r.EffectiveRender != nil {
+	if r.Render != nil || r.EffectiveRender != nil || r.StageCheck != nil {
 		*r = Failure(Invalid)
 		r.Hints = []string{"For staging send the original plan result without measurement overrides."}
 		return

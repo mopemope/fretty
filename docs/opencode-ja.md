@@ -416,7 +416,11 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 `tone_di_evaluate`、`tone_compare`、`tone_feedback` でも同様に指定できます。`tone_guitar` と `tone_profile` では `suggest` 内に指定します。条件は毎回渡してください。
 
-測定結果の `render` には指定した条件だけが、`effective_render` には全候補の測定に使った条件が既定値を含めて入ります。例えば `"bpm":96` だけを指定すると、`effective_render` は `{"nam_factor":1,"auto_nam":false,"amp_knob_db":0,"amp_level_trim":false,"amp_level_trim_db":0,"drive_2x":false,"bpm":96,"tail_ms":0}` です。既定は Auto NAM オフ、GAIN 0 dB、Level trim オフ、NAM 1倍、Drive 1倍、120 BPM、余韻 0 ms です。`false` や `0` も明示した場合は指定として扱い、何も指定しなければ両方の項目を省略します。
+測定結果の `render` には指定した条件だけが、`effective_render` には全候補の測定に使った条件が既定値を含めて入ります。例えば `"bpm":96` だけを指定すると、`effective_render` は `{"nam_factor":1,"auto_nam":false,"amp_knob_db":0,"amp_level_trim":false,"amp_level_trim_db":0,"drive_2x":false,"bpm":96,"tail_ms":0}` です。既定は Auto NAM オフ、GAIN 0 dB、Level trim オフ、NAM 1倍、Drive 1倍、120 BPM、余韻 0 ms です。`false` や `0` も明示した場合は指定として扱い、何も指定しなければ従来どおり測定条件のレポートを省略します。
+
+測定条件を指定したら、送信を承認する前に `stage_check.changed` の項目について、測定値の設定 `effective_render` と送信前検査の設定 `stage_check.defaults` を比較します。例えば 96 BPM だけを指定すると `["bpm"]` が返り、付点8分の Delay は送信前検査で 22,500 から 18,000 フレームに短くなります。同期しない Delay は変わりません。
+
+差分は7つの指定項目が対象で、計算値の `amp_level_trim_db` は数えません。空の配列なら設定は同じです。選択 DI で比較した場合も、送信前検査の入力は合成リフ（`stage_check.source` が `synthetic_riff`）です。この表示だけでは再測定しません。送信前に音量も確かめるには、元の音色案を条件なしで `tone_evaluate` に渡します。
 
 測定条件は `plan_result` や演奏中の設定には保存されません。承認後に `tone_stage` に渡すのは測定条件を付ける前の音色案です。送信時は既定条件で再測定します。`tone_prepare` にも測定条件を渡さないでください。
 

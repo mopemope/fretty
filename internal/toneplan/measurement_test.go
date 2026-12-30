@@ -47,7 +47,18 @@ func checkRender(t *testing.T, r Result, requested, effective map[string]any) {
 		maps.Copy(defaults, effective)
 		effective = defaults
 	}
-	for name, want := range map[string]map[string]any{"render": requested, "effective_render": effective} {
+	var stage map[string]any
+	if effective != nil {
+		defaults := map[string]any{"nam_factor": 1.0, "auto_nam": false, "amp_knob_db": 0.0, "amp_level_trim": false, "amp_level_trim_db": 0.0, "drive_2x": false, "bpm": 120.0, "tail_ms": 0.0}
+		changed := []any{}
+		for _, key := range []string{"nam_factor", "auto_nam", "amp_knob_db", "amp_level_trim", "drive_2x", "bpm", "tail_ms"} {
+			if effective[key] != defaults[key] {
+				changed = append(changed, key)
+			}
+		}
+		stage = map[string]any{"source": "synthetic_riff", "defaults": defaults, "changed": changed}
+	}
+	for name, want := range map[string]map[string]any{"render": requested, "effective_render": effective, "stage_check": stage} {
 		got, present := fields[name]
 		if present != (want != nil) || present && !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, want %v", name, got, want)
@@ -98,6 +109,50 @@ func TestMeasureDefaults(t *testing.T) {
 	checkRender(t, plain, nil, nil)
 	if plain.Code != "ok" || plain.Measurements[0].DelayFrames != 0 || plain.Measurements[0].Left != explicit.Measurements[0].Left || plain.Measurements[0].Left == other.Measurements[0].Left {
 		t.Fatal("unexpected default or inherited tempo")
+	}
+}
+
+func TestStageCheck(t *testing.T) {
+	_, plan := calibratedPlan(t, "4")
+	setDeviceReference(t, "0")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	plan.Version = 4
+	plan.FX = &Effects{FX: dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: 250, Sync: "1/8.", Mix: .3}}}
+	plans := []PlanSpec{plan}
+	all := map[string]any{"auto_nam": true, "nam_factor": 2.0, "amp_knob_db": -5.0, "amp_level_trim": true, "drive_2x": true, "bpm": 96.0, "tail_ms": 1000.0}
+	r := measurePlans(t, plans, all)
+	want := maps.Clone(all)
+	want["amp_level_trim_db"] = 2.5
+	checkRender(t, r, all, want)
+	if r.Code != "ok" || r.Measurements[0].DelayFrames != 22500 {
+		t.Fatal(r.Code)
+	}
+
+	// Neither the report nor a measured result may be used to publish.
+	args := map[string]any{"version": 1, "count": 1, "code": "ok", "plans": plans, "stage_check": r.StageCheck}
+	raw, _ := json.Marshal(args)
+	for _, op := range []string{"stage", "evaluate"} {
+		if bad := Execute(t.Context(), op, raw); bad.Code != "invalid_request" || bad.Batch != "" {
+			t.Fatal(op, bad.Code)
+		}
+	}
+	delete(args, "stage_check")
+	raw, _ = json.Marshal(args)
+	staged := Execute(t.Context(), "stage", raw)
+	checkRender(t, staged, nil, nil)
+	staged.Stage()
+	defaults := r.StageCheck.Defaults
+	if staged.Code != "ok" || staged.Batch == "" || staged.Measurements[0].Tail != nil || plan.FX.Delay.Frames(defaults.BPM) != 18000 {
+		t.Fatal(staged.Code)
+	}
+	explicit := measurePlans(t, plans, map[string]any{"bpm": defaults.BPM})
+	if explicit.Measurements[0].Left != staged.Measurements[0].Left || explicit.Measurements[0].DelayFrames != 18000 {
+		t.Fatal("preflight mismatch")
+	}
+	r.Render, r.EffectiveRender = nil, nil
+	r.Stage()
+	if r.Code != "invalid_request" || r.Batch != "" {
+		t.Fatal("published report")
 	}
 }
 
