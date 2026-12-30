@@ -99,7 +99,7 @@ func (s *songStore) read() ([]savedSong, error) {
 			return nil, Invalid
 		}
 		p := row.Plan
-		if (p.Version != 3 && p.Version != 4) || p.Style != "" || p.Steps != nil || p.Amp.downloaded() ||
+		if (p.Version != 3 && p.Version != 4 && p.Version != 5) || p.Style != "" || p.Steps != nil || p.Amp.downloaded() ||
 			!(guideRequest{Amp: &p.Amp, Cab: p.Cab}).valid() || (p.Amp.Role != "amp_head" && p.Amp.Role != "amp_cab") || (p.Amp.Role == "amp_head") != (p.Cab != nil) {
 			return nil, Invalid
 		}

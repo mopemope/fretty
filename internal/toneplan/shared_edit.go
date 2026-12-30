@@ -65,16 +65,13 @@ func ShareEdit(base PlanSpec, original, current dsp.Edit) (string, error) {
 		original.Blocks[i].Mix = fx.Room.Mix
 	}
 	amp := current.Blocks[0]
-	if amp.AmpGain.TrimDB() != 0 {
-		return "", errors.New("Gain compensation unsupported")
-	}
-	// The AI amp is fully wet, with no pre-EQ or calibration. Fold
-	// uncompensated drive into the NAM input, never into device trim.
+	// Keep IN independent so GAIN cannot change Auto NAM eligibility.
+	// The inactive A/B slot has no effect on this sound.
 	original.Blocks[0].InDB, original.Blocks[0].AmpGain = amp.InDB, amp.AmpGain
 	if current != original {
 		return "", errors.New("Unsupported stage, EQ, pitch or Gate edit")
 	}
-	plan := toneSettings(current.Master, amp.InDB+amp.AmpGain.DB, current.Gate, fx).snapshot(base)
+	plan := toneSettings(current.Master, amp.InDB, current.Gate, fx, AmpControls{GainDB: amp.AmpGain.DB, LevelTrim: amp.AmpGain.Compensate}).snapshot(base)
 	if _, err := plan.annotated(); err != nil {
 		return "", errors.New("Gain or FX outside plan range")
 	}

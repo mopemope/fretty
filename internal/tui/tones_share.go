@@ -78,11 +78,6 @@ func (p panel) shareAI(clear bool) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	base, original, current := ai.plans[i], ai.baseline, p.controls.Settings()
-	amp := current.Blocks[0]
-	if p.amp.Audio.AutoNAMDBu != nil && (amp.InDB == 0) != (amp.InDB+amp.AmpGain.DB == 0) {
-		c.status = "Gain would switch Auto NAM trim"
-		return p, nil
-	}
 	c.status = "Sharing loaded controls…"
 	return p, run(func() string {
 		id, err := toneplan.ShareEdit(base, original, current)

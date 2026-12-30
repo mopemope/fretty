@@ -90,7 +90,10 @@ func (q matchRequest) fit(ctx context.Context, resolver *Resolver, dry []float32
 		return resolved
 	}
 	var report MatchReport
-	opts := r.beginMeasurement(q.RenderSettings, resolver.autoNAMDBu)
+	opts, valid := r.beginPlanMeasurement(q.RenderSettings, resolver.autoNAMDBu, specs)
+	if !valid {
+		return Failure(Invalid)
+	}
 	render := func(p config.Preset) matchSignal {
 		report.Renders++
 		m, bands, _ := opts.renderTake(ctx, p, dry, w)
@@ -122,7 +125,7 @@ func (q matchRequest) fit(ctx context.Context, resolver *Resolver, dry []float32
 	report.Before, report.After = before, before
 	report.BeforeRender, report.AfterRender = original.m.RenderDetails, original.m.RenderDetails
 	report.TargetRender = target.m.RenderDetails
-	v := toneSettings(base.Rig.Master, base.Rig.Blocks[0].InDB, base.Rig.Gate, q.Base.effects())
+	v := toneSettings(base.Rig.Master, base.Rig.Blocks[0].InDB, base.Rig.Gate, q.Base.effects(), q.Base.ampControls())
 	control := v.snapshot(q.Base)
 	best := control
 	// Compare both directions from the same origin. Only accept measurable

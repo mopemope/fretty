@@ -180,7 +180,9 @@ func (ref Reference) compare(ctx context.Context, q wavRequest) Result {
 		return search(*q.Base)
 	}
 	r := Result{Version: 1, Code: "ok", Reference: &ref.info, Hints: ref.hints()}
-	r.beginMeasurement(q.RenderSettings, resolver.autoNAMDBu)
+	if _, ok := r.beginPlanMeasurement(q.RenderSettings, resolver.autoNAMDBu, q.Bases); !ok {
+		return Failure(Invalid)
+	}
 	var compared []PlanSpec
 	for i, base := range q.Bases {
 		fit := search(base)

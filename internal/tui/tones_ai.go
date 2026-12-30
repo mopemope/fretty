@@ -134,13 +134,16 @@ func (r *aiResult) read(ctx context.Context, cfg config.Config, fullScale *float
 			}
 			if variant == "" {
 				variant = "Custom"
-				if spec.Version == 4 {
+				if spec.FX != nil {
 					variant = proposalFXLabel(preset.Rig)
 				}
 			}
 			gate := "off"
 			if preset.Rig.Gate.Enabled {
 				gate = fmt.Sprint(preset.Rig.Gate.Threshold)
+			}
+			if spec.Controls != nil {
+				variant = fmt.Sprintf("GAIN %+d trim %s %s", amp.AmpGain.DB, on(amp.AmpGain.Compensate), variant)
 			}
 			label = fmt.Sprintf("%d %s IN%+d EQ%+d/%+d/%+d G%s %s", i+1, variant, amp.InDB, m.Bass, m.Middle, m.Treble, gate, filepath.Base(amp.File))
 		}
@@ -518,7 +521,7 @@ func proposalFXLabel(r *dsp.Rig) string {
 func liveRiseOK(current, target config.Preset) bool {
 	// The live shortcut changes only input and EQ. Reload muted for a
 	// different FX chain or room blend, even on the very same assets.
-	if current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
+	if current.Rig.Blocks[0].AmpGain != target.Rig.Blocks[0].AmpGain || current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
 		return false
 	}
 	for i, b := range target.Rig.Blocks {
@@ -558,7 +561,9 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	target := ai.Presets[next]
-	live := sameAssets(current, target) && liveRiseOK(current, target)
+	// A manual edit can already equal the next preset. Still reload when
+	// the saved controls differ so the edit baseline follows the new slot.
+	live := sameAssets(current, target) && ai.Presets[ai.Slot].Rig.Blocks[0].AmpGain == target.Rig.Blocks[0].AmpGain && liveRiseOK(current, target)
 	if !confirmed && p.ampUnsaved() {
 		// A live switch preserves gains, gate and the other stage settings.
 		v, b := p.controls.Settings(), p.baseline.edit

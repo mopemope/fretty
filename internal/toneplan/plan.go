@@ -227,7 +227,26 @@ func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
 	return r
 }
 
+// AmpControls contains only the audible amp settings. Never copy the
+// alternate gain memory, device calibration or an audition override.
+type AmpControls struct {
+	GainDB    int  `json:"gain_db"`
+	LevelTrim bool `json:"level_trim"`
+}
+
+func (c AmpControls) gain() dsp.AmpGain {
+	return dsp.AmpGain{DB: c.GainDB, Compensate: c.LevelTrim}
+}
+
+func (s PlanSpec) ampControls() AmpControls {
+	if s.Controls == nil {
+		return AmpControls{}
+	}
+	return *s.Controls
+}
+
 type PlanSpec struct {
+	Controls *AmpControls `json:"amp_controls,omitempty"`
 	FX       *Effects     `json:"fx,omitempty"`
 	Version  int          `json:"version"`
 	Amp      Ref          `json:"amp"`
@@ -359,6 +378,7 @@ func (a *Resolver) resolve(ctx context.Context, s PlanSpec, base config.Preset, 
 		return zero, err
 	}
 	amp.InDB = gain
+	amp.AmpGain = s.ampControls().gain()
 	fx := s.effects()
 	rig := &dsp.Rig{FX: fx.FX, Blocks: []dsp.Block{amp}, Gate: gate, Master: master}
 	if base.Rig != nil {
@@ -411,7 +431,7 @@ func (s PlanSpec) annotated() (PlanSpec, error) {
 // may receive back. Never rely on the client to supply it.
 const AutoTrimHint = "Only 0 dB IN allows Auto NAM trim. Live gain may change in the opposite direction. Check while muted."
 
-// Plans use first-stage IN, not the independent Amp Gain knob. A move
+// Auto trim depends on stage IN, not the independent GAIN knob. A move
 // between nonzero values stays manual even if the sign changes.
 func switchesAutoTrim(plans []PlanSpec) bool {
 	if len(plans) < 2 {
@@ -452,6 +472,9 @@ func (a *Resolver) resolvePlans(ctx context.Context, specs []PlanSpec) (Result, 
 			return Failure(err), nil
 		}
 		// Keep mutable references private to each returned candidate.
+		if s.Controls != nil {
+			s.Controls = new(*s.Controls)
+		}
 		if s.Cab != nil {
 			s.Cab = new(*s.Cab)
 		}

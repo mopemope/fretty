@@ -94,7 +94,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 			return Failure(Invalid)
 		}
 		for _, s := range req.Plans {
-			if (s.Version != 1 && s.Version != 3 && s.Version != 4) || s.Steps != nil || s.Style != "" || s.Variant != "" {
+			if (s.Version != 1 && s.Version != 3 && s.Version != 4 && s.Version != 5) || s.Steps != nil || s.Style != "" || s.Variant != "" {
 				return Failure(Invalid)
 			}
 		}
