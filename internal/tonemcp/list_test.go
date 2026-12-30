@@ -203,6 +203,7 @@ func TestMeasurementOptions(t *testing.T) {
 			"bpm":            {"type": "integer", "minimum": dsp.MinBPM, "maximum": dsp.MaxBPM},
 			"drive_2x":       {"type": "boolean"},
 			"auto_nam":       {"type": "boolean"},
+			"nam_factor":     {"type": "integer", "enum": []int{1, 2, 4}},
 			"amp_knob_db":    {"type": "integer", "minimum": -dsp.MaxAmpGainDB, "maximum": dsp.MaxAmpGainDB},
 			"amp_level_trim": {"type": "boolean"},
 		} {

@@ -20,6 +20,8 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
+	OversampleDelayFrames *int `json:"oversample_delay_frames,omitempty"`
+
 	InputTrim    string        `json:"input_trim,omitempty"`
 	AutoNAMDB    *float64      `json:"auto_nam_db,omitempty"`
 	DelayFrames  int           `json:"delay_frames,omitzero"`

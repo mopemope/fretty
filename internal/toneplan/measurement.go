@@ -12,6 +12,7 @@ import (
 // RenderSettings belong to one comparison. Never embed them in a plan,
 // change the saved Rig or inherit a previous request's settings.
 type RenderSettings struct {
+	NAMFactor    *int  `json:"nam_factor,omitzero"`
 	AmpKnobDB    *int  `json:"amp_knob_db,omitzero"`
 	AmpLevelTrim *bool `json:"amp_level_trim,omitzero"`
 	AutoNAM      *bool `json:"auto_nam,omitzero"`
@@ -23,6 +24,7 @@ type RenderSettings struct {
 // EffectiveRender is the complete set of comparison options after defaults.
 // Keep zero values visible even when only one option was requested.
 type EffectiveRender struct {
+	NAMFactor      int     `json:"nam_factor"`
 	AmpKnobDB      int     `json:"amp_knob_db"`
 	AmpLevelTrim   bool    `json:"amp_level_trim"`
 	AmpLevelTrimDB float64 `json:"amp_level_trim_db"`
@@ -33,7 +35,10 @@ type EffectiveRender struct {
 }
 
 func (opts RenderSettings) effective() EffectiveRender {
-	settings := EffectiveRender{BPM: dsp.DefaultDelayBPM}
+	settings := EffectiveRender{NAMFactor: 1, BPM: dsp.DefaultDelayBPM}
+	if opts.NAMFactor != nil {
+		settings.NAMFactor = *opts.NAMFactor
+	}
 	if opts.AmpKnobDB != nil {
 		settings.AmpKnobDB = *opts.AmpKnobDB
 	}
@@ -64,14 +69,16 @@ func (s EffectiveRender) ampGain() dsp.AmpGain {
 
 func (opts RenderSettings) validRender() bool {
 	s := opts.effective()
-	return s.ampGain().Valid() && s.BPM >= dsp.MinBPM && s.BPM <= dsp.MaxBPM && s.TailMS >= 0 && s.TailMS <= MaxTailMS
+	return (s.NAMFactor == 1 || s.NAMFactor == 2 || s.NAMFactor == 4) &&
+		s.ampGain().Valid() && s.BPM >= dsp.MinBPM && s.BPM <= dsp.MaxBPM && s.TailMS >= 0 && s.TailMS <= MaxTailMS
 }
 
 // The interface reference comes only from local config and is never
 // serialized in either report.
 type renderContext struct {
 	EffectiveRender
-	device *float64
+	device      *float64
+	reportDelay bool
 }
 
 // Use the same settings for every candidate. Preserve the sparse request
@@ -82,7 +89,7 @@ func (r *Result) beginMeasurement(opts RenderSettings, device *float64) renderCo
 		r.Render = &opts
 		r.EffectiveRender = &settings
 	}
-	return renderContext{EffectiveRender: settings, device: device}
+	return renderContext{EffectiveRender: settings, device: device, reportDelay: opts.NAMFactor != nil}
 }
 
 func (s EffectiveRender) tailFrames() int {
@@ -108,7 +115,7 @@ func (s renderContext) prepare(p config.Preset) (*library.Ready, error) {
 		rig.Blocks[0].AmpGain = gain
 	}
 	p.Rig = &rig
-	ready, err := library.PrepareAtTempo(p, s.BPM)
+	ready, err := library.PrepareAtFactor(p, s.BPM, s.NAMFactor)
 	if err == nil && s.AutoNAM {
 		ready.Mono.ApplyAutoNAM(s.device)
 	}
@@ -116,6 +123,9 @@ func (s renderContext) prepare(p config.Preset) (*library.Ready, error) {
 }
 
 func (s renderContext) describe(row *Measurement, m *dsp.Mono) {
+	if s.reportDelay {
+		row.OversampleDelayFrames = new(m.OversampleDelay())
+	}
 	if s.AutoNAM {
 		row.InputTrim = m.InputTrimLabel()
 		row.AutoNAMDB = new(m.Correction(0).Input)

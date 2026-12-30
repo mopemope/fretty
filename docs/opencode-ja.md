@@ -382,7 +382,11 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 共有した `edit_id` には補償なしの GAIN が IN に加算済みです。同じノブ値を再指定すると二重にかかります。合算後の IN で Auto NAM の判定も変わり得るため、独立して測るときは元の `base` と `amp_knob_db` を使います。Level trim の補償量がゼロ以外の編集は共有できません。
 
-`tone_evaluate` で同じ案を2回測り、2回目は `plans` と同じ階層に `"drive_2x":true` を追加します。全候補で [Drive の2倍処理](rig.md#drive-quality) による固定遅延を補正します。NAM は1倍のままで、Drive がオフの案はオフのままです。
+`tone_evaluate` で同じ案を2回測り、2回目は `plans` と同じ階層に `"drive_2x":true` を追加します。全候補で [Drive の2倍処理](rig.md#drive-quality) による固定遅延を補正します。NAM は別に指定しなければ1倍で、Drive がオフの案はオフのままです。
+
+[NAM のオーバーサンプリング](architecture.md#nam-oversampling) は `nam_factor` に 1、2、4 のいずれかを指定します。同じ案を倍率ごとに別の呼び出しで測ります。指定倍率で準備できなければその候補は `prepare_failed` になります。オフライン測定では自動選択や実機の負荷判定を行いません。演奏時に適用された倍率は本体で確認してください。
+
+`nam_factor` 指定時の `measurements[].oversample_delay_frames` は演奏区間・DI・余韻の測定前に補正した固定遅延です。NAM 2倍・4倍はどちらも 48 フレーム、Drive 2倍を併用すると合計 96 フレームです。Delay の音楽的な遅延 `delay_frames` とは別です。例えば `plans` と同じ階層に `"nam_factor":4,"drive_2x":true,"auto_nam":true,"amp_knob_db":3,"amp_level_trim":true` を加えて組み合わせを試せます。
 
 テンポ同期ディレイは `"bpm":96` のように40〜240の整数で測定できます。指定時は有効な Delay の `measurements[].delay_frames` に実際の遅延フレーム数が出ます。96 BPM の付点8分なら22,500フレーム（468.75 ms）です。同期しない Delay の時間、合成リフや DI の再生速度、演奏中のテンポは変わりません。
 
@@ -394,7 +398,7 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 `tone_di_evaluate`、`tone_compare`、`tone_feedback` でも同様に指定できます。`tone_guitar` と `tone_profile` では `suggest` 内に指定します。条件は毎回渡してください。
 
-測定結果の `render` には指定した条件だけが、`effective_render` には全候補の測定に使った条件が既定値を含めて入ります。例えば `"bpm":96` だけを指定すると、`effective_render` は `{"auto_nam":false,"amp_knob_db":0,"amp_level_trim":false,"amp_level_trim_db":0,"drive_2x":false,"bpm":96,"tail_ms":0}` です。既定は Auto NAM オフ、GAIN 0 dB、Level trim オフ、Drive 1倍、120 BPM、余韻 0 ms です。`false` や `0` も明示した場合は指定として扱い、何も指定しなければ両方の項目を省略します。
+測定結果の `render` には指定した条件だけが、`effective_render` には全候補の測定に使った条件が既定値を含めて入ります。例えば `"bpm":96` だけを指定すると、`effective_render` は `{"nam_factor":1,"auto_nam":false,"amp_knob_db":0,"amp_level_trim":false,"amp_level_trim_db":0,"drive_2x":false,"bpm":96,"tail_ms":0}` です。既定は Auto NAM オフ、GAIN 0 dB、Level trim オフ、NAM 1倍、Drive 1倍、120 BPM、余韻 0 ms です。`false` や `0` も明示した場合は指定として扱い、何も指定しなければ両方の項目を省略します。
 
 測定条件は `plan_result` や演奏中の設定には保存されません。承認後に `tone_stage` に渡すのは測定条件を付ける前の音色案です。送信時は既定条件で再測定します。
 

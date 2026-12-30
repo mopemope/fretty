@@ -21,7 +21,7 @@ There is one Delay. PRE and POST are alternatives. Drive acts before the NAM inp
 | Adjust an existing sound | In `tone_feedback`, `too_distorted` lowers the NAM IN setting and `too_clean` raises it. In `tone_shape`, `more_drive` raises the NAM IN setting and cuts bass. Pedal gain is `fx.drive.gain_db`. |
 | Add or replace FX | Use `tone_fx` on one confirmed plan. `tone_target` only previews suggestions. Guide and prepare do not insert the suggested FX. |
 | Edit a full Rig | Use [Library](rig.md) for Pitch, per-stage EQ and Mix, parallel branches, calibration and [Drive 2×](rig.md#drive-quality). Saved Rig files and tone plans have different formats. |
-| Check performance settings | MCP defaults to 48 kHz, 1× Drive and 120 BPM. See [measurement options](#measurement-options). Auto NAM is opt-in. Live gain knobs and built-in ambience are excluded. The AI tab builds a new Rig. F4 draft replacement can retain the draft's Drive quality and calibration. Check the actual playback settings separately. |
+| Check performance settings | MCP defaults to 48 kHz, 1× NAM, 1× Drive and 120 BPM. See [measurement options](#measurement-options). Auto NAM is opt-in. Live gain knobs and built-in ambience are excluded. The AI tab builds a new Rig. F4 draft replacement can retain the draft's Drive quality and calibration. Check the actual playback settings separately. |
 | Inspect stereo cancellation or late repeats | MCP reports overall correlation and mono RMS on the measured input. For frequency-specific mono loss use [Rig sound check](rig.md#offline-sound-check). For late repeats set `bpm` and `tail_ms`. To export audio use [DI render](rig.md#render-a-di-to-wav) on a saved Rig. |
 
 Restart the MCP host and the TUI with the same updated FretTTY build before sharing new FX plans. Older builds may reject them.
@@ -545,7 +545,11 @@ To measure the independent [Amp GAIN knob](amp.md#amp-gain), add `"amp_knob_db":
 
 A shared `edit_id` already includes uncompensated GAIN in IN. Repeating that GAIN doubles the adjustment and the combined IN can change the Auto NAM decision. Use the original `base` with `amp_knob_db` to measure them separately. Edits with nonzero level compensation cannot be shared.
 
-To compare Drive quality, measure the same plan result twice with `tone_evaluate`. Add `"drive_2x":true` next to `plans` on the second call. This uses the Rig's [2× Drive](rig.md#drive-quality) for every candidate, with the fixed delay compensated before measuring sections or DI windows. NAM stays at 1×. The setting alone does not enable the pedal.
+To compare Drive quality, measure the same plan result twice with `tone_evaluate`. Add `"drive_2x":true` next to `plans` on the second call. This uses the Rig's [2× Drive](rig.md#drive-quality) for every candidate, with the fixed delay compensated before measuring sections or DI windows. NAM defaults to 1× independently. The setting alone does not enable the pedal.
+
+To compare [NAM oversampling](architecture.md#nam-oversampling), repeat the same request with `nam_factor` set to 1, 2 or 4. Use a separate call for each factor. Every candidate uses that factor or reports a preparation failure. Offline evaluation has no automatic mode or live timing test. Check the applied factor separately during playback.
+
+With explicit `nam_factor`, `measurements[].oversample_delay_frames` gives the total fixed delay removed before measuring sections, DI windows and tails. For one NAM, both 2× and 4× add 48 frames at 48 kHz. Drive 2× adds another 48 frames. This is separate from the musical Delay tap (`delay_frames`). For example, add `"nam_factor":4,"drive_2x":true,"auto_nam":true,"amp_knob_db":3,"amp_level_trim":true` alongside `plans` to test these settings with 96 frames of compensation.
 
 For synced Delay add an integer `bpm` from 40 to 240. At 96 BPM, a dotted eighth (`1/8.`) lasts 22,500 frames at 48 kHz, or 468.75 ms. With explicit tempo, `measurements[].delay_frames` reports the effective tap for enabled delays. A fixed delay still uses `time_ms`. The input phrase, DI speed and live tempo stay unchanged.
 
@@ -561,13 +565,13 @@ Repeat options on each call to `tone_evaluate`, `tone_di_evaluate`, `tone_compar
 {
   "render": {"bpm": 96},
   "effective_render": {
-    "auto_nam": false, "amp_knob_db": 0, "amp_level_trim": false,
+    "nam_factor": 1, "auto_nam": false, "amp_knob_db": 0, "amp_level_trim": false,
     "amp_level_trim_db": 0, "drive_2x": false, "bpm": 96, "tail_ms": 0
   }
 }
 ```
 
-Omitted options default to Auto NAM off, GAIN at 0 dB, trim off, Drive 1×, 120 BPM and no tail. An explicit `false` or `0` counts as a request. With no options, both fields are absent and the response format is unchanged. Neither field belongs in `plan_result`.
+Omitted options default to Auto NAM off, GAIN at 0 dB, trim off, NAM 1×, Drive 1×, 120 BPM and no tail. An explicit `false` or `0` counts as a request. With no options, both fields are absent and the response format is unchanged. Neither field belongs in `plan_result`.
 
 Keep options outside plans and FX. Other tools, including matching and staging, use their own defaults. For approved staging send the original plan result without measurement options. Check playback settings independently. Measurements never change a live Rig.
 
