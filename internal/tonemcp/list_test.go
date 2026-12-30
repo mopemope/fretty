@@ -196,9 +196,6 @@ func TestLockedTools(t *testing.T) {
 		if ok {
 			choices := toneplan.LockChoices()
 			match := tool.Name == "tone_match" || tool.Name == "tone_di_match" || tool.Name == "tone_match_wav"
-			if match {
-				choices = toneplan.MatchLockChoices()
-			}
 			if (tool.Input["properties"].(object)["fit_amp"] != nil) != match || prop["uniqueItems"] != true || !reflect.DeepEqual(prop["items"].(object)["enum"], choices) {
 				t.Fatal(prop)
 			}
@@ -393,6 +390,32 @@ func TestForwardedStepValidation(t *testing.T) {
 			if _, _, _, _, err := plan.Settings(); err == nil {
 				t.Fatal(step)
 			}
+		}
+	}
+}
+
+func TestAmpAdjustmentDiscovery(t *testing.T) {
+	for _, tool := range sessionTools(Options{DI: true, Guitar: true, Profile: true, SelectedReference: true}) {
+		props := tool.Input["properties"].(object)
+		if tool.Name == "tone_profile" || tool.Name == "tone_guitar" {
+			props = props["suggest"].(object)["properties"].(object)
+		}
+		check := func(items object, names ...string) {
+			t.Helper()
+			for _, name := range names {
+				if !slices.Contains(items["enum"].([]string), name) {
+					t.Fatal(tool.Name, name)
+				}
+			}
+		}
+		if lock, ok := props["locked"].(object); ok {
+			check(lock["items"].(object), "amp_gain_db", "gain_db", "presence_db", "resonance_db", "drive")
+		}
+		switch tool.Name {
+		case "tone_refine":
+			check(props["field"].(object), "amp_gain_db", "gain_db", "presence_db", "resonance_db")
+		case "tone_feedback":
+			check(props["issues"].(object)["items"].(object), "too_much_amp_gain", "too_little_amp_gain", "too_much_presence", "too_little_presence", "too_much_resonance", "too_little_resonance")
 		}
 	}
 }

@@ -14,21 +14,7 @@ func LockChoices() []string {
 }
 
 func (l *Locks) UnmarshalJSON(data []byte) error {
-	return l.decode(data, LockChoices())
-}
-
-// Only matching can adjust independent amp controls.
-type matchLocks Locks
-
-func MatchLockChoices() []string {
-	return append(LockChoices(), "gain_db", "presence_db", "resonance_db")
-}
-
-func (l *matchLocks) UnmarshalJSON(data []byte) error {
-	return (*Locks)(l).decode(data, MatchLockChoices())
-}
-
-func (l *Locks) decode(data []byte, choices []string) error {
+	choices := LockChoices()
 	var names []string
 	if json.Unmarshal(data, &names) != nil || names == nil || len(names) > len(choices) {
 		return Invalid

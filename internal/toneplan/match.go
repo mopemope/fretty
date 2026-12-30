@@ -9,10 +9,10 @@ import (
 
 type matchRequest struct {
 	RenderSettings
-	FitAmp bool       `json:"fit_amp,omitzero"`
-	Locked matchLocks `json:"locked,omitempty"`
-	Base   PlanSpec   `json:"base"`
-	Target PlanSpec   `json:"target"`
+	FitAmp bool     `json:"fit_amp,omitzero"`
+	Locked Locks    `json:"locked,omitempty"`
+	Base   PlanSpec `json:"base"`
+	Target PlanSpec `json:"target"`
 }
 
 func (s RenderSettings) validFit(fitAmp bool) bool {
@@ -164,7 +164,7 @@ func (q matchRequest) fit(ctx context.Context, resolver *Resolver, dry []float32
 		step int
 	}{{standard, 3}, {standard, 1}, {extra, 3}, {extra, 1}} {
 		for _, axis := range pass.axes {
-			if Locks(q.Locked).conflict(axis.name) != "" {
+			if q.Locked.conflict(axis.name) != "" {
 				continue
 			}
 			if report.After.Distance < .01 {

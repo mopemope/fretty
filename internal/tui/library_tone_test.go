@@ -685,3 +685,29 @@ func TestToneWorkersUseDetachedCatalog(t *testing.T) {
 		t.Fatal("favorite toggles or busy state lost", s.Entries[0].Favorite, p.browser.busy)
 	}
 }
+
+func TestToneAmpRefinementLabels(t *testing.T) {
+	for _, tc := range []struct{ field, label string }{
+		{"gain_db", "Amp GAIN"}, {"presence_db", "Presence"}, {"resonance_db", "Resonance"},
+	} {
+		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		p, s := testLibrary(t)
+		a := toneplan.Search(s.Catalog, toneplan.Query{}).Assets[0].Ref
+		a.Role = "amp_cab"
+		base := toneplan.PlanSpec{Version: 1, Amp: a}
+		r := toneplan.Refine(s.Catalog, toneplan.Refinement{Base: &base, Field: tc.field, Deltas: []int{1}})
+		if r.Count != 2 {
+			t.Fatal(tc, r.Code)
+		}
+		result := toneplan.Evaluate(s.Catalog, r.Plans, true)
+		if result.Batch == "" {
+			t.Fatal(result.Code)
+		}
+		sendLibrary(&p, 'i')
+		finishTone(t, &p, tea.KeyF4)
+		text := strings.Join(p.browser.paths.text, "\n")
+		if !strings.Contains(text, "2 "+tc.label+" +1 dB (now +1 dB)") || strings.Contains(text, "NAM input +1") {
+			t.Fatal(text)
+		}
+	}
+}

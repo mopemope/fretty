@@ -12,7 +12,7 @@ import (
 type wavRequest struct {
 	RenderSettings
 	FitAmp      bool       `json:"fit_amp,omitzero"`
-	Locked      matchLocks `json:"locked,omitempty"`
+	Locked      Locks      `json:"locked,omitempty"`
 	Base        *PlanSpec  `json:"base"`
 	Bases       []PlanSpec `json:"bases"`
 	StartMS     int        `json:"start_ms"`

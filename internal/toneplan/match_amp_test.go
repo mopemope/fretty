@@ -92,7 +92,7 @@ func TestMatchAmpSnapshot(t *testing.T) {
 	p.GateDB = -90
 	v5 := p
 	v5.Version, v5.Controls = 5, &AmpControls{Presence: 3}
-	q := matchRequest{Base: v5, Target: p, FitAmp: true, Locked: matchLocks{"gain_db", "resonance_db", "amp_gain_db", "middle_db", "treble_db", "bass_db"}}
+	q := matchRequest{Base: v5, Target: p, FitAmp: true, Locked: Locks{"gain_db", "resonance_db", "amp_gain_db", "middle_db", "treble_db", "bass_db"}}
 	run := func() Result {
 		return q.search(t.Context(), &Resolver{Catalog: c}, evaluationRiff()[:24000], diWindows{}, Result{Version: 1, Code: "ok"})
 	}
@@ -140,7 +140,7 @@ func TestMatchAmpReplay(t *testing.T) {
 		}
 		q.Base = r.PlanResult.Plans[1]
 		q.FitAmp = false
-		q.Locked = matchLocks{"amp_gain_db", "bass_db", "middle_db", "treble_db"}
+		q.Locked = Locks{"amp_gain_db", "bass_db", "middle_db", "treble_db"}
 		replay := run(q)
 		if replay.Count != 1 || replay.Match.Before != r.Match.After || replay.Match.Renders != 2 {
 			t.Fatal("trial leaked across axes", r.Match, replay.Match)

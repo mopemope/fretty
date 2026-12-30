@@ -33,6 +33,9 @@ var feedbackRules = map[string]feedbackRule{
 	"buried": {"middle_db", 1}, "too_mid_forward": {"middle_db", -1},
 	"harsh": {"treble_db", -1}, "dull": {"treble_db", 1},
 	"too_distorted": {"amp_gain_db", -1}, "too_clean": {"amp_gain_db", 1},
+	"too_much_amp_gain": {"gain_db", -1}, "too_little_amp_gain": {"gain_db", 1},
+	"too_much_presence": {"presence_db", -1}, "too_little_presence": {"presence_db", 1},
+	"too_much_resonance": {"resonance_db", -1}, "too_little_resonance": {"resonance_db", 1},
 	"gate_cuts_tail": {"gate_threshold_db", -1}, "gate_leaks_noise": {"gate_threshold_db", 1},
 	"too_compressed": {"compressor.threshold_db", 1}, "too_dynamic": {"compressor.threshold_db", -1},
 	"too_much_drive": {"drive.gain_db", -1}, "too_little_drive": {"drive.gain_db", 1},
@@ -63,15 +66,16 @@ func (q feedbackRequest) valid() bool {
 	if !q.feedbackSource.valid() || len(q.Issues) < 1 || len(q.Issues) > MaxFeedbackIssues {
 		return false
 	}
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, issue := range q.Issues {
 		rule, ok := feedbackRules[issue]
-		if !ok || seen[rule.control] {
+		if !ok || seen[rule.control] != 0 {
 			return false
 		}
-		seen[rule.control] = true
+		seen[rule.control] = rule.direction
 	}
-	return true
+	// IN and GAIN both drive the same NAM. Clarify opposing requests.
+	return seen["amp_gain_db"]*seen["gain_db"] >= 0
 }
 
 // FeedbackChange reports the original setting and the new values in variant order.
@@ -116,6 +120,9 @@ func (r feedbackRule) adjust(v *ToneSettings, amount int) (before, after float32
 		}
 		*p = next
 		return old, next, adjusted
+	}
+	if field, limit, _ := v.Controls.knob(r.control); field != nil {
+		return adjustInt(field, -limit, limit)
 	}
 	switch r.control {
 	case "bass_db":
