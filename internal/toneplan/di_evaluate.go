@@ -75,22 +75,22 @@ func measureTakeWithMeter(out stereo, w diWindows, meter *levelMeter) (Measureme
 }
 
 func (q diRequest) evaluate(ctx context.Context, dry []float32, w diWindows, r Result) Result {
-	_, c, err := catalog(ctx, "")
+	cfg, c, err := catalog(ctx, "")
 	if err != nil {
 		return Failure(err)
 	}
-	return q.compare(ctx, c, dry, w, r)
+	return q.compare(ctx, &Resolver{Catalog: c, autoNAMDBu: cfg.Audio.AutoNAMDBu}, dry, w, r)
 }
 
-func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float32, w diWindows, r Result) Result {
-	if !confirmedRoles(c, q.Plans) {
+func (q diRequest) compare(ctx context.Context, resolver *Resolver, dry []float32, w diWindows, r Result) Result {
+	if !confirmedRoles(resolver.Catalog, q.Plans) {
 		return Failure(Unknown)
 	}
-	resolved, presets := (&Resolver{Catalog: c}).resolvePlans(ctx, q.Plans)
+	resolved, presets := resolver.resolvePlans(ctx, q.Plans)
 	if resolved.Code != "ok" {
 		return resolved
 	}
-	opts := r.beginMeasurement(q.RenderSettings)
+	opts := r.beginMeasurement(q.RenderSettings, resolver.autoNAMDBu)
 	r.Hints = append(r.Hints, resolved.Hints...)
 	var outputs []stereo
 	if q.feedback {
@@ -140,7 +140,7 @@ func confirmedRoles(c *library.Catalog, plans []PlanSpec) bool {
 	return true
 }
 
-func (opts EffectiveRender) renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64, stereo) {
+func (opts renderContext) renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64, stereo) {
 	m := Measurement{Code: "prepare_failed"}
 	var bands [3]float64
 	if ready, err := opts.prepare(p); err == nil {
@@ -155,6 +155,7 @@ func (opts EffectiveRender) renderTake(ctx context.Context, p config.Preset, dry
 			if opts.tailFrames() > 0 && m.Code != "non_finite" {
 				m.finishTail(ctx, ready.Mono, p.Rig.FX.Delay, meter, stereo{out[0][n:], out[1][n:]})
 			}
+			opts.describe(&m, ready.Mono)
 			return m, bands, out
 		}
 	}

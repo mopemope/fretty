@@ -75,7 +75,7 @@ func TestFXRoundTrip(t *testing.T) {
 	if fit.PlanResult == nil || fit.PlanResult.Plans[0].effects() != f {
 		t.Fatal(fit)
 	}
-	di := (diRequest{Mode: "settings", Plans: r.Plans}).compare(t.Context(), c, evaluationRiff(), diWindows{}, Result{Version: 1, Code: "ok"})
+	di := (diRequest{Mode: "settings", Plans: r.Plans}).compare(t.Context(), &Resolver{Catalog: c}, evaluationRiff(), diWindows{}, Result{Version: 1, Code: "ok"})
 	if di.Count != 2 || di.Measurements[1].Settings.FX != f || di.Measurements[0].Left == di.Measurements[1].Left {
 		t.Fatal(di)
 	}

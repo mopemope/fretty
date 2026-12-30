@@ -172,7 +172,7 @@ AI は `tone_guitar` で選択中のギターを確認します。目標の音�
 
 名前の判定は日英の単語単位です。提案は聴き比べの出発点です。モデルの仕様や配線を断定せず、判別できない場合は名前を会話に使い、追加情報を確認します。固定したつまみや対象帯域の目標に反する変更は見送ります。測定後に他の帯域も確認し、目標とは逆に動いた場合は転送用の案を返しません。[呼び出し例と戻り値](tone.md#my-guitar)も参照してください。
 
-**Auto NAM の注意表示**　`amp_gain_db` は先頭段の NAM IN です。本体の Amp Gain ノブや Level trim とは別です。IN が 0 dB のときだけ[自動入力補正](../README.md#optional-live-guitar-processing)が働くことがあります。0 dB とそれ以外の候補を比べる場合は `hints` に注意が出ます。補正が実際に有効かどうかは、選択 DI を使っても MCP の測定には反映されません。
+**Auto NAM の注意表示**　`amp_gain_db` は先頭段の NAM IN です。本体の Amp Gain ノブや Level trim とは別です。IN が 0 dB のときだけ[自動入力補正](../README.md#optional-live-guitar-processing)が働くことがあります。0 dB とそれ以外の候補を比べる場合は `hints` に注意が出ます。[測定条件](#測定条件を指定する)に `auto_nam` を指定すると補正の適用結果を確認できます。
 
 例えば 0 dB のときに −4 dB の補正が効いていると、IN を −1 dB に変えた時点で補正が外れ、実効入力は 3 dB 上がります。演奏前にミュートした状態で補正表示を確認してください。IN を固定したいときは調整ごとに `"locked":["amp_gain_db"]` を指定します。
 
@@ -372,6 +372,10 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 ### 測定条件を指定する
 
+合成リフや選択 DI で自動入力補正を試すには、`plans` と同じ階層に `"auto_nam":true` を追加します。ローカルの `audio.auto_nam_dbu` を使うので、録音時と入力ゲインが一致する場合に指定してください。DI のピークから基準値は推定できません。機器の基準値を直接送る必要はありません。モデルの基準値と適用された補正量が分かると、機器の基準値は逆算できます。
+
+`effective_render.auto_nam` が有効でも、補正は候補ごとに変わります。`measurements[].input_trim` で適用状況、`auto_nam_db` で補正量を確認します。機器が 0 dBu、モデルが 4 dBu、IN が 0 dB なら −4 dB です。手動 IN、基準値の欠落、モデル側の範囲外の値、+12 dB の上限超過では補正は 0 dB です。機器側の基準値が −40〜+40 dBu の範囲外なら `config_error` となり測定できません。補正が適用されて差がゼロなら Auto と表示します。
+
 > 同じ案を Drive の通常処理と2倍処理で測って。音量と音色の変化を分けて教えて。まだ送らないで。
 
 `tone_evaluate` で同じ案を2回測り、2回目は `plans` と同じ階層に `"drive_2x":true` を追加します。全候補で [Drive の2倍処理](rig.md#drive-quality) による固定遅延を補正します。NAM は1倍のままで、Drive がオフの案はオフのままです。
@@ -386,7 +390,7 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 `tone_di_evaluate`、`tone_compare`、`tone_feedback` でも同様に指定できます。`tone_guitar` と `tone_profile` では `suggest` 内に指定します。条件は毎回渡してください。
 
-測定結果の `render` には指定した条件だけが、`effective_render` には全候補の測定に使った条件が既定値を含めて入ります。例えば `"bpm":96` だけを指定すると、`effective_render` は `{"drive_2x":false,"bpm":96,"tail_ms":0}` です。既定は Drive 1倍、120 BPM、余韻 0 ms です。`false` や `0` も明示した場合は指定として扱い、何も指定しなければ両方の項目を省略します。
+測定結果の `render` には指定した条件だけが、`effective_render` には全候補の測定に使った条件が既定値を含めて入ります。例えば `"bpm":96` だけを指定すると、`effective_render` は `{"auto_nam":false,"drive_2x":false,"bpm":96,"tail_ms":0}` です。既定は Auto NAM オフ、Drive 1倍、120 BPM、余韻 0 ms です。`false` や `0` も明示した場合は指定として扱い、何も指定しなければ両方の項目を省略します。
 
 測定条件は `plan_result` や演奏中の設定には保存されません。承認後に `tone_stage` に渡すのは測定条件を付ける前の音色案です。送信時は既定条件で再測定します。
 
@@ -394,7 +398,7 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 MCP の音色案は NAM 1段と必要な Cab、任意の Room / Reverb IR を直列につなぎます。Gate → Compressor → Drive → PRE Delay → NAM と IR → Chorus → POST Delay → Tremolo → 最終 EQ の順です。Delay は PRE と POST のどちらか一方です。
 
-測定は 48 kHz、既定では Drive も NAM も1倍で、実機のトリムや内蔵 Room は含みません。[Drive 2倍処理](rig.md#drive-quality)、Pitch、段ごとの EQ・Mix、並列接続やキャリブレーションは Rig 側で設定します。AI タブは新しい Rig を組み、Library の F4 は下書きの Drive 2倍設定を引き継ぎます。帯域ごとのモノ化による減衰は保存した Rig の [音声検査](rig.md#offline-sound-check)で確認できます。余韻を含む音声を書き出すには [DI レンダリング](rig.md#render-a-di-to-wav)を使います。
+測定は 48 kHz、既定では Drive も NAM も1倍で、演奏時の入出力ノブや内蔵 Room は含みません。[Drive 2倍処理](rig.md#drive-quality)、Pitch、段ごとの EQ・Mix、並列接続やキャリブレーションは Rig 側で設定します。AI タブは新しい Rig を組み、Library の F4 は下書きの Drive 2倍設定を引き継ぎます。帯域ごとのモノ化による減衰は保存した Rig の [音声検査](rig.md#offline-sound-check)で確認できます。余韻を含む音声を書き出すには [DI レンダリング](rig.md#render-a-di-to-wav)を使います。
 
 ### 別々に作った案を聴き比べる前に
 

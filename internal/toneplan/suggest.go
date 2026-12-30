@@ -85,11 +85,11 @@ func (q toneSuggestion) evaluate(ctx context.Context, base PlanSpec, original, n
 			return di.evaluate(ctx, dry, w, input)
 		})
 	}
-	_, c, err := catalog(ctx, "")
+	cfg, c, err := catalog(ctx, "")
 	if err != nil && err != NoMatch {
 		return Failure(err)
 	}
-	return (&Resolver{Catalog: c}).evaluateWith(ctx, plans, q.RenderSettings)
+	return (&Resolver{Catalog: c, autoNAMDBu: cfg.Audio.AutoNAMDBu}).evaluateWith(ctx, plans, q.RenderSettings)
 }
 
 // Rank eligible bands by the excess of supporting over opposing votes.

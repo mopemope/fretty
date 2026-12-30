@@ -21,7 +21,7 @@ There is one Delay. PRE and POST are alternatives. Drive acts before the NAM inp
 | Adjust an existing sound | In `tone_feedback`, `too_distorted` lowers the NAM IN setting and `too_clean` raises it. In `tone_shape`, `more_drive` raises the NAM IN setting and cuts bass. Pedal gain is `fx.drive.gain_db`. |
 | Add or replace FX | Use `tone_fx` on one confirmed plan. `tone_target` only previews suggestions. Guide and prepare do not insert the suggested FX. |
 | Edit a full Rig | Use [Library](rig.md) for Pitch, per-stage EQ and Mix, parallel branches, calibration and [Drive 2×](rig.md#drive-quality). Saved Rig files and tone plans have different formats. |
-| Check performance settings | MCP defaults to 48 kHz, 1× Drive and 120 BPM. See [measurement options](#measurement-options). It excludes live trims and built-in ambience. The AI tab builds a new Rig. F4 draft replacement can retain the draft's Drive quality and calibration. Check the actual playback settings separately. |
+| Check performance settings | MCP defaults to 48 kHz, 1× Drive and 120 BPM. See [measurement options](#measurement-options). Auto NAM is opt-in. Live gain knobs and built-in ambience are excluded. The AI tab builds a new Rig. F4 draft replacement can retain the draft's Drive quality and calibration. Check the actual playback settings separately. |
 | Inspect stereo cancellation or late repeats | MCP reports overall correlation and mono RMS on the measured input. For frequency-specific mono loss use [Rig sound check](rig.md#offline-sound-check). For late repeats set `bpm` and `tail_ms`. To export audio use [DI render](rig.md#render-a-di-to-wav) on a saved Rig. |
 
 Restart the MCP host and the TUI with the same updated FretTTY build before sharing new FX plans. Older builds may reject them.
@@ -529,13 +529,17 @@ For example, this is one complete `fx` object or one element of `variants`.
 
 ## NAM input and Auto trim
 
-`amp_gain_db` sets first-stage NAM IN. The independent Amp Gain knob and its Level trim work separately. Only IN at 0 dB allows [Auto NAM trim](../README.md#optional-live-guitar-processing). A nonzero value overrides it. Offline tone measurements exclude this correction, even on selected DI.
+`amp_gain_db` sets first-stage NAM IN. The independent Amp Gain knob and its Level trim work separately. Only IN at 0 dB allows [Auto NAM trim](../README.md#optional-live-guitar-processing). A nonzero value overrides it. Offline tone measurements skip it unless you request `auto_nam`.
 
 When final IN values include both zero and nonzero settings, check `hints` for the Auto NAM warning. It flags a possible change of trim mode without assuming that calibration is available. For example, if 0 dB IN applies −4 dB of automatic trim, choosing −1 dB IN actually raises effective input by 3 dB. Check the trim while muted before playing. Use `"locked":["amp_gain_db"]` on adjustments to preserve IN.
 
 Forward a plan response unchanged, including its generated hint when present. Evaluation and staging recheck the settings even if the hint was omitted. Keep both the MCP server and CLI up to date when forwarding responses between them.
 
 ## Measurement options
+
+Add `"auto_nam":true` alongside `plans` to use the local `audio.auto_nam_dbu` reference for a synthetic riff or selected DI. Use this only when the reference matches the interface gain used to record the input. Never infer it from a DI peak or send a device value in the request.
+
+`effective_render.auto_nam` enables the check. For each candidate read `measurements[].input_trim` for the amp's decision and `auto_nam_db` for the applied correction. For example, a 0 dBu device and a 4 dBu model yield −4 dB at 0 dB IN. Manual IN, a missing reference, an out-of-range model reference or a boost over +12 dB leaves the correction at zero. A device value outside −40 to +40 dBu prevents measurement (`config_error`). An applied 0 dB trim is labeled Auto. The reported correction and a known model reference can reveal the device reference. Check clipping again after calibration.
 
 To compare Drive quality, measure the same plan result twice with `tone_evaluate`. Add `"drive_2x":true` next to `plans` on the second call. This uses the Rig's [2× Drive](rig.md#drive-quality) for every candidate, with the fixed delay compensated before measuring sections or DI windows. NAM stays at 1×. The setting alone does not enable the pedal.
 
@@ -552,11 +556,11 @@ Repeat options on each call to `tone_evaluate`, `tone_di_evaluate`, `tone_compar
 ```json
 {
   "render": {"bpm": 96},
-  "effective_render": {"drive_2x": false, "bpm": 96, "tail_ms": 0}
+  "effective_render": {"auto_nam": false, "drive_2x": false, "bpm": 96, "tail_ms": 0}
 }
 ```
 
-Omitted options default to Drive 1×, 120 BPM and no tail. An explicit `false` or `0` counts as a request. With no options, both fields are absent and the response format is unchanged. Neither field belongs in `plan_result`.
+Omitted options default to Auto NAM off, Drive 1×, 120 BPM and no tail. An explicit `false` or `0` counts as a request. With no options, both fields are absent and the response format is unchanged. Neither field belongs in `plan_result`.
 
 Keep options outside plans and FX. Other tools, including matching and staging, use their own defaults. For approved staging send the original plan result without measurement options. Check playback settings independently. Measurements never change a live Rig.
 
@@ -572,7 +576,7 @@ Each other usable measurement reports `vs_reference` when the reference is usabl
 
 `tone evaluate`, `rig check --sound` and [Rig comparison](rig.md#compare-rigs-and-nam-oversampling) use the stereo measurement methods in [ITU-R BS.1770-5](https://www.itu.int/rec/R-REC-BS.1770-5-202311-I). The offline meter uses 48 kHz K-weighting and overlapping 400 ms blocks with absolute and relative gates. For shorter or gated-out signals, integrated loudness and the comparison trim are unavailable. JSON omits `integrated_lufs` in that case. `true_peak` is linear amplitude, the larger of the sample peak and the four-phase interpolated peak across both channels. Tone JSON keeps the linear value. Rig sound reports also show dBTP. The meter's interpolation is independent of NAM oversampling. The existing `audition_db` remains RMS-based.
 
-Tone evaluation uses the same four-second [extended phrase](playing.md#compare) for every candidate. Re-evaluate old candidates before comparing figures across versions. The offline plan uses its own gain settings and excludes live device trim and the built-in room. `audition_db` suggests attenuation only and never changes a saved Rig.
+Tone evaluation uses the same four-second [extended phrase](playing.md#compare) for every candidate. Re-evaluate old candidates before comparing figures across versions. The offline plan uses its own gain settings and excludes live gain knobs and the built-in room. `audition_db` suggests attenuation only and never changes a saved Rig.
 
 Each `sections` entry reports RMS for the whole section and its first and last 50 ms. `mean_lr` gives signed left and right means. `ac_rms` excludes each channel's mean. `band_rms` gives approximate low, mid and high levels from complementary one-pole filters at 250 Hz and 3 kHz. The filters overlap and continue across sections. Levels combine channel energies. Use the overall `correlation` and `mono_rms` to check the [mono fold-down](rig.md#offline-sound-check).
 

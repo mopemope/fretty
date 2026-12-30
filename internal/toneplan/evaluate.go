@@ -20,6 +20,8 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
+	InputTrim    string        `json:"input_trim,omitempty"`
+	AutoNAMDB    *float64      `json:"auto_nam_db,omitempty"`
 	DelayFrames  int           `json:"delay_frames,omitzero"`
 	TargetCheck  *TargetCheck  `json:"target_check,omitempty"`
 	IdenticalTo  int           `json:"identical_to,omitzero"`
@@ -159,7 +161,7 @@ func (r *Result) warnMeasurements(ref int) {
 	}
 }
 
-func (opts EffectiveRender) render(ctx context.Context, p config.Preset, capture stereo) Measurement {
+func (opts renderContext) render(ctx context.Context, p config.Preset, capture stereo) Measurement {
 	ready, err := opts.prepare(p)
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
@@ -182,6 +184,7 @@ func (opts EffectiveRender) render(ctx context.Context, p config.Preset, capture
 		}
 		row.finishTail(ctx, m, p.Rig.FX.Delay, meter, tail)
 	}
+	opts.describe(&row, m)
 	return row
 }
 
@@ -291,7 +294,7 @@ func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, request R
 	if !validComparison(r.Plans) {
 		return Failure(Invalid)
 	}
-	opts := r.beginMeasurement(request)
+	opts := r.beginMeasurement(request, a.autoNAMDBu)
 	comparable := false
 	// At most three four-second phrases plus bounded tails. Compare actual samples,
 	// never rounded levels, and retain no audio beyond this evaluation.

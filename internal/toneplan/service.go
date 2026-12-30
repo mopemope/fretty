@@ -131,15 +131,16 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	if err != nil && (err != NoMatch || operation == "search") {
 		return Failure(err)
 	}
+	resolver := &Resolver{Catalog: c, autoNAMDBu: cfg.Audio.AutoNAMDBu}
 	switch operation {
 	case "fx":
 		return fx.plans(ctx, c)
 	case "feedback":
 		return feedback.run(func(plans []PlanSpec) Result {
-			return (&Resolver{Catalog: c}).evaluateWith(ctx, plans, feedback.RenderSettings)
+			return resolver.evaluateWith(ctx, plans, feedback.RenderSettings)
 		})
 	case "compare":
-		return comparison.compare(ctx, &Resolver{Catalog: c})
+		return comparison.compare(ctx, resolver)
 	case "search":
 		return SearchLocal(c, q, cfg.Audio)
 	case "plan":
@@ -147,7 +148,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	case "refine", "shape":
 		return refinement.variants(ctx, c, operation == "shape")
 	default:
-		return (&Resolver{Catalog: c}).evaluateWith(ctx, evaluation.Plans, evaluation.RenderSettings)
+		return resolver.evaluateWith(ctx, evaluation.Plans, evaluation.RenderSettings)
 	}
 }
 
