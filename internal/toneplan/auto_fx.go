@@ -20,12 +20,12 @@ type FXChange struct {
 	RoomMix float32 `json:"room_mix,omitzero"`
 }
 
-const fxLabels = "Use delay, chorus, compressor and at most one of room or reverb. For other effects discuss manual settings."
+const fxLabels = "Use drive, tremolo, delay, chorus, compressor and at most one of room or reverb. For other effects discuss manual settings."
 
 // Only structured traits and exact effect labels drive the presets.
 // The host interprets names and sections. No equipment attribution here.
 func (t Target) suggestFX() (*FXSuggestion, string) {
-	var delay, chorus, comp bool
+	var delay, chorus, comp, drive, tremolo bool
 	s := new(FXSuggestion)
 	if len(t.Effects) == 0 {
 		switch {
@@ -50,6 +50,10 @@ func (t Target) suggestFX() (*FXSuggestion, string) {
 	}
 	for _, label := range t.Effects {
 		switch strings.ToLower(label) {
+		case "drive", "overdrive", "ドライブ", "オーバードライブ":
+			drive = true
+		case "tremolo", "トレモロ":
+			tremolo = true
 		case "delay", "echo", "ディレイ", "エコー":
 			delay = true
 		case "chorus", "コーラス":
@@ -75,6 +79,24 @@ func (t Target) suggestFX() (*FXSuggestion, string) {
 		}
 	}
 	a, b := &s.Subtle, &s.Stronger
+	if drive {
+		// Offset gain on the wet path. Different captures still need metering.
+		d := dsp.Drive{Enabled: true, GainDB: 6, LevelDB: -6, ToneHz: 5500, Mix: 45}
+		if t.Treble == "smooth" {
+			d.ToneHz = 3800
+		}
+		if t.Bass == "tight" {
+			d.TightHz = 100
+		}
+		a.Drive, b.Drive = d, d
+		b.Drive.GainDB, b.Drive.LevelDB, b.Drive.Mix = 12, -12, 70
+		s.Reason += " Compare light and stronger soft clipping before the amp. Check the level separately."
+	}
+	if tremolo {
+		a.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4, Depth: 15}
+		b.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4, Depth: 35, Shape: 20}
+		s.Reason += " A deeper shared envelope makes both channels pulse more strongly."
+	}
 	if comp {
 		c := dsp.Compressor{Enabled: true, Threshold: -22, Ratio: 2, Attack: 12, Release: 130, Smooth: true}
 		switch t.Attack {
@@ -134,6 +156,12 @@ func (t Target) suggestFX() (*FXSuggestion, string) {
 }
 
 func (x FXChange) apply(base Effects, room *Ref) Effects {
+	if x.Drive.Enabled {
+		base.Drive = x.Drive
+	}
+	if x.Tremolo.Enabled {
+		base.Tremolo = x.Tremolo
+	}
 	if x.Compressor.Enabled {
 		base.Compressor = x.Compressor
 	}

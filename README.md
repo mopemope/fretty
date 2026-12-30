@@ -136,7 +136,7 @@ Start with the [command guide](docs/commands.md) to choose between silent editin
 | Switch sounds during a set | With a [live Rig and Library](docs/rig.md#files-and-playback), use **F6** for [Show](docs/performance.md), **F7–F9** for scenes and **Ctrl+←/→** for songs. |
 | Check or move a Show offline | [`fretty show check --all`](docs/performance.md#check-every-saved-reference) · [Transfer a Show and Rig slots](docs/performance.md#transfer-a-show) |
 | Compare amps on your own playing | [Select a private DI for MCP](docs/tone.md#compare-on-my-playing) |
-| Plan a tone with AI | [AI and MCP](docs/tone.md) · [OpenCode 日本語ガイド](docs/opencode-ja.md) |
+| Plan a tone with AI | [AI and MCP](docs/tone.md) · [Supported signal path and limits](docs/tone.md#what-a-tone-plan-can-reproduce) · [OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | Investigate performance or contribute | [Diagnostics and benchmarks](docs/bench.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) |
 
 AI tools are optional. The default tools are silent and read-only. Model metadata may reach the host.

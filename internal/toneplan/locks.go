@@ -10,7 +10,7 @@ import (
 type Locks []string
 
 func LockChoices() []string {
-	return append(RefineFields(), "compressor", "chorus", "delay", "room")
+	return append(RefineFields(), "drive", "tremolo", "compressor", "chorus", "delay", "room")
 }
 
 func (l *Locks) UnmarshalJSON(data []byte) error {
@@ -56,6 +56,10 @@ func (l Locks) preserve(original Effects, next *Effects) string {
 	for _, name := range l {
 		before := *next
 		switch name {
+		case "drive":
+			next.Drive = original.Drive
+		case "tremolo":
+			next.Tremolo = original.Tremolo
 		case "compressor":
 			next.Compressor = original.Compressor
 		case "delay":

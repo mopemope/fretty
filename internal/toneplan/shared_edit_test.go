@@ -22,6 +22,8 @@ func TestFeedbackEdit(t *testing.T) {
 	current.Master.Middle = 3
 	current.Blocks[0].InDB = -4
 	current.Blocks[0].AmpGain.DB = 2
+	current.FX.Drive = dsp.Drive{Enabled: true, GainDB: 8, LevelDB: -9, Mix: 60, ToneHz: 4600, TightHz: 100}
+	current.FX.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4, Depth: 30, Shape: 20}
 	current.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 240, Mix: .18}
 	id, err := ShareEdit(base, e, current)
 	if err != nil {
@@ -33,7 +35,7 @@ func TestFeedbackEdit(t *testing.T) {
 		t.Fatal(r)
 	}
 	for i, p := range r.PlanResult.Plans {
-		if p.Middle != 3 || p.Treble != -i || p.Gain != -2 || p.FX == nil || p.FX.Delay != current.FX.Delay {
+		if p.Middle != 3 || p.Treble != -i || p.Gain != -2 || p.FX == nil || p.FX.FX != current.FX {
 			t.Fatal(p)
 		}
 	}

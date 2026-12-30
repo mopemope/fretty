@@ -34,6 +34,9 @@ var feedbackRules = map[string]feedbackRule{
 	"too_distorted": {"amp_gain_db", -1}, "too_clean": {"amp_gain_db", 1},
 	"gate_cuts_tail": {"gate_threshold_db", -1}, "gate_leaks_noise": {"gate_threshold_db", 1},
 	"too_compressed": {"compressor.threshold_db", 1}, "too_dynamic": {"compressor.threshold_db", -1},
+	"too_much_drive": {"drive.gain_db", -1}, "too_little_drive": {"drive.gain_db", 1},
+	"drive_too_bright": {"drive.tone_hz", -1}, "drive_too_dark": {"drive.tone_hz", 1},
+	"too_much_tremolo": {"tremolo.depth_percent", -1}, "too_little_tremolo": {"tremolo.depth_percent", 1},
 	"too_much_delay": {"delay.mix", -1}, "too_little_delay": {"delay.mix", 1},
 	"too_much_chorus": {"chorus.mix", -1}, "too_little_chorus": {"chorus.mix", 1},
 	"too_much_room": {"room.mix", -1}, "too_little_room": {"room.mix", 1},
@@ -87,7 +90,7 @@ const (
 // disabled effect on, remove one, or turn Gate off by crossing zero.
 func (r feedbackRule) adjust(v *ToneSettings, amount int) (before, after float32, status adjustmentStatus) {
 	step := r.direction * amount
-	db := func(p *int, low, high int) (float32, float32, adjustmentStatus) {
+	adjustInt := func(p *int, low, high int) (float32, float32, adjustmentStatus) {
 		old := *p
 		if old+step < low || old+step > high {
 			return 0, 0, limited
@@ -112,24 +115,39 @@ func (r feedbackRule) adjust(v *ToneSettings, amount int) (before, after float32
 	}
 	switch r.control {
 	case "bass_db":
-		return db(&v.Bass, -15, 15)
+		return adjustInt(&v.Bass, -15, 15)
 	case "middle_db":
-		return db(&v.Middle, -15, 15)
+		return adjustInt(&v.Middle, -15, 15)
 	case "treble_db":
-		return db(&v.Treble, -15, 15)
+		return adjustInt(&v.Treble, -15, 15)
 	case "amp_gain_db":
-		return db(&v.Gain, dsp.MinGainDB, dsp.MaxGainDB)
+		return adjustInt(&v.Gain, dsp.MinGainDB, dsp.MaxGainDB)
 	case "gate_threshold_db":
 		if v.Gate == 0 {
 			return 0, 0, inactive
 		}
-		return db(&v.Gate, -100, -1)
+		return adjustInt(&v.Gate, -100, -1)
 	case "compressor.threshold_db":
 		if !v.FX.Compressor.Enabled || v.FX.Compressor.Ratio == 1 {
 			return 0, 0, inactive
 		}
 		step *= 2
-		return db(&v.FX.Compressor.Threshold, dsp.MinCompressorThresholdDB, 0)
+		return adjustInt(&v.FX.Compressor.Threshold, dsp.MinCompressorThresholdDB, 0)
+	case "drive.gain_db", "drive.tone_hz":
+		if !v.FX.Drive.Enabled {
+			return 0, 0, inactive
+		}
+		if r.control == "drive.gain_db" {
+			return adjustInt(&v.FX.Drive.GainDB, 0, 30)
+		}
+		step *= 500
+		return adjustInt(&v.FX.Drive.ToneHz, 500, 16000)
+	case "tremolo.depth_percent":
+		if !v.FX.Tremolo.Enabled {
+			return 0, 0, inactive
+		}
+		step *= 5
+		return adjustInt(&v.FX.Tremolo.Depth, 1, 100)
 	case "delay.mix":
 		return mix(&v.FX.Delay.Mix)
 	case "chorus.mix":
