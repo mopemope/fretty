@@ -286,11 +286,15 @@ func TestMCPParity(t *testing.T) {
 	for _, op := range []string{"match", "fx"} {
 		request := func(plan string) string {
 			if op == "match" {
-				return fmt.Sprintf(`{"base":%s,"target":%s}`, plan, wet)
+				return fmt.Sprintf(`{"base":%s,"target":%s,"nam_factor":2,"drive_2x":true}`, plan, wet)
 			}
 			return fmt.Sprintf(`{"base":%s,"variants":[{}]}`, plan)
 		}
-		if r := compare(op, request(string(wet))); r.Code != "ok" {
+		r := compare(op, request(string(wet)))
+		if op == "match" && (r.EffectiveRender == nil || r.EffectiveRender.NAMFactor != 2 || r.Match == nil || r.Match.AfterRender.OversampleDelayFrames == nil || *r.Match.AfterRender.OversampleDelayFrames != 96) {
+			t.Fatal(r.Code, r.Match)
+		}
+		if r.Code != "ok" {
 			t.Fatal(op, r.Code)
 		}
 		for _, bad := range []string{`"tight_hz":59`, `"unknown_hz":100`} {

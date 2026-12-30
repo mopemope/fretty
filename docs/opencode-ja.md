@@ -30,7 +30,7 @@ opencode
 
 `fretty` が `connected` になれば接続完了です。一覧が空なら、同じディレクトリで起動した OpenCode 内で `/mcps` を開いて確認します。設定やバイナリを更新した場合は再接続してください。
 
-有効なツールは `tools/list` で一度に取得できます。FX の各項目と範囲は `tone_plan` と `tone_fx` の `variants` で確認します。評価・マッチング・送信では FX の項目を省略表示しますが、提案された音色案はそのまま渡します。`tone_fx` の `base` には元の案を1つ、ギターや好みに応じた提案の `target` には `tone_target` が返した目標を使います。省略表示された項目もサーバー側で検証します。
+有効なツールは `tools/list` で一度に取得できます。FX の各項目と範囲は `tone_plan` と `tone_fx` の `variants` で確認します。評価・マッチング・送信では FX の項目を省略表示しますが、提案された音色案はそのまま渡します。`tone_fx` の `base` には元の案を1つ、FX・ギター・好みに応じた提案の `target` には `tone_target` が返した目標を使います。省略表示された項目もサーバー側で検証します。
 
 手動で設定する場合は、プロジェクトの `opencode.json` に次の項目を追加します。既存の設定は残し、実行ファイルのパスは手順1の結果に置き換えてください。
 
@@ -218,6 +218,10 @@ AI と共有する場合は起動引数を `["mcp","--stdio","--allow-profile"]`
 
 `match-tone` からも開始できます。基準と目標にはライブラリ内の音色案を指定します。既定は同じ合成 DI での比較です。自分の演奏を使うには `--allow-di` を有効にし、録音を選んで「選択した DI で tone_di_match を使って」と伝えます。差は候補から目標を引いた値で、音量差は評価から除きます。改善がなければ元の案だけを返します。[入力例と評価方法](tone.md#tone-matching)も参照してください。
 
+`tone_match`、`tone_di_match`、`tone_match_wav` は `base` と同じ階層に[測定条件](#測定条件を指定する)を指定できます。例は `"auto_nam":true,"amp_knob_db":3,"amp_level_trim":true,"nam_factor":2` です。基準案・目標案・探索中の全候補を同じ条件で測り、IN ごとに Auto NAM を判定します。参照 WAV は録音のまま比較します。音色の距離は演奏区間で計算し、指定した余韻でクリップした候補も除外します。
+
+共通条件は `effective_render`、補正量・遅延・余韻は `match` 内の `before_render`、`after_render`、`target_render` に必要に応じて表示されます。複数の基準案では `wav_matches[].match` を確認します。録音の目標には `target_render` は付きません。再評価では条件を付け直し、承認後の送信には `plan_result` だけを渡してください。
+
 ### 参照 WAV に近づける
 
 利用権限のあるギター単独の WAV を用意します。48 kHz、モノラルまたはステレオ、0.25〜30 秒、PCM16・PCM24・float32 に対応しています。
@@ -384,7 +388,7 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 `tone_evaluate` で同じ案を2回測り、2回目は `plans` と同じ階層に `"drive_2x":true` を追加します。全候補で [Drive の2倍処理](rig.md#drive-quality) による固定遅延を補正します。NAM は別に指定しなければ1倍で、Drive がオフの案はオフのままです。
 
-[NAM のオーバーサンプリング](architecture.md#nam-oversampling) は `nam_factor` に 1、2、4 のいずれかを指定します。同じ案を倍率ごとに別の呼び出しで測ります。指定倍率で準備できなければその候補は `prepare_failed` になります。オフライン測定では自動選択や実機の負荷判定を行いません。演奏時に適用された倍率は本体で確認してください。
+[NAM のオーバーサンプリング](architecture.md#nam-oversampling) は `nam_factor` に 1、2、4 のいずれかを指定します。同じ案を倍率ごとに別の呼び出しで測ります。指定倍率で処理を準備できない場合、倍率を落とさず、評価の `measurements[]` には `prepare_failed` が出ます。マッチングでは基準案・目標案の測定失敗は `no_comparable_audio`、探索中の準備失敗は `invalid_rig` となり、その組み合わせの案は返しません。オフライン測定では自動選択や実機の負荷判定を行いません。演奏時に適用された倍率は本体で確認してください。
 
 `nam_factor` 指定時の `measurements[].oversample_delay_frames` は演奏区間・DI・余韻の測定前に補正した固定遅延です。NAM 2倍・4倍はどちらも 48 フレーム、Drive 2倍を併用すると合計 96 フレームです。Delay の音楽的な遅延 `delay_frames` とは別です。例えば `plans` と同じ階層に `"nam_factor":4,"drive_2x":true,"auto_nam":true,"amp_knob_db":3,"amp_level_trim":true` を加えて組み合わせを試せます。
 

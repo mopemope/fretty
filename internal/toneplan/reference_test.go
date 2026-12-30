@@ -73,7 +73,7 @@ func TestReferenceMatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := ref.search(t.Context(), c, base, nil)
+		r := ref.search(t.Context(), &Resolver{Catalog: c}, matchRequest{Base: base})
 		// Float32 round-trip and deterministic preparation must recover the exact target.
 		if r.Count != 2 || r.Match == nil || r.Match.Reference.Input != pair.mode || r.Match.After.Distance != 0 || r.Match.Renders > 17 || r.PlanResult.Plans[1].Bass != 3 {
 			t.Fatal(r, r.Match)
@@ -185,14 +185,14 @@ func TestReferenceSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := map[string]any{"base": base, "start_ms": 250, "end_ms": 750, "selection_id": id, "reference_id": a.Reference.ID, "source": "full_mix"}
+	args := map[string]any{"base": base, "start_ms": 250, "end_ms": 750, "selection_id": id, "reference_id": a.Reference.ID, "source": "full_mix", "amp_knob_db": 1}
 	b, _ := json.Marshal(args)
 	var ref *Reference
 	if r := ref.MatchWAV(t.Context(), b, false); r.Code != "invalid_request" {
 		t.Fatal(r)
 	}
 	r := ref.MatchWAV(t.Context(), b, true)
-	if r.Code != "ok" || r.DI == nil || r.Match == nil || r.Match.Reference.ID != a.Reference.ID || r.Match.Reference.Input != "selected_di" || r.Match.Reference.Seconds != .5 || !strings.Contains(strings.Join(r.Hints, " "), "Low confidence") {
+	if r.Code != "ok" || r.DI == nil || r.Match == nil || r.EffectiveRender == nil || r.EffectiveRender.AmpKnobDB != 1 || r.Match.Reference.ID != a.Reference.ID || r.Match.Reference.Input != "selected_di" || r.Match.Reference.Seconds != .5 || !strings.Contains(strings.Join(r.Hints, " "), "Low confidence") {
 		t.Fatal(r)
 	}
 	if err := recording.ClearDI(); err != nil {
@@ -287,16 +287,16 @@ func TestReferenceRank(t *testing.T) {
 	}
 	manual := alt
 	manual.Gain = -1
-	locked, _ := json.Marshal(map[string]any{"bases": []PlanSpec{manual, base}, "locked": Locks{"bass_db", "middle_db", "treble_db", "amp_gain_db"}})
+	locked, _ := json.Marshal(map[string]any{"bases": []PlanSpec{manual, base}, "nam_factor": 2, "locked": Locks{"bass_db", "middle_db", "treble_db", "amp_gain_db"}})
 	frozen := ref.Match(t.Context(), locked)
 	if strings.Count(strings.Join(frozen.Hints, " "), "Auto NAM") != 1 {
 		t.Fatal("missing trim warning across ranked NAMs", frozen.Hints)
 	}
-	if frozen.Count != 2 || len(frozen.WAVMatches) != 2 {
+	if frozen.EffectiveRender == nil || frozen.EffectiveRender.NAMFactor != 2 || frozen.Count != 2 || len(frozen.WAVMatches) != 2 {
 		t.Fatal(frozen)
 	}
 	for _, m := range frozen.WAVMatches {
-		if m.Match == nil || m.Match.Renders != 1 || m.PlanResult == nil || m.PlanResult.Count != 1 {
+		if m.Match == nil || m.Match.AfterRender.OversampleDelayFrames == nil || *m.Match.AfterRender.OversampleDelayFrames != 48 || m.Match.Renders != 1 || m.PlanResult == nil || m.PlanResult.Count != 1 {
 			t.Fatal(m)
 		}
 	}

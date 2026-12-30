@@ -28,7 +28,7 @@ func TestAutoTrimProposals(t *testing.T) {
 	check(Plan(c, []PlanSpec{flat, flat}), false)
 	check(Plan(c, []PlanSpec{manual}), false)
 	check(Plan(c, []PlanSpec{manual, moved, flat}), true)
-	result := (matchRequest{Base: flat, Target: manual}).search(t.Context(), c, evaluationRiff(), diWindows{}, Result{Version: 1, Code: "ok"})
+	result := (matchRequest{Base: flat, Target: manual}).search(t.Context(), &Resolver{Catalog: c}, evaluationRiff(), diWindows{}, Result{Version: 1, Code: "ok"})
 	if result.PlanResult == nil || result.Count != 2 || result.PlanResult.Plans[1].Gain == 0 {
 		t.Fatal("expected a gain change", result.Code)
 	}
