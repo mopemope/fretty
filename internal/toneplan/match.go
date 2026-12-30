@@ -89,7 +89,7 @@ func (q matchRequest) fit(ctx context.Context, c *library.Catalog, dry []float32
 	var report MatchReport
 	render := func(p config.Preset) matchSignal {
 		report.Renders++
-		m, bands, _ := renderTake(ctx, p, dry, w)
+		m, bands, _ := (RenderSettings{}).renderTake(ctx, p, dry, w)
 		return matchSignal{m, bands}
 	}
 	base := presets[0]

@@ -1,0 +1,28 @@
+package toneplan
+
+import (
+	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/library"
+)
+
+// RenderSettings belong to one comparison. Never embed them in a plan,
+// change the saved Rig or inherit a previous request's settings.
+type RenderSettings struct {
+	Drive2x *bool `json:"drive_2x,omitzero"`
+}
+
+func (opts RenderSettings) report() *RenderSettings {
+	if opts == (RenderSettings{}) {
+		return nil
+	}
+	return &opts
+}
+
+func (opts RenderSettings) prepare(p config.Preset) (*library.Ready, error) {
+	if opts.Drive2x != nil {
+		rig := *p.Rig
+		rig.Drive2x = *opts.Drive2x
+		p.Rig = &rig
+	}
+	return library.Prepare(p)
+}

@@ -47,6 +47,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		Plans []PlanSpec `json:"plans"`
 	}
 	var evaluation struct {
+		RenderSettings
 		Version int        `json:"version"`
 		Count   int        `json:"count"`
 		Code    string     `json:"code"`
@@ -110,8 +111,8 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		if err != nil {
 			return Failure(err)
 		}
-	case "evaluate":
-		if Decode(data, &evaluation) != nil || evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
+	case "evaluate", "stage":
+		if Decode(data, &evaluation) != nil || operation == "stage" && evaluation.RenderSettings != (RenderSettings{}) || evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
 			return Failure(Invalid)
 		}
 	default:
@@ -128,7 +129,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return fx.plans(ctx, c)
 	case "feedback":
 		return feedback.run(func(plans []PlanSpec) Result {
-			return (&Resolver{Catalog: c}).evaluate(ctx, plans)
+			return (&Resolver{Catalog: c}).evaluateWith(ctx, plans, feedback.RenderSettings)
 		})
 	case "compare":
 		return comparison.compare(ctx, &Resolver{Catalog: c})
@@ -139,7 +140,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	case "refine", "shape":
 		return refinement.variants(ctx, c, operation == "shape")
 	default:
-		return (&Resolver{Catalog: c}).evaluate(ctx, evaluation.Plans)
+		return (&Resolver{Catalog: c}).evaluateWith(ctx, evaluation.Plans, evaluation.RenderSettings)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 )
 
 type compareRequest struct {
+	RenderSettings
 	Picks []pick  `json:"picks"`
 	Focus *string `json:"focus"`
 }
@@ -63,7 +64,7 @@ func (q compareRequest) compare(ctx context.Context, resolver *Resolver) Result 
 		seen[v] = true
 		plans = append(plans, v.snapshot(p))
 	}
-	r := resolver.evaluate(ctx, plans)
+	r := resolver.evaluateWith(ctx, plans, q.RenderSettings)
 	if len(r.Measurements) == 0 {
 		return r
 	}

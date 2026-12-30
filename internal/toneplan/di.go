@@ -133,6 +133,7 @@ func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 			return InvalidRequest(op)
 		}
 		q.ID = *feedback.ID
+		q.RenderSettings = feedback.RenderSettings
 	case "di_analyze":
 		if Decode(data, &struct{}{}) != nil {
 			return InvalidRequest(op)

@@ -29,6 +29,7 @@ var (
 )
 
 type Result struct {
+	Render         *RenderSettings `json:"render,omitempty"`
 	Guitar         *SelectedGuitar `json:"guitar,omitempty"`
 	GuitarChange   *Adjustment     `json:"guitar_change,omitempty"`
 	edit           *sharedEdit
