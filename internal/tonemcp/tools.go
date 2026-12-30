@@ -196,9 +196,11 @@ func sessionTools(opts Options) []tool {
 		"limit":     object{"type": "integer", "minimum": 1, "maximum": 5, "default": 5},
 		"offset":    object{"type": "integer", "minimum": 0, "default": 0},
 	}, "reference")
+	matchLocks := maps.Clone(locks)
+	matchLocks["items"] = object{"enum": toneplan.MatchLockChoices()}
 	matchSchema := func(di bool) object {
 		ref := object{"$ref": "#/$defs/plan"}
-		props := object{"base": ref, "target": ref, "locked": locks}
+		props := object{"base": ref, "target": ref, "locked": matchLocks, "fit_amp": object{"type": "boolean"}}
 		measurement(props)
 		required := []string{"base", "target"}
 		if di {
@@ -209,7 +211,7 @@ func sessionTools(opts Options) []tool {
 		s["$defs"] = object{"plan": forwarded}
 		return s
 	}
-	const matchHelp = "Fit IN and final EQ on confirmed local plans (no Downloads). Separate RMS and tone. Repeat options for evaluation. Stage only plan_result with approval."
+	const matchHelp = "Fit local IN/EQ. fit_amp adds GAIN, Presence, Resonance. No Downloads. Separate RMS. Repeat render options. Stage only plan_result with approval."
 	read := object{"readOnlyHint": true, "openWorldHint": false}
 	targetFields := object{}
 	for field, choices := range toneplan.TargetChoices() {
@@ -299,7 +301,7 @@ func sessionTools(opts Options) []tool {
 		id := object{"type": "string", "pattern": "^[A-Z2-7]{26,64}$"}
 		plan := object{"$ref": "#/$defs/plan"}
 		props := object{
-			"locked": locks, "base": plan, "bases": object{"type": "array", "items": plan, "minItems": 2, "maxItems": 3},
+			"locked": matchLocks, "fit_amp": object{"type": "boolean"}, "base": plan, "bases": object{"type": "array", "items": plan, "minItems": 2, "maxItems": 3},
 			"start_ms": object{"type": "integer", "minimum": 0, "maximum": 29750},
 			"end_ms":   object{"type": "integer", "minimum": 250, "maximum": 30000},
 			"source":   object{"enum": []string{"isolated_guitar", "full_mix"}},
@@ -308,7 +310,7 @@ func sessionTools(opts Options) []tool {
 		wav := schema(props)
 		wav["$defs"] = object{"plan": forwarded}
 		wav["oneOf"] = []object{{"required": []string{"base"}}, {"required": []string{"bases"}}}
-		help := "Fit IN/EQ or rank distinct local NAMs by distance. Options affect trials only. Use ≥250 ms, end exclusive. Flag mix and performance differences. Repeat options for evaluation. Stage only plan_result with approval. Never request paths."
+		help := "Fit IN/EQ or rank distinct local NAMs. fit_amp adds GAIN, Presence, Resonance. Use ≥250 ms, end exclusive. Flag mix and performance differences. Repeat only render options for evaluation. Stage only plan_result with approval. Never request paths."
 		if opts.SelectedReference {
 			list = append(list, tool{"tone_reference", "Read local WAV selection ID, duration and channels. No audio or paths.", schema(object{}), read, "reference", false})
 			props["reference_id"] = id

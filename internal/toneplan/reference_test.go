@@ -285,6 +285,42 @@ func TestReferenceRank(t *testing.T) {
 		data, _ := json.Marshal(map[string]any{"bases": plans, "source": "isolated_guitar"})
 		return ref.Match(t.Context(), data)
 	}
+	// An initially flat base may acquire saved controls during fitting.
+	flat := base
+	flat.Version = 3
+	flat.Bass = -3
+	for _, multi := range []bool{false, true} {
+		fields := map[string]any{"fit_amp": true, "nam_factor": 1, "locked": []string{"amp_gain_db", "bass_db", "middle_db", "treble_db", "gain_db", "presence_db"}}
+		if multi {
+			fields["bases"] = []PlanSpec{flat, alt}
+		} else {
+			fields["base"] = flat
+		}
+		data, _ := json.Marshal(fields)
+		fit := ref.Match(t.Context(), data)
+		if fit.Code != "ok" || fit.EffectiveRender == nil || !fit.EffectiveRender.PerPlanAmp || !fit.StageCheck.Defaults.PerPlanAmp || fit.AuditionCheck[1].Setting != "amp_controls" {
+			t.Fatal("missing amp report", multi, fit.Code, fit.Match, fit.WAVMatches)
+		}
+		m, plan := fit.Match, fit.PlanResult
+		if multi {
+			if len(fit.WAVMatches) != 2 {
+				t.Fatal(fit.Count)
+			}
+			for _, v := range fit.WAVMatches {
+				if v.Candidate == 1 {
+					m, plan = v.Match, v.PlanResult
+				}
+			}
+		}
+		if m == nil || !m.FitAmp || m.Renders > 5 || m.After.Distance >= m.Before.Distance || plan.Plans[1].ampControls().Resonance <= 0 {
+			t.Fatal("WAV fit", m, plan)
+		}
+		fields["amp_level_trim"] = false
+		bad, _ := json.Marshal(fields)
+		if r := ref.Match(t.Context(), bad); r.Code != "invalid_request" {
+			t.Fatal(r.Code)
+		}
+	}
 	manual := alt
 	manual.Gain = -1
 	locked, _ := json.Marshal(map[string]any{"bases": []PlanSpec{manual, base}, "nam_factor": 2, "locked": Locks{"bass_db", "middle_db", "treble_db", "amp_gain_db"}})

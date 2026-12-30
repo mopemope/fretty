@@ -9,12 +9,18 @@ import (
 
 type matchRequest struct {
 	RenderSettings
-	Locked Locks    `json:"locked,omitempty"`
-	Base   PlanSpec `json:"base"`
-	Target PlanSpec `json:"target"`
+	FitAmp bool       `json:"fit_amp,omitzero"`
+	Locked matchLocks `json:"locked,omitempty"`
+	Base   PlanSpec   `json:"base"`
+	Target PlanSpec   `json:"target"`
+}
+
+func (s RenderSettings) validFit(fitAmp bool) bool {
+	return s.validRender() && (!fitAmp || s.AmpKnobDB == nil && s.AmpLevelTrim == nil)
 }
 
 type MatchReport struct {
+	FitAmp       bool          `json:"fit_amp,omitzero"`
 	BeforeRender RenderDetails `json:"before_render,omitzero"`
 	AfterRender  RenderDetails `json:"after_render,omitzero"`
 	TargetRender RenderDetails `json:"target_render,omitzero"`
@@ -89,7 +95,7 @@ func (q matchRequest) fit(ctx context.Context, resolver *Resolver, dry []float32
 	if resolved.Code != "ok" {
 		return resolved
 	}
-	var report MatchReport
+	report := MatchReport{FitAmp: q.FitAmp}
 	opts, valid := r.beginPlanMeasurement(q.RenderSettings, resolver.autoNAMDBu, specs)
 	if !valid {
 		return Failure(Invalid)
@@ -127,12 +133,28 @@ func (q matchRequest) fit(ctx context.Context, resolver *Resolver, dry []float32
 	report.TargetRender = target.m.RenderDetails
 	v := toneSettings(base.Rig.Master, base.Rig.Blocks[0].InDB, base.Rig.Gate, q.Base.effects(), q.Base.ampControls())
 	control := v.snapshot(q.Base)
-	best := control
+	// Work on values. Copying a PlanSpec would alias the saved amp
+	// controls between the two directions, the baseline and the winner.
+	best := v
 	// Compare both directions from the same origin. Only accept measurable
 	// improvements. Each render prepares a fresh chain with verified assets.
+	var candidate ToneSettings
+	axes := []struct {
+		name  string
+		field *int
+		amp   bool
+	}{
+		{"gain_db", &candidate.Controls.GainDB, true},
+		{"presence_db", &candidate.Controls.Presence, true},
+		{"resonance_db", &candidate.Controls.Resonance, true},
+		{"bass_db", &candidate.Bass, false},
+		{"middle_db", &candidate.Middle, false},
+		{"treble_db", &candidate.Treble, false},
+		{"amp_gain_db", &candidate.Gain, false},
+	}
 	for _, step := range []int{3, 1} {
-		for axis, name := range [...]string{"bass_db", "middle_db", "treble_db", "amp_gain_db"} {
-			if q.Locked.conflict(name) != "" {
+		for _, axis := range axes {
+			if (!q.FitAmp && axis.amp) || Locks(q.Locked).conflict(axis.name) != "" {
 				continue
 			}
 			if report.After.Distance < .01 {
@@ -143,14 +165,15 @@ func (q matchRequest) fit(ctx context.Context, resolver *Resolver, dry []float32
 				if ctx.Err() != nil {
 					return Failure(cancelled)
 				}
-				candidate := origin
-				fields := [...]*int{&candidate.Bass, &candidate.Middle, &candidate.Treble, &candidate.Gain}
-				*fields[axis] += sign * step
-				eq, gain, _, _, err := candidate.Settings()
+				candidate = origin
+				*axis.field += sign * step
+				eq, gain, _, _, err := candidate.snapshot(q.Base).Settings()
 				if err != nil {
 					continue
 				}
-				base.Rig.Master, base.Rig.Blocks[0].InDB = eq, gain
+				amp := &base.Rig.Blocks[0]
+				base.Rig.Master, amp.InDB = eq, gain
+				amp.AmpGain, amp.AmpTone = candidate.Controls.gain(), candidate.Controls.tone()
 				trial := render(base)
 				if ctx.Err() != nil {
 					return Failure(cancelled)
@@ -167,7 +190,10 @@ func (q matchRequest) fit(ctx context.Context, resolver *Resolver, dry []float32
 	}
 	plans := []PlanSpec{control}
 	if report.After.Distance < report.Before.Distance {
-		plans = append(plans, best)
+		plans = append(plans, best.snapshot(q.Base))
+		if best.Controls != (AmpControls{}) {
+			r.reportPlanAmp()
+		}
 	} else {
 		r.Hints = append(r.Hints, "Keep the original settings. No measurable improvement found.")
 	}

@@ -194,7 +194,12 @@ func TestLockedTools(t *testing.T) {
 			t.Fatal(tool.Name, prop)
 		}
 		if ok {
-			if prop["uniqueItems"] != true || !reflect.DeepEqual(prop["items"].(object)["enum"], toneplan.LockChoices()) {
+			choices := toneplan.LockChoices()
+			match := tool.Name == "tone_match" || tool.Name == "tone_di_match" || tool.Name == "tone_match_wav"
+			if match {
+				choices = toneplan.MatchLockChoices()
+			}
+			if (tool.Input["properties"].(object)["fit_amp"] != nil) != match || prop["uniqueItems"] != true || !reflect.DeepEqual(prop["items"].(object)["enum"], choices) {
 				t.Fatal(prop)
 			}
 			delete(want, tool.Name)
