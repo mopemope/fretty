@@ -8,7 +8,7 @@ In a [configured MCP host](#i-have-local-models), choose **first-tone** and ask 
 
 ## What a tone plan can reproduce
 
-A plan uses one NAM and, for a confirmed Head, one cabinet IR. A Full Rig capture already includes its cabinet. Version 4 adds [effects](#compare-effects) to the gain, final EQ and Gate controls. The offline signal path follows the [amp](architecture.md#signal-chain).
+A plan uses one NAM and, for a confirmed Head, one cabinet IR. A Full Rig capture already includes its cabinet. Version 4 adds [effects](#compare-effects) to the gain, final EQ and Gate controls. Version 5 saves [amp controls](#save-amp-controls-in-the-plan). The offline signal path follows the [amp](architecture.md#signal-chain).
 
 1. Gate → Compressor → Drive → optional PRE Delay.
 2. NAM → optional Cab → optional Room or Reverb IR.
@@ -178,7 +178,7 @@ Use the `after-playing` prompt or describe how the selected sound felt.
 
 For manual edits to a loaded AI sound, press **Shift+A** on Amp and **y** to share the current controls. The highlighted row has no effect. Give the displayed 12-character `edit_id` to the host. For example, replace the ID in `{"edit_id":"ABCDEFGHIJKL","issues":["harsh"]}`. The snapshot lasts 30 minutes. Share again to replace it or press **x** in the AI tab to revoke it. The private file `$XDG_DATA_HOME/fretty/feedback/selected.json` holds one plan and its expiry until replaced or cleared. It contains no paths or audio. Already returned plans remain usable.
 
-Supported controls include the NAM input, independent amp GAIN and Level trim, final EQ, Gate threshold, compressor, Drive including Tight, chorus, delay, Tremolo and the existing room mix. Disabled effects are omitted. Live trim changes, bypass, Gate enabled at 0 dB, enabled Drive at zero Mix, enabled Tremolo at zero Depth and other settings outside the plan format block sharing. Pass `bpm` to measure synced delay at the requested tempo (default 120). If sharing fails or the ID expires, confirm a fresh selection. Never assume history contains the edits.
+Supported controls include the NAM input, independent amp GAIN and Level trim, Presence, Resonance, final EQ, Gate threshold, compressor, Drive including Tight, chorus, delay, Tremolo and the existing room mix. Disabled effects are omitted. Live trim changes, bypass, Gate enabled at 0 dB, enabled Drive at zero Mix, enabled Tremolo at zero Depth and other settings outside the plan format block sharing. Pass `bpm` to measure synced delay at the requested tempo (default 120). If sharing fails or the ID expires, confirm a fresh selection. Never assume history contains the edits.
 
 For an unchanged sound, send one plan as `base`, or identify the sound in `tone_history` by batch and F4 slot. For example, replace the batch below and send this to `tone_feedback` or pipe it to `fretty tone feedback --json`.
 
@@ -571,10 +571,12 @@ Add `"auto_nam":true` alongside `plans` to use the local `audio.auto_nam_dbu` re
 Use `tone_plan` with version 5 to retain the active amp settings through refinement, measurements, staging, history, song recall and AI or F4 loading. Copy the confirmed amp reference. Use a confirmed cab for a Head. Version 3 EQ and Gate and a nonempty version 4 `fx` are optional.
 
 ```json
-{"plans":[{"version":5,"amp":{"id":"AMP_ID","sha256":"AMP_SHA","role":"amp_cab"},"amp_gain_db":0,"amp_controls":{"gain_db":3,"level_trim":true}}]}
+{"plans":[{"version":5,"amp":{"id":"AMP_ID","sha256":"AMP_SHA","role":"amp_cab"},"amp_gain_db":0,"amp_controls":{"gain_db":3,"level_trim":true,"presence_db":-2,"resonance_db":1}}]}
 ```
 
 Keep `amp_gain_db` (stage IN) separate. In `amp_controls`, `gain_db` is an integer from −12 to +12 and `level_trim` is a boolean. Omitted controls default to zero or off. Use v3 or v4 when all are neutral. Older versions reject this group. The outer result version stays 1. Only active controls travel, never the alternate A/B slot. Switching to different amp controls reloads muted.
+
+[Presence and Resonance](amp.md#presence-and-resonance) accept integer dB from −6 to +6 in `presence_db` and `resonance_db`. They shape the wet amp output around 3.2 kHz and 110 Hz before any Cab. Either setting works alone. For example, `"amp_controls":{"presence_db":-2}` softens the attack without changing IN, GAIN or the final EQ on a flat plan. Check Shift+P and Shift+R while muted. Shared edits include both bands. Matching preserves these controls and continues to search IN and final EQ.
 
 When any candidate uses v5, omit both top-level gain options, even explicit zero or false. With other measurement options, `effective_render.per_plan_amp` and `stage_check.defaults.per_plan_amp` indicate that the common gain fields describe the absence of an override. Use each plan's `amp_controls` and the corresponding measurement settings for actual values. The audition checklist replaces the two common gain reminders with one per-plan reminder.
 

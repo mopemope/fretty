@@ -165,7 +165,7 @@ func (s EffectiveRender) auditionCheck() []AuditionItem {
 		{"bpm", s.BPM, "For synced Delay, check the session tempo in F10 Rhythm."},
 	}
 	if s.PerPlanAmp {
-		items = slices.Replace(items, 1, 3, AuditionItem{"amp_controls", "per_plan", "Check saved GAIN and Level trim for each plan, independently of IN. Older plans start at zero with trim off."})
+		items = slices.Replace(items, 1, 3, AuditionItem{"amp_controls", "per_plan", "Check GAIN, Level trim, Presence and Resonance for each plan, independently of IN. Older plans start at zero with trim off."})
 	}
 	return items
 }

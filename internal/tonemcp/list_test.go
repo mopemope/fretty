@@ -150,6 +150,21 @@ func TestPlanAmpControls(t *testing.T) {
 			}
 			if tool.Name == "tone_plan" {
 				props := controls["properties"].(object)
+				neutral := controls["not"].(object)["properties"].(object)
+				for name := range props {
+					var want any = 0
+					if name == "level_trim" {
+						want = false
+					}
+					if !reflect.DeepEqual(neutral[name], object{"const": want}) {
+						t.Fatal(name)
+					}
+				}
+				for _, name := range []string{"presence_db", "resonance_db"} {
+					if !reflect.DeepEqual(props[name], object{"type": "integer", "minimum": -dsp.MaxAmpToneDB, "maximum": dsp.MaxAmpToneDB}) {
+						t.Fatal(name)
+					}
+				}
 				if controls["additionalProperties"] != false || props["level_trim"].(object)["type"] != "boolean" || props["gain_db"].(object)["maximum"] != dsp.MaxAmpGainDB {
 					t.Fatal(controls)
 				}

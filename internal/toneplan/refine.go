@@ -87,10 +87,7 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	m := dsp.Master{Bass: s.Bass, Middle: s.Middle, Treble: s.Treble}
 	gate := dsp.DefaultGate()
 	gain := s.Gain
-	if (s.Version == 5) != (s.Controls != nil) || s.Controls != nil && (*s.Controls == (AmpControls{}) || !s.Controls.gain().Valid() || s.Style != "" || s.Variant != "") {
-		return m, gain, gate, "", Invalid
-	}
-	if !s.validEffects() {
+	if !s.validAmpControls() || !s.validEffects() {
 		return m, gain, gate, "", Invalid
 	}
 	switch s.Version {

@@ -143,7 +143,7 @@ func (r *aiResult) read(ctx context.Context, cfg config.Config, fullScale *float
 				gate = fmt.Sprint(preset.Rig.Gate.Threshold)
 			}
 			if spec.Controls != nil {
-				variant = fmt.Sprintf("GAIN %+d trim %s %s", amp.AmpGain.DB, on(amp.AmpGain.Compensate), variant)
+				variant = fmt.Sprintf("GAIN %+d trim %s PRES%+d RES%+d %s", amp.AmpGain.DB, on(amp.AmpGain.Compensate), amp.AmpTone.Presence, amp.AmpTone.Resonance, variant)
 			}
 			label = fmt.Sprintf("%d %s IN%+d EQ%+d/%+d/%+d G%s %s", i+1, variant, amp.InDB, m.Bass, m.Middle, m.Treble, gate, filepath.Base(amp.File))
 		}
@@ -409,6 +409,13 @@ func (p panel) aiLines(lines []string, w int) []string {
 		if r.Gate.Enabled {
 			gate = fmt.Sprint(r.Gate.Threshold)
 		}
+		// Keep the selected amp readable even when Selected/Loaded leaves
+		// too few columns for the full candidate label.
+		amp := r.Blocks[0]
+		if w < 56 && (amp.AmpGain != (dsp.AmpGain{}) || amp.AmpTone != (dsp.AmpTone{})) && len(lines)+len(footer)+3 <= p.height {
+			summary := fmt.Sprintf("GAIN%+d trim %s PRES%+d RES%+d", amp.AmpGain.DB, on(amp.AmpGain.Compensate), amp.AmpTone.Presence, amp.AmpTone.Resonance)
+			footer = append([]string{summary}, footer...)
+		}
 		fx := proposalFXDetails(r, w)
 		for _, b := range r.Blocks {
 			if b.Role == "room" || b.Role == "reverb" {
@@ -518,10 +525,17 @@ func proposalFXLabel(r *dsp.Rig) string {
 	return strings.Join(labels, " ")
 }
 
+// AI plans always start with the amp. Check both the saved slot and
+// the current edited sound before allowing the IN/EQ shortcut.
+func sameAmpControls(a, b config.Preset) bool {
+	x, y := a.Rig.Blocks[0], b.Rig.Blocks[0]
+	return x.AmpGain == y.AmpGain && x.AmpTone == y.AmpTone
+}
+
 func liveRiseOK(current, target config.Preset) bool {
 	// The live shortcut changes only input and EQ. Reload muted for a
 	// different FX chain or room blend, even on the very same assets.
-	if current.Rig.Blocks[0].AmpGain != target.Rig.Blocks[0].AmpGain || current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
+	if !sameAmpControls(current, target) || current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
 		return false
 	}
 	for i, b := range target.Rig.Blocks {
@@ -563,7 +577,7 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 	target := ai.Presets[next]
 	// A manual edit can already equal the next preset. Still reload when
 	// the saved controls differ so the edit baseline follows the new slot.
-	live := sameAssets(current, target) && ai.Presets[ai.Slot].Rig.Blocks[0].AmpGain == target.Rig.Blocks[0].AmpGain && liveRiseOK(current, target)
+	live := sameAssets(current, target) && sameAmpControls(ai.Presets[ai.Slot], target) && liveRiseOK(current, target)
 	if !confirmed && p.ampUnsaved() {
 		// A live switch preserves gains, gate and the other stage settings.
 		v, b := p.controls.Settings(), p.baseline.edit

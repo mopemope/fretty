@@ -20,6 +20,7 @@ func TestFeedbackEdit(t *testing.T) {
 	e := dsp.Edit{Gate: dsp.DefaultGate()}
 	current := e
 	current.Master.Middle = 3
+	current.Blocks[0].AmpTone = dsp.AmpTone{Presence: 2, Resonance: -1}
 	current.Blocks[0].InDB = -4
 	current.Blocks[0].AmpGain = dsp.AmpGain{DB: 2, Compensate: true, OtherDB: 5}
 	current.FX.Drive = dsp.Drive{Enabled: true, GainDB: 8, LevelDB: -9, Mix: 60, ToneHz: 4600, TightHz: 100}
@@ -35,7 +36,7 @@ func TestFeedbackEdit(t *testing.T) {
 		t.Fatal(r)
 	}
 	for i, p := range r.PlanResult.Plans {
-		if p.Middle != 3 || p.Treble != -i || p.Gain != -4 || p.ampControls() != (AmpControls{GainDB: 2, LevelTrim: true}) || p.FX == nil || p.FX.FX != current.FX {
+		if p.Middle != 3 || p.Treble != -i || p.Gain != -4 || p.ampControls() != (AmpControls{GainDB: 2, LevelTrim: true, Presence: 2, Resonance: -1}) || p.FX == nil || p.FX.FX != current.FX {
 			t.Fatal(p)
 		}
 	}
