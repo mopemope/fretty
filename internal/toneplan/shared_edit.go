@@ -33,14 +33,17 @@ func editRoot(create bool) (*os.Root, error) {
 // ShareEdit snapshots the loaded AI sound, never the highlighted row. Allow
 // only edits that can be reproduced by a custom plan on the same assets.
 func ShareEdit(base PlanSpec, original, current dsp.Edit) (string, error) {
-	if current.FX.Drive.Enabled || current.FX.Tremolo.Enabled {
-		return "", errors.New("Drive/Tremolo not supported")
-	}
 	if current.Gate.Enabled && current.Gate.Threshold == 0 {
 		return "", errors.New("0 dB Gate cannot be shared")
 	}
 	fx := base.effects()
 	fx.FX = dsp.FX{}
+	if current.FX.Drive.Enabled {
+		fx.Drive = current.FX.Drive
+	}
+	if current.FX.Tremolo.Enabled {
+		fx.Tremolo = current.FX.Tremolo
+	}
 	if current.FX.Delay.Enabled {
 		fx.Delay = current.FX.Delay
 	}

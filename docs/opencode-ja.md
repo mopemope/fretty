@@ -294,7 +294,7 @@ OpenCode は `tone_history` の `batch` と `stage_slot` で試した案を特�
 
 AI タブから読み込んで手動調整した音は、Amp で **Shift+A** を押し、**y** で共有します。選択行に関係なく、現在読み込んでいる音の設定が対象です。表示された12文字の ID を「編集 ID は ABCDEFGHIJKL。高域を少し抑えて」のように伝えると、`tone_feedback` が `edit_id` でその設定を基準にします。共有は30分間有効で、再共有すると前の ID は無効になります。AI タブの **x** で取り消せます。
 
-共有するのは設定と素材の参照だけです。録音やファイル名は含みません。入力・出力トリムの変更、0 dB で有効な Gate、ゲイン補正、自動補正の切り替えを伴うゲイン変更、Drive、Tremolo など再現できない設定があると共有を止めます。以前の履歴で代用せず、表示された理由を確認してください。
+共有するのは設定と素材の参照だけです。録音やファイル名は含みません。入力・出力トリムの変更、0 dB で有効な Gate、ゲイン補正、自動補正の切り替えを伴うゲイン変更、Mix が 0 の有効な Drive、Depth が 0 の有効な Tremolo など再現できない設定があると共有を止めます。以前の履歴で代用せず、表示された理由を確認してください。
 
 > 控えめの案を基準に、もう少しだけ低音の膨らみを抑えて。今回の比較だけ AI タブに送って。
 
@@ -302,9 +302,9 @@ AI タブから読み込んで手動調整した音は、Amp で **Shift+A** を
 
 ### 変更したくないつまみを固定する
 
-> ゲインとディレイはそのままで、高域の刺さりを抑えて。次の調整でもこの2つは固定して。
+> NAM 入力とディレイはそのままで、高域の刺さりを抑えて。次の調整でもこの2つは固定して。
 
-AI は毎回 `"locked":["amp_gain_db","delay"]` を渡します。ゲイン、低・中・高域、Gate の閾値のほか、コンプレッサー、ディレイ、コーラス、Room はグループごとに固定できます。明示した調整と固定が矛盾すると `locked_control` が返り、その回の調整は行いません。自動 FX 提案と音色マッチングでは固定した項目を変更対象から外します。固定はリクエストごとに指定するもので、TUI の操作や保存済みの設定には影響しません。
+AI は毎回 `"locked":["amp_gain_db","delay"]` を渡します。ゲイン、低・中・高域、Gate の閾値のほか、コンプレッサー、Drive、ディレイ、コーラス、Tremolo、Room はグループごとに固定できます。明示した調整と固定が矛盾すると `locked_control` が返り、その回の調整は行いません。自動 FX 提案と音色マッチングでは固定した項目を変更対象から外します。固定はリクエストごとに指定するもので、TUI の操作や保存済みの設定には影響しません。
 
 ### 気に入った案をもとに音を詰める
 
@@ -340,10 +340,21 @@ AI は毎回 `"locked":["amp_gain_db","delay"]` を渡します。ゲイン、�
 AI がアーティストや曲のパートから音の特徴を整理し、`tone_target` が `fx_suggestion` に提案理由と設定値を返します。例えば標準の `lead` にディレイを指定すると、380 ms で Mix 8% と 15% の案になります。数値は試すための初期値です。実際の使用機材や原曲の設定を特定する機能はありません。
 
 - 種類を指定しなければ、サステインや強弱、スタイルから提案します。根拠が足りないときは元の音を保ちます。
-- `effects` に `delay`、`chorus`、`compressor`、`room` または `reverb` を指定すると、その種類だけを調整します。Room と Reverb はどちらか一方です。Cab とは別のローカル IR を確認してから使用します。
+- `effects` に `drive`、`tremolo`、`delay`、`chorus`、`compressor`、`room`、`reverb` から最大4項目を指定すると、その種類だけを調整します。Room と Reverb はどちらか一方です。Cab とは別のローカル IR を確認してから使用します。
 - 使う音色を決めたら、`tone_fx` に `base` と `tone_target` が返した `target` を渡します。履歴からも選べます。元の案と同じ設定は重複を省き、結果を `tone_evaluate` で比較します。
 
 [JSON 入力例と提案の規則](tone.md#suggest-effects-from-a-target)も参照してください。
+
+### Drive と Tremolo を使う
+
+> アンプの入力はそのままで、Drive の Tight で低域を締めて。薄いトレモロも加えた案を元の音と比べて。まだ送らないで。
+
+`tone_target` で `{"style":"rock","bass":"tight","effects":["drive","tremolo"]}` を指定し、返った `target` を選んだ `base` と一緒に `tone_fx` に渡します。Drive と Tremolo は明示したときに提案します。Tight は歪ませる前のエフェクト音だけにかかり、原音側は変えません。Tremolo は左右を同じ周期で変調します。新しい設定を使う前に MCP と TUI の両方を同じ更新版で起動してください。
+
+- Drive は `gain_db`、`tone_hz`、`level_db`、`mix_percent`（整数 1〜100）を指定します。`tight_hz` は省略か 0 でオフ、60〜180 Hz で有効です。Delay などの `mix` は 0 より大きく 1 以下の比率です。
+- Tremolo は `rate_hz`（0.1〜15）と `depth_percent`（整数 1〜100）が必須です。`shape_percent`（0〜100）は省略できます。どちらも `enabled` は `true` にします。
+- 試奏後の `tone_feedback` では `too_much_drive` でペダルの Gain を、`drive_too_bright` で Tone だけを、`too_much_tremolo` で Depth を下げます。ペダル全体を固定するなら `locked` に `drive` や `tremolo` を追加します。
+- NAM 入力を下げるには `tone_feedback` の `too_distorted`、上げるには `too_clean` を使います。`tone_shape` の `more_drive` は NAM 入力を上げ、同時に低域を下げます。いずれも Drive ペダルの設定は変えません。
 
 ### エフェクトを比較する
 
@@ -351,7 +362,13 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 `tone_fx` は選んだ案の NAM、Cab、Gain、EQ、Gate を保ち、元の音と変更案を最大2つ返します。手動の `variants` では各案に残したいエフェクトも含めて指定します。すべて外す場合は `{}` を使います。結果はそのまま `tone_evaluate` に渡します。送信を承認したときだけ `tone_stage` を使います。最初から設定値を指定する場合は `tone_plan` の version 4 で `fx` を指定できます。
 
-コンプレッサー、コーラス、ディレイのほか、手元で用途を確認した Room / Reverb 用 IR も指定できます。Cab 用とは別の IR を選んでください。本体の Room 設定は変わりません。テンポ同期ディレイは測定時に 120 BPM、演奏時にセッションのテンポを使います。曲に合わせて固定したい場合は ms で指定してください。[設定例と項目一覧](tone.md#compare-effects)も参照してください。
+コンプレッサー、コーラス、ディレイに加えて Drive、Tremolo、手元で用途を確認した Room / Reverb 用 IR も指定できます。Cab 用とは別の IR を選んでください。本体の Room 設定は変わりません。テンポ同期ディレイは測定時に 120 BPM、演奏時にセッションのテンポを使います。曲に合わせて固定したい場合は ms で指定してください。[設定例と項目一覧](tone.md#compare-effects)も参照してください。
+
+### アンプ本体との違い
+
+MCP の音色案は NAM 1段と必要な Cab、任意の Room / Reverb IR を直列につなぎます。Gate → Compressor → Drive → PRE Delay → NAM と IR → Chorus → POST Delay → Tremolo → 最終 EQ の順です。Delay は PRE と POST のどちらか一方です。
+
+測定は 48 kHz、1倍で、実機のトリムや内蔵 Room は含みません。[Drive 2倍処理](rig.md#drive-quality)、Pitch、段ごとの EQ・Mix、並列接続やキャリブレーションは Rig 側で設定します。AI タブは新しい Rig を組み、Library の F4 は下書きの Drive 2倍設定を引き継ぎます。帯域ごとのモノ化による減衰や、指定 BPM での演奏終了後の余韻は、保存した Rig で [音声検査](rig.md#offline-sound-check)や [DI レンダリング](rig.md#render-a-di-to-wav)を使って確認できます。
 
 ### 別々に作った案を聴き比べる前に
 

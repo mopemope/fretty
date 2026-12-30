@@ -155,6 +155,8 @@ func TestMCPParity(t *testing.T) {
 	edited := dsp.Edit{Gate: dsp.DefaultGate()}
 	edited.Blocks[0].InDB = -2
 	edited.Master.Middle = 2
+	edited.FX.Drive = dsp.Drive{Enabled: true, GainDB: 6, ToneHz: 4000, TightHz: 80, LevelDB: -6, Mix: 60}
+	edited.FX.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4, Depth: 20, Shape: 10}
 	edited.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Mix: .16}
 	editID, err := toneplan.ShareEdit(b, dsp.Edit{Gate: dsp.DefaultGate()}, edited)
 	if err != nil {
@@ -166,7 +168,7 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(adj)
 	}
 	for i, plan := range adj.PlanResult.Plans {
-		if plan.Gain != -2 || plan.Middle != 2 || plan.Treble != -i || plan.FX == nil || plan.FX.Delay != edited.FX.Delay {
+		if plan.Gain != -2 || plan.Middle != 2 || plan.Treble != -i || plan.FX == nil || plan.FX.FX != edited.FX {
 			t.Fatal(plan)
 		}
 	}
@@ -229,7 +231,7 @@ func TestMCPParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fx := compare("fx", fmt.Sprintf(`{"base":%s,"variants":[{"delay":{"enabled":true,"time_ms":380,"feedback":0.25,"mix":0.18}}]}`, base))
+	fx := compare("fx", fmt.Sprintf(`{"base":%s,"variants":[{"drive":{"enabled":true,"gain_db":6,"tone_hz":5000,"tight_hz":100,"level_db":-6,"mix_percent":60},"tremolo":{"enabled":true,"rate_hz":4,"depth_percent":20},"delay":{"enabled":true,"time_ms":380,"feedback":0.25,"mix":0.18}}]}`, base))
 	if fx.Count != 2 || fx.Plans[1].Version != 4 || fx.Plans[1].FX.Delay.TimeMS != 380 || fx.Batch != "" {
 		t.Fatal(fx)
 	}
@@ -237,8 +239,16 @@ func TestMCPParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if eval := compare("evaluate", string(fxData)); eval.Count != 2 || eval.Measurements[1].Settings.FX.Delay.Mix != .18 || eval.Measurements[0].Left == eval.Measurements[1].Left {
+	if eval := compare("evaluate", string(fxData)); eval.Count != 2 || eval.Measurements[1].Settings.FX.Delay.Mix != .18 || eval.Measurements[1].Settings.FX.Drive.TightHz != 100 || eval.Measurements[1].Settings.FX.Tremolo.Depth != 20 || eval.Measurements[0].Left == eval.Measurements[1].Left {
 		t.Fatal(eval)
+	}
+	// A forwarded plan is still validated, including fields omitted from
+	// the compact tools/list descriptions.
+	for _, op := range []string{"evaluate", "stage"} {
+		invalid := strings.Replace(string(fxData), `"tight_hz":100`, `"tight_hz":59`, 1)
+		if x := compare(op, invalid); x.Code != "invalid_request" || x.Batch != "" {
+			t.Fatal(op, x)
+		}
 	}
 	edit := fmt.Sprintf(`{"base":%s,"field":"middle_db","deltas_db":[1,2]}`, base)
 	refined := compare("refine", edit)
