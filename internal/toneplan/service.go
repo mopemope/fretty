@@ -112,7 +112,10 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 			return Failure(err)
 		}
 	case "evaluate", "stage":
-		if Decode(data, &evaluation) != nil || operation == "stage" && evaluation.RenderSettings != (RenderSettings{}) || evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
+		if Decode(data, &evaluation) != nil || evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
+			return Failure(Invalid)
+		}
+		if !evaluation.validRender() || operation == "stage" && evaluation.RenderSettings != (RenderSettings{}) {
 			return Failure(Invalid)
 		}
 	default:

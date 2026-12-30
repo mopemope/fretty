@@ -22,7 +22,7 @@ func FocusSections() []string {
 }
 
 func (q compareRequest) valid() bool {
-	if len(q.Picks) < 2 || len(q.Picks) > 3 || q.Focus != nil && !slices.Contains(FocusSections(), *q.Focus) {
+	if !q.validRender() || len(q.Picks) < 2 || len(q.Picks) > 3 || q.Focus != nil && !slices.Contains(FocusSections(), *q.Focus) {
 		return false
 	}
 	for _, p := range q.Picks {

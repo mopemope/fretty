@@ -102,3 +102,56 @@ func TestMeasureDrive2x(t *testing.T) {
 		t.Fatal(r.Code)
 	}
 }
+
+func TestMeasureTempo(t *testing.T) {
+	dir, c, flat := fixture(t)
+	guideModelDir(t, dir)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	synced := flat
+	synced.Version = 4
+	synced.FX = &Effects{FX: dsp.FX{Drive: dsp.Drive{Enabled: true, GainDB: 6, ToneHz: 5500, LevelDB: -6, Mix: 45}, Delay: dsp.Delay{Enabled: true, TimeMS: 375, Sync: "1/8.", Mix: .35, Feedback: .3}}}
+	fixed := synced
+	fixed.FX = new(*synced.FX)
+	fixed.FX.Delay.Sync = ""
+	plans := []PlanSpec{synced, fixed}
+	defaultResult := measurePlans(t, plans, nil)
+	if defaultResult.Code != "ok" || defaultResult.Measurements[1].IdenticalTo != 1 {
+		t.Fatal("default sync should match 375 ms", defaultResult.Code)
+	}
+	for _, bpm := range []int{40, 96, 120, 127, 240} {
+		r := measurePlans(t, plans, map[string]any{"bpm": bpm})
+		if r.Code != "ok" || len(r.Measurements) != 2 {
+			t.Fatal(bpm, r.Code)
+		}
+		if r.Render == nil || r.Render.BPM == nil || *r.Render.BPM != bpm || r.Measurements[0].DelayFrames != (2160000+bpm/2)/bpm || r.Measurements[1].DelayFrames != 18000 {
+			t.Fatal("delay frames", bpm, r.Render)
+		}
+		if (r.Measurements[1].IdenticalTo == 1) != (bpm == 120) || r.Measurements[1].Left != defaultResult.Measurements[1].Left {
+			t.Fatal("sync or fixed delay", bpm)
+		}
+	}
+	for _, bad := range []any{0, 39, 241, 88.5, "100", nil} {
+		if r := measurePlans(t, plans, map[string]any{"bpm": bad}); r.Code != "invalid_request" {
+			t.Fatal(bad, r.Code)
+		}
+	}
+	id := selectFeedbackDI(t, steppedDI())
+	_, dry, err := recording.SelectedDI(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolve(c, synced, config.Preset{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Rig.Drive2x = true
+	raw, _ := json.Marshal(map[string]any{"plans": plans, "selection_id": id, "mode": "settings", "bpm": 96, "drive_2x": true})
+	di := ExecuteDI(t.Context(), "di_evaluate", raw)
+	if di.Code != "ok" || len(di.Measurements) != 2 {
+		t.Fatal(di.Code)
+	}
+	ref, err := RenderRig(t.Context(), p, dry, nil, 1, 96, 0)
+	if err != nil || di.Measurements[0].DelayFrames != 22500 || di.Measurements[0].Left != ref.Left || di.Measurements[0].TruePeak != ref.TruePeak {
+		t.Fatal("DI sync + Drive", err)
+	}
+}

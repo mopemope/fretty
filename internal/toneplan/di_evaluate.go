@@ -17,7 +17,7 @@ type diRequest struct {
 }
 
 func (q diRequest) valid() bool {
-	if !recording.ValidSelectionID(q.ID) || len(q.Plans) < 1 || len(q.Plans) > 3 || !validComparison(q.Plans) {
+	if !q.validRender() || !recording.ValidSelectionID(q.ID) || len(q.Plans) < 1 || len(q.Plans) > 3 || !validComparison(q.Plans) {
 		return false
 	}
 	base := q.Plans[0]
@@ -104,6 +104,7 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
+		m.DelayFrames = q.delayFrames(p.Rig.FX.Delay)
 		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, resolved.Plans[i].effects()))
 		if i == 0 {
 			refBands = bands

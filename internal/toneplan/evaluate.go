@@ -20,6 +20,7 @@ type Channel struct {
 	Silent    bool    `json:"silent"`
 }
 type Measurement struct {
+	DelayFrames  int           `json:"delay_frames,omitzero"`
 	TargetCheck  *TargetCheck  `json:"target_check,omitempty"`
 	IdenticalTo  int           `json:"identical_to,omitzero"`
 	Crest        *float64      `json:"crest_db,omitempty"`
@@ -290,6 +291,7 @@ func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, opts Rend
 		}
 		m.markDuplicate(out, outputs, r.Measurements)
 		outputs = append(outputs, out)
+		m.DelayFrames = opts.delayFrames(p.Rig.FX.Delay)
 		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, r.Plans[i].effects()))
 		r.Measurements = append(r.Measurements, m)
 		comparable = comparable || m.Code == "ok"

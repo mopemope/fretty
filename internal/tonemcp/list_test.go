@@ -145,6 +145,9 @@ func TestMeasurementOptions(t *testing.T) {
 			props = props["suggest"].(object)["properties"].(object)
 			want = true
 		}
+		if (props["bpm"] != nil) != want {
+			t.Fatal(tool.Name, props["bpm"])
+		}
 		if (props["drive_2x"] != nil) != want {
 			t.Fatal(tool.Name, props["drive_2x"])
 		}
