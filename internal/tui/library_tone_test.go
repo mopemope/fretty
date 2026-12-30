@@ -514,6 +514,72 @@ func TestToneAmpGainLoss(t *testing.T) {
 	}
 }
 
+func TestToneAmpHandoff(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p, s := testLibrary(t)
+	amp := toneplan.Search(s.Catalog, toneplan.Query{}).Assets[0].Ref
+	amp.Role = "amp_cab"
+	plans := []toneplan.PlanSpec{
+		{Version: 5, Amp: amp, Controls: &toneplan.AmpControls{Presence: -2}},
+		{Version: 5, Amp: amp, Controls: &toneplan.AmpControls{GainDB: -12, LevelTrim: true, Presence: 6, Resonance: -6}},
+		{Version: 5, Amp: amp, Controls: &toneplan.AmpControls{Resonance: 1}},
+	}
+	r := toneplan.Evaluate(s.Catalog, plans, true)
+	if r.Batch == "" || len(r.Measurements) != 3 || r.Measurements[1].Slot != 2 {
+		t.Fatal(r.Code)
+	}
+	const summary = "GAIN-12 trim ON PRES+6 RES-6"
+	a := ampPanel(s.Dir)
+	openAI(t, &a)
+	sendLibrary(&a, tea.KeyDown)
+	panelView(t, a, summary)
+	deliverAmp(t, &a, sendLibrary(&a, tea.KeyEnter))
+	if a.amp.Next == nil || !a.amp.Next.Mono.Muted() || a.amp.AI.Batch != r.Batch || a.amp.AI.Slot != 1 {
+		t.Fatal("AI load")
+	}
+	loaded := a.amp.Next.Mono.Settings().Blocks[0]
+	if loaded.InDB != 0 || loaded.AmpGain != (dsp.AmpGain{DB: -12, Compensate: true}) || loaded.AmpTone != (dsp.AmpTone{Presence: 6, Resonance: -6}) {
+		t.Fatal(loaded)
+	}
+	sendLibrary(&p, 'i')
+	p.browser.draft.Preset.Rig.Blocks[0].AmpGain.OtherDB = 3
+	old := library.Clone(p.browser.draft.Preset)
+	finishTone(t, &p, tea.KeyF4)
+	panelView(t, p, "1 GAIN+0 trim OFF PRES-2 RES+0", "2 "+summary, "3 GAIN+0 trim OFF PRES+0 RES+1", "ΔIN", "ΔEQ")
+	sendLibrary(&p, '2')
+	panelView(t, p, summary, "ΔIN", "ΔEQ", "Amp Gain A/B + trim", "y Load all stages")
+	sendLibrary(&p, 'n')
+	if !reflect.DeepEqual(p.browser.draft.Preset, old) {
+		t.Fatal("cancel changed draft")
+	}
+	sendLibrary(&p, '2')
+	finishTone(t, &p, 'y')
+	block := p.browser.draft.Preset.Rig.Blocks[0]
+	if !p.muted || s.Next != nil || block.InDB != loaded.InDB || block.AmpGain != loaded.AmpGain || block.AmpTone != loaded.AmpTone {
+		t.Fatal("F4 differs from AI load", block)
+	}
+	if err := library.SaveAs(s.Dir, "handoff.json", p.browser.draft.Preset); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := config.LoadRig(filepath.Join(s.Dir, "handoff.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, err := saved.Rig.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := ready.Settings().Blocks[0]
+	if restored.InDB != loaded.InDB || restored.AmpGain != loaded.AmpGain || restored.AmpTone != loaded.AmpTone {
+		t.Fatal("saved Rig differs from AI load", restored)
+	}
+	sendLibrary(&p, 'u')
+	if !reflect.DeepEqual(p.browser.draft.Preset, old) {
+		t.Fatal("undo lost alternate gain")
+	}
+}
+
 func TestToneAmpLossFields(t *testing.T) {
 	kept := config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{{Mix: 1, AmpTone: dsp.AmpTone{Presence: 2, Resonance: -1}, AmpGain: dsp.AmpGain{DB: 2, Compensate: true}}}}}
 	if lost := proposalLosses(kept, kept); len(lost) > 0 {
