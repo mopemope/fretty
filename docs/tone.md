@@ -40,7 +40,7 @@ The default server offers `tone_target`, `tone_recommend`, `tone_discover`, `ton
 
 ### MCP tool discovery
 
-`tools/list` returns all tools enabled for the session in a single reply. Use `tone_plan` and `tone_fx.variants` for the full FX fields and ranges. When evaluating, matching or staging, copy the proposed plans unchanged. Their schemas show the FX groups without repeating each knob. For `tone_fx.base` copy one plan. For recommendations, FX, guitar and profile suggestions copy the target from `tone_target`. The server validates nested settings and rejects unknown fields even when discovery shows only a summary.
+`tools/list` returns all tools enabled for the session in a single reply. Use `tone_plan` and `tone_fx.variants` for the full FX fields and ranges. When evaluating, matching or staging, copy the proposed plans unchanged. Their schemas show the FX groups without repeating each knob. For `tone_fx.base` copy one plan. For recommendations, FX, guitar and profile suggestions copy the target from `tone_target`. The server validates nested settings and rejects unknown fields even when discovery shows only a summary. Both supported protocol versions (2025-06-18 and 2025-11-25) use the same single-page list. The project tests a 52 KiB budget with all options enabled and a synthetic 256-character ASCII ID supplied directly to the response writer, leaving 12 KiB for readers with a 64 KiB line buffer.
 
 ### Optional MCP access
 
