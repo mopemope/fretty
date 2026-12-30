@@ -272,6 +272,27 @@ func TestMCPParity(t *testing.T) {
 			t.Fatal(op, x)
 		}
 	}
+	wet, err := json.Marshal(fx.Plans[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"match", "fx"} {
+		request := func(plan string) string {
+			if op == "match" {
+				return fmt.Sprintf(`{"base":%s,"target":%s}`, plan, wet)
+			}
+			return fmt.Sprintf(`{"base":%s,"variants":[{}]}`, plan)
+		}
+		if r := compare(op, request(string(wet))); r.Code != "ok" {
+			t.Fatal(op, r.Code)
+		}
+		for _, bad := range []string{`"tight_hz":59`, `"unknown_hz":100`} {
+			invalid := strings.Replace(string(wet), `"tight_hz":100`, bad, 1)
+			if r := compare(op, request(invalid)); r.Code != "invalid_request" || r.PlanResult != nil || r.Batch != "" {
+				t.Fatal(op, bad, r.Code)
+			}
+		}
+	}
 	edit := fmt.Sprintf(`{"base":%s,"field":"middle_db","deltas_db":[1,2]}`, base)
 	refined := compare("refine", edit)
 	if refined.Count != 3 || !reflect.DeepEqual(refined.Plans[0], plans.Plans[1]) {

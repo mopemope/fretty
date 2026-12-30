@@ -38,6 +38,10 @@ Use the same account and [XDG configuration](../README.md#configuration-paths) a
 
 The default server offers `tone_target`, `tone_recommend`, `tone_discover`, `tone_downloads`, `tone_guide`, `tone_search`, `tone_plan`, `tone_fx`, `tone_evaluate`, `tone_refine`, `tone_shape`, `tone_history`, `tone_feedback`, `tone_compare`, `tone_similar` and `tone_match`. These read-only tools never open devices, download or import files, stage proposals or save changes.
 
+### MCP tool discovery
+
+`tools/list` returns all tools enabled for the session in a single reply. Use `tone_plan` and `tone_fx.variants` for the full FX fields and ranges. When evaluating, matching or staging, copy the proposed plans unchanged. Their schemas show the FX groups without repeating each knob. For `tone_fx.base` copy one plan. For guitar and profile suggestions copy the target from `tone_target`. The server validates nested settings and rejects unknown fields even when discovery shows only a summary.
+
 ### Optional MCP access
 
 Start with `fretty mcp --stdio` in the host. Add just the arguments you need and reconnect. The host can receive metadata and analysis results. Keep personal labels and recordings private unless you choose to share the relevant information.
