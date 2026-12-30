@@ -139,22 +139,32 @@ func (q matchRequest) fit(ctx context.Context, resolver *Resolver, dry []float32
 	// Compare both directions from the same origin. Only accept measurable
 	// improvements. Each render prepares a fresh chain with verified assets.
 	var candidate ToneSettings
-	axes := []struct {
+	type axis struct {
 		name  string
 		field *int
-		amp   bool
-	}{
-		{"gain_db", &candidate.Controls.GainDB, true},
-		{"presence_db", &candidate.Controls.Presence, true},
-		{"resonance_db", &candidate.Controls.Resonance, true},
-		{"bass_db", &candidate.Bass, false},
-		{"middle_db", &candidate.Middle, false},
-		{"treble_db", &candidate.Treble, false},
-		{"amp_gain_db", &candidate.Gain, false},
 	}
-	for _, step := range []int{3, 1} {
-		for _, axis := range axes {
-			if (!q.FitAmp && axis.amp) || Locks(q.Locked).conflict(axis.name) != "" {
+	standard := []axis{
+		{"bass_db", &candidate.Bass},
+		{"middle_db", &candidate.Middle},
+		{"treble_db", &candidate.Treble},
+		{"amp_gain_db", &candidate.Gain},
+	}
+	var extra []axis
+	if q.FitAmp {
+		extra = []axis{
+			{"gain_db", &candidate.Controls.GainDB},
+			{"presence_db", &candidate.Controls.Presence},
+			{"resonance_db", &candidate.Controls.Resonance},
+		}
+	}
+	// Finish both default passes first. Refining that same winner costs
+	// at most 12 more renders and cannot displace a better default fit.
+	for _, pass := range []struct {
+		axes []axis
+		step int
+	}{{standard, 3}, {standard, 1}, {extra, 3}, {extra, 1}} {
+		for _, axis := range pass.axes {
+			if Locks(q.Locked).conflict(axis.name) != "" {
 				continue
 			}
 			if report.After.Distance < .01 {
@@ -166,7 +176,7 @@ func (q matchRequest) fit(ctx context.Context, resolver *Resolver, dry []float32
 					return Failure(cancelled)
 				}
 				candidate = origin
-				*axis.field += sign * step
+				*axis.field += sign * pass.step
 				eq, gain, _, _, err := candidate.snapshot(q.Base).Settings()
 				if err != nil {
 					continue

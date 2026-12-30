@@ -285,6 +285,19 @@ func TestReferenceRank(t *testing.T) {
 		data, _ := json.Marshal(map[string]any{"bases": plans, "source": "isolated_guitar"})
 		return ref.Match(t.Context(), data)
 	}
+	// The second (1 dB) default pass can reach the exact recording.
+	// A competing amp adjustment must not preempt it or change its rank.
+	closeBase := base
+	closeBase.Version, closeBase.Bass = 3, -1
+	data, _ := json.Marshal(map[string]any{"bases": []PlanSpec{alt, closeBase}, "fit_amp": true, "locked": []string{"middle_db", "treble_db", "amp_gain_db"}})
+	exact := ref.Match(t.Context(), data)
+	if exact.Count != 2 || len(exact.WAVMatches) != 2 {
+		t.Fatal(exact.Code)
+	}
+	top := exact.WAVMatches[0]
+	if top.Candidate != 2 || top.Match.After.Distance != 0 || top.Match.Renders != 5 || top.PlanResult.Plans[1].Controls != nil {
+		t.Fatal("lost the exact bass adjustment", top.Candidate, top.Match)
+	}
 	// An initially flat base may acquire saved controls during fitting.
 	flat := base
 	flat.Version = 3
@@ -344,7 +357,21 @@ func TestReferenceRank(t *testing.T) {
 	if a.Candidate != 3 || a.Match.After.Distance != 0 || b.Candidate != 1 || b.Match.After.Distance <= 0 || b.Match.Renders > 17 || bad.Code != Changed.Error() || bad.PlanResult != nil {
 		t.Fatal(r.WAVMatches)
 	}
+	// Compare by input identity, independent of the fitted order.
+	unlocked, _ := json.Marshal(map[string]any{"bases": []PlanSpec{alt, stale, base}, "source": "isolated_guitar", "fit_amp": true})
+	extended := ref.Match(t.Context(), unlocked)
+	if extended.Count != 2 || len(extended.WAVMatches) != 3 {
+		t.Fatal(extended.Code)
+	}
+	byID := make(map[int]*MatchReport)
+	for _, v := range extended.WAVMatches {
+		byID[v.Candidate] = v.Match
+	}
 	for _, v := range []WAVMatch{a, b} {
+		m := byID[v.Candidate]
+		if m == nil || !m.FitAmp || m.After.Distance > v.Match.After.Distance || m.Renders > 29 || m.Renders > v.Match.Renders+12 {
+			t.Fatal("unlocked WAV fit", v.Candidate, v.Match, m)
+		}
 		payload, _ := json.Marshal(v.PlanResult)
 		if x := Execute(t.Context(), "evaluate", payload); x.Code != "ok" {
 			t.Fatal(x)

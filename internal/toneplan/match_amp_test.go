@@ -2,6 +2,7 @@ package toneplan
 
 import (
 	"encoding/json/v2"
+	"reflect"
 	"testing"
 
 	"github.com/mopemope/fretty/internal/dsp"
@@ -12,7 +13,7 @@ func TestMatchAmp(t *testing.T) {
 	guideModelDir(t, dir)
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	id := selectFeedbackDI(t, steppedDI()[:24000])
+	id := selectFeedbackDI(t, steppedDI())
 	fixed := []string{"amp_gain_db", "bass_db", "middle_db", "treble_db"}
 	for _, tc := range []struct {
 		field string
@@ -52,6 +53,9 @@ func TestMatchAmp(t *testing.T) {
 			r := run()
 			if r.Count != 2 || !r.Match.FitAmp || r.Match.After.Distance != 0 || r.Match.Renders > 6 || (r.DI != nil) != di {
 				t.Fatal(tc.field, di, r.Code, r.Match)
+			}
+			if di && r.DI.Contrast == nil {
+				t.Fatal("missing quiet and loud DI windows")
 			}
 			a, b := r.PlanResult.Plans[0], r.PlanResult.Plans[1]
 			if a.Controls != nil || b.Version != 5 || b.ampControls() != tc.value || b.Gain != 0 || !validComparison(r.PlanResult.Plans) {
@@ -109,23 +113,37 @@ func TestMatchAmpSnapshot(t *testing.T) {
 
 func TestMatchAmpReplay(t *testing.T) {
 	_, c, base := fixture(t)
-	target := base
-	target.Version, target.Controls = 5, &AmpControls{GainDB: -3, Presence: -3, Resonance: 3}
-	target.Middle = 2
 	opts := RenderSettings{AutoNAM: new(true), NAMFactor: new(2), TailMS: new(50)}
-	q := matchRequest{Base: base, Target: target, FitAmp: true, RenderSettings: opts}
-	run := func() Result {
+	run := func(q matchRequest) Result {
 		return q.search(t.Context(), &Resolver{Catalog: c}, evaluationRiff()[:24000], diWindows{}, Result{Version: 1, Code: "ok"})
 	}
-	r := run()
-	if r.Count != 2 || r.Match.Renders > 30 || r.Match.After.Distance >= r.Match.Before.Distance || r.PlanResult.Plans[1].Controls == nil {
-		t.Fatal(r.Code, r.Match)
-	}
-	q.Base = r.PlanResult.Plans[1]
-	q.FitAmp = false
-	q.Locked = matchLocks{"amp_gain_db", "bass_db", "middle_db", "treble_db"}
-	replay := run()
-	if replay.Count != 1 || replay.Match.Before != r.Match.After || replay.Match.Renders != 2 {
-		t.Fatal("trial leaked across axes", r.Match, replay.Match)
+	for _, tc := range []struct {
+		target ToneSettings
+		refine bool
+	}{
+		{ToneSettings{Middle: 2, Controls: AmpControls{GainDB: -3, Presence: -3, Resonance: 3}}, false},
+		{ToneSettings{Controls: AmpControls{GainDB: -3, Presence: -3, Resonance: 3}}, true},
+	} {
+		q := matchRequest{Base: base, Target: tc.target.snapshot(base), RenderSettings: opts}
+		plain := run(q)
+		q.FitAmp = true
+		r := run(q)
+		if plain.Code != "ok" || r.Count != 2 || r.Match.Renders > 30 || r.Match.After.Distance >= r.Match.Before.Distance {
+			t.Fatal(r.Code, r.Match)
+		}
+		if tc.refine {
+			if r.PlanResult.Plans[1].Controls == nil || r.Match.After.Distance >= plain.Match.After.Distance {
+				t.Fatal("amp refinement missing", plain.Match, r.Match)
+			}
+		} else if !reflect.DeepEqual(r.PlanResult, plain.PlanResult) || !reflect.DeepEqual(r.Match.AfterRender, plain.Match.AfterRender) {
+			t.Fatal("default fit or its render details changed")
+		}
+		q.Base = r.PlanResult.Plans[1]
+		q.FitAmp = false
+		q.Locked = matchLocks{"amp_gain_db", "bass_db", "middle_db", "treble_db"}
+		replay := run(q)
+		if replay.Count != 1 || replay.Match.Before != r.Match.After || replay.Match.Renders != 2 {
+			t.Fatal("trial leaked across axes", r.Match, replay.Match)
+		}
 	}
 }

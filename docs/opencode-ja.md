@@ -240,7 +240,9 @@ AI と共有する場合は起動引数を `["mcp","--stdio","--allow-profile"]`
 
 「IN と最終 EQ は固定し、独立 GAIN、Presence、Resonance で近づけて」と依頼できます。3つのマッチングツールで `base`（WAV の場合は `bases` も可）と同じ階層に `"fit_amp":true,"locked":["amp_gain_db","bass_db","middle_db","treble_db"]` を追加します。IN は `amp_gain_db`、独立 GAIN は `gain_db`、残りは `presence_db` と `resonance_db` で個別に固定できます。Level trim、Gate、FX は維持します。`amp_knob_db` と `amp_level_trim` は 0 や false でも併用できません。
 
-既定では IN と最終 EQ だけを探索します。`fit_amp` を有効にすると先に独立 GAIN、Presence、Resonance も試します。1組あたり最大30回、WAV では候補ごとに最大29回測定します。`match.fit_amp`、改善幅、各案の `amp_controls` を確認してください。調整値は案に残ります。再評価や送信には `fit_amp` と `locked` を渡しません。
+既定では最終 EQ と IN を ±3 dB、次に ±1 dB で探索します。`fit_amp` を有効にすると、既定の探索結果から独立 GAIN、Presence、Resonance を同じ刻みで試します。同じ入力・測定条件・固定項目なら、候補ごとに既定の探索結果を維持し、距離が縮まった場合だけ更新します。すべての組み合わせを調べるわけではありません。
+
+追加測定は最大12回で、合計は1組あたり最大30回、WAV では候補ごとに最大29回です。`match.fit_amp` は探索の指定を示すため、アンプ側の調整を採用しなかった場合も true になります。改善幅と各案の `amp_controls` を確認してください。調整値は案に残ります。再評価や送信には `fit_amp` と `locked` を渡しません。
 
 共通条件は `effective_render`、補正量・遅延・余韻は `match` 内の `before_render`、`after_render`、`target_render` に必要に応じて表示されます。複数の基準案では `wav_matches[].match` を確認します。録音の目標には `target_render` は付きません。再評価では条件を付け直し、承認後の送信には `plan_result` だけを渡してください。
 
