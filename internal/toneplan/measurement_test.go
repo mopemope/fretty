@@ -47,6 +47,25 @@ func checkRender(t *testing.T, r Result, requested, effective map[string]any) {
 		maps.Copy(defaults, effective)
 		effective = defaults
 	}
+	check, present := fields["audition_check"]
+	if present != (effective != nil) {
+		t.Fatal("audition_check presence", present)
+	}
+	if present {
+		rows, ok := check.([]any)
+		if !ok || len(rows) != 6 {
+			t.Fatal("missing playback checks", check)
+		}
+		for i, key := range []string{"auto_nam", "amp_knob_db", "amp_level_trim", "nam_factor", "drive_2x", "bpm"} {
+			row := rows[i].(map[string]any)
+			if row["setting"] != key || row["target"] != effective[key] || row["verify"] == nil || row["verify"] == "" {
+				t.Fatalf("wrong %s target or instruction: %v", key, row)
+			}
+		}
+		if plan, ok := fields["plan_result"].(map[string]any); ok && plan["audition_check"] != nil {
+			t.Fatal("checklist leaked into plan")
+		}
+	}
 	var stage map[string]any
 	if effective != nil {
 		defaults := map[string]any{"nam_factor": 1.0, "auto_nam": false, "amp_knob_db": 0.0, "amp_level_trim": false, "amp_level_trim_db": 0.0, "drive_2x": false, "bpm": 120.0, "tail_ms": 0.0}
@@ -150,9 +169,40 @@ func TestStageCheck(t *testing.T) {
 		t.Fatal("preflight mismatch")
 	}
 	r.Render, r.EffectiveRender = nil, nil
+	onlyChecklist := r
+	onlyChecklist.StageCheck = nil
+	onlyChecklist.Stage()
+	if onlyChecklist.Code != "invalid_request" || onlyChecklist.Batch != "" {
+		t.Fatal("published checklist")
+	}
+	r.AuditionCheck = nil
 	r.Stage()
 	if r.Code != "invalid_request" || r.Batch != "" {
 		t.Fatal("published report")
+	}
+}
+
+func TestAuditionCheck(t *testing.T) {
+	dir, c, plan := fixture(t)
+	guideModelDir(t, dir)
+	r := measurePlans(t, []PlanSpec{plan}, map[string]any{"drive_2x": true, "amp_knob_db": 3, "amp_level_trim": true})
+	if r.Code != "ok" || len(r.AuditionCheck) != 6 {
+		t.Fatal(r.Code)
+	}
+	// Compare fresh AI and F4 resolution with the playback reminders.
+	for _, draft := range []bool{false, true} {
+		var base config.Preset
+		if draft {
+			base.Rig = &dsp.Rig{Drive2x: true, Blocks: []dsp.Block{{AmpGain: dsp.AmpGain{DB: 3, Compensate: true}}}}
+		}
+		p, err := Resolve(c, r.Plans[0], base)
+		if err != nil || p.Rig.Drive2x != draft || p.Rig.Blocks[0].AmpGain != (dsp.AmpGain{}) {
+			t.Fatal("unexpected load settings", draft, err)
+		}
+	}
+	raw, _ := json.Marshal(map[string]any{"version": 1, "count": 1, "code": "ok", "plans": r.Plans, "audition_check": r.AuditionCheck})
+	if bad := Execute(t.Context(), "stage", raw); bad.Code != "invalid_request" || bad.Batch != "" {
+		t.Fatal(bad.Code)
 	}
 }
 
