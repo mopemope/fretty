@@ -192,7 +192,7 @@ func TestMeasurementOptions(t *testing.T) {
 		props := tool.Input["properties"].(object)
 		want := false
 		switch tool.Name {
-		case "tone_evaluate", "tone_compare", "tone_feedback", "tone_di_evaluate", "tone_match", "tone_di_match", "tone_match_wav":
+		case "tone_recommend", "tone_guide", "tone_similar", "tone_evaluate", "tone_compare", "tone_feedback", "tone_di_evaluate", "tone_match", "tone_di_match", "tone_match_wav":
 			want = true
 		case "tone_guitar", "tone_profile":
 			props = props["suggest"].(object)["properties"].(object)
@@ -207,6 +207,9 @@ func TestMeasurementOptions(t *testing.T) {
 			"amp_knob_db":    {"type": "integer", "minimum": -dsp.MaxAmpGainDB, "maximum": dsp.MaxAmpGainDB},
 			"amp_level_trim": {"type": "boolean"},
 		} {
+			if tool.Name == "tone_guide" && !reflect.DeepEqual(tool.Input["dependentRequired"].(object)[name], []string{"amp"}) {
+				t.Fatal("missing amp dependency", name)
+			}
 			got, has := props[name]
 			if has != want || has && !reflect.DeepEqual(got, schema) {
 				t.Fatal(tool.Name, name, got)

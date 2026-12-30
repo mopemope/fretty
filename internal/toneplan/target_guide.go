@@ -73,13 +73,10 @@ func (t Target) check(d *ToneDelta) *TargetCheck {
 	return &check
 }
 
-func (t Target) guide(ctx context.Context, a *Resolver, base PlanSpec, prepare bool) Result {
-	r := a.evaluate(ctx, t.variations(base))
-	if len(r.Measurements) == 0 {
-		if prepare {
-			return r
-		}
-		return guidePlanError(r.Code)
+func (t Target) guide(ctx context.Context, a *Resolver, base PlanSpec, prepare bool, request RenderSettings) Result {
+	r := a.evaluateWith(ctx, t.variations(base), request)
+	if prepare && len(r.Measurements) == 0 {
+		return r
 	}
 	for i := 1; i < len(r.Measurements); i++ {
 		r.Measurements[i].TargetCheck = t.check(r.Measurements[i].Relative)
@@ -87,6 +84,13 @@ func (t Target) guide(ctx context.Context, a *Resolver, base PlanSpec, prepare b
 	r.Hints = append(r.Hints, "Flat first. Check target_check against RMS-matched bands. Gain is a starting point. Picking, dynamics and sustain inform selection and FX separately.")
 	if prepare {
 		return r
+	}
+	return measuredGuide(r)
+}
+
+func measuredGuide(r Result) Result {
+	if len(r.Measurements) == 0 {
+		return guidePlanError(r.Code)
 	}
 	if r.Code != "ok" {
 		r.Plans = nil

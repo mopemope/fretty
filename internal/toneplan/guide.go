@@ -11,6 +11,7 @@ import (
 )
 
 type guideRequest struct {
+	RenderSettings
 	Target *Target `json:"target,omitempty"`
 	Style  string  `json:"style,omitempty"`
 	Query  string  `json:"query"`
@@ -68,7 +69,7 @@ func Guide(ctx context.Context, data []byte) Result {
 
 func guide(ctx context.Context, data []byte, prepare bool) Result {
 	var q guideRequest
-	if Decode(data, &q) != nil || !q.valid() {
+	if Decode(data, &q) != nil || !q.valid() || !q.validRender() || (prepare || q.Amp == nil) && q.RenderSettings != (RenderSettings{}) {
 		return InvalidRequest("guide")
 	}
 	if q.Target != nil {
@@ -144,7 +145,7 @@ func confirmRole() Result {
 
 func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audio config.Audio, prepare bool) Result {
 	amp := *q.Amp
-	a := Resolver{Catalog: c}
+	a := Resolver{Catalog: c, autoNAMDBu: audio.AutoNAMDBu}
 	e, _, err := a.referencedEntry(ctx, amp, "nam")
 	if ctx.Err() != nil {
 		return guideError(cancelled, "retry", "Request cancelled.")
@@ -173,11 +174,14 @@ func selectedGuide(ctx context.Context, c *library.Catalog, q guideRequest, audi
 	}
 	base := PlanSpec{Version: 1, Amp: amp, Cab: q.Cab}
 	if q.Target != nil {
-		return q.Target.guide(ctx, &a, base, prepare)
+		return q.Target.guide(ctx, &a, base, prepare, q.RenderSettings)
 	}
 	specs := comparison(base, q.Style)
 	if prepare {
 		return a.evaluate(ctx, specs)
+	}
+	if q.RenderSettings != (RenderSettings{}) {
+		return measuredGuide(a.evaluateWith(ctx, specs, q.RenderSettings))
 	}
 	plan, _ := a.resolvePlans(ctx, specs)
 	if plan.Code != "ok" {

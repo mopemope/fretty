@@ -149,7 +149,13 @@ func TestMCPParity(t *testing.T) {
 	if ranked.Count != 1 || ranked.Recommendation == nil || ranked.Recommendation.Matches[0].Asset != a.Assets[0] || ranked.Batch != "" {
 		t.Fatal(ranked)
 	}
+	if m := compare("recommend", strings.TrimSuffix(string(args), "}")+`,"nam_factor":2,"amp_knob_db":1}`); m.Count != 1 || m.Render == nil || m.Recommendation.Matches[0].TruePeak == ranked.Recommendation.Matches[0].TruePeak {
+		t.Fatal(m.Code, m.Count)
+	}
 	ref := a.Assets[0].Ref
+	if m := compare("similar", fmt.Sprintf(`{"reference":{"id":%q,"sha256":%q},"auto_nam":true}`, ref.ID, ref.SHA)); m.Similarity == nil || m.Similarity.Reference.AutoNAMDB == nil {
+		t.Fatal(m.Code)
+	}
 	ref.Role = "amp_cab"
 	b := toneplan.PlanSpec{Version: 1, Amp: ref}
 	edited := dsp.Edit{Gate: dsp.DefaultGate()}
@@ -218,6 +224,9 @@ func TestMCPParity(t *testing.T) {
 	}
 	if evaluated := compare("evaluate", string(targeted)); evaluated.Code != "ok" || !reflect.DeepEqual(evaluated.Plans, guided.PlanResult.Plans) {
 		t.Fatal(evaluated)
+	}
+	if m := compare("guide", strings.TrimSuffix(selection, "}")+`,"tail_ms":20}`); m.PlanResult == nil || len(m.Measurements) != 3 || m.Measurements[0].Tail == nil {
+		t.Fatal(m.Code)
 	}
 	g := compare("guide", selection)
 	if g.Status != "ready" || !reflect.DeepEqual(g.PlanResult, &plans) {

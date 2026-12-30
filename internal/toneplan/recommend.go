@@ -136,7 +136,8 @@ func (t Target) response(x Features, peers []RecommendedNAM, role string) float6
 	return sum / float64(n)
 }
 
-func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.Audio) Result {
+func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.Audio, request RenderSettings) Result {
+	opts := request.context(audio.AutoNAMDBu)
 	order := t.shortlist(ctx, c, audio)
 	var set NAMSet
 	for i, p := range order {
@@ -150,7 +151,7 @@ func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.
 	}
 	report := &Recommendation{Total: set.Len()}
 	for i := 0; i < min(SimilarPage, set.Len()); i++ {
-		profile, index, err := set.Measure(ctx, i, audio)
+		profile, index, err := set.measure(ctx, i, audio, opts)
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
@@ -159,17 +160,17 @@ func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.
 			report.Skipped++
 			continue
 		}
-		if profile.TruePeak >= 1 {
+		if profile.clipped() {
 			report.Clipped++
 			continue
 		}
 		p := order[index]
 		report.Matches = append(report.Matches, RecommendedNAM{Profile: profile, MetadataScore: p.points, MetadataMatches: p.matches})
 	}
-	return t.rank(report)
+	return t.rank(report, opts)
 }
 
-func (t Target) rank(report *Recommendation) Result {
+func (t Target) rank(report *Recommendation, opts renderContext) Result {
 	for i := range report.Matches {
 		m := &report.Matches[i]
 		m.ResponseScore = t.response(m.Features, report.Matches, m.Asset.Role)
@@ -177,7 +178,11 @@ func (t Target) rank(report *Recommendation) Result {
 	}
 	slices.SortStableFunc(report.Matches, func(a, b RecommendedNAM) int { return cmp.Compare(b.Score, a.Score) })
 	report.Matches = report.Matches[:min(3, len(report.Matches))]
-	r := guidance("candidates", "select_model", "Use recommendation.matches to compare metadata and relative raw NAM responses. Confirm the choice and cabinet role, then pass the amp and original target to tone_guide. Scores are heuristic.")
+	r := guidance("candidates", "select_model", "Use recommendation.matches to compare metadata and relative NAM responses. Confirm the choice and cabinet role, then pass the amp and original target to tone_guide. Scores are heuristic.")
+	opts.report(&r)
+	if r.Render != nil {
+		r.Hints = append(r.Hints, "Repeat render options with the selected amp in tone_guide, never in tone_prepare.")
+	}
 	r.Count = len(report.Matches)
 	r.Recommendation = report
 	r.HasMore = report.Total > report.Examined || report.Examined-report.Skipped-report.Clipped > r.Count

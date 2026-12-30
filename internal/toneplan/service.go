@@ -25,7 +25,7 @@ func InvalidRequest(operation string) Result {
 	case "similar":
 		r.Hints = []string{"Use reference with only id and sha256 from a local NAM search, a supported goal and limit 1–5."}
 	case "guide", "prepare":
-		return guideError(Invalid, "check_request", "Check the target, matching style, query and confirmed references.")
+		return guideError(Invalid, "check_request", "Check the target, matching style, query and confirmed references. Render options require tone_guide with an amp and are not accepted by tone_prepare.")
 	case "compare":
 		r.Hints = []string{"Choose two or three picks, reference first. Each needs one base plan or a batch and stage_slot.",
 			"Omit focus or choose one of " + strings.Join(FocusSections(), ", ") + "."}
