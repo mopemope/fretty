@@ -149,7 +149,17 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 		case len(s.Steps) > 0:
 			step := s.Steps[len(s.Steps)-1]
 			label, value := "NAM input", gain
+			var controls toneplan.AmpControls
+			if s.Controls != nil {
+				controls = *s.Controls
+			}
 			switch step.Field {
+			case "gain_db":
+				label, value = "Amp GAIN", controls.GainDB
+			case "presence_db":
+				label, value = "Presence", controls.Presence
+			case "resonance_db":
+				label, value = "Resonance", controls.Resonance
 			case "gate_threshold_db":
 				label, value = "Gate threshold", gate.Threshold
 			case "bass_db":

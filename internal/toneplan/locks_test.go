@@ -91,7 +91,7 @@ func TestLockedMatch(t *testing.T) {
 	target := base
 	target.Bass = 3
 	for _, locked := range []Locks{{"amp_gain_db", "middle_db", "treble_db"}, {"amp_gain_db", "middle_db", "treble_db", "bass_db"}} {
-		req, err := json.Marshal(matchRequest{Base: base, Target: target, Locked: matchLocks(locked)})
+		req, err := json.Marshal(matchRequest{Base: base, Target: target, Locked: locked})
 		if err != nil {
 			t.Fatal(err)
 		}

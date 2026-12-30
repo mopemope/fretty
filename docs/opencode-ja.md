@@ -324,6 +324,18 @@ OpenCode が希望に近い `style` を選びます。`query` は NAM の検索�
 
 OpenCode は `tone_history` の `batch` と `stage_slot` で試した案を特定し、感想を `harsh`、`buried`、`too_much_delay` に対応させて `tone_feedback` に渡します。1回に調整できるのは別々の項目を最大3つです。上の例では同じ NAM と IR のまま、高域を下げ、中域を上げ、ディレイの Mix を減らします。オフのエフェクトは追加しません。
 
+「アンプの Presence を下げ、Resonance を上げて。入力と歪みは固定して」なら、選んだ案に `"issues":["too_much_presence","too_little_resonance"],"locked":["amp_gain_db","gain_db","drive"]` を指定します。アンプ側の各つまみは 0 dB からも調整できます。最終 EQ、Level trim、Drive はこの例では変わりません。
+
+| つまみ | 下げる | 上げる |
+|---|---|---|
+| NAM IN | `too_distorted` | `too_clean` |
+| 独立 GAIN | `too_much_amp_gain` | `too_little_amp_gain` |
+| Presence | `too_much_presence` | `too_little_presence` |
+| Resonance | `too_much_resonance` | `too_little_resonance` |
+| Drive ペダル | `too_much_drive` | `too_little_drive` |
+
+IN と独立 GAIN を同時に逆方向へ動かす感想は受け付けません。同じ方向に動かす場合は、Auto NAM の補正を含む合計ゲインで方向を判定します。
+
 元の案、控えめの案、強めの案の順で、設定値と合成リフの測定結果を比較できます。調整範囲によっては控えめの案だけが返ります。合成リフの左右の波形が先の案と完全に一致した調整は省きます。全案で変化がなければ `no_measurable_change` が返り、送信する案はありません。実際の演奏では差が出る場合があります。
 
 自分の演奏で試すには、`--allow-di` を有効にして `fretty recording select-di` で録音を選び、「選択した DI で、ゲインは固定して高域を少し抑えて」と伝えます。ライブラリ内の素材が対象です。`tone_di_analyze` の `di.selection_id` を `tone_feedback` に渡すと、その演奏で調整の効果を判定します。録音を変更した場合や期限が切れた場合は選択を確認して再分析します。ID を省略した場合と AI タブへの送信時の再検査には合成リフを使います。
@@ -346,9 +358,19 @@ AI タブから読み込んで手動調整した音は、Amp で **Shift+A** を
 
 > NAM 入力とディレイはそのままで、高域の刺さりを抑えて。次の調整でもこの2つは固定して。
 
-AI は毎回 `"locked":["amp_gain_db","delay"]` を渡します。ゲイン、低・中・高域、Gate の閾値のほか、コンプレッサー、Drive、ディレイ、コーラス、Tremolo、Room はグループごとに固定できます。明示した調整と固定が矛盾すると `locked_control` が返り、その回の調整は行いません。自動 FX 提案と音色マッチングでは固定した項目を変更対象から外します。固定はリクエストごとに指定するもので、TUI の操作や保存済みの設定には影響しません。
+AI は毎回 `"locked":["amp_gain_db","delay"]` を渡します。NAM IN（`amp_gain_db`）、独立 GAIN（`gain_db`）、`presence_db`、`resonance_db` は個別に固定できます。最終 EQ の低・中・高域、Gate の閾値のほか、コンプレッサー、Drive、ディレイ、コーラス、Tremolo、Room はグループごとに固定できます。明示した調整と固定が矛盾すると `locked_control` が返り、その回の調整は行いません。自動 FX 提案と音色マッチングでは固定した項目を変更対象から外します。固定はリクエストごとに指定するもので、TUI の操作や保存済みの設定には影響しません。
 
 ### 気に入った案をもとに音を詰める
+
+「IN と Drive は固定し、独立 GAIN だけ 1 dB、2 dB 下げて比較して」なら、確認したバッチ ID と試奏番号を使って `tone_refine` に次のように渡します。
+
+```json
+{"batch":"BATCH_ID","stage_slot":2,"field":"gain_db","deltas_db":[-1,-2],"locked":["amp_gain_db","drive"]}
+```
+
+`field` は `presence_db`、`resonance_db` にも変更できます。調整幅は ±1〜3 dB の整数で、異なる値を最大2つ指定できます。独立 GAIN は ±12 dB、各帯域は ±6 dB までです。範囲外の案があると全体を取り消します。
+
+元の案を先頭に残し、調整履歴は最大8回です。アンプ側を調整した案は名前付きスタイルの設定値を引き継いだカスタム案になります。調整後の値は v5 の `amp_controls` に反映済みです。すべて中立なら FX の有無で v3 または v4 に戻ります。Level trim は維持します。v5 を含む比較では一時指定の `amp_knob_db` と `amp_level_trim` を省きます。
 
 > 直前の2番を基準に、低音を締めて中域を前に出したい。tone_shape の tighter で軽めと強めの2案を作り、tone_evaluate で元の案と比べて。音量差と音色の変化を分けて教えて。まだ AI タブには送らないで。
 
@@ -428,7 +450,7 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 `"auto_nam":true` のときは `nam_input_gain_db` で IN、自動補正、独立 GAIN の合計を確認できます。Level trim は推論後に効きます。例えば IN が 0 dB で補正が −4 dB のとき、IN を −1 dB に下げると補正が外れ、実際の入力ゲインは 3 dB 上がります。歪みの聞こえ方はモデルにも依存します。
 
-`tone_guide` の測定、`tone_shape`、`tone_feedback`、`tone_guitar` の `suggest` は、自動提案した IN 変更が補正で逆向きになる案と差がゼロになる案を除外します。音色の方向指定、感想やギターの提案では選択 DI でも同じ判定です。候補を絞ったガイドは基準音が先頭です。全案が該当すると `gain_direction_conflict`（ギターでは `no_guitar_suggestion`）となり、送信用の案は返りません。既定条件の `tone_prepare` でやり直さず、IN を固定し、v5 なら `amp_controls.gain_db` だけを変えた新しい案を比較します。旧形式なら `amp_knob_db` だけを変え、別々に比較してください。手動指定、`tone_refine`、音色マッチングは従来どおりなので、測定値を確認して選びます。
+`tone_guide` の測定、`tone_shape`、`tone_feedback`、`tone_guitar` の `suggest` は、自動提案した IN 変更が補正で逆向きになる案と差がゼロになる案を除外します。音色の方向指定、感想やギターの提案では選択 DI でも同じ判定です。候補を絞ったガイドは基準音が先頭です。全案が該当すると `gain_direction_conflict`（ギターでは `no_guitar_suggestion`）となり、送信用の案は返りません。既定条件の `tone_prepare` でやり直さず、IN を固定します。共有編集から続ける場合は、同じ `edit_id` を `tone_evaluate` に渡し、成功時の `plan_result.plans[0]` を `base` にします。独立 GAIN が固定されていなければ、`tone_refine` で `gain_db` だけを変えた案を比較します。測定専用のゲイン指定は省いてください。手動指定、`tone_refine`、音色マッチングは従来どおりなので、測定値を確認して選びます。
 
 [独立した Amp GAIN](amp.md#amp-gain) は `plans` と同じ階層で `"amp_knob_db":5,"amp_level_trim":true` のように指定します。ノブは −12〜+12 dB の整数で、NAM の直前に効きます。音色案の `amp_gain_db`（IN）、前段のペダル、Auto NAM の判定は変わりません。Level trim はノブの半分を逆方向にウェット出力へ適用し、この例では `effective_render.amp_level_trim_db` が −2.5 dB になります。音量差は別途確認してください。異なるノブ設定は呼び出しを分けて比較し、試奏時は本体で設定します。
 

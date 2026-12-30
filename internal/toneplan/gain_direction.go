@@ -7,7 +7,7 @@ import (
 	"github.com/mopemope/fretty/internal/config"
 )
 
-const gainDirectionHint = "Auto NAM cancelled or reversed the proposed IN change. Avoid this adjustment. Keep IN fixed. For v5 compare new plans with different amp_controls.gain_db. For older plans compare amp_knob_db in separate evaluations."
+const gainDirectionHint = "Auto NAM cancelled or reversed the proposed IN change. Keep IN fixed. For a shared edit, first use tone_evaluate with the same edit_id and take plan_result.plans[0] as base. If GAIN is unlocked, use tone_refine with gain_db for saved amp_controls.gain_db. Omit amp_knob_db and amp_level_trim with v5."
 
 // Compare the gain immediately before the same NAM, not output RMS or
 // perceived distortion. Count both stage IN and independent GAIN.
