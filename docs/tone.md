@@ -584,7 +584,7 @@ To check decay, add an integer `tail_ms` from 0 to 5000 (default 0). For example
 - `tail.full_true_peak` includes the performance, the boundary and the tail. Clipping checks and audition headroom include this peak. Exact stereo comparisons include the tail. RMS, LUFS, top-level true peak, sections and band comparisons still cover only the original input interval.
 - Only with positive `tail_ms` and enabled Delay with nonzero mix, `probe_frames` gives one further delay interval. Its sample peak `beyond_peak` is omitted when zero. This probe is outside the measurement. A late repeat or a high end peak suggests trying a longer tail.
 
-Repeat options on each call to `tone_recommend`, `tone_similar`, `tone_guide` with `amp`, `tone_match`, `tone_di_match`, `tone_match_wav`, `tone_evaluate`, `tone_di_evaluate`, `tone_compare` or `tone_feedback`, or inside `suggest` for `tone_guitar` and `tone_profile`. The corresponding CLI JSON commands accept the same options. Look for per-model fields such as `input_trim`, `auto_nam_db`, `oversample_delay_frames` and `tail` directly on `recommendation.matches[]`, `similarity.reference` and `similarity.matches[]`. When you specify at least one option, the measurement result includes your request (`render`), the full comparison settings (`effective_render`) and a preview of the staging check (`stage_check`). For example, with only `"bpm":96` you get these fields:
+Repeat options on each call to `tone_recommend`, `tone_similar`, `tone_guide` with `amp`, `tone_match`, `tone_di_match`, `tone_match_wav`, `tone_evaluate`, `tone_di_evaluate`, `tone_compare` or `tone_feedback`, or inside `suggest` for `tone_guitar` and `tone_profile`. The corresponding CLI JSON commands accept the same options. Look for per-model fields such as `input_trim`, `auto_nam_db`, `oversample_delay_frames` and `tail` directly on `recommendation.matches[]`, `similarity.reference` and `similarity.matches[]`. When you specify at least one option, the measurement result includes your request (`render`), the full comparison settings (`effective_render`) and a preview of the staging check (`stage_check`). With only `"bpm":96`, the following excerpt shows the staging comparison.
 
 ```json
 {
@@ -609,6 +609,21 @@ Omitted options default to Auto NAM off, GAIN at 0 dB, trim off, NAM 1×, Drive 
 Before approval, compare `effective_render` with `stage_check.defaults` for each control in `changed`. Only the seven input options count. The computed trim in dB follows the knob and trim switch. An empty list means the options match. Staging always rechecks the synthetic riff, even after selected DI comparisons. This preview describes settings only. For example, changing 96 to 120 BPM shortens a dotted eighth from 22,500 to 18,000 frames but leaves unsynced Delay unchanged. To check actual levels before approval, run `tone_evaluate` on the original plan result without options.
 
 Keep options outside plans and FX. Staging uses its own defaults. For approved staging send the original plan result without measurement options. Check playback settings independently. Measurements never change a live Rig.
+
+### Audition checklist
+
+Ask for the checklist from the comparison you chose before staging. When any measurement option is explicit, `audition_check` lists six settings, including defaults. Each row gives a `setting`, its measured `target` from `effective_render` and a `verify` reminder. A BPM target of 96 means you compared at 96 BPM. The session tempo can differ. This report reads no live state and applies nothing. Keep it outside the plan and staging request. With no options use the same checks against the defaults above.
+
+| Setting | What to check while muted |
+|---|---|
+| `auto_nam` | Compare the actual trim label and stage IN with the chosen candidate. Local calibration may be active even if the comparison had it off. |
+| `amp_knob_db` | [Amp GAIN](amp.md#amp-gain) starts at 0 dB after AI load or F4 replacement. Keep it separate from IN. Avoid repeating gain folded into a shared edit. |
+| `amp_level_trim` | Starts off in both paths. Check the ↕ marker on GAIN. |
+| `nam_factor` | AI starts at 1×. Verify MODEL on a saved Rig because higher factors may fall back to 1×. |
+| `drive_2x` | AI starts at 1×. F4 keeps [draft quality](rig.md#drive-quality). The 2× path adds latency even with Drive off. |
+| `bpm` | Check F10 Rhythm for synced Delay. |
+
+Check live INPUT, OUTPUT and built-in room separately. The comparison excludes these controls. `tail_ms` only sets the offline measurement window.
 
 ## Read the measurements
 

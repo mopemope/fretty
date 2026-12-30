@@ -29,6 +29,7 @@ var (
 )
 
 type Result struct {
+	AuditionCheck   []AuditionItem   `json:"audition_check,omitempty"`
 	StageCheck      *StageCheck      `json:"stage_check,omitempty"`
 	Render          *RenderSettings  `json:"render,omitempty"`
 	EffectiveRender *EffectiveRender `json:"effective_render,omitempty"`

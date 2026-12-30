@@ -98,6 +98,7 @@ func (s renderContext) report(r *Result) {
 		r.Render = &s.request
 		r.EffectiveRender = &s.EffectiveRender
 		r.StageCheck = s.stageCheck()
+		r.AuditionCheck = s.auditionCheck()
 	}
 }
 
@@ -125,6 +126,27 @@ func (s EffectiveRender) stageCheck() *StageCheck {
 	add("bpm", s.BPM != d.BPM)
 	add("tail_ms", s.TailMS != d.TailMS)
 	return c
+}
+
+// AuditionItem is a reminder for the player. Target is the comparison
+// value (integer or boolean), never a reading from a live device.
+type AuditionItem struct {
+	Setting string `json:"setting"`
+	Target  any    `json:"target"`
+	Verify  string `json:"verify"`
+}
+
+func (s EffectiveRender) auditionCheck() []AuditionItem {
+	// Include defaults too. A session or draft can differ even when the
+	// comparison matches staging. tail_ms only bounds the offline analysis.
+	return []AuditionItem{
+		{"auto_nam", s.AutoNAM, "While muted, compare input trim with the candidate. Local calibration and stage IN determine actual trim."},
+		{"amp_knob_db", s.AmpKnobDB, "Check Amp GAIN separately from IN. AI and F4 start at 0 dB. Never repeat gain folded into a shared edit."},
+		{"amp_level_trim", s.AmpLevelTrim, "Check Level trim on GAIN. AI and F4 start with trim off."},
+		{"nam_factor", s.NAMFactor, "Verify the actual factor on MODEL. AI starts at 1x. Higher factors on saved Rigs can fall back."},
+		{"drive_2x", s.Drive2x, "AI starts at 1x. Library F4 keeps draft quality. Check even with Drive off for latency."},
+		{"bpm", s.BPM, "For synced Delay, check the session tempo in F10 Rhythm."},
+	}
 }
 
 func (s EffectiveRender) tailFrames() int {
