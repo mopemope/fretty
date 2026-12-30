@@ -121,6 +121,7 @@ Start with the [command guide](docs/commands.md) to choose between silent editin
 | Set up a startup sound | [Configuration and Presets](docs/configuration.md#write-a-preset) · [Line controls for bypass and NAM](docs/commands.md#line-controls) |
 | Check model size and sample rate | [Offline NAM checks](docs/models.md#check-a-capture-offline) |
 | Try or keep a capture | [My Tones](docs/models.md) |
+| Plan for your instrument | [Register your guitar for MCP](docs/tone.md#my-guitar) · `fretty guitar set "Strat"` |
 | Learn from blind A/B choices | [Personal Tone Profile](docs/playing.md#personal-tone-profile) · `fretty profile show` |
 | Adjust a Rig while a dry take loops | [Open the DI editor](docs/playing.md#edit-a-rig-over-a-di-loop) and compare unsaved edits |
 | Compare saved Rigs on your playing | [`fretty recording compare` for offline measurements, reamp loops and blind A/B](docs/playing.md#reamp-a-di) · [Blind tournament](docs/playing.md#blind-rig-tournament) |

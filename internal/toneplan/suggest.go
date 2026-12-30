@@ -7,17 +7,21 @@ import (
 	"github.com/mopemope/fretty/internal/recording"
 )
 
-type profileSuggestion struct {
+type toneSuggestion struct {
 	feedbackSource
 	Target *Target `json:"target"`
 	ID     *string `json:"selection_id"`
+}
+
+func (q toneSuggestion) validSuggestion(allowDI bool) bool {
+	return q.valid() && (q.ID == nil || allowDI && recording.ValidSelectionID(*q.ID)) && (q.Target == nil || q.Target.valid())
 }
 
 // ExecuteProfile is only dispatched by profile-enabled MCP sessions. Keep
 // summary-only calls and CLI access independent of any plan or DI selection.
 func ExecuteProfile(ctx context.Context, data []byte, allowDI bool) Result {
 	var request struct {
-		Suggest *profileSuggestion `json:"suggest"`
+		Suggest *toneSuggestion `json:"suggest"`
 	}
 	if Decode(data, &request) != nil {
 		return Failure(Invalid)
@@ -26,7 +30,7 @@ func ExecuteProfile(ctx context.Context, data []byte, allowDI bool) Result {
 	if q == nil {
 		return ProfileResult(data)
 	}
-	if !q.valid() || q.ID != nil && (!allowDI || !recording.ValidSelectionID(*q.ID)) || q.Target != nil && !q.Target.valid() {
+	if !q.validSuggestion(allowDI) {
 		return Failure(Invalid)
 	}
 	if ctx.Err() != nil {
@@ -58,8 +62,7 @@ func ExecuteProfile(ctx context.Context, data []byte, allowDI bool) Result {
 		m := &r.Measurements[1]
 		m.TargetCheck = target.check(m.Relative)
 		// A cut in one band can raise another relative to overall RMS.
-		check := m.TargetCheck
-		if !alignedPreference(*change, m.Relative) || check != nil && (check.Bass == "opposite" || check.Middle == "opposite" || check.Treble == "opposite") {
+		if !alignedPreference(*change, m.Relative) || m.TargetCheck.opposite() {
 			r.Code = "no_profile_suggestion"
 			r.PlanResult = nil
 			r.Hints = append(r.Hints, "The measured balance did not support the preference and target together. Keep the original.")
@@ -71,7 +74,7 @@ func ExecuteProfile(ctx context.Context, data []byte, allowDI bool) Result {
 	})
 }
 
-func (q profileSuggestion) evaluate(ctx context.Context, base PlanSpec, original, next ToneSettings) Result {
+func (q toneSuggestion) evaluate(ctx context.Context, base PlanSpec, original, next ToneSettings) Result {
 	plans := []PlanSpec{original.snapshot(base), next.snapshot(base)}
 	if q.ID != nil {
 		di := diRequest{ID: *q.ID, Mode: "settings", Plans: plans, feedback: true}
@@ -91,7 +94,7 @@ func (q profileSuggestion) evaluate(ctx context.Context, base PlanSpec, original
 
 // Rank eligible bands by the excess of supporting over opposing votes.
 // Ties keep bass, middle, treble order. Crest is not an EQ control.
-func (q profileSuggestion) choose(p library.ToneProfile, target Target, original ToneSettings) (*Adjustment, ToneSettings) {
+func (q toneSuggestion) choose(p library.ToneProfile, target Target, original ToneSettings) (*Adjustment, ToneSettings) {
 	var best *Adjustment
 	var next ToneSettings
 	margin := 0
@@ -126,6 +129,10 @@ func (q profileSuggestion) choose(p library.ToneProfile, target Target, original
 		margin, next = votes, v
 	}
 	return best, next
+}
+
+func (check *TargetCheck) opposite() bool {
+	return check != nil && (check.Bass == "opposite" || check.Middle == "opposite" || check.Treble == "opposite")
 }
 
 func alignedPreference(a Adjustment, d *ToneDelta) bool {

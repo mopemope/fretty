@@ -129,6 +129,7 @@ pactl list sinks
 | Show を点検・移行する | `fretty show check --all` で未使用のシーンや Rig スロットも点検。移行先では [Show とスロットを別々に復元](docs/performance.md#transfer-a-show)します。 |
 | 練習を録音・再生する | 対応する実機入力の Amp でミュート解除後に **v** で録音、もう一度 **v** で停止。通常録音はリズム込みのステレオ出力で最長10分です。**Alt+V** で開始すると、ステレオ出力と加工前のモノラル入力（DI）を別々のファイルに最長30秒間同時録音できます。`fretty recording list` で一覧表示。[録音と再生](docs/playing.md#recording) |
 | ゲインや EQ を調整して保存する | [Amp の操作](docs/amp.md)・[今の音を Rig として保存](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
+| 手持ちのギターに合わせて音を作る | [ギターの登録と MCP の設定](docs/opencode-ja.md#自分のギターを登録する)・`fretty guitar set "ストラト"` |
 | 音色の好みを記録する | [Personal Tone Profile](docs/opencode-ja.md#音色の好みを活かす)・音量を合わせた Blind A/B で **f** → **y**。`fretty profile show` で傾向を確認 |
 | 同じ演奏で音色を聴き比べる | **Shift+V** で加工前のギターを最大30秒録音し、**v** で停止。`fretty recording compare` で録音と Rig を選びます。[オフライン測定からブラインド試聴まで](docs/guide-ja.md#同じ演奏で音色を比べる) |
 | 目標音色に近づける | [Tone Matching](docs/opencode-ja.md#目標の音色に近づける) で EQ と Gain を提案。[参照 WAV](docs/opencode-ja.md#参照-wav-に近づける) も使えます。 |
