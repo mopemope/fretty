@@ -46,6 +46,9 @@ var feedbackRules = map[string]feedbackRule{
 func FeedbackIssues() []string { return slices.Sorted(maps.Keys(feedbackRules)) }
 
 func (q feedbackSource) valid() bool {
+	if !q.validRender() {
+		return false
+	}
 	if q.EditID != nil {
 		if !editID.MatchString(*q.EditID) || q.Base != nil || q.Batch != nil || q.Slot != nil {
 			return false
