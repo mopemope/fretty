@@ -384,7 +384,11 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 - `tail.full_true_peak` は演奏と余韻の境界を含み、クリップ判定と試聴レベルの計算に使います。波形の一致判定には余韻も含め、RMS・LUFS・帯域・区間の比較には元の演奏区間を使います。
 - `tail_ms` が正で、Delay が有効かつ Mix が正のときだけ、指定した余韻の後もディレイ1回分（`probe_frames`）を別に調べます。`beyond_peak`（無音なら省略）や `tail.end_peak` が大きいときは、余韻を長くして再測定してください。
 
-`tone_di_evaluate`、`tone_compare`、`tone_feedback` でも同様に指定できます。`tone_guitar` と `tone_profile` では `suggest` 内に指定します。条件は毎回渡し、結果の `render` で確認してください。音色案や演奏中の設定には保存されません。承認後に `tone_stage` に渡すのは測定条件を付ける前の音色案です。送信時は既定条件で再測定します。
+`tone_di_evaluate`、`tone_compare`、`tone_feedback` でも同様に指定できます。`tone_guitar` と `tone_profile` では `suggest` 内に指定します。条件は毎回渡してください。
+
+測定結果の `render` には指定した条件だけが、`effective_render` には全候補の測定に使った条件が既定値を含めて入ります。例えば `"bpm":96` だけを指定すると、`effective_render` は `{"drive_2x":false,"bpm":96,"tail_ms":0}` です。既定は Drive 1倍、120 BPM、余韻 0 ms です。`false` や `0` も明示した場合は指定として扱い、何も指定しなければ両方の項目を省略します。
+
+測定条件は `plan_result` や演奏中の設定には保存されません。承認後に `tone_stage` に渡すのは測定条件を付ける前の音色案です。送信時は既定条件で再測定します。
 
 ### アンプ本体との違い
 

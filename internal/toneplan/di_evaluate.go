@@ -83,7 +83,6 @@ func (q diRequest) evaluate(ctx context.Context, dry []float32, w diWindows, r R
 }
 
 func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float32, w diWindows, r Result) Result {
-	r.Render = q.report()
 	if !confirmedRoles(c, q.Plans) {
 		return Failure(Unknown)
 	}
@@ -91,6 +90,7 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 	if resolved.Code != "ok" {
 		return resolved
 	}
+	opts := r.beginMeasurement(q.RenderSettings)
 	r.Hints = append(r.Hints, resolved.Hints...)
 	var outputs []stereo
 	if q.feedback {
@@ -101,7 +101,7 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m, bands, out := q.renderTake(ctx, p, dry, w)
+		m, bands, out := opts.renderTake(ctx, p, dry, w)
 		if q.feedback {
 			m.markDuplicate(out, outputs, r.Measurements)
 			outputs = append(outputs, out)
@@ -140,7 +140,7 @@ func confirmedRoles(c *library.Catalog, plans []PlanSpec) bool {
 	return true
 }
 
-func (opts RenderSettings) renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64, stereo) {
+func (opts EffectiveRender) renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64, stereo) {
 	m := Measurement{Code: "prepare_failed"}
 	var bands [3]float64
 	if ready, err := opts.prepare(p); err == nil {

@@ -198,14 +198,15 @@ func TestMeasurementOptions(t *testing.T) {
 			props = props["suggest"].(object)["properties"].(object)
 			want = true
 		}
-		if (props["tail_ms"] != nil) != want {
-			t.Fatal(tool.Name, props["tail_ms"])
-		}
-		if (props["bpm"] != nil) != want {
-			t.Fatal(tool.Name, props["bpm"])
-		}
-		if (props["drive_2x"] != nil) != want {
-			t.Fatal(tool.Name, props["drive_2x"])
+		for name, schema := range map[string]object{
+			"tail_ms":  {"type": "integer", "minimum": 0, "maximum": toneplan.MaxTailMS},
+			"bpm":      {"type": "integer", "minimum": dsp.MinBPM, "maximum": dsp.MaxBPM},
+			"drive_2x": {"type": "boolean"},
+		} {
+			got, has := props[name]
+			if has != want || has && !reflect.DeepEqual(got, schema) {
+				t.Fatal(tool.Name, name, got)
+			}
 		}
 	}
 }

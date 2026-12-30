@@ -159,7 +159,7 @@ func (r *Result) warnMeasurements(ref int) {
 	}
 }
 
-func (opts RenderSettings) render(ctx context.Context, p config.Preset, capture stereo) Measurement {
+func (opts EffectiveRender) render(ctx context.Context, p config.Preset, capture stereo) Measurement {
 	ready, err := opts.prepare(p)
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
@@ -283,7 +283,7 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 	return a.evaluateWith(ctx, specs, RenderSettings{})
 }
 
-func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, opts RenderSettings) Result {
+func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, request RenderSettings) Result {
 	r, presets := a.resolvePlans(ctx, specs)
 	if r.Code != "ok" {
 		return r
@@ -291,7 +291,7 @@ func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, opts Rend
 	if !validComparison(r.Plans) {
 		return Failure(Invalid)
 	}
-	r.Render = opts.report()
+	opts := r.beginMeasurement(request)
 	comparable := false
 	// At most three four-second phrases plus bounded tails. Compare actual samples,
 	// never rounded levels, and retain no audio beyond this evaluation.
@@ -319,7 +319,7 @@ func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, opts Rend
 		}
 		m.markDuplicate(out, outputs, r.Measurements)
 		outputs = append(outputs, out)
-		m.DelayFrames = opts.delayFrames(p.Rig.FX.Delay)
+		m.DelayFrames = request.delayFrames(p.Rig.FX.Delay)
 		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, r.Plans[i].effects()))
 		r.Measurements = append(r.Measurements, m)
 		comparable = comparable || m.Code == "ok"
@@ -343,7 +343,7 @@ func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, opts Rend
 func (r *Result) Stage() {
 	// A measurement override is not a playback setting. Staging always
 	// checks the original plans at the default handoff settings.
-	if r.Render != nil {
+	if r.Render != nil || r.EffectiveRender != nil {
 		*r = Failure(Invalid)
 		r.Hints = []string{"For staging send the original plan result without measurement overrides."}
 		return
