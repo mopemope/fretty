@@ -28,10 +28,11 @@ type Features struct {
 
 type Profile struct {
 	RenderDetails
-	TruePeak float64  `json:"true_peak"`
-	Asset    Asset    `json:"asset"`
-	Features Features `json:"features"`
-	Clips    int      `json:"clip_samples"`
+	TruePeak    float64      `json:"true_peak"`
+	Asset       Asset        `json:"asset"`
+	Features    Features     `json:"features,omitzero"`
+	Performance *Performance `json:"performance,omitempty"`
+	Clips       int          `json:"clip_samples"`
 }
 
 type ToneMatch struct {
@@ -110,7 +111,7 @@ func measureNAM(ctx context.Context, e library.Entry, audio config.Audio, opts r
 	if ctx.Err() != nil {
 		return Profile{}, cancelled
 	}
-	if opts.request != (RenderSettings{}) {
+	if opts.take != nil || opts.request != (RenderSettings{}) {
 		p, _, err := opts.profile(ctx, config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{b}}})
 		p.Asset = asset
 		return p, err
@@ -148,6 +149,9 @@ func measureNAM(ctx context.Context, e library.Entry, audio config.Audio, opts r
 // Use the evaluation timeline, including the latency flush. Keep the tail
 // out of the seven ratios, but include it in the recommendation peak check.
 func (opts renderContext) profile(ctx context.Context, preset config.Preset) (Profile, *CabLevels, error) {
+	if opts.take != nil {
+		return opts.takeProfile(ctx, preset)
+	}
 	n := len(evaluationRiff())
 	frames := n + opts.tailFrames()
 	out := stereo{make([]float32, frames), make([]float32, frames)}

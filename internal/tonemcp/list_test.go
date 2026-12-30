@@ -357,7 +357,7 @@ func TestMeasurementOptions(t *testing.T) {
 }
 
 func TestPlayerRankingSchema(t *testing.T) {
-	for _, opts := range []Options{{}, {Guitar: true}, {Profile: true}, {Profile: true, Guitar: true}} {
+	for _, opts := range []Options{{}, {DI: true}, {Guitar: true}, {Profile: true}, {Profile: true, Guitar: true, DI: true}} {
 		found := false
 		for _, tool := range sessionTools(opts) {
 			if tool.Name != "tone_recommend" {
@@ -365,7 +365,7 @@ func TestPlayerRankingSchema(t *testing.T) {
 			}
 			found = true
 			p := tool.Input["properties"].(object)
-			if (p["guitar_id"] != nil) != opts.Guitar || (p["use_profile"] != nil) != opts.Profile {
+			if (p["selection_id"] != nil) != opts.DI || (p["guitar_id"] != nil) != opts.Guitar || (p["use_profile"] != nil) != opts.Profile {
 				t.Fatal(opts, p)
 			}
 		}

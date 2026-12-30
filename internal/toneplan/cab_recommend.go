@@ -36,6 +36,7 @@ func cabLevels(m Measurement) *CabLevels {
 }
 
 type recommendRequest struct {
+	SelectionID *string `json:"selection_id,omitzero"`
 	GuitarID    *string `json:"guitar_id,omitzero"`
 	UseProfile  *bool   `json:"use_profile,omitzero"`
 	RequireMono *bool   `json:"require_mono,omitzero"`
@@ -76,6 +77,7 @@ type RejectedPair struct {
 func (t ranker) recommendPairs(ctx context.Context, c *library.Catalog, audio config.Audio, q recommendRequest) Result {
 	a := Resolver{Catalog: c}
 	opts := q.RenderSettings.context(audio.AutoNAMDBu)
+	opts.take = t.take
 	heads, cabs := q.Heads, q.Cabs
 	report := &Recommendation{Total: len(heads) * len(cabs), RequireMono: q.RequireMono != nil && *q.RequireMono}
 	for i, head := range heads {
@@ -129,7 +131,7 @@ func (t ranker) recommendPairs(ctx context.Context, c *library.Catalog, audio co
 		r.Message = "No usable head and cabinet pair. Check rejected input positions and confirm the current files."
 	} else {
 		r.NextAction = "select_pair"
-		r.Message = "Compare flat Head + cab responses on the same synthetic DI. After choosing a pair, pass its guide object to tone_guide. Scores are relative to this set."
+		r.Message = "Compare flat Head + cab responses on the same input. After choosing a pair, pass its guide object to tone_guide. Scores are relative to this set."
 	}
 	return r
 }

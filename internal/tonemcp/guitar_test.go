@@ -13,12 +13,13 @@ import (
 func TestGuitarPermission(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dir)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	for _, name := range []string{"Private Other", "My Strat"} {
 		if err := toneplan.ChangeGuitar("set", toneplan.Guitar{Name: name}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, opts := range []Options{{Guitar: true}, {Profile: true, DI: true, Stage: true}, {Guitar: true, DI: true, Songs: true}, {}} {
+	for _, opts := range []Options{{DI: true}, {Guitar: true}, {Profile: true, DI: true, Stage: true}, {Guitar: true, DI: true, Songs: true}, {}} {
 		in, host := io.Pipe()
 		out, reply := io.Pipe()
 		defer host.Close()
@@ -50,6 +51,14 @@ func TestGuitarPermission(t *testing.T) {
 		}
 		if !strings.Contains(ranked, want) || strings.Contains(ranked, "My Strat") {
 			t.Fatal(ranked)
+		}
+		take := send(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tone_recommend","arguments":{"target":{"style":"clean"},"selection_id":"ABCDEFGHIJKLMNOPQRSTUVWXYZ"}}}`)
+		want = "invalid_request"
+		if opts.DI {
+			want = "di_not_selected"
+		}
+		if !strings.Contains(take, want) {
+			t.Fatal(take)
 		}
 		r := call("{}")
 		if !opts.Guitar {

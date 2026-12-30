@@ -62,7 +62,7 @@ opencode
 /fretty:song-tone 空色時計 架空楽団 ソロ スタジオ版
 ```
 
-AI が機材の根拠と推測を分け、`tone_target` で音の方向を整理します。曲名とアーティスト名は文脈として扱い、`tone_recommend` が手元の NAM の機材名やタグ、合成 DI に対する応答から最大3件を提案します。FretTTY は外部検索や音源取得を行いません。記号の多い名前は簡略化してください。
+AI が機材の根拠と推測を分け、`tone_target` で音の方向を整理します。曲名とアーティスト名は文脈として扱い、`tone_recommend` が手元の NAM の機材名やタグ、既定では合成 DI に対する応答から最大3件を提案します。FretTTY は外部検索や音源取得を行いません。記号の多い名前は簡略化してください。
 
 例えば「Auto NAM を使い、GAIN を +3 dB、Level trim オン、NAM 2倍で候補を比べて」と頼めます。`tone_recommend` では `{"target":{"style":"bright"},"auto_nam":true,"amp_knob_db":3,"amp_level_trim":true,"nam_factor":2,"tail_ms":500}` のように[測定条件](#測定条件を指定する)を渡します。メタデータの絞り込みは変えず、同じ条件で各候補を測って採点します。音色の特徴量には演奏区間を使い、指定した余韻でクリップした候補も推薦から除外します。NAM 単体や Head と IR の比較で `drive_2x` や `bpm` を指定してもエフェクトは追加されません。
 
@@ -78,7 +78,7 @@ AI が機材の根拠と推測を分け、`tone_target` で音の方向を整理
 
 AI が `tone_search` で IR を探します。Head かどうかの記録がない場合はアンプの種類を確認し、どの WAV がキャビネット用かを伝えます。キャビネット込みの Full Rig、部屋の響き用の IR、Downloads の素材は対象外です。
 
-`tone_recommend` に同じ `target` と確認済みの `heads`、`cabs` を各1〜4件渡すと、最大16通りを同じ合成 DI とフラットな設定で測定します。上位3件には同じ Head と異なる IR が入ることもあります。機材名などは Head、音の特徴は IR を通した後の出力で評価します。得点は今回の候補内で比較してください。
+`tone_recommend` に同じ `target` と確認済みの `heads`、`cabs` を各1〜4件渡すと、既定では最大16通りを同じ合成 DI とフラットな設定で測定します。上位3件には同じ Head と異なる IR が入ることもあります。機材名などは Head、音の特徴は IR を通した後の出力で評価します。得点は今回の候補内で比較してください。
 
 モノで使う場合は「モノ合成で無音になる組み合わせを除いて、音量差と位相も確認して」と伝えます。`tone_recommend` の `heads`、`cabs` と同じ階層に `"require_mono":true` を指定すると、左右の平均が完全に無音の組み合わせを採点前に除外します。`rejected` の理由は `mono_cancelled` で、`skipped` に含まれます。省略時と `false` ではステレオの順位を維持します。いずれも採点には左右の音を使います。
 
@@ -217,6 +217,10 @@ AI と共有する場合は起動引数を `["mcp","--stdio","--allow-profile"]`
 3. `my-playing-tone` プロンプトを選ぶか、次のように依頼します。
 
 > 選択した DI を tone_di_analyze で確認して。「Sunset Clean」を基準に、低域が少し締まって弱音も残るアンプを探したい。tone_di_evaluate で同じ演奏を使い、アンプを比べてから設定を詰めて。数値と試聴のポイントを教えて。まだ送らないで。
+
+自分の演奏で NAM やヘッド＋Cab を順位付けするには、`tone_di_analyze` で確認した `di.selection_id` を `tone_recommend` に渡します。例は `{"target":{"style":"crunch"},"selection_id":"ABCDEFGHIJKLMNOPQRSTUVWXYZ"}` です。登録ギター、好み、測定条件やペアのモノ互換性検査も併用できます。録音が変更・失効した場合や入力が無音・クリップの場合は中止します。
+
+候補の `performance` で演奏全体の音量を基準にした低・中・高域のバランスと、取得できた場合の強弱差 `contrast_db` を確認します。出力で強音・弱音の比較区間の一方が無音になった候補は除外します。アタックやサステインは採点しません。ID を省略した推薦と `tone_guide`、`tone_stage` は合成 DI を使います。
 
 アンプを固定する場合は「アンプはそのままで Bass と Middle を少し変えて、元の案と比べて」と指定します。比較には同じキャビネット構成を使います。キャビネット込みの場合はその違いも含まれます。`tone_similar` は合成 DI での候補選びです。自分の演奏での結果には `di.source` に `selected_di` が入ります。
 

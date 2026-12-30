@@ -78,6 +78,7 @@ func (opts RenderSettings) validRender() bool {
 // serialized in either report.
 type renderContext struct {
 	EffectiveRender
+	take    *rankTake
 	device  *float64
 	request RenderSettings
 }
