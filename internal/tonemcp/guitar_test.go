@@ -43,6 +43,14 @@ func TestGuitarPermission(t *testing.T) {
 		call := func(args string) string {
 			return send(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"tone_guitar","arguments":` + args + `}}`)
 		}
+		ranked := send(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"tone_recommend","arguments":{"target":{"style":"clean"},"guitar_id":"ABCDEFGHIJKLMNOPQRSTUVWXYZ"}}}`)
+		want := "invalid_request"
+		if opts.Guitar {
+			want = "guitar_changed"
+		}
+		if !strings.Contains(ranked, want) || strings.Contains(ranked, "My Strat") {
+			t.Fatal(ranked)
+		}
 		r := call("{}")
 		if !opts.Guitar {
 			if !strings.Contains(r, "Unknown tool") || strings.Contains(r, "My Strat") {

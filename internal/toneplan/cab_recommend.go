@@ -36,7 +36,9 @@ func cabLevels(m Measurement) *CabLevels {
 }
 
 type recommendRequest struct {
-	RequireMono *bool `json:"require_mono,omitzero"`
+	GuitarID    *string `json:"guitar_id,omitzero"`
+	UseProfile  *bool   `json:"use_profile,omitzero"`
+	RequireMono *bool   `json:"require_mono,omitzero"`
 	RenderSettings
 	Target Target `json:"target"`
 	Heads  []Ref  `json:"heads"`
@@ -71,7 +73,7 @@ type RejectedPair struct {
 	Code string `json:"code"`
 }
 
-func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio config.Audio, q recommendRequest) Result {
+func (t ranker) recommendPairs(ctx context.Context, c *library.Catalog, audio config.Audio, q recommendRequest) Result {
 	a := Resolver{Catalog: c}
 	opts := q.RenderSettings.context(audio.AutoNAMDBu)
 	heads, cabs := q.Heads, q.Cabs

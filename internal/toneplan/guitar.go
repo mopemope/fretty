@@ -30,8 +30,12 @@ func guitarError(code string) Result {
 
 // Do not deliver a comparison after a local switch or revocation.
 func (r Result) CheckGuitar() Result {
-	if r.Guitar != nil {
-		if g, code := selectedGuitar(); code != "ok" || *g != *r.Guitar {
+	selected := r.Guitar
+	if r.Recommendation != nil {
+		selected = r.Recommendation.guitar
+	}
+	if selected != nil {
+		if g, code := selectedGuitar(); code != "ok" || *g != *selected {
 			return guitarError("guitar_changed")
 		}
 	}

@@ -117,17 +117,17 @@ func TestRecommendLimitAndFailures(t *testing.T) {
 		e.Hash = fmt.Sprintf("%064x", i)
 		c.Entries = append(c.Entries, e)
 	}
-	r := x.recommend(t.Context(), c, config.Audio{}, RenderSettings{})
+	r := (ranker{Target: x}).recommend(t.Context(), c, config.Audio{}, RenderSettings{})
 	if r.Count != 1 || r.Recommendation.Examined != SimilarPage || !r.HasMore || len(r.Hints) == 0 {
 		t.Fatal(r)
 	}
 	c.Entries = c.Entries[1:]
-	if r := x.recommend(t.Context(), c, config.Audio{}, RenderSettings{}); r.Count != 0 || r.Status != "no_comparable_audio" || r.Recommendation.Skipped != SimilarPage {
+	if r := (ranker{Target: x}).recommend(t.Context(), c, config.Audio{}, RenderSettings{}); r.Count != 0 || r.Status != "no_comparable_audio" || r.Recommendation.Skipped != SimilarPage {
 		t.Fatal(r)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if r := x.recommend(ctx, c, config.Audio{}, RenderSettings{}); r.Code != cancelled.Error() {
+	if r := (ranker{Target: x}).recommend(ctx, c, config.Audio{}, RenderSettings{}); r.Code != cancelled.Error() {
 		t.Fatal(r)
 	}
 }
@@ -170,7 +170,7 @@ func TestRecommendMeasuredOrder(t *testing.T) {
 	var winner string
 	for _, treble := range []string{"smooth", "bright"} {
 		x := Target{Style: "clean", Treble: treble}
-		r := x.recommend(t.Context(), c, config.Audio{}, RenderSettings{})
+		r := (ranker{Target: x}).recommend(t.Context(), c, config.Audio{}, RenderSettings{})
 		if r.Count != 2 || r.Recommendation.Clipped != 1 {
 			t.Fatal(r.Recommendation)
 		}
@@ -330,12 +330,12 @@ func TestRecommendRenderClipping(t *testing.T) {
 	}
 	target := Target{Style: "bright"}
 	options := RenderSettings{AmpKnobDB: new(12)}
-	loud := target.recommend(t.Context(), c, config.Audio{}, options)
+	loud := (ranker{Target: target}).recommend(t.Context(), c, config.Audio{}, options)
 	if loud.Count != 0 || loud.Recommendation.Clipped != 1 || loud.Status != "no_comparable_audio" {
 		t.Fatal(loud.Recommendation)
 	}
 	options.AmpLevelTrim = new(true)
-	trimmed := target.recommend(t.Context(), c, config.Audio{}, options)
+	trimmed := (ranker{Target: target}).recommend(t.Context(), c, config.Audio{}, options)
 	if trimmed.Count != 1 || trimmed.Recommendation.Clipped != 0 {
 		t.Fatal(trimmed.Recommendation)
 	}

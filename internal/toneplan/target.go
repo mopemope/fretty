@@ -113,49 +113,26 @@ func (t Target) valid() bool {
 	return true
 }
 
-func targetRequest(ctx context.Context, operation string, data []byte) Result {
+func targetRequest(ctx context.Context, data []byte) Result {
 	var t Target
-	var req recommendRequest
-	if operation == "recommend" {
-		if Decode(data, &req) != nil || !req.validPairs() || !req.validRender() {
-			return InvalidRequest(operation)
-		}
-		t = req.Target
-	} else if Decode(data, &t) != nil {
-		return InvalidRequest(operation)
-	}
-	if !t.valid() {
-		return InvalidRequest(operation)
+	if Decode(data, &t) != nil || !t.valid() {
+		return InvalidRequest("target")
 	}
 	if ctx.Err() != nil {
 		return Failure(cancelled)
 	}
 	t.defaults()
-	if operation == "target" {
-		r := guidance("ready", "tone_recommend", "Pass target unchanged under target to tone_recommend. Pickup stays manual.")
-		r.Target = &t
-		suggestion, hint := t.suggestFX()
-		r.FXSuggestion = suggestion
-		if suggestion == nil {
-			r.Hints = []string{hint}
-			return r
-		}
-		r.Message += " FX suggestions are starting points. After choosing a base, pass target to tone_fx to compare them."
-		if suggestion.RoomRole != "" {
-			r.Hints = []string{"Confirm a separate local " + suggestion.RoomRole + " IR from tone_search before using tone_fx."}
-		}
+	r := guidance("ready", "tone_recommend", "Pass target unchanged under target to tone_recommend. Pickup stays manual.")
+	r.Target = &t
+	suggestion, hint := t.suggestFX()
+	r.FXSuggestion = suggestion
+	if suggestion == nil {
+		r.Hints = []string{hint}
 		return r
 	}
-	kind := "nam"
-	if req.Heads != nil {
-		kind = ""
+	r.Message += " FX suggestions are starting points. After choosing a base, pass target to tone_fx to compare them."
+	if suggestion.RoomRole != "" {
+		r.Hints = []string{"Confirm a separate local " + suggestion.RoomRole + " IR from tone_search before using tone_fx."}
 	}
-	cfg, c, err := catalog(ctx, kind)
-	if err != nil {
-		return Failure(err)
-	}
-	if req.Heads != nil {
-		return t.recommendPairs(ctx, c, cfg.Audio, req)
-	}
-	return t.recommend(ctx, c, cfg.Audio, req.RenderSettings)
+	return r
 }

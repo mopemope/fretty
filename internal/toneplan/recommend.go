@@ -13,6 +13,9 @@ import (
 )
 
 type Recommendation struct {
+	guitar      *SelectedGuitar
+	GuitarBias  *BandPreference  `json:"guitar_bias,omitempty"`
+	ProfileBias *BandPreference  `json:"profile_bias,omitempty"`
 	RequireMono bool             `json:"require_mono,omitzero"`
 	Rejected    []RejectedPair   `json:"rejected,omitempty"`
 	Total       int              `json:"total"`
@@ -23,6 +26,8 @@ type Recommendation struct {
 }
 
 type RecommendedNAM struct {
+	GuitarScore  float64 `json:"guitar_score,omitzero"`
+	ProfileScore float64 `json:"profile_score,omitzero"`
 	Profile
 	CabLevels       *CabLevels    `json:"cab_levels,omitempty"`
 	Cab             *Asset        `json:"cab,omitempty"`
@@ -138,7 +143,7 @@ func (t Target) response(x Features, peers []RecommendedNAM, role string) float6
 	return sum / float64(n)
 }
 
-func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.Audio, request RenderSettings) Result {
+func (t ranker) recommend(ctx context.Context, c *library.Catalog, audio config.Audio, request RenderSettings) Result {
 	opts := request.context(audio.AutoNAMDBu)
 	order := t.shortlist(ctx, c, audio)
 	var set NAMSet
@@ -172,11 +177,14 @@ func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.
 	return t.rank(report, opts)
 }
 
-func (t Target) rank(report *Recommendation, opts renderContext) Result {
+func (t ranker) rank(report *Recommendation, opts renderContext) Result {
+	report.guitar, report.GuitarBias, report.ProfileBias = t.guitar, t.guitarBias, t.profileBias
 	for i := range report.Matches {
 		m := &report.Matches[i]
 		m.ResponseScore = t.response(m.Features, report.Matches, m.Asset.Role)
-		m.Score = float64(m.MetadataScore) + m.ResponseScore
+		m.GuitarScore = t.guitarBias.score(*m, report.Matches)
+		m.ProfileScore = t.profileBias.score(*m, report.Matches)
+		m.Score = float64(m.MetadataScore) + m.ResponseScore + m.GuitarScore + m.ProfileScore
 	}
 	slices.SortStableFunc(report.Matches, func(a, b RecommendedNAM) int { return cmp.Compare(b.Score, a.Score) })
 	report.Matches = report.Matches[:min(3, len(report.Matches))]
