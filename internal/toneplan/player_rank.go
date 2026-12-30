@@ -9,10 +9,11 @@ import (
 
 // RankingAccess comes only from the server session. CLI recommendations
 // use zero permissions. Permission alone never selects personal data.
-type RankingAccess struct{ Guitar, Profile bool }
+type RankingAccess struct{ Guitar, Profile, DI bool }
 
 type ranker struct {
 	Target
+	take                    *rankTake
 	guitar                  *SelectedGuitar
 	guitarBias, profileBias *BandPreference
 }
@@ -29,12 +30,13 @@ func (b *BandPreference) score(m RecommendedNAM, peers []RecommendedNAM) float64
 		return 0
 	}
 	// response bounds each trait at ±3, so each source contributes at most half a point.
-	return (Target{Bass: b.Bass, Middle: b.Middle, Treble: b.Treble}).response(m.Features, peers, m.Asset.Role) / 6
+	return (Target{Bass: b.Bass, Middle: b.Middle, Treble: b.Treble}).response(m.rankingFeatures(), peers, m.Asset.Role) / 6
 }
 
 func (a RankingAccess) Recommend(ctx context.Context, data []byte) Result {
 	var q recommendRequest
 	if Decode(data, &q) != nil || !q.validPairs() || !q.validRender() || !q.Target.valid() ||
+		q.SelectionID != nil && (!a.DI || !recording.ValidSelectionID(*q.SelectionID)) ||
 		q.GuitarID != nil && (!a.Guitar || !recording.ValidSelectionID(*q.GuitarID)) || q.UseProfile != nil && !a.Profile {
 		return InvalidRequest("recommend")
 	}
@@ -70,6 +72,22 @@ func (a RankingAccess) Recommend(ctx context.Context, data []byte) Result {
 		t.profileBias = new(BandPreference)
 	}
 	t.setPreferences(experiment, profile)
+	if q.SelectionID != nil {
+		return withSelectedDI(ctx, *q.SelectionID, func(dry []float32, w diWindows, input Result) Result {
+			t.take = &rankTake{dry, w}
+			r := t.search(ctx, q)
+			if r.Recommendation != nil {
+				r.DI = input.DI
+				r.Hints = append(input.Hints, r.Hints...)
+				r.Hints = append(r.Hints, "Ranked on selected DI using whole-take band balance and available contrast. No attack or sustain score. Guide and staging use synthetic input.")
+			}
+			return r
+		})
+	}
+	return t.search(ctx, q)
+}
+
+func (t ranker) search(ctx context.Context, q recommendRequest) Result {
 	kind := "nam"
 	if q.Heads != nil {
 		kind = ""

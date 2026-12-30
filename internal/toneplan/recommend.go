@@ -118,7 +118,7 @@ func (t Target) response(x Features, peers []RecommendedNAM, role string) float6
 		if p.Asset.Role != role {
 			continue
 		}
-		y := p.Features
+		y := p.rankingFeatures()
 		trait := func(value, negative, positive string, delta float64) {
 			switch value {
 			case negative:
@@ -133,9 +133,17 @@ func (t Target) response(x Features, peers []RecommendedNAM, role string) float6
 		trait(t.Bass, "tight", "full", ((x.Low-y.Low)+(x.PalmLow-y.PalmLow))/2)
 		trait(t.Middle, "scooped", "forward", x.Mid-y.Mid)
 		trait(t.Treble, "smooth", "bright", x.High-y.High)
-		trait(t.Attack, "soft", "sharp", x.Crest-y.Crest)
-		trait(t.Dynamics, "compressed", "responsive", x.Picking-y.Picking)
-		trait(t.Sustain, "short", "long", x.Sustain-y.Sustain)
+		// Every candidate shares the input windows. Unavailable traits
+		// must not count in the denominator, even as zero differences.
+		if p.Performance == nil {
+			trait(t.Attack, "soft", "sharp", x.Crest-y.Crest)
+		}
+		if p.Performance == nil || p.Performance.Contrast != nil {
+			trait(t.Dynamics, "compressed", "responsive", x.Picking-y.Picking)
+		}
+		if p.Performance == nil {
+			trait(t.Sustain, "short", "long", x.Sustain-y.Sustain)
+		}
 	}
 	if n == 0 {
 		return 0
@@ -145,6 +153,7 @@ func (t Target) response(x Features, peers []RecommendedNAM, role string) float6
 
 func (t ranker) recommend(ctx context.Context, c *library.Catalog, audio config.Audio, request RenderSettings) Result {
 	opts := request.context(audio.AutoNAMDBu)
+	opts.take = t.take
 	order := t.shortlist(ctx, c, audio)
 	var set NAMSet
 	for i, p := range order {
@@ -181,7 +190,7 @@ func (t ranker) rank(report *Recommendation, opts renderContext) Result {
 	report.guitar, report.GuitarBias, report.ProfileBias = t.guitar, t.guitarBias, t.profileBias
 	for i := range report.Matches {
 		m := &report.Matches[i]
-		m.ResponseScore = t.response(m.Features, report.Matches, m.Asset.Role)
+		m.ResponseScore = t.response(m.rankingFeatures(), report.Matches, m.Asset.Role)
 		m.GuitarScore = t.guitarBias.score(*m, report.Matches)
 		m.ProfileScore = t.profileBias.score(*m, report.Matches)
 		m.Score = float64(m.MetadataScore) + m.ResponseScore + m.GuitarScore + m.ProfileScore

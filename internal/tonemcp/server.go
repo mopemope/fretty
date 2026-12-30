@@ -300,8 +300,8 @@ func (s *session) handle(ctx context.Context, line []byte) error {
 					r = toneplan.ReferenceStatus(p.Args)
 				} else if (s.options.Reference != nil || s.options.SelectedReference) && t.operation == "match_wav" {
 					r = s.options.Reference.MatchWAV(ctx, p.Args, s.options.DI)
-				} else if t.operation == "recommend" && (s.options.Guitar || s.options.Profile) {
-					r = (toneplan.RankingAccess{Guitar: s.options.Guitar, Profile: s.options.Profile}).Recommend(ctx, p.Args)
+				} else if t.operation == "recommend" && (s.options.Guitar || s.options.Profile || s.options.DI) {
+					r = (toneplan.RankingAccess{DI: s.options.DI, Guitar: s.options.Guitar, Profile: s.options.Profile}).Recommend(ctx, p.Args)
 				} else if s.options.Guitar && t.operation == "guitar" {
 					r = toneplan.ExecuteGuitar(ctx, p.Args, s.options.DI)
 				} else if s.options.Profile && t.operation == "profile" {
