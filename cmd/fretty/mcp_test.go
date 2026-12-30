@@ -254,9 +254,9 @@ func TestMCPParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hq := strings.Replace(string(fxData), "{", `{"auto_nam":true,"drive_2x":true,"bpm":96,"tail_ms":2000,`, 1)
+	hq := strings.Replace(string(fxData), "{", `{"amp_knob_db":3,"amp_level_trim":true,"auto_nam":true,"drive_2x":true,"bpm":96,"tail_ms":2000,`, 1)
 	eval := compare("evaluate", hq)
-	if eval.EffectiveRender == nil || *eval.EffectiveRender != (toneplan.EffectiveRender{AutoNAM: true, Drive2x: true, BPM: 96, TailMS: 2000}) {
+	if eval.EffectiveRender == nil || *eval.EffectiveRender != (toneplan.EffectiveRender{AmpKnobDB: 3, AmpLevelTrim: true, AmpLevelTrimDB: -1.5, AutoNAM: true, Drive2x: true, BPM: 96, TailMS: 2000}) {
 		t.Fatal(eval.EffectiveRender)
 	}
 	if eval.Render == nil || eval.Render.AutoNAM == nil || !*eval.Render.AutoNAM || eval.Measurements[0].InputTrim == "" || eval.Render.Drive2x == nil || !*eval.Render.Drive2x || eval.Count != 2 || eval.Render.BPM == nil || *eval.Render.BPM != 96 || eval.Measurements[1].DelayFrames != 380*48 || eval.Render.TailMS == nil || *eval.Render.TailMS != 2000 || eval.Measurements[1].Tail == nil {

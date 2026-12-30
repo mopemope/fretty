@@ -541,6 +541,10 @@ Add `"auto_nam":true` alongside `plans` to use the local `audio.auto_nam_dbu` re
 
 `effective_render.auto_nam` enables the check. For each candidate read `measurements[].input_trim` for the amp's decision and `auto_nam_db` for the applied correction. For example, a 0 dBu device and a 4 dBu model yield −4 dB at 0 dB IN. Manual IN, a missing reference, an out-of-range model reference or a boost over +12 dB leaves the correction at zero. A device value outside −40 to +40 dBu prevents measurement (`config_error`). An applied 0 dB trim is labeled Auto. The reported correction and a known model reference can reveal the device reference. Check clipping again after calibration.
 
+To measure the independent [Amp GAIN knob](amp.md#amp-gain), add `"amp_knob_db":5,"amp_level_trim":true` alongside `plans`. The knob takes whole dB from −12 to +12. It drives the amp immediately before inference without changing the plan's `amp_gain_db` (IN), upstream pedals or the Auto NAM decision. Level trim applies half the opposite adjustment to the wet output. In this example `effective_render.amp_level_trim_db` is −2.5 dB. Check loudness separately. Compare settings in separate calls and set the knob and trim yourself for playback.
+
+A shared `edit_id` already includes uncompensated GAIN in IN. Repeating that GAIN doubles the adjustment and the combined IN can change the Auto NAM decision. Use the original `base` with `amp_knob_db` to measure them separately. Edits with nonzero level compensation cannot be shared.
+
 To compare Drive quality, measure the same plan result twice with `tone_evaluate`. Add `"drive_2x":true` next to `plans` on the second call. This uses the Rig's [2× Drive](rig.md#drive-quality) for every candidate, with the fixed delay compensated before measuring sections or DI windows. NAM stays at 1×. The setting alone does not enable the pedal.
 
 For synced Delay add an integer `bpm` from 40 to 240. At 96 BPM, a dotted eighth (`1/8.`) lasts 22,500 frames at 48 kHz, or 468.75 ms. With explicit tempo, `measurements[].delay_frames` reports the effective tap for enabled delays. A fixed delay still uses `time_ms`. The input phrase, DI speed and live tempo stay unchanged.
@@ -556,11 +560,14 @@ Repeat options on each call to `tone_evaluate`, `tone_di_evaluate`, `tone_compar
 ```json
 {
   "render": {"bpm": 96},
-  "effective_render": {"auto_nam": false, "drive_2x": false, "bpm": 96, "tail_ms": 0}
+  "effective_render": {
+    "auto_nam": false, "amp_knob_db": 0, "amp_level_trim": false,
+    "amp_level_trim_db": 0, "drive_2x": false, "bpm": 96, "tail_ms": 0
+  }
 }
 ```
 
-Omitted options default to Auto NAM off, Drive 1×, 120 BPM and no tail. An explicit `false` or `0` counts as a request. With no options, both fields are absent and the response format is unchanged. Neither field belongs in `plan_result`.
+Omitted options default to Auto NAM off, GAIN at 0 dB, trim off, Drive 1×, 120 BPM and no tail. An explicit `false` or `0` counts as a request. With no options, both fields are absent and the response format is unchanged. Neither field belongs in `plan_result`.
 
 Keep options outside plans and FX. Other tools, including matching and staging, use their own defaults. For approved staging send the original plan result without measurement options. Check playback settings independently. Measurements never change a live Rig.
 

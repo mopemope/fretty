@@ -2,6 +2,7 @@ package toneplan
 
 import (
 	"context"
+	"slices"
 
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
@@ -11,23 +12,37 @@ import (
 // RenderSettings belong to one comparison. Never embed them in a plan,
 // change the saved Rig or inherit a previous request's settings.
 type RenderSettings struct {
-	AutoNAM *bool `json:"auto_nam,omitzero"`
-	TailMS  *int  `json:"tail_ms,omitzero"`
-	BPM     *int  `json:"bpm,omitzero"`
-	Drive2x *bool `json:"drive_2x,omitzero"`
+	AmpKnobDB    *int  `json:"amp_knob_db,omitzero"`
+	AmpLevelTrim *bool `json:"amp_level_trim,omitzero"`
+	AutoNAM      *bool `json:"auto_nam,omitzero"`
+	TailMS       *int  `json:"tail_ms,omitzero"`
+	BPM          *int  `json:"bpm,omitzero"`
+	Drive2x      *bool `json:"drive_2x,omitzero"`
 }
 
 // EffectiveRender is the complete set of comparison options after defaults.
 // Keep zero values visible even when only one option was requested.
 type EffectiveRender struct {
-	AutoNAM bool `json:"auto_nam"`
-	TailMS  int  `json:"tail_ms"`
-	BPM     int  `json:"bpm"`
-	Drive2x bool `json:"drive_2x"`
+	AmpKnobDB      int     `json:"amp_knob_db"`
+	AmpLevelTrim   bool    `json:"amp_level_trim"`
+	AmpLevelTrimDB float64 `json:"amp_level_trim_db"`
+	AutoNAM        bool    `json:"auto_nam"`
+	TailMS         int     `json:"tail_ms"`
+	BPM            int     `json:"bpm"`
+	Drive2x        bool    `json:"drive_2x"`
 }
 
 func (opts RenderSettings) effective() EffectiveRender {
 	settings := EffectiveRender{BPM: dsp.DefaultDelayBPM}
+	if opts.AmpKnobDB != nil {
+		settings.AmpKnobDB = *opts.AmpKnobDB
+	}
+	if opts.AmpLevelTrim != nil {
+		settings.AmpLevelTrim = *opts.AmpLevelTrim
+	}
+	if settings.AmpKnobDB != 0 {
+		settings.AmpLevelTrimDB = settings.ampGain().TrimDB()
+	}
 	if opts.AutoNAM != nil {
 		settings.AutoNAM = *opts.AutoNAM
 	}
@@ -43,9 +58,13 @@ func (opts RenderSettings) effective() EffectiveRender {
 	return settings
 }
 
+func (s EffectiveRender) ampGain() dsp.AmpGain {
+	return dsp.AmpGain{DB: s.AmpKnobDB, Compensate: s.AmpLevelTrim}
+}
+
 func (opts RenderSettings) validRender() bool {
 	s := opts.effective()
-	return s.BPM >= dsp.MinBPM && s.BPM <= dsp.MaxBPM && s.TailMS >= 0 && s.TailMS <= MaxTailMS
+	return s.ampGain().Valid() && s.BPM >= dsp.MinBPM && s.BPM <= dsp.MaxBPM && s.TailMS >= 0 && s.TailMS <= MaxTailMS
 }
 
 // The interface reference comes only from local config and is never
@@ -82,6 +101,12 @@ func (opts RenderSettings) delayFrames(d dsp.Delay) int {
 func (s renderContext) prepare(p config.Preset) (*library.Ready, error) {
 	rig := *p.Rig
 	rig.Drive2x = s.Drive2x
+	// Plan resolution always puts the amp first. Keep stage IN and its
+	// calibration independent of GAIN, including for a shared base.
+	if gain := s.ampGain(); gain != (dsp.AmpGain{}) {
+		rig.Blocks = slices.Clone(rig.Blocks)
+		rig.Blocks[0].AmpGain = gain
+	}
 	p.Rig = &rig
 	ready, err := library.PrepareAtTempo(p, s.BPM)
 	if err == nil && s.AutoNAM {

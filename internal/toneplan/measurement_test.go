@@ -40,7 +40,7 @@ func checkRender(t *testing.T, r Result, requested, effective map[string]any) {
 		t.Fatal(err)
 	}
 	if effective != nil {
-		defaults := map[string]any{"auto_nam": false}
+		defaults := map[string]any{"auto_nam": false, "amp_knob_db": 0.0, "amp_level_trim": false, "amp_level_trim_db": 0.0}
 		maps.Copy(defaults, effective)
 		effective = defaults
 	}
@@ -66,6 +66,8 @@ func TestMeasureDefaults(t *testing.T) {
 	plans := []PlanSpec{plan}
 	defaults := map[string]any{"bpm": 120.0, "drive_2x": false, "tail_ms": 0.0}
 	for _, partial := range []map[string]any{
+		{"amp_knob_db": 0.0},
+		{"amp_level_trim": false},
 		{"auto_nam": false},
 		{"drive_2x": false},
 		{"tail_ms": 0.0},
@@ -473,5 +475,71 @@ func TestMeasureAutoNAMFallbacks(t *testing.T) {
 				t.Fatal(m.InputTrim, m.AutoNAMDB)
 			}
 		})
+	}
+}
+
+func TestMeasureAmpGain(t *testing.T) {
+	c, base := calibratedPlan(t, "4")
+	setDeviceReference(t, "0")
+	id := selectFeedbackDI(t, steppedDI())
+	_, dry, err := recording.SelectedDI(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plans := []PlanSpec{base}
+	plain := measurePlans(t, plans, map[string]any{"auto_nam": true})
+	if plain.Code != "ok" {
+		t.Fatal(plain.Code)
+	}
+	for _, tc := range []struct {
+		db   int
+		trim bool
+		wet  float64
+	}{
+		{-12, true, 6}, {5, true, -2.5}, {5, false, 0}, {12, true, -6}, {0, true, 0},
+	} {
+		req := map[string]any{"amp_knob_db": float64(tc.db), "amp_level_trim": tc.trim, "auto_nam": true}
+		r := measurePlans(t, plans, req)
+		if r.Code != "ok" {
+			t.Fatal(tc, r.Code)
+		}
+		want := maps.Clone(req)
+		want["amp_level_trim_db"] = tc.wet
+		want["bpm"], want["tail_ms"], want["drive_2x"] = 120.0, 0.0, false
+		checkRender(t, r, req, want)
+		p, err := Resolve(c, base, config.Preset{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Rig.Blocks[0].AmpGain = dsp.AmpGain{DB: tc.db, Compensate: tc.trim}
+		verify := func(result Result, x []float32) {
+			t.Helper()
+			if result.Code != "ok" || len(result.Measurements) != 1 {
+				t.Fatal(tc, result.Code)
+			}
+			ref, err := RenderRig(t.Context(), p, x, new(0.0), 1, 120, 0)
+			m := result.Measurements[0]
+			if err != nil || ref.Left != m.Left || ref.Right != m.Right || ref.TruePeak != m.TruePeak || m.AutoNAMDB == nil || *m.AutoNAMDB != -4 || m.Settings.Gain != 0 {
+				t.Fatal(tc, err, ref.Left, m.Left, m.InputTrim)
+			}
+		}
+		verify(r, evaluationRiff())
+		args := maps.Clone(req)
+		args["plans"], args["selection_id"], args["mode"] = plans, id, "settings"
+		raw, _ := json.Marshal(args)
+		verify(ExecuteDI(t.Context(), "di_evaluate", raw), dry)
+		if (tc.db == 0) != (r.Measurements[0].Left == plain.Measurements[0].Left) {
+			t.Fatal("unexpected GAIN response", tc)
+		}
+		if !reflect.DeepEqual(r.Plans, plain.Plans) {
+			t.Fatal("knob changed plan")
+		}
+	}
+	for _, bad := range []map[string]any{
+		{"amp_knob_db": -13}, {"amp_knob_db": 13}, {"amp_knob_db": 0.5}, {"amp_knob_db": nil}, {"amp_level_trim": 1}, {"amp_level_trim_db": -2},
+	} {
+		if r := measurePlans(t, plans, bad); r.Code != "invalid_request" {
+			t.Fatal(bad, r.Code)
+		}
 	}
 }
