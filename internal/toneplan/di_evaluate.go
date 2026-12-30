@@ -9,6 +9,7 @@ import (
 )
 
 type diRequest struct {
+	RenderSettings
 	feedback bool       // retain plans and compare exact stereo samples for feedback only
 	ID       string     `json:"selection_id"`
 	Mode     string     `json:"mode"`
@@ -78,6 +79,7 @@ func (q diRequest) evaluate(ctx context.Context, dry []float32, w diWindows, r R
 }
 
 func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float32, w diWindows, r Result) Result {
+	r.Render = q.report()
 	if !confirmedRoles(c, q.Plans) {
 		return Failure(Unknown)
 	}
@@ -94,7 +96,7 @@ func (q diRequest) compare(ctx context.Context, c *library.Catalog, dry []float3
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
-		m, bands, out := renderTake(ctx, p, dry, w)
+		m, bands, out := q.renderTake(ctx, p, dry, w)
 		if q.feedback {
 			m.markDuplicate(out, outputs, r.Measurements)
 			outputs = append(outputs, out)
@@ -132,10 +134,10 @@ func confirmedRoles(c *library.Catalog, plans []PlanSpec) bool {
 	return true
 }
 
-func renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64, stereo) {
+func (opts RenderSettings) renderTake(ctx context.Context, p config.Preset, dry []float32, w diWindows) (Measurement, [3]float64, stereo) {
 	m := Measurement{Code: "prepare_failed"}
 	var bands [3]float64
-	if ready, err := library.Prepare(p); err == nil {
+	if ready, err := opts.prepare(p); err == nil {
 		ready.Mono.SetMuted(false)
 		out, err := alignedRender(ctx, ready.Mono, dry)
 		if err != nil {

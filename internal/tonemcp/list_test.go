@@ -133,3 +133,20 @@ func TestFXSchemaTracksRig(t *testing.T) {
 		}
 	}
 }
+
+func TestMeasurementOptions(t *testing.T) {
+	for _, tool := range sessionTools(Options{DI: true, Guitar: true, Profile: true, Stage: true, Songs: true, SelectedReference: true}) {
+		props := tool.Input["properties"].(object)
+		want := false
+		switch tool.Name {
+		case "tone_evaluate", "tone_compare", "tone_feedback", "tone_di_evaluate":
+			want = true
+		case "tone_guitar", "tone_profile":
+			props = props["suggest"].(object)["properties"].(object)
+			want = true
+		}
+		if (props["drive_2x"] != nil) != want {
+			t.Fatal(tool.Name, props["drive_2x"])
+		}
+	}
+}

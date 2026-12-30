@@ -21,7 +21,7 @@ There is one Delay. PRE and POST are alternatives. Drive acts before the NAM inp
 | Adjust an existing sound | In `tone_feedback`, `too_distorted` lowers NAM input and `too_clean` raises it. In `tone_shape`, `more_drive` raises NAM input and cuts bass. Pedal gain is `fx.drive.gain_db`. |
 | Add or replace FX | Use `tone_fx` on one confirmed plan. `tone_target` only previews suggestions. Guide and prepare do not insert the suggested FX. |
 | Edit a full Rig | Use [Library](rig.md) for Pitch, per-stage EQ and Mix, parallel branches, calibration and [Drive 2×](rig.md#drive-quality). Saved Rig files and tone plans have different formats. |
-| Check performance settings | MCP evaluates at 48 kHz, 1×, with synced Delay at 120 BPM. It excludes live trims and built-in ambience. The AI tab builds a new Rig. F4 draft replacement can retain the draft's Drive quality and calibration. Check the actual playback settings separately. |
+| Check performance settings | MCP defaults to 48 kHz, 1× Drive and 120 BPM. See [measurement options](#measurement-options). It excludes live trims and built-in ambience. The AI tab builds a new Rig. F4 draft replacement can retain the draft's Drive quality and calibration. Check the actual playback settings separately. |
 | Inspect stereo cancellation or late repeats | MCP reports overall correlation and mono RMS on the measured input. For frequency-specific mono loss use [Rig sound check](rig.md#offline-sound-check). For song tempo and an added tail use [DI render](rig.md#render-a-di-to-wav) on a saved Rig. |
 
 Restart the MCP host and the TUI with the same updated FretTTY build before sharing new FX plans. Older builds may reject them.
@@ -284,7 +284,7 @@ Choose **my-playing-tone**. Ask for a slightly tighter low end without losing dy
 3. For `mode` set to `settings` keep the same local NAM and cabinet throughout. Pass the complete `plans` array from `tone_fx`, `tone_shape` or `tone_refine` for the chosen amp. Compare `vs_reference` within each call. A clipped or failed reference prevents comparison. Check each candidate's code, true peak and lost windows before recommending it.
 4. Only after separate approval and with `--allow-stage`, send the original planning result to `tone_stage`. Its synthetic check is independent. Only settings enter the AI tab.
 
-The offline 1× render uses the whole take at its recorded level. `di.source` is `selected_di`. The first candidate is the reference. Band differences remove RMS level changes. `crest_db` compares peak amplitude with overall RMS. `di.active_fraction` counts frames in windows above both −70 dBFS and 40 dB below the loudest AC RMS window. Contrast compares the loudest and quietest quarters of complete active 100 ms input windows. Each group must have at least five windows and input contrast must reach 6 dB. Output `contrast_db` uses those same positions. Missing contrast is inconclusive. `window_signal_lost` warns when a whole group loses its AC signal. The calculation does not identify technique or label sections as in the fixed riff.
+The offline render uses the whole take at its recorded level. `di.source` is `selected_di`. The first candidate is the reference. Band differences remove RMS level changes. `crest_db` compares peak amplitude with overall RMS. `di.active_fraction` counts frames in windows above both −70 dBFS and 40 dB below the loudest AC RMS window. Contrast compares the loudest and quietest quarters of complete active 100 ms input windows. Each group must have at least five windows and input contrast must reach 6 dB. Output `contrast_db` uses those same positions. Missing contrast is inconclusive. `window_signal_lost` warns when a whole group loses its AC signal. The calculation does not identify technique or label sections as in the fixed riff.
 
 ## Tone matching
 
@@ -523,6 +523,14 @@ For example, this is one complete `fx` object or one element of `variants`.
 - `delay` takes `time_ms` and `mix`. Optional controls are `feedback`, `pre`, `keep_dry`, `trails`, `quick_switch`, `damping_percent` (0–100) and `sync`. Sync (`1/4`, `1/8.`, `1/8` or `1/16`) overrides the time at 120 BPM offline and at session tempo live. For a fixed song tempo, omit sync and specify milliseconds.
 - `room` takes a user-confirmed local IR's `id` and `sha256` from `tone_search`, its `role` (`room` or `reverb`) and `mix`. It follows the amp and any cabinet. Use a separate IR from the cabinet. This leaves the device's built-in room unchanged.
 
+## Measurement options
+
+To compare Drive quality, measure the same plan result twice with `tone_evaluate`. Add `"drive_2x":true` next to `plans` on the second call. This uses the Rig's [2× Drive](rig.md#drive-quality) for every candidate, with the fixed delay compensated before measuring sections or DI windows. NAM stays at 1×. The setting alone does not enable the pedal.
+
+Repeat options on each call to `tone_evaluate`, `tone_di_evaluate`, `tone_compare` or `tone_feedback`, or inside `suggest` for `tone_guitar` and `tone_profile`. CLI JSON evaluation, comparison and feedback use the same fields. Read `render` in the result to check the request. Without options the existing defaults and response format are unchanged.
+
+Keep options outside plans and FX. Other tools, including matching and staging, use their own defaults. For approved staging send the original plan result without measurement options. Check playback settings independently. Measurements never change a live Rig.
+
 ## Read the measurements
 
 In `tone_evaluate`, `tone_stage` and `tone_prepare`, read each measurement's `settings` for the final controls after all steps. Gate 0 means off. Check `code`, channel clips and silence before comparing. The reference is candidate 1, or candidate 3 for the flat reference following two style variations. Candidate numbers count from 1 and can differ from `stage_slot`.
@@ -561,7 +569,7 @@ These targets pass stdin and machine-readable stdout through to the existing CLI
 
 ## Optional F4 handoff
 
-Only after explicit approval, enable `["mcp","--stdio","--allow-stage"]` and call `tone_stage` with the same input as `tone_evaluate`. For the CLI, use the shell where you set `planned` in [Build a plan by hand](#build-a-plan-by-hand) after approval.
+Only after explicit approval, enable `["mcp","--stdio","--allow-stage"]` and call `tone_stage` with the original plan result, excluding any [measurement options](#measurement-options). For the CLI, use the shell where you set `planned` in [Build a plan by hand](#build-a-plan-by-hand) after approval.
 
 ```sh
 printf '%s\n' "$planned" | bin/fretty tone evaluate --json --stage

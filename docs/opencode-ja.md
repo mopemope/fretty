@@ -364,11 +364,19 @@ AI がアーティストや曲のパートから音の特徴を整理し、`tone
 
 コンプレッサー、コーラス、ディレイに加えて Drive、Tremolo、手元で用途を確認した Room / Reverb 用 IR も指定できます。Cab 用とは別の IR を選んでください。本体の Room 設定は変わりません。テンポ同期ディレイは測定時に 120 BPM、演奏時にセッションのテンポを使います。曲に合わせて固定したい場合は ms で指定してください。[設定例と項目一覧](tone.md#compare-effects)も参照してください。
 
+### 測定条件を指定する
+
+> 同じ案を Drive の通常処理と2倍処理で測って。音量と音色の変化を分けて教えて。まだ送らないで。
+
+`tone_evaluate` で同じ案を2回測り、2回目は `plans` と同じ階層に `"drive_2x":true` を追加します。全候補で [Drive の2倍処理](rig.md#drive-quality) による固定遅延を補正します。NAM は1倍のままで、Drive がオフの案はオフのままです。
+
+`tone_di_evaluate`、`tone_compare`、`tone_feedback` でも同様に指定できます。`tone_guitar` と `tone_profile` では `suggest` 内に指定します。条件は毎回渡し、結果の `render` で確認してください。音色案や演奏中の設定には保存されません。承認後に `tone_stage` に渡すのは測定条件を付ける前の音色案です。送信時は既定条件で再測定します。
+
 ### アンプ本体との違い
 
 MCP の音色案は NAM 1段と必要な Cab、任意の Room / Reverb IR を直列につなぎます。Gate → Compressor → Drive → PRE Delay → NAM と IR → Chorus → POST Delay → Tremolo → 最終 EQ の順です。Delay は PRE と POST のどちらか一方です。
 
-測定は 48 kHz、1倍で、実機のトリムや内蔵 Room は含みません。[Drive 2倍処理](rig.md#drive-quality)、Pitch、段ごとの EQ・Mix、並列接続やキャリブレーションは Rig 側で設定します。AI タブは新しい Rig を組み、Library の F4 は下書きの Drive 2倍設定を引き継ぎます。帯域ごとのモノ化による減衰や、指定 BPM での演奏終了後の余韻は、保存した Rig で [音声検査](rig.md#offline-sound-check)や [DI レンダリング](rig.md#render-a-di-to-wav)を使って確認できます。
+測定は 48 kHz、既定では Drive も NAM も1倍で、実機のトリムや内蔵 Room は含みません。[Drive 2倍処理](rig.md#drive-quality)、Pitch、段ごとの EQ・Mix、並列接続やキャリブレーションは Rig 側で設定します。AI タブは新しい Rig を組み、Library の F4 は下書きの Drive 2倍設定を引き継ぎます。帯域ごとのモノ化による減衰や、指定 BPM での演奏終了後の余韻は、保存した Rig で [音声検査](rig.md#offline-sound-check)や [DI レンダリング](rig.md#render-a-di-to-wav)を使って確認できます。
 
 ### 別々に作った案を聴き比べる前に
 

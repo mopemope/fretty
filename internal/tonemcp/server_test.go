@@ -177,7 +177,7 @@ func TestLineLimit(t *testing.T) {
 }
 
 func TestShutdown(t *testing.T) {
-	testShutdown(t, "tone_stage", "evaluate")
+	testShutdown(t, "tone_stage", "stage")
 }
 
 func TestShutdownPrepare(t *testing.T)  { testShutdown(t, "tone_prepare", "prepare") }

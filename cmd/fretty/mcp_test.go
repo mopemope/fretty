@@ -239,6 +239,13 @@ func TestMCPParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hq := strings.Replace(string(fxData), "{", `{"drive_2x":true,`, 1)
+	if eval := compare("evaluate", hq); eval.Render == nil || eval.Render.Drive2x == nil || !*eval.Render.Drive2x || eval.Count != 2 {
+		t.Fatal(eval)
+	}
+	if stage := compare("stage", hq); stage.Code != "invalid_request" || stage.Batch != "" {
+		t.Fatal(stage)
+	}
 	if eval := compare("evaluate", string(fxData)); eval.Count != 2 || eval.Measurements[1].Settings.FX.Delay.Mix != .18 || eval.Measurements[1].Settings.FX.Drive.TightHz != 100 || eval.Measurements[1].Settings.FX.Tremolo.Depth != 20 || eval.Measurements[0].Left == eval.Measurements[1].Left {
 		t.Fatal(eval)
 	}

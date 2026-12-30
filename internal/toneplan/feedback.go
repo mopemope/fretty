@@ -12,6 +12,7 @@ const MaxFeedbackIssues = 3
 // The host interprets the player's words. Only these observations reach
 // the planner, never a free-form comment or an inferred live TUI slot.
 type feedbackSource struct {
+	RenderSettings
 	Locked Locks `json:"locked,omitempty"`
 	pick
 	EditID *string `json:"edit_id"`

@@ -148,12 +148,12 @@ func (r *Result) warnMeasurements(ref int) {
 	}
 }
 
-func render(ctx context.Context, p config.Preset, capture stereo) Measurement {
-	ready, err := library.Prepare(p)
+func (opts RenderSettings) render(ctx context.Context, p config.Preset, capture stereo) Measurement {
+	ready, err := opts.prepare(p)
 	if err != nil {
 		return Measurement{Code: "prepare_failed"}
 	}
-	return measureRig(ctx, ready.Mono, capture, nil)
+	return measurePhrase(ctx, ready.Mono, capture, nil, ready.Mono.OversampleDelay())
 }
 
 // Keep the synthetic phrase private and read-only. Each render writes
@@ -173,9 +173,23 @@ func MeasureRigBands(ctx context.Context, m *dsp.Mono) (Measurement, dsp.MonoBan
 }
 
 func measureRig(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.MonoMeter) Measurement {
+	return measurePhrase(ctx, m, capture, mono, 0)
+}
+
+// Prime the fixed latency before the first measured frame, then flush the
+// same number of zeros. Section boundaries stay on the input timeline.
+func measurePhrase(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.MonoMeter, delay int) Measurement {
 	dry := evaluationRiff()
 	m.SetMuted(false)
-	var l, r [128]float32
+	var l, r, last [128]float32
+	if delay > 0 {
+		if delay > len(l) {
+			return Measurement{Code: "processing_failed"}
+		}
+		if ok, muted := m.ProcessStereoGeneration(l[:delay], r[:delay], dry[:delay], 0); !ok || muted {
+			return Measurement{Code: "processing_failed"}
+		}
+	}
 	var stats stereoStats
 	var meter levelMeter
 	var bands [2]bandState
@@ -187,7 +201,13 @@ func measureRig(ctx context.Context, m *dsp.Mono, capture stereo, mono *dsp.Mono
 				return Measurement{Code: "cancelled"}
 			}
 			n := min(len(l), part.End-i)
-			if ok, muted := m.ProcessStereoGeneration(l[:n], r[:n], dry[i:i+n], 0); !ok || muted {
+			src := dry[min(i+delay, len(dry)):]
+			if len(src) < n {
+				clear(last[:n])
+				copy(last[:n], src)
+				src = last[:n]
+			}
+			if ok, muted := m.ProcessStereoGeneration(l[:n], r[:n], src[:n], 0); !ok || muted {
 				return Measurement{Code: "processing_failed"}
 			}
 			if capture[0] != nil {
@@ -231,6 +251,10 @@ func Evaluate(c *library.Catalog, specs []PlanSpec, stage bool) Result {
 	return r
 }
 func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
+	return a.evaluateWith(ctx, specs, RenderSettings{})
+}
+
+func (a *Resolver) evaluateWith(ctx context.Context, specs []PlanSpec, opts RenderSettings) Result {
 	r, presets := a.resolvePlans(ctx, specs)
 	if r.Code != "ok" {
 		return r
@@ -238,6 +262,7 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 	if !validComparison(r.Plans) {
 		return Failure(Invalid)
 	}
+	r.Render = opts.report()
 	comparable := false
 	// At most three four-second stereo renders. Compare actual samples,
 	// never rounded levels, and retain no audio beyond this evaluation.
@@ -251,7 +276,7 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 			n := len(evaluationRiff())
 			out = stereo{make([]float32, n), make([]float32, n)}
 		}
-		m := render(ctx, p, out)
+		m := opts.render(ctx, p, out)
 		m.checkPeak()
 		// As with selected DI, a constant offset alone is not a usable
 		// signal. Include changes that occur exactly at a section boundary.
@@ -286,6 +311,13 @@ func (a *Resolver) evaluate(ctx context.Context, specs []PlanSpec) Result {
 // Stage publishes only a completed evaluation. The stdio event loop calls
 // this after it has accepted the result, never from a cancellable worker.
 func (r *Result) Stage() {
+	// A measurement override is not a playback setting. Staging always
+	// checks the original plans at the default handoff settings.
+	if r.Render != nil {
+		*r = Failure(Invalid)
+		r.Hints = []string{"For staging send the original plan result without measurement overrides."}
+		return
+	}
 	if r.Code != "ok" || r.Batch != "" || len(r.Measurements) == 0 || len(r.Measurements) != len(r.Plans) {
 		return
 	}

@@ -77,7 +77,7 @@ func ExecuteProfile(ctx context.Context, data []byte, allowDI bool) Result {
 func (q toneSuggestion) evaluate(ctx context.Context, base PlanSpec, original, next ToneSettings) Result {
 	plans := []PlanSpec{original.snapshot(base), next.snapshot(base)}
 	if q.ID != nil {
-		di := diRequest{ID: *q.ID, Mode: "settings", Plans: plans, feedback: true}
+		di := diRequest{RenderSettings: q.RenderSettings, ID: *q.ID, Mode: "settings", Plans: plans, feedback: true}
 		if !di.valid() {
 			return Failure(Invalid)
 		}
@@ -89,7 +89,7 @@ func (q toneSuggestion) evaluate(ctx context.Context, base PlanSpec, original, n
 	if err != nil && err != NoMatch {
 		return Failure(err)
 	}
-	return (&Resolver{Catalog: c}).evaluate(ctx, plans)
+	return (&Resolver{Catalog: c}).evaluateWith(ctx, plans, q.RenderSettings)
 }
 
 // Rank eligible bands by the excess of supporting over opposing votes.

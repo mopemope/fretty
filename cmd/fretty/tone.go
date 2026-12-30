@@ -66,9 +66,13 @@ func tone(args []string, in io.Reader) toneplan.Result {
 		}
 		return r
 	}
-	r := toneplan.Execute(context.Background(), args[0], data)
 	if stage {
+		r := toneplan.Execute(context.Background(), "stage", data)
 		r.Stage()
+		return r
 	}
-	return r
+	if args[0] == "stage" {
+		return bad
+	}
+	return toneplan.Execute(context.Background(), args[0], data)
 }
