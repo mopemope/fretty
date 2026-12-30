@@ -20,6 +20,7 @@ type proposalView struct {
 	batch   toneplan.Batch
 	presets []config.Preset
 	losses  [][]string
+	changes []string
 	confirm int // 1-based slot, zero while browsing
 }
 
@@ -96,6 +97,9 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 	view.fixed = []string{"Slot   NAM Cab  ΔIN ΔEQ L/M/H dB"}
 	view.text = []string{"ID " + batch.ID, "Pick a number. NAM/Cab are proposed roles. First input and EQ show changes in dB.", "Draft Rig (replaces stages, stage EQ, Gate, Pitch, FX and Mixer)"}
 	view.text = append(view.text, describePreset(base)...)
+	// Place the saved amp values before the longer asset descriptions.
+	// Even at 38x10 there is one detail row per slot for a full set.
+	var summaries []string
 	for i, s := range batch.Plans {
 		p, err := toneplan.Resolve(c, s, base)
 		view.presets = append(view.presets, p)
@@ -129,6 +133,10 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 		old := base.Rig.Master
 		low, mid, high := next.Bass-old.Bass, next.Middle-old.Middle, next.Treble-old.Treble
 		view.fixed = append(view.fixed, fmt.Sprintf("%d %s %s  %s %s  %+d/%+d/%+d", i+1, status, nam, cab, delta, low, mid, high))
+		view.changes = append(view.changes, fmt.Sprintf("%s ΔIN %s ΔEQ %+d/%+d/%+d", cab, delta, low, mid, high))
+		if err == nil && s.Controls != nil {
+			summaries = append(summaries, fmt.Sprintf("%d %s", i+1, proposalAmpSummary(p.Rig.Blocks[0])))
+		}
 		if err != nil {
 			view.text = append(view.text, fmt.Sprintf("%d Check assets and roles, then F5", i+1))
 		}
@@ -179,6 +187,7 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 			view.text = append(view.text, describePreset(p)...)
 		}
 	}
+	view.text = append(summaries, view.text...)
 	return view, nil
 }
 
@@ -253,6 +262,10 @@ func (v *proposalView) confirmation(title string, dirty bool, width int) []strin
 		question = fmt.Sprintf("Proposal %d · Lose unsaved changes?", v.confirm)
 	}
 	lines := []string{title, question, v.fixed[0], v.fixed[v.confirm]}
+	// Keep the two-row budget so all replacement warnings remain visible.
+	if i := v.confirm - 1; v.batch.Plans[i].Controls != nil {
+		lines[2], lines[3] = v.changes[i], proposalAmpSummary(v.presets[i].Rig.Blocks[0])
+	}
 	if losses := v.losses[v.confirm-1]; len(losses) > 0 {
 		lines = append(lines, "These settings will be lost")
 		row := losses[0]

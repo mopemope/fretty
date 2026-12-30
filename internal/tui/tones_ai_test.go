@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -649,6 +650,21 @@ func TestAISavedAmpNarrow(t *testing.T) {
 	p.amp.AI = p.chooser.ai
 	p.amp.AI.Slot = 0
 	panelView(t, p, "Loaded", "PRES+6 RES-6")
+	p.pendingAI = "new"
+	p.chooser.status = "edit_id ABCDEFGHIJKL · 30 min"
+	want := []string{"New AI set", "1 Full IN+0 Goff", "Selected Loaded", "edit_id ABCDEFGHIJKL", "GAIN-12 trim ON PRES+6 RES-6", "Enter Load muted"}
+	panelView(t, p, want...)
+	p.held.Input = 1
+	want = append(want, "CLIP PRE")
+	panelView(t, p, want...)
+	p.recorder = &testRecorder{}
+	p.take.Err = errors.New("full")
+	want = append(want, "WAV error")
+	panelView(t, p, want...)
+	p.chooser.aiSets.batches = append(p.chooser.aiSets.batches, toneplan.Batch{ID: "older"})
+	panelView(t, p, append(want, "[ ] 1/2", "x Clear")...)
+	p.noticeAI(aiNotice{revision: p.amp.aiRevision, ids: []string{"new", "older"}})
+	panelView(t, p, "New AI set", "Expired", "edit_id ABCDEFGHIJKL", "WAV error", "CLIP PRE", "[ ] Choose set", "F5 Refresh", "Esc Back")
 }
 
 func TestAINextAmpTone(t *testing.T) {
@@ -1045,16 +1061,22 @@ func TestShareAIOrder(t *testing.T) {
 	p.amp.Audio.AutoNAMDBu = new(6.)
 	e := p.controls.Settings()
 	e.Blocks[0].AmpGain.DB = 2
+	e.Blocks[0].AmpGain.Compensate = true
+	e.Blocks[0].AmpTone = dsp.AmpTone{Presence: -2, Resonance: 3}
+	want := toneplan.AmpControls{GainDB: 2, LevelTrim: true, Presence: -2, Resonance: 3}
 	for _, gain := range []int{0, -2} {
 		e.Blocks[0].InDB = gain
 		if err := p.controls.UpdateEffects(e); err != nil {
 			t.Fatal(err)
 		}
 		deliverAmp(t, &p, sendLibrary(&p, 'y'))
-		var snapshot struct{ Plan toneplan.PlanSpec }
+		var snapshot struct {
+			ID   string
+			Plan toneplan.PlanSpec
+		}
 		data, err := os.ReadFile(filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "feedback", "selected.json"))
-		if err != nil || !strings.HasPrefix(p.chooser.status, "edit_id ") || json.Unmarshal(data, &snapshot) != nil ||
-			snapshot.Plan.Version != 5 || snapshot.Plan.Gain != gain || snapshot.Plan.Controls == nil || snapshot.Plan.Controls.GainDB != 2 {
+		if err != nil || json.Unmarshal(data, &snapshot) != nil || len(snapshot.ID) != 12 || !strings.HasPrefix(p.chooser.status, "edit_id "+snapshot.ID+" ") ||
+			snapshot.Plan.Version != 5 || snapshot.Plan.Gain != gain || snapshot.Plan.Controls == nil || *snapshot.Plan.Controls != want {
 			t.Fatal("shared GAIN changed Auto NAM eligibility", err, p.chooser.status)
 		}
 	}

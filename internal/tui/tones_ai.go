@@ -365,6 +365,11 @@ func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 	}
 }
 
+// Fit all four saved values on a 38-column screen, including the slot.
+func proposalAmpSummary(b dsp.Block) string {
+	return fmt.Sprintf("GAIN%+d trim %s PRES%+d RES%+d", b.AmpGain.DB, on(b.AmpGain.Compensate), b.AmpTone.Presence, b.AmpTone.Resonance)
+}
+
 // aiLines renders the AI tab below the tab strip.
 func (p panel) aiLines(lines []string, w int) []string {
 	c := p.chooser
@@ -387,19 +392,31 @@ func (p panel) aiLines(lines []string, w int) []string {
 		}
 		lines = append(lines, shareHelp)
 		if len(c.aiSets.batches) > 1 || len(c.aiSets.batches) == 1 && c.aiSets.index(c.aiBatch) < 0 {
-			lines = append(lines, "[ ] Choose set")
+			return append(lines, "[ ] Choose set  F5 Refresh  Esc Back")
 		}
 		return append(lines, "F5 Refresh  Esc Back")
 	}
-	if n := len(c.aiSets.batches); n > 1 {
-		lines = append(lines, fmt.Sprintf("Set %d/%d · [ Older  ] Newer", c.aiSets.index(c.aiBatch)+1, n))
-	} else {
-		lines = append(lines, "Only set · [ ] disabled")
-	}
+	// Reserve the selected row and one detail row even with both a
+	// recording error and a clipping warning. Compress navigation first.
+	n := len(c.aiSets.batches)
+	set := c.aiSets.index(c.aiBatch) + 1
 	footer := []string{shareHelp, "↑↓ Enter Load muted  F5 Refresh  Esc"}
 	if c.status != "" {
 		footer = append([]string{c.status}, footer...)
 	}
+	if p.pendingAI != "" && len(lines)+len(footer)+3 > p.height {
+		if n > 1 {
+			lines[len(lines)-1] += fmt.Sprintf("  [ ] %d/%d", set, n)
+		}
+	} else if n > 1 {
+		lines = append(lines, fmt.Sprintf("Set %d/%d · [ Older  ] Newer", set, n))
+	} else {
+		lines = append(lines, "Only set · [ ] disabled")
+	}
+	if len(lines)+len(footer)+2 > p.height {
+		footer = append(footer[:len(footer)-2], "Enter Load muted F5 y Share x Clear")
+	}
+	selectedLabel := c.ai.Labels[c.aiSlot-1]
 	if r := c.ai.Presets[c.aiSlot-1].Rig; r != nil && len(lines)+len(footer)+2 <= p.height {
 		role := "Amp+Cab"
 		if r.Blocks[0].Role == "amp_head" {
@@ -412,9 +429,20 @@ func (p panel) aiLines(lines []string, w int) []string {
 		// Keep the selected amp readable even when Selected/Loaded leaves
 		// too few columns for the full candidate label.
 		amp := r.Blocks[0]
-		if w < 56 && (amp.AmpGain != (dsp.AmpGain{}) || amp.AmpTone != (dsp.AmpTone{})) && len(lines)+len(footer)+3 <= p.height {
-			summary := fmt.Sprintf("GAIN%+d trim %s PRES%+d RES%+d", amp.AmpGain.DB, on(amp.AmpGain.Compensate), amp.AmpTone.Presence, amp.AmpTone.Resonance)
-			footer = append([]string{summary}, footer...)
+		detail := fmt.Sprintf("%s IN%+d dB Gate %s", role, amp.InDB, gate)
+		if w < 56 && (amp.AmpGain != (dsp.AmpGain{}) || amp.AmpTone != (dsp.AmpTone{})) {
+			summary := proposalAmpSummary(amp)
+			if len(lines)+len(footer)+3 <= p.height {
+				footer = append([]string{summary}, footer...)
+			} else {
+				// A set notice and a share status can leave just one detail row.
+				shortRole := "Full"
+				if amp.Role == "amp_head" {
+					shortRole = "Head"
+				}
+				selectedLabel = fmt.Sprintf("%d %s IN%+d G%s", c.aiSlot, shortRole, amp.InDB, gate)
+				detail = summary
+			}
 		}
 		fx := proposalFXDetails(r, w)
 		for _, b := range r.Blocks {
@@ -425,7 +453,6 @@ func (p panel) aiLines(lines []string, w int) []string {
 		if len(lines)+len(footer)+len(c.ai.Labels)+len(fx)+2 <= p.height {
 			footer = append(fx, footer...)
 		}
-		detail := fmt.Sprintf("%s IN%+d dB Gate %s", role, r.Blocks[0].InDB, gate)
 		if len(lines)+len(footer)+3 <= p.height {
 			footer = append([]string{detail, fmt.Sprintf("EQ %+d/%+d/%+d dB", r.Master.Bass, r.Master.Middle, r.Master.Treble)}, footer...)
 		} else {
@@ -435,14 +462,14 @@ func (p panel) aiLines(lines []string, w int) []string {
 	room := max(1, p.height-len(lines)-len(footer))
 	start := max(0, min(c.aiSlot-room, len(c.ai.Labels)-room))
 	for i := start; i < min(start+room, len(c.ai.Labels)); i++ {
-		prefix, mark := "  ", ""
+		prefix, mark, label := "  ", "", c.ai.Labels[i]
 		if i+1 == c.aiSlot {
-			prefix, mark = "› ", " Selected"
+			prefix, mark, label = "› ", " Selected", selectedLabel
 		}
 		if loaded := p.amp.AI; loaded != nil && loaded.Batch == c.aiBatch && loaded.Slot == i {
 			mark += " Loaded"
 		}
-		lines = append(lines, prefix+ansi.Truncate(cleanLabel(c.ai.Labels[i]), w-2-len(mark), "…")+mark)
+		lines = append(lines, prefix+ansi.Truncate(cleanLabel(label), w-2-len(mark), "…")+mark)
 	}
 	return append(lines, footer...)
 }
