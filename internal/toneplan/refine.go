@@ -38,10 +38,10 @@ type Refinement struct {
 // Refine keeps the selected plan as a control. Each variant forks from it,
 // never from the previous variant. Plan resolves every asset again.
 func Refine(c *library.Catalog, r Refinement) Result {
-	return r.variants(context.Background(), c, false)
+	return r.variants(context.Background(), &Resolver{Catalog: c}, false, false)
 }
 
-func (r Refinement) variants(ctx context.Context, c *library.Catalog, coordinated bool) Result {
+func (r Refinement) variants(ctx context.Context, resolver *Resolver, coordinated, autoNAM bool) Result {
 	if _, ok := shapes[r.Field]; ok != coordinated {
 		return Failure(Invalid)
 	}
@@ -77,7 +77,11 @@ func (r Refinement) variants(ctx context.Context, c *library.Catalog, coordinate
 		next.Reason, next.Warnings = "", nil
 		specs = append(specs, next)
 	}
-	result, _ := (&Resolver{Catalog: c}).resolvePlans(ctx, specs)
+	result, presets := resolver.resolvePlans(ctx, specs)
+	if result.Code == "ok" && autoNAM {
+		opts := RenderSettings{AutoNAM: &autoNAM}.context(resolver.autoNAMDBu)
+		_, result = opts.checkShape(ctx, result, presets)
+	}
 	return result
 }
 

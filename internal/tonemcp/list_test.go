@@ -346,7 +346,7 @@ func TestMeasurementOptions(t *testing.T) {
 			"bpm":            {"type": "integer", "minimum": dsp.MinBPM, "maximum": dsp.MaxBPM},
 			"drive_2x":       {"type": "boolean"},
 			"auto_nam":       {"type": "boolean"},
-			"nam_factor":     {"type": "integer", "enum": []int{1, 2, 4}},
+			"nam_factor":     {"enum": []int{1, 2, 4}},
 			"amp_knob_db":    {"type": "integer", "minimum": -dsp.MaxAmpGainDB, "maximum": dsp.MaxAmpGainDB},
 			"amp_level_trim": {"type": "boolean"},
 		} {
@@ -354,7 +354,7 @@ func TestMeasurementOptions(t *testing.T) {
 				t.Fatal("missing amp dependency", name)
 			}
 			got, has := props[name]
-			if has != want || has && !reflect.DeepEqual(got, schema) {
+			if has != (want || tool.Name == "tone_shape" && name == "auto_nam") || has && !reflect.DeepEqual(got, schema) {
 				t.Fatal(tool.Name, name, got)
 			}
 		}
@@ -376,6 +376,23 @@ func TestPlayerRankingSchema(t *testing.T) {
 		}
 		if !found {
 			t.Fatal("missing recommendation tool")
+		}
+	}
+}
+
+func TestForwardedStepValidation(t *testing.T) {
+	// Summarizing history in discovery must not relax validation.
+	for _, step := range []string{
+		`{"field":"unknown","delta_db":1}`,
+		`{"field":"cleaner","delta_db":-1}`,
+		`{"field":"middle_db","delta_db":0}`,
+		`{"field":"middle_db","delta_db":1,"extra":1}`,
+	} {
+		var plan toneplan.PlanSpec
+		if toneplan.Decode([]byte(`{"version":2,"steps":[`+step+`]}`), &plan) == nil {
+			if _, _, _, _, err := plan.Settings(); err == nil {
+				t.Fatal(step)
+			}
 		}
 	}
 }

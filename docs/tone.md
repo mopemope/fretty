@@ -40,7 +40,7 @@ The default server offers `tone_target`, `tone_recommend`, `tone_discover`, `ton
 
 ### MCP tool discovery
 
-`tools/list` returns all tools enabled for the session in a single reply. Use `tone_plan` and `tone_fx.variants` for the full FX fields and ranges. When evaluating, matching or staging, copy the proposed plans unchanged. Their schemas show the FX groups without repeating each knob. For `tone_fx.base` copy one plan. For recommendations, FX, guitar and profile suggestions copy the target from `tone_target`. The server validates nested settings and rejects unknown fields even when discovery shows only a summary. Both supported protocol versions (2025-06-18 and 2025-11-25) use the same single-page list. The project tests a 52 KiB budget with all options enabled and a synthetic 256-character ASCII ID supplied directly to the response writer, leaving 12 KiB for readers with a 64 KiB line buffer.
+`tools/list` returns all tools enabled for the session in a single reply. Use `tone_plan` and `tone_fx.variants` for the full FX fields and ranges. When evaluating, matching or staging, copy the proposed plans unchanged. Their schemas show FX groups and the structure of edit history. Look up valid fields and goals on `tone_refine` and `tone_shape`. The server checks each field and amount together. For `tone_fx.base` copy one plan. For recommendations, FX, guitar and profile suggestions copy the target from `tone_target`. The server validates nested settings and rejects unknown fields even when discovery shows only a summary. Both supported protocol versions (2025-06-18 and 2025-11-25) use the same single-page list. The project tests a 52 KiB budget with all options enabled and a synthetic 256-character ASCII ID supplied directly to the response writer, leaving 12 KiB for readers with a 64 KiB line buffer.
 
 ### Optional MCP access
 
@@ -244,6 +244,8 @@ Ask “Keep my second proposal and tighten the low end while bringing the mids f
 ```
 
 Replace `BATCH_ID` with the returned ID. The first proposal keeps the existing sound. Each variation starts from that same proposal, preserving the NAM, cabinet, Gate and previous edits. Choose one or two distinct integer amounts from 1 to 3 dB. The default is `[1,2]`. Each amount moves both listed controls by that many dB.
+
+When using Auto NAM, add `"auto_nam":true` here and repeat it on evaluation. This is the only measurement option on `tone_shape`. For `cleaner` and `more_drive`, the local correction can cancel or reverse an IN change. Only amounts that move effective input in the requested direction survive. If none do, stop on `gain_direction_conflict`. Otherwise the shape result still goes directly to evaluation or approved staging. If `tone_evaluate` or `tone_di_evaluate` filters a previously generated shape, use only its returned `plan_result` for approved staging. Never send the unfiltered set or measurement options.
 
 | Goal | Reduce | Increase |
 |---|---|---|
@@ -572,7 +574,7 @@ When final IN values include both zero and nonzero settings, check `hints` for t
 
 With `auto_nam:true`, check `nam_input_gain_db` on each rendered candidate. It sums stage IN, the applied correction and the independent GAIN knob. Level trim follows inference. For example, moving IN from 0 to −1 dB can remove a −4 dB correction and **increase** effective gain by 3 dB. This value describes gain, not the amount of audible distortion.
 
-Measured `tone_guide` variations, `tone_feedback` and `tone_guitar.suggest` check the direction of each automatic IN change against the original. They withhold proposals where the correction cancels or reverses the change, including on selected DI for feedback and guitar suggestions. A reduced guide puts flat first. If none remain, expect `gain_direction_conflict` (`no_guitar_suggestion` for guitar) without a plan to stage. Keep IN fixed. Compare new v5 plans with different `amp_controls.gain_db`, or use `amp_knob_db` in separate evaluations of older plans. Do not retry through `tone_prepare`, which uses defaults. Manual plans, `tone_shape`, `tone_refine` and distance-based matching keep their existing controls. Check the measured gain before choosing those plans.
+Measured `tone_guide` variations, `tone_shape`, `tone_feedback` and `tone_guitar.suggest` check the direction of each automatic IN change against the original. They withhold proposals where the correction cancels or reverses the change, including on selected DI for feedback and guitar suggestions. A reduced guide puts flat first. If none remain, expect `gain_direction_conflict` (`no_guitar_suggestion` for guitar) without a plan to stage. Keep IN fixed. Compare new v5 plans with different `amp_controls.gain_db`, or use `amp_knob_db` in separate evaluations of older plans. Do not retry through `tone_prepare`, which uses defaults. Manual plans, `tone_refine` and distance-based matching keep their existing controls. Check the measured gain before choosing those plans.
 
 Forward a plan response unchanged, including its generated hint when present. Evaluation and staging recheck the settings even if the hint was omitted. Keep both the MCP server and CLI up to date when forwarding responses between them.
 

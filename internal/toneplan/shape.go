@@ -22,6 +22,7 @@ var shapes = map[string]shape{
 func ShapeGoals() []string { return slices.Sorted(maps.Keys(shapes)) }
 
 type shapeRequest struct {
+	AutoNAM bool      `json:"auto_nam,omitempty"`
 	Locked  Locks     `json:"locked,omitempty"`
 	Base    *PlanSpec `json:"base"`
 	Batch   *string   `json:"batch"`

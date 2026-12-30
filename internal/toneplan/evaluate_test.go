@@ -264,6 +264,17 @@ func TestStageSkipsSilentAndFailed(t *testing.T) {
 		a.Role = "amp_cab"
 		specs = append(specs, PlanSpec{Version: 1, Amp: a.Ref})
 	}
+	// Direction checks must leave output probe failures on individual rows.
+	resolver := &Resolver{Catalog: c, autoNAMDBu: new(0.0)}
+	shape := Refinement{Base: &specs[1], Field: "cleaner", Deltas: []int{1}}
+	group := shape.variants(t.Context(), resolver, true, true)
+	if group.Count != 2 {
+		t.Fatal(group.Code)
+	}
+	check := resolver.evaluateWith(t.Context(), group.Plans, RenderSettings{AutoNAM: new(true)})
+	if check.Code != "no_comparable_audio" || len(check.Measurements) != 2 || check.Measurements[0].Code != "prepare_failed" {
+		t.Fatal(check.Code, check.Measurements)
+	}
 	r := Evaluate(c, specs, true)
 	if r.Code != "ok" || len(r.Measurements) != 3 {
 		t.Fatal(r)

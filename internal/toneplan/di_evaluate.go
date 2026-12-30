@@ -94,6 +94,10 @@ func (q diRequest) compare(ctx context.Context, resolver *Resolver, dry []float3
 	if !valid {
 		return Failure(Invalid)
 	}
+	presets, resolved = opts.checkShape(ctx, resolved, presets)
+	if resolved.Code != "ok" {
+		return resolved
+	}
 	r.Hints = append(r.Hints, resolved.Hints...)
 	var outputs []stereo
 	if q.feedback {
@@ -128,6 +132,8 @@ func (q diRequest) compare(ctx context.Context, resolver *Resolver, dry []float3
 	r.warnMeasurements(0)
 	if r.Measurements[0].Code != "ok" {
 		r.Code = "no_comparable_audio"
+	} else if len(presets) != len(q.Plans) {
+		r.narrowedShape(resolved.Plans)
 	}
 	return r
 }
