@@ -199,10 +199,12 @@ func TestMeasurementOptions(t *testing.T) {
 			want = true
 		}
 		for name, schema := range map[string]object{
-			"tail_ms":  {"type": "integer", "minimum": 0, "maximum": toneplan.MaxTailMS},
-			"bpm":      {"type": "integer", "minimum": dsp.MinBPM, "maximum": dsp.MaxBPM},
-			"drive_2x": {"type": "boolean"},
-			"auto_nam": {"type": "boolean"},
+			"tail_ms":        {"type": "integer", "minimum": 0, "maximum": toneplan.MaxTailMS},
+			"bpm":            {"type": "integer", "minimum": dsp.MinBPM, "maximum": dsp.MaxBPM},
+			"drive_2x":       {"type": "boolean"},
+			"auto_nam":       {"type": "boolean"},
+			"amp_knob_db":    {"type": "integer", "minimum": -dsp.MaxAmpGainDB, "maximum": dsp.MaxAmpGainDB},
+			"amp_level_trim": {"type": "boolean"},
 		} {
 			got, has := props[name]
 			if has != want || has && !reflect.DeepEqual(got, schema) {
