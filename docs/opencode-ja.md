@@ -140,6 +140,40 @@ OpenCode の起動引数に `--allow-songs` を追加して MCP を再接続し�
 
 **AI タブへの送信完了**は、`tone_prepare` または `tone_stage` の結果に新しい `batch` があることで確認できます。
 
+### 自分のギターを登録する
+
+まず別の端末で、手持ちのギターを登録します。名前だけでも使えます。具体的なモデル名を使う場合も、普段使うピックアップや弾いた印象を添えると、改造やコイル分割を反映できます。
+
+```sh
+fretty guitar set "ストラト"
+fretty guitar set "テレキャス" --pickup single --position bridge --tone bright
+fretty guitar set "Gibson Les Paul Standard" --pickup humbucker --output high
+fretty guitar list
+fretty guitar use "テレキャス"
+```
+
+`set` は登録と選択を同時に行います。同名の場合、指定しなかった項目も含めて入れ替わります。最大24件です。同じギターで複数の設定を残すには「ストラト neck」「ストラト bridge」のように別名で登録します。`list` の `*` が選択中です。`use` には大文字小文字も含めて同じ名前を渡します。
+
+OpenCode の起動引数を `["mcp","--stdio","--allow-guitar"]` にして再接続します。以降はギターを持ち替えたら `use` で切り替えるだけです。**my-guitar-tone** を選ぶか、次のように頼みます。
+
+> 登録したギターでクランチを作って。ゲインは固定して、ギターに合わせた案と元の音を比べて。まだ AI タブに送らないで。
+
+AI は `tone_guitar` で選択中のギターを確認します。目標の音源で使われたピックアップとは区別します。アンプと基準案を選んだ後、次の表を上から見て最初に該当する調整を1つだけ、1 dB 幅で試します。
+
+| 任意の登録項目 | 比較する設定 |
+|---|---|
+| `--output high` / `low` | NAM 入力を下げる / 上げる。`normal` なら次の項目へ |
+| `--tone bright` / `dark` | 高域を下げる / 上げる。`balanced` なら EQ 提案を省略 |
+| `--position neck` / `bridge` | 低域 / 高域を下げる。`middle` なら次の項目へ |
+| `--pickup single` / `humbucker` / `p90` | 中域を上げる / 低域を下げる / 中域を下げる |
+| 名前にストラト、テレキャス、レスポールのいずれかを含む場合 | 順に中域を上げる / 高域を下げる / 低域を下げる |
+
+名前の判定は日英の単語単位です。提案は聴き比べの出発点です。モデルの仕様や配線を断定せず、判別できない場合は名前を会話に使い、追加情報を確認します。固定したつまみや対象帯域の目標に反する変更は見送ります。測定後に他の帯域も確認し、目標とは逆に動いた場合は転送用の案を返しません。[呼び出し例と戻り値](tone.md#my-guitar)も参照してください。
+
+通常の測定には合成入力を使います。ギターの音そのものを再現する機能ではありません。実際の音で比べるには `--allow-di` も付け、[そのギターのドライ録音を選択](#自分の演奏でアンプと設定を相談する)し、使用を依頼します。ギターを替えても DI は自動で替わりません。
+
+登録先は通常 `~/.local/share/fretty/guitars/` です。選択中の名前と登録項目は、同じ保存先を使う全ての `--allow-guitar` 付きセッションから読め、外部 AI に渡る場合があります。シリアル番号などは含めないでください。`fretty guitar off` で登録を残して選択を解除できます。1件削除するには `fretty guitar remove "テレキャス" --yes` を使います。
+
 ### 音色の好みを活かす
 
 [リアンプの手順と機材の確認](playing.md#reamp-a-di)に沿って、保存した Rig を2つ指定し、`--match-loudness --blind` を併用します。**c** で両方を聴き、名前を表示する前に好きな側で **f** を押します。ミュート後に **y** で記録、**n** でキャンセルします。記録せずに正体だけ確認する場合は **f** を押さずに **Enter** を使います。
@@ -347,6 +381,6 @@ Library の **F4** は候補を draft に入れる操作です。Amp での試�
 
 ## うまくいかないとき
 
-- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。既定は16ツールです。`--allow-stage` で2ツール、`--allow-songs` で4ツール、`--allow-di` で3ツール、`--allow-profile` で1ツール増えます。参照 WAV は `--reference WAV` で1ツール、または `--allow-reference` で2ツール増えます。
+- **tone_prepare が見つからない**場合は、実行ファイルが新しいか、`--allow-stage` があるかを確認します。既定は16ツールです。`--allow-stage` で2ツール、`--allow-songs` で4ツール、`--allow-di` で3ツール、`--allow-profile` と `--allow-guitar` で各1ツール増えます。参照 WAV は `--reference WAV` で1ツール、または `--allow-reference` で2ツール増えます。
 - **No AI proposals** の場合は、OpenCode と FretTTY が同じユーザー、XDG 設定、キャッシュを使っているか確認します。候補は24時間有効です。Library セッションでは [F4 で下書きに取り込む](tone.md#optional-f4-handoff)方式になります。
 - **unavailable** の場合は、ファイルの移動や変更を確認します。Downloads の場合は `tone_downloads` で選び直してから、もう一度準備します。

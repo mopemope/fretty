@@ -56,7 +56,7 @@ func TestRepeatedToolsList(t *testing.T) {
 
 func TestToolListLineBudget(t *testing.T) {
 	for _, dynamic := range []bool{false, true} {
-		opts := Options{Stage: true, Songs: true, Profile: true, DI: true, SelectedReference: dynamic}
+		opts := Options{Stage: true, Songs: true, Profile: true, Guitar: true, DI: true, SelectedReference: dynamic}
 		if !dynamic {
 			opts.Reference = new(toneplan.Reference)
 		}

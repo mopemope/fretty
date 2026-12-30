@@ -68,6 +68,7 @@ For playback or recording, repeat the [hardware checks](../README.md#every-time-
 | Rank 3–8 Rigs on a dry take | `fretty tui --reamp DI.wav A.toml B.toml C.toml --tournament` | [Blind tournament](playing.md#blind-rig-tournament). Real output starts muted. Press **f** to choose each winner. |
 | Loop a dry take through a Rig | `fretty tui --reamp DI.wav RIG` | [Real output](playing.md#choose-paths-on-the-command-line). For a loudness-matched blind comparison, use `fretty tui --reamp DI.wav A.toml B.toml --match-loudness --blind`. |
 | Compare captures or oversampling | `fretty tui --riff --compare A.nam B.nam` or `fretty tui --riff --compare-factors A.nam 1 2` | [Real output](playing.md#compare) with a synthetic phrase. `fretty tui --preset clean-preset.toml --riff` plays one Preset. |
+| Register a guitar for MCP | `fretty guitar set "Strat"` | [Select a guitar](tone.md#my-guitar) with `fretty guitar use NAME`. See `fretty help guitar` for all options. |
 | Review blind choices | `fretty profile show` | Offline. [Profile](playing.md#personal-tone-profile) covers `fretty profile show --json`, `fretty profile undo` and permanent removal with `fretty profile clear --yes`. |
 
 **For measurements only**, use `fretty rig check --file ./lead.toml --sound`, `fretty rig compare ./clean.toml ./lead.toml` or `fretty show check --all --sound`. See [single Rig checks](rig.md#offline-sound-check), [level and oversampling comparisons](rig.md#compare-rigs-and-nam-oversampling) and [song levels](performance.md#compare-song-levels-offline).

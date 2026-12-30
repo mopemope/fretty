@@ -29,6 +29,8 @@ var (
 )
 
 type Result struct {
+	Guitar         *SelectedGuitar `json:"guitar,omitempty"`
+	GuitarChange   *Adjustment     `json:"guitar_change,omitempty"`
 	edit           *sharedEdit
 	Feedback       []FeedbackChange `json:"feedback,omitempty"`
 	Reference      *ReferenceInfo   `json:"reference_wav,omitempty"`
