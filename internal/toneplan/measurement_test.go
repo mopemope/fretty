@@ -39,8 +39,11 @@ func checkRender(t *testing.T, r Result, requested, effective map[string]any) {
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		t.Fatal(err)
 	}
+	if _, explicit := requested["nam_factor"]; !explicit && bytes.Contains(raw, []byte(`"oversample_delay_frames":`)) {
+		t.Fatal("unexpected latency field without nam_factor")
+	}
 	if effective != nil {
-		defaults := map[string]any{"auto_nam": false, "amp_knob_db": 0.0, "amp_level_trim": false, "amp_level_trim_db": 0.0}
+		defaults := map[string]any{"nam_factor": 1.0, "auto_nam": false, "amp_knob_db": 0.0, "amp_level_trim": false, "amp_level_trim_db": 0.0}
 		maps.Copy(defaults, effective)
 		effective = defaults
 	}
@@ -66,6 +69,7 @@ func TestMeasureDefaults(t *testing.T) {
 	plans := []PlanSpec{plan}
 	defaults := map[string]any{"bpm": 120.0, "drive_2x": false, "tail_ms": 0.0}
 	for _, partial := range []map[string]any{
+		{"nam_factor": 1.0},
 		{"amp_knob_db": 0.0},
 		{"amp_level_trim": false},
 		{"auto_nam": false},
@@ -539,6 +543,69 @@ func TestMeasureAmpGain(t *testing.T) {
 		{"amp_knob_db": -13}, {"amp_knob_db": 13}, {"amp_knob_db": 0.5}, {"amp_knob_db": nil}, {"amp_level_trim": 1}, {"amp_level_trim_db": -2},
 	} {
 		if r := measurePlans(t, plans, bad); r.Code != "invalid_request" {
+			t.Fatal(bad, r.Code)
+		}
+	}
+}
+
+func TestMeasureNAMFactor(t *testing.T) {
+	c, plan := calibratedPlan(t, "4")
+	setDeviceReference(t, "0")
+	plan.Version = 4
+	plan.FX = &Effects{FX: dsp.FX{
+		Drive: dsp.Drive{Enabled: true, GainDB: 6, ToneHz: 5500, LevelDB: -6, Mix: 45},
+		Delay: dsp.Delay{Enabled: true, TimeMS: 375, Sync: "1/8.", Mix: .35, Feedback: .3},
+	}}
+	plans := []PlanSpec{plan}
+	id := selectFeedbackDI(t, steppedDI())
+	_, dry, err := recording.SelectedDI(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Resolve(c, plan, config.Preset{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Rig.Blocks[0].AmpGain = dsp.AmpGain{DB: 3, Compensate: true}
+	for _, tc := range []struct {
+		factor int
+		drive  bool
+		delay  int
+	}{
+		{1, false, 0}, {2, false, 48}, {4, false, 48},
+		{1, true, 48}, {2, true, 96}, {4, true, 96},
+	} {
+		p.Rig.Drive2x = tc.drive
+		opts := map[string]any{"nam_factor": float64(tc.factor), "drive_2x": tc.drive, "auto_nam": true, "amp_knob_db": 3.0, "amp_level_trim": true, "bpm": 96.0, "tail_ms": 500.0}
+		effective := maps.Clone(opts)
+		effective["amp_level_trim_db"] = -1.5
+		verify := func(r Result, x []float32) {
+			t.Helper()
+			if r.Code != "ok" || len(r.Measurements) != 1 {
+				t.Fatal(tc, r.Code)
+			}
+			checkRender(t, r, opts, effective)
+			m := r.Measurements[0]
+			data, _ := json.Marshal(m)
+			var row map[string]any
+			if json.Unmarshal(data, &row) != nil || row["oversample_delay_frames"] != float64(tc.delay) {
+				t.Fatal(tc, row["oversample_delay_frames"])
+			}
+			// The same DSP on the same input must agree exactly, including
+			// the flush across the main/tail boundary and the next delay tap.
+			ref, err := RenderRig(t.Context(), p, x, new(0.0), tc.factor, 96, 500)
+			if err != nil || ref.Factor != tc.factor || ref.Delay != tc.delay || ref.Left != m.Left || ref.Right != m.Right || ref.TruePeak != m.TruePeak || m.DelayFrames != 22500 || m.ProbeFrames != 22500 || ref.BeyondPeak != m.BeyondPeak || m.Tail == nil || !reflect.DeepEqual(ref.Tail, m.Tail) {
+				t.Fatal(tc, err, ref.Left, m.Left, ref.Tail, m.Tail)
+			}
+		}
+		verify(measurePlans(t, plans, opts), evaluationRiff())
+		args := maps.Clone(opts)
+		args["plans"], args["mode"], args["selection_id"] = plans, "settings", id
+		data, _ := json.Marshal(args)
+		verify(ExecuteDI(t.Context(), "di_evaluate", data), dry)
+	}
+	for _, bad := range []any{-1, 0, 3, 8, 2.5, true, "auto", nil} {
+		if r := measurePlans(t, plans, map[string]any{"nam_factor": bad}); r.Code != "invalid_request" {
 			t.Fatal(bad, r.Code)
 		}
 	}
