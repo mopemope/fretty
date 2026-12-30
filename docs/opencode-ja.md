@@ -80,6 +80,10 @@ AI が `tone_search` で IR を探します。Head かどうかの記録がな�
 
 `tone_recommend` に同じ `target` と確認済みの `heads`、`cabs` を各1〜4件渡すと、最大16通りを同じ合成 DI とフラットな設定で測定します。上位3件には同じ Head と異なる IR が入ることもあります。機材名などは Head、音の特徴は IR を通した後の出力で評価します。得点は今回の候補内で比較してください。
 
+モノで使う場合は「モノ合成で無音になる組み合わせを除いて、音量差と位相も確認して」と伝えます。`tone_recommend` の `heads`、`cabs` と同じ階層に `"require_mono":true` を指定すると、左右の平均が完全に無音の組み合わせを採点前に除外します。`rejected` の理由は `mono_cancelled` で、`skipped` に含まれます。省略時と `false` ではステレオの順位を維持します。いずれも採点には左右の音を使います。
+
+各候補の `cab_levels` で、演奏区間のステレオ実効値 `rms`、1位との音量差 `vs_top_rms_db`、モノ合成後の `mono_rms` とステレオからの変化 `mono_db` を確認できます。完全相殺時は `mono_cancelled` が真になり、`mono_db` は省略されます。片側が無音なら左右相関 `correlation` は省略されます。`negative_correlation` が真でも左右の音量差で音が残る場合があるため、部分的な減衰は除外せず警告します。帯域別の確認には [Rig の音声検査](rig.md#offline-sound-check) を使います。
+
 選んだ候補の `guide` には指定した測定条件も入ります。これを `tone_guide` に渡すと、希望を反映した設定と測定結果を確認できます。クリップやファイル変更などで除外された組み合わせは `rejected` の候補番号と理由で確認できます。[JSON 入力例と採点方法](tone.md#recommend-head-and-cabinet-combinations)も参照してください。
 
 ### 曲名とパートで音色を保存して呼び出す

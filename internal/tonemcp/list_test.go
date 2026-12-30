@@ -192,7 +192,12 @@ func TestMeasurementOptions(t *testing.T) {
 		props := tool.Input["properties"].(object)
 		want := false
 		switch tool.Name {
-		case "tone_recommend", "tone_guide", "tone_similar", "tone_evaluate", "tone_compare", "tone_feedback", "tone_di_evaluate", "tone_match", "tone_di_match", "tone_match_wav":
+		case "tone_recommend":
+			want = true
+			if !reflect.DeepEqual(props["require_mono"], object{"type": "boolean"}) || !reflect.DeepEqual(tool.Input["dependentRequired"].(object)["require_mono"], []string{"heads", "cabs"}) {
+				t.Fatal("require_mono needs a pair search")
+			}
+		case "tone_guide", "tone_similar", "tone_evaluate", "tone_compare", "tone_feedback", "tone_di_evaluate", "tone_match", "tone_di_match", "tone_match_wav":
 			want = true
 		case "tone_guitar", "tone_profile":
 			props = props["suggest"].(object)["properties"].(object)

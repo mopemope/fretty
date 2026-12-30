@@ -155,7 +155,7 @@ func targetRequest(ctx context.Context, operation string, data []byte) Result {
 		return Failure(err)
 	}
 	if req.Heads != nil {
-		return t.recommendPairs(ctx, c, cfg.Audio, req.Heads, req.Cabs, req.RenderSettings)
+		return t.recommendPairs(ctx, c, cfg.Audio, req)
 	}
 	return t.recommend(ctx, c, cfg.Audio, req.RenderSettings)
 }
