@@ -327,6 +327,18 @@ func (p panel) aiKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return p, nil
 }
 
+// Recheck the same slot for both muted loads and in-place changes.
+func (ai *AIProposal) checkSlot(slot int) error {
+	batch, err := toneplan.QueuedBatch(ai.Batch)
+	if err != nil {
+		return errQueue
+	}
+	if slot < 0 || slot >= len(batch.Plans) || slot >= len(ai.plans) || !reflect.DeepEqual(batch.Plans[slot], ai.plans[slot]) {
+		return errExpired
+	}
+	return nil
+}
+
 // loadAI prepares one candidate on a worker and starts it muted, like a saved Rig.
 func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 	if ai == nil || slot < 0 || slot >= len(ai.Presets) || ai.Presets[slot].Rig == nil {
@@ -339,14 +351,8 @@ func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 	loaded.Slot = slot
 	result.ai = &loaded
 	return p, func() tea.Msg {
-		batches, err := toneplan.QueueBatches()
-		if err != nil {
-			result.err = errQueue
-			return result
-		}
-		i := (aiSets{batches: batches}).index(loaded.Batch)
-		if i < 0 || slot >= len(batches[i].Plans) || slot >= len(loaded.plans) || !reflect.DeepEqual(batches[i].Plans[slot], loaded.plans[slot]) {
-			result.err = errExpired
+		if err := loaded.checkSlot(slot); err != nil {
+			result.err = err
 			return result
 		}
 		ready, err := library.Prepare(preset)
@@ -552,17 +558,12 @@ func proposalFXLabel(r *dsp.Rig) string {
 	return strings.Join(labels, " ")
 }
 
-// AI plans always start with the amp. Check both the saved slot and
-// the current edited sound before allowing the IN/EQ shortcut.
-func sameAmpControls(a, b config.Preset) bool {
-	x, y := a.Rig.Blocks[0], b.Rig.Blocks[0]
-	return x.AmpGain == y.AmpGain && x.AmpTone == y.AmpTone
-}
-
-func liveRiseOK(current, target config.Preset) bool {
-	// The live shortcut changes only input and EQ. Reload muted for a
-	// different FX chain or room blend, even on the very same assets.
-	if !sameAmpControls(current, target) || current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
+// The in-place shortcut updates only IN and master EQ. These other
+// controls must match both the saved slot and the edited sound.
+func sameAIControls(current, target config.Preset) bool {
+	x, y := current.Rig.Blocks[0], target.Rig.Blocks[0]
+	if x.AmpGain != y.AmpGain || x.AmpTone != y.AmpTone || current.Rig.Gate != target.Rig.Gate ||
+		current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
 		return false
 	}
 	for i, b := range target.Rig.Blocks {
@@ -570,12 +571,15 @@ func liveRiseOK(current, target config.Preset) bool {
 			return false
 		}
 	}
+	return true
+}
+
+func liveRiseOK(current, target config.Preset) bool {
 	a, b := current.Rig.Master, target.Rig.Master
-	// Never open a closed gate live. Count simultaneous boosts together
-	// without assuming that cuts elsewhere will cancel them out.
+	// Count simultaneous boosts without offsetting them against cuts.
 	rise := max(0, b.Bass-a.Bass) + max(0, b.Middle-a.Middle) + max(0, b.Treble-a.Treble) +
 		max(0, target.Rig.Blocks[0].InDB-current.Rig.Blocks[0].InDB)
-	return current.Rig.Gate == target.Rig.Gate && rise <= aiLiveRiseDB
+	return rise <= aiLiveRiseDB && sameAIControls(current, target)
 }
 
 func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
@@ -604,17 +608,23 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 	target := ai.Presets[next]
 	// A manual edit can already equal the next preset. Still reload when
 	// the saved controls differ so the edit baseline follows the new slot.
-	live := sameAssets(current, target) && sameAmpControls(ai.Presets[ai.Slot], target) && liveRiseOK(current, target)
+	inPlace := sameAssets(current, target) && sameAIControls(ai.Presets[ai.Slot], target) && liveRiseOK(current, target)
 	if !confirmed && p.ampUnsaved() {
-		// A live switch preserves gains, gate and the other stage settings.
+		// An in-place switch preserves gains, gate and the other stage settings.
 		v, b := p.controls.Settings(), p.baseline.edit
-		if !live || v.Master != b.Master || v.Blocks[0].InDB != b.Blocks[0].InDB {
+		if !inPlace || v.Master != b.Master || v.Blocks[0].InDB != b.Blocks[0].InDB {
 			return p.askEdits("Next AI candidate", func(p panel) (tea.Model, tea.Cmd) { return p.nextAI(true) })
 		}
 	}
-	if live {
-		// The in-place switch skips loadAI. Recheck the small receipts on
-		// the UI side before applying any edits to the current processor.
+	if inPlace {
+		if err := ai.checkSlot(next); err != nil {
+			if err == errQueue {
+				p.saveNotice = "Queue unavailable · w Retry"
+			} else {
+				p.saveNotice = "AI set changed · Shift+A Refresh"
+			}
+			return p, nil
+		}
 		if !ai.receiptsMatch(next, target.Rig) {
 			p.saveNotice = p.hint("Assets changed · Shift+A Refresh")
 			return p, nil
@@ -623,15 +633,22 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 		m := target.Rig.Master
 		v.Master.Bass, v.Master.Middle, v.Master.Treble = m.Bass, m.Middle, m.Treble
 		v.Blocks[0].InDB = target.Rig.Blocks[0].InDB
-		if err := p.controls.UpdateEffects(v); err != nil {
-			p.failureNotice("AI candidate unchanged")
+		err := p.controls.UpdateEffects(v)
+		if err == dsp.ErrAutoNAMLive {
+			// Only the processor knows the applied trim. Keep unrelated edits
+			// and retry the same IN/EQ change with the mute gate closed.
+			p.muteFor("Auto NAM")
+			err = p.controls.UpdateEffects(v)
+		}
+		if err != nil {
+			p.failureNotice(effectNotice(err, "AI candidate unchanged"))
 			return p, nil
 		}
 		p.edits = ampHistory{}
 		ai.Slot = next
 		ai.baseline.Master.Bass, ai.baseline.Master.Middle, ai.baseline.Master.Treble = m.Bass, m.Middle, m.Treble
 		ai.baseline.Blocks[0].InDB = v.Blocks[0].InDB
-		// A live switch keeps the stream but starts a separate, unsaved trial.
+		// Keep the stream but start a separate, unsaved trial.
 		p.rigSource.Name, p.rigSource.RigPath, p.rigSource.RigHash = target.Name, "", ""
 		p.name = cleanLabel(target.Name) + " / RIG"
 		// Preserve user edits carried into the new candidate (e.g. output gain).
