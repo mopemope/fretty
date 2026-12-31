@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"io"
@@ -79,9 +80,19 @@ func compareRigs(command string, args []string, w, stderr io.Writer) int {
 			return nil
 		})
 	}
-	factor := flags.String("oversample", defaultFactor, "NAM oversampling factor")
+	var factor string
+	flags.Func("oversample", "NAM oversampling factor", func(v string) error {
+		if factor != "" || v == "" {
+			return fmt.Errorf("Specify one --oversample value")
+		}
+		factor = v
+		return nil
+	})
 	var scale *float64
 	flags.Func("full-scale-dbu", "input reference", func(v string) error {
+		if scale != nil {
+			return fmt.Errorf("Specify --full-scale-dbu once")
+		}
 		var err error
 		scale, err = fullScale(v)
 		return err
@@ -92,7 +103,10 @@ func compareRigs(command string, args []string, w, stderr io.Writer) int {
 	if bpm == 0 {
 		bpm = 120
 	}
-	factors := map[string][]int{"1": {1}, "2": {2}, "4": {4}, "all": {1, 2, 4}}[*factor]
+	if factor == "" {
+		factor = defaultFactor
+	}
+	factors := map[string][]int{"1": {1}, "2": {2}, "4": {4}, "all": {1, 2, 4}}[factor]
 	tailMS = max(tailMS, 0)
 	if len(factors) == 0 || flags.NArg() == 0 || command == "render" && (file == "" || flags.NArg() != 1 || len(factors) != 1) {
 		fmt.Fprint(stderr, usage)
@@ -137,13 +151,18 @@ func compareRigs(command string, args []string, w, stderr io.Writer) int {
 		}
 	}
 	toneplan.MatchLoudness(rows)
-	fmt.Fprintf(w, "Offline · %s · %d frames at 48 kHz · %d BPM · no device room\n", source, len(dry), bpm)
-	fmt.Fprintln(w, "NAM  delay    LUFS    dBTP    RMS L/R          clips L/R   Δ prev    trim     Rig")
+	report := bufio.NewWriter(w)
+	fmt.Fprintf(report, "Offline · %s · %d frames at 48 kHz · %d BPM · no device room\n", source, len(dry), bpm)
+	fmt.Fprintln(report, "NAM  delay    LUFS    dBTP    RMS L/R          clips L/R   Δ prev    trim     Rig")
 	for i, r := range rows {
-		fmt.Fprintf(w, "%dx %6d %7s %7.2f  %7.4f/%-7.4f  %4d/%-4d %8s %8s   %q\n", r.Factor, r.Delay, metric(r.LUFS), 20*math.Log10(r.TruePeak), r.Left.RMS, r.Right.RMS, r.Left.Clips, r.Right.Clips, metric(r.DifferenceDB), metric(r.Trim), names[i])
-		printTail(w, r, tailMS)
+		fmt.Fprintf(report, "%dx %6d %7s %7.2f  %7.4f/%-7.4f  %4d/%-4d %8s %8s   %q\n", r.Factor, r.Delay, metric(r.LUFS), 20*math.Log10(r.TruePeak), r.Left.RMS, r.Right.RMS, r.Left.Clips, r.Right.Clips, metric(r.DifferenceDB), metric(r.Trim), names[i])
+		printTail(report, r, tailMS)
 	}
-	fmt.Fprintln(w, "Delay in samples · Δ vs previous factor (dB) · trim suggestion (dB), not applied")
+	fmt.Fprintln(report, "Delay in samples · Δ vs previous factor (dB) · trim suggestion (dB), not applied")
+	if err := report.Flush(); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
 	return 0
 }
 
