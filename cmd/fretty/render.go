@@ -69,8 +69,8 @@ func renderWAV(w io.Writer, cfg config.Config, dryPath, rigPath, output string, 
 		return err
 	}
 	if output == "" {
-		fmt.Fprintln(w, "Preview only · add --out NEW.wav to write")
-		return nil
+		_, err := fmt.Fprintln(w, "Preview only · add --out NEW.wav to write")
+		return err
 	}
 	err = recording.ExportStereo(output, r.Audio, func() error {
 		if _, latest, err := dsp.ReadDIWithDigest(dryPath); err != nil || latest != hash {
@@ -87,6 +87,8 @@ func renderWAV(w io.Writer, cfg config.Config, dryPath, rigPath, output string, 
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(w, "Saved %q\n", output)
+	if _, err := fmt.Fprintf(w, "Saved %q\n", output); err != nil {
+		return fmt.Errorf("Saved %q but could not write confirmation: %w", output, err)
+	}
 	return nil
 }
