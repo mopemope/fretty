@@ -43,6 +43,7 @@ func (n *namOversampling) prepared(cfg config.Config, factor int, result admissi
 }
 
 type diagnosticReport struct {
+	FrameLoads    []logdata.FrameLoad       `json:"frame_loads,omitempty"`
 	Variable      bool                      `json:"variable_callback,omitempty"`
 	CaptureBytes  *logdata.BufferAttributes `json:"capture_bytes,omitempty"`
 	PlaybackBytes *logdata.BufferAttributes `json:"playback_bytes,omitempty"`
@@ -86,6 +87,7 @@ type diagnostics struct {
 	cpu            func() time.Duration
 	histogram      callbackHistogram
 	byState        [4]blockLoad
+	byFrames       [][2]frameHistogram
 	streamNumber   uint64
 	closedAt       time.Duration
 	previousEnd    time.Duration
@@ -254,6 +256,7 @@ func (d *diagnostics) summary() diagnosticReport {
 		report.FirstError = &d.fault
 	}
 	report.States = d.stateSummary()
+	report.FrameLoads = d.frameSummary()
 	report.GoP99 = d.histogram.percentile99(d.Count, d.GoMax)
 	return report
 }

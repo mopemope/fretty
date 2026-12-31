@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mopemope/fretty/internal/config"
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
 )
 
@@ -38,6 +39,9 @@ func fixture(t testing.TB) (string, *library.Catalog, PlanSpec) {
 }
 func TestPlan(t *testing.T) {
 	dir, c, s := fixture(t)
+	if p, err := Resolve(c, s, config.Preset{Rig: &dsp.Rig{Drive2x: true}}); err != nil || !p.Rig.Drive2x {
+		t.Fatal("lost Drive quality", err)
+	}
 	b := s
 	b.Bass = -2
 	r := Plan(c, []PlanSpec{s, b})
@@ -132,7 +136,7 @@ func TestHeadCab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shaped := q.variants(t.Context(), c, true)
+	shaped := q.variants(t.Context(), &Resolver{Catalog: c}, true, false)
 	if shaped.Count != 3 || !validComparison(shaped.Plans) || shaped.Plans[2].Cab == nil || *shaped.Plans[2].Cab != *s.Cab {
 		t.Fatal(shaped)
 	}

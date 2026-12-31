@@ -111,7 +111,9 @@ fretty rig render --dry ./guitar.wav --tail-ms 2000 --bpm 90 ./lead.toml
 fretty rig render --dry ./guitar.wav --tail-ms 2000 --bpm 90 --out ./lead.wav ./lead.toml
 ```
 
-Both commands feed the Rig silence for `--tail-ms` after the input (0–5000 ms, default 0). The main meters, factor differences and comparison trim cover the original duration. The extra row reports the tail's estimated true peak, clip count and highest sample in its last 50 ms or less. A sample at or above −60 dBFS there triggers a warning. **full** measures true peak across the whole signal, including the join. A later echo can still fall outside a quiet ending. Increase the duration to check.
+Both commands feed the Rig silence for `--tail-ms` after the input (0–5000 ms, default 0). The main meters, factor differences and comparison trim cover the original duration. The extra row reports the tail's estimated true peak, clip count and highest sample in its last 50 ms or less. A sample at or above −60 dBFS there triggers a warning. **full** measures true peak across the whole signal, including the join.
+
+With Delay enabled and Mix above zero, **Beyond** checks one further repeat interval at the selected tempo, even at zero tail or the 5000 ms limit. It reports the interval in frames and milliseconds and warns if either channel reaches −60 dBFS during that interval. Those samples stay out of the WAV and all other readings. A quiet interval cannot rule out later sound, especially with long IRs. Choose a longer tail if needed.
 
 `rig render` takes one [mono DI and saved Rig](#compare-rigs-and-nam-oversampling). It defaults to 1×, accepts one factor and uses the same calibration, tempo and delay compensation as comparison. Without `--out` it only prints a report. With `--out` it writes a new stereo 48 kHz float32 WAV in an existing directory on a Linux filesystem supporting anonymous files and hard links. It checks the DI, Rig and assets again before publishing and never replaces an existing path.
 
@@ -123,7 +125,7 @@ Run `fretty rig check --file ./clean.toml --sound` to test the saved Rig without
 
 - Cab status follows the declared paths and current stage switches. Mix 0% and bypass remove the cabinet from the count. Unlabelled IRs follow Amp's Cab convention. Label room and reverb IRs explicitly to exclude them from cabinet analysis.
 - Each Cab channel reports the first tap reaching 1% of its absolute peak and the sign of that tap. For mixed stages, the check compares the actual blend to the same dry and wet magnitudes in phase, including stage IN and EQ. It shows the strongest loss of at least 3 dB from 20 Hz through 12 kHz in 10 Hz steps, down to −120 dB. Narrow dips between points may be missed. Try Mix 100% for comparison.
-- L/R correlation is the normalized dot product of the final outputs. A negative value can indicate cancellation. The mono figure compares the RMS of `(L + R) / 2` with the stereo energy average. A silent side leaves correlation undefined.
+- L/R correlation is the normalized dot product of the final outputs. A negative value can indicate cancellation. The mono figure compares the RMS of `(L + R) / 2` with the stereo energy average. A silent side leaves correlation undefined. The [six mono bands](branch-mixer.md#check-mono-compatibility) and deepest loss highlight cancellations that the overall level can hide. An unavailable band reads `n/a`.
 - The [section measurements](tone.md#read-the-measurements) show the response to picking strength, brightness, a chord and a rest. Full scale is 1. The rest can contain earlier reverb tails.
 
 ## Rig slots
@@ -216,6 +218,7 @@ shape_percent = 30
 enabled = true
 gain_db = 12
 tone_hz = 5000
+tight_hz = 0 # wet pre-clip low cut, off or 60–180 Hz
 level_db = -12
 mix_percent = 100
 
@@ -226,6 +229,12 @@ depth_percent = 40
 width_percent = 0
 mix = 0.30
 ```
+
+### Drive quality
+
+In Library press **Shift+J** to toggle Drive 2× on the draft, then apply or save the Rig. In JSON or TOML set the top-level boolean `drive_2x` before the effect tables. The default is off. This oversamples the soft clipper independently of NAM quality. It costs more CPU and adds 48 samples (1 ms at 48 kHz), including with Drive disabled, Mix at zero or global bypass active. DI comparison and WAV export compensate the combined delay. Switching between Rigs of unequal latency requires a stopped change.
+
+The Drive editor's Tight setting is stored in FX presets and Scenes. It leaves the parallel dry signal untouched. Drive 2× belongs to the Rig and stays fixed across those edits.
 
 ### Credits in saved Rigs
 

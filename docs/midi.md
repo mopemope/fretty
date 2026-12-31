@@ -10,6 +10,8 @@ After [Rig setup](rig.md#files-and-playback), append `--midi DEVICE` immediately
 | CC 20–27 | Enable stages 1–8 at ≥64, bypass below |
 | CC 7 / 11 | Output / input gain from −60 to +12 dB |
 
+The reader wakes on input and processes up to 256 bytes per 5 ms window. Switch presses, releases, expression values and Program Changes stay in wire order.
+
 During Program Change preparation the last valid PC or next/previous selection wins. Press m to cancel. Fades, manual library editing, preview, focus loss and undersized terminals suppress MIDI. Device and mappings stay outside Rig files.
 
 While searching Help, new MIDI commands are ignored. Releasing a learned momentary switch still ends the held effect. If the device disconnects during MIDI Learn, the pending assignment is canceled. Reconnect and restart before learning again.
@@ -32,7 +34,7 @@ The cap only affects output expression messages. Input gain, scene recall, keybo
 
 For Input and Output, the default learned range is −30 to 0 dB. Adjust the minimum with ←/→ and the maximum with −/+. Check both pedal positions at low volume.
 
-For **Delay Mix**, **Chorus Mix** and **Chorus Depth**, learn a continuous CC and set the low and high percentages with the same keys. The initial range is 0–50%. Enable the effect separately. Pedal motion leaves disabled effects and the mute state unchanged.
+For **Delay Mix**, **Chorus Mix**, **Chorus Depth**, **Tremolo Depth** and **Drive Mix**, learn a continuous CC and set the low and high percentages with the same keys. The initial range is 0–50%. Enable the effect separately. Pedal motion leaves disabled effects and the mute state unchanged. Drive Mix respects the live gain interlock. With a momentary Compressor mapping and nonzero Makeup, turn Compressor off before adjusting Drive Mix so a pedal release can always turn it off safely. If a gain change is still settling, move the pedal again after it settles.
 
 **Amp Gain** drives the NAM selected by the GAIN knob, from −12 to 0 dB initially. The editable limits are −12 and +12 dB. The pedal leaves global INPUT and OUTPUT unchanged and skips bypassed stages. Check POST and leave headroom before raising the upper limit.
 
@@ -40,7 +42,7 @@ Press **t** to change switch mode. A high value is 64 or greater.
 
 | Action | Momentary | Toggle |
 |---|---|---|
-| Stage, Delay, Compressor, Chorus, Tuner | On while held, off on release | Flip on each high edge |
+| Stage, Delay, Compressor, Chorus, Tremolo, Tuner | On while held, off on release | Flip on each high edge |
 | Scene, song, Rig, Play footswitch | Trigger on a high edge | Trigger on alternating high and low edges from a latching pedal |
 
 Assign **Scene A**, **Scene B** or **Scene C** to recall a [scene](performance.md#build-three-sounds-for-one-rig) on the current Rig, just like F7–F9. The selected Gain A/B side stays selected. **Next song** and **Previous song** follow the [setlist](performance.md#arrange-songs). An in-place scene change can replace unsaved edits immediately. The [checks for unsaved Rig changes](performance.md#when-a-song-switch-stops) apply when a song reloads or replaces the Rig. A failed load leaves the song position, tempo and tuner guide unchanged.

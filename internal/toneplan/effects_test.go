@@ -14,7 +14,7 @@ import (
 	"github.com/mopemope/fretty/internal/dsp"
 )
 
-const exampleFX = `{"delay":{"enabled":true,"time_ms":380,"sync":"1/8.","mix":0.18,"feedback":0.25,"keep_dry":true,"trails":true},"chorus":{"enabled":true,"rate_hz":0.8,"depth_percent":40,"width_percent":70,"mix":0.3},"compressor":{"enabled":true,"threshold_db":-24,"ratio":4,"attack_ms":10,"release_ms":120,"smooth":true}}`
+const exampleFX = `{"drive":{"enabled":true,"gain_db":9,"tone_hz":5100,"level_db":-9,"mix_percent":65,"tight_hz":90},"tremolo":{"enabled":true,"rate_hz":3.5,"depth_percent":25,"shape_percent":40},"delay":{"enabled":true,"time_ms":380,"sync":"1/8.","mix":0.18,"feedback":0.25,"keep_dry":true,"trails":true},"chorus":{"enabled":true,"rate_hz":0.8,"depth_percent":40,"width_percent":70,"mix":0.3},"compressor":{"enabled":true,"threshold_db":-24,"ratio":4,"attack_ms":10,"release_ms":120,"smooth":true}}`
 
 func TestFXRoundTrip(t *testing.T) {
 	dir, c, base := fixture(t)
@@ -39,7 +39,7 @@ func TestFXRoundTrip(t *testing.T) {
 	}
 	wet := r.Plans[1]
 	f := wet.effects()
-	if !f.Compressor.Smooth || f.Chorus.Width != 70 || f.Delay.Sync != "1/8." || !f.Delay.KeepDry || !f.Delay.Trails {
+	if !f.Drive.Enabled || f.Drive.TightHz != 90 || !f.Tremolo.Enabled || f.Tremolo.Shape != 40 || !f.Compressor.Smooth || f.Chorus.Width != 70 || f.Delay.Sync != "1/8." || !f.Delay.KeepDry || !f.Delay.Trails {
 		t.Fatal(f)
 	}
 	manual := call("plan", map[string]any{"plans": []PlanSpec{wet}})
@@ -75,7 +75,7 @@ func TestFXRoundTrip(t *testing.T) {
 	if fit.PlanResult == nil || fit.PlanResult.Plans[0].effects() != f {
 		t.Fatal(fit)
 	}
-	di := (diRequest{Mode: "settings", Plans: r.Plans}).compare(t.Context(), c, evaluationRiff(), diWindows{}, Result{Version: 1, Code: "ok"})
+	di := (diRequest{Mode: "settings", Plans: r.Plans}).compare(t.Context(), &Resolver{Catalog: c}, evaluationRiff(), diWindows{}, Result{Version: 1, Code: "ok"})
 	if di.Count != 2 || di.Measurements[1].Settings.FX != f || di.Measurements[0].Left == di.Measurements[1].Left {
 		t.Fatal(di)
 	}
@@ -153,6 +153,16 @@ func TestFXValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{
+		`{"drive":{}}`, `{"tremolo":{}}`,
+		`{"drive":{"enabled":true,"gain_db":6,"tone_hz":5000,"mix_percent":60}}`,
+		`{"drive":{"enabled":true,"tone_hz":5000,"level_db":-6,"mix_percent":60}}`,
+		`{"drive":{"enabled":true,"gain_db":6,"tone_hz":5000,"level_db":-6,"mix_percent":0}}`,
+		`{"drive":{"enabled":true,"gain_db":6,"tone_hz":5000,"level_db":-6,"mix_percent":60,"tight_hz":59}}`,
+		`{"drive":{"enabled":true,"gain_db":6,"tone_hz":5000,"level_db":-6,"mix_percent":60,"drive_2x":true}}`,
+		`{"tremolo":{"enabled":true,"rate_hz":3,"depth_percent":0}}`,
+		`{"tremolo":{"enabled":false,"rate_hz":3,"depth_percent":10}}`,
+		`{"tremolo":{"enabled":true,"rate_hz":16,"depth_percent":10}}`,
+		`{"tremolo":{"enabled":true,"rate_hz":3,"depth_percent":10,"shape_percent":101}}`,
 		`{}`, `{"delay":{"time_ms":300,"mix":0.2}}`, `{"delay":{"enabled":true,"time_ms":1501,"mix":0.2}}`,
 		`{"delay":{"enabled":true,"time_ms":300,"mix":0.2,"feedback":0.96}}`,
 		`{"delay":{"enabled":true,"time_ms":300,"mix":0.2,"sync":"bad"}}`,
@@ -171,6 +181,79 @@ func TestFXValidation(t *testing.T) {
 		s.Version = version
 		if r := Plan(c, []PlanSpec{s}); r.Code == "ok" {
 			t.Fatal(s.Version)
+		}
+	}
+}
+
+func TestDriveTremoloWorkflow(t *testing.T) {
+	dir, c, base := fixture(t)
+	guideModelDir(t, dir)
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	target := Target{Style: "metal", Treble: "smooth", Effects: []string{"ドライブ", "トレモロ"}}
+	data, _ := json.Marshal(target)
+	preview := Execute(t.Context(), "target", data)
+	if preview.FXSuggestion == nil {
+		t.Fatal(preview)
+	}
+	data, _ = json.Marshal(map[string]any{"base": base, "target": preview.Target})
+	result := Execute(t.Context(), "fx", data)
+	if result.Code != "ok" || len(result.Plans) != 3 || result.Plans[0].FX != nil {
+		t.Fatal(result)
+	}
+	for i, change := range []FXChange{preview.FXSuggestion.Subtle, preview.FXSuggestion.Stronger} {
+		fx := result.Plans[i+1].effects()
+		if fx.FX != change.FX || !fx.Drive.Enabled || fx.Drive.TightHz != 100 || fx.Drive.ToneHz != 3800 || !fx.Tremolo.Enabled || fx.Tremolo.Depth == 0 {
+			t.Fatal(fx)
+		}
+	}
+	// Same amp and input, each processor alone must change the output.
+	wet := result.Plans[2]
+	drive, trem := wet, wet
+	drive.FX = &Effects{FX: dsp.FX{Drive: wet.FX.Drive}}
+	trem.FX = &Effects{FX: dsp.FX{Tremolo: wet.FX.Tremolo}}
+	ev := Evaluate(c, []PlanSpec{base, drive, trem}, false)
+	if len(ev.Measurements) != 3 {
+		t.Fatal(ev)
+	}
+	for i, m := range ev.Measurements {
+		if m.Code != "ok" || m.IdenticalTo != 0 || i > 0 && m.Left == ev.Measurements[0].Left {
+			t.Fatal(i, m)
+		}
+	}
+	r := feedbackFromPlan(t, wet, "drive_too_bright", "too_much_tremolo")
+	if r.Code != "ok" || r.PlanResult == nil || len(r.PlanResult.Plans) != 3 || len(r.Feedback) != 2 {
+		t.Fatal(r)
+	}
+	for i, p := range r.PlanResult.Plans {
+		want := wet.effects()
+		want.Drive.ToneHz -= 500 * i
+		want.Tremolo.Depth -= 5 * i
+		if p.effects() != want || p.Gain != wet.Gain {
+			t.Fatal(i, p)
+		}
+	}
+	if x := feedbackFromPlan(t, drive, "too_little_drive"); x.Code != "ok" || len(x.Measurements) != 3 || x.Measurements[2].Settings.FX.Drive.GainDB != wet.FX.Drive.GainDB+2 || x.Measurements[2].Settings.Gain != wet.Gain {
+		t.Fatal(x)
+	}
+	if x := feedbackFromPlan(t, base, "too_little_tremolo"); x.Code != "inactive_control" {
+		t.Fatal(x)
+	}
+	for group, issue := range map[string]string{"drive": "drive_too_bright", "tremolo": "too_much_tremolo"} {
+		for op, fields := range map[string]string{"feedback": `"issues":["` + issue + `"]`, "fx": `"variants":[{}]`} {
+			raw, _ := json.Marshal(wet)
+			if x := Execute(t.Context(), op, fmt.Appendf(nil, `{"base":%s,"locked":[%q],%s}`, raw, group, fields)); x.Code != "locked_control" || x.PlanResult != nil || len(x.Plans) > 0 {
+				t.Fatal(group, x)
+			}
+		}
+	}
+	data, _ = json.Marshal(map[string]any{"base": wet, "locked": []string{"drive", "tremolo"}, "target": Target{Style: "clean", Effects: []string{"drive", "tremolo", "delay"}}})
+	other := Execute(t.Context(), "fx", data)
+	if other.Code != "ok" || len(other.Plans) != 3 {
+		t.Fatal(other)
+	}
+	for i, p := range other.Plans {
+		if p.FX == nil || p.FX.Drive != wet.FX.Drive || p.FX.Tremolo != wet.FX.Tremolo || p.FX.Delay.Enabled != (i > 0) {
+			t.Fatal(p)
 		}
 	}
 }

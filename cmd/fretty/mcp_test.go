@@ -15,12 +15,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/tonemcp"
 	"github.com/mopemope/fretty/internal/toneplan"
 )
 
 func TestMCPParity(t *testing.T) {
 	dir := toneFixture(t)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	// Use a real duplex stream so a response is required before the next call.
 	in, w := io.Pipe()
 	out, write := io.Pipe()
@@ -147,9 +149,68 @@ func TestMCPParity(t *testing.T) {
 	if ranked.Count != 1 || ranked.Recommendation == nil || ranked.Recommendation.Matches[0].Asset != a.Assets[0] || ranked.Batch != "" {
 		t.Fatal(ranked)
 	}
+	if m := compare("recommend", strings.TrimSuffix(string(args), "}")+`,"nam_factor":2,"amp_knob_db":1}`); m.Count != 1 || m.Render == nil || m.Recommendation.Matches[0].TruePeak == ranked.Recommendation.Matches[0].TruePeak {
+		t.Fatal(m.Code, m.Count)
+	}
 	ref := a.Assets[0].Ref
+	if m := compare("similar", fmt.Sprintf(`{"reference":{"id":%q,"sha256":%q},"auto_nam":true}`, ref.ID, ref.SHA)); m.Similarity == nil || m.Similarity.Reference.AutoNAMDB == nil {
+		t.Fatal(m.Code)
+	}
 	ref.Role = "amp_cab"
 	b := toneplan.PlanSpec{Version: 1, Amp: ref}
+	edited := dsp.Edit{Gate: dsp.DefaultGate()}
+	edited.Blocks[0].InDB = -2
+	edited.Master.Middle = 2
+	edited.Blocks[0].AmpTone = dsp.AmpTone{Presence: 2, Resonance: -1}
+	edited.FX.Drive = dsp.Drive{Enabled: true, GainDB: 6, ToneHz: 4000, TightHz: 80, LevelDB: -6, Mix: 60}
+	edited.FX.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4, Depth: 20, Shape: 10}
+	edited.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 350, Mix: .16}
+	editID, err := toneplan.ShareEdit(b, dsp.Edit{Gate: dsp.DefaultGate()}, edited)
+	if err != nil {
+		t.Fatal(err)
+	}
+	editArgs := fmt.Sprintf(`{"edit_id":%q}`, editID)
+	measured := compare("evaluate", editArgs)
+	if measured.Code != "ok" || measured.PlanResult == nil || measured.Count != 1 || measured.Measurements[0].Settings.Controls.Presence != 2 {
+		t.Fatal(measured.Code)
+	}
+	feedbackArgs := fmt.Sprintf(`{"edit_id":%q,"issues":["harsh"],"locked":["amp_gain_db","delay"]}`, editID)
+	adj := compare("feedback", feedbackArgs)
+	if adj.Code != "ok" || adj.PlanResult == nil || adj.Count != 3 || len(adj.PlanResult.Plans) != 3 {
+		t.Fatal(adj)
+	}
+	for i, plan := range adj.PlanResult.Plans {
+		if plan.Gain != -2 || plan.Middle != 2 || plan.Treble != -i || plan.FX == nil || plan.FX.FX != edited.FX {
+			t.Fatal(plan)
+		}
+	}
+	if r := compare("feedback", strings.Replace(feedbackArgs, "harsh", "too_much_delay", 1)); r.Code != "locked_control" || r.PlanResult != nil {
+		t.Fatal(r)
+	}
+	if err := toneplan.ClearEdit(); err != nil {
+		t.Fatal(err)
+	}
+	if r := compare("evaluate", editArgs); r.Code != "edit_unavailable" || r.PlanResult != nil {
+		t.Fatal(r.Code)
+	}
+	if r := compare("feedback", feedbackArgs); r.Code != "edit_unavailable" || r.PlanResult != nil {
+		t.Fatal(r)
+	}
+	trimRequest, err := json.Marshal(map[string]any{"base": b, "field": "amp_gain_db", "deltas_db": []int{-1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trim := compare("refine", string(trimRequest))
+	if trim.Code != "ok" || len(trim.Hints) != 1 || trim.Hints[0] != toneplan.AutoTrimHint {
+		t.Fatal(trim)
+	}
+	trimData, err := json.Marshal(trim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eval := compare("evaluate", string(trimData)); eval.Code != "ok" || !strings.Contains(strings.Join(eval.Hints, " "), "Auto NAM") {
+		t.Fatal(eval)
+	}
 	low, high := b, b
 	low.Bass = -2
 	high.Treble = -2
@@ -162,6 +223,20 @@ func TestMCPParity(t *testing.T) {
 		t.Fatal(plans)
 	}
 	selection := fmt.Sprintf(`{"amp":{"id":%q,"sha256":%q,"role":"amp_cab"}}`, ref.ID, ref.SHA)
+	guided := compare("guide", strings.TrimSuffix(selection, "}")+`,"target":{"style":"metal","middle":"forward","treble":"smooth"}}`)
+	if guided.PlanResult == nil || len(guided.Measurements) != 3 || guided.Measurements[2].TargetCheck == nil || guided.Measurements[2].TargetCheck.Treble != "aligned" || guided.Batch != "" {
+		t.Fatal(guided)
+	}
+	targeted, err := json.Marshal(guided.PlanResult)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evaluated := compare("evaluate", string(targeted)); evaluated.Code != "ok" || !reflect.DeepEqual(evaluated.Plans, guided.PlanResult.Plans) {
+		t.Fatal(evaluated)
+	}
+	if m := compare("guide", strings.TrimSuffix(selection, "}")+`,"tail_ms":20}`); m.PlanResult == nil || len(m.Measurements) != 3 || m.Measurements[0].Tail == nil {
+		t.Fatal(m.Code)
+	}
 	g := compare("guide", selection)
 	if g.Status != "ready" || !reflect.DeepEqual(g.PlanResult, &plans) {
 		t.Fatal(g)
@@ -189,7 +264,7 @@ func TestMCPParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fx := compare("fx", fmt.Sprintf(`{"base":%s,"variants":[{"delay":{"enabled":true,"time_ms":380,"feedback":0.25,"mix":0.18}}]}`, base))
+	fx := compare("fx", fmt.Sprintf(`{"base":%s,"variants":[{"drive":{"enabled":true,"gain_db":6,"tone_hz":5000,"tight_hz":100,"level_db":-6,"mix_percent":60},"tremolo":{"enabled":true,"rate_hz":4,"depth_percent":20},"delay":{"enabled":true,"time_ms":380,"feedback":0.25,"mix":0.18}}]}`, base))
 	if fx.Count != 2 || fx.Plans[1].Version != 4 || fx.Plans[1].FX.Delay.TimeMS != 380 || fx.Batch != "" {
 		t.Fatal(fx)
 	}
@@ -197,8 +272,55 @@ func TestMCPParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if eval := compare("evaluate", string(fxData)); eval.Count != 2 || eval.Measurements[1].Settings.FX.Delay.Mix != .18 || eval.Measurements[0].Left == eval.Measurements[1].Left {
+	hq := strings.Replace(string(fxData), "{", `{"nam_factor":4,"amp_knob_db":3,"amp_level_trim":true,"auto_nam":true,"drive_2x":true,"bpm":96,"tail_ms":2000,`, 1)
+	eval := compare("evaluate", hq)
+	if eval.EffectiveRender == nil || *eval.EffectiveRender != (toneplan.EffectiveRender{NAMFactor: 4, AmpKnobDB: 3, AmpLevelTrim: true, AmpLevelTrimDB: -1.5, AutoNAM: true, Drive2x: true, BPM: 96, TailMS: 2000}) {
+		t.Fatal(eval.EffectiveRender)
+	}
+	if eval.Measurements[1].OversampleDelayFrames == nil || *eval.Measurements[1].OversampleDelayFrames != 96 {
+		t.Fatal("combined Drive and NAM latency")
+	}
+	if eval.Render == nil || eval.Render.AutoNAM == nil || !*eval.Render.AutoNAM || eval.Measurements[0].InputTrim == "" || eval.Render.Drive2x == nil || !*eval.Render.Drive2x || eval.Count != 2 || eval.Render.BPM == nil || *eval.Render.BPM != 96 || eval.Measurements[1].DelayFrames != 380*48 || eval.Render.TailMS == nil || *eval.Render.TailMS != 2000 || eval.Measurements[1].Tail == nil {
 		t.Fatal(eval)
+	}
+	if stage := compare("stage", hq); stage.Code != "invalid_request" || stage.Batch != "" {
+		t.Fatal(stage)
+	}
+	if eval := compare("evaluate", string(fxData)); eval.Render != nil || eval.EffectiveRender != nil || eval.Count != 2 || eval.Measurements[1].Settings.FX.Delay.Mix != .18 || eval.Measurements[1].Settings.FX.Drive.TightHz != 100 || eval.Measurements[1].Settings.FX.Tremolo.Depth != 20 || eval.Measurements[0].Left == eval.Measurements[1].Left {
+		t.Fatal(eval)
+	}
+	// A forwarded plan is still validated, including fields omitted from
+	// the compact tools/list descriptions.
+	for _, op := range []string{"evaluate", "stage"} {
+		invalid := strings.Replace(string(fxData), `"tight_hz":100`, `"tight_hz":59`, 1)
+		if x := compare(op, invalid); x.Code != "invalid_request" || x.Batch != "" {
+			t.Fatal(op, x)
+		}
+	}
+	wet, err := json.Marshal(fx.Plans[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"match", "fx"} {
+		request := func(plan string) string {
+			if op == "match" {
+				return fmt.Sprintf(`{"base":%s,"target":%s,"nam_factor":2,"drive_2x":true}`, plan, wet)
+			}
+			return fmt.Sprintf(`{"base":%s,"variants":[{}]}`, plan)
+		}
+		r := compare(op, request(string(wet)))
+		if op == "match" && (r.EffectiveRender == nil || r.EffectiveRender.NAMFactor != 2 || r.Match == nil || r.Match.AfterRender.OversampleDelayFrames == nil || *r.Match.AfterRender.OversampleDelayFrames != 96) {
+			t.Fatal(r.Code, r.Match)
+		}
+		if r.Code != "ok" {
+			t.Fatal(op, r.Code)
+		}
+		for _, bad := range []string{`"tight_hz":59`, `"unknown_hz":100`} {
+			invalid := strings.Replace(string(wet), `"tight_hz":100`, bad, 1)
+			if r := compare(op, request(invalid)); r.Code != "invalid_request" || r.PlanResult != nil || r.Batch != "" {
+				t.Fatal(op, bad, r.Code)
+			}
+		}
 	}
 	edit := fmt.Sprintf(`{"base":%s,"field":"middle_db","deltas_db":[1,2]}`, base)
 	refined := compare("refine", edit)

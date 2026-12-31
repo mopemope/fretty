@@ -22,6 +22,8 @@ var shapes = map[string]shape{
 func ShapeGoals() []string { return slices.Sorted(maps.Keys(shapes)) }
 
 type shapeRequest struct {
+	AutoNAM bool      `json:"auto_nam,omitempty"`
+	Locked  Locks     `json:"locked,omitempty"`
 	Base    *PlanSpec `json:"base"`
 	Batch   *string   `json:"batch"`
 	Slot    *int      `json:"stage_slot"`
@@ -41,7 +43,7 @@ func (q shapeRequest) refinement() (Refinement, error) {
 			return Refinement{}, Invalid
 		}
 	}
-	return Refinement{Base: q.Base, Batch: q.Batch, Slot: q.Slot, Field: q.Goal, Deltas: q.Amounts}, nil
+	return Refinement{Locked: q.Locked, Base: q.Base, Batch: q.Batch, Slot: q.Slot, Field: q.Goal, Deltas: q.Amounts}, nil
 }
 
 // ShapeLabel describes the last coordinated edit, if any. Never echo an

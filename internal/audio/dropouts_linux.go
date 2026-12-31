@@ -30,6 +30,9 @@ func (d *diagnostics) recordState(start, end time.Duration, frames uint32, muted
 	if !muted {
 		i++
 	}
+	if d.byFrames != nil {
+		d.byFrames[frames-1][i].add(sample.elapsed, sample.period)
+	}
 	if switching {
 		i += 2
 	}

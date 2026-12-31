@@ -422,21 +422,33 @@ func (m *Mono) applyGains(pair uint32, enabled bool) {
 // Multiplication by a constant ratio gives equal dB steps. Keep the
 // accumulator in float64 and snap to the original coefficient at the end.
 type gainRamp struct {
+	delay          *gainDelay
 	current, ratio float64
 	target         float32
 	remaining      int
 }
 
 func (g *gainRamp) set(target float32, ramp bool) {
-	if !ramp || g.current == float64(target) {
-		*g = gainRamp{current: float64(target), target: target}
+	if !ramp || (g.delay == nil && g.current == float64(target)) {
+		*g = gainRamp{current: float64(target), target: target, delay: g.delay}
+		return
+	}
+	if g.current == float64(target) && g.target == target {
 		return
 	}
 	if g.current == 0 {
 		g.current = 1
 	}
+	if g.delay != nil && g.remaining == 0 {
+		for i := range g.delay.values {
+			g.delay.values[i] = float32(g.current)
+		}
+	}
 	g.target = target
 	g.remaining = fadeSamples
+	if g.delay != nil {
+		g.remaining += namDelay
+	}
 	g.ratio = math.Pow(float64(target)/g.current, 1.0/fadeSamples)
 }
 
@@ -445,6 +457,17 @@ func (g *gainRamp) next() float32 {
 		return g.target
 	}
 	g.remaining--
+	if d := g.delay; d != nil {
+		if g.remaining <= namDelay {
+			g.current = float64(g.target)
+		} else {
+			g.current *= g.ratio
+		}
+		v := d.values[d.pos]
+		d.values[d.pos] = float32(g.current)
+		d.pos = (d.pos + 1) % namDelay
+		return v
+	}
 	if g.remaining == 0 {
 		g.current = float64(g.target)
 	} else {

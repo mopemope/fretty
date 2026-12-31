@@ -53,6 +53,12 @@ func TestSimilarLibrary(t *testing.T) {
 	if v == nil || v.next != 3 || len(v.matches) != 2 || !strings.Contains(p.View().Content, "Palm") {
 		t.Fatal(v, p.View().Content)
 	}
+	peak := v.reference.TruePeak
+	v.reference.TruePeak = 1
+	if !strings.Contains(p.View().Content, "CLIP") {
+		t.Fatal("missing intersample warning")
+	}
+	v.reference.TruePeak = peak
 	for _, x := range v.matches {
 		e := s.Entries[b.ids[x.row]]
 		if e.Name == "twin-duplicate.nam" || e.Name != x.match.Asset.Name {

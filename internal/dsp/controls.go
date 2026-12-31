@@ -16,6 +16,7 @@ const (
 type Controls struct {
 	factor          int
 	request         string
+	driveDelay      int
 	oversampleDelay int // immutable after preparation
 	effects         atomic.Pointer[plan]
 	learn           atomic.Pointer[GateLearn]

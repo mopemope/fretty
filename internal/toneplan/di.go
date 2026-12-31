@@ -10,6 +10,7 @@ import (
 )
 
 type DIReport struct {
+	TruePeak float64  `json:"true_peak"`
 	Source   string   `json:"source"`
 	ID       string   `json:"selection_id"`
 	Seconds  float64  `json:"seconds"`
@@ -59,7 +60,7 @@ func analyzeDI(x []float32) (*DIReport, diWindows) {
 	for _, v := range x {
 		stats.add(v)
 	}
-	a := &DIReport{Source: "selected_di", Seconds: float64(len(x)) / recording.Rate, Input: stats.result(len(x))}
+	a := &DIReport{TruePeak: monoTruePeak(x), Source: "selected_di", Seconds: float64(len(x)) / recording.Rate, Input: stats.result(len(x))}
 	a.Crest = crestDB(a.Input.Peak, a.Input.RMS)
 	type window struct {
 		start int
@@ -111,17 +112,34 @@ func diError(err error) Result {
 // dispatches by operation name without the MCP session's DI permission.
 func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 	var q diRequest
+	var feedback struct {
+		feedbackRequest
+		ID *string `json:"selection_id"`
+	}
 	var selected struct {
 		matchRequest
 		ID string `json:"selection_id"`
 	}
 	switch op {
+	case "feedback":
+		if Decode(data, &feedback) != nil || !feedback.valid() {
+			return InvalidRequest(op)
+		}
+		if feedback.ID == nil {
+			// Permission alone never selects a take.
+			return Execute(ctx, op, data)
+		}
+		if !recording.ValidSelectionID(*feedback.ID) {
+			return InvalidRequest(op)
+		}
+		q.ID = *feedback.ID
+		q.RenderSettings = feedback.RenderSettings
 	case "di_analyze":
 		if Decode(data, &struct{}{}) != nil {
 			return InvalidRequest(op)
 		}
 	case "di_match":
-		if Decode(data, &selected) != nil || !recording.ValidSelectionID(selected.ID) || selected.Base.Version == 0 || selected.Target.Version == 0 {
+		if Decode(data, &selected) != nil || !selected.validFit(selected.FitAmp) || !recording.ValidSelectionID(selected.ID) || selected.Base.Version == 0 || selected.Target.Version == 0 {
 			return InvalidRequest(op)
 		}
 		q.ID = selected.ID
@@ -132,10 +150,30 @@ func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 	default:
 		return InvalidRequest(op)
 	}
+	return withSelectedDI(ctx, q.ID, func(dry []float32, windows diWindows, r Result) Result {
+		switch op {
+		case "feedback":
+			return feedback.run(func(plans []PlanSpec) Result {
+				q.Mode, q.Plans, q.feedback = "settings", plans, true
+				if !q.valid() {
+					return InvalidRequest(op)
+				}
+				return q.evaluate(ctx, dry, windows, r)
+			})
+		case "di_match":
+			return selected.run(ctx, dry, windows, r)
+		case "di_evaluate":
+			return q.evaluate(ctx, dry, windows, r)
+		}
+		return r
+	})
+}
+
+func withSelectedDI(ctx context.Context, selection string, compare func([]float32, diWindows, Result) Result) Result {
 	if ctx.Err() != nil {
 		return Failure(cancelled)
 	}
-	id, dry, err := recording.SelectedDI(q.ID)
+	id, dry, err := recording.SelectedDI(selection)
 	if err != nil {
 		return diError(err)
 	}
@@ -143,9 +181,9 @@ func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 	a.ID = id
 	r := Result{Version: 1, Code: "ok", DI: a}
 	switch {
-	case a.Input.Clips > 0:
+	case a.TruePeak >= 1:
 		r.Code = "di_clipped"
-		r.Hints = []string{"Record again without input clipping."}
+		r.Hints = []string{"Input true peak reached full scale. Record again at a lower level."}
 	case a.Active == 0:
 		r.Code = "no_comparable_audio"
 		r.Hints = []string{"Record again with an audible signal."}
@@ -155,11 +193,8 @@ func ExecuteDI(ctx context.Context, op string, data []byte) Result {
 	if ctx.Err() != nil {
 		return Failure(cancelled)
 	}
-	if op == "di_match" && r.Code == "ok" {
-		r = selected.run(ctx, dry, windows, r)
-	}
-	if op == "di_evaluate" && r.Code == "ok" {
-		r = q.evaluate(ctx, dry, windows, r)
+	if r.Code == "ok" {
+		r = compare(dry, windows, r)
 	}
 	if ctx.Err() != nil {
 		return Failure(cancelled)

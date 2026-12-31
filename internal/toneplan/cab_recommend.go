@@ -3,6 +3,7 @@ package toneplan
 import (
 	"context"
 	"errors"
+	"math"
 
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/library"
@@ -14,7 +15,32 @@ const MaxPairAssets = 4
 
 var pairClipped = errors.New("clipped")
 
+// CabLevels use the same latency-aligned performance as the features.
+// A perfect null has no finite dB value. A silent channel has no correlation.
+type CabLevels struct {
+	RMS         float64  `json:"rms"`
+	MonoRMS     float64  `json:"mono_rms"`
+	MonoDB      *float64 `json:"mono_db,omitempty"`
+	Correlation *float64 `json:"correlation,omitempty"`
+	Opposed     bool     `json:"negative_correlation"`
+	Cancelled   bool     `json:"mono_cancelled"`
+	VsTopDB     float64  `json:"vs_top_rms_db"`
+}
+
+func cabLevels(m Measurement) *CabLevels {
+	v := &CabLevels{RMS: m.level(), MonoRMS: m.MonoRMS, Correlation: m.Correlation, Opposed: m.Opposed, Cancelled: m.MonoRMS == 0}
+	if !v.Cancelled {
+		v.MonoDB = m.MonoDB()
+	}
+	return v
+}
+
 type recommendRequest struct {
+	SelectionID *string `json:"selection_id,omitzero"`
+	GuitarID    *string `json:"guitar_id,omitzero"`
+	UseProfile  *bool   `json:"use_profile,omitzero"`
+	RequireMono *bool   `json:"require_mono,omitzero"`
+	RenderSettings
 	Target Target `json:"target"`
 	Heads  []Ref  `json:"heads"`
 	Cabs   []Ref  `json:"cabs"`
@@ -22,7 +48,7 @@ type recommendRequest struct {
 
 func (q recommendRequest) validPairs() bool {
 	if q.Heads == nil && q.Cabs == nil {
-		return true
+		return q.RequireMono == nil
 	}
 	valid := func(refs []Ref, role string) bool {
 		if len(refs) == 0 || len(refs) > MaxPairAssets {
@@ -48,21 +74,29 @@ type RejectedPair struct {
 	Code string `json:"code"`
 }
 
-func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio config.Audio, heads, cabs []Ref) Result {
+func (t ranker) recommendPairs(ctx context.Context, c *library.Catalog, audio config.Audio, q recommendRequest) Result {
 	a := Resolver{Catalog: c}
-	dry := evaluationRiff()
-	report := &Recommendation{Total: len(heads) * len(cabs)}
+	opts := q.RenderSettings.context(audio.AutoNAMDBu)
+	opts.take = t.take
+	heads, cabs := q.Heads, q.Cabs
+	report := &Recommendation{Total: len(heads) * len(cabs), RequireMono: q.RequireMono != nil && *q.RequireMono}
 	for i, head := range heads {
 		for j, cab := range cabs {
 			if ctx.Err() != nil {
 				return Failure(cancelled)
 			}
-			match, err := t.measurePair(ctx, &a, audio, head, cab, dry)
+			match, err := t.measurePair(ctx, &a, audio, head, cab, opts)
 			if ctx.Err() != nil {
 				return Failure(cancelled)
 			}
 			report.Examined++
 			if err == nil {
+				// Filter before the peer-relative score and top-three cutoff.
+				if report.RequireMono && match.CabLevels.Cancelled {
+					report.Skipped++
+					report.Rejected = append(report.Rejected, RejectedPair{i + 1, j + 1, "mono_cancelled"})
+					continue
+				}
 				report.Matches = append(report.Matches, match)
 				continue
 			}
@@ -79,17 +113,30 @@ func (t Target) recommendPairs(ctx context.Context, c *library.Catalog, audio co
 			report.Rejected = append(report.Rejected, RejectedPair{i + 1, j + 1, code})
 		}
 	}
-	r := t.rank(report)
+	r := t.rank(report, opts)
+	var cancelledMono, partialLoss bool
+	for _, match := range report.Matches {
+		levels := match.CabLevels
+		levels.VsTopDB = 20 * math.Log10(levels.RMS/report.Matches[0].CabLevels.RMS)
+		cancelledMono = cancelledMono || levels.Cancelled
+		partialLoss = partialLoss || (levels.Opposed && !levels.Cancelled)
+	}
+	if cancelledMono {
+		r.Hints = append(r.Hints, "A listed pair cancels completely in mono. Check cab_levels and repeat with require_mono=true for mono playback.")
+	}
+	if partialLoss {
+		r.Hints = append(r.Hints, "Negative L/R correlation. Check cab_levels.mono_db for level loss in mono.")
+	}
 	if r.Count == 0 {
 		r.Message = "No usable head and cabinet pair. Check rejected input positions and confirm the current files."
 	} else {
 		r.NextAction = "select_pair"
-		r.Message = "Compare flat Head + cab responses on the same synthetic DI. After choosing a pair, pass its guide object to tone_guide. Scores are relative to this set."
+		r.Message = "Compare flat Head + cab responses on the same input. After choosing a pair, pass its guide object to tone_guide. Scores are relative to this set."
 	}
 	return r
 }
 
-func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio, head, cab Ref, dry []float32) (RecommendedNAM, error) {
+func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio, head, cab Ref, opts renderContext) (RecommendedNAM, error) {
 	var m RecommendedNAM
 	amp, _, err := a.referencedEntry(ctx, head, "nam")
 	if err != nil {
@@ -103,21 +150,10 @@ func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio
 	if err != nil {
 		return m, err
 	}
-	ready, err := library.Prepare(preset)
-	if err != nil {
-		return m, Unsupported
-	}
-	ready.Mono.SetMuted(false)
-	out, err := alignedRender(ctx, ready.Mono, dry)
-	if err != nil {
-		return m, Unsupported
-	}
-	var meter levelMeter
-	meter.add(out[0], out[1])
-	if _, peak := meter.finish(); peak >= 1 {
+	m.Profile, m.CabLevels, err = opts.profile(ctx, preset)
+	if m.clipped() {
 		return m, pairClipped
 	}
-	m.Features, err = features(out[:]...)
 	if err != nil {
 		return m, err
 	}
@@ -131,7 +167,9 @@ func (t Target) measurePair(ctx context.Context, a *Resolver, audio config.Audio
 	}
 	m.Asset.Role, cabinet.Role = head.Role, cab.Role
 	m.Cab = &cabinet
-	m.Guide = &guideRequest{Amp: &head, Cab: &cab, Style: t.Style}
+	// Forward only the controls needed for voicing, not reference labels.
+	voice := Target{Style: t.Style, Gain: t.Gain, Bass: t.Bass, Middle: t.Middle, Treble: t.Treble}
+	m.Guide = &guideRequest{RenderSettings: opts.request, Amp: &head, Cab: &cab, Style: t.Style, Target: &voice}
 	filter := searchFilter{audio: audio}
 	p := t.preference(filter.fields(amp), amp.Role, 0)
 	m.MetadataScore, m.MetadataMatches = p.points, p.matches

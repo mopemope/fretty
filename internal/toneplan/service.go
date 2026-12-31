@@ -17,7 +17,7 @@ func InvalidRequest(operation string) Result {
 	r := Failure(Invalid)
 	switch operation {
 	case "feedback":
-		r.Hints = []string{"Choose one base or batch and stage_slot. Use 1–3 distinct issues on different controls. Clarify conflicting or ambiguous feedback."}
+		r.Hints = []string{"Choose one base, batch and stage_slot, or a user-supplied edit_id. Use 1–3 distinct issues on different controls. Clarify conflicting or ambiguous feedback."}
 	case "target", "recommend":
 		r.Hints = []string{"Choose a supported style and short, path-free labels. For tone_recommend send target, optionally with both heads and cabs containing 1–4 distinct confirmed local references each."}
 	case "fx":
@@ -25,7 +25,7 @@ func InvalidRequest(operation string) Result {
 	case "similar":
 		r.Hints = []string{"Use reference with only id and sha256 from a local NAM search, a supported goal and limit 1–5."}
 	case "guide", "prepare":
-		return guideError(Invalid, "check_request", "Check the style, query and confirmed references.")
+		return guideError(Invalid, "check_request", "Check the target, matching style, query and confirmed references. Render options require tone_guide with an amp and are not accepted by tone_prepare.")
 	case "compare":
 		r.Hints = []string{"Choose two or three picks, reference first. Each needs one base plan or a batch and stage_slot.",
 			"Omit focus or choose one of " + strings.Join(FocusSections(), ", ") + "."}
@@ -41,27 +41,36 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	var q Query
 	var fx fxRequest
 	var refinement Refinement
+	var shape shapeRequest
 	var comparison compareRequest
 	var feedback feedbackRequest
 	var req struct {
 		Plans []PlanSpec `json:"plans"`
 	}
+	var shared struct {
+		RenderSettings
+		EditID string `json:"edit_id"`
+	}
 	var evaluation struct {
+		RenderSettings
+		Hints   []string   `json:"hints"`
 		Version int        `json:"version"`
 		Count   int        `json:"count"`
 		Code    string     `json:"code"`
 		Plans   []PlanSpec `json:"plans"`
 	}
 	switch operation {
-	case "target", "recommend":
-		return targetRequest(ctx, operation, data)
+	case "target":
+		return targetRequest(ctx, data)
+	case "recommend":
+		return (RankingAccess{}).Recommend(ctx, data)
 	case "fx":
 		if Decode(data, &fx) != nil || !fx.valid() {
 			return InvalidRequest("fx")
 		}
 	case "match":
 		var req matchRequest
-		if Decode(data, &req) != nil || req.Base.Version == 0 || req.Target.Version == 0 {
+		if Decode(data, &req) != nil || !req.validFit(req.FitAmp) || req.Base.Version == 0 || req.Target.Version == 0 {
 			return Failure(Invalid)
 		}
 		return req.run(ctx, evaluationRiff(), diWindows{}, Result{Version: 1, Code: "ok"})
@@ -92,7 +101,7 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 			return Failure(Invalid)
 		}
 		for _, s := range req.Plans {
-			if (s.Version != 1 && s.Version != 3 && s.Version != 4) || s.Steps != nil || s.Style != "" || s.Variant != "" {
+			if (s.Version != 1 && s.Version != 3 && s.Version != 4 && s.Version != 5) || s.Steps != nil || s.Style != "" || s.Variant != "" {
 				return Failure(Invalid)
 			}
 		}
@@ -101,7 +110,6 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 			return Failure(Invalid)
 		}
 	case "shape":
-		var shape shapeRequest
 		if Decode(data, &shape) != nil {
 			return Failure(Invalid)
 		}
@@ -110,8 +118,22 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		if err != nil {
 			return Failure(err)
 		}
-	case "evaluate":
-		if Decode(data, &evaluation) != nil || evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
+	case "evaluate", "stage":
+		if Decode(data, &evaluation) != nil {
+			// A shared edit is a separate read-only request. Decode strictly so
+			// even zero-valued plan-result fields cannot be mixed with its ID.
+			if operation != "evaluate" || Decode(data, &shared) != nil || !editID.MatchString(shared.EditID) || !shared.validRender() {
+				return Failure(Invalid)
+			}
+			break
+		}
+		if evaluation.Version != 1 || evaluation.Code != "ok" || evaluation.Count != len(evaluation.Plans) {
+			return Failure(Invalid)
+		}
+		if h := evaluation.Hints; h != nil && (len(h) != 1 || h[0] != AutoTrimHint || !switchesAutoTrim(evaluation.Plans)) {
+			return Failure(Invalid)
+		}
+		if !evaluation.validRender() || operation == "stage" && evaluation.RenderSettings != (RenderSettings{}) {
 			return Failure(Invalid)
 		}
 	default:
@@ -123,21 +145,34 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 	if err != nil && (err != NoMatch || operation == "search") {
 		return Failure(err)
 	}
+	resolver := &Resolver{Catalog: c, autoNAMDBu: cfg.Audio.AutoNAMDBu}
 	switch operation {
 	case "fx":
 		return fx.plans(ctx, c)
 	case "feedback":
-		return feedback.compare(ctx, &Resolver{Catalog: c})
+		return feedback.run(func(plans []PlanSpec) Result {
+			return resolver.evaluateWith(ctx, plans, feedback.RenderSettings)
+		})
 	case "compare":
-		return comparison.compare(ctx, &Resolver{Catalog: c})
+		return comparison.compare(ctx, resolver)
 	case "search":
 		return SearchLocal(c, q, cfg.Audio)
 	case "plan":
 		return Plan(c, req.Plans)
 	case "refine", "shape":
-		return refinement.variants(ctx, c, operation == "shape")
+		return refinement.variants(ctx, resolver, operation == "shape", shape.AutoNAM)
 	default:
-		return (&Resolver{Catalog: c}).evaluate(ctx, evaluation.Plans)
+		if shared.EditID != "" {
+			return (feedbackSource{EditID: &shared.EditID}).withBase(func(base PlanSpec, _ ToneSettings) Result {
+				r := resolver.evaluateWith(ctx, []PlanSpec{base}, shared.RenderSettings)
+				if r.Code == "ok" {
+					r.PlanResult = &Result{Version: r.Version, Code: r.Code, Count: r.Count, Plans: r.Plans}
+				}
+				r.Plans = nil
+				return r
+			})
+		}
+		return resolver.evaluateWith(ctx, evaluation.Plans, evaluation.RenderSettings)
 	}
 }
 

@@ -89,7 +89,7 @@ func TestShapeGoals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := q.variants(t.Context(), c, true)
+		r := q.variants(t.Context(), &Resolver{Catalog: c}, true, false)
 		if r.Count != 2 || !validComparison(r.Plans) || r.Plans[1].ShapeLabel() == "" {
 			t.Fatal(goal, r)
 		}
@@ -143,5 +143,84 @@ func TestShapeLimits(t *testing.T) {
 	}
 	if r := call("shape", s, `"goal":"tighter"`); r.Code != "invalid_request" || len(r.Plans) != 0 {
 		t.Fatal(r)
+	}
+}
+
+func TestShapeDirection(t *testing.T) {
+	for _, tc := range []struct {
+		ref, goal       string
+		in, count, kept int
+	}{
+		{"4", "cleaner", 0, 0, 0}, {"-4", "more_drive", 0, 0, 0},
+		{"1", "cleaner", 0, 2, 2}, {"-1", "more_drive", 0, 2, 2},
+		{"4", "more_drive", -1, 2, 2}, {"-4", "cleaner", 1, 2, 2},
+		{"4", "more_drive", 0, 3, 1}, {"4", "warmer", 0, 3, 1}, {"", "cleaner", 0, 3, 1},
+	} {
+		_, base := calibratedPlan(t, tc.ref)
+		setDeviceReference(t, "0")
+		base.Version, base.Gain, base.Controls = 5, tc.in, &AmpControls{GainDB: 3, LevelTrim: true}
+		shape := func(auto bool) Result {
+			raw, _ := json.Marshal(map[string]any{"base": base, "goal": tc.goal, "auto_nam": auto})
+			return Execute(t.Context(), "shape", raw)
+		}
+		original := shape(false)
+		if original.Count != 3 {
+			t.Fatal(tc, original.Code)
+		}
+		filtered := shape(true)
+		if tc.count == 0 {
+			if filtered.Code != "gain_direction_conflict" || filtered.Count != 0 || len(filtered.Plans) != 0 || filtered.PlanResult != nil {
+				t.Fatal(tc, filtered.Code, filtered.Count)
+			}
+		} else {
+			if filtered.Code != "ok" || filtered.Count != tc.count || !validComparison(filtered.Plans) || filtered.Plans[1].Steps[0].Delta != tc.kept {
+				t.Fatal(tc, filtered)
+			}
+			data, _ := json.Marshal(filtered)
+			if got := Execute(t.Context(), "evaluate", data); got.Code != "ok" || got.Count != tc.count {
+				t.Fatal(tc, got.Code)
+			}
+		}
+		if tc.count == 3 {
+			continue
+		}
+		// The user may enable Auto NAM only after receiving a shape.
+		raw, _ := json.Marshal(map[string]any{"plans": original.Plans, "mode": "settings", "selection_id": selectFeedbackDI(t, steppedDI()), "auto_nam": true})
+		for _, r := range []Result{
+			measurePlans(t, original.Plans, map[string]any{"auto_nam": true}),
+			ExecuteDI(t.Context(), "di_evaluate", raw),
+		} {
+			if r.Code != filtered.Code || r.Count != tc.count || len(r.Measurements) != tc.count || r.Batch != "" {
+				t.Fatal(tc, r.Code, r.Count)
+			}
+			if tc.count == 0 {
+				if r.PlanResult != nil || len(r.Plans) > 0 {
+					t.Fatal("unsafe forwarding")
+				}
+			} else if r.PlanResult == nil || !reflect.DeepEqual(r.PlanResult.Plans, filtered.Plans) || r.Measurements[1].Relative.Reference != 1 || gainConflict(r.Measurements[0], r.Measurements[1]) {
+				t.Fatal(tc, r.PlanResult)
+			}
+		}
+	}
+}
+
+func TestShapeFractionalReference(t *testing.T) {
+	for _, tc := range []struct{ device, model, goal string }{
+		{"3.1", "4.1", "cleaner"}, {"4.1", "3.1", "more_drive"},
+	} {
+		_, base := calibratedPlan(t, tc.model)
+		setDeviceReference(t, tc.device)
+		raw, _ := json.Marshal(map[string]any{"base": base, "amounts_db": []int{1}, "goal": tc.goal, "auto_nam": true})
+		if r := Execute(t.Context(), "shape", raw); r.Code != "gain_direction_conflict" {
+			t.Error(tc, r.Code)
+		}
+	}
+}
+
+func TestShapeFilteredFailure(t *testing.T) {
+	r := Result{Version: 1, Code: "ok", Count: 2, Measurements: []Measurement{{Code: "ok"}, {Code: "clipped"}}}
+	r.narrowedShape([]PlanSpec{{}, {}})
+	if r.Code != "comparison_unavailable" || r.PlanResult != nil {
+		t.Fatal("offered a clipped comparison for staging")
 	}
 }

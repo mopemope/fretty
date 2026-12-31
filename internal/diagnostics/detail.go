@@ -106,7 +106,10 @@ func (r report) render(b *bytes.Buffer) error {
 		p99: r.p99, peak: r.peak, over: r.over, gap: r.gap, gaps: r.gaps, thread: r.thread}
 	all.row(t, "all")
 	r.states.rows(t, false)
-	return t.Flush()
+	if err := t.Flush(); err != nil {
+		return err
+	}
+	return r.renderFrames(b, callback)
 }
 
 func loadTable(w io.Writer) *tabwriter.Writer {

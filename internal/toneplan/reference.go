@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	"github.com/mopemope/fretty/internal/dsp"
-	"github.com/mopemope/fretty/internal/library"
 	"github.com/mopemope/fretty/internal/recording"
 )
 
@@ -68,10 +67,7 @@ func newReference(out stereo, channels int, dry []float32) (*Reference, error) {
 			return nil, errors.New("Use the same start and frame count for the dry and reference WAVs.")
 		}
 		analysis, w := analyzeDI(dry)
-		var meter levelMeter
-		meter.add(dry, dry)
-		_, peak := meter.finish()
-		if analysis.Active == 0 || peak >= 1 {
+		if analysis.Active == 0 || analysis.TruePeak >= 1 {
 			return nil, errors.New("Use audible, unclipped dry audio.")
 		}
 		ref.dry, ref.windows, ref.info.Input = dry, w, "paired_di"
@@ -108,7 +104,7 @@ func (ref *Reference) hints() []string {
 	return hints
 }
 
-func (ref *Reference) search(ctx context.Context, c *library.Catalog, base PlanSpec) Result {
+func (ref *Reference) search(ctx context.Context, resolver *Resolver, q matchRequest) Result {
 	r := Result{Version: 1, Code: "ok", Hints: ref.hints()}
-	return (matchRequest{Base: base}).fit(ctx, c, ref.dry, ref.windows, r, ref)
+	return q.fit(ctx, resolver, ref.dry, ref.windows, r, ref)
 }

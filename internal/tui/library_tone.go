@@ -20,6 +20,7 @@ type proposalView struct {
 	batch   toneplan.Batch
 	presets []config.Preset
 	losses  [][]string
+	changes []string
 	confirm int // 1-based slot, zero while browsing
 }
 
@@ -34,6 +35,13 @@ func describePreset(p config.Preset) []string {
 			fmt.Sprintf("Author %q Source %q Terms %q", b.Author, b.Source, b.License), "SHA256 "+b.SHA256)
 		if b.Calibrate || b.SendCalibrated || b.Normalize {
 			lines = append(lines, fmt.Sprintf("Input cal %t Send cal %t Normalize %t", b.Calibrate, b.SendCalibrated, b.Normalize))
+		}
+		if g := b.AmpGain; g != (dsp.AmpGain{}) {
+			lines = append(lines, fmt.Sprintf("Amp Gain %+d dB  Level trim %s", g.DB, on(g.Compensate)),
+				fmt.Sprintf("Other Gain %+d dB  Level trim %s", g.OtherDB, on(g.OtherCompensate)))
+		}
+		if b.Size == "smallest" {
+			lines = append(lines, "NAM size smallest")
 		}
 		if b.AmpTone != (dsp.AmpTone{}) {
 			lines = append(lines, fmt.Sprintf("Presence %+d dB  Resonance %+d dB", b.AmpTone.Presence, b.AmpTone.Resonance))
@@ -89,6 +97,9 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 	view.fixed = []string{"Slot   NAM Cab  ΔIN ΔEQ L/M/H dB"}
 	view.text = []string{"ID " + batch.ID, "Pick a number. NAM/Cab are proposed roles. First input and EQ show changes in dB.", "Draft Rig (replaces stages, stage EQ, Gate, Pitch, FX and Mixer)"}
 	view.text = append(view.text, describePreset(base)...)
+	// Place the saved amp values before the longer asset descriptions.
+	// Even at 38x10 there is one detail row per slot for a full set.
+	var summaries []string
 	for i, s := range batch.Plans {
 		p, err := toneplan.Resolve(c, s, base)
 		view.presets = append(view.presets, p)
@@ -122,6 +133,10 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 		old := base.Rig.Master
 		low, mid, high := next.Bass-old.Bass, next.Middle-old.Middle, next.Treble-old.Treble
 		view.fixed = append(view.fixed, fmt.Sprintf("%d %s %s  %s %s  %+d/%+d/%+d", i+1, status, nam, cab, delta, low, mid, high))
+		view.changes = append(view.changes, fmt.Sprintf("%s ΔIN %s ΔEQ %+d/%+d/%+d", cab, delta, low, mid, high))
+		if err == nil && s.Controls != nil {
+			summaries = append(summaries, fmt.Sprintf("%d %s", i+1, proposalAmpSummary(p.Rig.Blocks[0])))
+		}
 		if err != nil {
 			view.text = append(view.text, fmt.Sprintf("%d Check assets and roles, then F5", i+1))
 		}
@@ -134,7 +149,17 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 		case len(s.Steps) > 0:
 			step := s.Steps[len(s.Steps)-1]
 			label, value := "NAM input", gain
+			var controls toneplan.AmpControls
+			if s.Controls != nil {
+				controls = *s.Controls
+			}
 			switch step.Field {
+			case "gain_db":
+				label, value = "Amp GAIN", controls.GainDB
+			case "presence_db":
+				label, value = "Presence", controls.Presence
+			case "resonance_db":
+				label, value = "Resonance", controls.Resonance
 			case "gate_threshold_db":
 				label, value = "Gate threshold", gate.Threshold
 			case "bass_db":
@@ -147,6 +172,8 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 			reason = fmt.Sprintf("%s %+d dB (now %+d dB)", label, step.Delta, value)
 		case s.Style != "":
 			reason = s.Style + " / " + s.Variant
+		case s.Version == 5:
+			reason = "Custom amp controls"
 		case s.Version == 4:
 			reason = "Custom gain, EQ, Gate and FX"
 		case s.Version == 3:
@@ -170,6 +197,7 @@ func readProposals(c *library.Catalog, base config.Preset, after string) (*propo
 			view.text = append(view.text, describePreset(p)...)
 		}
 	}
+	view.text = append(summaries, view.text...)
 	return view, nil
 }
 
@@ -194,9 +222,15 @@ func proposalLosses(base, next config.Preset) []string {
 	}
 	// The first input gain is already compared in the summary. All other
 	// stage gains, mix, bypass, normalization and band settings are reset.
-	var eq, normalize, bypass, mix, gain, tone bool
+	var eq, normalize, bypass, mix, gain, tone, ampGain, small bool
 	for i, block := range old.Blocks {
-		tone = tone || block.AmpTone != (dsp.AmpTone{})
+		if block.AmpGain != (dsp.AmpGain{}) && (i != 0 || len(fresh.Blocks) == 0 || block.AmpGain != fresh.Blocks[0].AmpGain) {
+			ampGain = true
+		}
+		small = small || block.Size == "smallest"
+		if block.AmpTone != (dsp.AmpTone{}) && (i != 0 || len(fresh.Blocks) == 0 || block.AmpTone != fresh.Blocks[0].AmpTone) {
+			tone = true
+		}
 		normalize = normalize || block.Normalize
 		bypass = bypass || block.Bypass
 		mix = mix || block.Mix != 1
@@ -220,18 +254,28 @@ func proposalLosses(base, next config.Preset) []string {
 	if mix {
 		lost = append(lost, "Mix")
 	}
+	if small {
+		lost = append(lost, "NAM size")
+	}
 	if gain {
 		lost = append(lost, "Stage gain")
+	}
+	if ampGain {
+		lost = append(lost, "Amp Gain A/B + trim")
 	}
 	return lost
 }
 
 func (v *proposalView) confirmation(title string, dirty bool, width int) []string {
-	question := "Replace Rig?"
+	question := fmt.Sprintf("Proposal %d · Replace Rig?", v.confirm)
 	if dirty {
-		question = "Lose unsaved changes? " + question
+		question = fmt.Sprintf("Proposal %d · Lose unsaved changes?", v.confirm)
 	}
-	lines := []string{title, fmt.Sprintf("Proposal %d", v.confirm), question, v.fixed[0], v.fixed[v.confirm]}
+	lines := []string{title, question, v.fixed[0], v.fixed[v.confirm]}
+	// Keep the two-row budget so all replacement warnings remain visible.
+	if i := v.confirm - 1; v.batch.Plans[i].Controls != nil {
+		lines[2], lines[3] = v.changes[i], proposalAmpSummary(v.presets[i].Rig.Blocks[0])
+	}
 	if losses := v.losses[v.confirm-1]; len(losses) > 0 {
 		lines = append(lines, "These settings will be lost")
 		row := losses[0]

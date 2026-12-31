@@ -34,6 +34,14 @@ func TestFactorAlignment(t *testing.T) {
 			t.Fatal("not aligned", r)
 		}
 	}
+	p.Rig.Drive2x = true
+	for i, factor := range []int{1, 2, 4} {
+		r, err := RenderRig(t.Context(), p, x, nil, factor, 120, 0)
+		if err != nil || r.Delay != rows[i].Delay+48 || !slices.Equal(r.Audio[0], before) || !slices.Equal(r.Audio[1], before) {
+			t.Fatal("Drive delay compensation", factor, r.Delay, err)
+		}
+	}
+	p.Rig.Drive2x = false
 	clear(x)
 	rows, err = CompareRig(p, x, nil, []int{1, 2})
 	if err != nil || rows[1].DifferenceDB != nil || rows[1].LUFS != nil {

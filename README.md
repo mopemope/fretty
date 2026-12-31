@@ -121,6 +121,7 @@ Start with the [command guide](docs/commands.md) to choose between silent editin
 | Set up a startup sound | [Configuration and Presets](docs/configuration.md#write-a-preset) · [Line controls for bypass and NAM](docs/commands.md#line-controls) |
 | Check model size and sample rate | [Offline NAM checks](docs/models.md#check-a-capture-offline) |
 | Try or keep a capture | [My Tones](docs/models.md) |
+| Plan for your instrument | [Register your guitar for MCP](docs/tone.md#my-guitar) · `fretty guitar set "Strat"` |
 | Learn from blind A/B choices | [Personal Tone Profile](docs/playing.md#personal-tone-profile) · `fretty profile show` |
 | Adjust a Rig while a dry take loops | [Open the DI editor](docs/playing.md#edit-a-rig-over-a-di-loop) and compare unsaved edits |
 | Compare saved Rigs on your playing | [`fretty recording compare` for offline measurements, reamp loops and blind A/B](docs/playing.md#reamp-a-di) · [Blind tournament](docs/playing.md#blind-rig-tournament) |
@@ -136,7 +137,7 @@ Start with the [command guide](docs/commands.md) to choose between silent editin
 | Switch sounds during a set | With a [live Rig and Library](docs/rig.md#files-and-playback), use **F6** for [Show](docs/performance.md), **F7–F9** for scenes and **Ctrl+←/→** for songs. |
 | Check or move a Show offline | [`fretty show check --all`](docs/performance.md#check-every-saved-reference) · [Transfer a Show and Rig slots](docs/performance.md#transfer-a-show) |
 | Compare amps on your own playing | [Select a private DI for MCP](docs/tone.md#compare-on-my-playing) |
-| Plan a tone with AI | [AI and MCP](docs/tone.md) · [OpenCode 日本語ガイド](docs/opencode-ja.md) |
+| Plan a tone with AI | [AI and MCP](docs/tone.md) · [Supported signal path and limits](docs/tone.md#what-a-tone-plan-can-reproduce) · [OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | Investigate performance or contribute | [Diagnostics and benchmarks](docs/bench.md) · [Architecture](docs/architecture.md) · [Contributing](CONTRIBUTING.md) |
 
 AI tools are optional. The default tools are silent and read-only. Model metadata may reach the host.

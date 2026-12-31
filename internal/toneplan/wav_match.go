@@ -10,6 +10,9 @@ import (
 )
 
 type wavRequest struct {
+	RenderSettings
+	FitAmp      bool       `json:"fit_amp,omitzero"`
+	Locked      Locks      `json:"locked,omitempty"`
 	Base        *PlanSpec  `json:"base"`
 	Bases       []PlanSpec `json:"bases"`
 	StartMS     int        `json:"start_ms"`
@@ -27,7 +30,7 @@ type WAVMatch struct {
 }
 
 func (q wavRequest) valid(dynamic, allowDI bool) bool {
-	if dynamic != (q.ReferenceID != nil) || dynamic && !recording.ValidSelectionID(*q.ReferenceID) ||
+	if !q.validFit(q.FitAmp) || dynamic != (q.ReferenceID != nil) || dynamic && !recording.ValidSelectionID(*q.ReferenceID) ||
 		q.SelectionID != nil && (!allowDI || !recording.ValidSelectionID(*q.SelectionID)) ||
 		q.Source != nil && *q.Source != "isolated_guitar" && *q.Source != "full_mix" ||
 		q.StartMS < 0 || q.StartMS > 29750 || q.EndMS != nil && (*q.EndMS > 30000 || *q.EndMS < q.StartMS+250) {
@@ -115,7 +118,7 @@ func (ref *Reference) MatchWAV(ctx context.Context, data []byte, allowDI bool) R
 		}
 		di, _ = analyzeDI(take)
 		di.ID = id
-		if di.Input.Clips != 0 {
+		if di.TruePeak >= 1 {
 			return Result{Version: 1, Code: "di_clipped", DI: di}
 		}
 		dry = take
@@ -166,27 +169,43 @@ func (ref Reference) compare(ctx context.Context, q wavRequest) Result {
 	if q.Source != nil {
 		ref.info.Source = *q.Source
 	}
-	_, c, err := catalog(ctx, "")
+	cfg, c, err := catalog(ctx, "")
 	if err != nil {
 		return Failure(err)
 	}
+	resolver := &Resolver{Catalog: c, autoNAMDBu: cfg.Audio.AutoNAMDBu}
+	search := func(base PlanSpec) Result {
+		return ref.search(ctx, resolver, matchRequest{RenderSettings: q.RenderSettings, Base: base, Locked: q.Locked, FitAmp: q.FitAmp})
+	}
 	if q.Base != nil {
-		return ref.search(ctx, c, *q.Base)
+		return search(*q.Base)
 	}
 	r := Result{Version: 1, Code: "ok", Reference: &ref.info, Hints: ref.hints()}
+	if _, ok := r.beginPlanMeasurement(q.RenderSettings, resolver.autoNAMDBu, q.Bases); !ok {
+		return Failure(Invalid)
+	}
+	var compared []PlanSpec
 	for i, base := range q.Bases {
-		fit := ref.search(ctx, c, base)
+		fit := search(base)
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
 		if fit.Code == "ok" {
 			r.Count++
+			if fit.EffectiveRender != nil && fit.EffectiveRender.PerPlanAmp {
+				r.reportPlanAmp()
+			}
+			compared = append(compared, fit.PlanResult.Plans...)
 		}
 		r.WAVMatches = append(r.WAVMatches, WAVMatch{i + 1, fit.Code, fit.Match, fit.PlanResult})
 	}
 	if r.Count == 0 {
 		r.Code = "no_comparable_audio"
 		r.Hints = append(r.Hints, "No usable matches. Check each candidate code, source and input level.")
+	}
+	// Even with locked IN, different base NAMs may use different trim modes.
+	if switchesAutoTrim(compared) {
+		r.Hints = append(r.Hints, AutoTrimHint)
 	}
 	// Stable ties preserve input order. Unusable candidates stay visible last.
 	slices.SortStableFunc(r.WAVMatches, func(a, b WAVMatch) int {

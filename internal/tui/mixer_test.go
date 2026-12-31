@@ -198,8 +198,17 @@ func TestLibraryMixerCheck(t *testing.T) {
 			t.Fatal(line)
 		}
 	}
+	sendLibrary(&p, 'b')
+	for _, want := range []string{"Mono dB", "1200–3000", "b Summary", "row 1/4"} {
+		if !strings.Contains(p.View().Content, want) {
+			t.Fatal(p.View().Content)
+		}
+	}
 	sendLibrary(&p, tea.KeyDown)
 	sendLibrary(&p, tea.KeyDown)
+	if !strings.Contains(p.View().Content, "row 3/4") || !strings.Contains(p.View().Content, "deepest") {
+		t.Fatal(p.View().Content)
+	}
 	sendLibrary(&p, tea.KeyEnter)
 	if b.draft.Preset.Rig.Mixer != nil || b.mixer.check != nil || !b.mixer.mix.Right.Invert {
 		t.Fatal("adoption must stay in editor")

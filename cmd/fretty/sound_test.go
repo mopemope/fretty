@@ -67,7 +67,7 @@ func TestRigSound(t *testing.T) {
 		t.Fatal(code, out.String())
 	}
 	t.Log(out.String())
-	for _, s := range []string{"No NAM ref", "Double Cab", "onset 24 samples", "Mix cancellation", "1000 Hz", "correlation +1.0000", "mono RMS", "chord", "Rest mean", "blocks OK"} {
+	for _, s := range []string{"No NAM ref", "Double Cab", "onset 24 samples", "Mix cancellation", "1000 Hz", "correlation +1.0000", "mono RMS", "Mono by band", "1200–3000 0.00", "chord", "Rest mean", "blocks OK"} {
 		if !strings.Contains(out.String(), s) {
 			t.Fatal(s)
 		}

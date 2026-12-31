@@ -3,6 +3,8 @@ package tui
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -614,6 +616,80 @@ func TestTonesAIDownload(t *testing.T) {
 	panelView(t, p, "unavailable")
 }
 
+func TestAINextPreAdjustedAmp(t *testing.T) {
+	p := aiPanel(t)
+	p.mute(false)
+	edit := p.controls.Settings()
+	edit.Blocks[0].AmpGain.DB = 2
+	if err := p.controls.UpdateEffects(edit); err != nil {
+		t.Fatal(err)
+	}
+	p.amp.AI.Presets[1].Rig.Blocks[0].AmpGain = edit.Blocks[0].AmpGain
+	sendLibrary(&p, 'w')
+	if !p.muted || p.amp.AI.Slot != 0 || p.confirm == nil {
+		t.Fatal("must confirm before replacing edited GAIN")
+	}
+}
+
+func TestAISavedAmpNarrow(t *testing.T) {
+	dir := stageAI(t)
+	c, err := library.ScanConfig(config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := toneplan.PlanSpec{Version: 5, Amp: toneplan.Search(c, toneplan.Query{}).Assets[0].Ref, Controls: &toneplan.AmpControls{GainDB: -12, LevelTrim: true, Presence: 6, Resonance: -6}}
+	base.Amp.Role = "amp_cab"
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if r := toneplan.Evaluate(c, []toneplan.PlanSpec{base}, true); r.Batch == "" {
+		t.Fatal(r.Code)
+	}
+	p := ampPanel(dir)
+	p.width, p.height = 38, 10
+	openAI(t, &p)
+	panelView(t, p, "PRES+6 RES-6")
+	p.amp.AI = p.chooser.ai
+	p.amp.AI.Slot = 0
+	panelView(t, p, "Loaded", "PRES+6 RES-6")
+	p.pendingAI = "new"
+	p.chooser.status = "edit_id ABCDEFGHIJKL · 30 min"
+	want := []string{"New AI set", "1 Full IN+0 Goff", "Selected Loaded", "edit_id ABCDEFGHIJKL", "GAIN-12 trim ON PRES+6 RES-6", "Enter Load muted"}
+	panelView(t, p, want...)
+	p.held.Input = 1
+	want = append(want, "CLIP PRE")
+	panelView(t, p, want...)
+	p.recorder = &testRecorder{}
+	p.take.Err = errors.New("full")
+	want = append(want, "WAV error")
+	panelView(t, p, want...)
+	p.chooser.aiSets.batches = append(p.chooser.aiSets.batches, toneplan.Batch{ID: "older"})
+	panelView(t, p, append(want, "[ ] 1/2", "x Clear")...)
+	p.noticeAI(aiNotice{revision: p.amp.aiRevision, ids: []string{"new", "older"}})
+	panelView(t, p, "New AI set", "Expired", "edit_id ABCDEFGHIJKL", "WAV error", "CLIP PRE", "[ ] Choose set", "F5 Refresh", "Esc Back")
+}
+
+func TestAINextAmpTone(t *testing.T) {
+	for _, tone := range []dsp.AmpTone{{Presence: -2}, {Resonance: 3}} {
+		p := aiPanel(t)
+		p.mute(false)
+		p.amp.AI.Presets[1].Rig.Blocks[0].AmpTone = tone
+		deliverAmp(t, &p, sendLibrary(&p, 'w'))
+		if !p.muted || p.amp.Next == nil || !p.amp.Next.Mono.Muted() || p.amp.Next.Mono.Settings().Blocks[0].AmpTone != tone {
+			t.Fatal("wrong amp tone on muted load", tone)
+		}
+	}
+}
+
+func TestAINextSavedAmp(t *testing.T) {
+	p := aiPanel(t)
+	p.mute(false)
+	target := p.amp.AI.Presets[1].Rig
+	target.Blocks[0].AmpGain = dsp.AmpGain{DB: 2, Compensate: true}
+	deliverAmp(t, &p, sendLibrary(&p, 'w'))
+	if !p.muted || p.amp.Next == nil || !p.amp.Next.Mono.Muted() || p.amp.Next.Preset.Rig.Blocks[0].AmpGain != target.Blocks[0].AmpGain {
+		t.Fatal("saved GAIN needs muted load")
+	}
+}
+
 func TestAINextMutedOnGateOrCombinedRise(t *testing.T) {
 	for _, gate := range []bool{true, false} {
 		p := aiPanel(t)
@@ -910,7 +986,9 @@ func TestTonesAIWithEffects(t *testing.T) {
 	}
 	ref := toneplan.Search(c, toneplan.Query{}).Assets[0].Ref
 	ref.Role = "amp_cab"
-	f := dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: 380, Feedback: .25, Mix: .18}}
+	f := dsp.FX{Delay: dsp.Delay{Enabled: true, TimeMS: 380, Feedback: .25, Mix: .18},
+		Drive:   dsp.Drive{Enabled: true, GainDB: 8, LevelDB: -9, Mix: 60, ToneHz: 4600, TightHz: 100},
+		Tremolo: dsp.Tremolo{Enabled: true, Rate: 4, Depth: 30, Shape: 20}}
 	plan := toneplan.PlanSpec{Version: 4, Amp: ref, FX: &toneplan.Effects{FX: f}}
 	if r := toneplan.Evaluate(c, []toneplan.PlanSpec{plan}, true); r.Batch == "" {
 		t.Fatal(r)
@@ -918,13 +996,88 @@ func TestTonesAIWithEffects(t *testing.T) {
 	p := ampPanel(dir)
 	p.width, p.height = 80, 24
 	openAI(t, &p)
-	panelView(t, p, "DLY 380ms", "Amp+Cab", "FB25.0%")
+	panelView(t, p, "DLY 380ms", "Amp+Cab", "FB25.0%", "HP100", "4.00Hz", "DRV", "TRM")
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
-	if p.amp.Next == nil || !p.muted || p.amp.Next.Mono.Settings().FX.Delay != f.Delay {
+	if p.amp.Next == nil || !p.muted || p.amp.Next.Mono.Settings().FX.WithDefaults() != f.WithDefaults() {
 		t.Fatal(p.View().Content)
 	}
 	desc := strings.Join(describePreset(p.amp.Next.Preset), " ")
 	if !strings.Contains(desc, "Digital Delay") || !strings.Contains(desc, "380ms") {
 		t.Fatal(desc)
+	}
+}
+
+func TestShareAI(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	p := aiPanel(t)
+	e := p.controls.Settings()
+	e.Master.Middle = 2
+	if err := p.controls.UpdateEffects(e); err != nil {
+		t.Fatal(err)
+	}
+	openAI(t, &p)
+	sendLibrary(&p, tea.KeyDown)
+	before := p.controls.Muted()
+	deliverAmp(t, &p, sendLibrary(&p, 'y'))
+	if !strings.Contains(p.chooser.status, "edit_id ") || p.controls.Settings() != e || p.controls.Muted() != before || p.amp.AI.Slot != 0 {
+		t.Fatal(p.chooser.status)
+	}
+	id := strings.Fields(p.chooser.status)[1]
+	if len(id) != 12 {
+		t.Fatal(id)
+	}
+	deliverAmp(t, &p, sendLibrary(&p, 'x'))
+	if p.chooser.status != "MCP edit cleared" {
+		t.Fatal(p.chooser.status)
+	}
+	p.input++
+	if cmd := sendLibrary(&p, 'y'); cmd != nil || !strings.Contains(p.chooser.status, "trims") {
+		t.Fatal(p.chooser.status)
+	}
+}
+
+func TestShareAIOrder(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	p := aiPanel(t)
+	openAI(t, &p)
+	deliverAmp(t, &p, sendLibrary(&p, 'y'))
+	late := sendLibrary(&p, 'y')
+	if late == nil {
+		t.Fatal(p.chooser.status)
+	}
+	sendLibrary(&p, tea.KeyEsc)
+	openAI(t, &p)
+	clearCmd := sendLibrary(&p, 'x')
+	if clearCmd == nil || sendLibrary(&p, 'y') != nil {
+		t.Fatal("a pending clear must take precedence")
+	}
+	deliverAmp(t, &p, clearCmd)
+	if msg := late(); msg != nil || p.chooser.status != "MCP edit cleared" {
+		t.Fatal(msg, p.chooser.status)
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "feedback", "selected.json")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	p.amp.Audio.AutoNAMDBu = new(6.)
+	e := p.controls.Settings()
+	e.Blocks[0].AmpGain.DB = 2
+	e.Blocks[0].AmpGain.Compensate = true
+	e.Blocks[0].AmpTone = dsp.AmpTone{Presence: -2, Resonance: 3}
+	want := toneplan.AmpControls{GainDB: 2, LevelTrim: true, Presence: -2, Resonance: 3}
+	for _, gain := range []int{0, -2} {
+		e.Blocks[0].InDB = gain
+		if err := p.controls.UpdateEffects(e); err != nil {
+			t.Fatal(err)
+		}
+		deliverAmp(t, &p, sendLibrary(&p, 'y'))
+		var snapshot struct {
+			ID   string
+			Plan toneplan.PlanSpec
+		}
+		data, err := os.ReadFile(filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "feedback", "selected.json"))
+		if err != nil || json.Unmarshal(data, &snapshot) != nil || len(snapshot.ID) != 12 || !strings.HasPrefix(p.chooser.status, "edit_id "+snapshot.ID+" ") ||
+			snapshot.Plan.Version != 5 || snapshot.Plan.Gain != gain || snapshot.Plan.Controls == nil || *snapshot.Plan.Controls != want {
+			t.Fatal("shared GAIN changed Auto NAM eligibility", err, p.chooser.status)
+		}
 	}
 }

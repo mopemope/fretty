@@ -22,7 +22,51 @@ type Adjustment struct {
 	Delta int    `json:"delta_db"`
 }
 
+func RefineFields() []string {
+	return []string{"bass_db", "middle_db", "treble_db", "amp_gain_db", "gate_threshold_db", "gain_db", "presence_db", "resonance_db"}
+}
+
+// Keep the public field names and range checks identical across
+// explicit refinement and feedback. amp_gain_db is the separate stage IN.
+func (c *AmpControls) knob(field string) (*int, int, string) {
+	switch field {
+	case "gain_db":
+		return &c.GainDB, dsp.MaxAmpGainDB, "Amp GAIN"
+	case "presence_db":
+		return &c.Presence, dsp.MaxAmpToneDB, "Presence"
+	case "resonance_db":
+		return &c.Resonance, dsp.MaxAmpToneDB, "Resonance"
+	}
+	return nil, 0, ""
+}
+
+// Each plan carries the final amp_controls so existing rendering, history
+// and handoff paths read the exact same settings. A neutral edit can drop
+// back to a custom v3/v4. Keep all earlier steps, including named EQ edits.
+func (s PlanSpec) withAdjustment(step Adjustment) (PlanSpec, error) {
+	s.Version = max(2, s.Version)
+	c := s.ampControls()
+	if value, limit, _ := c.knob(step.Field); value != nil {
+		*value += step.Delta
+		if *value < -limit || *value > limit {
+			return PlanSpec{}, outOfRange
+		}
+		s.Style, s.Variant = "", ""
+		s.Version, s.Controls = 5, &c
+		if c == (AmpControls{}) {
+			s.Version, s.Controls = 3, nil
+			if s.FX != nil {
+				s.Version = 4
+			}
+		}
+	}
+	s.Steps = append(slices.Clip(s.Steps), step)
+	s.Reason, s.Warnings = "", nil
+	return s, nil
+}
+
 type Refinement struct {
+	Locked Locks     `json:"locked,omitempty"`
 	Base   *PlanSpec `json:"base,omitempty"`
 	Batch  *string   `json:"batch,omitempty"`
 	Slot   *int      `json:"stage_slot,omitempty"`
@@ -33,15 +77,26 @@ type Refinement struct {
 // Refine keeps the selected plan as a control. Each variant forks from it,
 // never from the previous variant. Plan resolves every asset again.
 func Refine(c *library.Catalog, r Refinement) Result {
-	return r.variants(context.Background(), c, false)
+	return r.variants(context.Background(), &Resolver{Catalog: c}, false, false)
 }
 
-func (r Refinement) variants(ctx context.Context, c *library.Catalog, coordinated bool) Result {
+func (r Refinement) variants(ctx context.Context, resolver *Resolver, coordinated, autoNAM bool) Result {
 	if _, ok := shapes[r.Field]; ok != coordinated {
 		return Failure(Invalid)
 	}
 	if len(r.Deltas) < 1 || len(r.Deltas) > 2 || len(r.Deltas) == 2 && r.Deltas[0] == r.Deltas[1] {
 		return Failure(Invalid)
+	}
+	if !coordinated && !slices.Contains(RefineFields(), r.Field) {
+		return Failure(Invalid)
+	}
+	for _, d := range r.Deltas {
+		if d == 0 || d < -3 || d > 3 {
+			return Failure(Invalid)
+		}
+	}
+	if name := r.Locked.conflict(r.Field); name != "" {
+		return lockedControl(name)
 	}
 	var queue proposalSnapshot
 	base, err := queue.selectPlan(pick{Base: r.Base, Batch: r.Batch, Slot: r.Slot})
@@ -53,15 +108,17 @@ func (r Refinement) variants(ctx context.Context, c *library.Catalog, coordinate
 	}
 	specs := []PlanSpec{base}
 	for _, d := range r.Deltas {
-		next := base
-		if base.Version < 3 {
-			next.Version = 2
+		next, err := base.withAdjustment(Adjustment{r.Field, d})
+		if err != nil {
+			return Failure(err)
 		}
-		next.Steps = append(slices.Clip(base.Steps), Adjustment{r.Field, d})
-		next.Reason, next.Warnings = "", nil
 		specs = append(specs, next)
 	}
-	result, _ := (&Resolver{Catalog: c}).resolvePlans(ctx, specs)
+	result, presets := resolver.resolvePlans(ctx, specs)
+	if result.Code == "ok" && autoNAM {
+		opts := RenderSettings{AutoNAM: &autoNAM}.context(resolver.autoNAMDBu)
+		_, result = opts.checkShape(ctx, result, presets)
+	}
 	return result
 }
 
@@ -71,7 +128,7 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	m := dsp.Master{Bass: s.Bass, Middle: s.Middle, Treble: s.Treble}
 	gate := dsp.DefaultGate()
 	gain := s.Gain
-	if !s.validEffects() {
+	if !s.validAmpControls() || !s.validEffects() {
 		return m, gain, gate, "", Invalid
 	}
 	switch s.Version {
@@ -83,7 +140,7 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 		if len(s.Steps) == 0 || len(s.Steps) > MaxSteps {
 			return m, gain, gate, "", Invalid
 		}
-	case 3, 4:
+	case 3, 4, 5:
 		if !s.validVoice() || len(s.Steps) > MaxSteps {
 			return m, gain, gate, "", Invalid
 		}
@@ -102,6 +159,8 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	switch {
 	case s.Style != "":
 		reason = s.Style + " / " + s.Variant
+	case s.Version == 5:
+		reason = "独立アンプ設定"
 	case s.Version == 4:
 		reason = "Gain・EQ・Gate・FX の組み合わせ"
 	case s.Version == 3:
@@ -120,10 +179,25 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 	if !valid() {
 		return m, gain, gate, "", Unsupported
 	}
-	for _, step := range s.Steps {
+	// Unlike IN and EQ, saved amp controls already include their edits.
+	// Walk these steps backwards to validate every intermediate position.
+	amp := s.ampControls()
+	for i := len(s.Steps) - 1; i >= 0; i-- {
+		step := s.Steps[i]
 		if step.Delta == 0 || step.Delta < -3 || step.Delta > 3 {
 			return m, gain, gate, "", Invalid
 		}
+		if field, limit, _ := amp.knob(step.Field); field != nil {
+			if s.Version < 3 || s.Style != "" {
+				return m, gain, gate, "", Invalid
+			}
+			*field -= step.Delta
+			if *field < -limit || *field > limit {
+				return m, gain, gate, "", outOfRange
+			}
+		}
+	}
+	for _, step := range s.Steps {
 		var target *int
 		var label string
 		switch step.Field {
@@ -141,6 +215,10 @@ func (s PlanSpec) Settings() (dsp.Master, int, dsp.Gate, string, error) {
 		case "amp_gain_db":
 			target, label = &gain, "NAM 入力"
 		default:
+			if field, _, name := amp.knob(step.Field); field != nil {
+				target, label = field, name
+				break
+			}
 			v, ok := shapes[step.Field]
 			if !ok || step.Delta < 1 {
 				return m, gain, gate, "", Invalid
@@ -179,16 +257,18 @@ func validComparison(plans []PlanSpec) bool {
 	}
 	base := plans[0]
 	n := len(base.Steps)
-	version := max(2, base.Version)
 	var first Adjustment
 	for i, p := range plans[1:] {
-		if p.Version != version || !p.sameAssets(base) ||
-			p.effects() != base.effects() || p.Style != base.Style || p.Variant != base.Variant || p.GateDB != base.GateDB || p.Middle != base.Middle ||
-			p.Bass != base.Bass || p.Treble != base.Treble || p.Gain != base.Gain ||
-			len(p.Steps) != n+1 || !slices.Equal(p.Steps[:n], base.Steps) {
+		if len(p.Steps) != n+1 || !slices.Equal(p.Steps[:n], base.Steps) {
 			return false
 		}
 		edit := p.Steps[n]
+		want, err := base.withAdjustment(edit)
+		if err != nil || p.Version != want.Version || !p.sameAssets(want) ||
+			p.ampControls() != want.ampControls() || p.effects() != want.effects() || p.Style != want.Style || p.Variant != want.Variant || p.GateDB != want.GateDB || p.Middle != want.Middle ||
+			p.Bass != want.Bass || p.Treble != want.Treble || p.Gain != want.Gain {
+			return false
+		}
 		if i == 0 {
 			first = edit
 		} else if edit.Field != first.Field || edit.Delta == first.Delta {

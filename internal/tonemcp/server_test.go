@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -93,6 +94,11 @@ func TestBoundary(t *testing.T) {
 					if tool.Name != "tone_prepare" && tool.Name != "tone_stage" && (tool.Annotations["readOnlyHint"] != true || tool.Annotations["openWorldHint"] != false) {
 						t.Fatal(tool)
 					}
+					if tool.Name == "tone_guide" || tool.Name == "tone_prepare" {
+						if !reflect.DeepEqual(tool.Input["properties"].(object)["target"], r.Result.Tools[slices.Index(want, "tone_target")].Input) {
+							t.Fatal("missing target schema", tool.Name)
+						}
+					}
 					if tool.Name == "tone_guide" {
 						condition := object{"required": []any{"cab"}}
 						head := tool.Input["then"].(object)
@@ -111,6 +117,12 @@ func TestBoundary(t *testing.T) {
 						wantChoices := []any{
 							object{"required": []any{"base"}, "properties": object{"batch": false, "stage_slot": false}},
 							object{"required": []any{"batch", "stage_slot"}, "properties": object{"base": false}},
+						}
+						if tool.Name == "tone_feedback" {
+							for _, choice := range wantChoices {
+								choice.(object)["properties"].(object)["edit_id"] = false
+							}
+							wantChoices = append(wantChoices, object{"required": []any{"edit_id"}, "properties": object{"base": false, "batch": false, "stage_slot": false}})
 						}
 						if !reflect.DeepEqual(selector["oneOf"], wantChoices) {
 							t.Fatal(tool)
@@ -165,7 +177,7 @@ func TestLineLimit(t *testing.T) {
 }
 
 func TestShutdown(t *testing.T) {
-	testShutdown(t, "tone_stage", "evaluate")
+	testShutdown(t, "tone_stage", "stage")
 }
 
 func TestShutdownPrepare(t *testing.T)  { testShutdown(t, "tone_prepare", "prepare") }

@@ -134,13 +134,16 @@ func (r *aiResult) read(ctx context.Context, cfg config.Config, fullScale *float
 			}
 			if variant == "" {
 				variant = "Custom"
-				if spec.Version == 4 {
+				if spec.FX != nil {
 					variant = proposalFXLabel(preset.Rig)
 				}
 			}
 			gate := "off"
 			if preset.Rig.Gate.Enabled {
 				gate = fmt.Sprint(preset.Rig.Gate.Threshold)
+			}
+			if spec.Controls != nil {
+				variant = fmt.Sprintf("GAIN %+d trim %s PRES%+d RES%+d %s", amp.AmpGain.DB, on(amp.AmpGain.Compensate), amp.AmpTone.Presence, amp.AmpTone.Resonance, variant)
 			}
 			label = fmt.Sprintf("%d %s IN%+d EQ%+d/%+d/%+d G%s %s", i+1, variant, amp.InDB, m.Bass, m.Middle, m.Treble, gate, filepath.Base(amp.File))
 		}
@@ -280,6 +283,9 @@ func (p panel) aiKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	key := msg.Keystroke()
+	if (key == "y" || key == "x") && !msg.IsRepeat {
+		return p.shareAI(key == "x")
+	}
 	if key == "[" || key == "]" {
 		i := c.aiSets.index(c.aiBatch)
 		if i < 0 {
@@ -359,6 +365,11 @@ func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 	}
 }
 
+// Fit all four saved values on a 38-column screen, including the slot.
+func proposalAmpSummary(b dsp.Block) string {
+	return fmt.Sprintf("GAIN%+d trim %s PRES%+d RES%+d", b.AmpGain.DB, on(b.AmpGain.Compensate), b.AmpTone.Presence, b.AmpTone.Resonance)
+}
+
 // aiLines renders the AI tab below the tab strip.
 func (p panel) aiLines(lines []string, w int) []string {
 	c := p.chooser
@@ -376,20 +387,36 @@ func (p panel) aiLines(lines []string, w int) []string {
 	}
 	if c.ai == nil {
 		lines = append(lines, c.aiErr)
+		if c.status != "" {
+			lines = append(lines, c.status)
+		}
+		lines = append(lines, shareHelp)
 		if len(c.aiSets.batches) > 1 || len(c.aiSets.batches) == 1 && c.aiSets.index(c.aiBatch) < 0 {
-			lines = append(lines, "[ ] Choose set")
+			return append(lines, "[ ] Choose set  F5 Refresh  Esc Back")
 		}
 		return append(lines, "F5 Refresh  Esc Back")
 	}
-	if n := len(c.aiSets.batches); n > 1 {
-		lines = append(lines, fmt.Sprintf("Set %d/%d · [ Older  ] Newer", c.aiSets.index(c.aiBatch)+1, n))
-	} else {
-		lines = append(lines, "Only set · [ ] disabled")
-	}
-	footer := []string{"↑↓ Enter Load muted  F5 Refresh  Esc"}
+	// Reserve the selected row and one detail row even with both a
+	// recording error and a clipping warning. Compress navigation first.
+	n := len(c.aiSets.batches)
+	set := c.aiSets.index(c.aiBatch) + 1
+	footer := []string{shareHelp, "↑↓ Enter Load muted  F5 Refresh  Esc"}
 	if c.status != "" {
 		footer = append([]string{c.status}, footer...)
 	}
+	if p.pendingAI != "" && len(lines)+len(footer)+3 > p.height {
+		if n > 1 {
+			lines[len(lines)-1] += fmt.Sprintf("  [ ] %d/%d", set, n)
+		}
+	} else if n > 1 {
+		lines = append(lines, fmt.Sprintf("Set %d/%d · [ Older  ] Newer", set, n))
+	} else {
+		lines = append(lines, "Only set · [ ] disabled")
+	}
+	if len(lines)+len(footer)+2 > p.height {
+		footer = append(footer[:len(footer)-2], "Enter Load muted F5 y Share x Clear")
+	}
+	selectedLabel := c.ai.Labels[c.aiSlot-1]
 	if r := c.ai.Presets[c.aiSlot-1].Rig; r != nil && len(lines)+len(footer)+2 <= p.height {
 		role := "Amp+Cab"
 		if r.Blocks[0].Role == "amp_head" {
@@ -398,6 +425,24 @@ func (p panel) aiLines(lines []string, w int) []string {
 		gate := "off"
 		if r.Gate.Enabled {
 			gate = fmt.Sprint(r.Gate.Threshold)
+		}
+		// Keep the selected amp readable even when Selected/Loaded leaves
+		// too few columns for the full candidate label.
+		amp := r.Blocks[0]
+		detail := fmt.Sprintf("%s IN%+d dB Gate %s", role, amp.InDB, gate)
+		if w < 56 && (amp.AmpGain != (dsp.AmpGain{}) || amp.AmpTone != (dsp.AmpTone{})) {
+			summary := proposalAmpSummary(amp)
+			if len(lines)+len(footer)+3 <= p.height {
+				footer = append([]string{summary}, footer...)
+			} else {
+				// A set notice and a share status can leave just one detail row.
+				shortRole := "Full"
+				if amp.Role == "amp_head" {
+					shortRole = "Head"
+				}
+				selectedLabel = fmt.Sprintf("%d %s IN%+d G%s", c.aiSlot, shortRole, amp.InDB, gate)
+				detail = summary
+			}
 		}
 		fx := proposalFXDetails(r, w)
 		for _, b := range r.Blocks {
@@ -408,7 +453,6 @@ func (p panel) aiLines(lines []string, w int) []string {
 		if len(lines)+len(footer)+len(c.ai.Labels)+len(fx)+2 <= p.height {
 			footer = append(fx, footer...)
 		}
-		detail := fmt.Sprintf("%s IN%+d dB Gate %s", role, r.Blocks[0].InDB, gate)
 		if len(lines)+len(footer)+3 <= p.height {
 			footer = append([]string{detail, fmt.Sprintf("EQ %+d/%+d/%+d dB", r.Master.Bass, r.Master.Middle, r.Master.Treble)}, footer...)
 		} else {
@@ -418,14 +462,14 @@ func (p panel) aiLines(lines []string, w int) []string {
 	room := max(1, p.height-len(lines)-len(footer))
 	start := max(0, min(c.aiSlot-room, len(c.ai.Labels)-room))
 	for i := start; i < min(start+room, len(c.ai.Labels)); i++ {
-		prefix, mark := "  ", ""
+		prefix, mark, label := "  ", "", c.ai.Labels[i]
 		if i+1 == c.aiSlot {
-			prefix, mark = "› ", " Selected"
+			prefix, mark, label = "› ", " Selected", selectedLabel
 		}
 		if loaded := p.amp.AI; loaded != nil && loaded.Batch == c.aiBatch && loaded.Slot == i {
 			mark += " Loaded"
 		}
-		lines = append(lines, prefix+ansi.Truncate(cleanLabel(c.ai.Labels[i]), w-2-len(mark), "…")+mark)
+		lines = append(lines, prefix+ansi.Truncate(cleanLabel(label), w-2-len(mark), "…")+mark)
 	}
 	return append(lines, footer...)
 }
@@ -469,7 +513,7 @@ func sameAssets(a, b config.Preset) bool {
 
 func proposalFXDetails(r *dsp.Rig, width int) []string {
 	var lines []string
-	for _, page := range []int{delayPage, compressorPage, chorusPage} {
+	for _, page := range []int{drivePage, tremoloPage, delayPage, compressorPage, chorusPage} {
 		e := editor{page: page}
 		name := e.pageName()
 		if summary := e.presetSummary(r.FX, width-len(name)-1); summary != "" {
@@ -481,6 +525,12 @@ func proposalFXDetails(r *dsp.Rig, width int) []string {
 
 func proposalFXLabel(r *dsp.Rig) string {
 	var labels []string
+	if d := r.FX.Drive; d.Enabled {
+		labels = append(labels, fmt.Sprintf("DRV %ddB", d.GainDB))
+	}
+	if t := r.FX.Tremolo; t.Enabled {
+		labels = append(labels, fmt.Sprintf("TRM %d%%", t.Depth))
+	}
 	if d := r.FX.Delay; d.Enabled {
 		length := d.Sync
 		if length == "" {
@@ -502,10 +552,17 @@ func proposalFXLabel(r *dsp.Rig) string {
 	return strings.Join(labels, " ")
 }
 
+// AI plans always start with the amp. Check both the saved slot and
+// the current edited sound before allowing the IN/EQ shortcut.
+func sameAmpControls(a, b config.Preset) bool {
+	x, y := a.Rig.Blocks[0], b.Rig.Blocks[0]
+	return x.AmpGain == y.AmpGain && x.AmpTone == y.AmpTone
+}
+
 func liveRiseOK(current, target config.Preset) bool {
 	// The live shortcut changes only input and EQ. Reload muted for a
 	// different FX chain or room blend, even on the very same assets.
-	if current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
+	if !sameAmpControls(current, target) || current.Rig.FX.WithDefaults() != target.Rig.FX.WithDefaults() {
 		return false
 	}
 	for i, b := range target.Rig.Blocks {
@@ -545,7 +602,9 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 		return p, nil
 	}
 	target := ai.Presets[next]
-	live := sameAssets(current, target) && liveRiseOK(current, target)
+	// A manual edit can already equal the next preset. Still reload when
+	// the saved controls differ so the edit baseline follows the new slot.
+	live := sameAssets(current, target) && sameAmpControls(ai.Presets[ai.Slot], target) && liveRiseOK(current, target)
 	if !confirmed && p.ampUnsaved() {
 		// A live switch preserves gains, gate and the other stage settings.
 		v, b := p.controls.Settings(), p.baseline.edit

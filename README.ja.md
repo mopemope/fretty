@@ -129,13 +129,14 @@ pactl list sinks
 | Show を点検・移行する | `fretty show check --all` で未使用のシーンや Rig スロットも点検。移行先では [Show とスロットを別々に復元](docs/performance.md#transfer-a-show)します。 |
 | 練習を録音・再生する | 対応する実機入力の Amp でミュート解除後に **v** で録音、もう一度 **v** で停止。通常録音はリズム込みのステレオ出力で最長10分です。**Alt+V** で開始すると、ステレオ出力と加工前のモノラル入力（DI）を別々のファイルに最長30秒間同時録音できます。`fretty recording list` で一覧表示。[録音と再生](docs/playing.md#recording) |
 | ゲインや EQ を調整して保存する | [Amp の操作](docs/amp.md)・[今の音を Rig として保存](docs/amp.md#save-the-current-amp-sound-as-a-rig) |
+| 手持ちのギターに合わせて音を作る | [ギターの登録と MCP の設定](docs/opencode-ja.md#自分のギターを登録する)・`fretty guitar set "ストラト"` |
 | 音色の好みを記録する | [Personal Tone Profile](docs/opencode-ja.md#音色の好みを活かす)・音量を合わせた Blind A/B で **f** → **y**。`fretty profile show` で傾向を確認 |
 | 同じ演奏で音色を聴き比べる | **Shift+V** で加工前のギターを最大30秒録音し、**v** で停止。`fretty recording compare` で録音と Rig を選びます。[オフライン測定からブラインド試聴まで](docs/guide-ja.md#同じ演奏で音色を比べる) |
 | 目標音色に近づける | [Tone Matching](docs/opencode-ja.md#目標の音色に近づける) で EQ と Gain を提案。[参照 WAV](docs/opencode-ja.md#参照-wav-に近づける) も使えます。 |
 | 似た音の NAM を探す | オフラインまたはミュート中の [Library で F9](docs/rig.md#find-similar-nams) → Tab で目標を変更 → Enter で候補に移動。音色は切り替わりません。 |
 | Rig を整理する、フットスイッチで切り替える | [Rig Library](docs/rig.md)・[シーンとセットリスト](docs/performance.md)・[MIDI Learn](docs/midi.md) |
 | 自分の演奏で AI に相談する | [DI を選んでアンプと設定を比較](docs/opencode-ja.md#自分の演奏でアンプと設定を相談する) |
-| AI と音を探す・比較する | [AI と MCP](docs/tone.md)・[OpenCode 日本語ガイド](docs/opencode-ja.md) |
+| AI と音を探す・比較する | [AI と MCP](docs/tone.md)・[アンプ本体との違い](docs/opencode-ja.md#アンプ本体との違い)・[OpenCode 日本語ガイド](docs/opencode-ja.md) |
 | 不具合や性能を調べる | [診断・ベンチマーク](docs/bench.md)・[設計](docs/architecture.md)・[開発への参加](CONTRIBUTING.md) |
 
 `fretty doctor` で音声機器を開かずにビルド、設定、素材の場所、録音先を確認できます。機器の接続や実際の書き込みは確認しません。

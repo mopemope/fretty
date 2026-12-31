@@ -23,6 +23,10 @@ When available, the summary shows PulseAudio capture and playback buffer attribu
 
 For an approved diagnostic run in line mode only, `FRETTY_VARIABLE_CALLBACK=1` lets the backend deliver variable blocks without the fixed-size adapter. Compare against an otherwise identical run with the variable unset. Look for `input/variable` in compare, and check actual frame ranges and overruns. The request stays unchanged. Each callback has one timing observation and one output gate. Blocks above 2048 frames silence output and latch a buffer fault. The default, TUI, Library and riff modes keep fixed callbacks. Use the updated reader for reports with these optional fields.
 
+New line diagnostics include an optional v5 `frame_loads` table for both fixed and variable callbacks. Summary and compare group successful callbacks by their exact observed frame count and actual output mute state. Each row shows the sample count, p99 and maximum elapsed Go time as percentages of that block's duration at 48 kHz, and the number and percentage strictly over budget. Compare rows with the same size and state. No rows means the breakdown is unavailable.
+
+The p99 estimate uses upper bounds one percentage point apart through 100% and five points apart through 200%, capped at the observed maximum. Above that range it reports the maximum. Fewer than 100 observations also give the maximum. CPU times remain separate. A processing overrun alone does not establish an XRUN or measure round-trip latency.
+
 ### Reading a dropout
 
 For each retained marker in v5/v6, the summary lists candidate incidents on the same stream, nearest first. The window includes both endpoints and defaults to 2000 ms (1–60000 ms). A marker timestamps the key press. Histories that overlap can show the same incident more than once. Use the session tables for totals.

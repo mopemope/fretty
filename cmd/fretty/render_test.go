@@ -44,6 +44,17 @@ func TestRigRender(t *testing.T) {
 	if code := run(append(slices.Clone(args), rig), &msg, &msg); code != 0 || !strings.Contains(msg.String(), "Preview only") || !strings.Contains(msg.String(), "Tail +500 ms") || !strings.Contains(msg.String(), "full -6.02 dBTP") || !strings.Contains(msg.String(), "90 BPM") {
 		t.Fatal(code, msg.String())
 	}
+	// A 350 ms echo repeats beyond a quiet 2 s ending. Preview and
+	// comparison must both describe the actual probe interval.
+	delayed := bytes.Replace(files[rig], []byte(`"blocks"`), []byte(`"fx":{"delay":{"enabled":true,"time_ms":350,"feedback":0.95,"keep_dry":true,"mix":0.25}},"blocks"`), 1)
+	write(rig, delayed)
+	for _, sub := range []string{"render", "compare"} {
+		msg.Reset()
+		if code := run([]string{"rig", sub, "--dry", dry, "--tail-ms", "2000", rig}, &msg, &msg); code != 0 || !strings.Contains(msg.String(), "16800 frames") || !strings.Contains(msg.String(), "audio beyond render end") {
+			t.Fatal(code, msg.String())
+		}
+	}
+	write(rig, files[rig])
 	assertMissing := func() {
 		t.Helper()
 		if _, err := os.Lstat(out); !os.IsNotExist(err) {

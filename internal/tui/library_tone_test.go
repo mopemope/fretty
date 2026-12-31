@@ -483,6 +483,161 @@ func TestToneLossConfirmation(t *testing.T) {
 	}
 }
 
+func TestToneAmpGainLoss(t *testing.T) {
+	p, _ := tonePanel(t)
+	orig := p.browser.draft.Preset
+	old := dsp.AmpGain{DB: 4, Compensate: true, OtherDB: -2}
+	orig.Rig.Blocks[0].AmpGain = old
+	finishTone(t, &p, tea.KeyF4)
+	v := p.browser.paths.proposal
+	details := strings.Join(v.text, "\n")
+	if !strings.Contains(details, "Amp Gain +4 dB  Level trim ON") || !strings.Contains(details, "Other Gain -2 dB  Level trim OFF") {
+		t.Fatal(details)
+	}
+	for _, key := range []rune{'n', tea.KeyEsc} {
+		if p.browser.unsaved() || sendLibrary(&p, '1') != nil || v.confirm != 1 || !strings.Contains(p.View().Content, "Amp Gain A/B + trim") {
+			t.Fatal(p.View().Content)
+		}
+		sendLibrary(&p, key)
+		if v.confirm != 0 || p.browser.draft.Preset.Rig.Blocks[0].AmpGain != old {
+			t.Fatal("cancel lost gain")
+		}
+	}
+	sendLibrary(&p, '1')
+	finishTone(t, &p, 'y')
+	if p.browser.draft.Preset.Rig.Blocks[0].AmpGain != (dsp.AmpGain{}) {
+		t.Fatal("expected fresh amp")
+	}
+	sendLibrary(&p, 'u')
+	if p.browser.draft.Preset.Rig.Blocks[0].AmpGain != old {
+		t.Fatal("undo lost gain")
+	}
+}
+
+func TestToneAmpHandoff(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p, s := testLibrary(t)
+	amp := toneplan.Search(s.Catalog, toneplan.Query{}).Assets[0].Ref
+	amp.Role = "amp_cab"
+	plans := []toneplan.PlanSpec{
+		{Version: 5, Amp: amp, Controls: &toneplan.AmpControls{Presence: -2}},
+		{Version: 5, Amp: amp, Controls: &toneplan.AmpControls{GainDB: -12, LevelTrim: true, Presence: 6, Resonance: -6}},
+		{Version: 5, Amp: amp, Controls: &toneplan.AmpControls{Resonance: 1}},
+	}
+	r := toneplan.Evaluate(s.Catalog, plans, true)
+	if r.Batch == "" || len(r.Measurements) != 3 || r.Measurements[1].Slot != 2 {
+		t.Fatal(r.Code)
+	}
+	const summary = "GAIN-12 trim ON PRES+6 RES-6"
+	a := ampPanel(s.Dir)
+	openAI(t, &a)
+	sendLibrary(&a, tea.KeyDown)
+	panelView(t, a, summary)
+	deliverAmp(t, &a, sendLibrary(&a, tea.KeyEnter))
+	if a.amp.Next == nil || !a.amp.Next.Mono.Muted() || a.amp.AI.Batch != r.Batch || a.amp.AI.Slot != 1 {
+		t.Fatal("AI load")
+	}
+	loaded := a.amp.Next.Mono.Settings().Blocks[0]
+	if loaded.InDB != 0 || loaded.AmpGain != (dsp.AmpGain{DB: -12, Compensate: true}) || loaded.AmpTone != (dsp.AmpTone{Presence: 6, Resonance: -6}) {
+		t.Fatal(loaded)
+	}
+	sendLibrary(&p, 'i')
+	p.browser.draft.Preset.Rig.Blocks[0].AmpGain.OtherDB = 3
+	old := library.Clone(p.browser.draft.Preset)
+	finishTone(t, &p, tea.KeyF4)
+	panelView(t, p, "1 GAIN+0 trim OFF PRES-2 RES+0", "2 "+summary, "3 GAIN+0 trim OFF PRES+0 RES+1", "ΔIN", "ΔEQ")
+	sendLibrary(&p, '2')
+	panelView(t, p, summary, "ΔIN", "ΔEQ", "Amp Gain A/B + trim", "y Load all stages")
+	sendLibrary(&p, 'n')
+	if !reflect.DeepEqual(p.browser.draft.Preset, old) {
+		t.Fatal("cancel changed draft")
+	}
+	sendLibrary(&p, '2')
+	finishTone(t, &p, 'y')
+	block := p.browser.draft.Preset.Rig.Blocks[0]
+	if !p.muted || s.Next != nil || block.InDB != loaded.InDB || block.AmpGain != loaded.AmpGain || block.AmpTone != loaded.AmpTone {
+		t.Fatal("F4 differs from AI load", block)
+	}
+	if err := library.SaveAs(s.Dir, "handoff.json", p.browser.draft.Preset); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := config.LoadRig(filepath.Join(s.Dir, "handoff.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready, err := saved.Rig.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := ready.Settings().Blocks[0]
+	if restored.InDB != loaded.InDB || restored.AmpGain != loaded.AmpGain || restored.AmpTone != loaded.AmpTone {
+		t.Fatal("saved Rig differs from AI load", restored)
+	}
+	sendLibrary(&p, 'u')
+	if !reflect.DeepEqual(p.browser.draft.Preset, old) {
+		t.Fatal("undo lost alternate gain")
+	}
+}
+
+func TestToneAmpLossFields(t *testing.T) {
+	kept := config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{{Mix: 1, AmpTone: dsp.AmpTone{Presence: 2, Resonance: -1}, AmpGain: dsp.AmpGain{DB: 2, Compensate: true}}}}}
+	if lost := proposalLosses(kept, kept); len(lost) > 0 {
+		t.Fatal(lost)
+	}
+	for _, g := range []dsp.AmpGain{{DB: 1}, {Compensate: true}, {OtherDB: 1}, {OtherCompensate: true}, {}} {
+		base := config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{{Mix: 1}, {Mix: 1, AmpGain: g}}}}
+		losses := proposalLosses(base, config.Preset{Rig: &dsp.Rig{}})
+		if (len(losses) > 0) != (g != (dsp.AmpGain{})) {
+			t.Fatal(g, losses)
+		}
+	}
+	base := config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{{Kind: "nam", Mix: 1, Size: "smallest"}}}}
+	if got := proposalLosses(base, config.Preset{Rig: &dsp.Rig{}}); !reflect.DeepEqual(got, []string{"NAM size"}) {
+		t.Fatal(got)
+	}
+}
+
+func TestToneSmallestLoss(t *testing.T) {
+	p, _ := tonePanel(t)
+	p.browser.draft.Preset.Rig.Blocks[0].Size = "smallest"
+	finishTone(t, &p, tea.KeyF4)
+	v := p.browser.paths.proposal
+	if !strings.Contains(strings.Join(v.text, "\n"), "NAM size smallest") || sendLibrary(&p, '1') != nil || v.confirm != 1 || !strings.Contains(p.View().Content, "NAM size") {
+		t.Fatal(p.View().Content)
+	}
+	finishTone(t, &p, 'y')
+	if got := p.browser.draft.Preset.Rig.Blocks[0].Size; got != "" && got != "default" {
+		t.Fatal("expected default size", got)
+	}
+	sendLibrary(&p, 'u')
+	if p.browser.draft.Preset.Rig.Blocks[0].Size != "smallest" {
+		t.Fatal("undo lost NAM size")
+	}
+}
+
+func TestToneAmpLossCompact(t *testing.T) {
+	p, _ := tonePanel(t)
+	r := p.browser.draft.Preset.Rig
+	r.Gate.Enabled = true
+	r.Pitch.Semitones = 1
+	r.FX.Delay.Enabled = true
+	r.Master.DC = true
+	r.Mixer = &dsp.Mixer{}
+	b := &r.Blocks[0]
+	b.AmpTone.Presence = 1
+	b.AmpGain.OtherCompensate = true
+	b.Size = "smallest"
+	b.EQ.Bands[0].Enabled = true
+	b.Normalize, b.Bypass, b.Mix, b.OutDB = true, true, .5, -1
+	finishTone(t, &p, tea.KeyF4)
+	sendLibrary(&p, '1')
+	screen := p.View().Content
+	if strings.Count(screen, "\n") >= 10 || !strings.Contains(screen, "Amp Gain A/B + trim") || !strings.Contains(screen, "NAM size") || !strings.Contains(screen, "y Load all stages  n / Esc Back") {
+		t.Fatal(screen)
+	}
+}
+
 func TestToneSavedStageLoss(t *testing.T) {
 	p, _ := tonePanel(t)
 	p.browser.draft.Preset.Rig.Blocks[0].Mix = 0.5
@@ -528,5 +683,31 @@ func TestToneWorkersUseDetachedCatalog(t *testing.T) {
 	toggle(sendLibrary(&p, '2'))
 	if s.Entries[0].Favorite != favorite || p.browser.busy {
 		t.Fatal("favorite toggles or busy state lost", s.Entries[0].Favorite, p.browser.busy)
+	}
+}
+
+func TestToneAmpRefinementLabels(t *testing.T) {
+	for _, tc := range []struct{ field, label string }{
+		{"gain_db", "Amp GAIN"}, {"presence_db", "Presence"}, {"resonance_db", "Resonance"},
+	} {
+		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		p, s := testLibrary(t)
+		a := toneplan.Search(s.Catalog, toneplan.Query{}).Assets[0].Ref
+		a.Role = "amp_cab"
+		base := toneplan.PlanSpec{Version: 1, Amp: a}
+		r := toneplan.Refine(s.Catalog, toneplan.Refinement{Base: &base, Field: tc.field, Deltas: []int{1}})
+		if r.Count != 2 {
+			t.Fatal(tc, r.Code)
+		}
+		result := toneplan.Evaluate(s.Catalog, r.Plans, true)
+		if result.Batch == "" {
+			t.Fatal(result.Code)
+		}
+		sendLibrary(&p, 'i')
+		finishTone(t, &p, tea.KeyF4)
+		text := strings.Join(p.browser.paths.text, "\n")
+		if !strings.Contains(text, "2 "+tc.label+" +1 dB (now +1 dB)") || strings.Contains(text, "NAM input +1") {
+			t.Fatal(text)
+		}
 	}
 }

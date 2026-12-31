@@ -382,7 +382,7 @@ func TestShowTransitions(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := checkShowCLI(t, dir, 0, "--all", "--sound", "--transitions")
-	for _, part := range []string{"1 -> 2  Scene in place", "2 -> 3  Reload", "3 -> 4  Reload", "budget not measured", "warmup", "not switch latency"} {
+	for _, part := range []string{"1 -> 2  Scene in place", "2 -> 3  Reload", "3 -> 4  Reload", "Scene candidate", "Different chain or mixer", "budget not measured", "warmup", "not switch latency"} {
 		if !strings.Contains(out, part) {
 			t.Fatal(part, out)
 		}
@@ -390,13 +390,16 @@ func TestShowTransitions(t *testing.T) {
 	if strings.Contains(out, "4 -> 1") {
 		t.Fatal(out)
 	}
-	if out := checkShowCLI(t, dir, 0, "--transitions", "--probe", "--oversample", "1"); !strings.Contains(out, "1 -> 2  Scene in place") || strings.Contains(out, "budget not measured") {
+	if out := checkShowCLI(t, dir, 0, "--transitions", "--probe", "--oversample", "1"); !strings.Contains(out, "1 -> 2  Scene in place") || strings.Count(out, "Steady · 1x") != 3 || strings.Contains(out, "budget not measured") {
 		t.Fatal(out)
 	}
 	if err := os.Remove(b.Path); err != nil {
 		t.Fatal(err)
 	}
-	out = checkShowCLI(t, dir, 1, "--transitions", "--wrap")
+	out = checkShowCLI(t, dir, 1, "--transitions", "--wrap", "--probe")
+	if !strings.Contains(out, " -> unavailable") || !strings.Contains(out, "unavailable -> 1x") || strings.Contains(out, "0x") {
+		t.Fatal(out)
+	}
 	if !strings.Contains(out, "4 -> 1  Unavailable") || !strings.Contains(out, "3 -> 4  Unavailable") || !strings.Contains(out, "1 -> 2  Scene in place") {
 		t.Fatal(out)
 	}

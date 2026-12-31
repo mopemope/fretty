@@ -23,6 +23,7 @@ const recordingBlocked = "Stop recording and wait for save"
 // AmpPort belongs to one stopped-switch loop. Only the terminal event loop
 // publishes Next. Workers receive immutable arguments and return messages.
 type AmpPort struct {
+	shares                *shareOrder
 	DI                    *DILoop
 	tuner                 library.TunerPreferences
 	tones                 toneHistory

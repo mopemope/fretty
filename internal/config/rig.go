@@ -58,6 +58,7 @@ func LoadLibraryFile(path string, dirs AssetDirs) (Preset, error) {
 
 func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) {
 	var raw struct {
+		Drive2x bool             `json:"drive_2x"`
 		Memory  GainMemory       `json:"gain_memory"`
 		FX      dsp.FX           `json:"fx"`
 		Pitch   dsp.Pitch        `json:"pitch"`
@@ -127,7 +128,7 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 	if err := raw.FX.Validate(); err != nil {
 		return Preset{}, err
 	}
-	r := &dsp.Rig{FX: raw.FX, Pitch: raw.Pitch, Gate: raw.Gate, Master: raw.Master}
+	r := &dsp.Rig{Drive2x: raw.Drive2x, FX: raw.FX, Pitch: raw.Pitch, Gate: raw.Gate, Master: raw.Master}
 	if raw.Mixer != nil {
 		r.Mixer = new(dsp.DefaultMixer())
 		if err := json.Unmarshal(raw.Mixer, r.Mixer, json.RejectUnknownMembers(true)); err != nil {

@@ -2,6 +2,7 @@ package library
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -29,6 +30,36 @@ func fixture(t *testing.T) (string, config.Preset) {
 	}
 	return dir, config.Preset{Name: "test", OutputDB: -18, Rig: &dsp.Rig{Gate: dsp.DefaultGate(), Blocks: []dsp.Block{c.Entries[0].Block("amp")}}}
 }
+
+func TestPrepareAtFactor(t *testing.T) {
+	dir, p := fixture(t)
+	for _, factor := range []int{1, 2, 4} {
+		ready, err := PrepareAtFactor(p, 96, factor)
+		if err != nil || !ready.Mono.Muted() || ready.Mono.OversampleFactor() != factor || ready.Mono.DelayTempo() != 96 {
+			t.Fatal(factor, err)
+		}
+	}
+	if _, err := PrepareAtFactor(p, 96, 3); err == nil {
+		t.Fatal("accepted unsupported factor")
+	}
+	// A one-sample 48 kHz PCM impulse is a valid IR, but has no NAM to oversample.
+	wav, err := hex.DecodeString("524946462600000057415645666d7420100000000100010080bb000000770100020010006461746102000000ff7f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "cab.wav")
+	if err := os.WriteFile(path, wav, 0600); err != nil {
+		t.Fatal(err)
+	}
+	p.Rig.Blocks = []dsp.Block{{ID: "cab", Kind: "ir", Role: "cab", File: path, Mix: 1}}
+	if _, err := PrepareAtFactor(p, 120, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PrepareAtFactor(p, 120, 2); err == nil {
+		t.Fatal("silent fallback to 1x")
+	}
+}
+
 func TestCatalog(t *testing.T) {
 	dir, _ := fixture(t)
 	if err := os.Symlink(dir, filepath.Join(dir, "cycle")); err != nil {
@@ -429,7 +460,8 @@ func TestTOMLRigRoundTrip(t *testing.T) {
 	p.Rig.FX.Chorus.Enabled = true
 	p.Rig.FX.Chorus.Width = 70
 	p.Rig.FX.Tremolo = dsp.Tremolo{Enabled: true, Rate: 4.75, Depth: 65, Shape: 45}
-	p.Rig.FX.Drive = dsp.Drive{Enabled: true, GainDB: 18, ToneHz: 4500, LevelDB: -12, Mix: 75}
+	p.Rig.Drive2x = true
+	p.Rig.FX.Drive = dsp.Drive{TightHz: 120, Enabled: true, GainDB: 18, ToneHz: 4500, LevelDB: -12, Mix: 75}
 	p.Rig.Master.Bass = 2
 	p.Rig.Gate.Enabled = true
 	p.Rig.Mixer = new(dsp.DefaultMixer())

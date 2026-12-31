@@ -27,6 +27,10 @@ const usage = `Usage:
   fretty help [COMMAND [SUBCOMMAND]] | -h | --help
   fretty version
   fretty doctor [--file PATH]
+  fretty guitar set NAME [--pickup single|humbucker|p90] [--position neck|middle|bridge] [--output low|normal|high] [--tone bright|balanced|dark]
+  fretty guitar list|off
+  fretty guitar use NAME
+  fretty guitar remove NAME --yes
   fretty profile show [--json]
   fretty profile undo
   fretty profile clear --yes
@@ -42,7 +46,7 @@ const usage = `Usage:
   fretty config validate [--file PATH]  (defaults to XDG fretty/config.toml)
   fretty config validate --playback [--file PATH]  (also check device names and input channel)
   fretty config paths [--file PATH]  (show config and resolved paths)
-  fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV | --allow-reference]
+  fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--allow-guitar] [--reference WAV | --allow-reference]
   fretty tone target|recommend|guide|search|similar|match|plan|fx|refine|shape|history|compare|feedback --json  (read JSON from stdin)
   fretty tone song_find|song_load|song_save|song_delete --json
   fretty tone select-reference WAV
@@ -104,7 +108,7 @@ func printCommandHelp(args []string, out io.Writer) bool {
 	topic := args[0]
 	sub := ""
 	switch topic {
-	case "profile", "recording", "diagnostics", "config", "library", "show", "rig", "model", "tone":
+	case "guitar", "profile", "recording", "diagnostics", "config", "library", "show", "rig", "model", "tone":
 		if len(args) > 1 && !strings.HasPrefix(args[1], "-") {
 			sub = args[1]
 		}
@@ -140,6 +144,9 @@ func printCommandHelp(args []string, out io.Writer) bool {
 func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io.Writer, bool, string, *dsp.Mono) error) int {
 	if printCommandHelp(args, stdout) {
 		return 0
+	}
+	if len(args) > 0 && args[0] == "guitar" {
+		return runGuitar(args[1:], stdout, stderr)
 	}
 	if len(args) > 0 && args[0] == "profile" {
 		return runProfile(args[1:], stdout, stderr)
@@ -235,6 +242,8 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 				reference = args[i]
 			case flag == "--allow-di" && !opts.DI:
 				opts.DI = true
+			case flag == "--allow-guitar" && !opts.Guitar:
+				opts.Guitar = true
 			case flag == "--allow-profile" && !opts.Profile:
 				opts.Profile = true
 			case flag == "--allow-songs" && !opts.Songs:
@@ -246,7 +255,7 @@ func runCLI(args []string, stdout, stderr io.Writer, play func(config.Config, io
 			}
 		}
 		if !valid {
-			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--reference WAV | --allow-reference]")
+			fmt.Fprintln(stderr, "fretty mcp --stdio [--allow-stage] [--allow-songs] [--allow-di] [--allow-profile] [--allow-guitar] [--reference WAV | --allow-reference]")
 			return 2
 		}
 		if reference != "" {

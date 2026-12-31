@@ -152,6 +152,19 @@ func (e editor) fxParameter(f *dsp.FX, d int) string {
 			return fmt.Sprintf("Tone  %d Hz", a.ToneHz)
 		case 3:
 			return adjust("Level", &a.LevelDB, 1, " dB")
+		case 5:
+			if d > 0 {
+				a.TightHz = min(180, max(60, a.TightHz+d*10))
+			} else if d < 0 {
+				a.TightHz += d * 10
+				if a.TightHz < 60 {
+					a.TightHz = 0
+				}
+			}
+			if a.TightHz == 0 {
+				return "Tight  OFF"
+			}
+			return fmt.Sprintf("Tight  %d Hz", a.TightHz)
 		default:
 			return adjust("Mix", &a.Mix, 1, "%")
 		}

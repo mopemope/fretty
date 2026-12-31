@@ -48,7 +48,7 @@ func checkSound(w io.Writer, p config.Preset, m *dsp.Mono) error {
 			fmt.Fprintln(w)
 		}
 	}
-	v := toneplan.MeasureRig(context.Background(), m)
+	v, bands := toneplan.MeasureRigBands(context.Background(), m)
 	if v.Code != "ok" && v.Code != "silent" {
 		return fmt.Errorf("Rig measurement failed (%s)", v.Code)
 	}
@@ -63,6 +63,14 @@ func checkSound(w io.Writer, p config.Preset, m *dsp.Mono) error {
 		fmt.Fprintf(w, " (%+.2f dB)", *db)
 	}
 	fmt.Fprintln(w)
+	fmt.Fprint(w, "Mono by band (Hz / dB)")
+	for _, b := range bands {
+		fmt.Fprintf(w, " · %d–%d %s", b.Low, b.High, metric(b.DB))
+	}
+	fmt.Fprintln(w)
+	if i := bands.Deepest(); i >= 0 && *bands[i].DB <= -.005 {
+		fmt.Fprintf(w, "Deepest mono loss %d–%d Hz · %s dB\n", bands[i].Low, bands[i].High, metric(bands[i].DB))
+	}
 	fmt.Fprintln(w, "RMS          first 50ms   last 50ms         low         mid        high")
 	for _, s := range v.Sections {
 		fmt.Fprintf(w, "%-11s %11.4g %11.4g %11.4g %11.4g %11.4g\n", s.Name, s.First, s.Last, s.Bands[0], s.Bands[1], s.Bands[2])

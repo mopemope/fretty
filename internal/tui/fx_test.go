@@ -474,3 +474,28 @@ func TestSmoothNamedPreset(t *testing.T) {
 	p.fxMenu.bank.Names[0].Compressor = strings.Repeat("夕", 30)
 	panelView(t, p, "… Smooth")
 }
+
+func TestDriveQualityControls(t *testing.T) {
+	p := dirtyAmp(t)
+	showKeys(&p, 'm', tea.KeyF5, '4', tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyDown, tea.KeyRight)
+	if h := p.controls.Settings().FX.Drive.TightHz; h != 60 {
+		t.Fatal("Tight", h)
+	}
+	if p.applyNumber("59", 0) == "" || p.applyNumber("180", 0) != "" || p.controls.Settings().FX.Drive.TightHz != 180 {
+		t.Fatal("Tight numeric range")
+	}
+	showKeys(&p, tea.KeyHome)
+	if p.controls.Settings().FX.Drive.TightHz != 0 {
+		t.Fatal("Tight off")
+	}
+	p, _ = testLibrary(t)
+	sendLibrary(&p, 'i')
+	sendLibrary(&p, 'J')
+	if !p.browser.draft.Preset.Rig.Drive2x || p.controls.DriveDelay() != 0 {
+		t.Fatal("draft quality")
+	}
+	sendLibrary(&p, 'u')
+	if p.browser.draft.Preset.Rig.Drive2x {
+		t.Fatal("undo")
+	}
+}

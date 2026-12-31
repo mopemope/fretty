@@ -27,14 +27,11 @@ func (f *Effects) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &groups); err != nil {
 		return err
 	}
-	// Keep this version's allowlist aligned with the advertised MCP schema.
-	if _, ok := groups["tremolo"]; ok {
-		return Invalid
-	}
-	if _, ok := groups["drive"]; ok {
-		return Invalid
-	}
-	if (groups["delay"] != nil && (!v.Delay.Enabled || groups["delay"]["sync"] == "")) ||
+	// The DSP accepts zero for gain, level and depth. Check presence
+	// separately so missing fields cannot silently change a replacement.
+	if (groups["drive"] != nil && (!v.Drive.Enabled || groups["drive"]["gain_db"] == nil || groups["drive"]["level_db"] == nil)) ||
+		(groups["tremolo"] != nil && !v.Tremolo.Enabled) ||
+		(groups["delay"] != nil && (!v.Delay.Enabled || groups["delay"]["sync"] == "")) ||
 		(groups["compressor"] != nil && (!v.Compressor.Enabled || groups["compressor"]["threshold_db"] == nil)) ||
 		(groups["chorus"] != nil && (!v.Chorus.Enabled || groups["chorus"]["depth_percent"] == nil)) ||
 		(groups["room"] != nil && v.Room.Role == "") {
@@ -59,11 +56,17 @@ func (s PlanSpec) effects() Effects {
 }
 
 func (s PlanSpec) validEffects() bool {
-	if s.Version != 4 {
+	if s.Version != 4 && (s.Version != 5 || s.FX == nil) {
 		return s.FX == nil
 	}
 	f := s.effects()
-	if f == (Effects{}) || f.FX.Validate() != nil || f.Drive != (dsp.Drive{}) || f.Tremolo != (dsp.Tremolo{}) || s.Style != "" || s.Variant != "" {
+	if f == (Effects{}) || f.FX.Validate() != nil || s.Style != "" || s.Variant != "" {
+		return false
+	}
+	if d := f.Drive; d != (dsp.Drive{}) && (!d.Enabled || d.Mix == 0) {
+		return false
+	}
+	if t := f.Tremolo; t != (dsp.Tremolo{}) && (!t.Enabled || t.Depth == 0) {
 		return false
 	}
 	if c := f.Compressor; c != (dsp.Compressor{}) && !c.Enabled {
@@ -86,12 +89,16 @@ func (v ToneSettings) snapshot(p PlanSpec) PlanSpec {
 	if v.FX != (Effects{}) {
 		s.Version, s.FX = 4, new(v.FX)
 	}
+	if v.Controls != (AmpControls{}) {
+		s.Version, s.Controls = 5, new(v.Controls)
+	}
 	return s
 }
 
 // Explicit variants replace all FX. A target changes only the suggested
 // groups. Both modes compare against a snapshot of the original.
 type fxRequest struct {
+	Locked Locks `json:"locked,omitempty"`
 	pick
 	Variants []Effects `json:"variants"`
 	Target   *Target   `json:"target"`
@@ -127,6 +134,7 @@ func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
 	if err != nil {
 		return Failure(err)
 	}
+	blocked := ""
 	if q.Target != nil {
 		t := *q.Target
 		t.defaults()
@@ -134,7 +142,14 @@ func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
 		if s == nil {
 			return Result{Version: 1, Code: "no_fx_suggestion", Hints: []string{hint}}
 		}
-		if s.RoomRole != "" && q.Room == nil {
+		if s.RoomRole != "" && q.Locked.conflict("room") != "" {
+			room := v.FX.Room
+			if q.Room != nil && *q.Room != (Ref{ID: room.ID, SHA: room.SHA, Role: room.Role}) {
+				return lockedControl("room")
+			}
+			q.Room = nil
+			blocked = "room"
+		} else if s.RoomRole != "" && q.Room == nil {
 			return Result{Version: 1, Code: "room_required", Hints: []string{"Confirm a local " + s.RoomRole + " IR and pass its id, sha256 and role as room."}}
 		}
 		if q.Room != nil && q.Room.Role != s.RoomRole {
@@ -145,6 +160,12 @@ func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
 	specs := []PlanSpec{v.snapshot(base)}
 	seen := map[Effects]bool{v.FX: true}
 	for _, f := range q.Variants {
+		if name := q.Locked.preserve(specs[0].effects(), &f); name != "" {
+			if q.Target == nil {
+				return lockedControl(name)
+			}
+			blocked = name
+		}
 		if seen[f] {
 			if q.Target != nil {
 				continue
@@ -154,6 +175,9 @@ func (q fxRequest) plans(ctx context.Context, c *library.Catalog) Result {
 		seen[f] = true
 		v.FX = f
 		specs = append(specs, v.snapshot(base))
+	}
+	if len(specs) == 1 && blocked != "" {
+		return lockedControl(blocked)
 	}
 	r, _ := (&Resolver{Catalog: c}).resolvePlans(ctx, specs)
 	return r

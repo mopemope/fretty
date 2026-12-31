@@ -13,7 +13,6 @@ import (
 type Comparison struct {
 	Measurement
 	Factor, Delay int
-	Tail          *Tail
 	DifferenceDB  *float64
 	bands         [3]float64
 }
@@ -27,12 +26,21 @@ func CompareRig(p config.Preset, dry []float32, device *float64, factors []int) 
 }
 
 func CompareRigAtTempo(p config.Preset, dry []float32, device *float64, factors []int, bpm int) ([]Comparison, error) {
-	return CompareRigWithTail(p, dry, device, factors, bpm, 0)
+	// Show checks only consume measurements inside the DI.
+	return compareRig(p, dry, device, factors, bpm, 0, false)
 }
 
 // CompareRigWithTail keeps matching and factor differences on the original
 // DI interval. Later echoes are measured separately, even after a pause.
 func CompareRigWithTail(p config.Preset, dry []float32, device *float64, factors []int, bpm, tailMS int) ([]Comparison, error) {
+	return compareRig(p, dry, device, factors, bpm, tailMS, true)
+}
+
+func compareRig(p config.Preset, dry []float32, device *float64, factors []int, bpm, tailMS int, probe bool) ([]Comparison, error) {
+	measure := measureRender
+	if probe {
+		measure = renderWithProbe
+	}
 	if bpm < dsp.MinBPM || bpm > dsp.MaxBPM {
 		return nil, fmt.Errorf("Invalid comparison tempo")
 	}
@@ -54,7 +62,7 @@ func CompareRigWithTail(p config.Preset, dry []float32, device *float64, factors
 			}
 			return nil, fmt.Errorf("Cannot use %dx without a NAM", factor)
 		}
-		render, err := measureRender(context.Background(), m, p, dry, device, bpm, tailMS)
+		render, err := measure(context.Background(), m, p, dry, device, bpm, tailMS)
 		if err != nil {
 			return nil, fmt.Errorf("%dx: %w", factor, err)
 		}
@@ -172,7 +180,7 @@ func renderPinnedLoop(ctx context.Context, p config.Preset, dry []float32, devic
 	if !(row.TruePeak > 0 && row.TruePeak <= math.MaxFloat64) {
 		return stereo{}, row, fmt.Errorf("Silent or invalid Rig output")
 	}
-	row.Factor = 1
+	row.Factor, row.Delay = 1, m.OversampleDelay()
 	return out, row, nil
 }
 

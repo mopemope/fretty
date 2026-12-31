@@ -57,6 +57,29 @@ func TestRoomTail(t *testing.T) {
 	}
 }
 
+func TestRoomMutedTail(t *testing.T) {
+	const n = 96000
+	m := prepared(t, roomRig(t, n, 1))
+	m.SetMuted(false)
+	l, r := make([]float32, n+1024), make([]float32, n+1024)
+	l[0] = .5
+	if ok, muted := m.ProcessStereoGeneration(l[:1729], r[:1729], l[:1729], m.Generation()); !ok || muted {
+		t.Fatal("input")
+	}
+	for _, mute := range []bool{true, false} {
+		m.SetMuted(mute)
+		clear(l)
+		clear(r)
+		end := len(l)
+		if mute {
+			end = 17
+		}
+		if ok, muted := m.ProcessStereoGeneration(l[:end], r[:end], l[:end], m.Generation()); !ok || muted != mute || slices.ContainsFunc(l, nonzero) || slices.ContainsFunc(r, nonzero) {
+			t.Fatal("stale room output", mute)
+		}
+	}
+}
+
 func TestRoomFault(t *testing.T) {
 	m := prepared(t, roomRig(t, 4097, math.MaxFloat32))
 	m.SetMuted(false)

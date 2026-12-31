@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"golang.org/x/sys/unix"
 )
 
 func startMIDI(ctx context.Context, path string, send func(tea.Msg)) func() {
@@ -36,29 +37,57 @@ func lostMIDI(ctx context.Context, send func(tea.Msg)) {
 	}
 }
 
-// Bound both the input work per tick and shutdown latency on idle devices.
+// Wake on input. Bound bursts without dropping switch edges, pedal
+// crossings or program changes. Keep the idle cancellation check at 5 ms.
 func readMIDI(ctx context.Context, fd int, send func(tea.Msg)) {
-	tick := time.NewTicker(5 * time.Millisecond)
-	defer tick.Stop()
+	const window = 5 * time.Millisecond
+	const burst = 256
 	var parser midiParser
 	var buf [64]byte
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			n, err := syscall.Read(fd, buf[:])
-			if err == syscall.EAGAIN || err == syscall.EINTR {
-				continue
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	var deadline time.Time
+	var used int
+	for ctx.Err() == nil {
+		if used == burst {
+			if wait := time.Until(deadline); wait > 0 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
+				}
 			}
-			if err != nil || n <= 0 {
-				lostMIDI(ctx, send)
+		}
+		ready, err := unix.Poll(fds, 5)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err != nil || fds[0].Revents&unix.POLLNVAL != 0 {
+			lostMIDI(ctx, send)
+			return
+		}
+		if ready == 0 {
+			continue
+		}
+		now := time.Now()
+		if !now.Before(deadline) {
+			used, deadline = 0, now.Add(window)
+		}
+		// Drain buffered input before reporting a simultaneous hangup.
+		n, err := syscall.Read(fd, buf[:min(len(buf), burst-used)])
+		if err == syscall.EINTR || err == syscall.EAGAIN && fds[0].Revents&(unix.POLLERR|unix.POLLHUP) == 0 {
+			continue
+		}
+		if err != nil || n <= 0 {
+			lostMIDI(ctx, send)
+			return
+		}
+		used += n
+		for _, v := range buf[:n] {
+			if ctx.Err() != nil {
 				return
 			}
-			for _, v := range buf[:n] {
-				if e, ok := parser.feed(v); ok && ctx.Err() == nil {
-					send(e)
-				}
+			if e, ok := parser.feed(v); ok {
+				send(e)
 			}
 		}
 	}

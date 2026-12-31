@@ -54,6 +54,9 @@ func TestEvaluate(t *testing.T) {
 		t.Fatal(r)
 	}
 	a := r.Measurements
+	if a[0].IdenticalTo != 0 || a[1].IdenticalTo != 0 || a[2].IdenticalTo != 1 {
+		t.Fatal("expected only the last render to duplicate the first")
+	}
 	if a[0].LUFS == nil || a[0].TruePeak < max(a[0].Left.Peak, a[0].Right.Peak) {
 		t.Fatal("missing offline levels")
 	}
@@ -261,6 +264,17 @@ func TestStageSkipsSilentAndFailed(t *testing.T) {
 		a.Role = "amp_cab"
 		specs = append(specs, PlanSpec{Version: 1, Amp: a.Ref})
 	}
+	// Direction checks must leave output probe failures on individual rows.
+	resolver := &Resolver{Catalog: c, autoNAMDBu: new(0.0)}
+	shape := Refinement{Base: &specs[1], Field: "cleaner", Deltas: []int{1}}
+	group := shape.variants(t.Context(), resolver, true, true)
+	if group.Count != 2 {
+		t.Fatal(group.Code)
+	}
+	check := resolver.evaluateWith(t.Context(), group.Plans, RenderSettings{AutoNAM: new(true)})
+	if check.Code != "no_comparable_audio" || len(check.Measurements) != 2 || check.Measurements[0].Code != "prepare_failed" {
+		t.Fatal(check.Code, check.Measurements)
+	}
 	r := Evaluate(c, specs, true)
 	if r.Code != "ok" || len(r.Measurements) != 3 {
 		t.Fatal(r)
@@ -433,5 +447,50 @@ func TestConcurrentMeasurements(t *testing.T) {
 	a, b := <-results, <-results
 	if a.Code != "ok" || !reflect.DeepEqual(a, b) || !reflect.DeepEqual(evaluationRiff(), want) {
 		t.Fatal("independent renders must preserve the shared phrase")
+	}
+}
+
+func TestStageRejectsConstantOutput(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	dir := t.TempDir()
+	const model = `{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":true},"weights":[0,0.25]}`
+	if err := os.WriteFile(filepath.Join(dir, "dc.nam"), []byte(model), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	amp := Search(c, Query{}).Assets[0].Ref
+	amp.Role = "amp_cab"
+	r := Evaluate(c, []PlanSpec{{Version: 1, Amp: amp}}, true)
+	if len(r.Measurements) != 1 || r.Measurements[0].Left.Peak == 0 || r.Measurements[0].Code != "silent" || r.Code != "no_comparable_audio" || r.Batch != "" {
+		t.Fatal(r.Code, r.Measurements, r.Batch)
+	}
+	// A shared edit must retain the diagnostic without exposing a plan
+	// for saving or staging when there is no comparable audio.
+	guideModelDir(t, dir)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	id, err := ShareEdit(PlanSpec{Version: 1, Amp: amp}, dsp.Edit{}, dsp.Edit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = Execute(t.Context(), "evaluate", []byte(`{"edit_id":"`+id+`"}`))
+	if r.Code != "no_comparable_audio" || len(r.Measurements) != 1 || r.Measurements[0].Code != "silent" || r.PlanResult != nil || len(r.Plans) != 0 || LatestBatchID() != "" {
+		t.Fatal(r.Code, r.Measurements, r.PlanResult)
+	}
+}
+
+func TestMeasureRigCaptureAndBands(t *testing.T) {
+	dry := evaluationRiff()
+	capture := stereo{make([]float32, len(dry)), make([]float32, len(dry))}
+	var meter dsp.MonoMeter
+	got := measureRig(t.Context(), new(dsp.Mono), capture, &meter)
+	want := MeasureRig(t.Context(), new(dsp.Mono))
+	if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(capture[0], dry) || !reflect.DeepEqual(capture[1], dry) {
+		t.Fatal("capture or bands changed the original measurement")
+	}
+	if b := meter.Finish(); b.Deepest() < 0 || *b[b.Deepest()].DB != 0 {
+		t.Fatal("mono reference")
 	}
 }

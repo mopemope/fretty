@@ -14,7 +14,15 @@ import (
 	"github.com/mopemope/fretty/internal/toneplan"
 )
 
-func printTail(w io.Writer, tail *toneplan.Tail, ms int) {
+func printTail(w io.Writer, row toneplan.Comparison, ms int) {
+	if row.ProbeFrames > 0 {
+		warning := ""
+		if row.BeyondPeak >= .001 {
+			warning = " · audio beyond render end, check for cut repeats"
+		}
+		fmt.Fprintf(w, "  Beyond +%d ms · next %.2f ms (%d frames) · %.2f dBFS%s\n", ms, float64(row.ProbeFrames)/48, row.ProbeFrames, 20*math.Log10(row.BeyondPeak), warning)
+	}
+	tail := row.Tail
 	if tail == nil {
 		return
 	}
@@ -56,7 +64,7 @@ func renderWAV(w io.Writer, cfg config.Config, dryPath, rigPath, output string, 
 		}
 	}
 	fmt.Fprintf(&report, "DI %d frames · %s LUFS · %.2f dBTP · clips L/R %d/%d\n", len(dry), metric(r.LUFS), 20*math.Log10(r.TruePeak), r.Left.Clips, r.Right.Clips)
-	printTail(&report, r.Tail, tailMS)
+	printTail(&report, r.Comparison, tailMS)
 	if _, err := report.WriteTo(w); err != nil {
 		return err
 	}

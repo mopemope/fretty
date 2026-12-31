@@ -55,11 +55,11 @@ Press **s** to save the current display and bindings, **Esc** to cancel, or **0*
 
 ## Amp GAIN
 
-Press **2 GAIN** on Amp and adjust with ←/→ in 1 dB steps from −12 to +12 dB. Try +2 dB for more drive or −2 dB for a cleaner sound. The response depends on the capture. GAIN starts at 0 dB. Press `0` to reset it. When live, press twice within two seconds to reset a negative gain. Use ↑ or ↓ to return to INPUT or OUTPUT.
+Press **2 GAIN** on Amp and adjust with ←/→ in 1 dB steps from −12 to +12 dB. Try +2 dB for more drive or −2 dB for a cleaner sound. The response depends on the capture. GAIN defaults to 0 dB. A [v5 tone plan](tone.md#save-amp-controls-in-the-plan) can set the active GAIN and Level trim. Press `0` to reset it. When live, press twice within two seconds to reset a negative gain. Use ↑ or ↓ to return to INPUT or OUTPUT.
 
 GAIN changes the signal entering the selected amp NAM. It leaves upstream pedals, the Gate detector, stage IN and automatic input calibration alone. With several amps, press `2` again to cycle through them. The number after GAIN identifies the stage. An unclassified NAM counts as an amp. The knob has no audible effect on a bypassed stage or at 0% Mix.
 
-**Enter** toggles level trim while GAIN is selected. It starts off. When enabled, the ↕ marker appears and the wet signal gets half the opposite adjustment after the NAM. For example, +4 dB of GAIN applies −2 dB of trim. This can reduce volume changes, but loudness still depends on the model. Check POST and lower OUTPUT if needed.
+**Enter** toggles level trim while GAIN is selected. It defaults to off. When enabled, the ↕ marker appears and the wet signal gets half the opposite adjustment after the NAM. For example, +4 dB of GAIN applies −2 dB of trim. This can reduce volume changes, but loudness still depends on the model. Check POST and lower OUTPUT if needed.
 
 ## Presence and Resonance
 
@@ -68,7 +68,7 @@ On Amp, press **Shift+P** for Presence (PRES) or **Shift+R** for Resonance (RES)
 - **Presence** adjusts pick definition around 3.2 kHz. Try −2 dB to soften a sharp attack.
 - **Resonance** adjusts low-end weight around 110 Hz. Try +2 dB for more punch or −2 dB for tighter palm mutes.
 
-Both controls start at 0 dB. They apply bell EQ to the selected amp's wet output before Mix and any following Cab IR. They leave the capture itself unchanged. Check POST after a boost. With multiple amps, repeat the selected shortcut to cycle through them. GAIN, Presence and Resonance target the same stage. Gain A/B shares these tone settings. [Save a Rig](#save-the-current-amp-sound-as-a-rig) to keep them.
+Both controls default to 0 dB unless the loaded Rig or v5 tone plan supplies them. They apply bell EQ to the selected amp's wet output before Mix and any following Cab IR. They leave the capture itself unchanged. Check POST after a boost. With multiple amps, repeat the selected shortcut to cycle through them. GAIN, Presence and Resonance target the same stage. Gain A/B shares these tone settings. [Save a Rig](#save-the-current-amp-sound-as-a-rig) to keep them.
 
 ## Gain A/B
 
@@ -101,12 +101,12 @@ For faster FX edits, hold **Shift** with ←/→ while muted. Delay Time moves b
 | Digital Delay | Time 1–1500 ms, Feedback 0–95%, Mix 0–100%, Sync and Position | Start at 350 ms with 30% feedback and 25% mix. POST repeats the processed sound. PRE sends repeats through the stages together with the next note. |
 | Compressor | Threshold −60 to 0 dB, Ratio 1:1 to 20:1, Attack 1–100 ms, Release 10–2000 ms, Smooth on/off, Makeup ±12 dB | Start at −18 dB and 4:1. Increase Attack to let more of the pick through. Check levels before raising Makeup, which drives the following stages harder. |
 | Tremolo | Rate 0.1–15 Hz, Depth and Shape 0–100% | Depth sets the maximum volume reduction. Raise Shape for a more pronounced pulse. |
-| Drive | Gain 0–30 dB, Tone 500–16000 Hz, Level −36–0 dB, Mix 0–100% | Gain pushes the soft clipper. Tone filters the clipped signal. Level trims it before blending with dry. |
+| Drive | Gain 0–30 dB, Tone 500–16000 Hz, Level −36–0 dB, Mix 0–100%, Tight off or 60–180 Hz | Gain pushes the soft clipper. Tone filters the clipped signal. Level trims it before blending with dry. |
 | Chorus | Rate 0.1–5 Hz, Depth, Mix and Width 0–100% | Start at 0.8 Hz, 40% depth and 30% mix. At 100% mix only the modulated signal remains. |
 
 **Tremolo** changes the volume of both channels together after Chorus and POST Delay. Try Slow Swell for a gentle change or Deep Chop to drop all the way to silence once per cycle. Shape moves from a sine wave to a rounded pulse. **w** shows two cycles. Rate changes keep the current phase.
 
-**Drive** runs after Compressor and before PRE Delay and the Rig stages. Try Warm Edge first. Lower Level before raising Gain. Use **w** to see the steady-state clipping curve. While live, confirm a Drive switch, A/B change or history recall that changes active Drive settings by repeating the command. Watch the Drive IN and OUT meters.
+**Drive** runs after Compressor and before PRE Delay and the Rig stages. Try Warm Edge first. Lower Level before raising Gain. Tight cuts bass on the wet path before clipping. Start at 120 Hz and compare with matched output levels. The dry blend keeps its bass. Use **w** to see the clipping curve without the filters. In Library, **Shift+J** selects [Drive 2×](rig.md#drive-quality) for the draft Rig. While live, confirm a Drive switch, A/B change or history recall that changes active Drive settings by repeating the command. Watch the Drive IN and OUT meters.
 
 **Keep Dry** leaves the direct signal at full level and adds repeats at the selected Mix. Use it to keep playing through the first repeat, even at 100% Mix. The sum can be louder, so leave headroom and check POST. With Keep Dry off, raising Mix reduces the direct level as before.
 

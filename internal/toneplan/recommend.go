@@ -13,16 +13,23 @@ import (
 )
 
 type Recommendation struct {
-	Rejected []RejectedPair   `json:"rejected,omitempty"`
-	Total    int              `json:"total"`
-	Examined int              `json:"examined"`
-	Skipped  int              `json:"skipped"`
-	Clipped  int              `json:"clipped"`
-	Matches  []RecommendedNAM `json:"matches"`
+	guitar      *SelectedGuitar
+	GuitarBias  *BandPreference  `json:"guitar_bias,omitempty"`
+	ProfileBias *BandPreference  `json:"profile_bias,omitempty"`
+	RequireMono bool             `json:"require_mono,omitzero"`
+	Rejected    []RejectedPair   `json:"rejected,omitempty"`
+	Total       int              `json:"total"`
+	Examined    int              `json:"examined"`
+	Skipped     int              `json:"skipped"`
+	Clipped     int              `json:"clipped"`
+	Matches     []RecommendedNAM `json:"matches"`
 }
 
 type RecommendedNAM struct {
+	GuitarScore  float64 `json:"guitar_score,omitzero"`
+	ProfileScore float64 `json:"profile_score,omitzero"`
 	Profile
+	CabLevels       *CabLevels    `json:"cab_levels,omitempty"`
 	Cab             *Asset        `json:"cab,omitempty"`
 	Guide           *guideRequest `json:"guide,omitempty"`
 	MetadataMatches []string      `json:"metadata_matches"`
@@ -111,7 +118,7 @@ func (t Target) response(x Features, peers []RecommendedNAM, role string) float6
 		if p.Asset.Role != role {
 			continue
 		}
-		y := p.Features
+		y := p.rankingFeatures()
 		trait := func(value, negative, positive string, delta float64) {
 			switch value {
 			case negative:
@@ -126,9 +133,17 @@ func (t Target) response(x Features, peers []RecommendedNAM, role string) float6
 		trait(t.Bass, "tight", "full", ((x.Low-y.Low)+(x.PalmLow-y.PalmLow))/2)
 		trait(t.Middle, "scooped", "forward", x.Mid-y.Mid)
 		trait(t.Treble, "smooth", "bright", x.High-y.High)
-		trait(t.Attack, "soft", "sharp", x.Crest-y.Crest)
-		trait(t.Dynamics, "compressed", "responsive", x.Picking-y.Picking)
-		trait(t.Sustain, "short", "long", x.Sustain-y.Sustain)
+		// Every candidate shares the input windows. Unavailable traits
+		// must not count in the denominator, even as zero differences.
+		if p.Performance == nil {
+			trait(t.Attack, "soft", "sharp", x.Crest-y.Crest)
+		}
+		if p.Performance == nil || p.Performance.Contrast != nil {
+			trait(t.Dynamics, "compressed", "responsive", x.Picking-y.Picking)
+		}
+		if p.Performance == nil {
+			trait(t.Sustain, "short", "long", x.Sustain-y.Sustain)
+		}
 	}
 	if n == 0 {
 		return 0
@@ -136,7 +151,9 @@ func (t Target) response(x Features, peers []RecommendedNAM, role string) float6
 	return sum / float64(n)
 }
 
-func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.Audio) Result {
+func (t ranker) recommend(ctx context.Context, c *library.Catalog, audio config.Audio, request RenderSettings) Result {
+	opts := request.context(audio.AutoNAMDBu)
+	opts.take = t.take
 	order := t.shortlist(ctx, c, audio)
 	var set NAMSet
 	for i, p := range order {
@@ -150,7 +167,7 @@ func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.
 	}
 	report := &Recommendation{Total: set.Len()}
 	for i := 0; i < min(SimilarPage, set.Len()); i++ {
-		profile, index, err := set.Measure(ctx, i, audio)
+		profile, index, err := set.measure(ctx, i, audio, opts)
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
@@ -159,25 +176,32 @@ func (t Target) recommend(ctx context.Context, c *library.Catalog, audio config.
 			report.Skipped++
 			continue
 		}
-		if profile.Clips > 0 {
+		if profile.clipped() {
 			report.Clipped++
 			continue
 		}
 		p := order[index]
 		report.Matches = append(report.Matches, RecommendedNAM{Profile: profile, MetadataScore: p.points, MetadataMatches: p.matches})
 	}
-	return t.rank(report)
+	return t.rank(report, opts)
 }
 
-func (t Target) rank(report *Recommendation) Result {
+func (t ranker) rank(report *Recommendation, opts renderContext) Result {
+	report.guitar, report.GuitarBias, report.ProfileBias = t.guitar, t.guitarBias, t.profileBias
 	for i := range report.Matches {
 		m := &report.Matches[i]
-		m.ResponseScore = t.response(m.Features, report.Matches, m.Asset.Role)
-		m.Score = float64(m.MetadataScore) + m.ResponseScore
+		m.ResponseScore = t.response(m.rankingFeatures(), report.Matches, m.Asset.Role)
+		m.GuitarScore = t.guitarBias.score(*m, report.Matches)
+		m.ProfileScore = t.profileBias.score(*m, report.Matches)
+		m.Score = float64(m.MetadataScore) + m.ResponseScore + m.GuitarScore + m.ProfileScore
 	}
 	slices.SortStableFunc(report.Matches, func(a, b RecommendedNAM) int { return cmp.Compare(b.Score, a.Score) })
 	report.Matches = report.Matches[:min(3, len(report.Matches))]
-	r := guidance("candidates", "select_model", "Use recommendation.matches to compare metadata and relative raw NAM responses. Confirm the choice and cabinet role before tone_guide. Scores are heuristic.")
+	r := guidance("candidates", "select_model", "Use recommendation.matches to compare metadata and relative NAM responses. Confirm the choice and cabinet role, then pass the amp and original target to tone_guide. Scores are heuristic.")
+	opts.report(&r)
+	if r.Render != nil {
+		r.Hints = append(r.Hints, "Repeat render options with the selected amp in tone_guide, never in tone_prepare.")
+	}
 	r.Count = len(report.Matches)
 	r.Recommendation = report
 	r.HasMore = report.Total > report.Examined || report.Examined-report.Skipped-report.Clipped > r.Count

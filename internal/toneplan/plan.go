@@ -29,6 +29,14 @@ var (
 )
 
 type Result struct {
+	AuditionCheck   []AuditionItem   `json:"audition_check,omitempty"`
+	StageCheck      *StageCheck      `json:"stage_check,omitempty"`
+	Render          *RenderSettings  `json:"render,omitempty"`
+	EffectiveRender *EffectiveRender `json:"effective_render,omitempty"`
+
+	Guitar         *SelectedGuitar `json:"guitar,omitempty"`
+	GuitarChange   *Adjustment     `json:"guitar_change,omitempty"`
+	edit           *sharedEdit
 	Feedback       []FeedbackChange `json:"feedback,omitempty"`
 	Reference      *ReferenceInfo   `json:"reference_wav,omitempty"`
 	WAVMatches     []WAVMatch       `json:"wav_matches,omitempty"`
@@ -39,11 +47,12 @@ type Result struct {
 	Target         *Target              `json:"target,omitempty"`
 	Recommendation *Recommendation      `json:"recommendation,omitempty"`
 	Match          *MatchReport         `json:"match,omitempty"`
+	ProfileChange  *Adjustment          `json:"profile_change,omitempty"`
 	Profile        *library.ToneProfile `json:"profile,omitempty"`
 	DI             *DIReport            `json:"di,omitempty"`
 	Similarity     *Similarity          `json:"similarity,omitempty"`
 	*GuideResult   `json:",inline"`
-	// Pass only PlanResult from guide, compare, feedback or match to evaluate or stage.
+	// When present, pass only PlanResult to evaluate or stage.
 	PlanResult   *Result        `json:"plan_result,omitempty"`
 	History      []HistoryBatch `json:"history,omitempty"`
 	Downloads    []Download     `json:"downloads,omitempty"`
@@ -218,7 +227,40 @@ func SearchLocal(c *library.Catalog, q Query, audio config.Audio) Result {
 	return r
 }
 
+// AmpControls contains only the audible amp settings. Never copy the
+// alternate gain memory, device calibration or an audition override.
+type AmpControls struct {
+	GainDB    int  `json:"gain_db"`
+	LevelTrim bool `json:"level_trim"`
+	Presence  int  `json:"presence_db,omitzero"`
+	Resonance int  `json:"resonance_db,omitzero"`
+}
+
+func (c AmpControls) gain() dsp.AmpGain {
+	return dsp.AmpGain{DB: c.GainDB, Compensate: c.LevelTrim}
+}
+
+func (c AmpControls) tone() dsp.AmpTone {
+	return dsp.AmpTone{Presence: c.Presence, Resonance: c.Resonance}
+}
+
+func (s PlanSpec) validAmpControls() bool {
+	if s.Controls == nil {
+		return s.Version != 5
+	}
+	c := *s.Controls
+	return s.Version == 5 && c != (AmpControls{}) && c.gain().Valid() && c.tone().Valid() && s.Style == "" && s.Variant == ""
+}
+
+func (s PlanSpec) ampControls() AmpControls {
+	if s.Controls == nil {
+		return AmpControls{}
+	}
+	return *s.Controls
+}
+
 type PlanSpec struct {
+	Controls *AmpControls `json:"amp_controls,omitempty"`
 	FX       *Effects     `json:"fx,omitempty"`
 	Version  int          `json:"version"`
 	Amp      Ref          `json:"amp"`
@@ -245,8 +287,9 @@ func Decode(data []byte, v any) error {
 // Resolver belongs to one request or chooser scan. Reuse the selected
 // download across EQ variants. Rig preparation still verifies each SHA.
 type Resolver struct {
-	Catalog  *library.Catalog
-	download library.Entry
+	autoNAMDBu *float64
+	Catalog    *library.Catalog
+	download   library.Entry
 }
 
 func (a *Resolver) referencedEntry(ctx context.Context, ref Ref, kind string) (library.Entry, Credit, error) {
@@ -349,10 +392,13 @@ func (a *Resolver) resolve(ctx context.Context, s PlanSpec, base config.Preset, 
 		return zero, err
 	}
 	amp.InDB = gain
+	ctrl := s.ampControls()
+	amp.AmpGain, amp.AmpTone = ctrl.gain(), ctrl.tone()
 	fx := s.effects()
 	rig := &dsp.Rig{FX: fx.FX, Blocks: []dsp.Block{amp}, Gate: gate, Master: master}
 	if base.Rig != nil {
 		rig.FullScale = base.Rig.FullScale
+		rig.Drive2x = base.Rig.Drive2x
 		for i, old := range base.Rig.Blocks {
 			if old.SendCalibrated || old.Calibrate && i != 0 {
 				return zero, Unsupported
@@ -396,6 +442,31 @@ func (s PlanSpec) annotated() (PlanSpec, error) {
 	return s, nil
 }
 
+// AutoTrimHint is the only plan-level hint that evaluation and staging
+// may receive back. Never rely on the client to supply it.
+const AutoTrimHint = "Only 0 dB IN allows Auto NAM trim. Live gain may change in the opposite direction. Check while muted."
+
+// Auto trim depends on stage IN, not the independent GAIN knob. A move
+// between nonzero values stays manual even if the sign changes.
+func switchesAutoTrim(plans []PlanSpec) bool {
+	if len(plans) < 2 {
+		return false
+	}
+	var firstZero bool
+	for i, p := range plans {
+		_, in, _, _, err := p.Settings()
+		if err != nil {
+			return false
+		}
+		if i == 0 {
+			firstZero = in == 0
+		} else if (in == 0) != firstZero {
+			return true
+		}
+	}
+	return false
+}
+
 func Plan(c *library.Catalog, specs []PlanSpec) Result {
 	r, _ := (&Resolver{Catalog: c}).resolvePlans(context.Background(), specs)
 	return r
@@ -416,6 +487,9 @@ func (a *Resolver) resolvePlans(ctx context.Context, specs []PlanSpec) (Result, 
 			return Failure(err), nil
 		}
 		// Keep mutable references private to each returned candidate.
+		if s.Controls != nil {
+			s.Controls = new(*s.Controls)
+		}
 		if s.Cab != nil {
 			s.Cab = new(*s.Cab)
 		}
@@ -425,6 +499,9 @@ func (a *Resolver) resolvePlans(ctx context.Context, specs []PlanSpec) (Result, 
 		s.Steps = slices.Clone(s.Steps)
 		r.Plans = append(r.Plans, s)
 		presets = append(presets, p)
+	}
+	if switchesAutoTrim(r.Plans) {
+		r.Hints = []string{AutoTrimHint}
 	}
 	return r, presets
 }

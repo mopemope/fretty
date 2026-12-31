@@ -8,6 +8,7 @@ import (
 )
 
 type compareRequest struct {
+	RenderSettings
 	Picks []pick  `json:"picks"`
 	Focus *string `json:"focus"`
 }
@@ -21,7 +22,7 @@ func FocusSections() []string {
 }
 
 func (q compareRequest) valid() bool {
-	if len(q.Picks) < 2 || len(q.Picks) > 3 || q.Focus != nil && !slices.Contains(FocusSections(), *q.Focus) {
+	if !q.validRender() || len(q.Picks) < 2 || len(q.Picks) > 3 || q.Focus != nil && !slices.Contains(FocusSections(), *q.Focus) {
 		return false
 	}
 	for _, p := range q.Picks {
@@ -63,7 +64,7 @@ func (q compareRequest) compare(ctx context.Context, resolver *Resolver) Result 
 		seen[v] = true
 		plans = append(plans, v.snapshot(p))
 	}
-	r := resolver.evaluate(ctx, plans)
+	r := resolver.evaluateWith(ctx, plans, q.RenderSettings)
 	if len(r.Measurements) == 0 {
 		return r
 	}
@@ -100,7 +101,7 @@ func (r *Result) compactComparison(focus *string) {
 		m.Sections = m.Sections[idx : idx+1]
 	}
 	if r.Code != "ok" {
-		r.Hints = []string{"Check each measurement code and reselect audible picks before staging."}
+		r.Hints = append(r.Hints, "Check each measurement code and reselect audible picks before staging.")
 		return
 	}
 	if matchable {

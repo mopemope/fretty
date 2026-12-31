@@ -39,17 +39,26 @@ func Prepare(p config.Preset) (*Ready, error) {
 // PrepareAtTempo uses the same synced taps for the offline check and playback.
 // Zero keeps the tempo unset so a switch can inherit it from the active Rig.
 func PrepareAtTempo(p config.Preset, bpm int) (*Ready, error) {
+	return PrepareAtFactor(p, bpm, 1)
+}
+
+// PrepareAtFactor probes and prepares independent instances at the requested
+// NAM factor. Offline comparisons must never silently fall back to 1x.
+func PrepareAtFactor(p config.Preset, bpm, factor int) (*Ready, error) {
 	p, err := Pin(p)
 	if err != nil {
 		return nil, err
 	}
 	builder := new(dsp.RigBuilder)
-	if err := probeWith(p, builder, bpm); err != nil {
+	if err := probeWith(p, builder, bpm, factor); err != nil {
 		return nil, err
 	}
-	m, err := builder.Prepare(*p.Rig)
+	m, err := builder.PrepareFactor(*p.Rig, factor)
 	if err != nil {
 		return nil, err
+	}
+	if m.OversampleFactor() != factor {
+		return nil, fmt.Errorf("Cannot use %dx without a NAM", factor)
 	}
 	m.SetDelayTempo(bpm)
 	m.SetGains(p.InputDB, p.OutputDB)
@@ -57,11 +66,11 @@ func PrepareAtTempo(p config.Preset, bpm int) (*Ready, error) {
 }
 
 func probeRig(p config.Preset) error {
-	return probeWith(p, new(dsp.RigBuilder), 0)
+	return probeWith(p, new(dsp.RigBuilder), 0, 1)
 }
 
-func probeWith(p config.Preset, builder *dsp.RigBuilder, bpm int) error {
-	probe, err := builder.Prepare(*p.Rig)
+func probeWith(p config.Preset, builder *dsp.RigBuilder, bpm, factor int) error {
+	probe, err := builder.PrepareFactor(*p.Rig, factor)
 	if err != nil {
 		return err
 	}

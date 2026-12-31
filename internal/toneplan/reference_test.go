@@ -73,7 +73,7 @@ func TestReferenceMatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := ref.search(t.Context(), c, base)
+		r := ref.search(t.Context(), &Resolver{Catalog: c}, matchRequest{Base: base})
 		// Float32 round-trip and deterministic preparation must recover the exact target.
 		if r.Count != 2 || r.Match == nil || r.Match.Reference.Input != pair.mode || r.Match.After.Distance != 0 || r.Match.Renders > 17 || r.PlanResult.Plans[1].Bass != 3 {
 			t.Fatal(r, r.Match)
@@ -185,14 +185,14 @@ func TestReferenceSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := map[string]any{"base": base, "start_ms": 250, "end_ms": 750, "selection_id": id, "reference_id": a.Reference.ID, "source": "full_mix"}
+	args := map[string]any{"base": base, "start_ms": 250, "end_ms": 750, "selection_id": id, "reference_id": a.Reference.ID, "source": "full_mix", "amp_knob_db": 1}
 	b, _ := json.Marshal(args)
 	var ref *Reference
 	if r := ref.MatchWAV(t.Context(), b, false); r.Code != "invalid_request" {
 		t.Fatal(r)
 	}
 	r := ref.MatchWAV(t.Context(), b, true)
-	if r.Code != "ok" || r.DI == nil || r.Match == nil || r.Match.Reference.ID != a.Reference.ID || r.Match.Reference.Input != "selected_di" || r.Match.Reference.Seconds != .5 || !strings.Contains(strings.Join(r.Hints, " "), "Low confidence") {
+	if r.Code != "ok" || r.DI == nil || r.Match == nil || r.EffectiveRender == nil || r.EffectiveRender.AmpKnobDB != 1 || r.Match.Reference.ID != a.Reference.ID || r.Match.Reference.Input != "selected_di" || r.Match.Reference.Seconds != .5 || !strings.Contains(strings.Join(r.Hints, " "), "Low confidence") {
 		t.Fatal(r)
 	}
 	if err := recording.ClearDI(); err != nil {
@@ -228,7 +228,7 @@ func TestReferenceSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	p = current()
-	file := filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "reference", selectedWAV)
+	file := filepath.Join(os.Getenv("XDG_DATA_HOME"), "fretty", "reference", selectedFile)
 	expired := *p.selection
 	expired.Until = 1
 	data, _ := json.Marshal(expired)
@@ -285,6 +285,70 @@ func TestReferenceRank(t *testing.T) {
 		data, _ := json.Marshal(map[string]any{"bases": plans, "source": "isolated_guitar"})
 		return ref.Match(t.Context(), data)
 	}
+	// The second (1 dB) default pass can reach the exact recording.
+	// A competing amp adjustment must not preempt it or change its rank.
+	closeBase := base
+	closeBase.Version, closeBase.Bass = 3, -1
+	data, _ := json.Marshal(map[string]any{"bases": []PlanSpec{alt, closeBase}, "fit_amp": true, "locked": []string{"middle_db", "treble_db", "amp_gain_db"}})
+	exact := ref.Match(t.Context(), data)
+	if exact.Count != 2 || len(exact.WAVMatches) != 2 {
+		t.Fatal(exact.Code)
+	}
+	top := exact.WAVMatches[0]
+	if top.Candidate != 2 || top.Match.After.Distance != 0 || top.Match.Renders != 5 || top.PlanResult.Plans[1].Controls != nil {
+		t.Fatal("lost the exact bass adjustment", top.Candidate, top.Match)
+	}
+	// An initially flat base may acquire saved controls during fitting.
+	flat := base
+	flat.Version = 3
+	flat.Bass = -3
+	for _, multi := range []bool{false, true} {
+		fields := map[string]any{"fit_amp": true, "nam_factor": 1, "locked": []string{"amp_gain_db", "bass_db", "middle_db", "treble_db", "gain_db", "presence_db"}}
+		if multi {
+			fields["bases"] = []PlanSpec{flat, alt}
+		} else {
+			fields["base"] = flat
+		}
+		data, _ := json.Marshal(fields)
+		fit := ref.Match(t.Context(), data)
+		if fit.Code != "ok" || fit.EffectiveRender == nil || !fit.EffectiveRender.PerPlanAmp || !fit.StageCheck.Defaults.PerPlanAmp || fit.AuditionCheck[1].Setting != "amp_controls" {
+			t.Fatal("missing amp report", multi, fit.Code, fit.Match, fit.WAVMatches)
+		}
+		m, plan := fit.Match, fit.PlanResult
+		if multi {
+			if len(fit.WAVMatches) != 2 {
+				t.Fatal(fit.Count)
+			}
+			for _, v := range fit.WAVMatches {
+				if v.Candidate == 1 {
+					m, plan = v.Match, v.PlanResult
+				}
+			}
+		}
+		if m == nil || !m.FitAmp || m.Renders > 5 || m.After.Distance >= m.Before.Distance || plan.Plans[1].ampControls().Resonance <= 0 {
+			t.Fatal("WAV fit", m, plan)
+		}
+		fields["amp_level_trim"] = false
+		bad, _ := json.Marshal(fields)
+		if r := ref.Match(t.Context(), bad); r.Code != "invalid_request" {
+			t.Fatal(r.Code)
+		}
+	}
+	manual := alt
+	manual.Gain = -1
+	locked, _ := json.Marshal(map[string]any{"bases": []PlanSpec{manual, base}, "nam_factor": 2, "locked": Locks{"bass_db", "middle_db", "treble_db", "amp_gain_db"}})
+	frozen := ref.Match(t.Context(), locked)
+	if strings.Count(strings.Join(frozen.Hints, " "), "Auto NAM") != 1 {
+		t.Fatal("missing trim warning across ranked NAMs", frozen.Hints)
+	}
+	if frozen.EffectiveRender == nil || frozen.EffectiveRender.NAMFactor != 2 || frozen.Count != 2 || len(frozen.WAVMatches) != 2 {
+		t.Fatal(frozen)
+	}
+	for _, m := range frozen.WAVMatches {
+		if m.Match == nil || m.Match.AfterRender.OversampleDelayFrames == nil || *m.Match.AfterRender.OversampleDelayFrames != 48 || m.Match.Renders != 1 || m.PlanResult == nil || m.PlanResult.Count != 1 {
+			t.Fatal(m)
+		}
+	}
 	r := run(alt, stale, base)
 	if r.Count != 2 || r.Code != "ok" || r.Match != nil || r.PlanResult != nil || len(r.WAVMatches) != 3 {
 		t.Fatal(r)
@@ -293,7 +357,21 @@ func TestReferenceRank(t *testing.T) {
 	if a.Candidate != 3 || a.Match.After.Distance != 0 || b.Candidate != 1 || b.Match.After.Distance <= 0 || b.Match.Renders > 17 || bad.Code != Changed.Error() || bad.PlanResult != nil {
 		t.Fatal(r.WAVMatches)
 	}
+	// Compare by input identity, independent of the fitted order.
+	unlocked, _ := json.Marshal(map[string]any{"bases": []PlanSpec{alt, stale, base}, "source": "isolated_guitar", "fit_amp": true})
+	extended := ref.Match(t.Context(), unlocked)
+	if extended.Count != 2 || len(extended.WAVMatches) != 3 {
+		t.Fatal(extended.Code)
+	}
+	byID := make(map[int]*MatchReport)
+	for _, v := range extended.WAVMatches {
+		byID[v.Candidate] = v.Match
+	}
 	for _, v := range []WAVMatch{a, b} {
+		m := byID[v.Candidate]
+		if m == nil || !m.FitAmp || m.After.Distance > v.Match.After.Distance || m.Renders > 29 || m.Renders > v.Match.Renders+12 {
+			t.Fatal("unlocked WAV fit", v.Candidate, v.Match, m)
+		}
 		payload, _ := json.Marshal(v.PlanResult)
 		if x := Execute(t.Context(), "evaluate", payload); x.Code != "ok" {
 			t.Fatal(x)

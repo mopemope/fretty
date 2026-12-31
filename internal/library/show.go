@@ -122,6 +122,7 @@ func LearnActions() []string {
 		"Output", "Input", "Delay", "Compressor", "Chorus", "Tuner",
 		"Stage 1", "Stage 2", "Stage 3", "Stage 4", "Stage 5", "Stage 6", "Stage 7", "Stage 8",
 		"Slot 1", "Slot 2", "Slot 3", "Drums", "Click", "Record", "Next Rig", "Previous Rig", "Delay Mix", "Chorus Mix", "Chorus Depth", "Amp Gain",
+		"Tremolo", "Tremolo Depth", "Drive Mix",
 	}
 }
 
@@ -134,6 +135,9 @@ func chainKey(r *dsp.Rig, pinned bool) string {
 		if pinned {
 			fmt.Fprintf(h, "%q\n", b.SHA256)
 		}
+	}
+	if r.Drive2x {
+		fmt.Fprintln(h, "drive_2x")
 	}
 	fmt.Fprintf(h, "%+v", r.Mixer)
 	return fmt.Sprintf("%x", h.Sum(nil))
@@ -157,8 +161,15 @@ func soundKey(r *dsp.Rig) [32]byte {
 	if fx.Tremolo != defaults.Tremolo {
 		fmt.Fprintf(h, "tremolo %v\n", fx.Tremolo)
 	}
-	if fx.Drive != defaults.Drive {
-		fmt.Fprintf(h, "drive %v\n", fx.Drive)
+	if v := fx.Drive; v != defaults.Drive {
+		// Retain portable keys for Drive settings saved before Tight.
+		fmt.Fprintf(h, "drive {%t %d %d %d %d}\n", v.Enabled, v.GainDB, v.ToneHz, v.LevelDB, v.Mix)
+		if v.TightHz != 0 {
+			fmt.Fprintf(h, "tight %d\n", v.TightHz)
+		}
+	}
+	if r.Drive2x {
+		fmt.Fprintln(h, "drive_2x")
 	}
 	if d.QuickSwitch || d.Damping != 0 {
 		fmt.Fprintf(h, "delay %t %d\n", d.QuickSwitch, d.Damping)
@@ -244,7 +255,8 @@ func (s Show) Bank(ref RigRef) (SceneBank, int) {
 }
 
 func (b Binding) PercentPedal() bool {
-	return b.Action == "Delay Mix" || b.Action == "Chorus Mix" || b.Action == "Chorus Depth"
+	return b.Action == "Delay Mix" || b.Action == "Chorus Mix" || b.Action == "Chorus Depth" ||
+		b.Action == "Tremolo Depth" || b.Action == "Drive Mix"
 }
 
 func (b Binding) Expression() bool {
