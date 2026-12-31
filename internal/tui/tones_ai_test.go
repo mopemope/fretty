@@ -278,6 +278,66 @@ func TestAINextLive(t *testing.T) {
 	}
 }
 
+func TestAINextAutoNAM(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	dir := t.TempDir()
+	model := []byte(`{"version":"0.5.4","architecture":"Linear","sample_rate":48000,"config":{"receptive_field":1,"bias":false},"weights":[1],"metadata":{"input_level_dbu":15}}`)
+	if err := os.WriteFile(filepath.Join(dir, "amp.nam"), model, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := library.ScanConfig(config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auto := toneplan.PlanSpec{Version: 1, Amp: toneplan.Search(c, toneplan.Query{}).Assets[0].Ref}
+	auto.Amp.Role = "amp_cab"
+	manual := auto
+	manual.Gain = 1
+	if r := toneplan.Evaluate(c, []toneplan.PlanSpec{auto, manual}, true); r.Batch == "" {
+		t.Fatal(r.Code)
+	}
+	for _, reference := range []float64{11, 15} {
+		p := ampPanel(dir)
+		openAI(t, &p)
+		deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+		port, ready := p.amp, p.amp.Next
+		if ready == nil {
+			t.Fatal("missing prepared AI candidate")
+		}
+		port.Next = nil
+		port.Audio.AutoNAMDBu = &reference
+		if got := ready.Mono.ApplyAutoNAM(&reference); got != reference-15 {
+			t.Fatal(got)
+		}
+		p = newPanel(&ready.Mono.Controls, "RIG", ready.Preset)
+		p.width, p.height = 80, 24
+		p.attachAmp(port)
+		for _, want := range []struct {
+			slot, in int
+			trim     float64
+		}{{1, manual.Gain, 0}, {0, auto.Gain, reference - 15}} {
+			p.mute(false)
+			cmd := sendLibrary(&p, 'w')
+			wantMuted := reference != 15
+			if cmd != nil || port.AI.Slot != want.slot || p.muted != wantMuted || p.controls.Muted() != wantMuted {
+				t.Fatalf("reference %g, slot %d: %s", reference, want.slot, p.View().Content)
+			}
+			if p.controls.Settings().Blocks[0].InDB != want.in || p.controls.Correction(0).Input != want.trim {
+				t.Fatal("wrong input trim", p.controls.InputTrimLabel())
+			}
+			if wantMuted {
+				left, right := []float32{1}, []float32{1}
+				ok, muted := ready.Mono.ProcessStereoGeneration(left, right, []float32{.25}, 0)
+				if !ok || !muted || left[0] != 0 || right[0] != 0 {
+					t.Fatal("expected silence after switching automatic trim")
+				}
+			}
+			checkUnsaved(t, p, false)
+		}
+	}
+}
+
 func TestAINextMutedOnRise(t *testing.T) {
 	for _, knob := range []bool{false, true} {
 		p := aiPanel(t)
@@ -631,6 +691,40 @@ func TestAINextPreAdjustedAmp(t *testing.T) {
 	}
 }
 
+func TestAINextPreAdjustedGateAndFX(t *testing.T) {
+	for _, control := range []string{"gate", "delay"} {
+		t.Run(control, func(t *testing.T) {
+			p := aiPanel(t)
+			p.mute(false)
+			edit := p.controls.Settings()
+			target := p.amp.AI.Presets[1].Rig
+			if control == "gate" {
+				edit.Gate.Enabled = true
+				target.Gate = edit.Gate
+			} else {
+				edit.FX.Delay = dsp.Delay{Enabled: true, TimeMS: 380, Mix: .18}
+				target.FX = edit.FX
+			}
+			if err := p.controls.UpdateEffects(edit); err != nil {
+				t.Fatal(err)
+			}
+			sendLibrary(&p, 'w')
+			if !p.muted || p.amp.AI.Slot != 0 || p.confirm == nil {
+				t.Fatal("skipped confirmation for edited", control)
+			}
+			sendLibrary(&p, tea.KeyEsc)
+			if p.controls.Settings() != edit || !p.ampUnsaved() {
+				t.Fatal("cancel lost edits")
+			}
+			sendLibrary(&p, 'w')
+			deliverAmp(t, &p, sendLibrary(&p, 'd'))
+			if p.amp.Next == nil || !p.amp.Next.Mono.Muted() || p.amp.AI.Slot != 1 || p.amp.AI.baseline != p.amp.Next.Mono.Settings() {
+				t.Fatal("wrong baseline after muted reload")
+			}
+		})
+	}
+}
+
 func TestAISavedAmpNarrow(t *testing.T) {
 	dir := stageAI(t)
 	c, err := library.ScanConfig(config.Config{AssetDirs: config.AssetDirs{ModelDir: dir}})
@@ -823,7 +917,9 @@ func TestAIHistory(t *testing.T) {
 }
 
 func TestAIQueueRetryAndExpiry(t *testing.T) {
-	p := ampPanel(stageAI(t))
+	loaded := aiPanel(t)
+	loaded.mute(false)
+	p := ampPanel(loaded.amp.Dir)
 	id := toneplan.LatestBatchID()
 	dir, err := os.Open(filepath.Dir(planPath(id)))
 	if err != nil {
@@ -835,8 +931,15 @@ func TestAIQueueRetryAndExpiry(t *testing.T) {
 	}
 	openAI(t, &p)
 	panelView(t, p, "Queue unavailable", "Retry")
+	before := loaded.controls.Settings()
+	if sendLibrary(&loaded, 'w') != nil || loaded.muted || loaded.amp.AI.Slot != 0 || loaded.controls.Settings() != before || !strings.Contains(loaded.saveNotice, "Retry") {
+		t.Fatal("busy queue changed the loaded sound", loaded.saveNotice)
+	}
 	if err := syscall.Flock(int(dir.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
+	}
+	if sendLibrary(&loaded, 'w') != nil || loaded.muted || loaded.amp.AI.Slot != 1 || loaded.controls.Settings().Master.Bass != -2 {
+		t.Fatal("live retry failed", loaded.saveNotice)
 	}
 	deliverAmp(t, &p, sendLibrary(&p, tea.KeyF5))
 	panelView(t, p, "Only set")
@@ -852,6 +955,21 @@ func TestAIQueueRetryAndExpiry(t *testing.T) {
 			t.Fatal("loaded expired set")
 		}
 		deliverAmp(t, &p, sendLibrary(&p, tea.KeyF5))
+	}
+}
+
+func changeAIPlan(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := bytes.Replace(data, []byte(`"bass_db":-2`), []byte(`"bass_db":-3`), 1)
+	if bytes.Equal(data, changed) {
+		t.Fatal("missing bass cut")
+	}
+	if err := os.WriteFile(path, changed, 0600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -872,15 +990,7 @@ func TestAIInvalidatedLoad(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "plan":
-				path := planPath(before.Batch)
-				data, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				data = bytes.ReplaceAll(data, []byte(`"bass_db":-2`), []byte(`"bass_db":-3`))
-				if err := os.WriteFile(path, data, 0600); err != nil {
-					t.Fatal(err)
-				}
+				changeAIPlan(t, planPath(before.Batch))
 			}
 			deliverAmp(t, &p, cmd)
 			if in, out := p.controls.GainTargets(); in != -4 || out != -6 || p.amp.Next != nil || p.amp.AI != before {
@@ -957,6 +1067,33 @@ func TestAINextRechecksReceiptBeforeLiveChange(t *testing.T) {
 	}
 	if sendLibrary(&p, 'w') != nil || p.amp.AI.Slot != 0 || p.controls.Settings() != before || p.muted || !strings.Contains(p.saveNotice, "Assets changed") {
 		t.Fatal(p.View().Content)
+	}
+}
+
+func TestAINextRechecksBatchBeforeLiveChange(t *testing.T) {
+	for _, change := range []string{"expired", "changed", "removed"} {
+		t.Run(change, func(t *testing.T) {
+			p := aiPanel(t)
+			p.mute(false)
+			before := p.controls.Settings()
+			path := planPath(p.amp.AI.Batch)
+			switch change {
+			case "expired":
+				past := time.Now().Add(-25 * time.Hour)
+				if err := os.Chtimes(path, past, past); err != nil {
+					t.Fatal(err)
+				}
+			case "changed":
+				changeAIPlan(t, path)
+			case "removed":
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if sendLibrary(&p, 'w') != nil || p.amp.AI.Slot != 0 || p.controls.Settings() != before || p.muted || !strings.Contains(p.saveNotice, "Refresh") {
+				t.Fatal(p.View().Content)
+			}
+		})
 	}
 }
 

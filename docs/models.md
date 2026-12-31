@@ -78,7 +78,11 @@ To keep a chain and its settings, [save a Rig](amp.md#save-the-current-amp-sound
 
 Follow the [AI handoff](tone.md#optional-f4-handoff) to stage candidates. On Amp, press Shift+A to browse them. Check GAIN, trim, PRES and RES on the selected v5 proposal. On a small screen with both a new set notice and a share message, Full or Head identifies the role, IN shows the input and G shows the Gate threshold or off. Enter loads muted. Press `w` to switch candidates and `s` to save a Rig. Library F4 only changes the draft.
 
-A switch can stay live when the files, roles, hashes, credits, Gate, FX, amp GAIN and Level trim, Presence, Resonance and room or reverb Mix match. The increases in Bass, Middle, Treble and first-stage IN must total at most 3 dB. Cuts do not offset boosts. Otherwise expect a muted reload. If the assets changed, refresh with Shift+A then F5 and check the selection again. Finish recording and wait for saving before switching.
+Finish recording and wait for saving before switching. If the set or credits changed or the set expired, press Shift+A then F5 and check the selection again. If the queue is busy, retry `w`.
+
+A switch can stay live when the files, roles, hashes and credits match. Gate, FX, amp GAIN and Level trim, Presence, Resonance and room or reverb Mix must match across both staged candidates and the current sound. The increases in Bass, Middle, Treble and first-stage IN must total at most 3 dB. Cuts do not offset boosts. Otherwise expect a muted reload.
+
+Even a small IN change can switch a nonzero [Auto NAM trim](tone.md#nam-input-and-auto-trim) on or off. In that case `w` mutes before applying the IN and EQ changes in place. Check the new trim while muted before resuming.
 
 ## Start directly with a capture
 
