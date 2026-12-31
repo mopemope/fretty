@@ -214,7 +214,21 @@ func readBatches(maintain bool) ([]Batch, error) {
 // normal. A failed read (including lock contention) can be retried.
 func QueueBatches() ([]Batch, error) { return listBatches(true) }
 
+// QueuedBatch rechecks a previously selected set without maintaining the
+// queue or decoding unrelated sets. An expired or evicted set has no plans.
+func QueuedBatch(id string) (Batch, error) {
+	batches, err := scanBatches(false, id+".plan")
+	if err != nil || len(batches) == 0 {
+		return Batch{}, err
+	}
+	return batches[0], nil
+}
+
 func listBatches(maintain bool) ([]Batch, error) {
+	return scanBatches(maintain, "")
+}
+
+func scanBatches(maintain bool, only string) ([]Batch, error) {
 	mode := readQueue
 	if maintain {
 		mode = maintainQueue
@@ -229,6 +243,9 @@ func listBatches(maintain bool) ([]Batch, error) {
 	defer dir.Close()
 	var batches []Batch
 	for _, info := range files {
+		if only != "" && info.Name() != only {
+			continue
+		}
 		f, err := os.Open(filepath.Join(dir.Name(), info.Name()))
 		if err != nil {
 			return nil, unavailable
