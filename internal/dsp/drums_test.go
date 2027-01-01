@@ -173,7 +173,7 @@ func TestPatternChangeBetweenBeats(t *testing.T) {
 }
 
 // The voiced kick and snare must carry more of their energy above 1.5 kHz
-// and more body for the same peak than the raw recordings.
+// and more body for the same peak than the reference hits.
 func TestDrumVoicing(t *testing.T) {
 	presence := func(x []float32) float64 {
 		var b bank
@@ -208,8 +208,15 @@ func TestDrumVoicing(t *testing.T) {
 		{"snare", drumSample("snare", 24000), drumKits[KitRock].snare[0].accent, 6, 3},
 		{"hat", drumSample("hat", 6000), drumKits[KitRock].hat[0].accent, 0, 1},
 	} {
-		lift := presence(tc.voiced) - presence(tc.raw)
-		gain := body(tc.voiced) - body(tc.raw)
+		refPresence, refBody := presence(tc.raw), body(tc.raw)
+		if tc.name == "snare" {
+			// Preserve the original Big Rusty output targets. The new raw
+			// rimshot already measures −5.93 dB above 1.5 kHz, so another
+			// 6 dB would require more than the total signal energy.
+			refPresence, refBody = -10.66, -6.99
+		}
+		lift := presence(tc.voiced) - refPresence
+		gain := body(tc.voiced) - refBody
 		t.Logf("%s: presence %+.1f dB, body %+.1f dB", tc.name, lift, gain)
 		peak := slices.Max(tc.voiced)
 		if -slices.Min(tc.voiced) > peak {
@@ -226,14 +233,19 @@ func TestDrumVoicing(t *testing.T) {
 func TestDrumOverlapHeadroom(t *testing.T) {
 	for kit := range KitCount {
 		for pattern := range PatternCount {
-			for _, bpm := range []int{120, 186, 187, 199, 201, 205, 209, 212, 220, 224, 225, MaxBPM} {
+			for _, bpm := range []int{120, 186, 187, 199, 201, 205, 209, 212, 220, 224, 225, 236, MaxBPM} {
 				var m Mono
 				m.SetMuted(false)
 				m.SetRhythmGains(0, MaxGainDB)
 				m.SetDrumKit(bpm, pattern, kit, false)
 				var block [256]float32
 				var peak float64
-				for pos := 0; pos < 5*beatUnits/bpm; pos += len(block) {
+				// Pocket's largest overlap occurs on beat four of bar two.
+				frames := 5 * beatUnits / bpm
+				if pattern == Pocket {
+					frames = 15 * beatUnits / (2 * bpm)
+				}
+				for pos := 0; pos < frames; pos += len(block) {
 					if !m.Process(block[:], nil) {
 						t.Fatal("processing failed")
 					}

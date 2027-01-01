@@ -50,12 +50,12 @@ func prepareDrumKits() [KitCount]drumKit {
 
 	// Bring the beater and the stick attack forward over a dense guitar.
 	rock := drumKit{
-		kick: prepareHits(kick, 0, 460, 4.8, 2,
+		kick: prepareHits(kick, 0, 460, 4.1, 1,
 			Band{Kind: "low_cut", Hz: 50},
 			Band{Kind: "bell", Hz: 380, DB: -4, Q: 1},
-			Band{Kind: "bell", Hz: 3500, DB: 13, Q: .9}),
-		snare: prepareHits(snare, 0, 480, 5.2, 2,
-			Band{Kind: "bell", Hz: 3100, DB: 3, Q: 1}),
+			Band{Kind: "bell", Hz: 3500, DB: 14, Q: .9}),
+		snare: prepareHits(snare, 0, 480, 6.5, 2,
+			Band{Kind: "bell", Hz: 3100, DB: 8, Q: 1}),
 		hat: prepareHits(hat, 0, 120, .75, .75, Band{Kind: "low_cut", Hz: 300}),
 	}
 
@@ -88,24 +88,16 @@ func prepareDrumKits() [KitCount]drumKit {
 // two short, higher rim resonances. Keep the rim pitch independent of the head.
 // Render once at startup so every kit can tune the same source.
 func rimshot(src []float32) []float32 {
-	var wires bank
-	for range 2 {
-		if err := wires.add(Band{Kind: "low_cut", Hz: 1600, Q: math.Sqrt(.5), Enabled: true}); err != nil {
-			panic(err)
-		}
-	}
 	out := make([]float32, len(src))
 	for i, sample := range src {
 		t := float64(i) / 48000
 		phase := 2 * math.Pi * t
 		// The head drops from 265 to 185 Hz as the strike relaxes.
 		bend := 2 * math.Pi * 80 * .010 * (1 - math.Exp(-t/.010))
-		head := .19 * math.Sin(185*phase+bend) * math.Exp(-t/.078)
-		rim := (.124*math.Sin(900*phase) + .06*math.Sin(938*phase)) * math.Exp(-t/.036)
-		stick := (.09*math.Sin(2270*phase) + .08*math.Sin(3510*phase)) * math.Exp(-t/.005)
-		body := .16 * float64(sample) * math.Exp(-t/.080)
-		rattle := .85 * wires.tick(float64(sample)) * math.Exp(-max(0, t-.050)/.155)
-		out[i] = float32(head + body + rim + stick + rattle)
+		head := .4 * math.Sin(185*phase+bend) * math.Exp(-t/.078)
+		rim := (.32*math.Sin(900*phase) + .13*math.Sin(938*phase)) * math.Exp(-t/.036)
+		hit := float64(sample) * math.Exp(-max(0, t-.050)/.155)
+		out[i] = float32(head - rim + hit)
 	}
 	return out
 }
