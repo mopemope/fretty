@@ -52,6 +52,8 @@ The `[audio]` table is required. In **JSON**, also supply `input_channel`, `samp
 | `room_decay_ms` | Integer | `600` | Nominal decay time of the live room, 100–4000 ms. High frequencies decay faster. |
 | `room_pre_delay_ms` | Integer | `0` | Extra delay on the wet send only, 0–150 ms. |
 | `match_rig_levels` | Boolean | `true` | [Reduce loudness differences between live Rigs](#rig-level-matching), including AI candidates. |
+| `rig_level_di` | Path | Synthetic phrase | Optional local dry guitar WAV for live matching. |
+| `rig_level_reference` | Path | −26 LUFS | Optional saved Rig to set the loudness target. |
 | `auto_nam_dbu` | Number | Omitted (off) | Measured analog input level in dBu at digital full scale, from −40 to +40 inclusive. Zero is a valid measurement. |
 
 **Latency and CPU.** At 48 kHz, 128 frames span about 2.67 ms. This is one block, only part of the total latency. Try 64 for a shorter block if processing keeps up. Smaller blocks increase callback frequency and leave less time per call. If you hear dropouts, try 256 or 512 and check [diagnostics](bench.md). Increasing the block size adds buffering time and does not directly improve tone quality.
@@ -60,13 +62,17 @@ The `[audio]` table is required. In **JSON**, also supply `input_channel`, `samp
 
 ### Rig level matching
 
-When you load a Rig for live guitar, FretTTY plays a short synthetic test phrase through a private copy of the Rig before you hear it. This can add preparation time. Louder Rigs get a fixed cut after master EQ. Quiet Rigs get no boost. Your picking dynamics and amp drive stay intact. Press **?** on Amp and look for **Rig match** to see the cut in dB.
+FretTTY measures a private copy of each Rig when preparing it for live guitar. A fixed gain after master EQ preserves amp drive and picking dynamics. Press **?** on Amp and look for **Rig match** to see the applied gain. Start with the volume low. **Quiet Rigs can now gain up to 6 dB.** Signals below −50 LUFS and silence get no boost. The [measurement](architecture.md#live-guitar-processing) reserves 3 dB of true peak headroom on the probe, including positive OUTPUT gain.
 
-OUTPUT stays independent, so use the same OUTPUT on Rigs you want to compare. Saved OUTPUT differences, playing style and changes you make after loading can still affect loudness. Check POST when you play. The [measurement](architecture.md#live-guitar-processing) cannot guarantee clip-free playback.
+By default every Rig uses the same short synthetic phrase and aims for −26 LUFS. To personalize the measurement, set either or both optional paths under `[audio]`, relative to the config file or absolute. Restart after changes.
 
-The cut applies to the processed guitar in the live mix, including Mix recordings. It leaves the DI, global bypass, tuner, rhythm, backing and standalone NAM playback unchanged. It is recalculated on load and never saved in the Rig. Offline measurements, exports, riff and DI playback keep their existing levels.
+- For `rig_level_di`, use a dry, unclipped 48 kHz mono WAV (PCM16, PCM24 or float32, 400 ms to 30 seconds). Include light and hard picking at your usual input gain. A longer recording slows the first load. This file stays local and does not select a DI for MCP.
+- For `rig_level_reference`, choose a saved Rig. FretTTY measures it on the same phrase with its own INPUT and uses its loudness before OUTPUT and fine trim, subject to the peak limit. A missing or unusable calibration file stops preparation. Clear the setting to restore its default.
+- For a Rig that still sounds too loud or quiet, adjust [Fine trim in Library](rig.md#build-a-rig). The gain and peak limits still apply.
 
-To keep your previous live levels, set `match_rig_levels = false` under `[audio]` and restart FretTTY. Check the volume before unmuting.
+OUTPUT stays independent, so use the same OUTPUT on Rigs you want to compare. Playing style, saved OUTPUT differences and changes after loading can still affect loudness. Check POST when you play. Matching cannot guarantee clip-free playback.
+
+The gain applies to processed live guitar, including Mix recordings. DI, global bypass, tuner, rhythm, backing, standalone NAM, offline exports and riff or DI playback keep their existing levels. Set `match_rig_levels = false` and restart to disable matching and fine trim.
 
 ## Startup NAM, Preset or Rig
 

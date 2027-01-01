@@ -58,18 +58,19 @@ func LoadLibraryFile(path string, dirs AssetDirs) (Preset, error) {
 
 func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) {
 	var raw struct {
-		Drive2x bool             `json:"drive_2x"`
-		Memory  GainMemory       `json:"gain_memory"`
-		FX      dsp.FX           `json:"fx"`
-		Pitch   dsp.Pitch        `json:"pitch"`
-		Mixer   jsontext.Value   `json:"mixer"`
-		Gate    dsp.Gate         `json:"gate"`
-		Master  dsp.Master       `json:"master"`
-		Version int              `json:"schema_version"`
-		Name    string           `json:"name"`
-		Input   *int             `json:"input_db"`
-		Output  *int             `json:"output_db"`
-		Blocks  []jsontext.Value `json:"blocks"`
+		FineTrimDB float64          `json:"fine_trim_db"`
+		Drive2x    bool             `json:"drive_2x"`
+		Memory     GainMemory       `json:"gain_memory"`
+		FX         dsp.FX           `json:"fx"`
+		Pitch      dsp.Pitch        `json:"pitch"`
+		Mixer      jsontext.Value   `json:"mixer"`
+		Gate       dsp.Gate         `json:"gate"`
+		Master     dsp.Master       `json:"master"`
+		Version    int              `json:"schema_version"`
+		Name       string           `json:"name"`
+		Input      *int             `json:"input_db"`
+		Output     *int             `json:"output_db"`
+		Blocks     []jsontext.Value `json:"blocks"`
 	}
 	raw.Gate = dsp.DefaultGate()
 	var value jsontext.Value
@@ -128,7 +129,10 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 	if err := raw.FX.Validate(); err != nil {
 		return Preset{}, err
 	}
-	r := &dsp.Rig{Drive2x: raw.Drive2x, FX: raw.FX, Pitch: raw.Pitch, Gate: raw.Gate, Master: raw.Master}
+	if v := raw.FineTrimDB; v < -6 || v > 6 || float64(int(v*2)) != v*2 {
+		return Preset{}, errors.New("Set fine_trim_db from -6 to 6 in 0.5 dB steps")
+	}
+	r := &dsp.Rig{FineTrimDB: raw.FineTrimDB, Drive2x: raw.Drive2x, FX: raw.FX, Pitch: raw.Pitch, Gate: raw.Gate, Master: raw.Master}
 	if raw.Mixer != nil {
 		r.Mixer = new(dsp.DefaultMixer())
 		if err := json.Unmarshal(raw.Mixer, r.Mixer, json.RejectUnknownMembers(true)); err != nil {

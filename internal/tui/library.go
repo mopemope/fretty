@@ -1228,6 +1228,15 @@ func (p panel) libraryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		b.prompt = "NAM"
+	case "[", "]":
+		q := library.Clone(b.draft.Preset)
+		step := .5
+		if key == "[" {
+			step = -step
+		}
+		q.Rig.FineTrimDB = max(-6, min(6, q.Rig.FineTrimDB+step))
+		b.draft.Change(q)
+		b.status = fmt.Sprintf("Fine trim %+.1f dB · Rig match", q.Rig.FineTrimDB)
 	case "J", "shift+j":
 		q := library.Clone(b.draft.Preset)
 		q.Rig.Drive2x = !q.Rig.Drive2x
@@ -1900,6 +1909,9 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		libraryHelp, help}
 	if pitch := q.Rig.Pitch; pitch != (dsp.Pitch{}) || b.prompt == "Pitch" {
 		lines[3] = fmt.Sprintf("RIG %+dst %g %q", pitch.Semitones, pitch.Mix, q.Name)
+	}
+	if q.Rig.FineTrimDB != 0 {
+		lines[3] = fmt.Sprintf("Fine %+.1f dB ", q.Rig.FineTrimDB) + lines[3]
 	}
 	if q.Rig.Drive2x {
 		lines[3] = "Drive 2x " + lines[3]

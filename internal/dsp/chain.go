@@ -55,14 +55,15 @@ func (b Block) ValidAmpControls() bool {
 }
 
 type Rig struct {
-	Drive2x   bool     `json:"drive_2x,omitzero"`
-	FX        FX       `json:"fx,omitzero"`
-	Pitch     Pitch    `json:"pitch,omitzero"`
-	Mixer     *Mixer   `json:"mixer,omitempty"`
-	Gate      Gate     `json:"gate"`
-	Master    Master   `json:"master"`
-	FullScale *float64 `json:"-"`
-	Blocks    []Block  `json:"blocks"`
+	FineTrimDB float64  `json:"fine_trim_db,omitzero"` // Applied by live level matching only.
+	Drive2x    bool     `json:"drive_2x,omitzero"`
+	FX         FX       `json:"fx,omitzero"`
+	Pitch      Pitch    `json:"pitch,omitzero"`
+	Mixer      *Mixer   `json:"mixer,omitempty"`
+	Gate       Gate     `json:"gate"`
+	Master     Master   `json:"master"`
+	FullScale  *float64 `json:"-"`
+	Blocks     []Block  `json:"blocks"`
 }
 
 // SplitIndex returns the shared prefix length. Within each branch the

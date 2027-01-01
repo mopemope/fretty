@@ -146,6 +146,9 @@ func Execute(ctx context.Context, operation string, data []byte) Result {
 		return Failure(err)
 	}
 	resolver := &Resolver{Catalog: c, autoNAMDBu: cfg.Audio.AutoNAMDBu}
+	if operation == "evaluate" || operation == "stage" {
+		resolver.levelAudio = &cfg.Audio
+	}
 	switch operation {
 	case "fx":
 		return fx.plans(ctx, c)

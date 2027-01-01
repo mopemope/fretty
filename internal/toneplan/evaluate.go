@@ -36,6 +36,7 @@ type RenderDetails struct {
 
 type Measurement struct {
 	RenderDetails
+	RigMatch     *RigMatch     `json:"rig_match,omitempty"`
 	TargetCheck  *TargetCheck  `json:"target_check,omitempty"`
 	IdenticalTo  int           `json:"identical_to,omitzero"`
 	Crest        *float64      `json:"crest_db,omitempty"`
@@ -327,6 +328,7 @@ func (a *Resolver) evaluateGroup(ctx context.Context, specs []PlanSpec, request 
 	// At most three four-second phrases plus bounded tails. Compare actual samples,
 	// never rounded levels, and retain no audio beyond this evaluation.
 	var outputs []stereo
+	preview := opts.matchPreview(ctx, a.levelAudio, evaluationRiff(), "synthetic")
 	for i, p := range presets {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
@@ -348,6 +350,7 @@ func (a *Resolver) evaluateGroup(ctx context.Context, specs []PlanSpec, request 
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
+		preview.apply(&m)
 		outputs = append(outputs, out)
 		m.DelayFrames = request.delayFrames(p.Rig.FX.Delay)
 		m.Settings = new(toneSettings(p.Rig.Master, p.Rig.Blocks[0].InDB, p.Rig.Gate, r.Plans[i].effects(), r.Plans[i].ampControls()))

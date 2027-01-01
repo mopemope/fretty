@@ -200,3 +200,32 @@ match_rig_levels = false
 		t.Fatal(cfg, err)
 	}
 }
+
+func TestRigLevelPaths(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(path, []byte(`schema_version=1
+model_dir="models"
+[audio]
+input_device="in"
+output_device="out"
+rig_level_di="dry.wav"
+rig_level_reference="clean.toml"
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadResolved(path)
+	if err != nil || cfg.Audio.RigLevelDI != filepath.Join(dir, "dry.wav") || cfg.Audio.RigLevelReference != filepath.Join(dir, "clean.toml") || cfg.Audio.RigLevelDirs != cfg.AssetDirs {
+		t.Fatal(cfg, err)
+	}
+	for _, v := range []string{"6.5", "-6.5", "0.1", "null", "0.5"} {
+		f := filepath.Join(dir, "test.json")
+		data := `{"schema_version":1,"name":"Rig","fine_trim_db":` + v + `,"input_db":0,"output_db":0,"blocks":[{"id":"a","kind":"nam","file":"amp.nam"}]}`
+		if err := os.WriteFile(f, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadRig(f); (err == nil) != (v == "0.5") {
+			t.Fatal(v, err)
+		}
+	}
+}

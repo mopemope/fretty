@@ -59,6 +59,9 @@ func TestDIFeedbackEdit(t *testing.T) {
 		t.Fatal(ev)
 	}
 	for i, m := range ev.Measurements {
+		if m.RigMatch == nil || m.RigMatch.Source != "selected_di" || m.RigMatch.Before != m.LUFS {
+			t.Fatal(m.RigMatch)
+		}
 		if m.Left != r.Measurements[i].Left || m.Right != r.Measurements[i].Right || !reflect.DeepEqual(m.Relative, r.Measurements[i].Relative) {
 			t.Fatal(i, m)
 		}

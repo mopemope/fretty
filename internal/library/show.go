@@ -171,6 +171,9 @@ func soundKey(r *dsp.Rig) [32]byte {
 	if r.Drive2x {
 		fmt.Fprintln(h, "drive_2x")
 	}
+	if r.FineTrimDB != 0 {
+		fmt.Fprintf(h, "fine_trim_db %g\n", r.FineTrimDB)
+	}
 	if d.QuickSwitch || d.Damping != 0 {
 		fmt.Fprintf(h, "delay %t %d\n", d.QuickSwitch, d.Damping)
 	}
