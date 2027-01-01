@@ -461,3 +461,44 @@ func TestDrumAttack(t *testing.T) {
 		}
 	}
 }
+
+// A rimshot should have a pitched crack above the drumhead followed by
+// a quick release. Measure the tone against all energy in the first 40 ms.
+func TestRockRimshot(t *testing.T) {
+	energy := func(samples []float32) float64 {
+		var sum float64
+		for _, v := range samples {
+			sum += float64(v) * float64(v)
+		}
+		return sum
+	}
+	for i, hit := range drumKits[KitRock].snare {
+		attack := hit.accent[:1920]
+		total := energy(attack)
+		// A 40 ms window resolves 25 Hz. Take the strongest component
+		// around the rim to allow for the three slightly different tunings.
+		component := func(hz int) float64 {
+			var re, im float64
+			for j, v := range attack {
+				s, c := math.Sincos(2 * math.Pi * float64(hz*j) / 48000)
+				re += float64(v) * c
+				im += float64(v) * s
+			}
+			return 2 * (re*re + im*im) / float64(len(attack))
+		}
+		var body, rim float64
+		for hz := 125; hz <= 250; hz += 25 {
+			body += component(hz)
+		}
+		for hz := 800; hz <= 1000; hz += 25 {
+			rim = max(rim, component(hz))
+		}
+		tail := energy(hit.accent[7680:9600]) // 160–200 ms
+		t.Logf("variation %d: body %.1f%%, rim %.1f%%, tail %.1f dB", i, 100*body/total, 100*rim/total, 10*math.Log10(tail/total))
+		// Keep at least a quarter of the attack in the lower drumhead
+		// band without losing the rim or extending the decay.
+		if !(total > 0 && body >= .25*total && rim >= .05*total && tail <= math.Pow(10, -1.8)*total) {
+			t.Errorf("variation %d: insufficient body, missing rim or excessive ring", i)
+		}
+	}
+}
