@@ -210,6 +210,10 @@ const (
 	Train
 	Blues12
 	JazzSwing
+	HardRock
+	Gallop
+	OneDrop
+	HalfShuffle
 	PatternCount
 )
 
@@ -225,18 +229,22 @@ const (
 )
 
 var drumGrids = [PatternCount]DrumGrid{
-	Rock8:     {rockKick, backbeat, eighths},
-	Heavy:     {"X.X.....X.X.....", backbeat, eighths},
-	Rock16:    {rockKick, backbeat, "XxxxXxxxXxxxXxxx"},
-	Shuffle:   {"X.....X.....", "...X.....X..", "X.xX.xX.xX.x"},
-	HalfTime:  {"X.....x...X...x.", "........X.......", eighths},
-	Pocket:    {"X.....x.X..x....", backbeat, "X.x.X.x.X.x.X.xx"},
-	Funk16:    {"X.....X..x....x.", "...gX..g..g.X...", "Xgx.X.xgXgx.X.xg"},
-	FourFloor: {"X...x...X...x...", "....x.......x...", "..X...X...X...X."},
-	Punk:      {"X...X...X...X...", "..X...X...X...X.", eighths},
-	Train:     {rockKick, ".gxgXgxg.gxgXgxg", "X...X...X...X..."},
-	Blues12:   {"X....xX.....", "...X.....X..", "XgxXgxXgxXgx"},
-	JazzSwing: {"x.....x.....", "...x....gx..", "X..X.xX..X.x"},
+	Rock8:       {rockKick, backbeat, eighths},
+	Heavy:       {"X.X.....X.X.....", backbeat, eighths},
+	Rock16:      {rockKick, backbeat, "XxxxXxxxXxxxXxxx"},
+	Shuffle:     {"X.....X.....", "...X.....X..", "X.xX.xX.xX.x"},
+	HalfTime:    {"X.....x...X...x.", "........X.......", eighths},
+	Pocket:      {"X.....x.X..x....", backbeat, "X.x.X.x.X.x.X.xx"},
+	Funk16:      {"X.....X..x....x.", "...gX..g..g.X...", "Xgx.X.xgXgx.X.xg"},
+	FourFloor:   {"X...x...X...x...", "....x.......x...", "..X...X...X...X."},
+	Punk:        {"X...X...X...X...", "..X...X...X...X.", eighths},
+	Train:       {rockKick, ".gxgXgxg.gxgXgxg", "X...X...X...X..."},
+	Blues12:     {"X....xX.....", "...X.....X..", "XgxXgxXgxXgx"},
+	JazzSwing:   {"x.....x.....", "...x....gx..", "X..X.xX..X.x"},
+	HardRock:    {"X..x..X.X.X...x.", backbeat, "X...X...X...X..."},
+	Gallop:      {"X.xx..x.X.xx..x.", backbeat, eighths},
+	OneDrop:     {"........X.......", "........x.......", "x.X.x.Xgx.X.x.X."},
+	HalfShuffle: {"X....x..X..x", ".g..g.X...g.", "X.xX.xX.xX.g"},
 }
 
 func (p DrumPattern) Grid() DrumGrid { return drumGrids[p] }
@@ -248,9 +256,9 @@ func (g DrumGrid) StepsPerBeat() int { return len(g.Hat) / 4 }
 // Keep the original four patterns and the count-in at their old levels.
 func (p DrumPattern) trim() float32 {
 	switch p {
-	case HalfTime, Pocket, Funk16, Blues12:
+	case HalfTime, Pocket, Funk16, Blues12, HardRock, HalfShuffle:
 		return .85
-	case Punk, Train:
+	case Punk, Train, Gallop, OneDrop:
 		return .78
 	default:
 		return 1
@@ -345,10 +353,17 @@ func (m *metronome) mixRock(dst, right []float32, bpm int, gain float32, kit *dr
 				}
 				r.next = 0
 			}
+			strikeGain := gain
 			if r.next == 0 {
+				// A pickup can overlap a new downbeat that never follows
+				// it in the original grid. Reserve 3 dB on that strike
+				// at maximum gain without changing the ringing voices.
+				if r.active > 0 && (r.pattern != pattern || r.kit != kit) {
+					strikeGain = min(gain, drumLevel*coefficients[MaxGainDB-3-MinGainDB])
+				}
 				r.pattern, r.kit = pattern, kit
 			}
-			r.strike(m.beat, gain)
+			r.strike(m.beat, strikeGain)
 		}
 		m.phase += bpm
 		hit := r.sample()

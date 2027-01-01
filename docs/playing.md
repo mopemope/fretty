@@ -112,7 +112,7 @@ Muting, shrinking below 38×10 or entering Tuner stops the rhythm. After unmutin
 
 ### Choose a drum pattern
 
-In **F10 Rhythm**, use **← / →** to choose a 4/4 groove and **j / l** to choose its kit. Try **Funk 16** with **Dry** for short, distinct hits or **Blues 12** with **Warm** for a softer triplet feel. Changes take effect together on the next quarter note without cutting off ringing hits or restarting the bar. Changing tempo preserves pitch.
+In **F10 Rhythm**, use **← / →** to choose a 4/4 groove and **j / l** to choose its kit. Try **Funk 16** with **Dry** for short, distinct hits or **Blues 12** with **Warm** for a softer triplet feel. Changes take effect together on the next quarter note without cutting off ringing hits or restarting the bar. If a hit is still ringing at the switch, the incoming beat's first strike is capped at +9 dB to leave room for the tail. Changing tempo preserves pitch.
 
 All five kits use [acoustic kick, snare and closed hi-hat recordings](../internal/dsp/drums/README.md). **Rock** pairs a low-tuned snare with a clear kick attack and a closed hat that rings briefly between strokes. **Dry** shortens the tails, **Warm** softens the highs, **Deep** lowers the tuning and **Bright** emphasizes the stick and beater. Light hits and ghost notes have progressively softer attacks and shorter tails. Each instrument cycles through three subtle tuning variations on successive hits. The timing stays on the grid.
 
@@ -132,6 +132,12 @@ At 18 rows or more, the 4/4 grid shows one bar of **Kick**, **Snare** and **Hat*
 | Train | A rolling snare with accents on 2 and 4. |
 | Blues 12 | Three hat strokes per beat and a kick pickup into beat 3. |
 | Jazz Swing | Light kicks with a skipping triplet figure on the hat. |
+| Hard Rock | Quarter-note hats leave space for kick pickups and a backbeat on 2 and 4. |
+| Gallop | An eighth and two sixteenths on the kick at beats 1 and 3. |
+| One Drop | Accented offbeat hats with the only kick and snare together on 3. |
+| Half Shuffle | Swung hats, a snare accent on 3 and soft ghost notes between strokes. |
+
+For rhythm guitar, try **Hard Rock** with **Rock** at 110 BPM. Keep your strumming hand moving in eighths against the quarter-note hat. For palm muting, start **Gallop** with **Dry** at 90 BPM and follow the kick. Try **One Drop** with **Warm** at 80 BPM for offbeat chords, or **Half Shuffle** with **Deep** at 120 BPM to practice triplet phrasing.
 
 ### Saved rhythm settings
 

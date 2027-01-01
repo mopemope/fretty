@@ -3,6 +3,7 @@ package dsp
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -232,18 +233,16 @@ func TestDrumVoicing(t *testing.T) {
 func TestDrumOverlapHeadroom(t *testing.T) {
 	for kit := range KitCount {
 		for pattern := range PatternCount {
-			for _, bpm := range []int{120, 186, 187, 199, 201, 202, 205, 209, 210, 212, 220, 224, 225, 229, 236, MaxBPM} {
+			for _, bpm := range []int{120, 186, 187, 199, 201, 202, 205, 209, 210, 212, 220, 224, 225, 229, 236, 237, MaxBPM} {
 				var m Mono
 				m.SetMuted(false)
 				m.SetRhythmGains(0, MaxGainDB)
 				m.SetDrumKit(bpm, pattern, kit, false)
 				var block [256]float32
 				var peak float64
-				// Include the kick tail under Pocket's last snare in bar two.
-				frames := 5 * beatUnits / bpm
-				if pattern == Pocket {
-					frames = 15 * beatUnits / (2 * bpm)
-				}
+				// Three bars cycle the tunings. Include the next downbeat
+				// to catch tails that overlap the first variation again.
+				frames := 13 * beatUnits / bpm
 				for pos := 0; pos < frames; pos += len(block) {
 					if !m.Process(block[:], nil) {
 						t.Fatal("processing failed")
@@ -252,7 +251,7 @@ func TestDrumOverlapHeadroom(t *testing.T) {
 						peak = max(peak, math.Abs(float64(x)))
 					}
 				}
-				if got := m.RhythmPosition(); got.Pattern != pattern || got.Kit != kit || got.Bar != 2 {
+				if got := m.RhythmPosition(); got.Pattern != pattern || got.Kit != kit || got.Bar != 4 {
 					t.Fatalf("kit %d pattern %d at %d BPM: %+v", kit, pattern, bpm, got)
 				}
 				// Leave at least 1 dB of sample headroom on the solo kit.
@@ -260,6 +259,32 @@ func TestDrumOverlapHeadroom(t *testing.T) {
 					t.Fatalf("kit %d pattern %d at %d BPM: peak %g", kit, pattern, bpm, peak)
 				}
 			}
+		}
+	}
+}
+
+// A kick just before the latch can ring into a simultaneous kick and
+// snare from a different grid, even when both patterns pass in isolation.
+func TestDrumChangeHeadroom(t *testing.T) {
+	for _, tc := range []struct {
+		from, to       DrumPattern
+		oldKit, newKit DrumKit
+		bpm, beats     int
+	}{
+		{HardRock, FourFloor, KitRock, KitWarm, 240, 5},
+		{Gallop, FourFloor, KitDeep, KitRock, 237, 7},
+		{HalfShuffle, FourFloor, KitDeep, KitRock, 236, 7},
+		{Punk, OneDrop, KitWarm, KitWarm, 202, 6},
+	} {
+		var m metronome
+		gain := drumLevel * coefficients[MaxGainDB-MinGainDB]
+		before := make([]float32, (tc.beats*beatUnits+tc.bpm-1)/tc.bpm)
+		m.mixRock(before, nil, tc.bpm, gain, &drumKits[tc.oldKit], tc.from)
+		after := make([]float32, beatUnits/tc.bpm)
+		m.mixRock(after, nil, tc.bpm, gain, &drumKits[tc.newKit], tc.to)
+		peak := max(slices.Max(after), -slices.Min(after))
+		if m.limited || !(peak > 0 && float64(peak) < math.Pow(10, -1.0/20)) {
+			t.Errorf("%+v: peak %g, limited %v", tc, peak, m.limited)
 		}
 	}
 }
@@ -273,6 +298,11 @@ func TestDrumGrid(t *testing.T) {
 		hits    map[int]float32
 	}{
 		{HalfTime, drumKit{snare: testDrum(1)}, snareLevel, map[int]float32{48000: 1}},
+		{HardRock, drumKit{kick: testDrum(1)}, kickLevel, map[int]float32{0: 1, 18000: .65, 36000: 1, 48000: 1, 60000: 1, 84000: .65}},
+		{Gallop, drumKit{kick: testDrum(1)}, kickLevel, map[int]float32{0: 1, 12000: .65, 18000: .65, 36000: .65, 48000: 1, 60000: .65, 66000: .65, 84000: .65}},
+		{OneDrop, drumKit{kick: testDrum(1)}, kickLevel, map[int]float32{48000: 1}},
+		{OneDrop, drumKit{snare: testDrum(1)}, snareLevel, map[int]float32{48000: .65}},
+		{HalfShuffle, drumKit{snare: testDrum(1)}, snareLevel, map[int]float32{8000: .3, 32000: .3, 48000: 1, 80000: .3}},
 		{Funk16, drumKit{snare: testDrum(1)}, snareLevel, map[int]float32{18000: .3, 24000: 1, 42000: .3, 60000: .3, 72000: 1}},
 		{Blues12, drumKit{hat: testDrum(1)}, hatLevel, map[int]float32{0: 1, 8000: .3, 16000: .65, 24000: 1, 32000: .3, 40000: .65, 48000: 1, 56000: .3, 64000: .65, 72000: 1, 80000: .3, 88000: .65}},
 	} {
@@ -280,7 +310,7 @@ func TestDrumGrid(t *testing.T) {
 		out := make([]float32, 96000)
 		m.mixRock(out, nil, 120, 1, &tc.kit, tc.pattern)
 		for i, sample := range out {
-			if want := tc.hits[i] * (float32(.85) * tc.level); sample != want {
+			if want := tc.hits[i] * (tc.pattern.trim() * tc.level); sample != want {
 				t.Fatalf("pattern %d frame %d: %g want %g", tc.pattern, i, sample, want)
 			}
 		}
@@ -291,6 +321,11 @@ func TestDrumGrid(t *testing.T) {
 		n := len(grid.Hat)
 		if seen[grid] || n != 12 && n != 16 || len(grid.Snare) != n || len(grid.Kick) != n {
 			t.Fatalf("pattern %d: %+v", p, grid)
+		}
+		for _, mark := range grid.Kick + grid.Snare + grid.Hat {
+			if !strings.ContainsRune(".Xxg", mark) {
+				t.Fatalf("pattern %d: unknown stroke %q", p, mark)
+			}
 		}
 		seen[grid] = true
 	}
@@ -345,20 +380,26 @@ func TestDrumKitChange(t *testing.T) {
 }
 
 func TestDrumKitTailsAndSplits(t *testing.T) {
-	var m metronome
 	// The last sixteenth of beat one rings into a new kit on beat two.
 	hat := make([]float32, 5760)
 	hat[3001] = 1
-	var out [12002]float32
-	m.mixRock(out[:12000], nil, 240, 1, &drumKit{hat: testDrum(hat...)}, Rock16)
-	m.mixRock(out[12000:], nil, 240, 1, &drumKit{}, Funk16)
-	if out[12001] != float32(hatLevel)*lightHit {
-		t.Fatal("cut hat tail", out[12001])
+	for _, db := range []int{0, MaxGainDB} {
+		var m metronome
+		var out [18001]float32
+		gain := drumLevel * coefficients[db-MinGainDB]
+		m.mixRock(out[:12000], nil, 240, gain, &drumKit{hat: testDrum(hat...)}, Rock16)
+		m.mixRock(out[12000:], nil, 240, gain, &drumKit{hat: testDrum(1)}, Rock8)
+		// Only the incoming downbeat above +9 dB needs extra headroom.
+		want := drumLevel * coefficients[min(db, 9)-MinGainDB] * hatLevel
+		light := gain * hatLevel * lightHit
+		if out[12000] != want || out[12001] != light || out[18000] != light {
+			t.Fatalf("%d dB: downbeat %g, old tail %g, next hat %g", db, out[12000], out[12001], out[18000])
+		}
 	}
 	render := func(size int) []float32 {
 		var mono Mono
 		mono.SetMuted(false)
-		buf := make([]float32, 110000)
+		buf := make([]float32, 220000)
 		start := 0
 		for _, part := range []struct {
 			end, bpm int
@@ -369,7 +410,11 @@ func TestDrumKitTailsAndSplits(t *testing.T) {
 			{20480, 240, Funk16, KitDry},
 			{32001, 173, JazzSwing, KitWarm},
 			{54170, 195, Heavy, KitDeep},
-			{len(buf), 240, Pocket, KitBright},
+			{110000, 240, Pocket, KitBright},
+			{135000, 240, HardRock, KitRock},
+			{160000, 240, Gallop, KitDry},
+			{195000, 240, OneDrop, KitWarm},
+			{len(buf), 240, HalfShuffle, KitDeep},
 		} {
 			mono.SetDrumKit(part.bpm, part.pattern, part.kit, false)
 			for j := start; j < part.end; j += size {
