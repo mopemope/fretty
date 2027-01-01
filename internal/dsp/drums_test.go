@@ -210,9 +210,8 @@ func TestDrumVoicing(t *testing.T) {
 	} {
 		refPresence, refBody := presence(tc.raw), body(tc.raw)
 		if tc.name == "snare" {
-			// Preserve the original Big Rusty output targets. The new raw
-			// rimshot already measures −5.93 dB above 1.5 kHz, so another
-			// 6 dB would require more than the total signal energy.
+			// Compare against the original Big Rusty measurements so
+			// changing the recording doesn't move the output targets.
 			refPresence, refBody = -10.66, -6.99
 		}
 		lift := presence(tc.voiced) - refPresence
@@ -233,14 +232,14 @@ func TestDrumVoicing(t *testing.T) {
 func TestDrumOverlapHeadroom(t *testing.T) {
 	for kit := range KitCount {
 		for pattern := range PatternCount {
-			for _, bpm := range []int{120, 186, 187, 199, 201, 205, 209, 212, 220, 224, 225, 236, MaxBPM} {
+			for _, bpm := range []int{120, 186, 187, 199, 201, 202, 205, 209, 210, 212, 220, 224, 225, 229, 236, MaxBPM} {
 				var m Mono
 				m.SetMuted(false)
 				m.SetRhythmGains(0, MaxGainDB)
 				m.SetDrumKit(bpm, pattern, kit, false)
 				var block [256]float32
 				var peak float64
-				// Pocket's largest overlap occurs on beat four of bar two.
+				// Include the kick tail under Pocket's last snare in bar two.
 				frames := 5 * beatUnits / bpm
 				if pattern == Pocket {
 					frames = 15 * beatUnits / (2 * bpm)
@@ -474,9 +473,9 @@ func TestDrumAttack(t *testing.T) {
 	}
 }
 
-// A rimshot should have a pitched crack above the drumhead followed by
-// a quick release. Measure the tone against all energy in the first 40 ms.
-func TestRockRimshot(t *testing.T) {
+// Keep the snare body below the old rimshot's pitch. Measure the first
+// 40 ms in 25 Hz bins and check for a short release.
+func TestRockSnare(t *testing.T) {
 	energy := func(samples []float32) float64 {
 		var sum float64
 		for _, v := range samples {
@@ -487,8 +486,6 @@ func TestRockRimshot(t *testing.T) {
 	for i, hit := range drumKits[KitRock].snare {
 		attack := hit.accent[:1920]
 		total := energy(attack)
-		// A 40 ms window resolves 25 Hz. Take the strongest component
-		// around the rim to allow for the three slightly different tunings.
 		component := func(hz int) float64 {
 			var re, im float64
 			for j, v := range attack {
@@ -499,7 +496,7 @@ func TestRockRimshot(t *testing.T) {
 			return 2 * (re*re + im*im) / float64(len(attack))
 		}
 		var body, rim float64
-		for hz := 125; hz <= 250; hz += 25 {
+		for hz := 125; hz <= 175; hz += 25 {
 			body += component(hz)
 		}
 		for hz := 800; hz <= 1000; hz += 25 {
@@ -507,10 +504,10 @@ func TestRockRimshot(t *testing.T) {
 		}
 		tail := energy(hit.accent[7680:9600]) // 160–200 ms
 		t.Logf("variation %d: body %.1f%%, rim %.1f%%, tail %.1f dB", i, 100*body/total, 100*rim/total, 10*math.Log10(tail/total))
-		// Keep at least a quarter of the attack in the lower drumhead
-		// band without losing the rim or extending the decay.
-		if !(total > 0 && body >= .25*total && rim >= .05*total && tail <= math.Pow(10, -1.8)*total) {
-			t.Errorf("variation %d: insufficient body, missing rim or excessive ring", i)
+		// At least a quarter in the low body band, no dominant rim
+		// tone (under 3% per bin), and at least 18 dB of decay.
+		if !(total > 0 && body >= .25*total && rim < .03*total && tail <= math.Pow(10, -1.8)*total) {
+			t.Errorf("variation %d: weak low body, prominent rim or long decay", i)
 		}
 	}
 }

@@ -35,17 +35,17 @@ type drumInstrument [3]struct {
 const (
 	kickLevel  = .043
 	snareLevel = .036
-	hatLevel   = .012
+	hatLevel   = .006 // Lower peak for the more sustained closed hat.
 	lightHit   = .65
 )
 
 // Retune and damp the same acoustic hits before playback. Each kit keeps
-// the original peak targets. Ringing voices retain their own immutable data.
+// the same peak targets. Ringing voices retain their own immutable data.
 var drumKits = prepareDrumKits()
 
 func prepareDrumKits() [KitCount]drumKit {
 	kick := drumSample("kick", 24000)
-	snare := rimshot(drumSample("snare", 24000))
+	snare := drumSample("snare", 24000)
 	hat := drumSample("hat", 6000)
 
 	// Bring the beater and the stick attack forward over a dense guitar.
@@ -54,8 +54,8 @@ func prepareDrumKits() [KitCount]drumKit {
 			Band{Kind: "low_cut", Hz: 50},
 			Band{Kind: "bell", Hz: 380, DB: -4, Q: 1},
 			Band{Kind: "bell", Hz: 3500, DB: 14, Q: .9}),
-		snare: prepareHits(snare, 0, 480, 6.5, 2,
-			Band{Kind: "bell", Hz: 3100, DB: 8, Q: 1}),
+		snare: prepareHits(snare, -2, 480, 5.4, 1,
+			Band{Kind: "bell", Hz: 3100, DB: 5, Q: 1}),
 		hat: prepareHits(hat, 0, 120, .75, .75, Band{Kind: "low_cut", Hz: 300}),
 	}
 
@@ -63,43 +63,25 @@ func prepareDrumKits() [KitCount]drumKit {
 		KitRock: rock,
 		KitDry: {
 			kick:  tunedHit(kick, 1, 155, 3, Band{Kind: "low_cut", Hz: 50}, Band{Kind: "bell", Hz: 3200, DB: 9}),
-			snare: tunedHit(snare, 2, 125, 3, Band{Kind: "low_cut", Hz: 160}, Band{Kind: "bell", Hz: 3000, DB: 6}),
+			snare: tunedHit(snare, 0, 125, 3, Band{Kind: "low_cut", Hz: 160}, Band{Kind: "bell", Hz: 3000, DB: 6}),
 			hat:   tunedHit(hat, 1, 55, 1, Band{Kind: "low_cut", Hz: 1000})},
 		KitWarm: {
 			kick:  tunedHit(kick, -1, 340, 3, Band{Kind: "bell", Hz: 140, DB: 4}),
-			snare: tunedHit(snare, -1, 270, 3.5, Band{Kind: "high_shelf", Hz: 3800, DB: -6}),
+			snare: tunedHit(snare, -3, 270, 3.5, Band{Kind: "high_shelf", Hz: 3800, DB: -6}),
 			hat:   tunedHit(hat, -2, 100, .8, Band{Kind: "high_shelf", Hz: 6500, DB: -6})},
 		KitDeep: {
 			kick:  tunedHit(kick, -4, 500, 3.2, Band{Kind: "low_cut", Hz: 36}, Band{Kind: "bell", Hz: 2400, DB: 8}),
-			snare: prepareHits(snare, -4, 500, 4, .65, Band{Kind: "bell", Hz: 330, DB: -4}, Band{Kind: "bell", Hz: 1800, DB: 7}),
+			snare: prepareHits(snare, -5, 500, 4, .65, Band{Kind: "bell", Hz: 330, DB: -4}, Band{Kind: "bell", Hz: 1800, DB: 7}),
 			hat:   tunedHit(hat, -3, 120, 1, Band{Kind: "low_cut", Hz: 500})},
 		KitBright: {
 			kick:  tunedHit(kick, 2, 320, 4, Band{Kind: "low_cut", Hz: 70}, Band{Kind: "bell", Hz: 4000, DB: 14}),
-			snare: tunedHit(snare, 3, 375, 4.5, Band{Kind: "low_cut", Hz: 160}, Band{Kind: "high_shelf", Hz: 4000, DB: 4}),
+			snare: tunedHit(snare, 1, 375, 4.5, Band{Kind: "low_cut", Hz: 160}, Band{Kind: "high_shelf", Hz: 4000, DB: 4}),
 			hat:   tunedHit(hat, 2, 105, 1, Band{Kind: "high_shelf", Hz: 8000, DB: 5})},
 	}
 	for i := range kits {
 		kits[i].id = DrumKit(i)
 	}
 	return kits
-}
-
-// Blend the recorded body and wire rattle with a lower drumhead and
-// two short, higher rim resonances. Keep the rim pitch independent of the head.
-// Render once at startup so every kit can tune the same source.
-func rimshot(src []float32) []float32 {
-	out := make([]float32, len(src))
-	for i, sample := range src {
-		t := float64(i) / 48000
-		phase := 2 * math.Pi * t
-		// The head drops from 265 to 185 Hz as the strike relaxes.
-		bend := 2 * math.Pi * 80 * .010 * (1 - math.Exp(-t/.010))
-		head := .4 * math.Sin(185*phase+bend) * math.Exp(-t/.078)
-		rim := (.32*math.Sin(900*phase) + .13*math.Sin(938*phase)) * math.Exp(-t/.036)
-		hit := float64(sample) * math.Exp(-max(0, t-.050)/.155)
-		out[i] = float32(head - rim + hit)
-	}
-	return out
 }
 
 func tunedHit(src []float32, semitones, ms int, drive float64, bands ...Band) drumInstrument {
