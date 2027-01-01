@@ -402,7 +402,7 @@ func (ai *AIProposal) prepareLevels(ctx context.Context, ready *library.Ready, a
 			continue
 		}
 		q.InputDB, q.OutputDB = p.InputDB, p.OutputDB
-		if db, err := toneplan.RigLevelTrim(ctx, q, a.AutoNAMDBu, ready.Mono.OversampleFactor()); err == nil {
+		if db, err := toneplan.RigLevelTrim(ctx, q, a, ready.Mono.OversampleFactor()); err == nil {
 			ai.trims[i] = &db
 		}
 	}

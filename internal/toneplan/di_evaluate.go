@@ -79,7 +79,7 @@ func (q diRequest) evaluate(ctx context.Context, dry []float32, w diWindows, r R
 	if err != nil {
 		return Failure(err)
 	}
-	return q.compare(ctx, &Resolver{Catalog: c, autoNAMDBu: cfg.Audio.AutoNAMDBu}, dry, w, r)
+	return q.compare(ctx, &Resolver{Catalog: c, autoNAMDBu: cfg.Audio.AutoNAMDBu, levelAudio: &cfg.Audio}, dry, w, r)
 }
 
 func (q diRequest) compare(ctx context.Context, resolver *Resolver, dry []float32, w diWindows, r Result) Result {
@@ -103,12 +103,14 @@ func (q diRequest) compare(ctx context.Context, resolver *Resolver, dry []float3
 	if q.feedback {
 		r.Plans = resolved.Plans
 	}
+	preview := opts.matchPreview(ctx, resolver.levelAudio, dry, "selected_di")
 	var refBands [3]float64
 	for i, p := range presets {
 		if ctx.Err() != nil {
 			return Failure(cancelled)
 		}
 		m, bands, out := opts.renderTake(ctx, p, dry, w)
+		preview.apply(&m)
 		if q.feedback {
 			m.markDuplicate(out, outputs, r.Measurements)
 			outputs = append(outputs, out)
