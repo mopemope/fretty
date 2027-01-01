@@ -63,7 +63,7 @@ func nullLibrary(t *testing.T, mode string) {
 	if err := os.WriteFile(path, []byte(doubleGainModel), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{LibraryDir: dir, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128},
+	cfg := config.Config{LibraryDir: dir, Audio: config.Audio{SampleRateHz: 48000, BlockFrames: 128, MatchRigLevels: mode == "live" || mode == "restart"},
 		Preset: config.Preset{Name: "Original", Rig: &dsp.Rig{Blocks: []dsp.Block{{ID: "amp", Kind: "nam", File: path, Mix: 1}}}}}
 	if mode == "4" || mode == "auto" {
 		cfg.Oversample = mode
@@ -261,6 +261,11 @@ func nullLibrary(t *testing.T, mode string) {
 		t.Fatalf("starts=%d err=%v context=%v", starts, err, ctx.Err())
 	}
 
+	if cfg.Audio.MatchRigLevels {
+		if db, ok := last.active.Load().RigTrimDB(); !ok || db >= 0 {
+			t.Fatal("missing trim after switch", db)
+		}
+	}
 	if mode == "restart" || mode == "live" || mode == "off" {
 		catalog, err := library.ScanConfig(cfg)
 		if err != nil {

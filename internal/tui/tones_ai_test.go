@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -258,6 +259,47 @@ func aiPanel(t *testing.T) panel {
 	ai.baseline = ready.Mono.Settings()
 	p.amp.AI = ai
 	return p
+}
+
+func TestAILevelMatch(t *testing.T) {
+	dir := stageAI(t)
+	p := ampPanel(dir)
+	p.amp.Audio.MatchRigLevels = true
+	p.controls.SetGains(12, -6)
+	openAI(t, &p)
+	deliverAmp(t, &p, sendLibrary(&p, tea.KeyEnter))
+	port := p.amp
+	ready := port.Next
+	if ready == nil || len(port.AI.trims) != 3 {
+		t.Fatal("missing prepared slots")
+	}
+	port.Next = nil
+	p = newPanel(&ready.Mono.Controls, "RIG", ready.Preset)
+	p.width, p.height = 80, 24
+	p.attachAmp(port)
+	p.mute(false)
+	first, ok := p.controls.RigTrimDB()
+	if !ok || first >= 0 {
+		t.Fatal(first, ok)
+	}
+	if cmd := sendLibrary(&p, 'w'); cmd != nil || p.muted || port.AI.Slot != 1 {
+		t.Fatal("expected live switch")
+	}
+	db, ok := p.controls.RigTrimDB()
+	if !ok || db == first || math.Abs(db-*port.AI.trims[1]) > 1e-6 {
+		t.Fatal(first, db)
+	}
+	if !strings.Contains(strings.Join(p.helpBody(80), " "), "Rig match") {
+		t.Fatal("missing level status")
+	}
+	for _, width := range []int{80, 105} {
+		p.width, p.height = width, 30
+		panelView(t, p, "Rig match")
+	}
+	if liveRiseOK(port.AI.Presets[0], port.AI.Presets[1], 4) {
+		t.Fatal("ignored reduction in attenuation")
+	}
+	checkUnsaved(t, p, false)
 }
 
 func TestAINextLive(t *testing.T) {
@@ -1109,7 +1151,7 @@ func TestAINextFXReloadsMuted(t *testing.T) {
 	room := dsp.Block{Kind: "ir", Role: "room", Mix: .1}
 	a, b := config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{room}}}, config.Preset{Rig: &dsp.Rig{Blocks: []dsp.Block{room}}}
 	b.Rig.Blocks[0].Mix = .2
-	if liveRiseOK(a, b) {
+	if liveRiseOK(a, b, 0) {
 		t.Fatal("room mix skipped muted reload")
 	}
 }

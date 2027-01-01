@@ -29,6 +29,7 @@ type AIProposal struct {
 	Presets       []config.Preset
 	Labels        []string
 	Slot          int
+	trims         []*float64 // matched slots available for in-place changes
 	baseline      dsp.Edit
 	input, output int
 }
@@ -350,7 +351,16 @@ func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 	loaded := *ai
 	loaded.Slot = slot
 	result.ai = &loaded
+	audio := p.amp.Audio
+	match := audio.MatchRigLevels && p.amp.DI == nil
+	parent := p.scanCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parent)
+	p.chooser.cancel = cancel
 	return p, func() tea.Msg {
+		defer cancel()
 		if err := loaded.checkSlot(slot); err != nil {
 			result.err = err
 			return result
@@ -364,11 +374,39 @@ func (p panel) loadAI(ai *AIProposal, slot int) (tea.Model, tea.Cmd) {
 			result.err = errAIChanged
 			return result
 		}
+		if match {
+			if err := loaded.prepareLevels(ctx, ready, audio); err != nil {
+				result.err = err
+				return result
+			}
+		}
 		loaded.baseline = ready.Mono.Settings()
 		loaded.input, loaded.output = preset.InputDB, preset.OutputDB
 		result.next.Preset, result.next.Mono = ready.Preset, ready.Mono
 		return result
 	}
+}
+
+// Measure only slots that can use the same live processor. A failed
+// alternative can still be retried through the stopped load.
+func (ai *AIProposal) prepareLevels(ctx context.Context, ready *library.Ready, a config.Audio) error {
+	p := ready.Preset
+	if err := toneplan.MatchRigLevel(ctx, p, ready.Mono, a); err != nil {
+		return err
+	}
+	ai.trims = make([]*float64, len(ai.Presets))
+	current, _ := ready.Mono.RigTrimDB()
+	ai.trims[ai.Slot] = &current
+	for i, q := range ai.Presets {
+		if i == ai.Slot || !sameAssets(ai.Presets[ai.Slot], q) || !sameAIControls(p, q) {
+			continue
+		}
+		q.InputDB, q.OutputDB = p.InputDB, p.OutputDB
+		if db, err := toneplan.RigLevelTrim(ctx, q, a.AutoNAMDBu, ready.Mono.OversampleFactor()); err == nil {
+			ai.trims[i] = &db
+		}
+	}
+	return ctx.Err()
 }
 
 // Fit all four saved values on a 38-column screen, including the slot.
@@ -574,12 +612,12 @@ func sameAIControls(current, target config.Preset) bool {
 	return true
 }
 
-func liveRiseOK(current, target config.Preset) bool {
+func liveRiseOK(current, target config.Preset, trimRise float64) bool {
 	a, b := current.Rig.Master, target.Rig.Master
 	// Count simultaneous boosts without offsetting them against cuts.
 	rise := max(0, b.Bass-a.Bass) + max(0, b.Middle-a.Middle) + max(0, b.Treble-a.Treble) +
 		max(0, target.Rig.Blocks[0].InDB-current.Rig.Blocks[0].InDB)
-	return rise <= aiLiveRiseDB && sameAIControls(current, target)
+	return float64(rise)+max(0, trimRise) <= aiLiveRiseDB && sameAIControls(current, target)
 }
 
 func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
@@ -608,7 +646,16 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 	target := ai.Presets[next]
 	// A manual edit can already equal the next preset. Still reload when
 	// the saved controls differ so the edit baseline follows the new slot.
-	inPlace := sameAssets(current, target) && sameAIControls(ai.Presets[ai.Slot], target) && liveRiseOK(current, target)
+	var trim *float64
+	var trimRise float64
+	if ai.trims != nil {
+		trim = ai.trims[next]
+		if trim != nil {
+			old, _ := p.controls.RigTrimDB()
+			trimRise = *trim - old
+		}
+	}
+	inPlace := (ai.trims == nil || trim != nil) && sameAssets(current, target) && sameAIControls(ai.Presets[ai.Slot], target) && liveRiseOK(current, target, trimRise)
 	if !confirmed && p.ampUnsaved() {
 		// An in-place switch preserves gains, gate and the other stage settings.
 		v, b := p.controls.Settings(), p.baseline.edit
@@ -633,12 +680,18 @@ func (p panel) nextAI(confirmed bool) (tea.Model, tea.Cmd) {
 		m := target.Rig.Master
 		v.Master.Bass, v.Master.Middle, v.Master.Treble = m.Bass, m.Middle, m.Treble
 		v.Blocks[0].InDB = target.Rig.Blocks[0].InDB
-		err := p.controls.UpdateEffects(v)
+		apply := func() error {
+			if trim != nil {
+				return p.controls.UpdateMatchedEffects(v, *trim)
+			}
+			return p.controls.UpdateEffects(v)
+		}
+		err := apply()
 		if err == dsp.ErrAutoNAMLive {
 			// Only the processor knows the applied trim. Keep unrelated edits
 			// and retry the same IN/EQ change with the mute gate closed.
 			p.muteFor("Auto NAM")
-			err = p.controls.UpdateEffects(v)
+			err = apply()
 		}
 		if err != nil {
 			p.failureNotice(effectNotice(err, "AI candidate unchanged"))

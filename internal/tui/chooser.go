@@ -612,6 +612,9 @@ func (p panel) chooserKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			c.status = "Scan canceled · F5 Rescan"
 		}
 		if c.loading {
+			if c.cancel != nil {
+				c.cancel()
+			}
 			c.loading = false
 			c.status = "Canceled"
 			p.saveNotice = loadCanceled

@@ -188,6 +188,7 @@ type plan struct {
 	comp    compressorParams
 	trim    inputTrim
 	autoDB  float64
+	rigTrim rigLevel // playback only
 	shift   *shifter // prepared off-thread, history owned by processing only
 	Edit
 	gate   gateParams
@@ -214,7 +215,7 @@ func (e Edit) compile(n int) (*plan, error) {
 	if err := e.FX.Validate(); err != nil {
 		return nil, err
 	}
-	p := &plan{Edit: e, count: n, drive: e.FX.Drive.compile(), comp: e.FX.WithDefaults().Compressor.compile()}
+	p := &plan{Edit: e, count: n, rigTrim: rigLevel{gain: 1}, drive: e.FX.Drive.compile(), comp: e.FX.WithDefaults().Compressor.compile()}
 	g := e.Gate
 	if g.Threshold < MinGateThresholdDB || g.Threshold > 0 || g.Hold < 0 || g.Hold > MaxGateHoldMS ||
 		g.Release < MinGateReleaseMS || g.Release > MaxGateReleaseMS || g.Range < 0 || g.Range > MaxGateRangeDB {
@@ -295,22 +296,58 @@ func (c *Controls) Settings() Edit {
 
 // UpdateEffects applies stage bypass changes immediately.
 func (c *Controls) UpdateEffects(e Edit) error {
-	return c.updateEffects(e, false, nil)
+	return c.updateEffects(e, false, nil, nil)
 }
 
 // UpdateLiveEffects crossfades manual stage switches during playback.
 func (c *Controls) UpdateLiveEffects(e Edit) error {
-	return c.updateEffects(e, !c.Muted(), nil)
+	return c.updateEffects(e, !c.Muted(), nil, nil)
 }
 
 // UpdateEffectsAndGains switches stage and global gains at the same block boundary.
 func (c *Controls) UpdateEffectsAndGains(e Edit, in, out int) error {
 	pair := new(atomic.Uint32)
 	pair.Store(c.targetPair(in, out))
-	return c.updateEffects(e, !c.Muted(), pair)
+	return c.updateEffects(e, !c.Muted(), pair, nil)
 }
 
-func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) error {
+type rigLevel struct {
+	db      float64
+	gain    float32
+	enabled bool
+}
+
+func matchedLevel(db float64) rigLevel {
+	// Attenuation only. Do not let invalid data reach the gain ramp.
+	if !(db <= 0) || math.IsInf(db, -1) {
+		db = 0
+	}
+	return rigLevel{db: db, gain: max(math.SmallestNonzeroFloat32, float32(linear(db))), enabled: true}
+}
+
+// RigTrimDB is the playback correction, independent of saved gain targets.
+func (c *Controls) RigTrimDB() (float64, bool) {
+	if p := c.effects.Load(); p != nil {
+		return p.rigTrim.db, p.rigTrim.enabled
+	}
+	return 0, false
+}
+
+// SetRigTrimDB configures a private stopped processor before publication.
+func (m *Mono) SetRigTrimDB(db float64) {
+	if current := m.effects.Load(); current != nil {
+		p := *current
+		p.rigTrim = matchedLevel(db)
+		m.effects.Store(&p)
+	}
+}
+
+// UpdateMatchedEffects publishes the AI slot and its measured level together.
+func (c *Controls) UpdateMatchedEffects(e Edit, db float64) error {
+	return c.updateEffects(e, false, nil, &db)
+}
+
+func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32, trim *float64) error {
 	old := c.effects.Load()
 	if old == nil {
 		return errors.New("Missing Rig")
@@ -331,6 +368,10 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 			return fmt.Errorf("Stage %d is not an amp", i+1)
 		}
 	}
+	p.rigTrim = old.rigTrim
+	if trim != nil {
+		p.rigTrim = matchedLevel(*trim)
+	}
 	p.trim = old.trim
 	if old.autoDB != 0 {
 		// A one-step knob edit across zero may switch between two very
@@ -347,7 +388,7 @@ func (c *Controls) updateEffects(e Edit, fadeBypass bool, pair *atomic.Uint32) e
 		if p.FX.Drive.active() != old.FX.Drive.active() {
 			kind |= driveEdit
 		}
-		if pair != nil && pair.Load()&^smooth != c.gainControl(old).Load()&^smooth ||
+		if p.rigTrim != old.rigTrim || pair != nil && pair.Load()&^smooth != c.gainControl(old).Load()&^smooth ||
 			p.FX.Compressor.activeMakeup() != old.FX.Compressor.activeMakeup() {
 			kind |= gainEdit
 		}
