@@ -114,7 +114,7 @@ Muting, shrinking below 38×10 or entering Tuner stops the rhythm. After unmutin
 
 In **F10 Rhythm**, use **← / →** to choose a 4/4 groove and **j / l** to choose its kit. Try **Funk 16** with **Dry** for short, distinct hits or **Blues 12** with **Warm** for a softer triplet feel. Changes take effect together on the next quarter note without cutting off ringing hits or restarting the bar. Changing tempo preserves pitch.
 
-All five kits use the same [acoustic kick, snare and closed hat recordings](../internal/dsp/drums/README.md). **Rock** keeps the original sound. **Dry** shortens the tails, **Warm** softens the highs, **Deep** lowers the tuning and **Bright** emphasizes the stick and beater. Ghost snares have a shorter, darker sound.
+All five kits use the same [acoustic kick, snare and closed hat recordings](../internal/dsp/drums/README.md). **Rock** emphasizes the kick beater and snare crack. **Dry** shortens the tails, **Warm** softens the highs, **Deep** lowers the tuning and **Bright** emphasizes the stick and beater. Light hits and ghost notes have progressively softer attacks and shorter tails. Each instrument cycles through three subtle tuning variations on successive hits. The timing stays on the grid.
 
 At 18 rows or more, the 4/4 grid shows one bar of **Kick**, **Snare** and **Hat**. Each beat has four sixteenth notes or three triplet positions. Read `X` as accented, `x` as light, `g` as a ghost note and `·` as a rest. Brackets surround the current beat and `▼` follows the subdivision, including rests. **NEXT BEAT** means the grid still shows the groove you hear while the selected change waits. Stopping, counting in or playing the click leaves a static preview.
 

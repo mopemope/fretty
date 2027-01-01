@@ -6,10 +6,18 @@ import (
 	"testing"
 )
 
+func testDrum(samples ...float32) drumInstrument {
+	var drum drumInstrument
+	for i := range drum {
+		drum[i].accent, drum[i].light, drum[i].ghost = samples, samples, samples
+	}
+	return drum
+}
+
 func TestRockClock(t *testing.T) {
 	for _, bpm := range []int{40, 137, 240} {
 		var m metronome
-		kit := drumKit{kick: []float32{1}, snare: []float32{1}, hat: []float32{1}}
+		kit := drumKit{kick: testDrum(1), snare: testDrum(1), hat: testDrum(1)}
 		var buf [257]float32
 		step := 0
 		for start := 0; step < 32; start += len(buf) {
@@ -79,7 +87,7 @@ func TestRockTempoAndGain(t *testing.T) {
 	var m metronome
 	kick := make([]float32, 10000)
 	kick[8999] = 1
-	kit := drumKit{kick: kick, hat: []float32{1}}
+	kit := drumKit{kick: testDrum(kick...), hat: testDrum(1)}
 	var left, right [9001]float32
 	m.mixRock(left[:6000], right[:6000], 120, 1, &kit, Rock8)
 	m.mixRock(left[6000:], right[6000:], 240, .5, &kit, Rock8)
@@ -89,7 +97,7 @@ func TestRockTempoAndGain(t *testing.T) {
 }
 
 func TestDrumPatterns(t *testing.T) {
-	kit := drumKit{kick: []float32{1}, snare: []float32{1}, hat: []float32{1}}
+	kit := drumKit{kick: testDrum(1), snare: testDrum(1), hat: testDrum(1)}
 	for pattern, want := range map[DrumPattern][]int{
 		Rock8:   {0, 12000, 24000, 36000, 48000, 60000, 72000, 84000},
 		Heavy:   {0, 12000, 24000, 36000, 48000, 60000, 72000, 84000},
@@ -137,7 +145,7 @@ func TestFastHatTails(t *testing.T) {
 	var m metronome
 	hat := make([]float32, 5760)
 	hat[0], hat[3000] = 1, 1
-	kit := drumKit{hat: hat}
+	kit := drumKit{hat: testDrum(hat...)}
 	var out [3001]float32
 	m.mixRock(out[:], nil, 240, 1, &kit, Rock16)
 	if out[3000] != float32(hatLevel)+float32(hatLevel)*lightHit {
@@ -148,7 +156,7 @@ func TestFastHatTails(t *testing.T) {
 func TestPatternChangeBetweenBeats(t *testing.T) {
 	// Switching from shuffle halfway through a beat must keep its late hat.
 	// The first sixteenth should arrive one quarter beat into beat two.
-	kit := drumKit{hat: []float32{1}}
+	kit := drumKit{hat: testDrum(1)}
 	var m metronome
 	var out [36000]float32
 	m.mixRock(out[:12000], nil, 120, 1, &kit, Shuffle)
@@ -196,9 +204,9 @@ func TestDrumVoicing(t *testing.T) {
 		raw, voiced   []float32
 		lift, minBody float64
 	}{
-		{"kick", drumSample("kick", 24000), drumKits[KitRock].kick, 12, 1.5},
-		{"snare", drumSample("snare", 24000), drumKits[KitRock].snare, 6, 3},
-		{"hat", drumSample("hat", 6000), drumKits[KitRock].hat, 0, 1},
+		{"kick", drumSample("kick", 24000), drumKits[KitRock].kick[0].accent, 12, 1.5},
+		{"snare", drumSample("snare", 24000), drumKits[KitRock].snare[0].accent, 6, 3},
+		{"hat", drumSample("hat", 6000), drumKits[KitRock].hat[0].accent, 0, 1},
 	} {
 		lift := presence(tc.voiced) - presence(tc.raw)
 		gain := body(tc.voiced) - body(tc.raw)
@@ -218,7 +226,7 @@ func TestDrumVoicing(t *testing.T) {
 func TestDrumOverlapHeadroom(t *testing.T) {
 	for kit := range KitCount {
 		for pattern := range PatternCount {
-			for _, bpm := range []int{120, 186, 187, 205, 212, 220, 224, 225, MaxBPM} {
+			for _, bpm := range []int{120, 186, 187, 199, 201, 205, 209, 212, 220, 224, 225, MaxBPM} {
 				var m Mono
 				m.SetMuted(false)
 				m.SetRhythmGains(0, MaxGainDB)
@@ -253,9 +261,9 @@ func TestDrumGrid(t *testing.T) {
 		level   float32
 		hits    map[int]float32
 	}{
-		{HalfTime, drumKit{snare: []float32{1}}, snareLevel, map[int]float32{48000: 1}},
-		{Funk16, drumKit{snare: []float32{1}, ghostSnare: []float32{1}}, snareLevel, map[int]float32{18000: .3, 24000: 1, 42000: .3, 60000: .3, 72000: 1}},
-		{Blues12, drumKit{hat: []float32{1}}, hatLevel, map[int]float32{0: 1, 8000: .3, 16000: .65, 24000: 1, 32000: .3, 40000: .65, 48000: 1, 56000: .3, 64000: .65, 72000: 1, 80000: .3, 88000: .65}},
+		{HalfTime, drumKit{snare: testDrum(1)}, snareLevel, map[int]float32{48000: 1}},
+		{Funk16, drumKit{snare: testDrum(1)}, snareLevel, map[int]float32{18000: .3, 24000: 1, 42000: .3, 60000: .3, 72000: 1}},
+		{Blues12, drumKit{hat: testDrum(1)}, hatLevel, map[int]float32{0: 1, 8000: .3, 16000: .65, 24000: 1, 32000: .3, 40000: .65, 48000: 1, 56000: .3, 64000: .65, 72000: 1, 80000: .3, 88000: .65}},
 	} {
 		var m metronome
 		out := make([]float32, 96000)
@@ -274,6 +282,23 @@ func TestDrumGrid(t *testing.T) {
 			t.Fatalf("pattern %d: %+v", p, grid)
 		}
 		seen[grid] = true
+	}
+}
+
+// The triplet hat plays X g x and returns to its first variation.
+func TestDrumStrokeSelection(t *testing.T) {
+	var hat drumInstrument
+	hat[0].accent = []float32{1}
+	hat[1].ghost = []float32{.5}
+	hat[2].light = []float32{.25}
+	var m metronome
+	var out [24001]float32
+	m.mixRock(out[:], nil, 120, 1, &drumKit{hat: hat}, Blues12)
+	level := float32(.85 * hatLevel)
+	for i, want := range []float32{level, level * .3 * .5, level * lightHit * .25, level} {
+		if got := out[i*8000]; got != want {
+			t.Fatalf("triplet stroke %d: got %g want %g", i, got, want)
+		}
 	}
 }
 
@@ -314,7 +339,7 @@ func TestDrumKitTailsAndSplits(t *testing.T) {
 	hat := make([]float32, 5760)
 	hat[3001] = 1
 	var out [12002]float32
-	m.mixRock(out[:12000], nil, 240, 1, &drumKit{hat: hat}, Rock16)
+	m.mixRock(out[:12000], nil, 240, 1, &drumKit{hat: testDrum(hat...)}, Rock16)
 	m.mixRock(out[12000:], nil, 240, 1, &drumKit{}, Funk16)
 	if out[12001] != float32(hatLevel)*lightHit {
 		t.Fatal("cut hat tail", out[12001])
@@ -350,24 +375,33 @@ func TestDrumKitTailsAndSplits(t *testing.T) {
 
 func TestDrumKitSamples(t *testing.T) {
 	for id, kit := range drumKits {
-		for i, samples := range [][]float32{kit.kick, kit.snare, kit.hat, kit.ghostSnare} {
+		for i, drum := range []*drumInstrument{&kit.kick, &kit.snare, &kit.hat} {
 			limit := 24000
 			if i == 2 {
 				limit = 5760
 			}
-			if len(samples) == 0 || len(samples) > limit || samples[len(samples)-1] != 0 {
-				t.Fatalf("kit %d voice %d: length %d or abrupt end", id, i, len(samples))
-			}
-			var peak float32
-			for _, v := range samples {
-				peak = max(peak, v, -v)
-			}
-			if peak != 1 {
-				t.Fatalf("kit %d voice %d: peak %g", id, i, peak)
+			for j, hit := range drum {
+				if len(hit.ghost) >= len(hit.light) || len(hit.light) >= len(hit.accent) {
+					t.Fatalf("kit %d voice %d variation %d: softer hits must decay sooner", id, i, j)
+				}
+				for k, samples := range [][]float32{hit.accent, hit.light, hit.ghost} {
+					if len(samples) == 0 || len(samples) > limit || samples[len(samples)-1] != 0 {
+						t.Fatalf("kit %d voice %d variation %d layer %d: length %d or abrupt end", id, i, j, k, len(samples))
+					}
+					var peak float32
+					for _, v := range samples {
+						peak = max(peak, v, -v)
+					}
+					if peak != 1 {
+						t.Fatalf("kit %d voice %d variation %d layer %d: peak %g", id, i, j, k, peak)
+					}
+				}
 			}
 		}
 		for _, prev := range drumKits[:id] {
-			if slices.Equal(kit.kick, prev.kick) || slices.Equal(kit.snare, prev.snare) || slices.Equal(kit.hat, prev.hat) {
+			if slices.Equal(kit.kick[0].accent, prev.kick[0].accent) ||
+				slices.Equal(kit.snare[0].accent, prev.snare[0].accent) ||
+				slices.Equal(kit.hat[0].accent, prev.hat[0].accent) {
 				t.Fatalf("duplicate voicing in kits %d and %d", id, prev.id)
 			}
 		}
@@ -381,5 +415,49 @@ func TestDrumKitAllocation(t *testing.T) {
 	var block [512]float32
 	if n := testing.AllocsPerRun(1000, func() { m.Process(block[:], nil) }); n != 0 {
 		t.Fatal(n)
+	}
+}
+
+// At 60 BPM even the longest tail ends before the next eighth. Isolate
+// each instrument so a changing hat cannot hide a repeating kick or snare.
+func TestDrumRepeatedHits(t *testing.T) {
+	for id, kit := range drumKits {
+		for _, tc := range []struct {
+			kit   drumKit
+			start int
+		}{
+			{drumKit{kick: kit.kick}, 0},
+			{drumKit{snare: kit.snare}, 48000},
+			{drumKit{hat: kit.hat}, 24000},
+		} {
+			var m metronome
+			out := make([]float32, 4*48000)
+			m.mixRock(out, nil, 60, 1, &tc.kit, Rock8)
+			a := out[tc.start : tc.start+2400]
+			b := out[tc.start+96000 : tc.start+96000+2400]
+			if slices.Equal(a, b) {
+				t.Errorf("kit %d: identical attacks at %d and %d", id, tc.start, tc.start+96000)
+			}
+		}
+	}
+}
+
+// Reserve space for transient detail. Allow less than 5 ms within
+// 0.26 dB of peak in the first 50 ms of a kick or snare accent.
+func TestDrumAttack(t *testing.T) {
+	for id, kit := range drumKits {
+		for i, drum := range []*drumInstrument{&kit.kick, &kit.snare} {
+			for j, hit := range drum {
+				nearPeak := 0
+				for _, v := range hit.accent[:2400] {
+					if math.Abs(float64(v)) > .97 {
+						nearPeak++
+					}
+				}
+				if nearPeak >= 240 {
+					t.Errorf("kit %d drum %d variation %d: %d samples near peak", id, i, j, nearPeak)
+				}
+			}
+		}
 	}
 }
