@@ -228,6 +228,9 @@ func (b *browser) rigRows(compact bool) []string {
 	if pitch := q.Rig.Pitch; pitch.Semitones != 0 || pitch.Mix != 0 {
 		title += fmt.Sprintf(" %+dst %g", pitch.Semitones, pitch.Mix)
 	}
+	if q.Rig.FineTrimDB != 0 {
+		title += fmt.Sprintf(" Fine %+.1f dB", q.Rig.FineTrimDB)
+	}
 	rows := []string{title + " " + strconv.Quote(q.Name)}
 	if len(blocks) == 0 {
 		if b.newRig() {

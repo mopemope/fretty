@@ -63,3 +63,16 @@ func TestRigTrimPlayback(t *testing.T) {
 		t.Fatal(allocs)
 	}
 }
+
+func TestRigBoost(t *testing.T) {
+	m, err := identityRig(t, "").Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetRigTrimDB(12)
+	m.SetMuted(false)
+	buf := []float32{.1}
+	if !m.Process(buf, buf) || math.Abs(float64(buf[0])-.1*linear(6)) > 3e-8 {
+		t.Fatal("wanted bounded 6 dB boost", buf)
+	}
+}

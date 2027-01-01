@@ -44,11 +44,11 @@ var libraryKeys = [...]keyPage{
 		"Files and ★ stay",
 	}},
 	{"Draft Rig", []string{
-		"←→ Stage  Enter Replace in draft",
-		"Rig: Enter Load stages into draft",
+		"←→ Stage Enter Replace / Load Rig",
 		"+ Add  x Remove  d Copy  h / l Move",
 		"n NAM role  z NAM size / IR role",
 		"w Branch c Mixer j Pitch J Drive 2x",
+		"[ ] Fine trim ±0.5 dB (Rig match)",
 		"u / Ctrl+Z Undo  Ctrl+Y Redo",
 		"r Rename  s Save As  F8 Signal flow",
 	}},

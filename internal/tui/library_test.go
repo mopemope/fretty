@@ -138,6 +138,7 @@ func testLibrarySaveOffline(t *testing.T, name string) {
 		sendLibrary(&p, k)
 	}
 	sendLibrary(&p, tea.KeyEnter)
+	sendLibrary(&p, ']')
 	for _, k := range "s" + name {
 		sendLibrary(&p, k)
 	}
@@ -162,7 +163,7 @@ func testLibrarySaveOffline(t *testing.T, name string) {
 		name += ".json"
 	}
 	q, err := config.LoadRig(filepath.Join(s.Dir, name))
-	if err != nil || q.Name != "Jazz" || q.Rig.Pitch != (dsp.Pitch{Semitones: 24, Mix: 1}) || s.Next != nil {
+	if err != nil || q.Name != "Jazz" || q.Rig.FineTrimDB != .5 || q.Rig.Pitch != (dsp.Pitch{Semitones: 24, Mix: 1}) || s.Next != nil {
 		t.Fatal(err, m.(panel).browser.status)
 	}
 }

@@ -8,7 +8,7 @@ import (
 //go:embed drums/*.wav
 var drumFiles embed.FS
 
-// DrumKit values are persisted in click.json. Zero preserves the original mix.
+// DrumKit values are persisted in click.json. Zero selects Rock.
 type DrumKit uint8
 
 const (
@@ -22,20 +22,25 @@ const (
 
 type drumKit struct {
 	id               DrumKit
-	kick, snare, hat []float32
-	ghostSnare       []float32
+	kick, snare, hat drumInstrument
+}
+
+// Three tunings keep a two- or four-stroke figure from repeating the
+// same attack on every downbeat. Each instrument advances independently.
+type drumInstrument [3]struct {
+	accent, light, ghost []float32
 }
 
 // Peak levels of each hit before the rhythm gain.
 const (
 	kickLevel  = .043
 	snareLevel = .036
-	hatLevel   = .012
+	hatLevel   = .006 // Lower peak for the more sustained closed hat.
 	lightHit   = .65
 )
 
 // Retune and damp the same acoustic hits before playback. Each kit keeps
-// the original peak targets. Ringing voices retain their own immutable data.
+// the same peak targets. Ringing voices retain their own immutable data.
 var drumKits = prepareDrumKits()
 
 func prepareDrumKits() [KitCount]drumKit {
@@ -43,54 +48,69 @@ func prepareDrumKits() [KitCount]drumKit {
 	snare := drumSample("snare", 24000)
 	hat := drumSample("hat", 6000)
 
-	// Keep the original rock voicing.
-	// The raw kick sits below 120 Hz and the snare in 120-600 Hz, where small
-	// speakers are weak and the guitar is dense. Trim those ranges, lift the
-	// beater and the snare crack, and soft clip so the hits carry more body for
-	// the same peak.
+	// Bring the beater and the stick attack forward over a dense guitar.
 	rock := drumKit{
-		kick: voiceDrum(kick, 4.8, 2,
+		kick: prepareHits(kick, 0, 460, 4.1, 1,
 			Band{Kind: "low_cut", Hz: 50},
 			Band{Kind: "bell", Hz: 380, DB: -4, Q: 1},
-			Band{Kind: "bell", Hz: 3500, DB: 13, Q: .9}),
-		snare: voiceDrum(snare, 5.2, 2,
-			Band{Kind: "low_cut", Hz: 90},
-			Band{Kind: "bell", Hz: 450, DB: -5, Q: 1},
-			Band{Kind: "bell", Hz: 2500, DB: 8, Q: .9},
-			Band{Kind: "high_shelf", Hz: 6000, DB: 4}),
-		hat: voiceDrum(hat, .75, .75, Band{Kind: "low_cut", Hz: 300}),
+			Band{Kind: "bell", Hz: 3500, DB: 14, Q: .9}),
+		snare: prepareHits(snare, -2, 480, 5.4, 1,
+			Band{Kind: "bell", Hz: 3100, DB: 5, Q: 1}),
+		hat: prepareHits(hat, 0, 120, .75, .75, Band{Kind: "low_cut", Hz: 300}),
 	}
 
 	kits := [KitCount]drumKit{
 		KitRock: rock,
 		KitDry: {
-			kick:  tunedHit(kick, 1, 155, 3.5, Band{Kind: "bell", Hz: 3200, DB: 9}),
-			snare: tunedHit(snare, 2, 125, 3, Band{Kind: "low_cut", Hz: 160}, Band{Kind: "bell", Hz: 3000, DB: 6}),
+			kick:  tunedHit(kick, 1, 155, 3, Band{Kind: "low_cut", Hz: 50}, Band{Kind: "bell", Hz: 3200, DB: 9}),
+			snare: tunedHit(snare, 0, 125, 3, Band{Kind: "low_cut", Hz: 160}, Band{Kind: "bell", Hz: 3000, DB: 6}),
 			hat:   tunedHit(hat, 1, 55, 1, Band{Kind: "low_cut", Hz: 1000})},
 		KitWarm: {
 			kick:  tunedHit(kick, -1, 340, 3, Band{Kind: "bell", Hz: 140, DB: 4}),
-			snare: tunedHit(snare, -1, 270, 3.5, Band{Kind: "high_shelf", Hz: 3800, DB: -6}),
+			snare: tunedHit(snare, -3, 270, 3.5, Band{Kind: "high_shelf", Hz: 3800, DB: -6}),
 			hat:   tunedHit(hat, -2, 100, .8, Band{Kind: "high_shelf", Hz: 6500, DB: -6})},
 		KitDeep: {
 			kick:  tunedHit(kick, -4, 500, 3.2, Band{Kind: "low_cut", Hz: 36}, Band{Kind: "bell", Hz: 2400, DB: 8}),
-			snare: tunedHit(snare, -4, 500, 4, Band{Kind: "bell", Hz: 330, DB: -4}, Band{Kind: "bell", Hz: 1800, DB: 7}),
+			snare: prepareHits(snare, -5, 500, 4, .65, Band{Kind: "bell", Hz: 330, DB: -4}, Band{Kind: "bell", Hz: 1800, DB: 7}),
 			hat:   tunedHit(hat, -3, 120, 1, Band{Kind: "low_cut", Hz: 500})},
 		KitBright: {
 			kick:  tunedHit(kick, 2, 320, 4, Band{Kind: "low_cut", Hz: 70}, Band{Kind: "bell", Hz: 4000, DB: 14}),
-			snare: tunedHit(snare, 3, 375, 4.5, Band{Kind: "low_cut", Hz: 160}, Band{Kind: "high_shelf", Hz: 4000, DB: 9}),
+			snare: tunedHit(snare, 1, 375, 4.5, Band{Kind: "low_cut", Hz: 160}, Band{Kind: "high_shelf", Hz: 4000, DB: 4}),
 			hat:   tunedHit(hat, 2, 105, 1, Band{Kind: "high_shelf", Hz: 8000, DB: 5})},
 	}
-	// Give the quieter snare strokes a shorter ring and less stick noise.
 	for i := range kits {
-		kit := &kits[i]
-		kit.id = DrumKit(i)
-		kit.ghostSnare = voiceDrum(kit.snare[:min(4800, len(kit.snare))], 1, 1, Band{Kind: "high_shelf", Hz: 2400, DB: -8})
+		kits[i].id = DrumKit(i)
 	}
 	return kits
 }
 
-func tunedHit(src []float32, semitones, ms int, drive float64, bands ...Band) []float32 {
-	ratio := math.Exp2(float64(semitones) / 12)
+func tunedHit(src []float32, semitones, ms int, drive float64, bands ...Band) drumInstrument {
+	return prepareHits(src, semitones, ms, drive, min(drive, 1.5), bands...)
+}
+
+func prepareHits(src []float32, semitones, ms int, drive, tail float64, bands ...Band) drumInstrument {
+	var hits drumInstrument
+	for i, cents := range [...]int{0, -12, 9} {
+		offset := semitones*100 + cents
+		x := resampleDrum(src, offset, ms)
+		// Shape softer strikes from the recording before saturation. Reduce
+		// stick/beater noise and leave more space between close subdivisions.
+		hits[i].accent = voiceDrum(x, drive, tail, bands...)
+		light := x[:len(x)*2/3]
+		hits[i].light = voiceDrum(light, drive*.7, min(tail, 1.2),
+			append(bands, Band{Kind: "high_shelf", Hz: 3500, DB: -4})...)
+		ghost := x[:min(len(x)/3, 4800)]
+		hits[i].ghost = voiceDrum(ghost, drive*.4, min(tail, .8),
+			append(bands, Band{Kind: "high_shelf", Hz: 2400, DB: -9})...)
+	}
+	return hits
+}
+
+func resampleDrum(src []float32, cents, ms int) []float32 {
+	if cents == 0 {
+		return src[:min(ms*48, len(src))]
+	}
+	ratio := math.Exp2(float64(cents) / 1200)
 	var kernel [256][pitchTaps]float32
 	fillPitchKernel(&kernel, ratio)
 	out := make([]float32, min(ms*48, int(float64(len(src))/ratio)))
@@ -105,7 +125,7 @@ func tunedHit(src []float32, semitones, ms int, drive float64, bands ...Band) []
 		}
 		out[i] = float32(sample)
 	}
-	return voiceDrum(out, drive, min(drive, 1.5), bands...)
+	return out
 }
 
 func drumSample(name string, limit int) []float32 {
@@ -121,7 +141,7 @@ func drumSample(name string, limit int) []float32 {
 }
 
 // Filter, soft clip with separate attack and tail drive, and
-// normalize the peak to one. Fade the last 20 ms again, because the filters
+// normalize the peak to one. Fade up to the last 20 ms again, because the filters
 // leave a residue after the original fade that would click when the hit ends.
 func voiceDrum(samples []float32, drive, tailDrive float64, bands ...Band) []float32 {
 	var b bank
@@ -153,13 +173,15 @@ func voiceDrum(samples []float32, drive, tailDrive float64, bands ...Band) []flo
 	const start, end = 48000 * 75 / 1000, 48000 * 125 / 1000
 	for i, v := range y {
 		t := float64(min(end, max(start, i))-start) / (end - start)
-		y[i] = math.Tanh((drive + t*(tailDrive-drive)) * v)
+		// Blend the clean attack back in so loud hits retain their shape.
+		clipped := math.Tanh((drive + t*(tailDrive-drive)) * v)
+		y[i] = clipped + .1*(1-t)*(v-clipped)
 	}
-	normalize()
-	fade := min(len(y), clickSamples)
+	fade := min(len(y)/2, clickSamples)
 	for i := range fade {
 		y[len(y)-1-i] *= float64(i) / float64(fade)
 	}
+	normalize()
 	out := make([]float32, len(y))
 	for i, v := range y {
 		out[i] = float32(v)
@@ -188,6 +210,10 @@ const (
 	Train
 	Blues12
 	JazzSwing
+	HardRock
+	Gallop
+	OneDrop
+	HalfShuffle
 	PatternCount
 )
 
@@ -203,18 +229,22 @@ const (
 )
 
 var drumGrids = [PatternCount]DrumGrid{
-	Rock8:     {rockKick, backbeat, eighths},
-	Heavy:     {"X.X.....X.X.....", backbeat, eighths},
-	Rock16:    {rockKick, backbeat, "XxxxXxxxXxxxXxxx"},
-	Shuffle:   {"X.....X.....", "...X.....X..", "X.xX.xX.xX.x"},
-	HalfTime:  {"X.....x...X...x.", "........X.......", eighths},
-	Pocket:    {"X.....x.X..x....", backbeat, "X.x.X.x.X.x.X.xx"},
-	Funk16:    {"X.....X..x....x.", "...gX..g..g.X...", "Xgx.X.xgXgx.X.xg"},
-	FourFloor: {"X...x...X...x...", "....x.......x...", "..X...X...X...X."},
-	Punk:      {"X...X...X...X...", "..X...X...X...X.", eighths},
-	Train:     {rockKick, ".gxgXgxg.gxgXgxg", "X...X...X...X..."},
-	Blues12:   {"X....xX.....", "...X.....X..", "XgxXgxXgxXgx"},
-	JazzSwing: {"x.....x.....", "...x....gx..", "X..X.xX..X.x"},
+	Rock8:       {rockKick, backbeat, eighths},
+	Heavy:       {"X.X.....X.X.....", backbeat, eighths},
+	Rock16:      {rockKick, backbeat, "XxxxXxxxXxxxXxxx"},
+	Shuffle:     {"X.....X.....", "...X.....X..", "X.xX.xX.xX.x"},
+	HalfTime:    {"X.....x...X...x.", "........X.......", eighths},
+	Pocket:      {"X.....x.X..x....", backbeat, "X.x.X.x.X.x.X.xx"},
+	Funk16:      {"X.....X..x....x.", "...gX..g..g.X...", "Xgx.X.xgXgx.X.xg"},
+	FourFloor:   {"X...x...X...x...", "....x.......x...", "..X...X...X...X."},
+	Punk:        {"X...X...X...X...", "..X...X...X...X.", eighths},
+	Train:       {rockKick, ".gxgXgxg.gxgXgxg", "X...X...X...X..."},
+	Blues12:     {"X....xX.....", "...X.....X..", "XgxXgxXgxXgx"},
+	JazzSwing:   {"x.....x.....", "...x....gx..", "X..X.xX..X.x"},
+	HardRock:    {"X..x..X.X.X...x.", backbeat, "X...X...X...X..."},
+	Gallop:      {"X.xx..x.X.xx..x.", backbeat, eighths},
+	OneDrop:     {"........X.......", "........x.......", "x.X.x.Xgx.X.x.X."},
+	HalfShuffle: {"X....x..X..x", ".g..g.X...g.", "X.xX.xX.xX.g"},
 }
 
 func (p DrumPattern) Grid() DrumGrid { return drumGrids[p] }
@@ -226,9 +256,9 @@ func (g DrumGrid) StepsPerBeat() int { return len(g.Hat) / 4 }
 // Keep the original four patterns and the count-in at their old levels.
 func (p DrumPattern) trim() float32 {
 	switch p {
-	case HalfTime, Pocket, Funk16, Blues12:
+	case HalfTime, Pocket, Funk16, Blues12, HardRock, HalfShuffle:
 		return .85
-	case Punk, Train:
+	case Punk, Train, Gallop, OneDrop:
 		return .78
 	default:
 		return 1
@@ -236,37 +266,47 @@ func (p DrumPattern) trim() float32 {
 }
 
 type rockPattern struct {
-	counting bool
-	pattern  DrumPattern
-	kit      *drumKit
-	next     int // next subdivision in beatUnits
-	step     int // last rendered subdivision within the beat
+	counting         bool
+	pattern          DrumPattern
+	kit              *drumKit
+	next             int   // next subdivision in beatUnits
+	step             int   // last rendered subdivision within the beat
+	kick, snare, hat uint8 // next variation per instrument
 	// At 240 BPM a sixteenth lasts 62.5 ms. At most eight hits per
 	// drum (500 ms) and two hats (120 ms) can be ringing together.
 	voices [8 + 8 + 2]drumVoice
 	active int
 }
 
-func (r *rockPattern) hit(mark byte, samples []float32, gain float32) {
-	if len(samples) == 0 {
-		return
-	}
+func (r *rockPattern) hit(mark byte, drum *drumInstrument, next *uint8, gain float32) {
+	hit := &drum[*next]
+	var samples []float32
 	switch mark {
 	case 'X':
+		samples = hit.accent
 	case 'x':
+		samples = hit.light
 		gain *= lightHit
 	case 'g':
+		samples = hit.ghost
 		gain *= .3
 	default:
 		return
 	}
+	*next = (*next + 1) % uint8(len(drum))
+	if len(samples) > 0 {
+		r.startVoice(samples, gain)
+	}
+}
+
+func (r *rockPattern) startVoice(samples []float32, gain float32) {
 	r.voices[r.active] = drumVoice{samples, gain}
 	r.active++
 }
 
 func (r *rockPattern) strike(beat int, gain float32) {
 	if r.counting {
-		r.hit('X', countInClicks[min(beat, 1)][:], gain)
+		r.startVoice(countInClicks[min(beat, 1)][:], gain)
 		r.next = beatUnits
 		return
 	}
@@ -276,13 +316,9 @@ func (r *rockPattern) strike(beat int, gain float32) {
 	interval := beatUnits / steps
 	r.step = r.next / interval
 	i := beat*steps + r.step
-	snare := r.kit.snare
-	if grid.Snare[i] == 'g' {
-		snare = r.kit.ghostSnare
-	}
-	r.hit(grid.Snare[i], snare, gain*snareLevel)
-	r.hit(grid.Kick[i], r.kit.kick, gain*kickLevel)
-	r.hit(grid.Hat[i], r.kit.hat, gain*hatLevel)
+	r.hit(grid.Snare[i], &r.kit.snare, &r.snare, gain*snareLevel)
+	r.hit(grid.Kick[i], &r.kit.kick, &r.kick, gain*kickLevel)
+	r.hit(grid.Hat[i], &r.kit.hat, &r.hat, gain*hatLevel)
 	r.next += interval
 }
 
@@ -317,10 +353,17 @@ func (m *metronome) mixRock(dst, right []float32, bpm int, gain float32, kit *dr
 				}
 				r.next = 0
 			}
+			strikeGain := gain
 			if r.next == 0 {
+				// A pickup can overlap a new downbeat that never follows
+				// it in the original grid. Reserve 3 dB on that strike
+				// at maximum gain without changing the ringing voices.
+				if r.active > 0 && (r.pattern != pattern || r.kit != kit) {
+					strikeGain = min(gain, drumLevel*coefficients[MaxGainDB-3-MinGainDB])
+				}
 				r.pattern, r.kit = pattern, kit
 			}
-			r.strike(m.beat, gain)
+			r.strike(m.beat, strikeGain)
 		}
 		m.phase += bpm
 		hit := r.sample()

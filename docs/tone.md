@@ -716,7 +716,9 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), open `
 
 The AI tab searches the same configured model, IR, Rig and preset folders as local tone search. If a receipt changes after the scan, use F5 and review the candidate again. A role recorded in a verified receipt takes precedence. Both `tone_guide` and `tone_prepare` reject conflicting roles, and a conflicting plan cannot be evaluated for staging.
 
-Live playback uses [Rig level matching](configuration.md#rig-level-matching) by default, even between batches. This is separate from the measurements and trim suggestions returned by MCP.
+Live playback uses [Rig level matching](configuration.md#rig-level-matching) by default, even between batches. In `tone_evaluate`, `tone_stage` and `tone_di_evaluate`, check `measurements[].rig_match` for the estimated effect on that evaluation. Compare `before_lufs`, `after_lufs` and `trim_db` with `target_lufs`. The true peaks are linear and include any measured tail. Missing loudness means the meter could not measure it. Disabled matching reports zero trim. A failed reference measurement omits the preview.
+
+The preview uses the four-second synthetic evaluation phrase or the explicitly selected DI, identified by `source`. It never opens the live calibration DI automatically. Playback can differ with a shorter probe, custom DI, fine trim or live controls. Raw measurements, clipping warnings, audition suggestions and staged plans stay unchanged.
 
 On Amp, `w` compares candidates in the loaded set and `s` saves the current sound as a Rig. Check the [conditions for switching live](models.md#try-ai-proposals) before auditioning.
 

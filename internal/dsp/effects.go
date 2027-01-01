@@ -317,11 +317,13 @@ type rigLevel struct {
 	enabled bool
 }
 
+const MaxRigBoostDB = 6
+
 func matchedLevel(db float64) rigLevel {
-	// Attenuation only. Do not let invalid data reach the gain ramp.
-	if !(db <= 0) || math.IsInf(db, -1) {
+	if math.IsNaN(db) || math.IsInf(db, 0) {
 		db = 0
 	}
+	db = min(db, MaxRigBoostDB)
 	return rigLevel{db: db, gain: max(math.SmallestNonzeroFloat32, float32(linear(db))), enabled: true}
 }
 

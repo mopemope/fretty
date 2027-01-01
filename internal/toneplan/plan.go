@@ -287,6 +287,7 @@ func Decode(data []byte, v any) error {
 // Resolver belongs to one request or chooser scan. Reuse the selected
 // download across EQ variants. Rig preparation still verifies each SHA.
 type Resolver struct {
+	levelAudio *config.Audio
 	autoNAMDBu *float64
 	Catalog    *library.Catalog
 	download   library.Entry
@@ -399,6 +400,7 @@ func (a *Resolver) resolve(ctx context.Context, s PlanSpec, base config.Preset, 
 	if base.Rig != nil {
 		rig.FullScale = base.Rig.FullScale
 		rig.Drive2x = base.Rig.Drive2x
+		rig.FineTrimDB = base.Rig.FineTrimDB
 		for i, old := range base.Rig.Blocks {
 			if old.SendCalibrated || old.Calibrate && i != 0 {
 				return zero, Unsupported

@@ -532,6 +532,15 @@ func TestDownloadTools(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			plans, err := json.Marshal(guide.PlanResult)
+			if err != nil {
+				t.Fatal(err)
+			}
+			evaluation := call("tone_evaluate", string(plans))
+			preview := evaluation.Measurements[0].RigMatch
+			if preview == nil || preview.Source != "synthetic" || preview.Before == nil || preview.After == nil || *preview.Before+preview.Trim != *preview.After || preview.AfterPeak > .708 {
+				t.Fatal(preview)
+			}
 			pair := call("tone_compare", fmt.Sprintf(`{"picks":[{"base":%s},{"base":%s}]}`, changed, base))
 			if pair.PlanResult == nil || pair.PlanResult.Plans[0].Amp.ID != a.ID || len(pair.Measurements) != 2 ||
 				pair.Measurements[1].Relative.Reference != 1 || pair.Batch != "" || call("tone_history", "{}").Count != 0 {
