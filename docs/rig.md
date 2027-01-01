@@ -94,7 +94,7 @@ fretty rig compare --bpm 90 --dry ./guitar.wav --oversample 2 ./clean.toml ./lea
 
 For tempo-synced delay, set `--bpm N` before the Rig paths (40–240, default 120). To match [reamp playback](playing.md#reamp-a-di), use the same BPM there.
 
-The first command uses the four-second [extended riff](playing.md#compare) at 1×, 2× and 4×. The second runs one local guitar take through two Rigs at 2×. Put options before the Rig paths. Choose `--oversample 1`, `2`, `4` or `all` (default). A Rig without a NAM only has a 1× row. Requesting 2× or 4× alone for it fails. There is no live CPU budget test or automatic fallback.
+The first command uses the four-second [extended riff](playing.md#compare) at 1×, 2× and 4×. The second runs one local guitar take through two Rigs at 2×. Specify each option once, before the Rig paths. For `rig compare`, choose `--oversample 1`, `2`, `4` or `all` (default). A Rig without a NAM only has a 1× row. Requesting 2× or 4× alone for it fails. There is no live CPU budget test or automatic fallback.
 
 Use an unprocessed mono 48 kHz WAV (PCM16, PCM24 or float32, up to 30 seconds). Use [Shift+V to record a DI](playing.md#reamp-a-di). Stereo mixes from **v** are rejected. The file is read once. Each Rig uses its saved gains, pinned assets, configured automatic NAM reference and optional `--full-scale-dbu N` as in the offline sound check. No device opens, no output file is created and no settings change.
 
@@ -115,7 +115,9 @@ Both commands feed the Rig silence for `--tail-ms` after the input (0–5000 ms,
 
 With Delay enabled and Mix above zero, **Beyond** checks one further repeat interval at the selected tempo, even at zero tail or the 5000 ms limit. It reports the interval in frames and milliseconds and warns if either channel reaches −60 dBFS during that interval. Those samples stay out of the WAV and all other readings. A quiet interval cannot rule out later sound, especially with long IRs. Choose a longer tail if needed.
 
-`rig render` takes one [mono DI and saved Rig](#compare-rigs-and-nam-oversampling). It defaults to 1×, accepts one factor and uses the same calibration, tempo and delay compensation as comparison. Without `--out` it only prints a report. With `--out` it writes a new stereo 48 kHz float32 WAV in an existing directory on a Linux filesystem supporting anonymous files and hard links. It checks the DI, Rig and assets again before publishing and never replaces an existing path.
+`rig render` takes one [mono DI and saved Rig](#compare-rigs-and-nam-oversampling). Specify each option once, before the Rig path. Rendering defaults to 1×, accepts one factor and uses the same calibration, tempo and delay compensation as comparison. Without `--out` it only prints a report. With `--out` it writes a new stereo 48 kHz float32 WAV in an existing directory on a Linux filesystem supporting anonymous files and hard links. It checks the DI, Rig and assets again before publishing and never replaces an existing path.
+
+If writing the report fails, the command exits with an error before saving. If only the final confirmation fails, the WAV is already saved and the error includes its path.
 
 The file contains the Rig's own effects and gains, including its ambience. There is no normalization, playback trim, loop fade, backing track, click or device room. Samples can exceed full scale. Check the full peak before playback.
 
