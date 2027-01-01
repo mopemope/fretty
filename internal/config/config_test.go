@@ -24,7 +24,7 @@ func TestLoad(t *testing.T) {
 	for _, frames := range []int{64, 128, 256, 512} {
 		t.Run(fmt.Sprint(frames), func(t *testing.T) {
 			got, err := loadText(t, strings.Replace(valid, "256", fmt.Sprint(frames), 1))
-			want := Config{SchemaVersion: 1, Audio: Audio{InputDevice: "in", OutputDevice: "out", InputChannel: 0, SampleRateHz: 48000, BlockFrames: frames, RoomDecayMS: 600}}
+			want := Config{SchemaVersion: 1, Audio: Audio{InputDevice: "in", OutputDevice: "out", InputChannel: 0, SampleRateHz: 48000, BlockFrames: frames, RoomDecayMS: 600, MatchRigLevels: true}}
 			if err != nil || got != want {
 				t.Fatalf("got %+v, %v; want %+v", got, err, want)
 			}
@@ -153,6 +153,23 @@ room_pre_delay_ms = 25
 		t.Fatal(cfg, err)
 	}
 }
+func TestMatchRigLevels(t *testing.T) {
+	cfg, err := loadText(t, valid)
+	if err != nil || !cfg.Audio.MatchRigLevels {
+		t.Fatal("default", err)
+	}
+	for _, v := range []string{"false", "true", "null", "0"} {
+		cfg, err := loadText(t, strings.Replace(valid, `"block_frames"`, `"match_rig_levels":`+v+`,"block_frames"`, 1))
+		if v == "true" || v == "false" {
+			if err != nil || cfg.Audio.MatchRigLevels != (v == "true") {
+				t.Fatal(v, err)
+			}
+		} else if err == nil {
+			t.Fatal("accepted", v)
+		}
+	}
+}
+
 func TestAutoNAMReference(t *testing.T) {
 	for _, v := range []string{`"auto_nam_dbu":null`, `"auto_nam_dbu":41`, `"auto_nam_dbu":-41`} {
 		if _, err := loadText(t, strings.Replace(valid, `"block_frames"`, v+`,"block_frames"`, 1)); err == nil {
@@ -173,12 +190,13 @@ input_device = "in"
 output_device = "out"
 room_percent = 8
 auto_nam_dbu = 10.5
+match_rig_levels = false
 `
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(path)
-	if err != nil || cfg.Audio.RoomPercent != 8 || cfg.Audio.AutoNAMDBu == nil || *cfg.Audio.AutoNAMDBu != 10.5 {
+	if err != nil || cfg.Audio.RoomPercent != 8 || cfg.Audio.AutoNAMDBu == nil || *cfg.Audio.AutoNAMDBu != 10.5 || cfg.Audio.MatchRigLevels {
 		t.Fatal(cfg, err)
 	}
 }

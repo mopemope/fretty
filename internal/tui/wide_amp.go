@@ -48,7 +48,7 @@ func (p panel) wideAmp(w int, header, footer, model, reason, detail string, requ
 		sound = append(sound, strong.Render(ansi.Truncate(model, left, "…")))
 	}
 	trim, cab := p.soundStatus()
-	sound = append(sound, packKeys(left, trim, cab)...)
+	sound = append(sound, packKeys(left, p.rigMatchLabel(), trim, cab)...)
 	if p.canPerform() {
 		if song := p.songStatus(); song != "" {
 			sound = append(sound, song)

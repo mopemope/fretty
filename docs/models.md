@@ -80,7 +80,7 @@ Follow the [AI handoff](tone.md#optional-f4-handoff) to stage candidates. On Amp
 
 Finish recording and wait for saving before switching. If the set or credits changed or the set expired, press Shift+A then F5 and check the selection again. If the queue is busy, retry `w`.
 
-A switch can stay live when the files, roles, hashes and credits match. Gate, FX, amp GAIN and Level trim, Presence, Resonance and room or reverb Mix must match across both staged candidates and the current sound. The increases in Bass, Middle, Treble and first-stage IN must total at most 3 dB. Cuts do not offset boosts. Otherwise expect a muted reload.
+A switch can stay live when the files, roles, hashes and credits match. Gate, FX, amp GAIN and Level trim, Presence, Resonance and room or reverb Mix must match across both staged candidates and the current sound. Increases in Bass, Middle, Treble and first-stage IN, plus any reduction in the [Rig matching](configuration.md#rig-level-matching) cut, must total at most 3 dB. Cuts do not offset boosts. Otherwise expect a muted reload.
 
 Even a small IN change can switch a nonzero [Auto NAM trim](tone.md#nam-input-and-auto-trim) on or off. In that case `w` mutes before applying the IN and EQ changes in place. Check the new trim while muted before resuming.
 

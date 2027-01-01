@@ -60,6 +60,10 @@ Unmuting captures the global gains and the stage settings together. The first au
 
 The first stage qualifies for automatic trim when it is a serial NAM with `input_level_dbu`, zero manual IN and no explicit calibration. Subtract the model reference from `audio.auto_nam_dbu`. Skip automatic trim for missing or invalid references and when combined positive input and output corrections would exceed 12 dB. Preserve a measured 0 dBu. The stage ramp follows the effective target. PRE, the gate detector, dry Mix and later stages receive no extra input trim. The global INPUT knob remains independent.
 
+[Rig matching](../internal/toneplan/rig_level.go) measures a separate processor at the selected NAM factor, current INPUT, Auto NAM reference and 120 BPM. It uses 400 ms each of the hard, bright and chord sections of the synthetic evaluation riff. The stereo meter targets −26 LUFS before OUTPUT and reserves −3 dBTP on the probe, including any positive OUTPUT gain. Apply only attenuation. If the loudness gate closes, only the peak constraint applies.
+
+The playback plan holds one gain for both channels after master EQ and before the global dry blend. A Library fade uses each Rig's own gain. Amp prepares compatible AI slot gains on the load worker and switches them with the controls over 5 ms. Ordinary edits leave this gain fixed. See [configuration](configuration.md#rig-level-matching).
+
 The [stereo room](../internal/audio/stereo_room.go) follows guitar output and any crossfade, before rhythm, recording and POST. By default four feedback delays give a first reflection at about 15 ms and nominal low-frequency decay of 0.6 s. The [live room settings](configuration.md#audio-settings) adjust the wet pre-delay and decay. A mute invalidates the delay history. The live route and isolated timing probes use separate buffers.
 
 ## Switching

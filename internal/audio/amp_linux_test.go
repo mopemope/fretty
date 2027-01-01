@@ -83,6 +83,7 @@ func TestAmpRestart(t *testing.T) {
 				cfg.RigDir = t.TempDir()
 			}
 			if mode == "rig" {
+				cfg.Audio.MatchRigLevels = true
 				cfg.RigDir = t.TempDir()
 				f := filepath.Join(cfg.RigDir, "first.json")
 				write(f, `{"schema_version":1,"name":"First","input_db":0,"output_db":0,"blocks":[{"id":"a","kind":"nam","file":"Clean amp.nam"}]}`)
@@ -122,6 +123,11 @@ func TestAmpRestart(t *testing.T) {
 				}
 				if attempts == 1 {
 					first = weak.Make(m)
+					if mode == "rig" {
+						if db, ok := m.RigTrimDB(); !ok || db >= 0 {
+							return nil, errors.New("missing startup level match")
+						}
+					}
 				} else {
 					input, output := 3, -18
 					if mode == "tone" {

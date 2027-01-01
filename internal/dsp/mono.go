@@ -12,6 +12,7 @@ type Mono struct {
 	chain                 *chain
 	click                 metronome
 	inputGain, outputGain gainRamp
+	rigGain               gainRamp
 	info                  NAMInfo
 	autoReference         *float64
 	model                 namProcessor
@@ -158,6 +159,7 @@ func (m *Mono) blockPlayback() uint32 {
 		// from this snapshot. Fresh stages start at their current values.
 		m.applyGains(m.resumeGains.Load(), false)
 		if p := m.resumePlan.Load(); p != nil && m.chain != nil {
+			m.rigGain.set(p.rigTrim.gain, false)
 			for i := range m.chain.stages {
 				if s := &m.chain.stages[i]; s.active {
 					s.ramp.set(&p.params[i], p.Blocks[i].Mix, false)
@@ -187,6 +189,9 @@ func (m *Mono) blockPlan(play uint32) (*plan, uint32) {
 		// OUTPUT there too, or an A/B switch can briefly stack both boosts.
 		if p.pair != nil && !m.chain.started {
 			live = false
+		}
+		if gain := p.rigTrim.gain; m.rigGain.target != gain || !live && m.rigGain.remaining != 0 {
+			m.rigGain.set(gain, live && m.chain.started)
 		}
 		if live && p.pair != nil && (m.inputGain.remaining != 0 || m.outputGain.remaining != 0) {
 			m.retargetSwitch(p, gains)
@@ -245,7 +250,8 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 			m.chain.dryFX = false
 			m.chain.fx.levels = FXPeaks{}
 		}
-		if !enabled || (target == 0 && m.dryMix == 0 && m.OversampleDelay() == 0) {
+		direct := !enabled || (target == 0 && m.dryMix == 0 && m.OversampleDelay() == 0)
+		if direct {
 			// Muted blocks advance history with silence.
 			if !m.wet(dst, right, plan) {
 				clear(dst)
@@ -259,6 +265,9 @@ func (m *Mono) process(dst, right, src []float32, generation uint64, play uint32
 		}
 		for i, x := range dst {
 			gain := m.outputGain.next()
+			if direct && m.chain != nil {
+				gain *= m.rigGain.next()
+			}
 			x *= gain
 			if right != nil {
 				right[i] *= gain
@@ -366,9 +375,13 @@ func (m *Mono) mixBypass(samples, right []float32, target int, plan *plan) bool 
 			}
 			mix := float32(m.dryMix) / fadeSamples
 			dry := m.dry[i] * m.dryGain * mix
-			block[i] = wet*(1-mix) + dry
+			wetGain := 1 - mix
+			if m.chain != nil {
+				wetGain *= m.rigGain.next()
+			}
+			block[i] = wet*wetGain + dry
 			if r != nil {
-				r[i] = r[i]*(1-mix) + dry
+				r[i] = r[i]*wetGain + dry
 			}
 		}
 		samples = samples[n:]
