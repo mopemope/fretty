@@ -12,18 +12,22 @@ import (
 )
 
 var drumPatterns = [dsp.PatternCount]struct{ name, detail string }{
-	dsp.Rock8:     {"Rock 8", "Straight eighths"},
-	dsp.Heavy:     {"Rock 8 Heavy", "Extra kicks"},
-	dsp.Rock16:    {"Rock 16", "Sixteenth hats"},
-	dsp.Shuffle:   {"Shuffle", "Swing eighths"},
-	dsp.HalfTime:  {"Half Time", "Snare on 3"},
-	dsp.Pocket:    {"Pocket", "Syncopated kick"},
-	dsp.Funk16:    {"Funk 16", "Ghost snares"},
-	dsp.FourFloor: {"Four Floor", "Offbeat hats"},
-	dsp.Punk:      {"Punk", "Double time"},
-	dsp.Train:     {"Train", "Rolling snare"},
-	dsp.Blues12:   {"Blues 12", "Triplet hats"},
-	dsp.JazzSwing: {"Jazz Swing", "Light skip beat"},
+	dsp.Rock8:       {"Rock 8", "Straight eighths"},
+	dsp.Heavy:       {"Rock 8 Heavy", "Extra kicks"},
+	dsp.Rock16:      {"Rock 16", "Sixteenth hats"},
+	dsp.Shuffle:     {"Shuffle", "Swing eighths"},
+	dsp.HalfTime:    {"Half Time", "Snare on 3"},
+	dsp.Pocket:      {"Pocket", "Syncopated kick"},
+	dsp.Funk16:      {"Funk 16", "Ghost snares"},
+	dsp.FourFloor:   {"Four Floor", "Offbeat hats"},
+	dsp.Punk:        {"Punk", "Double time"},
+	dsp.Train:       {"Train", "Rolling snare"},
+	dsp.Blues12:     {"Blues 12", "Triplet hats"},
+	dsp.JazzSwing:   {"Jazz Swing", "Light skip beat"},
+	dsp.HardRock:    {"Hard Rock", "Quarter hats"},
+	dsp.Gallop:      {"Gallop", "Kick bursts"},
+	dsp.OneDrop:     {"One Drop", "Drop on 3"},
+	dsp.HalfShuffle: {"Half Shuffle", "Triplet ghosts"},
 }
 
 var kitNames = [dsp.KitCount]string{"Rock", "Dry", "Warm", "Deep", "Bright"}
@@ -281,10 +285,9 @@ func (p panel) drumRows(w int, pos dsp.RhythmPosition) []string {
 	if playing {
 		pattern = pos.Pattern
 		if pattern != c.Pattern || pos.Kit != c.Kit {
-			title += " · NEXT BEAT"
+			title += "  NEXT BEAT"
 		}
 	}
-	lines := []string{section(title, w)}
 	// Reserve space for volume, transport, warnings, recording and mute.
 	showGrid := p.height >= 18 && dsp.MeterBeats(c.Meter) == 4
 	columns := 1
@@ -297,16 +300,23 @@ func (p panel) drumRows(w int, pos dsp.RhythmPosition) []string {
 	if showGrid {
 		rows -= 4
 	}
+	// Keep all sixteen choices visible at 80×24, even with a pending change.
+	const marks = "X Accent x Light g Ghost · Rest"
 	if legend {
-		rows--
+		if columns == 2 {
+			title += "  " + marks
+		} else {
+			rows--
+		}
 	}
+	lines := []string{section(title, w)}
 	rows = min(total, rows)
 	start := min(max(0, int(c.Pattern)/columns-1), total-rows)
 	for i := start; i < start+rows; i++ {
 		var row string
 		for j := i * columns; j < min((i+1)*columns, len(drumPatterns)); j++ {
 			info := drumPatterns[j]
-			entry := fmt.Sprintf("%-14s %-17s", info.name, info.detail)
+			entry := fmt.Sprintf("%-13s %-17s", info.name, info.detail)
 			if dsp.DrumPattern(j) == c.Pattern {
 				row += focus.Render("› " + entry)
 			} else {
@@ -332,8 +342,8 @@ func (p panel) drumRows(w int, pos dsp.RhythmPosition) []string {
 			pos = dsp.RhythmPosition{}
 		}
 		lines = append(lines, drumLanes(w, pattern.Grid(), pos)...)
-		if legend {
-			lines = append(lines, "X Accent  x Light  g Ghost  · Rest")
+		if legend && columns == 1 {
+			lines = append(lines, marks)
 		}
 	}
 	return lines

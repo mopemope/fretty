@@ -20,6 +20,8 @@ func TestClickSettings(t *testing.T) {
 		{BPM: 240, GainDB: 12, DrumGainDB: -60, Pattern: 3, CountIn: true},
 		{BPM: 137, Meter: "6/8"},
 		{BPM: 105, Pattern: 11, Kit: 4},
+		{BPM: 120, Pattern: 12},
+		{BPM: 96, Pattern: 15, Kit: 4, CountIn: true},
 	} {
 		if err := want.Save(); err != nil {
 			t.Fatal(err)
@@ -44,7 +46,7 @@ func TestClickSettings(t *testing.T) {
 		`{"bpm":120,"gain_db":0,"meter":"7/8"}`,
 		`{"bpm":120,"gain_db":0,"drum_gain_db":-61}`,
 		`{"bpm":120,"gain_db":0,"drum_gain_db":null}`,
-		"{", `{"bpm":120}`, `{"bpm":120,"gain_db":null}`, `{"bpm":120,"gain_db":0,"pattern":12}`, `{"bpm":120,"gain_db":0,"kit":5}`, `{"bpm":241,"gain_db":0}`, `{"bpm":100,"gain_db":13}`, strings.Repeat(" ", 1025),
+		"{", `{"bpm":120}`, `{"bpm":120,"gain_db":null}`, `{"bpm":120,"gain_db":0,"pattern":16}`, `{"bpm":120,"gain_db":0,"kit":5}`, `{"bpm":241,"gain_db":0}`, `{"bpm":100,"gain_db":13}`, strings.Repeat(" ", 1025),
 	} {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)

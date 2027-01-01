@@ -21,7 +21,7 @@ func TestRhythmControls(t *testing.T) {
 	if !p.muted || p.clicking {
 		t.Fatal("started muted")
 	}
-	panelView(t, p, "Jazz Swing", "1 bar")
+	panelView(t, p, "Half Shuffle", "1 bar")
 	for _, k := range "250" {
 		key(k)
 	}
@@ -299,7 +299,7 @@ func TestRhythmDrumKitAndPlayhead(t *testing.T) {
 	p.controls = &m.Controls
 	showKeys(&p, tea.KeyF10, 'j')
 	p.rhythmPanelKey(tea.KeyPressMsg{Code: 'j', Text: "j", IsRepeat: true})
-	panelView(t, p, "[Bright]", "01/12", "Kick", "Snare", "Hat", "Jazz Swing")
+	panelView(t, p, "[Bright]", "01/16", "Kick", "Snare", "Hat", "Jazz Swing", "Hard Rock", "Gallop", "One Drop", "Half Shuffle", "· Rest")
 	showKeys(&p, '1', 'l', tea.KeyEsc)
 	if p.click.Kit != dsp.KitBright || !p.muted || p.clicking {
 		t.Fatal(p.click)
@@ -315,7 +315,11 @@ func TestRhythmDrumKitAndPlayhead(t *testing.T) {
 	m.Process(buf[:6001], nil)
 	panelView(t, p, "BAR 001", "[1]", "[1  ▼  +  a]", "[X  ·  ·  ·]")
 	showKeys(&p, tea.KeyLeft, 'l')
-	panelView(t, p, "NEXT BEAT", "[Warm]", "12/12", "[1  ▼  +  a]")
+	p.width = 68
+	if view := panelView(t, p, "NEXT BEAT", "[Warm]", "16/16", "· Rest", "[1  ▼  +  a]", "› Half Shuffle"); strings.Contains(view, "…") {
+		t.Fatal(view)
+	}
+	p.width = 80
 	m.Process(buf[:26000], nil)
 	view := panelView(t, p, "[2]", "BAR 001", "[2  ▼  a]", "[X  ·  x]")
 	if strings.Contains(view, "NEXT BEAT") {
@@ -323,7 +327,7 @@ func TestRhythmDrumKitAndPlayhead(t *testing.T) {
 	}
 	t.Log("\n" + view)
 	showKeys(&p, tea.KeyEsc)
-	panelView(t, p, "Jazz Swing", "○●○○ 2/4", "BAR 001", "Warm")
+	panelView(t, p, "Half Shuffle", "○●○○ 2/4", "BAR 001", "Warm")
 	showKeys(&p, tea.KeyF10, 'm')
 	if view := panelView(t, p, "Muted", "[Warm]"); strings.Contains(view, "▼") || strings.Contains(view, "BAR 001") {
 		t.Fatal(view)
@@ -340,7 +344,7 @@ func TestRhythmGridSizes(t *testing.T) {
 	for _, w := range []int{38, 47, 50, 67, 68, 80} {
 		for h := 10; h <= 26; h++ {
 			p.width, p.height = w, h
-			view := panelView(t, p, "Jazz Swing", "Bright", "CLIP PRE", "v Stop", "Esc Back", "q Quit")
+			view := panelView(t, p, "Half Shuffle", "Bright", "CLIP PRE", "v Stop", "Esc Back", "q Quit")
 			if h >= 18 && (!strings.Contains(view, "Snare") || !strings.Contains(view, "Kick")) {
 				t.Fatal(view)
 			}
