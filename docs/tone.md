@@ -716,6 +716,8 @@ After the [hardware checks](../README.md#play-through-your-own-hardware), open `
 
 The AI tab searches the same configured model, IR, Rig and preset folders as local tone search. If a receipt changes after the scan, use F5 and review the candidate again. A role recorded in a verified receipt takes precedence. Both `tone_guide` and `tone_prepare` reject conflicting roles, and a conflicting plan cannot be evaluated for staging.
 
+Live playback uses [Rig level matching](configuration.md#rig-level-matching) by default, even between batches. This is separate from the measurements and trim suggestions returned by MCP.
+
 On Amp, `w` compares candidates in the loaded set and `s` saves the current sound as a Rig. Check the [conditions for switching live](models.md#try-ai-proposals) before auditioning.
 
 In a Library session, use F4 instead. In [Library](rig.md), press **F4** and use Tab to find the batch. Press the number from the selected measurement's **stage_slot** (1–3). Candidate numbers can differ. If no slot was returned, that candidate is unavailable. Confirm any requested replacement.

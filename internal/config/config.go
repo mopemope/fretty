@@ -82,6 +82,7 @@ type Audio struct {
 	BlockFrames    int
 	RoomPercent    int
 	AutoNAMDBu     *float64
+	MatchRigLevels bool
 }
 
 // A nil pointer represents a missing or null required field.
@@ -94,6 +95,7 @@ type fileAudio struct {
 	SampleRateHz   *int      `json:"sample_rate_hz"`
 	BlockFrames    *int      `json:"block_frames"`
 	RoomPercent    *int      `json:"room_percent"`
+	MatchRigLevels *bool     `json:"match_rig_levels"`
 	AutoNAMDBu     **float64 `json:"auto_nam_dbu"`
 }
 
@@ -228,7 +230,10 @@ func loadConfig(path string) (Config, []byte, error) {
 	raw := fileConfig{
 		// Omission keeps the room dry and calibration disabled. Explicit null
 		// is invalid, and 0 dBu is a valid full-scale reference.
-		Audio:     &fileAudio{RoomPercent: new(int), RoomDecayMS: new(DefaultRoomDecayMS), RoomPreDelayMS: new(int), AutoNAMDBu: new(*float64)},
+		Audio: &fileAudio{
+			RoomPercent: new(int), RoomDecayMS: new(DefaultRoomDecayMS), RoomPreDelayMS: new(int),
+			AutoNAMDBu: new(*float64), MatchRigLevels: new(true),
+		},
 		ModelFile: new(string), ModelDir: new(string), IRDir: new(string),
 		PresetDir: new(string), RigDir: new(string),
 	}
@@ -284,6 +289,9 @@ func (raw fileConfig) validate(path string) (Config, error) {
 	if a.RoomPercent == nil || *a.RoomPercent < 0 || *a.RoomPercent > 100 {
 		return Config{}, errors.New("Set audio.room_percent between 0 and 100")
 	}
+	if a.MatchRigLevels == nil {
+		return Config{}, errors.New("Set audio.match_rig_levels to true or false")
+	}
 	if a.AutoNAMDBu == nil {
 		return Config{}, errors.New("Omit audio.auto_nam_dbu to disable calibration")
 	}
@@ -322,6 +330,7 @@ func (raw fileConfig) validate(path string) (Config, error) {
 			RoomDecayMS:    *a.RoomDecayMS,
 			RoomPreDelayMS: *a.RoomPreDelayMS,
 			AutoNAMDBu:     *a.AutoNAMDBu,
+			MatchRigLevels: *a.MatchRigLevels,
 		},
 		Preset: Preset{ModelFile: *raw.ModelFile},
 	}, nil

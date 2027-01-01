@@ -17,6 +17,7 @@ import (
 	"github.com/mopemope/fretty/internal/config"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/library"
+	"github.com/mopemope/fretty/internal/toneplan"
 	"github.com/mopemope/fretty/internal/tui"
 )
 
@@ -150,11 +151,20 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 	}()
 	session.PreparePlayback = func(ctx context.Context, p config.Preset, bpm int) (*library.Ready, error) {
+		var ready *library.Ready
+		var err error
 		if cfg.Oversample != "" {
-			ready, _, err := prepareOversample(ctx, p, cfg.Audio, cfg.Oversample, bpm, checkSingle)
-			return ready, err
+			ready, _, err = prepareOversample(ctx, p, cfg.Audio, cfg.Oversample, bpm, checkSingle)
+		} else {
+			ready, err = library.PrepareAtTempo(p, bpm)
 		}
-		return library.PrepareAtTempo(p, bpm)
+		if err != nil {
+			return nil, err
+		}
+		if err := toneplan.MatchRigLevel(ctx, ready.Preset, ready.Mono, cfg.Audio); err != nil {
+			return nil, err
+		}
+		return ready, nil
 	}
 	var initialBPM int
 	if click != nil {
@@ -252,7 +262,13 @@ func serveStream(ctx context.Context, cfg config.Config, in *os.File, w io.Write
 	if mono == nil {
 		mono, err = prepareFixed(ctx, cfg, d, checkSingle)
 	}
-	// Ctrl+C during the oversampling timing run is a cancellation, not a model fault.
+	if err == nil && !cfg.Riff && session == nil {
+		err = toneplan.MatchRigLevel(ctx, cfg.Preset, mono, cfg.Audio)
+		if err != nil && amp != nil && amp.previous != nil {
+			err = &ampOpenError{err}
+		}
+	}
+	// Ctrl+C during offline preparation is a cancellation, not a model fault.
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -273,6 +289,9 @@ func serveStream(ctx context.Context, cfg config.Config, in *os.File, w io.Write
 	}
 	if cfg.Rig != nil {
 		fmt.Fprintf(&report, "Rig %q\n", cfg.Name)
+		if db, ok := mono.RigTrimDB(); ok {
+			fmt.Fprintf(&report, "Rig match %+.1f dB\n", db)
+		}
 		if mono.DriveDelay() > 0 {
 			fmt.Fprintf(&report, "Drive 2x (+%d samples)\n", mono.DriveDelay())
 		}

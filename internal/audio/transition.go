@@ -90,6 +90,9 @@ func (r *route) evaluate(ctx context.Context, from config.Preset, next *library.
 	}
 	trace.decision("admitted")
 	live.SetQualityRequest(next.Mono.QualityRequest())
+	if db, ok := next.Mono.RigTrimDB(); ok {
+		live.SetRigTrimDB(db)
+	}
 	live.SetGains(next.Preset.InputDB, next.Preset.OutputDB)
 	return &library.Fade{Mono: live, Start: func() library.PollFade {
 		return r.startFade(ctx, old, live)

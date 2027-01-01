@@ -318,6 +318,9 @@ func (p panel) helpBody(w int) []string {
 		}
 		lines = append(lines, p.libraryActions()...)
 		if p.page == 0 {
+			if label := p.rigMatchLabel(); label != "" {
+				lines = append(lines, label)
+			}
 			trim, cab := p.soundStatus()
 			if trim != "" {
 				lines = append(lines, trim)

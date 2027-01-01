@@ -14,7 +14,7 @@ import (
 	"github.com/mopemope/fretty/internal/tui"
 )
 
-// Only a failure returned directly by open is eligible for rollback.
+// A replacement that fails level preparation or device open can roll back.
 type ampOpenError struct{ error }
 
 func (e *ampOpenError) Unwrap() error { return e.error }
@@ -94,6 +94,9 @@ func runAmp(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, d 
 				mono, err = prepare(old)
 				if err == nil && old.Rig != nil {
 					err = mono.UpdateEffects(amp.previous.Settings())
+					if db, ok := amp.previous.RigTrimDB(); ok {
+						mono.SetRigTrimDB(db)
+					}
 				}
 			} else {
 				mono, err = amp.previous.RestartNAM()

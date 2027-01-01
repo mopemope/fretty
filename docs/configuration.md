@@ -51,11 +51,22 @@ The `[audio]` table is required. In **JSON**, also supply `input_channel`, `samp
 | `room_percent` | Integer | `0` | Stereo room mix from 0 (dry) to 100. Also affects live guitar without a model. |
 | `room_decay_ms` | Integer | `600` | Nominal decay time of the live room, 100–4000 ms. High frequencies decay faster. |
 | `room_pre_delay_ms` | Integer | `0` | Extra delay on the wet send only, 0–150 ms. |
+| `match_rig_levels` | Boolean | `true` | [Reduce loudness differences between live Rigs](#rig-level-matching), including AI candidates. |
 | `auto_nam_dbu` | Number | Omitted (off) | Measured analog input level in dBu at digital full scale, from −40 to +40 inclusive. Zero is a valid measurement. |
 
 **Latency and CPU.** At 48 kHz, 128 frames span about 2.67 ms. This is one block, only part of the total latency. Try 64 for a shorter block if processing keeps up. Smaller blocks increase callback frequency and leave less time per call. If you hear dropouts, try 256 or 512 and check [diagnostics](bench.md). Increasing the block size adds buffering time and does not directly improve tone quality.
 
 **Live sound.** Try `room_percent = 8` for a subtle room effect. Leave `auto_nam_dbu` out unless you measured the interface at its current gain. Guitar peaks in dBFS cannot provide this number. A nonzero manual IN on the first stage overrides automatic trim. Mute before returning IN to 0 dB because automatic trim can change the level substantially. The room effect applies only to live guitar. Both `rig compare` and `rig check --sound` use the configured `auto_nam_dbu` offline. See [calibration rules](architecture.md#live-guitar-processing).
+
+### Rig level matching
+
+When you load a Rig for live guitar, FretTTY plays a short synthetic test phrase through a private copy of the Rig before you hear it. This can add preparation time. Louder Rigs get a fixed cut after master EQ. Quiet Rigs get no boost. Your picking dynamics and amp drive stay intact. Press **?** on Amp and look for **Rig match** to see the cut in dB.
+
+OUTPUT stays independent, so use the same OUTPUT on Rigs you want to compare. Saved OUTPUT differences, playing style and changes you make after loading can still affect loudness. Check POST when you play. The [measurement](architecture.md#live-guitar-processing) cannot guarantee clip-free playback.
+
+The cut applies to the processed guitar in the live mix, including Mix recordings. It leaves the DI, global bypass, tuner, rhythm, backing and standalone NAM playback unchanged. It is recalculated on load and never saved in the Rig. Offline measurements, exports, riff and DI playback keep their existing levels.
+
+To keep your previous live levels, set `match_rig_levels = false` under `[audio]` and restart FretTTY. Check the volume before unmuting.
 
 ## Startup NAM, Preset or Rig
 

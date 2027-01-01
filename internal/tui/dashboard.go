@@ -239,6 +239,13 @@ func (p panel) bypassHint() string {
 	return p.bypassKey() + " Resume NAM"
 }
 
+func (p panel) rigMatchLabel() string {
+	if db, ok := p.controls.RigTrimDB(); ok && !p.controls.Bypassed() {
+		return fmt.Sprintf("Rig match %+.1f dB", db)
+	}
+	return ""
+}
+
 // The scrollable Help view always includes the full status, even when
 // a long model name or a narrow terminal leaves no space on Amp.
 func (p panel) soundStatus() (trim, cab string) {
@@ -704,7 +711,7 @@ func (p panel) playingLines(w int, state string) []string {
 	}
 	if p.page == 0 && !play && model != "" {
 		trim, cab := p.soundStatus()
-		for _, label := range []string{trim, cab} {
+		for _, label := range []string{p.rigMatchLabel(), trim, cab} {
 			if label != "" && ansi.StringWidth(model+" · "+label) <= w {
 				model += " · " + label
 			}
