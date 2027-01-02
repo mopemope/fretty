@@ -128,7 +128,10 @@ type Session struct {
 	offline     offlineSelection
 	MIDIDevice  string
 	*Catalog
+	// Keep processor preparation separate from matching: a song uses
+	// the saved Rig as its reference, and preview returns reuse the old trim.
 	PreparePlayback func(context.Context, config.Preset, int) (*Ready, error)
+	MatchLevel      func(context.Context, config.Preset, *dsp.Mono) error
 	Evaluate        Evaluate
 	// BeginSwitch runs on the UI thread before dispatch to the preparation worker.
 	BeginSwitch   func(context.Context, bool) context.Context

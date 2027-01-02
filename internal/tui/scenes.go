@@ -241,6 +241,9 @@ func (p panel) recallSong(index int) (tea.Model, tea.Cmd) {
 			if bank.Chain != library.SceneChain(q.Rig) {
 				return config.Preset{}, fmt.Errorf("Song scene chain changed")
 			}
+			// Match the pinned Rig before scene edits, just as in-place recall does.
+			result.sceneBase = &d.Preset
+			q = library.Clone(q)
 			if err := bank.ApplyTo(song.Scene-1, &q); err != nil {
 				return config.Preset{}, err
 			}
