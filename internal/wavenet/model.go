@@ -32,8 +32,8 @@ type matrix struct {
 func pack(take func(int) []float32, in, out, taps int, bias, mixin bool) coefficients {
 	w := take(in * out * taps)
 	cols := in * taps
-	// The final mono projection uses just the first of two output rows.
-	m := coefficients{bias: make([]float32, max(2, out))}
+	// Pad the unpaired output of a mono head or a three-channel Lite layer.
+	m := coefficients{bias: make([]float32, (out+1)&^1)}
 	if bias {
 		copy(m.bias, take(out))
 	}
@@ -65,8 +65,8 @@ func rowPointers(data []row) []*row {
 	return rows
 }
 
-// pack pads the mono projection to a pair. All other output widths
-// are multiples of four. Each pair consumes two weights per input row.
+// Each output pair consumes two weights per input row. Both destination
+// rows must exist even when the last output is padding.
 func (m *matrix) apply(dst []*row, n int, residual bool) {
 	mac2(dst, m.rows, m.weights, m.bias, n, residual)
 }
@@ -100,6 +100,7 @@ type packedLayer struct {
 }
 
 type packedStack struct {
+	channels    int
 	input, head coefficients
 	layers      []packedLayer
 	headTaps    int
@@ -129,8 +130,9 @@ func packPlan(stacks []stackConfig, w []float32, warm int) *Plan {
 	for _, cfg := range stacks {
 		c := cfg.Channels
 		s := packedStack{
-			input:  pack(take, cfg.Input, c, 1, false, false),
-			layers: make([]packedLayer, 0, len(cfg.Dilations)),
+			channels: c,
+			input:    pack(take, cfg.Input, c, 1, false, false),
+			layers:   make([]packedLayer, 0, len(cfg.Dilations)),
 		}
 		for _, d := range cfg.Dilations {
 			s.layers = append(s.layers, packLayer(take, c, cfg.Kernel, d))
@@ -147,34 +149,37 @@ func (p *Plan) New() *Model {
 	m := &Model{scale: p.scale, stacks: make([]stack, 0, len(p.stacks))}
 	src := []*row{&m.input[0]}
 	for _, cfg := range p.stacks {
-		c := len(cfg.input.bias)
+		// mac2 writes pairs. Only real channels feed the next matrix, the
+		// activation and the delay lines, so padding never enters a dot product.
+		c, padded := cfg.channels, len(cfg.input.bias)
+		hidden := make([]row, padded)
 		s := stack{
-			input:   matrix{cfg.input, src},
-			layers:  make([]layer, 0, len(cfg.layers)),
-			current: make([]*row, c),
-			hidden:  make([]row, c),
-			sum:     make([]row, c),
-			output:  rowPointers(make([]row, len(cfg.head.bias))),
+			input:     matrix{cfg.input, src},
+			layers:    make([]layer, 0, len(cfg.layers)),
+			current:   make([]*row, padded),
+			hidden:    hidden[:c],
+			hiddenDst: rowPointers(hidden),
+			sum:       make([]row, c),
+			output:    rowPointers(make([]row, len(cfg.head.bias))),
 		}
-		x := make([]inputRow, c)
+		x := make([]inputRow, padded)
 		for i := range x {
 			s.current[i] = x[i].current()
 		}
-		s.hiddenDst = rowPointers(s.hidden)
-		src = s.current
+		src = s.current[:c]
 		for _, layerPlan := range cfg.layers {
 			cols := layerPlan.kernel * c
 			l := layer{
 				conv:     matrix{layerPlan.conv, make([]*row, cols+1)},
-				residual: matrix{layerPlan.residual, s.hiddenDst},
+				residual: matrix{layerPlan.residual, s.hiddenDst[:c]},
 			}
-			l.history = newTapHistory(l.conv.rows[:cols], x, layerPlan.dilation, p.warm)
+			l.history = newTapHistory(l.conv.rows[:cols], x[:c], layerPlan.dilation, p.warm)
 			l.conv.rows[cols] = &m.input[0]
 			s.layers = append(s.layers, l)
 		}
 		s.activate = activate
 		if cfg.headTaps > 1 {
-			// A2 Full accumulates LeakyReLU outputs into a causal 16-tap head.
+			// A2 accumulates LeakyReLU outputs into a causal 16-tap head.
 			s.activate = leakyReLU
 			s.head = matrix{cfg.head, make([]*row, c*cfg.headTaps)}
 			history := newTapHistory(s.head.rows, make([]inputRow, c), 1, p.warm)

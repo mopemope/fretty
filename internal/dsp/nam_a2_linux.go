@@ -25,32 +25,29 @@ func tryA2(data []byte, value float64) (namProcessor, string) {
 	if channels == 0 || len(weights) == 0 {
 		return nil, ""
 	}
+	variant := "Lite"
+	if channels == 8 {
+		variant = "Full"
+	}
 	// Legacy .01 and matching calibrated Full captures retain the C engine.
-	// For adjacent float32 scales preserve the former Go path's arithmetic,
-	// including its use of the last weight rather than the config scale.
+	// Calibrated Lite and adjacent-scale Full must preserve Go's rounding
+	// and use the final weight as the output scale.
 	if scale != .01 {
 		cfg, last := float32(scale), weights[len(weights)-1]
-		if channels != 8 || cfg <= 0 || cfg > math.MaxFloat32 || last <= 0 {
+		if cfg <= 0 || cfg > math.MaxFloat32 || last <= 0 || math.Nextafter32(cfg, last) != last {
 			return nil, ""
 		}
-		if cfg != last {
-			if math.Nextafter32(cfg, last) != last {
-				return nil, ""
-			}
-			plan := wavenet.A2FullPlan(weights)
+		if channels == 3 || cfg != last {
+			plan := wavenet.A2Plan(channels, weights)
 			if plan == nil {
 				return nil, ""
 			}
-			return plan.New(), "A2 Full (AVX2 exact)"
+			return plan.New(), "A2 " + variant + " (AVX2 exact)"
 		}
 	}
 	m := a2.New(channels, weights)
 	if m == nil {
 		return nil, ""
-	}
-	variant := "Lite"
-	if channels == 8 {
-		variant = "Full"
 	}
 	return m, "A2 " + variant + " (" + m.ISA() + ")"
 }
@@ -111,7 +108,7 @@ func a2Weights(data []byte, value float64) (int, []float32, float64) {
 }
 
 // A closed set of fields prevents new operators with unchanged weight counts
-// from silently taking the fixed C kernel. JSON numbers decode as float64.
+// from silently taking a fixed A2 kernel. JSON numbers decode as float64.
 func matchesA2(layer map[string]any, width float64) bool {
 	kernels, dilations := wavenet.A2Layout()
 	numbers := func(values []int) []any {

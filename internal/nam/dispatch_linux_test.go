@@ -14,7 +14,21 @@ import (
 	gonam "github.com/meteuix/vst3go/v2/pkg/dsp/nam"
 	"github.com/mopemope/fretty/internal/a2"
 	"github.com/mopemope/fretty/internal/dsp"
+	"github.com/mopemope/fretty/internal/wavenet"
 )
+
+func legacyBackend(t *testing.T, s a2Shape, w []float32) string {
+	t.Helper()
+	if !a2.Available() {
+		return "Go"
+	}
+	m := a2.New(s.channels, w)
+	if m == nil {
+		t.Fatal("A2 initialization failed")
+	}
+	defer m.Close()
+	return "A2 " + s.name + " (" + m.ISA() + ")"
+}
 
 func TestA2Dispatch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "unrelated.nam")
@@ -41,7 +55,7 @@ func TestA2Dispatch(t *testing.T) {
 	}
 	for _, s := range shapes {
 		t.Log("head_scale", s.name)
-		data, _ := s.data(t)
+		data, w := s.data(t)
 		var doc map[string]any
 		if err := json.Unmarshal(data, &doc); err != nil {
 			t.Fatal(err)
@@ -52,11 +66,16 @@ func TestA2Dispatch(t *testing.T) {
 		cfg["head_scale"] = .0125000001
 		weights[len(weights)-1] = .0125
 		data = marshal(doc)
-		if !a2.Available() || s.channels == 3 {
+		if !a2.Available() || (s.channels == 3 && wavenet.A2Plan(s.channels, w) == nil) {
 			check(data, "default", "Go")
 			continue
 		}
-		check(data, "default", "A2 "+s.name+" (")
+		legacy := legacyBackend(t, s, w)
+		want := legacy
+		if s.channels == 3 {
+			want = "A2 Lite (AVX2 exact)"
+		}
+		check(data, "default", want)
 		f, err := gonam.Parse(data)
 		if err != nil {
 			t.Fatal(err)
@@ -75,7 +94,7 @@ func TestA2Dispatch(t *testing.T) {
 		delete(cfg, "head_scale")
 		check(marshal(doc), "default", "Go")
 		cfg["head_scale"] = .01
-		check(marshal(doc), "default", "A2 Full (")
+		check(marshal(doc), "default", legacy)
 	}
 	if !a2.Available() {
 		for _, s := range shapes {

@@ -33,8 +33,7 @@ TEXT ·mac2AVX2(SB), NOSPLIT, $0-105
 	MOVQ inputs_len+32(FP), CX
 	MOVQ frames+96(FP), R8
 	MOVBLZX residual+104(FP), R12
-	// Process groups of four, with a single column for the mono
-	// input or the condition at the end of a dilated convolution.
+	// Process groups of four, then up to three remaining columns.
 	MOVQ CX, R13
 	ANDQ $-4, R13
 	XORQ AX, AX
