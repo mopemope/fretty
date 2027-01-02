@@ -85,7 +85,7 @@ If the tuner shows an octave or a twelfth above the string you played, lock the 
 
 On Amp with real input, press **F10** while muted to check the click and drum volumes. Lower a high saved drum level before unmuting. Fast rolls and overlapping hits can peak higher than a steady backbeat. Lower the drum level if POST reaches the top or you see **Mix limited**.
 
-Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
+Press **?** in Rhythm to review the keys. Esc closes the guide. Tab selects which volume to edit without switching playback. Use `,` and `.` to adjust it from −60 to +12 dB. Guitar OUTPUT and Gain A/B affect only the guitar.
 
 After the [startup checks](../README.md#play-through-your-own-hardware), press `u`, then `k` for click or `d` for drums. Repeat the key to stop. Switching between click and drums starts on beat one. The filled dot marks the beat on Amp. Where space allows, `○●○○ 2/4` means beat two of four. Rhythm shows the current number in brackets, the bar number and a separate **COUNT IN** before bar one. In 4/4 and 3/4 the click accents beat one. In 6/8 the first and fourth eighth notes are accented. BPM always counts quarter notes. If it is hard to hear, pause your playing and watch POST.
 

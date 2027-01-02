@@ -19,7 +19,7 @@ import (
 func shortcut(msg tea.KeyPressMsg) string {
 	if msg.Mod & ^tea.ModShift == 0 {
 		switch msg.Text {
-		case "+", "?", ":", "{", "}":
+		case "=", "+", "?", ":", "{", "}":
 			return msg.Text
 		case "":
 			if msg.Mod == tea.ModShift && (msg.Code == '/' || msg.Code == '?') {

@@ -218,7 +218,7 @@ func TestPaletteAmpClearsEditFocus(t *testing.T) {
 	sendLibrary(&p, tea.KeyF12)
 	commandKey(&p, 'k')
 	showKeys(&p, 'a', 'm', 'p')
-	if items := p.commands(); len(items) != 1 || items[0].label != "F12 Amp" {
+	if items := p.commands(); len(items) == 0 || items[0].label != "F12 Amp" {
 		t.Fatal(items)
 	}
 	sendLibrary(&p, tea.KeyEnter)

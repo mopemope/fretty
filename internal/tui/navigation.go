@@ -447,11 +447,10 @@ func (p panel) ampHelp() []string {
 			}
 		}
 	}
-	if p.canSwapAmp() {
-		lines = append(lines, p.hint("n Amp · Add or replace amp NAM"))
-	}
 	for _, item := range p.ampShortcuts() {
 		switch item.key {
+		case "n":
+			lines = append(lines, item.label+" · Add or replace amp NAM")
 		case "p":
 			lines = append(lines, item.label+" · 1 Add PRE  2 Add POST", "Pedal picker · Tab Target  [ ] Move")
 		case "c":

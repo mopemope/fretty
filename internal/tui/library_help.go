@@ -75,7 +75,7 @@ var libraryKeys = [...]keyPage{
 		"1–3 / ↑↓ Pick  Enter Assign",
 		"Delete Clear  y Confirm  Esc Back",
 		"r Recall to draft (offline)",
-		"In Amp, F11 then Enter recalls muted",
+		"Amp F11 mutes unless rhythm plays",
 		"F5 Scan if Missing or Changed",
 		"Select the Rig and assign it again",
 	}},

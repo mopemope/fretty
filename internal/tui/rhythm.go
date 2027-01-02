@@ -33,6 +33,7 @@ var drumPatterns = [dsp.PatternCount]struct{ name, detail string }{
 var kitNames = [dsp.KitCount]string{"Rock", "Dry", "Warm", "Deep", "Bright"}
 
 type rhythmPanel struct {
+	help      bool
 	editDrums bool
 	entryBPM  int
 	digits    string
@@ -150,6 +151,21 @@ func (p *panel) rhythmKey(key string, repeat bool) {
 
 func (p *panel) rhythmPanelKey(msg tea.KeyPressMsg) {
 	r, key := p.rhythm, shortcut(msg)
+	if r.help {
+		switch key {
+		case "esc", "?", "f10":
+			if !msg.IsRepeat {
+				r.help = false
+			}
+			return
+		case "m", "v":
+		default:
+			return
+		}
+	} else if key == "?" && r.digits == "" && !msg.IsRepeat {
+		r.help = true
+		return
+	}
 	switch key {
 	case "esc", "f10":
 		if !msg.IsRepeat {
@@ -400,6 +416,17 @@ func drumLanes(w int, grid dsp.DrumGrid, pos dsp.RhythmPosition) []string {
 
 func (p panel) rhythmLines(w int, state string) []string {
 	r, c := p.rhythm, p.click
+	if r.help {
+		lines := p.appendWarning([]string{"Rhythm Help  " + state})
+		lines = append(lines, p.recordingLines(w)...)
+		return append(lines, "k Click   d Drums (4/4)  b Meter",
+			"←→ Pattern  j/l Kit  c Count-in",
+			"Tab Target   , . Volume",
+			"Space Tap   BPM + Enter",
+			"↑↓ ±1   { } ±10   r Reset 120",
+			"h Half   x Double",
+			"m Mute   ? / Esc Back")
+	}
 	transport := "k Click    d Drums"
 	if p.clicking {
 		if p.drums {
@@ -475,7 +502,7 @@ func (p panel) rhythmLines(w int, state string) []string {
 	if r.digits != "" {
 		return append(lines, "m Mute   F10 Back   q Quit")
 	}
-	return append(lines, p.muteKey()+"   Esc Back   q Quit")
+	return append(lines, p.muteKey()+"  Esc Back  q Quit ?")
 }
 
 func (p panel) clickLines(w int) []string {

@@ -94,8 +94,10 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 		if p.playingView() {
 			footer += " F12 Amp  F1 Go to"
 		}
-		footer += " / :"
-		if w >= wideBody {
+		if w < wideBody {
+			footer += " Ctrl+K Find"
+		} else {
+			footer += " / :"
 			footer += "  Ctrl+K Commands"
 		}
 		if p.wideDashboard() {
@@ -165,6 +167,9 @@ func (p panel) playingFrame(w int, state string) (header, footer, reset, reason 
 				}
 			} else if mode == "Dry BYPASS" {
 				title = p.pageName() + " " + mode
+				if ansi.StringWidth(title+" Unsaved") > limit && p.page >= delayPage {
+					title = [...]string{"DLY", "CMP", "CHO", "DRV", "TRM"}[p.page-delayPage] + " " + mode
+				}
 			}
 		}
 		if ansi.StringWidth(title+marker) <= limit {
@@ -515,6 +520,15 @@ func (p panel) playingLines(w int, state string) []string {
 	output := p.ampGainRow("OUTPUT", p.output, p.otherOutput, p.outputSelected && gainFocus, w)
 	clip := p.clipHint()
 	required := p.recordingLines(w)
+	recordFX := ""
+	if (p.take.Active || p.take.Preparing) && p.canSwitchLiveFX() && len(required) == 1 {
+		hint := "F5 stops REC · Alt+1–5 FX"
+		if ansi.StringWidth(required[0]+"  "+hint) <= w {
+			required[0] += "  " + hint
+		} else {
+			recordFX = hint
+		}
+	}
 	if p.take.Pair && p.take.Err != nil && p.canHelp() && len(required) == 1 {
 		if ansi.StringWidth(required[0]+"  ? Details") <= w {
 			required[0] += "  ? Details"
@@ -671,6 +685,9 @@ func (p panel) playingLines(w int, state string) []string {
 	if row := take(reason); row != "" {
 		required = append(required, row)
 	}
+	if recordFX != "" && room > 1 && switchDetail == "" {
+		required = append(required, take(recordFX))
+	}
 	if row := take(switchDetail); row != "" {
 		required = append(required, row)
 	}
@@ -818,7 +835,7 @@ func (p panel) playingLines(w int, state string) []string {
 	compare := p.canNavigate() && p.canCompareTone() && p.ampUnsaved() && !p.take.Busy() && !p.controls.Bypassed()
 	if spare < 2 && compare {
 		// A full rack can displace the KEYS heading. Use free space on existing rows.
-		hints := []string{"z Tone A/B"}
+		hints := []string{"z Tone A/B · mutes"}
 		if len(p.edits.undo) > 0 {
 			hints = append(hints, "Ctrl+Z Undo")
 		}

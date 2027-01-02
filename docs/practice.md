@@ -35,7 +35,7 @@ The detector uses 1 ms input peaks before effects, skips the count-in and ignore
 
 ## Controls
 
-**Tab** switches the shortcut guide. Both sets of keys work on either page.
+Press **?** for Practice help and Esc to return. **Tab** switches the shortcut guide between the main controls and section options. Both sets of keys work on either page.
 
 The header shows whether the guitar is Live or Muted. The next line shows the backing state (Stopped, Preparing, Count-in, Playing or Paused), position and duration. On a ten-row terminal a warning replaces the filename. **CLIP PRE** and **CLIP POST** distinguish a peak in the latest meter interval (**now**) from an earlier peak (**held**).
 

@@ -18,7 +18,9 @@ Wide stage cards show their position first and the switch key in brackets. With 
 
 ## Navigation
 
-Press **Ctrl+K** on Amp or Play to find a command. Use ↑/↓ and Enter to open a result or Esc to cancel. Type `delay feed` to select Feedback directly when FX is available. Try `signal path` for Chain, `blend` for Stage Mix or `transpose` for Tone Down. If there are no direct matches, search also accepts ordered letters such as `chn` for Chain. Recently used commands come first on an empty query. FX fields show their current values. Search requires mute. Pressing **m** at the prompt stops recording. Once typing, **m**, **u** and **q** enter text.
+Press **Ctrl+K** on Amp or Play to find a command. Use ↑/↓ and Enter to open a result or Esc to cancel. Type `delay feed` to select Feedback directly when FX is available. Try `signal path` for Chain, `blend` for Stage Mix or `transpose` for Tone Down. If there are no direct matches, search also accepts ordered letters such as `chn` for Chain. Search for `amp gain` or `drive gain` to select the intended control. Label matches take priority over aliases. **Fuzzy** marks ordered-letter matches. Rows marked **keys** show instructions only. Recently used commands come first on an empty query. FX fields show their current values. Search requires mute. Pressing **m** at the prompt stops recording. Once typing, **m**, **u** and **q** enter text.
+
+If **Search unavailable** appears after Ctrl+K or Ctrl+F, press Esc to resume. Until then ordinary typing and Enter are ignored. Manual mute and Ctrl+C remain available.
 
 Press **?** then **/** to look up a shortcut without running it. Both searches use the current key assignments. Try `pedal`, `cab`, `preset`, `help` and `F5` in the demo. Choosing **F5 → f Presets** in Ctrl+K opens the FX preset list. Help shows the keys to press after closing it.
 
@@ -82,7 +84,7 @@ In a live Library session, [Scene A, B and C](performance.md#build-three-sounds-
 
 ## Digital Delay, Compressor and Chorus
 
-On Amp or Play with a Rig or standalone NAM, use **Alt+1** for Delay, **Alt+2** for Compressor, **Alt+3** for Chorus, **Alt+4** for Drive and **Alt+5** for Tremolo. Each key switches one effect on or off without interrupting recording. If a Compressor change raises effective Makeup by more than 1 dB while live, repeat Alt+2 within two seconds to confirm. **Shift+T** taps Delay time or the shared Rhythm tempo when synced. These shortcuts are inactive in full bypass or while editing a knob, stage or chain. Ctrl+Z undoes a switch or manual time change.
+On Amp or Play with a Rig or standalone NAM, use **Alt+1** for Delay, **Alt+2** for Compressor, **Alt+3** for Chorus, **Alt+4** for Drive and **Alt+5** for Tremolo. Each key switches one effect on or off without interrupting recording. If a Compressor change raises effective Makeup by more than 1 dB while live, repeat Alt+2 within two seconds to confirm. Repeat Alt+4 within two seconds for either direction of a live Drive switch. **Shift+T** taps Delay time or the shared Rhythm tempo when synced. These shortcuts are inactive in full bypass or while editing a knob, stage or chain. Ctrl+Z undoes a switch or manual time change.
 
 With a Rig or standalone NAM loaded, press **F5** from Amp to open Digital Delay. Press F5 again to cycle through Compressor, Chorus, Drive, Tremolo and back to Delay. Shift+F5 goes back one effect.
 
@@ -243,7 +245,7 @@ Topology changes restart muted. Stop recording first. Replacing a standalone amp
 
 ## Edit and save a loaded Rig
 
-For direct Rig saves, use a live input Amp session without `--library`, `--diagnostics` or `--oversample`. In a live `--library` session, press **i** to open the [Library draft editor](rig.md#build-a-rig) muted and **s** to save under a new name.
+For direct Rig saves, use a live input Amp session without `--library`, `--diagnostics` or `--oversample`. In a live `--library` session, press **i** to open the [Library draft editor](rig.md#build-a-rig) muted and **s** to save under a new name. Saving Amp edits from a quit or replacement prompt in this mode also requires a new filename.
 
 On Amp after loading a Rig with **o Tones** or `--rig`, adjust Gate, GAIN and EQ with `1`–`5` and ←/→. Press Enter on Gate to toggle it. Use ↑/↓ to return to input/output gain. Stop recording and wait for saving to finish before changing stages or saving a Rig.
 

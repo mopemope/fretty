@@ -42,6 +42,8 @@
 
 以下は通常のギター入力（`--library`、`--diagnostics`、`--oversample` を付けずに起動）の Amp で使う初期設定のキーです。**Ctrl+G** で[表示とキー割り当て](amp.md#display-and-shortcut-preferences)を変更できます。
 
+Amp／Play の **Ctrl+K** で操作を検索できます。アンプのゲインは `amp gain`、Drive のゲインは `drive gain` で選べます。検索画面が開いたことを確認して入力してください。**Search unavailable** が出たら Esc で閉じます。
+
 1. **素材を選ぶ。** 通常の Amp で **Ctrl+F** を押すか、**o** で [My Tones](models.md#find-a-sound) を開いてから **/** を押します。検索を Enter で確定して一覧に戻り、選んだ音色を Enter で読み込みます。音が変わったらミュート状態とレベルを再確認します。
 2. **音量と音質を調整する。** ↑/↓ で INPUT または OUTPUT、**1〜5** で Gate、GAIN、Bass、Middle、Treble を選び、←/→ で調整します。Gate は **1** → Enter でオン・オフを切り替えます。**a** は [Gain A/B](amp.md#gain-ab)、**z** は[保存前の変更と元の音の比較](amp.md#compare-the-whole-tone)、**Shift+P** と **Shift+R** は [Presence と Resonance](amp.md#presence-and-resonance) です。[Gate の自動測定](playing.md#set-gate-from-your-playing)は **Ctrl+L** です。
 3. **経路を変える。** 対応する Amp では **p** でペダル、**n** でアンプ、**c** でキャビネットを選択。INPUT／OUTPUT で Enter を押すと [Chain](amp.md#chain)、**x** で各段の [Mix](amp.md#mix) を調整できます。**6 / 7 / 8** は順にペダル・アンプ・キャビネットのオンとオフを切り替えます。**b** は一時的な全体バイパスです。
@@ -62,9 +64,11 @@
 
 - **F2** で探索先、**F3** で除外理由、**F5** で再スキャン。**F6** は[同じフォルダーの候補比較](rig.md#compare-folder-variants)、**F9** は[近い音の検索](rig.md#find-similar-nams)です。
 - **n** で NAM の役割、**z** で NAM のサイズまたは [IR の役割](room-ir.md)、**j** で[ピッチ](pitch-shift.md)を編集します。**w** で左右の分岐を設定し、**c** で[左右のミックス](branch-mixer.md)を調整できます。[役割・分岐の一覧](rig.md#stage-roles-and-routing)
-- **v** で試聴し、**y** で採用、**n** で元に戻します。**p** は直接適用です。試聴と適用は実機入力時のみ使えます。この起動方法では Amp から直接上書きできません。**i** で Library を開き、**s** で別名保存します。
+- **v** で試聴し、**y** で採用、**n** で元に戻します。**p** は直接適用です。Amp の未保存の編集を置き換える場合は、別名保存・破棄・キャンセルを選びます。伴奏中は先に **m** でミュートします。同じ音色を適用しても未保存のままです。試聴と適用は実機入力時のみ使えます。この起動方法では Amp から直接上書きできません。**i** で Library を開き、**s** で別名保存します。未保存の Amp を終了確認から保存する場合も別名保存になります。
 
 ## 練習と録音
+
+Rhythm と Practice は **?** で操作一覧を開き、Esc で元の画面に戻ります。Practice で WAV を読み込んだ後は Tab で操作案内を切り替えます。ピーク消去は **Shift+X**、ループのリセットは **r** です。
 
 | 目的 | 操作 |
 |---|---|

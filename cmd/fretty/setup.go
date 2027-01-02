@@ -289,7 +289,7 @@ selectDevices:
 		// the stream channel indices without borrowing names from the source map.
 		channels := make([]string, inputs[input].Channels)
 		for i := range channels {
-			channels[i] = fmt.Sprintf("Channel %d", i+1)
+			channels[i] = fmt.Sprintf("Channel %d (input_channel = %d)", i+1, i)
 		}
 		channel, err := setupSelect(keys, out, "Input channel", channels, currentChannel)
 		if err != nil {
