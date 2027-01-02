@@ -15,7 +15,7 @@ type inputRow [2 * chunk]float32
 func (x *inputRow) current() *row { return (*row)(x[chunk:]) }
 
 var mac2 func(dst []*row, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool)
-var activate func(hidden, sum []row, frames int)
+var activate, leakyReLU func(hidden, sum []row, frames int)
 
 type coefficients struct {
 	weights [][2]float32
@@ -28,8 +28,8 @@ type matrix struct {
 }
 
 // pack transposes NAM's output/input/tap layout to tap/input groups of
-// two outputs. The mono condition is the last column of the same dot.
-func pack(take func(int) []float32, in, out, taps int, bias bool) coefficients {
+// two outputs. Only the layer convolutions have a final mono mixin column.
+func pack(take func(int) []float32, in, out, taps int, bias, mixin bool) coefficients {
 	w := take(in * out * taps)
 	cols := in * taps
 	// The final mono projection uses just the first of two output rows.
@@ -38,7 +38,7 @@ func pack(take func(int) []float32, in, out, taps int, bias bool) coefficients {
 		copy(m.bias, take(out))
 	}
 	var mix []float32
-	if taps > 1 {
+	if mixin {
 		mix = take(out)
 		cols++
 	}
@@ -81,6 +81,8 @@ type stack struct {
 	layers                     []layer
 	current, hiddenDst, output []*row
 	hidden, sum                []row
+	headHistory                *tapHistory
+	activate                   func([]row, []row, int)
 }
 
 // Model owns a single stream's history and scratch.
@@ -93,41 +95,50 @@ type Model struct {
 // The packed coefficients never change. Share them across phases and
 // builds of this plan, but bind the row pointers separately for each model.
 type packedLayer struct {
-	conv, residual coefficients
-	dilation       int
+	conv, residual   coefficients
+	kernel, dilation int
 }
 
 type packedStack struct {
 	input, head coefficients
 	layers      []packedLayer
-	kernel      int
+	headTaps    int
 }
 
-func packPlan(stacks []stackConfig, w []float32, warm int) *Plan {
-	p := &Plan{warm: warm, stacks: make([]packedStack, 0, len(stacks))}
-	take := func(n int) []float32 {
+func packLayer(take func(int) []float32, c, k, d int) packedLayer {
+	return packedLayer{
+		conv:     pack(take, c, c, k, true, true),
+		residual: pack(take, c, c, 1, true, false),
+		kernel:   k,
+		dilation: d,
+	}
+}
+
+// Both plan builders check the full weight count before packing.
+func weightReader(w []float32) func(int) []float32 {
+	return func(n int) []float32 {
 		block := w[:n]
 		w = w[n:]
 		return block
 	}
+}
+
+func packPlan(stacks []stackConfig, w []float32, warm int) *Plan {
+	p := &Plan{warm: warm, stacks: make([]packedStack, 0, len(stacks))}
+	take := weightReader(w)
 	for _, cfg := range stacks {
 		c := cfg.Channels
 		s := packedStack{
-			kernel: cfg.Kernel,
-			input:  pack(take, cfg.Input, c, 1, false),
+			input:  pack(take, cfg.Input, c, 1, false, false),
 			layers: make([]packedLayer, 0, len(cfg.Dilations)),
 		}
 		for _, d := range cfg.Dilations {
-			s.layers = append(s.layers, packedLayer{
-				conv:     pack(take, c, c, cfg.Kernel, true),
-				residual: pack(take, c, c, 1, true),
-				dilation: d,
-			})
+			s.layers = append(s.layers, packLayer(take, c, cfg.Kernel, d))
 		}
-		s.head = pack(take, c, cfg.Head, 1, cfg.HeadBias)
+		s.head = pack(take, c, cfg.Head, 1, cfg.HeadBias, false)
 		p.stacks = append(p.stacks, s)
 	}
-	p.scale = w[0]
+	p.scale = take(1)[0]
 	return p
 }
 
@@ -151,8 +162,8 @@ func (p *Plan) New() *Model {
 		}
 		s.hiddenDst = rowPointers(s.hidden)
 		src = s.current
-		cols := cfg.kernel * c
 		for _, layerPlan := range cfg.layers {
+			cols := layerPlan.kernel * c
 			l := layer{
 				conv:     matrix{layerPlan.conv, make([]*row, cols+1)},
 				residual: matrix{layerPlan.residual, s.hiddenDst},
@@ -161,7 +172,16 @@ func (p *Plan) New() *Model {
 			l.conv.rows[cols] = &m.input[0]
 			s.layers = append(s.layers, l)
 		}
-		s.head = matrix{cfg.head, rowPointers(s.sum)}
+		s.activate = activate
+		if cfg.headTaps > 1 {
+			// A2 Full accumulates LeakyReLU outputs into a causal 16-tap head.
+			s.activate = leakyReLU
+			s.head = matrix{cfg.head, make([]*row, c*cfg.headTaps)}
+			history := newTapHistory(s.head.rows, make([]inputRow, c), 1, p.warm)
+			s.headHistory = &history
+		} else {
+			s.head = matrix{cfg.head, rowPointers(s.sum)}
+		}
 		m.stacks = append(m.stacks, s)
 	}
 
@@ -201,11 +221,17 @@ func (m *Model) run(n int) *row {
 			l := &s.layers[j]
 			l.history.stage(n)
 			l.conv.apply(s.hiddenDst, n, false)
-			activate(s.hidden, s.sum, n)
+			s.activate(s.hidden, s.sum, n)
 			// The last stack only returns the accumulated head.
 			if j+1 < len(s.layers) || i+1 < len(m.stacks) {
 				l.residual.apply(s.current, n, true)
 			}
+		}
+		if h := s.headHistory; h != nil {
+			for i := range s.sum {
+				copy(h.x[i].current()[:n], s.sum[i][:n])
+			}
+			h.stage(n)
 		}
 		s.head.apply(s.output, n, false)
 		head = s.output

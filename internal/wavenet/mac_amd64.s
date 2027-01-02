@@ -189,3 +189,33 @@ lanes:
 	JNZ rows
 	VZEROUPPER
 	RET
+
+// A2 Full uses a fixed slope of .01. As in activateAVX2, partial
+// vectors only touch private scratch. No padding enters the history.
+DATA ·slope+0(SB)/4, $(0.01)
+GLOBL ·slope(SB), RODATA|NOPTR, $4
+
+TEXT ·leakyReLUAVX2(SB), NOSPLIT, $0-56
+	MOVQ hidden_base+0(FP), SI
+	MOVQ hidden_len+8(FP), CX
+	MOVQ sum_base+24(FP), DI
+	MOVQ frames+48(FP), DX
+	VBROADCASTSS ·slope(SB), Y2
+rows:
+	XORQ AX, AX
+lanes:
+	VMOVUPS (SI)(AX*4), Y0
+	VMULPS Y0, Y2, Y1
+	VMAXPS Y1, Y0, Y0
+	VADDPS (DI)(AX*4), Y0, Y1
+	VMOVUPS Y0, (SI)(AX*4)
+	VMOVUPS Y1, (DI)(AX*4)
+	ADDQ $8, AX
+	CMPQ AX, DX
+	JL lanes
+	ADDQ $STRIDE, SI
+	ADDQ $STRIDE, DI
+	DECQ CX
+	JNZ rows
+	VZEROUPPER
+	RET
