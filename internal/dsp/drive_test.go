@@ -232,3 +232,40 @@ func TestDriveInsert(t *testing.T) {
 		}
 	}
 }
+
+// The guard should hold until the last sample of a trim-only ramp.
+func TestDriveWaitsForRigTrim(t *testing.T) {
+	r := identityRig(t, "")
+	m, err := r.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetRigTrimDB(-12)
+	m.SetMuted(false)
+	var x [64]float32
+	if !m.Process(x[:], nil) {
+		t.Fatal("prime failed")
+	}
+	if err := m.UpdateMatchedEffects(m.Settings(), -11); err != nil {
+		t.Fatal(err)
+	}
+	e := m.Settings()
+	e.FX.Drive = e.FX.WithDefaults().Drive
+	e.FX.Drive.Enabled = true
+	for left := fadeSamples; left > 1; {
+		n := min(len(x), left-1)
+		if !m.Process(x[:n], nil) {
+			t.Fatal("ramp failed")
+		}
+		left -= n
+		if err := m.UpdateLiveEffects(e); err != ErrDriveGainLive {
+			t.Fatalf("Drive with %d samples left: %v", left, err)
+		}
+	}
+	if !m.Process(x[:1], nil) {
+		t.Fatal("final sample")
+	}
+	if err := m.UpdateLiveEffects(e); err != nil {
+		t.Fatal("rejected Drive after ramp", err)
+	}
+}

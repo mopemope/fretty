@@ -474,3 +474,36 @@ func TestDiagnosticsCompareThread(t *testing.T) {
 		t.Fatal(load)
 	}
 }
+
+func TestDiagnosticsCompareCalibrationFailure(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	noOpen := func(config.Audio, *dsp.Mono, io.Writer, *diagnostics, riffSource, *analysis, *recorder) (*stream, error) {
+		t.Fatal("opened stream despite missing calibration")
+		return nil, nil
+	}
+	var paths []string
+	for _, irOnly := range []bool{false, true} {
+		rig := testRig(t, 1, 1)
+		if irOnly {
+			rig.Blocks = rig.Blocks[1:]
+		}
+		cfg := config.Config{
+			Preset: config.Preset{Rig: &rig},
+			Audio: config.Audio{BlockFrames: 128, SampleRateHz: 48000,
+				MatchRigLevels: true, RigLevelDI: t.TempDir() + "/missing.wav"},
+		}
+		path := t.TempDir() + "/report.json"
+		err := runWith(t.Context(), cfg, nil, io.Discard, true, path, nil, noOpen)
+		if err == nil || !strings.Contains(err.Error(), "missing.wav") {
+			t.Fatalf("expected calibration error, got %v", err)
+		}
+		paths = append(paths, path)
+	}
+	var buf strings.Builder
+	if err := compare.Compare(&buf, paths); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(buf.String(), "model@") != len(paths) {
+		t.Fatal(buf.String())
+	}
+}
