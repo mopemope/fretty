@@ -94,11 +94,15 @@ func TestConvolutionBounds(t *testing.T) {
 
 func checkStacks(t *testing.T, data []byte, frames int, sizes []int) {
 	t.Helper()
+	checkStackPlan(t, data, Parse(data), frames, sizes)
+}
+
+func checkStackPlan(t *testing.T, data []byte, plan *Plan, frames int, sizes []int) {
+	t.Helper()
 	f, err := nam.Parse(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := Parse(data)
 	if mac2 == nil {
 		if plan != nil {
 			t.Fatal("selected SIMD without a kernel")
@@ -330,6 +334,10 @@ func TestMatrixLastColumn(t *testing.T) {
 // Measure steady-state inference only, excluding parsing and prewarming.
 func BenchmarkXSTD128(b *testing.B) {
 	data := explicitDense(xstdStacks(b))
+	benchmarkPlan128(b, data, Parse(data))
+}
+
+func benchmarkPlan128(b *testing.B, data []byte, plan *Plan) {
 	var in, out [128]float32
 	for i := range in {
 		in[i] = float32(.25 * math.Sin(.18*float64(i)))
@@ -352,7 +360,6 @@ func BenchmarkXSTD128(b *testing.B) {
 		if mac2 == nil {
 			b.Skip("requires WaveNet AVX2")
 		}
-		plan := Parse(data)
 		if plan == nil {
 			b.Fatal("expected SIMD plan")
 		}
