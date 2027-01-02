@@ -29,5 +29,5 @@ func A2Plan(channels int, w []float32) *Plan {
 		warm += (k - 1) * dilations[i]
 	}
 	s.head = pack(take, channels, 1, headTaps, true, false)
-	return &Plan{stacks: []packedStack{s}, scale: take(1)[0], warm: warm}
+	return &Plan{wide: wideA2, stacks: []packedStack{s}, scale: take(1)[0], warm: warm}
 }

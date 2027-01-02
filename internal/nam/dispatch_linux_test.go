@@ -15,7 +15,15 @@ import (
 	"github.com/mopemope/fretty/internal/a2"
 	"github.com/mopemope/fretty/internal/dsp"
 	"github.com/mopemope/fretty/internal/wavenet"
+	"golang.org/x/sys/cpu"
 )
+
+func exactBackend(name string) string {
+	if cpu.X86.HasAVX512 && cpu.X86.HasAVX512F {
+		return "A2 " + name + " (AVX-512 exact)"
+	}
+	return "A2 " + name + " (AVX2 exact)"
+}
 
 func legacyBackend(t *testing.T, s a2Shape, w []float32) string {
 	t.Helper()
@@ -73,7 +81,7 @@ func TestA2Dispatch(t *testing.T) {
 		legacy := legacyBackend(t, s, w)
 		want := legacy
 		if s.channels == 3 {
-			want = "A2 Lite (AVX2 exact)"
+			want = exactBackend(s.name)
 		}
 		check(data, "default", want)
 		f, err := gonam.Parse(data)

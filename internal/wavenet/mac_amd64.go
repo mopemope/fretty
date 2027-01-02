@@ -10,6 +10,9 @@ func init() {
 		activate = activateAVX2
 		if !fusedDot(1+0x1p-23, 1-0x1p-23) {
 			leakyReLU = leakyReLUAVX2
+			if cpu.X86.HasAVX512 && cpu.X86.HasAVX512F {
+				wideA2 = macA2AVX512
+			}
 		}
 	}
 }
@@ -33,3 +36,6 @@ func activateAVX2(hidden, sum []row, frames int)
 
 //go:noescape
 func leakyReLUAVX2(hidden, sum []row, frames int)
+
+//go:noescape
+func macA2AVX512(dst []*row, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool)

@@ -27,9 +27,18 @@ func dense(groups jsontext.Value) bool { return groups == nil || string(groups) 
 
 // Plan is immutable and can be shared between probe and playback builds.
 type Plan struct {
+	wide   matrixKernel // Optional 64-frame kernel for the validated A2 layout only.
 	stacks []packedStack
 	scale  float32
 	warm   int
+}
+
+// ISA reports the widest matrix kernel selected for this plan.
+func (p *Plan) ISA() string {
+	if p.wide != nil {
+		return "AVX-512"
+	}
+	return "AVX2"
 }
 
 // Parse selects a backend only after nam.Parse has validated the entire

@@ -356,6 +356,13 @@ func benchmarkPlan128(b *testing.B, data []byte, plan *Plan) {
 			m.Process(in[:], out[:])
 		}
 	})
+	run := func(b *testing.B, plan *Plan) {
+		m := plan.New()
+		b.ReportAllocs()
+		for b.Loop() {
+			m.Process(in[:], out[:])
+		}
+	}
 	b.Run("AVX2", func(b *testing.B) {
 		if mac2 == nil {
 			b.Skip("requires WaveNet AVX2")
@@ -363,10 +370,11 @@ func benchmarkPlan128(b *testing.B, data []byte, plan *Plan) {
 		if plan == nil {
 			b.Fatal("expected SIMD plan")
 		}
-		m := plan.New()
-		b.ReportAllocs()
-		for b.Loop() {
-			m.Process(in[:], out[:])
-		}
+		base := *plan
+		base.wide = nil
+		run(b, &base)
 	})
+	if plan != nil && plan.wide != nil {
+		b.Run(plan.ISA(), func(b *testing.B) { run(b, plan) })
+	}
 }
