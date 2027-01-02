@@ -265,11 +265,15 @@ func serveStream(ctx context.Context, cfg config.Config, in *os.File, w io.Write
 			err = &ampOpenError{err}
 		}
 	}
-	// Ctrl+C during offline preparation is a cancellation, not a model fault.
-	if ctx.Err() != nil {
-		return nil
-	}
-	if err != nil {
+	// Matching can fail after factor selection. A failed or canceled
+	// preflight never applied a factor, even if the Rig had no NAM.
+	if canceled := ctx.Err() != nil; canceled || err != nil {
+		if d != nil && d.NAM != nil {
+			d.NAM.Applied, d.NAM.Reason = nil, "none"
+		}
+		if canceled {
+			return nil
+		}
 		if d != nil {
 			d.fail("model", d.now())
 		}

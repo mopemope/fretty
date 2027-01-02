@@ -41,7 +41,7 @@ func (c *Controls) markLevelEdit(kind uint64) {
 
 func (m *Mono) ackLevelEdit(p *plan) {
 	fx := &m.chain.fx
-	if m.inputGain.remaining != 0 || m.outputGain.remaining != 0 ||
+	if m.inputGain.remaining != 0 || m.outputGain.remaining != 0 || m.rigGain.remaining != 0 ||
 		fx.compMix.left != 0 || fx.makeup.left != 0 || fx.drive.remaining != 0 {
 		return
 	}

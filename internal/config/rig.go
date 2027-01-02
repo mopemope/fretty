@@ -40,6 +40,14 @@ func (g *GainMemory) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// ValidateFineTrim checks the live Rig adjustment in both Rig files and backups.
+func ValidateFineTrim(db float64) error {
+	if db < -6 || db > 6 || float64(int(db*2)) != db*2 {
+		return errors.New("Set fine_trim_db from -6 to 6 in 0.5 dB steps")
+	}
+	return nil
+}
+
 func validRigGain(v *int) bool { return v != nil && *v >= dsp.MinGainDB && *v <= dsp.MaxGainDB }
 
 func LoadRig(path string) (Preset, error) {
@@ -129,8 +137,8 @@ func loadRigFile(path string, dirs AssetDirs, allowPreset bool) (Preset, error) 
 	if err := raw.FX.Validate(); err != nil {
 		return Preset{}, err
 	}
-	if v := raw.FineTrimDB; v < -6 || v > 6 || float64(int(v*2)) != v*2 {
-		return Preset{}, errors.New("Set fine_trim_db from -6 to 6 in 0.5 dB steps")
+	if err := ValidateFineTrim(raw.FineTrimDB); err != nil {
+		return Preset{}, err
 	}
 	r := &dsp.Rig{FineTrimDB: raw.FineTrimDB, Drive2x: raw.Drive2x, FX: raw.FX, Pitch: raw.Pitch, Gate: raw.Gate, Master: raw.Master}
 	if raw.Mixer != nil {
