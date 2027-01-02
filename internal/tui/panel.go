@@ -658,7 +658,7 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Enhanced terminals report the modifier before the actual chord.
 		// It must not interrupt a second Alt+2 or a sequence of Shift+T taps.
 		switch msg.Code {
-		case tea.KeyLeftAlt, tea.KeyRightAlt, tea.KeyLeftShift, tea.KeyRightShift:
+		case tea.KeyLeftCtrl, tea.KeyRightCtrl, tea.KeyLeftAlt, tea.KeyRightAlt, tea.KeyLeftShift, tea.KeyRightShift:
 			return p, nil
 		}
 		p.clickHint, p.patternHint = false, false
@@ -769,6 +769,11 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			default:
 				return p, nil
 			}
+		}
+		// A rejected search still owns subsequent typing, including u and q/d.
+		if (key == "ctrl+k" || key == "ctrl+f") && !msg.IsRepeat && p.rejectSearch() {
+			p.inputNotice = "Search unavailable here"
+			return p, nil
 		}
 		if p.practicing() {
 			return p.practiceKey(msg)
@@ -1215,19 +1220,29 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return p, nil
 			}
-			if p.canSwitchLiveFX() {
+			if p.page == 0 && p.canEditFX() {
 				switch key {
 				case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5":
-					if !msg.IsRepeat {
-						p.switchLiveFX(key)
+					if msg.IsRepeat {
+						return p, nil
 					}
-					return p, nil
-				case "T", "shift+t":
-					if !msg.IsRepeat {
-						p.tapDelay(time.Now())
+					if p.canSwitchLiveFX() {
+						p.switchLiveFX(key)
+						return p, nil
+					}
+					if p.controls.Bypassed() {
+						p.fxNotice("Resume FX · " + p.bypassKey() + " ends bypass")
+					} else {
+						p.fxNotice("Esc → Alt+1–5 from INPUT/OUTPUT")
 					}
 					return p, nil
 				}
+			}
+			if (key == "T" || key == "shift+t") && p.canSwitchLiveFX() {
+				if !msg.IsRepeat {
+					p.tapDelay(time.Now())
+				}
+				return p, nil
 			}
 			if key == "j" && p.page == 0 && p.canNavigate() && p.canToneDown() {
 				if !msg.IsRepeat && !p.controls.Bypassed() {

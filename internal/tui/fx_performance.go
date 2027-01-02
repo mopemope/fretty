@@ -31,6 +31,17 @@ func (p *panel) switchFX(i int, key, shortcut string) {
 	}
 	label := editor{page: delayPage + i}.fxParameter(f, step)
 	if !p.muted && !p.edits.confirmGain(key, shortcut, before.raisesGain(&after)) {
+		if i == drivePage-delayPage {
+			switch shortcut {
+			case "left":
+				shortcut = "←"
+			case "right":
+				shortcut = "→"
+			case "space", " ":
+				shortcut = "Space"
+			}
+			p.edits.notice = shortcut + " again · " + label + " (2s)"
+		}
 		return
 	}
 	if p.applyFXAt(after.edit, i, p.pairs[i]) {

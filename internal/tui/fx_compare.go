@@ -90,7 +90,10 @@ func (p panel) fxComparisonLine(w int, current dsp.FX) string {
 	if p.fxView != fxNormal {
 		return label
 	}
-	const keys = "   a Switch  x Copy  w Graph"
+	keys := "   a Switch  x Copy  w Graph"
+	if named := "   a " + p.pageName() + " A/B  x Copy  w Graph"; ansi.StringWidth(label+named) <= w {
+		keys = named
+	}
 	if ansi.StringWidth(label+keys) <= w {
 		label += keys
 	} else if ansi.StringWidth(label+"  a A/B") <= w {

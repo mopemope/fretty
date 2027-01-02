@@ -142,7 +142,7 @@ func TestSetupWizard(t *testing.T) {
 	if err != nil || audio.InputChannel != 1 {
 		t.Fatal(audio, err)
 	}
-	if menu := out.String(); !strings.Contains(menu, "2. Channel 2\n") || strings.Contains(menu, "front-right") || strings.Contains(menu, "front-left") {
+	if menu := out.String(); !strings.Contains(menu, "2. Channel 2 (input_channel = 1)\n") || strings.Contains(menu, "front-right") || strings.Contains(menu, "front-left") {
 		t.Fatal(menu)
 	}
 	if err := config.SaveSetup(path, audio); !errors.Is(err, os.ErrExist) {

@@ -44,6 +44,7 @@ func (p *panel) pedalboardKey(key string, repeat bool) bool {
 func (p panel) pedalboardRows(w int, header, footer, reason string) []string {
 	f := p.stageSettings().FX.WithDefaults()
 	rows := []string{header}
+	selectKeys := fmt.Sprintf("%d–%d/5  1–5 Pick  Space  Enter Edit", p.firstCard()+1, p.firstCard()+3)
 	if w >= 60 && p.height >= 12 {
 		rows = append(rows, p.fxCards(w, f)...)
 	} else {
@@ -92,5 +93,5 @@ func (p panel) pedalboardRows(w int, header, footer, reason string) []string {
 	return append(rows, accent.Render(ansi.Truncate(detail, w, "…")),
 		p.meterRow("PRE", p.current.Input, p.held.Input, w),
 		p.meterRow("POST", p.current.Output, p.held.Output, w),
-		ansi.Truncate(reason, w, "…"), "1–5 Select  Space On/Off  Enter Edit", strong.Render(footer))
+		ansi.Truncate(reason, w, "…"), selectKeys, strong.Render(footer))
 }

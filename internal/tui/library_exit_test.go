@@ -162,12 +162,17 @@ func TestRigSavePedalRelease(t *testing.T) {
 	s.Show.Bindings = []library.Binding{{Action: "Delay", CC: 30}}
 	applyPackMessage(&p, midiEvent{number: 30, value: 127})
 	showKeys(&p, 'q', 's')
-	save := sendLibrary(&p, 'y')
+	original := p.rigSource.RigPath
+	applyPackMessage(&p, tea.PasteMsg{Content: "delay-copy"})
+	save := sendLibrary(&p, tea.KeyEnter)
 	if save == nil || !p.controls.Settings().FX.Delay.Enabled {
 		t.Fatal("expected save with Delay on", p.View().Content)
 	}
 	applyPackMessage(&p, midiEvent{number: 30})
 	applyPackMessage(&p, save())
+	if p.rigSource.RigPath == original {
+		t.Fatal("overwrote Library Rig")
+	}
 	saved, err := config.LoadRig(p.rigSource.RigPath)
 	if err != nil || !saved.Rig.FX.Delay.Enabled || p.controls.Settings().FX.Delay.Enabled {
 		t.Fatal("expected saved Delay on and live Delay off", err)
@@ -190,7 +195,8 @@ func TestRigSavePedalReleaseUpdatesConfirmation(t *testing.T) {
 			t.Fatal("expected gain and Delay changes", c.changes)
 		}
 		if retry {
-			sendLibrary(&p, 'y')
+			applyPackMessage(&p, tea.PasteMsg{Content: "retry-copy"})
+			sendLibrary(&p, tea.KeyEnter)
 		}
 		applyPackMessage(&p, midiEvent{number: 30})
 		if retry {

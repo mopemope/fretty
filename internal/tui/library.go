@@ -401,6 +401,7 @@ func (p *panel) applyRescan(result rescanResult) {
 }
 
 type libraryResult struct {
+	keepAmpEdits     bool
 	song             int
 	songBPM          int
 	sceneBase        *config.Preset
@@ -450,6 +451,9 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	if b.queued != "" {
 		key := b.queued
 		b.queued = ""
+		if target == nil {
+			return p.prepareSwitch(key)
+		}
 		return p.prepareTarget(key, target)
 	}
 	direct := target != nil
@@ -515,6 +519,9 @@ func (p panel) finishLibrary(msg libraryResult) (tea.Model, tea.Cmd) {
 	if msg.saved != "" {
 		b.exitAction = "" // A pending discard question no longer applies.
 		b.savedPreset = b.draft.Preset
+		if !b.session.Offline && p.ampUnsaved() && reflect.DeepEqual(b.savedPreset, p.currentPreset()) {
+			p.markAmpClean()
+		}
 		b.status = "Saved " + msg.saved
 		if err := b.session.IncludeSaved(msg.saved); err != nil {
 			b.status += " / " + err.Error()
@@ -608,6 +615,10 @@ func (p panel) savePreview(msg libraryResult) {
 	}
 	if msg.backup != nil {
 		msg.backup.Mono.SetBypass(p.controls.Bypassed())
+	}
+	// Reapplying the current sound is not a save. Use the preview-return
+	// handoff for both a stopped restart and a live adoption.
+	if msg.backup != nil || msg.keepAmpEdits {
 		b.session.BeforePreview = &library.Performance{
 			OtherInput: p.otherInput, OtherOutput: p.otherOutput,
 			MemoryB: p.memoryB, OutputSelected: p.outputSelected,
@@ -1384,6 +1395,16 @@ func (p *panel) openLibrary(live bool) {
 }
 
 func (p panel) prepareSwitch(key string) (tea.Model, tea.Cmd) {
+	// The list and a queued Apply must use the same edit guard.
+	if key == "p" && p.ampUnsaved() && !reflect.DeepEqual(p.browser.draft.Preset, p.currentPreset()) {
+		if p.clicking {
+			p.browser.status = "Unsaved Amp · mute before apply"
+			return p, nil
+		}
+		return p.askEdits("Replace unsaved Amp", func(p panel) (tea.Model, tea.Cmd) {
+			return p.prepareTarget("p", nil)
+		})
+	}
 	return p.prepareTarget(key, nil)
 }
 
@@ -1436,8 +1457,9 @@ func (p panel) startSwitchWorker(key string, target *library.Entry, request libr
 		}
 	}
 	offline := b.session.Offline
+	keepEdits := key == "p" && target == nil && build == nil && p.ampUnsaved() && reflect.DeepEqual(q, p.currentPreset())
 	return p, func() tea.Msg {
-		result := libraryResult{request: request, packAction: packAction}
+		result := libraryResult{request: request, packAction: packAction, keepAmpEdits: keepEdits}
 		if key == "n" {
 			result.next = restore
 		} else {
@@ -1704,13 +1726,15 @@ func (b *browser) lines(w, height int, muted bool) []string {
 		}
 	}
 	if b.prompt == "PurgeHistory" || b.prompt == "PurgeRecent" {
+		count := fmt.Sprintf("%d searches", b.historyCount(libraryKinds[:]))
 		question, detail := "Purge search history for all tabs?", "Includes queries and Undo/Redo"
 		if b.prompt == "PurgeRecent" {
+			count = fmt.Sprintf("%d visible recent selections", len(b.tabs[0].recentIDs))
 			question, detail = "Purge selections for all tabs?", "Includes selection Undo/Redo"
 		}
 		return []string{title, b.tabBar(w),
 			question, detail,
-			"Permanent. Cannot undo.",
+			count, "Permanent. Cannot undo.",
 			"Updates the file immediately",
 			"y Purge  n / Esc Back",
 		}

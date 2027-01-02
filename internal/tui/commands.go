@@ -20,6 +20,22 @@ func (c *commandPalette) edit(msg tea.Msg) {
 	c.row = 0
 }
 
+// Leave active text fields and Library dialogs to their own key handlers.
+func (p panel) rejectSearch() bool {
+	switch {
+	case p.palette != nil || p.number != nil || p.helpSearch != nil || p.chooser != nil:
+		return false
+	case p.practicing():
+		return !p.practice.typing && p.practice.takes == nil
+	case p.fxMenu != nil:
+		return p.fxMenu.input == nil
+	case p.browser != nil && p.browser.visible:
+		return p.browser.showList() && !p.browser.busy
+	default:
+		return p.rhythm != nil || p.page != 0 || p.tuning() || p.comparison != nil || p.help || p.menuOpen || p.rigSlots != nil || !p.browser.inactive()
+	}
+}
+
 func (p panel) canSearchTones() bool {
 	return p.demoTick == nil && p.hasTones() && (p.amp == nil || p.amp.Disabled == "")
 }
@@ -32,6 +48,7 @@ func (p panel) searchTones() (tea.Model, tea.Cmd) {
 }
 
 type commandItem struct {
+	approximate           bool
 	label, value, blocked string
 	menu                  *menuChoice
 	page, field           int
@@ -42,6 +59,9 @@ type commandItem struct {
 // Keep the original key for dispatch even when the displayed key changes.
 func (p panel) ampShortcuts() []commandItem {
 	var items []commandItem
+	if p.canSwapAmp() {
+		items = append(items, commandItem{label: p.hint("n Amp model"), key: "n"})
+	}
 	if p.demoTick != nil && !p.demoNoAmp || p.canChoosePedal() {
 		items = append(items, commandItem{label: p.hint("p Pedal"), key: "p"})
 	}
@@ -61,14 +81,22 @@ func (p panel) commands() []commandItem {
 }
 
 func (p panel) matchingCommands(query string) []commandItem {
-	var result, fuzzy []commandItem
+	var exact, result, alias, fuzzy []commandItem
+	term := strings.ToLower(strings.TrimSpace(query))
+	aliases := map[string]string{"2": " drive", "chain": " signal path", "mix": " blend", "b": " dry", "j": " pitch transpose", "ctrl+z": " revert", "ctrl+y": " repeat"}
 	add := func(item commandItem) {
 		// Recording completion must not change matches or shift the selected command.
 		label := strings.TrimSuffix(item.label, waitForSave)
-		aliases := map[string]string{"2": " drive", "chain": " signal path", "mix": " blend", "b": " dry", "j": " pitch transpose", "ctrl+z": " revert", "ctrl+y": " repeat"}
-		if helpMatches(label+aliases[item.key], query) {
-			result = append(result, item)
+		if helpMatches(label, query) {
+			if term != "" && strings.Contains(strings.ToLower(label), term) {
+				exact = append(exact, item)
+			} else {
+				result = append(result, item)
+			}
+		} else if a := aliases[item.key]; a != "" && helpMatches(label+a, query) {
+			alias = append(alias, item)
 		} else if commandMatch(label, query) {
+			item.approximate = true
 			fuzzy = append(fuzzy, item)
 		}
 	}
@@ -88,6 +116,17 @@ func (p panel) matchingCommands(query string) []commandItem {
 	}
 	for _, item := range p.ampShortcuts() {
 		add(item)
+	}
+	if p.hasGainMemory() {
+		add(commandItem{label: "Gain A/B · a", blocked: "Esc → a on Amp"})
+	}
+	if p.canEditFX() {
+		board := commandItem{label: "Pedalboard · Shift+B", key: "B"}
+		if p.take.Busy() {
+			board.blocked = "Wait for recording"
+		}
+		add(board)
+		add(commandItem{label: "Tap tempo · Shift+T", blocked: "Use Amp INPUT/OUTPUT"})
 	}
 	if p.markGap != nil {
 		add(commandItem{label: gapShortcut, key: "ctrl+o"})
@@ -144,7 +183,14 @@ func (p panel) matchingCommands(query string) []commandItem {
 			} else {
 				db = k.db[knobIndex(key)]
 			}
-			add(commandItem{label: knobNames[key-1] + " · " + knobKeys[key-1], key: knobKeys[key-1], value: fmt.Sprintf("%+d dB", db)})
+			name, shortcut := knobNames[key-1], knobKeys[key-1]
+			if key == gainKnob {
+				name = "Amp GAIN"
+			}
+			if toneKnob(key) {
+				shortcut = "Shift+" + shortcut
+			}
+			add(commandItem{label: name + " · " + shortcut, key: knobKeys[key-1], value: fmt.Sprintf("%+d dB", db)})
 		}
 	}
 	if p.canEditFX() {
@@ -159,15 +205,16 @@ func (p panel) matchingCommands(query string) []commandItem {
 				}
 				add(commandItem{label: "FX · " + name + " " + field, page: e.page, field: j, value: value})
 			}
+			add(commandItem{label: fmt.Sprintf("Alt+%d · Toggle %s", i+1, name), blocked: "Use Amp INPUT/OUTPUT"})
 		}
 	}
 	add(commandItem{label: "Settings · Ctrl+G", key: "settings"})
 	add(commandItem{label: "Theme · " + p.display.themeName() + " · cycle", key: "theme"})
 	add(commandItem{label: "Density · " + p.display.densityName() + " · cycle", key: "density"})
+	result = append(append(exact, result...), alias...)
 	if len(result) == 0 {
-		q := strings.TrimSpace(strings.ToLower(query))
-		if q != "" {
-			first := string([]rune(q)[0])
+		if term != "" {
+			first := string([]rune(term)[0])
 			slices.SortStableFunc(fuzzy, func(a, b commandItem) int {
 				score := func(i commandItem) int {
 					if strings.HasPrefix(strings.ToLower(i.label), first) {
@@ -306,6 +353,9 @@ func (p panel) paletteLines(w int, state string) []string {
 	if len(items) == 0 {
 		return append(lines, "No matching commands", "Esc Cancel")
 	}
+	if items[0].approximate {
+		lines[0] += "  Fuzzy"
+	}
 	n := min(len(items), p.height-len(lines)-1)
 	row := min(c.row, len(items)-1)
 	first := min(max(0, row-n/2), len(items)-n)
@@ -317,7 +367,11 @@ func (p panel) paletteLines(w int, state string) []string {
 			label += strings.Repeat(" ", w-2-ansi.StringWidth(label+item.value)) + item.value
 		}
 		if item.blocked != "" {
-			label = border.Render(label + " · unavailable")
+			if item.key == "" && item.menu == nil {
+				label = border.Render(label + " · keys")
+			} else {
+				label = border.Render(label + " · unavailable")
+			}
 		}
 		if i == row {
 			lines = append(lines, focus.Render("› "+label))
