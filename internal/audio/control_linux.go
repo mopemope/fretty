@@ -151,26 +151,23 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 	}()
 	session.PreparePlayback = func(ctx context.Context, p config.Preset, bpm int) (*library.Ready, error) {
-		var ready *library.Ready
-		var err error
 		if cfg.Oversample != "" {
-			ready, _, err = prepareOversample(ctx, p, cfg.Audio, cfg.Oversample, bpm, checkSingle)
-		} else {
-			ready, err = library.PrepareAtTempo(p, bpm)
+			ready, _, err := prepareOversample(ctx, p, cfg.Audio, cfg.Oversample, bpm, checkSingle)
+			return ready, err
 		}
-		if err != nil {
-			return nil, err
-		}
-		if err := toneplan.MatchRigLevel(ctx, ready.Preset, ready.Mono, cfg.Audio); err != nil {
-			return nil, err
-		}
-		return ready, nil
+		return library.PrepareAtTempo(p, bpm)
+	}
+	session.MatchLevel = func(ctx context.Context, p config.Preset, m *dsp.Mono) error {
+		return toneplan.MatchRigLevel(ctx, p, m, cfg.Audio)
 	}
 	var initialBPM int
 	if click != nil {
 		initialBPM = click.BPM
 	}
 	ready, err := session.PreparePlayback(ctx, cfg.Preset, initialBPM)
+	if err == nil {
+		err = session.MatchLevel(ctx, ready.Preset, ready.Mono)
+	}
 	if ctx.Err() != nil {
 		return nil
 	}

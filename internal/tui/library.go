@@ -403,6 +403,7 @@ func (p *panel) applyRescan(result rescanResult) {
 type libraryResult struct {
 	song             int
 	songBPM          int
+	sceneBase        *config.Preset
 	packAction       string
 	packDraft        *config.Preset
 	packDraftVersion *dsp.Rig
@@ -1423,7 +1424,12 @@ func (p panel) startSwitchWorker(key string, target *library.Entry, request libr
 	if begin := b.session.BeginSwitch; begin != nil {
 		ctx = begin(ctx, !p.muted && evaluate != nil)
 	}
-	prepare := b.session.PreparePlayback
+	prepare, match := b.session.PreparePlayback, b.session.MatchLevel
+	var trim float64
+	var matched bool
+	if key == "v" && !b.session.Offline {
+		trim, matched = p.controls.RigTrimDB()
+	}
 	if prepare == nil {
 		prepare = func(_ context.Context, p config.Preset, bpm int) (*library.Ready, error) {
 			return library.PrepareAtTempo(p, bpm)
@@ -1466,10 +1472,19 @@ func (p panel) startSwitchWorker(key string, target *library.Entry, request libr
 				}
 			}
 			result.next, result.err = prepare(ctx, q, result.songBPM)
+			if result.err == nil && match != nil {
+				base := result.next.Preset
+				if result.sceneBase != nil {
+					base = *result.sceneBase
+				}
+				result.err = match(ctx, base, result.next.Mono)
+			}
 			if result.err == nil && key == "v" && ctx.Err() == nil {
 				result.backup, result.err = prepare(ctx, original, 0)
 				if result.err != nil {
 					result.err = fmt.Errorf("Revert %w", result.err)
+				} else if matched {
+					result.backup.Mono.SetRigTrimDB(trim)
 				}
 			}
 		}

@@ -274,6 +274,10 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	}
 
 	mono := &Mono{chain: c, dryGain: 1}
+	if r.Drive2x {
+		c.driveHQ = newDriveHQ()
+		mono.driveDelay = namDelay
+	}
 	for index, b := range r.Blocks {
 		if b.ID == "" || seen[b.ID] {
 			return nil, fmt.Errorf("Block ID %q is empty or duplicated", b.ID)
@@ -382,6 +386,14 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 				return nil, fmt.Errorf("%q: Align: %w", b.ID, err)
 			}
 		}
+		// A post stage receives the later branch after mixer compensation.
+		delay := max(left, right)
+		switch b.Branch {
+		case "left":
+			delay = left
+		case "right":
+			delay = right
+		}
 		// Align measures asset lag at 1x. Account for the fixed delay separately.
 		if factor > 1 && s.model != nil {
 			models := make([]namProcessor, factor)
@@ -409,6 +421,10 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 				right += namDelay
 			}
 		}
+		s.prepareGainDelays(delay + mono.driveDelay)
+		if r.Drive2x {
+			s.blend = new(blendDelay)
+		}
 		c.stages = append(c.stages, s)
 	}
 	p, err := e.compile(len(r.Blocks))
@@ -418,19 +434,9 @@ func (builder *RigBuilder) prepare(r Rig, factor int) (*Mono, error) {
 	if max(left, right) > 0 {
 		mono.factor = factor
 	}
-	if r.Drive2x {
-		c.driveHQ = newDriveHQ()
-		mono.driveDelay = namDelay
-		mono.outputGain.delay = new(gainDelay)
-		for i := range c.stages {
-			c.stages[i].blend = new(blendDelay)
-			g := &c.stages[i].ramp
-			g.in.delay, g.out.delay = new(gainDelay), new(gainDelay)
-			g.drive.delay, g.wetTrim.delay = new(gainDelay), new(gainDelay)
-		}
-	}
 	mono.oversampleDelay = max(left, right) + mono.driveDelay
 	if mono.oversampleDelay > 0 {
+		mono.outputGain.delay = newGainDelay(mono.oversampleDelay)
 		c.bypassDelay.delay = make([]float32, mono.oversampleDelay)
 	}
 	if r.Mixer != nil || left != right {

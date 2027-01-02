@@ -460,7 +460,7 @@ func (g *gainRamp) set(target float32, ramp bool) {
 	g.target = target
 	g.remaining = fadeSamples
 	if g.delay != nil {
-		g.remaining += namDelay
+		g.remaining += len(g.delay.values)
 	}
 	g.ratio = math.Pow(float64(target)/g.current, 1.0/fadeSamples)
 }
@@ -471,14 +471,17 @@ func (g *gainRamp) next() float32 {
 	}
 	g.remaining--
 	if d := g.delay; d != nil {
-		if g.remaining <= namDelay {
+		if g.remaining <= len(d.values) {
 			g.current = float64(g.target)
 		} else {
 			g.current *= g.ratio
 		}
 		v := d.values[d.pos]
 		d.values[d.pos] = float32(g.current)
-		d.pos = (d.pos + 1) % namDelay
+		d.pos++
+		if d.pos == len(d.values) {
+			d.pos = 0
+		}
 		return v
 	}
 	if g.remaining == 0 {
