@@ -10,6 +10,7 @@ import (
 type stackConfig struct {
 	GroupsInput jsontext.Value `json:"groups_input,omitzero"`
 	GroupsMixin jsontext.Value `json:"groups_input_mixin,omitzero"`
+	Layer1x1    jsontext.Value `json:"layer1x1,omitzero"`
 	Input       int            `json:"input_size"`
 	Condition   int            `json:"condition_size"`
 	Head        int            `json:"head_size"`
@@ -24,6 +25,20 @@ type stackConfig struct {
 // Match only the omitted default and an explicit integer 1. In particular,
 // null and aliases must never widen the fast path.
 func dense(groups jsontext.Value) bool { return groups == nil || string(groups) == "1" }
+
+// The pinned loader defaults to an active, ungrouped 1x1 residual.
+// Only that exact operation is implemented by the packed kernel.
+func denseResidual(raw jsontext.Value) bool {
+	if raw == nil {
+		return true
+	}
+	var layer struct {
+		Active bool           `json:"active"`
+		Groups jsontext.Value `json:"groups"`
+	}
+	return json.Unmarshal(raw, &layer, json.RejectUnknownMembers(true)) == nil &&
+		layer.Active && string(layer.Groups) == "1"
+}
 
 // Plan is immutable and can be shared between probe and playback builds.
 type Plan struct {
@@ -64,7 +79,10 @@ func Parse(data []byte) *Plan {
 	input, count, warm := 1, 1, 1 // final weight is the scale
 	for i, s := range stacks {
 		c := s.Channels
-		if !dense(s.GroupsInput) || !dense(s.GroupsMixin) || c < 4 || c > 64 || c%4 != 0 || s.Input != input ||
+		if !dense(s.GroupsInput) || !dense(s.GroupsMixin) || !denseResidual(s.Layer1x1) {
+			return nil
+		}
+		if c < 4 || c > 64 || c%4 != 0 || s.Input != input ||
 			s.Condition != 1 || s.Gated || (s.Activation != "Tanh" && s.Activation != "Fasttanh") ||
 			len(s.Dilations) == 0 || len(s.Dilations) > 32 {
 			return nil
