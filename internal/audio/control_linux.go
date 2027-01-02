@@ -151,26 +151,23 @@ func runWith(ctx context.Context, cfg config.Config, in *os.File, w io.Writer, i
 		}
 	}()
 	session.PreparePlayback = func(ctx context.Context, p config.Preset, bpm int) (*library.Ready, error) {
-		var ready *library.Ready
-		var err error
 		if cfg.Oversample != "" {
-			ready, _, err = prepareOversample(ctx, p, cfg.Audio, cfg.Oversample, bpm, checkSingle)
-		} else {
-			ready, err = library.PrepareAtTempo(p, bpm)
+			ready, _, err := prepareOversample(ctx, p, cfg.Audio, cfg.Oversample, bpm, checkSingle)
+			return ready, err
 		}
-		if err != nil {
-			return nil, err
-		}
-		if err := toneplan.MatchRigLevel(ctx, ready.Preset, ready.Mono, cfg.Audio); err != nil {
-			return nil, err
-		}
-		return ready, nil
+		return library.PrepareAtTempo(p, bpm)
+	}
+	session.MatchLevel = func(ctx context.Context, p config.Preset, m *dsp.Mono) error {
+		return toneplan.MatchRigLevel(ctx, p, m, cfg.Audio)
 	}
 	var initialBPM int
 	if click != nil {
 		initialBPM = click.BPM
 	}
 	ready, err := session.PreparePlayback(ctx, cfg.Preset, initialBPM)
+	if err == nil {
+		err = session.MatchLevel(ctx, ready.Preset, ready.Mono)
+	}
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -268,11 +265,15 @@ func serveStream(ctx context.Context, cfg config.Config, in *os.File, w io.Write
 			err = &ampOpenError{err}
 		}
 	}
-	// Ctrl+C during offline preparation is a cancellation, not a model fault.
-	if ctx.Err() != nil {
-		return nil
-	}
-	if err != nil {
+	// Matching can fail after factor selection. A failed or canceled
+	// preflight never applied a factor, even if the Rig had no NAM.
+	if canceled := ctx.Err() != nil; canceled || err != nil {
+		if d != nil && d.NAM != nil {
+			d.NAM.Applied, d.NAM.Reason = nil, "none"
+		}
+		if canceled {
+			return nil
+		}
 		if d != nil {
 			d.fail("model", d.now())
 		}

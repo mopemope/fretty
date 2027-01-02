@@ -15,6 +15,7 @@ import (
 )
 
 type practicePanel struct {
+	help                                     bool
 	latencyMS, divisions                     int
 	takes                                    *practiceTakes
 	baseline                                 library.Practice
@@ -96,7 +97,7 @@ func (p *panel) closePractice() {
 	}
 	m := p.practice
 	m.stop()
-	m.naming, m.deleting = 0, false
+	m.naming, m.deleting, m.help = 0, false, false
 	m.open, m.typing, m.replace, m.options = false, false, false, false
 	m.path, m.hint = "", ""
 }
@@ -355,6 +356,13 @@ func (p panel) practiceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			p.savePractice()
 		}
 		m.replace = false
+		return p, nil
+	}
+	if k == "?" || m.help && k == "esc" {
+		m.help = !m.help
+		return p, nil
+	}
+	if m.help && k != "q" && k != "ctrl+p" {
 		return p, nil
 	}
 	if k == "esc" || k == "ctrl+p" || k == "q" {
@@ -618,9 +626,30 @@ func practiceTimeline(w, pos, frames int, s practice.Settings) (string, string) 
 
 func (p panel) practiceLines(w int, state string) []string {
 	m := p.practice
+	if m.help {
+		lines := []string{"Practice Help  " + state}
+		if warn := p.practiceWarning(m.player.Status()); warn != "" {
+			lines = append(lines, warn)
+		}
+		return append(lines, "o Open WAV   s Save   v Takes",
+			"u Live then Space Play/Pause",
+			"a b Mark   l Loop   r Reset loop",
+			"←→ Seek   Home A   - + Speed",
+			"Tab Options   1–3 Sections",
+			"↑↓ Guitar   , . Track   z/x Pitch",
+			"Shift+X Clear peaks   [] BPM",
+			"m Mute   ? / Esc Back")
+	}
 	title := "Practice"
 	if p.practiceUnsaved() {
 		title += " *"
+	}
+	if m.track != nil && !m.typing {
+		if m.options {
+			title += "  Tab Main"
+		} else {
+			title += "  Tab More"
+		}
 	}
 	if song := p.draftSong(); song != nil {
 		title += " · " + song.Name
@@ -643,7 +672,7 @@ func (p panel) practiceLines(w int, state string) []string {
 		if p.practiceUnsaved() && m.job == nil {
 			return append(lines, "Stopped · WAV not loaded", m.name, hint, "s Save edits   o Open WAV   Esc Back")
 		}
-		return append(lines, "o Open local WAV", "44.1 / 48 kHz · mono or stereo", "PCM16 / PCM24 / float32 · max 10m", hint, "Esc Back")
+		return append(lines, "o Open local WAV", "44.1 / 48 kHz · mono or stereo", "PCM16 / PCM24 / float32 · max 10m", hint, "? Help   Esc Back")
 	}
 	v, s := m.player.Status(), m.settings
 	pos, speed, status := m.frame, s.Speed, "Stopped"
@@ -720,7 +749,7 @@ func (p panel) practiceLines(w int, state string) []string {
 	case m.job != nil:
 		transport = "Preparing"
 	}
-	lines = append(lines, transport+"  m Mute  Tab Esc Back")
+	lines = append(lines, transport+"  m Mute  Esc Back  ?")
 	if hint == "" {
 		hint = "d Delay fixed · r Reset loop"
 		if s.FollowDelay {

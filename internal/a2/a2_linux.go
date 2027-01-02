@@ -58,15 +58,17 @@ static void *create_a2(int channels, const float *weights, int count) {
     return NULL;
 }
 
+void fretty_full_process(nam_a2full_t *engine, const float *in, float *out, int n, int wide);
+
 // One cgo crossing per host block. Neither Go slice escapes this call.
-static void run_a2(void *p, int channels, const float *in, float *out, size_t len) {
+static void run_a2(void *p, int channels, int wide, const float *in, float *out, size_t len) {
     enum { limit = NAM_A2LITE_MAX_BUFFER_SIZE };
     while (len) {
         int n = len > limit ? limit : (int)len;
         if (channels == 3)
             nam_a2lite_process(&((lite_instance *)p)->engine, &in, &out, n);
         else
-            nam_a2full_process(&((full_instance *)p)->engine, &in, &out, n);
+            fretty_full_process(&((full_instance *)p)->engine, in, out, n, wide);
         in += n;
         out += n;
         len -= n;
@@ -78,6 +80,8 @@ import "C"
 import (
 	"runtime"
 	"unsafe"
+
+	"golang.org/x/sys/cpu"
 )
 
 // Initialize both engines' lazy static CPU dispatch before concurrent loads.
@@ -91,6 +95,7 @@ func Available() bool { return liteISA != "scalar" && fullISA != "scalar" }
 type Model struct {
 	instance unsafe.Pointer
 	channels C.int
+	wide     C.int
 	cleanup  runtime.Cleanup
 }
 
@@ -103,6 +108,10 @@ func New(channels int, weights []float32) *Model {
 		return nil
 	}
 	m := &Model{instance: p, channels: C.int(channels)}
+	// Respect upstream ISA limits and the OS support for saving ZMM state.
+	if channels == 8 && fullISA == "avx2+fma" && cpu.X86.HasAVX512 && cpu.X86.HasAVX512F {
+		m.wide = 1
+	}
 	m.cleanup = runtime.AddCleanup(m, release, p)
 	return m
 }
@@ -122,6 +131,9 @@ func (m *Model) ISA() string {
 	if m.channels == 3 {
 		return liteISA
 	}
+	if m.wide != 0 {
+		return "avx512f+fma"
+	}
 	return fullISA
 }
 func (m *Model) Process(in, out []float32) {
@@ -131,7 +143,7 @@ func (m *Model) Process(in, out []float32) {
 	if len(in) == 0 {
 		return
 	}
-	C.run_a2(m.instance, m.channels, (*C.float)(unsafe.Pointer(&in[0])), (*C.float)(unsafe.Pointer(&out[0])), C.size_t(len(in)))
+	C.run_a2(m.instance, m.channels, m.wide, (*C.float)(unsafe.Pointer(&in[0])), (*C.float)(unsafe.Pointer(&out[0])), C.size_t(len(in)))
 	runtime.KeepAlive(m)
 }
 

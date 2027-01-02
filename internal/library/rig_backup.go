@@ -367,6 +367,9 @@ func (b rigBackup) validate() error {
 			ref.OutputDB == nil || *ref.OutputDB < dsp.MinGainDB || *ref.OutputDB > dsp.MaxGainDB {
 			return fmt.Errorf("Missing or invalid input_db or output_db in Rig %q", ref.Path)
 		}
+		if err := config.ValidateFineTrim(ref.Rig.FineTrimDB); err != nil {
+			return fmt.Errorf("%q: %w", ref.Path, err)
+		}
 		// The DSP probe defaults a zero Gate, but the restored file would
 		// explicitly serialize release_ms as zero and fail to load.
 		if ref.Rig.Gate.Release < dsp.MinGateReleaseMS || ref.Rig.Gate.Release > dsp.MaxGateReleaseMS {

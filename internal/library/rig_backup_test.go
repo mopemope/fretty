@@ -420,3 +420,51 @@ func TestBackupRestoreUsesPhysicalParent(t *testing.T) {
 		t.Fatal("missing parent", err)
 	}
 }
+
+func TestRigReferenceBackupFineTrim(t *testing.T) {
+	dir, p := fixture(t)
+	cfg := config.Config{RigDir: t.TempDir(), AssetDirs: config.AssetDirs{ModelDir: dir}}
+	p.Rig.FineTrimDB = .5
+	if err := SaveAs(cfg.RigDir, "ref.json", p); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "backup.json")
+	if err := BackupRigs(cfg, "ref.json", path); err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{"", filepath.Join(t.TempDir(), "valid")} {
+		if _, err := RestoreRigs(cfg.AssetDirs, path, out); err != nil {
+			t.Fatal("valid control failed", err)
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b rigBackup
+	if err := json.Unmarshal(raw, &b); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.Rigs[0].Rig.FineTrimDB; got != p.Rig.FineTrimDB {
+		t.Fatal("lost fine trim in backup", got)
+	}
+	for _, v := range []float64{.25, -6.5, 6.5} {
+		b.Rigs[0].Rig.FineTrimDB = v
+		data, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		bad := filepath.Join(dir, "bad.json")
+		writeBackupFixture(t, bad, data)
+		out := filepath.Join(dir, "result")
+		for _, target := range []string{"", out} {
+			if _, err := RestoreRigs(cfg.AssetDirs, bad, target); err == nil || !strings.Contains(err.Error(), "fine_trim_db") {
+				t.Errorf("trim %g, output %q: %v", v, target, err)
+			}
+		}
+		if _, err := os.Stat(out); !os.IsNotExist(err) {
+			t.Error("unexpected output directory", err)
+		}
+	}
+}

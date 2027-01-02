@@ -126,21 +126,55 @@ func (q *driveHQ) process(s *driveState, x []float32, p driveParams, enabled, li
 	}
 }
 
-// Downstream gains must follow the same input frames through Drive 2x.
-// Keep the last 48 values even across a mid-ramp retarget. Otherwise
-// opposite IN and OUT changes can momentarily stack both boosts.
+// Keep the gain history for every frame in flight, including across
+// mid-ramp retargets. Allocate all buffers during Rig preparation.
 type gainDelay struct {
-	values [namDelay]float32
+	values []float32
 	pos    int
+}
+
+func newGainDelay(n int) *gainDelay {
+	return &gainDelay{values: make([]float32, n)}
+}
+
+// IN and amp drive precede this stage's resampler. Wet trim and OUT
+// follow it. IR channels share the same fixed upstream latency.
+func (s *stage) prepareGainDelays(delay int) {
+	g := &s.ramp
+	if delay > 0 {
+		g.in.delay = newGainDelay(delay)
+		if s.model != nil {
+			g.drive.delay = newGainDelay(delay)
+		}
+		if s.second != nil {
+			s.second.inDelay.values = make([]float32, delay)
+			s.second.outDelay.values = make([]float32, delay)
+		}
+	}
+	if s.resampler != nil {
+		delay += namDelay
+	}
+	if delay > 0 {
+		g.out.delay = newGainDelay(delay)
+		if s.model != nil {
+			g.wetTrim.delay = newGainDelay(delay)
+		}
+	}
 }
 
 // A stereo IR uses IN and OUT only. Its right side must read the same
 // buffered gains without advancing the persistent left-side histories.
 func (s *irChannel) otherRamp(r *stageRamp) stageRamp {
 	other := *r
-	if r.in.delay != nil {
-		s.inDelay, s.outDelay = *r.in.delay, *r.out.delay
-		other.in.delay, other.out.delay = &s.inDelay, &s.outDelay
+	if d := r.in.delay; d != nil && r.in.remaining > 0 {
+		copy(s.inDelay.values, d.values)
+		s.inDelay.pos = d.pos
+		other.in.delay = &s.inDelay
+	}
+	if d := r.out.delay; d != nil && r.out.remaining > 0 {
+		copy(s.outDelay.values, d.values)
+		s.outDelay.pos = d.pos
+		other.out.delay = &s.outDelay
 	}
 	return other
 }

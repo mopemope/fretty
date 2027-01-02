@@ -122,7 +122,7 @@ func (p panel) confirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		ask.source = p.chooser
 		p.closeChooser()
 		p.confirm = nil
-		p.openAmpSave(p.hasSavedRig())
+		p.openAmpSave(p.browser == nil && p.hasSavedRig())
 		p.chooser.afterSave = ask
 	}
 	return p, nil
@@ -202,6 +202,8 @@ func (p panel) confirmLines(w int, state string) []string {
 		lines = append(lines, "Demo saves end with this session")
 	case p.take.Busy():
 		lines = append(lines, "Waiting for recording to finish")
+	case p.browser != nil:
+		lines = append(lines, "s Save Amp As then continue")
 	case action == quitAction:
 		lines = append(lines, "s Save then quit")
 	default:

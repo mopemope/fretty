@@ -214,7 +214,7 @@ func TestDriveTightMixHistory(t *testing.T) {
 func TestDriveStereoRamp(t *testing.T) {
 	for _, merged := range []bool{false, true} {
 		s := stage{input: 1, correction: 1, merged: merged, ir: newFIR([]float32{.5}), second: &irChannel{ir: newFIR([]float32{.5})}}
-		s.ramp.in.delay, s.ramp.out.delay = new(gainDelay), new(gainDelay)
+		s.prepareGainDelays(namDelay)
 		var a blockParams
 		var x, y, dry [73]float32
 		for i, gain := range []float32{1, .5, .25, 1, 1, 1, 1, 1} {

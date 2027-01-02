@@ -665,6 +665,21 @@ func TestTUIAI(t *testing.T) {
 	}
 }
 
+func TestTUIHelpGroups(t *testing.T) {
+	var out bytes.Buffer
+	if !printCommandHelp([]string{"tui", "--help"}, &out) {
+		t.Fatal("missing help")
+	}
+	text := out.String()
+	for _, term := range []string{"offline editor (no device)", "--library [DIR]", "Live input", "--rig PATH", "Riff and reamp playback", "--reamp DI.wav"} {
+		_, after, ok := strings.Cut(text, term)
+		if !ok {
+			t.Fatalf("missing or misplaced %s", term)
+		}
+		text = after
+	}
+}
+
 func TestCommandHelp(t *testing.T) {
 	for _, topic := range []string{"tui", "config", "recording", "rig", "model", "library", "diagnostics", "bypass", "nam"} {
 		for _, args := range [][]string{{"help", topic}, {topic, "--help"}, {topic, "-h"}} {

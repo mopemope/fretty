@@ -5,7 +5,7 @@ package wavenet
 const chunk = 128
 
 // Every row, including the last tap in a history, has space for a full
-// chunk. SIMD can round up to 32 frames without touching caller buffers.
+// chunk. SIMD can round up to a 64-frame tile without touching caller buffers.
 type row [chunk]float32
 
 // A stack reuses the current input across residual updates. The prefix
@@ -14,8 +14,10 @@ type inputRow [2 * chunk]float32
 
 func (x *inputRow) current() *row { return (*row)(x[chunk:]) }
 
-var mac2 func(dst []*row, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool)
-var activate func(hidden, sum []row, frames int)
+type matrixKernel func(dst []*row, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool)
+
+var mac2, wideA2 matrixKernel
+var activate, leakyReLU func(hidden, sum []row, frames int)
 
 type coefficients struct {
 	weights [][2]float32
@@ -28,17 +30,17 @@ type matrix struct {
 }
 
 // pack transposes NAM's output/input/tap layout to tap/input groups of
-// two outputs. The mono condition is the last column of the same dot.
-func pack(take func(int) []float32, in, out, taps int, bias bool) coefficients {
+// two outputs. Only the layer convolutions have a final mono mixin column.
+func pack(take func(int) []float32, in, out, taps int, bias, mixin bool) coefficients {
 	w := take(in * out * taps)
 	cols := in * taps
-	// The final mono projection uses just the first of two output rows.
-	m := coefficients{bias: make([]float32, max(2, out))}
+	// Pad the unpaired output of a mono head or a three-channel Lite layer.
+	m := coefficients{bias: make([]float32, (out+1)&^1)}
 	if bias {
 		copy(m.bias, take(out))
 	}
 	var mix []float32
-	if taps > 1 {
+	if mixin {
 		mix = take(out)
 		cols++
 	}
@@ -65,10 +67,10 @@ func rowPointers(data []row) []*row {
 	return rows
 }
 
-// pack pads the mono projection to a pair. All other output widths
-// are multiples of four. Each pair consumes two weights per input row.
-func (m *matrix) apply(dst []*row, n int, residual bool) {
-	mac2(dst, m.rows, m.weights, m.bias, n, residual)
+// Each output pair consumes two weights per input row. Both destination
+// rows must exist even when the last output is padding.
+func (m *matrix) apply(kernel matrixKernel, dst []*row, n int, residual bool) {
+	kernel(dst, m.rows, m.weights, m.bias, n, residual)
 }
 
 type layer struct {
@@ -81,10 +83,13 @@ type stack struct {
 	layers                     []layer
 	current, hiddenDst, output []*row
 	hidden, sum                []row
+	headHistory                *tapHistory
+	activate                   func([]row, []row, int)
 }
 
 // Model owns a single stream's history and scratch.
 type Model struct {
+	wide   matrixKernel
 	stacks []stack
 	input  [1]row
 	scale  float32
@@ -93,75 +98,98 @@ type Model struct {
 // The packed coefficients never change. Share them across phases and
 // builds of this plan, but bind the row pointers separately for each model.
 type packedLayer struct {
-	conv, residual coefficients
-	dilation       int
+	conv, residual   coefficients
+	kernel, dilation int
 }
 
 type packedStack struct {
+	channels    int
 	input, head coefficients
 	layers      []packedLayer
-	kernel      int
+	headTaps    int
 }
 
-func packPlan(stacks []stackConfig, w []float32, warm int) *Plan {
-	p := &Plan{warm: warm, stacks: make([]packedStack, 0, len(stacks))}
-	take := func(n int) []float32 {
+func packLayer(take func(int) []float32, c, k, d int) packedLayer {
+	return packedLayer{
+		conv:     pack(take, c, c, k, true, true),
+		residual: pack(take, c, c, 1, true, false),
+		kernel:   k,
+		dilation: d,
+	}
+}
+
+// Both plan builders check the full weight count before packing.
+func weightReader(w []float32) func(int) []float32 {
+	return func(n int) []float32 {
 		block := w[:n]
 		w = w[n:]
 		return block
 	}
+}
+
+func packPlan(stacks []stackConfig, w []float32, warm int) *Plan {
+	p := &Plan{warm: warm, stacks: make([]packedStack, 0, len(stacks))}
+	take := weightReader(w)
 	for _, cfg := range stacks {
 		c := cfg.Channels
 		s := packedStack{
-			kernel: cfg.Kernel,
-			input:  pack(take, cfg.Input, c, 1, false),
-			layers: make([]packedLayer, 0, len(cfg.Dilations)),
+			channels: c,
+			input:    pack(take, cfg.Input, c, 1, false, false),
+			layers:   make([]packedLayer, 0, len(cfg.Dilations)),
 		}
 		for _, d := range cfg.Dilations {
-			s.layers = append(s.layers, packedLayer{
-				conv:     pack(take, c, c, cfg.Kernel, true),
-				residual: pack(take, c, c, 1, true),
-				dilation: d,
-			})
+			s.layers = append(s.layers, packLayer(take, c, cfg.Kernel, d))
 		}
-		s.head = pack(take, c, cfg.Head, 1, cfg.HeadBias)
+		s.head = pack(take, c, cfg.Head, 1, cfg.HeadBias, false)
 		p.stacks = append(p.stacks, s)
 	}
-	p.scale = w[0]
+	p.scale = take(1)[0]
 	return p
 }
 
 // New prepares a fresh, settled model off the audio thread.
 func (p *Plan) New() *Model {
-	m := &Model{scale: p.scale, stacks: make([]stack, 0, len(p.stacks))}
+	m := &Model{wide: p.wide, scale: p.scale, stacks: make([]stack, 0, len(p.stacks))}
 	src := []*row{&m.input[0]}
 	for _, cfg := range p.stacks {
-		c := len(cfg.input.bias)
+		// mac2 writes pairs. Only real channels feed the next matrix, the
+		// activation and the delay lines, so padding never enters a dot product.
+		c, padded := cfg.channels, len(cfg.input.bias)
+		hidden := make([]row, padded)
 		s := stack{
-			input:   matrix{cfg.input, src},
-			layers:  make([]layer, 0, len(cfg.layers)),
-			current: make([]*row, c),
-			hidden:  make([]row, c),
-			sum:     make([]row, c),
-			output:  rowPointers(make([]row, len(cfg.head.bias))),
+			input:     matrix{cfg.input, src},
+			layers:    make([]layer, 0, len(cfg.layers)),
+			current:   make([]*row, padded),
+			hidden:    hidden[:c],
+			hiddenDst: rowPointers(hidden),
+			sum:       make([]row, c),
+			output:    rowPointers(make([]row, len(cfg.head.bias))),
 		}
-		x := make([]inputRow, c)
+		x := make([]inputRow, padded)
 		for i := range x {
 			s.current[i] = x[i].current()
 		}
-		s.hiddenDst = rowPointers(s.hidden)
-		src = s.current
-		cols := cfg.kernel * c
+		src = s.current[:c]
 		for _, layerPlan := range cfg.layers {
+			cols := layerPlan.kernel * c
 			l := layer{
 				conv:     matrix{layerPlan.conv, make([]*row, cols+1)},
-				residual: matrix{layerPlan.residual, s.hiddenDst},
+				residual: matrix{layerPlan.residual, s.hiddenDst[:c]},
 			}
-			l.history = newTapHistory(l.conv.rows[:cols], x, layerPlan.dilation, p.warm)
+			l.history = newTapHistory(l.conv.rows[:cols], x[:c], layerPlan.dilation, p.warm)
 			l.conv.rows[cols] = &m.input[0]
 			s.layers = append(s.layers, l)
 		}
-		s.head = matrix{cfg.head, rowPointers(s.sum)}
+		s.activate = activate
+		if cfg.headTaps > 1 {
+			// A2 accumulates LeakyReLU outputs into a causal 16-tap head.
+			s.activate = leakyReLU
+			s.head = matrix{cfg.head, make([]*row, c*cfg.headTaps)}
+			history := newTapHistory(s.head.rows, make([]inputRow, c), 1, p.warm)
+			s.headHistory = &history
+		} else {
+			s.head = matrix{cfg.head, rowPointers(s.sum)}
+		}
 		m.stacks = append(m.stacks, s)
 	}
 
@@ -186,10 +214,16 @@ func (m *Model) Process(in, out []float32) {
 }
 
 func (m *Model) run(n int) *row {
+	// Only widen when 64-frame tiles cover the same number of frames
+	// as AVX2's 32-frame tiles. All padding stays in private rows.
+	kernel := mac2
+	if m.wide != nil && ((n > 32 && n <= 64) || n > 96) {
+		kernel = m.wide
+	}
 	var head []*row
 	for i := range m.stacks {
 		s := &m.stacks[i]
-		s.input.apply(s.current, n, false)
+		s.input.apply(kernel, s.current, n, false)
 		for r := range s.sum {
 			if i == 0 {
 				clear(s.sum[r][:n])
@@ -200,14 +234,20 @@ func (m *Model) run(n int) *row {
 		for j := range s.layers {
 			l := &s.layers[j]
 			l.history.stage(n)
-			l.conv.apply(s.hiddenDst, n, false)
-			activate(s.hidden, s.sum, n)
+			l.conv.apply(kernel, s.hiddenDst, n, false)
+			s.activate(s.hidden, s.sum, n)
 			// The last stack only returns the accumulated head.
 			if j+1 < len(s.layers) || i+1 < len(m.stacks) {
-				l.residual.apply(s.current, n, true)
+				l.residual.apply(kernel, s.current, n, true)
 			}
 		}
-		s.head.apply(s.output, n, false)
+		if h := s.headHistory; h != nil {
+			for i := range s.sum {
+				copy(h.x[i].current()[:n], s.sum[i][:n])
+			}
+			h.stage(n)
+		}
+		s.head.apply(kernel, s.output, n, false)
 		head = s.output
 	}
 	return head[0]

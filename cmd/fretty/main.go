@@ -135,6 +135,22 @@ func printCommandHelp(args []string, out io.Writer) bool {
 	}
 	if topic == "tui" {
 		fmt.Fprintln(out, "Try the silent demo with fretty tui --demo")
+		var offline, input, compare []string
+		for _, line := range lines {
+			switch {
+			case strings.Contains(line, "--demo"), strings.Contains(line, "offline editor"):
+				offline = append(offline, line)
+			case strings.Contains(line, "--riff"), strings.Contains(line, "--reamp"):
+				compare = append(compare, line)
+			default:
+				input = append(input, line)
+			}
+		}
+		lines = append([]string{"Silent demo and offline editor (no device)"}, offline...)
+		lines = append(lines, "Live input (including --rig PATH --library)")
+		lines = append(lines, input...)
+		lines = append(lines, "Riff and reamp playback")
+		lines = append(lines, compare...)
 	}
 	fmt.Fprintln(out, "Usage:")
 	fmt.Fprintln(out, strings.Join(lines, "\n"))
