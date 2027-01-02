@@ -42,7 +42,7 @@ func tryA2(data []byte, value float64) (namProcessor, string) {
 			if plan == nil {
 				return nil, ""
 			}
-			return plan.New(), "A2 " + variant + " (AVX2 exact)"
+			return plan.New(), "A2 " + variant + " (" + plan.ISA() + " exact)"
 		}
 	}
 	m := a2.New(channels, weights)

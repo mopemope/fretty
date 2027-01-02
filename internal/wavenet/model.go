@@ -5,7 +5,7 @@ package wavenet
 const chunk = 128
 
 // Every row, including the last tap in a history, has space for a full
-// chunk. SIMD can round up to 32 frames without touching caller buffers.
+// chunk. SIMD can round up to a 64-frame tile without touching caller buffers.
 type row [chunk]float32
 
 // A stack reuses the current input across residual updates. The prefix
@@ -14,7 +14,9 @@ type inputRow [2 * chunk]float32
 
 func (x *inputRow) current() *row { return (*row)(x[chunk:]) }
 
-var mac2 func(dst []*row, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool)
+type matrixKernel func(dst []*row, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool)
+
+var mac2, wideA2 matrixKernel
 var activate, leakyReLU func(hidden, sum []row, frames int)
 
 type coefficients struct {
@@ -67,8 +69,8 @@ func rowPointers(data []row) []*row {
 
 // Each output pair consumes two weights per input row. Both destination
 // rows must exist even when the last output is padding.
-func (m *matrix) apply(dst []*row, n int, residual bool) {
-	mac2(dst, m.rows, m.weights, m.bias, n, residual)
+func (m *matrix) apply(kernel matrixKernel, dst []*row, n int, residual bool) {
+	kernel(dst, m.rows, m.weights, m.bias, n, residual)
 }
 
 type layer struct {
@@ -87,6 +89,7 @@ type stack struct {
 
 // Model owns a single stream's history and scratch.
 type Model struct {
+	wide   matrixKernel
 	stacks []stack
 	input  [1]row
 	scale  float32
@@ -146,7 +149,7 @@ func packPlan(stacks []stackConfig, w []float32, warm int) *Plan {
 
 // New prepares a fresh, settled model off the audio thread.
 func (p *Plan) New() *Model {
-	m := &Model{scale: p.scale, stacks: make([]stack, 0, len(p.stacks))}
+	m := &Model{wide: p.wide, scale: p.scale, stacks: make([]stack, 0, len(p.stacks))}
 	src := []*row{&m.input[0]}
 	for _, cfg := range p.stacks {
 		// mac2 writes pairs. Only real channels feed the next matrix, the
@@ -211,10 +214,16 @@ func (m *Model) Process(in, out []float32) {
 }
 
 func (m *Model) run(n int) *row {
+	// Only widen when 64-frame tiles cover the same number of frames
+	// as AVX2's 32-frame tiles. All padding stays in private rows.
+	kernel := mac2
+	if m.wide != nil && ((n > 32 && n <= 64) || n > 96) {
+		kernel = m.wide
+	}
 	var head []*row
 	for i := range m.stacks {
 		s := &m.stacks[i]
-		s.input.apply(s.current, n, false)
+		s.input.apply(kernel, s.current, n, false)
 		for r := range s.sum {
 			if i == 0 {
 				clear(s.sum[r][:n])
@@ -225,11 +234,11 @@ func (m *Model) run(n int) *row {
 		for j := range s.layers {
 			l := &s.layers[j]
 			l.history.stage(n)
-			l.conv.apply(s.hiddenDst, n, false)
+			l.conv.apply(kernel, s.hiddenDst, n, false)
 			s.activate(s.hidden, s.sum, n)
 			// The last stack only returns the accumulated head.
 			if j+1 < len(s.layers) || i+1 < len(m.stacks) {
-				l.residual.apply(s.current, n, true)
+				l.residual.apply(kernel, s.current, n, true)
 			}
 		}
 		if h := s.headHistory; h != nil {
@@ -238,7 +247,7 @@ func (m *Model) run(n int) *row {
 			}
 			h.stage(n)
 		}
-		s.head.apply(s.output, n, false)
+		s.head.apply(kernel, s.output, n, false)
 		head = s.output
 	}
 	return head[0]

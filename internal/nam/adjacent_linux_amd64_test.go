@@ -47,7 +47,7 @@ func checkA2Scale(t *testing.T, index int) {
 	weights[len(weights)-1] = scale
 	want := "Go"
 	if a2.Available() && wavenet.A2Plan(shapes[index].channels, w) != nil {
-		want = "A2 " + shapes[index].name + " (AVX2 exact)"
+		want = exactBackend(shapes[index].name)
 	}
 	t.Log("calibrated backend", want)
 	models[index] = doc

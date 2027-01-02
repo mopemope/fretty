@@ -75,7 +75,54 @@ func checkA2Plan(t *testing.T, channels, count int) {
 		}
 		return
 	}
-	checkStackPlan(t, data, plan, 9233, []int{1, 17, 64, 127, 128, 129, 257, 512, 9233})
+	checkStackPlan(t, data, plan, 9233, []int{1, 17, 32, 33, 63, 64, 65, 96, 97, 127, 128, 129, 257, 512, 9233})
+}
+
+func TestA2TileSelection(t *testing.T) {
+	if leakyReLU == nil {
+		t.Skip("requires AVX2 and non-fused Go dot products")
+	}
+	for _, c := range []int{3, 8} {
+		count := 1871
+		if c == 8 {
+			count = 12146
+		}
+		_, w := a2Fixture(t, c, count)
+		plan := A2Plan(c, w)
+		base := *plan
+		base.wide = nil
+		ref := base.New()
+
+		// Check the tile decision even on AVX2-only hosts. On AVX-512
+		// hosts also compare the real kernels across every switch.
+		wide := plan.wide
+		if wide == nil {
+			wide = mac2
+		}
+		used := false
+		plan.wide = func(dst, inputs []*row, weights [][2]float32, bias []float32, frames int, residual bool) {
+			used = true
+			wide(dst, inputs, weights, bias, frames, residual)
+		}
+		m := plan.New()
+		var x, y [chunk]float32
+		for n := 1; n <= chunk; n++ {
+			for i := range x[:n] {
+				x[i] = float32(math.Sin(float64(i + n)))
+			}
+			used = false
+			ref.Process(x[:n], y[:n])
+			m.Process(x[:n], x[:n])
+			if used != ((n+31)/32 == 2*((n+63)/64)) {
+				t.Fatalf("channels=%d frames=%d wide=%t", c, n, used)
+			}
+			for i, got := range x[:n] {
+				if math.Float32bits(got) != math.Float32bits(y[i]) {
+					t.Fatalf("channels=%d frames=%d sample=%d got=%g want=%g", c, n, i, got, y[i])
+				}
+			}
+		}
+	}
 }
 
 func BenchmarkA2Full128(b *testing.B) {
