@@ -15,21 +15,42 @@ import (
 )
 
 func TestA2FullAdjacentScale(t *testing.T) {
-	lite, _ := shapes[0].data(t)
-	full, w := shapes[1].data(t)
+	checkA2Scale(t, 1)
+}
+
+func TestA2LiteScale(t *testing.T) {
+	checkA2Scale(t, 0)
+}
+
+func checkA2Scale(t *testing.T, index int) {
+	t.Helper()
+	const scale float32 = .0125
+	selected, w := shapes[index].data(t)
+	legacy, legacyWeights := shapes[1-index].data(t)
+	wantOther := legacyBackend(t, shapes[1-index], legacyWeights)
+	var models [2]any
+	models[1-index] = jsontext.Value(legacy)
+	sizes := []string{"default", "full"}
+	other := "smallest"
+	directions := []float32{0, 1}
+	if index == 0 {
+		sizes = []string{"smallest"}
+		other = "default"
+		directions = append(directions, scale)
+	}
 	var doc map[string]any
-	if err := json.Unmarshal(full, &doc); err != nil {
+	if err := json.Unmarshal(selected, &doc); err != nil {
 		t.Fatal(err)
 	}
 	cfg := doc["config"].(map[string]any)
 	weights := doc["weights"].([]any)
-	const scale float32 = .0125
 	weights[len(weights)-1] = scale
 	want := "Go"
-	if a2.Available() && wavenet.A2FullPlan(w) != nil {
-		want = "A2 Full (AVX2 exact)"
+	if a2.Available() && wavenet.A2Plan(shapes[index].channels, w) != nil {
+		want = "A2 " + shapes[index].name + " (AVX2 exact)"
 	}
-	t.Log("adjacent backend", want)
+	t.Log("calibrated backend", want)
+	models[index] = doc
 	marshal := func(v any) []byte {
 		data, err := json.Marshal(v)
 		if err != nil {
@@ -37,33 +58,33 @@ func TestA2FullAdjacentScale(t *testing.T) {
 		}
 		return data
 	}
-	for _, dir := range []float32{0, 1} {
+	for _, dir := range directions {
 		next := math.Nextafter32(scale, dir)
 		cfg["head_scale"] = next
 		data := marshal(map[string]any{"version": "0.7.0", "architecture": "SlimmableContainer", "sample_rate": 48000, "weights": []float32{},
 			"config": map[string]any{"submodels": []any{
-				map[string]any{"max_value": .5, "model": jsontext.Value(lite)},
-				map[string]any{"max_value": 1, "model": doc},
+				map[string]any{"max_value": .5, "model": models[0]},
+				map[string]any{"max_value": 1, "model": models[1]},
 			}}})
 		f, err := gonam.Parse(data)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ref, err := f.NewSized(1)
+		ref, err := f.NewSized(float64(index))
 		if err != nil {
 			t.Fatal(err)
 		}
 		input := oracleInput(t)
 		out := make([]float32, len(input))
 		ref.Process(input, out)
-		small, err := dsp.NewSizedNAM(data, "smallest")
+		unselected, err := dsp.NewSizedNAM(data, other)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if small.NAMBackend() == "A2 Full (AVX2 exact)" {
-			t.Fatal("selected Full for smallest")
+		if got := unselected.NAMBackend(); got != wantOther {
+			t.Fatalf("size=%s got %s want %s", other, got, wantOther)
 		}
-		for _, size := range []string{"default", "full"} {
+		for _, size := range sizes {
 			m, err := dsp.NewSizedNAM(data, size)
 			if err != nil {
 				t.Fatal(err)
@@ -86,6 +107,9 @@ func TestA2FullAdjacentScale(t *testing.T) {
 					t.Fatalf("sample %d: got %g want %g", i, x, out[i])
 				}
 			}
+		}
+		if next == scale {
+			continue
 		}
 		// A second ULP takes this outside the recognized export.
 		cfg["head_scale"] = math.Nextafter32(next, dir)
