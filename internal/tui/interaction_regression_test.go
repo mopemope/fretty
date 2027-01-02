@@ -286,3 +286,74 @@ func TestDriveBoardRangeAndCycle(t *testing.T) {
 	showKeys(&p, 'B')
 	panelView(t, p, "3–5/5", "Enter Edit")
 }
+
+func TestRejectedSearchInDialogs(t *testing.T) {
+	for _, key := range []rune{'f', 'k'} {
+		for _, name := range []string{"Tone", "Takes", "Quit", "Chooser", "Gate", "Show"} {
+			t.Run(string(key)+"/"+name, func(t *testing.T) {
+				p := dirtyAmp(t)
+				word := "quad"
+				switch name {
+				case "Tone":
+					showKeys(&p, 'z')
+					word = "ultra"
+				case "Takes":
+					p, _ = practiceScreen(t)
+					p.recorder = new(takeSaver)
+					openPracticeWAV(t, &p, practiceWAV(t, 48000))
+					p.practice.settings.Loop = true
+					arm := sendLibrary(&p, 'v')
+					applyPackMessage(&p, arm())
+					panelView(t, p, "u Start recording")
+					word = "ultra"
+				case "Quit":
+					showKeys(&p, 'q')
+				case "Chooser":
+					showKeys(&p, 'o')
+				case "Gate":
+					p.gateLearn = p.controls.LearnGate()
+				case "Show":
+					p, _ = showPanel(t)
+					showKeys(&p, tea.KeyRight, tea.KeyF6)
+				}
+				confirm := p.confirm
+				commandKey(&p, key)
+				showKeys(&p, []rune(word)...)
+				if !p.controls.Muted() || p.quitting || p.confirm != confirm {
+					t.Fatal("typing reached a dialog action")
+				}
+				panelView(t, p, "Search unavailable")
+				showKeys(&p, tea.KeyEsc)
+				if p.inputNotice != "" || p.confirm != confirm {
+					t.Fatal("unexpected dismissal")
+				}
+			})
+		}
+	}
+}
+
+func TestSearchGuardRespectsTextAndMute(t *testing.T) {
+	p := dirtyAmp(t)
+	showKeys(&p, 'o', '/')
+	if p.chooser == nil || p.chooser.editing != "Search" {
+		t.Fatal("search not active")
+	}
+	commandKey(&p, 'k')
+	showKeys(&p, 'u', 'q', 'd')
+	if p.inputNotice != "" || p.chooser.text != "uqd" || p.quitting || !p.muted {
+		t.Fatal("intercepted editable field")
+	}
+	showKeys(&p, tea.KeyEsc, tea.KeyEsc, 'z', 'u')
+	if p.muted || p.tone == nil {
+		t.Fatal("not comparing")
+	}
+	commandKey(&p, 'f')
+	showKeys(&p, 'm')
+	if !p.controls.Muted() || p.inputNotice == "" {
+		t.Fatal("manual mute unavailable")
+	}
+	showKeys(&p, tea.KeyEsc)
+	if p.tone == nil || !p.muted {
+		t.Fatal("dismissal changed comparison")
+	}
+}

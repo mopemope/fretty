@@ -20,19 +20,36 @@ func (c *commandPalette) edit(msg tea.Msg) {
 	c.row = 0
 }
 
-// Leave active text fields and Library dialogs to their own key handlers.
+// A text field already owns the following keys. Other dialogs must
+// absorb a rejected search, even when the underlying screen is Amp.
 func (p panel) rejectSearch() bool {
 	switch {
-	case p.palette != nil || p.number != nil || p.helpSearch != nil || p.chooser != nil:
+	case p.confirm != nil || p.gateLearn != nil || p.tone != nil:
+		return true
+	case p.pendingInput != nil || p.palette != nil || p.number != nil || p.helpSearch != nil:
 		return false
+	case p.chooser != nil:
+		return p.chooser.editing == ""
 	case p.practicing():
-		return !p.practice.typing && p.practice.takes == nil
+		return !p.practice.typing
+	case p.show != nil:
+		return p.show.naming == ""
+	case p.settings != nil:
+		return !p.settings.capture
 	case p.fxMenu != nil:
 		return p.fxMenu.input == nil
 	case p.browser != nil && p.browser.visible:
-		return p.browser.showList() && !p.browser.busy
+		b := p.browser
+		if b.helpSearch != nil || b.pack != nil && b.pack.editing {
+			return false
+		}
+		switch b.prompt {
+		case "Filter", "Name", "Save As", "Pitch":
+			return false
+		}
+		return true
 	default:
-		return p.rhythm != nil || p.page != 0 || p.tuning() || p.comparison != nil || p.help || p.menuOpen || p.rigSlots != nil || !p.browser.inactive()
+		return p.rhythm != nil || p.page != 0 || p.menuOpen || p.rigSlots != nil || !p.canNavigate()
 	}
 }
 

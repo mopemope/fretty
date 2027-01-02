@@ -664,9 +664,6 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.clickHint, p.patternHint = false, false
 		key := shortcut(msg)
 		p.edits.onKey(key, msg.IsRepeat)
-		if p.gateLearn != nil {
-			return p.gateKey(msg)
-		}
 		if key != "T" && key != "shift+t" {
 			p.delayTaps.taps = nil
 		}
@@ -685,6 +682,14 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			return p, nil
+		}
+		// Intercept before any modal handler can act on the next letters.
+		if (key == "ctrl+k" || key == "ctrl+f") && !msg.IsRepeat && !p.blurred && !p.small() && p.rejectSearch() {
+			p.inputNotice = "Search unavailable here"
+			return p, nil
+		}
+		if p.gateLearn != nil {
+			return p.gateKey(msg)
 		}
 		if key == "m" && p.browser != nil && p.browser.tone3000 != nil {
 			p.mute(true)
@@ -769,11 +774,6 @@ func (p panel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			default:
 				return p, nil
 			}
-		}
-		// A rejected search still owns subsequent typing, including u and q/d.
-		if (key == "ctrl+k" || key == "ctrl+f") && !msg.IsRepeat && p.rejectSearch() {
-			p.inputNotice = "Search unavailable here"
-			return p, nil
 		}
 		if p.practicing() {
 			return p.practiceKey(msg)
