@@ -4,6 +4,7 @@ package audio
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -20,6 +21,34 @@ func expectedWaveNetBackend() string {
 	return "Go"
 }
 
+func explicitResidual(t testing.TB, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := bytes.Replace(data, []byte(`"gated":false`), []byte(`"gated":false,"layer1x1":{"active":true,"groups":1}`), 1)
+	if bytes.Equal(data, other) {
+		t.Fatal("missing WaveNet layer")
+	}
+	out := filepath.Join(t.TempDir(), "residual.nam")
+	if err := os.WriteFile(out, other, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func BenchmarkWaveNetResidual(b *testing.B) {
+	for _, width := range []int{8, 16} {
+		spec := overlapCase{width: width, taps: 256}.rig(b)
+		spec.Blocks[0].File = explicitResidual(b, spec.Blocks[0].File)
+		backend := prepared(b, spec).NAMBackend()
+		b.Run(fmt.Sprintf("Wave%d/%s", width, backend), func(b *testing.B) {
+			benchmarkOverlap(b, spec, 128, false)
+		})
+	}
+}
+
 // The old and next Rig can share a parsed model. Their two phases and
 // their convolution histories must stay independent throughout an overlap.
 func TestWaveNet2xOverlap(t *testing.T) {
@@ -28,15 +57,15 @@ func TestWaveNet2xOverlap(t *testing.T) {
 }
 
 func checkWaveNet2xOverlap(t *testing.T, width int) {
-	path := budgetWaveNet(t, width)
+	path := explicitResidual(t, budgetWaveNet(t, width))
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Explicitly spelling out the default residual layer selects the pinned
-	// Go processor with the same weights and dense convolutions.
+	// The equivalent gating_mode spelling selects the pinned Go processor
+	// with the same weights and residual layer.
 	ref := filepath.Join(t.TempDir(), "reference.nam")
-	data = bytes.Replace(data, []byte(`"gated":false`), []byte(`"gated":false,"layer1x1":{"active":true,"groups":1}`), 1)
+	data = bytes.Replace(data, []byte(`"gated":false`), []byte(`"gating_mode":"none"`), 1)
 	if err := os.WriteFile(ref, data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +157,7 @@ func TestWaveNetFallback(t *testing.T) {
 	for name, other := range map[string][]byte{
 		"width":      waveData(t, 6),
 		"activation": bytes.Replace(data, []byte("Fasttanh"), []byte("ReLU"), 1),
-		"extension":  bytes.Replace(data, []byte(`"gated":false`), []byte(`"gated":false,"layer1x1":{"active":true,"groups":1}`), 1),
+		"extension":  bytes.Replace(data, []byte(`"gated":false`), []byte(`"gating_mode":"none"`), 1),
 		"alias":      bytes.Replace(data, []byte(`"config"`), []byte(`"Config"`), 1),
 	} {
 		m, err := dsp.NewNAM(other)

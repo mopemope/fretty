@@ -78,6 +78,32 @@ func TestDenseGroups(t *testing.T) {
 	}
 }
 
+func TestDenseResidual(t *testing.T) {
+	// Only the second stack spells out the default. Check each stack
+	// independently, including the case where a later one is unsupported.
+	data := twoStacks(t)
+	field := []byte(`"head_size":1`)
+	if bytes.Count(data, field) != 1 {
+		t.Fatal("expected one final head")
+	}
+	withResidual := func(value string) []byte {
+		return bytes.Replace(data, field, []byte(`"head_size":1,"layer1x1":`+value), 1)
+	}
+	checkStacks(t, withResidual(`{"groups": 1, "active": true}`), 9233, []int{1, 17, 128, 257, 513})
+	for _, value := range []string{
+		"null", "true", `{}`, `{"active":true}`, `{"groups":1}`,
+		`{"active":false,"groups":1}`, `{"active":"true","groups":1}`,
+		`{"active":true,"groups":2}`, `{"active":true,"groups":null}`,
+		`{"active":true,"groups":1.0}`, `{"active":true,"groups":"1"}`,
+		`{"active":true,"Groups":1}`, `{"active":true,"groups":1,"extra":0}`,
+		`{"active":true,"groups":1,"groups":1}`,
+	} {
+		if Parse(withResidual(value)) != nil {
+			t.Fatalf("accepted layer1x1=%s", value)
+		}
+	}
+}
+
 func TestConvolutionBounds(t *testing.T) {
 	for _, tc := range []struct{ taps, dilation, count int }{
 		{5, 1, 118},     // valid weight count, unsupported kernel
